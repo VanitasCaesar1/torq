@@ -11,6 +11,19 @@ import { readAppJson } from "../src/config";
 
 const example = process.env.NITRO_UI_EXAMPLE;
 
+/** Offset of the first differing byte, or the shorter length when one is a prefix of the other; -1 when equal. */
+export function firstDifference(a: Uint8Array, b: Uint8Array): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return i;
+  return a.length === b.length ? -1 : n;
+}
+
+test("firstDifference names the first differing offset", () => {
+  expect(firstDifference(new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 3]))).toBe(-1);
+  expect(firstDifference(new Uint8Array([1, 2, 3]), new Uint8Array([1, 9, 3]))).toBe(1);
+  expect(firstDifference(new Uint8Array([1, 2]), new Uint8Array([1, 2, 3]))).toBe(2);
+});
+
 test.skipIf(!example)("framework id matches NitroUI's own bundleStaticFramework", async () => {
   const root = await realpath(example as string);
   const app = await readAppJson(root);
@@ -42,6 +55,21 @@ test.skipIf(!example)("framework id matches NitroUI's own bundleStaticFramework"
       expect(exit, stderr).toBe(0);
       const hbc = (await readFile(join(out, "main.hbc"))).toString("latin1");
       expect(hbc.includes(ours.frameworkId)).toBe(true);
+
+      // Byte parity (design Phase 3 item 22): without the __torqUpdateId line, Torq's compile is
+      // byte-identical to NitroUI's own output, so the hermesc flags have not drifted.
+      const bare = await buildBundle(
+        { root, app, platform, nitro, releaseId: "00000000-0000-7000-8000-000000000000", banner: false },
+        realBuildDeps,
+      );
+      const referenceBytes = new Uint8Array(await readFile(join(out, "main.hbc")));
+      const offset = firstDifference(bare.bytecode, referenceBytes);
+      expect(
+        offset,
+        `${platform}: Torq's main.hbc (${bare.bytecode.length} bytes) differs from NitroUI's (${referenceBytes.length} bytes) at first differing offset ${offset}`,
+      ).toBe(-1);
+      // The banner is the only difference in what Torq publishes.
+      expect(ours.bytecode.byteLength).toBeGreaterThan(bare.bytecode.byteLength);
       expect(ours.bytecode.byteLength).toBeGreaterThan(8);
       expect(Buffer.from(ours.bytecode.subarray(0, 8)).toString("hex")).toBe("c61fbc03c103191f");
     }

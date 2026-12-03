@@ -11,16 +11,21 @@ export async function runInit(ctx: Context): Promise<void> {
   if (await Bun.file(torqJsonPath(root)).exists()) throw new CliError("torq.json already exists; init does nothing");
   const privateKeyPath = join(root, ".torq/private-key.pem");
   if (await Bun.file(privateKeyPath).exists()) throw new CliError(".torq/private-key.pem already exists; init does not overwrite keys");
+  const backupPath = join(root, ".torq/backup-private-key.pem");
+  if (await Bun.file(backupPath).exists()) throw new CliError(".torq/backup-private-key.pem already exists; init does not overwrite keys");
 
   const appId = app.name.toLowerCase();
   if (!/^[a-z0-9-]{1,64}$/.test(appId)) throw new CliError(`app.json name "${app.name}" does not make a valid appId`);
   await writeTorqConfig(root, { appId, channel: "production", server: null, workerName: "torq" });
 
   const keys = await generateKeyPair();
+  const backup = await generateKeyPair();
   await mkdir(join(root, ".torq"), { recursive: true });
-  // Bun.write ignores `mode`, so node:fs writes the key owner-only.
+  // Bun.write ignores `mode`, so node:fs writes the keys owner-only.
   await writeFile(privateKeyPath, keys.privatePem, { mode: 0o600 });
   await Bun.write(join(root, ".torq/public-key.txt"), `${keys.keyId}:${keys.publicSpkiBase64}\n`);
+  await writeFile(backupPath, backup.privatePem, { mode: 0o600 });
+  await Bun.write(join(root, ".torq/backup-public-key.txt"), `${backup.keyId}:${backup.publicSpkiBase64}\n`);
 
   const gitignore = Bun.file(join(root, ".gitignore"));
   const existing = (await gitignore.exists()) ? await gitignore.text() : "";
@@ -31,5 +36,10 @@ export async function runInit(ctx: Context): Promise<void> {
 
   ctx.out(`Wrote torq.json (appId "${appId}", channel "production").`);
   ctx.out(`Wrote .torq/private-key.pem and .torq/public-key.txt. Key id: ${keys.keyId}.`);
+  ctx.out(`Wrote .torq/backup-private-key.pem and .torq/backup-public-key.txt. Backup key id: ${backup.keyId}.`);
+  ctx.out(
+    "Warning: move .torq/backup-private-key.pem offline (a password manager or offline storage) and delete the local copy. " +
+      "Keep .torq/backup-public-key.txt: `torq deploy` prints both public keys.",
+  );
   ctx.out("Keep the private key secret; CI can pass it as TORQ_PRIVATE_KEY. Next: `torq deploy`.");
 }

@@ -161,6 +161,10 @@ export async function runDeploy(ctx: Context, deps: DeployDeps): Promise<void> {
   await writeTorqConfig(root, updated);
   const publicKeys = await readPublicKeys(root);
   ctx.out(`\nServer: ${server}`);
+  const keyIds = publicKeys.map((key) => key.split(":")[0]);
+  ctx.out(`Public keys in both blocks: ${keyIds.join(", ")} (primary first, then backup).`);
+  if (publicKeys.length < 2) ctx.out("Warning: no backup public key found (.torq/backup-public-key.txt); binaries will trust one key only.");
+  if (publicKeys.length > 2) ctx.out("Warning: devices verify against at most two keys; remove the extra keys from the blocks.");
   ctx.out("\nAdd this to Info.plist:\n");
   ctx.out(infoPlistBlock(updated, server, publicKeys));
   ctx.out("\nAdd this inside <application> in AndroidManifest.xml:\n");

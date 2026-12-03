@@ -1,8 +1,9 @@
+import { join } from "node:path";
 import { canonicalManifest, parseManifest, sha256Hex, signManifest, type Manifest, type Platform } from "torq-protocol";
 import { AdminApi } from "../api";
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from "../args";
 import { buildBundle, type BuildDeps, type BuildResult } from "../bundle/build";
-import { findAppRoot, readAdminToken, readAppJson, readPrivateKey, readTorqConfig } from "../config";
+import { findAppRoot, readAdminToken, readAppJson, readPrivateKey, readPublicKeys, readTorqConfig } from "../config";
 import type { Context } from "../context";
 import { CliError } from "../errors";
 import { keyIdOfPrivatePem } from "../keys";
@@ -52,6 +53,29 @@ function describe(built: Built): string[] {
   ];
 }
 
+/** Dry-run lines: the signing keyId and whether `.torq/public-key.txt` has the same keyId. */
+export async function describeSigningKey(root: string, ctx: Context): Promise<string[]> {
+  let keyId: string;
+  try {
+    keyId = await keyIdOfPrivatePem(await readPrivateKey(root, ctx));
+  } catch (error) {
+    return [`signing key: not available (${error instanceof Error ? error.message : String(error)})`];
+  }
+  const lines = [`signing keyId: ${keyId}`];
+  let fileKeyIds: string[];
+  try {
+    fileKeyIds = (await readPublicKeys(root)).map((line) => line.split(":")[0] as string);
+  } catch (error) {
+    return [...lines, `.torq/public-key.txt: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  const primary = (await Bun.file(join(root, ".torq/public-key.txt")).text()).trim().split("\n")[0]?.split(":")[0];
+  if (primary === keyId) lines.push(`.torq/public-key.txt has the same keyId (${keyId}): yes`);
+  else if (fileKeyIds.includes(keyId)) lines.push(`.torq/public-key.txt has the same keyId (${keyId}): yes (as the backup key)`);
+  else lines.push(`.torq/public-key.txt has the same keyId: NO (file has ${fileKeyIds.join(", ")}); the binary trusts the file's key, so devices would reject this signature`);
+  lines.push("Every installed binary must list this keyId in PublicKeys / dev.torq.PUBLIC_KEYS; a mismatch shows as reason `signature` in `torq insights`.");
+  return lines;
+}
+
 export async function runPublish(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<void> {
   const root = findAppRoot(ctx.cwd);
   const app = await readAppJson(root);
@@ -86,6 +110,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
 
   if (options.dryRun) {
     for (const item of built) for (const line of describe(item)) ctx.out(line);
+    for (const line of await describeSigningKey(root, ctx)) ctx.out(line);
     return;
   }
 

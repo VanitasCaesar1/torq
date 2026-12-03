@@ -19,6 +19,7 @@ let reported: string[] = [];
 const posted: Posted[] = [];
 let root: string;
 let publicSpki: string;
+let primaryKeyId: string;
 
 const nitro = { cliDir: "/cli", bundlerDir: "/bundler", hermesDir: "/hermes", cliVersion: "0.3.0" };
 const splitCalls: SplitRequest[] = [];
@@ -65,6 +66,8 @@ beforeAll(async () => {
   const keys = await generateKeyPair();
   publicSpki = keys.publicSpkiBase64;
   await Bun.write(join(root, ".torq/private-key.pem"), keys.privatePem);
+  await Bun.write(join(root, ".torq/public-key.txt"), `${keys.keyId}:${keys.publicSpkiBase64}\n`);
+  primaryKeyId = keys.keyId;
   await Bun.write(
     join(root, "torq.json"),
     JSON.stringify({ appId: "myapp", channel: "production", server: `http://localhost:${server.port}`, workerName: "torq" }),
@@ -138,12 +141,42 @@ describe("publish", () => {
     expect(second.lines.join("\n")).toContain("reported by devices: no");
   });
 
+  test("dry run prints the signing keyId and whether .torq/public-key.txt matches", async () => {
+    reported = [FRAMEWORK_ID];
+    const same = makeContext(root, env);
+    await runPublish(same.ctx, options(["doctor", "--platform", "ios"]), deps);
+    expect(same.lines.join("\n")).toContain(`signing keyId: ${primaryKeyId}`);
+    expect(same.lines.join("\n")).toContain(`has the same keyId (${primaryKeyId}): yes`);
+
+    // TORQ_PRIVATE_KEY is a different key from the one the binary was configured with.
+    const other = await generateKeyPair();
+    const mismatch = makeContext(root, { ...env, TORQ_PRIVATE_KEY: other.privatePem });
+    await runPublish(mismatch.ctx, options(["publish", "--platform", "ios", "--dry-run"]), deps);
+    const text = mismatch.lines.join("\n");
+    expect(text).toContain(`signing keyId: ${other.keyId}`);
+    expect(text).toMatch(/has the same keyId: NO \(file has /);
+    expect(text).toContain(primaryKeyId);
+
+    // A backup key in the file counts as a match.
+    const dir = await makeApp({ name: "WithBackup" });
+    const primary = await generateKeyPair();
+    const backup = await generateKeyPair();
+    await Bun.write(join(dir, ".torq/private-key.pem"), primary.privatePem);
+    await Bun.write(join(dir, ".torq/public-key.txt"), `${primary.keyId}:${primary.publicSpkiBase64}\n`);
+    await Bun.write(join(dir, ".torq/backup-public-key.txt"), `${backup.keyId}:${backup.publicSpkiBase64}\n`);
+    await Bun.write(join(dir, "torq.json"), JSON.stringify({ appId: "withbackup", channel: "production", server: null, workerName: "torq" }));
+    const viaBackup = makeContext(dir, { TORQ_PRIVATE_KEY: backup.privatePem });
+    await runPublish(viaBackup.ctx, options(["doctor", "--platform", "ios"]), deps);
+    expect(viaBackup.lines.join("\n")).toContain(`has the same keyId (${backup.keyId}): yes (as the backup key)`);
+  });
+
   test("a signing key is needed to publish but not to dry-run", async () => {
     const bare = await makeApp({ name: "Bare" });
     await Bun.write(join(bare, "torq.json"), JSON.stringify({ appId: "bare", channel: "production", server: null, workerName: "torq" }));
     const { ctx, lines } = makeContext(bare);
     await runPublish(ctx, options(["doctor", "--platform", "android"]), deps);
     expect(lines.join("\n")).toContain("not checked");
+    expect(lines.join("\n")).toContain("signing key: not available");
     await expect(runPublish(ctx, options(["publish", "--platform", "android"]), deps)).rejects.toThrow(/signing key/);
   });
 
