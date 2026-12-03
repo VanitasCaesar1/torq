@@ -14,6 +14,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { setupFiles: ["./test/apply-migrations.ts"] },
+    // The rollout tests run about 1,000 launches each; shared CI runners need more than the 5 s default.
+    test: { setupFiles: ["./test/apply-migrations.ts"], testTimeout: 30_000 },
   };
 });
