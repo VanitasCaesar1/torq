@@ -6,6 +6,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBundle, buildCwd, realBuildDeps } from "../src/bundle/build";
+import { HERMESC_FLAGS } from "../src/bundle/hermes";
 import { findPackageDir } from "../src/bundle/resolve";
 import { readAppJson } from "../src/config";
 
@@ -22,6 +23,20 @@ test("firstDifference names the first differing offset", () => {
   expect(firstDifference(new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 3]))).toBe(-1);
   expect(firstDifference(new Uint8Array([1, 2, 3]), new Uint8Array([1, 9, 3]))).toBe(1);
   expect(firstDifference(new Uint8Array([1, 2]), new Uint8Array([1, 2, 3]))).toBe(2);
+});
+
+// The tiny scaffold app compiles to the same bytes with or without -O, so the byte comparison below cannot
+// catch that drift. Compare the flag list with NitroUI's own source instead.
+test.skipIf(!example)("hermesc flags match NitroUI's compilerFlags", async () => {
+  const root = await realpath(example as string);
+  const cliDir = findPackageDir("nitro-ui-cli", root);
+  const bundlerDir = cliDir && findPackageDir("nitro-ui-bundler", cliDir);
+  if (!bundlerDir) throw new Error("NitroUI is not installed in NITRO_UI_EXAMPLE");
+  const source = await Bun.file(join(bundlerDir, "src/release.ts")).text();
+  const match = /compilerFlags\s*=\s*\[([^\]]*)\]/.exec(source);
+  if (!match) throw new Error("compilerFlags not found in NitroUI's src/release.ts");
+  const theirs = [...(match[1] as string).matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  expect([...HERMESC_FLAGS].filter((f) => f !== "-emit-binary") as string[]).toEqual(theirs as string[]);
 });
 
 test.skipIf(!example)("framework id matches NitroUI's own bundleStaticFramework", async () => {

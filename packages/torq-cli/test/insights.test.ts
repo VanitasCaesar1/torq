@@ -104,3 +104,9 @@ test("not_marked warning needs 5 or more and no js_error failures, and shows hoo
   );
   expect(withJsError[0]?.warnings).toEqual([]);
 });
+
+test("--days 1 explains why adoption is n/a", () => {
+  const text = formatInsights([], new Date("2026-12-04T10:00:00Z"), 1);
+  expect(text).toContain("--days 1 covers only today");
+  expect(formatInsights([], new Date("2026-12-04T10:00:00Z"), 2)).not.toContain("--days 1");
+});

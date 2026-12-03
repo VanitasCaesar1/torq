@@ -117,13 +117,13 @@ function summaryLines(s: ReleaseSummary): string[] {
 }
 
 /** One table per release; one row per day, then the derived fields. */
-export function formatInsights(rows: InsightsRow[], now: Date = new Date()): string {
+export function formatInsights(rows: InsightsRow[], now: Date = new Date(), days?: number): string {
   const summaries = new Map(summarize(rows, now).map((s) => [s.releaseId, s]));
   const byRelease = groupByRelease(rows);
   const blocks: string[] = [];
   for (const [releaseId, releaseRows] of byRelease) {
-    const days = [...new Set(releaseRows.map((r) => r.day))].sort().reverse();
-    const table = days.map((day) => {
+    const dayList = [...new Set(releaseRows.map((r) => r.day))].sort().reverse();
+    const table = dayList.map((day) => {
       const dayRows = releaseRows.filter((r) => r.day === day);
       const total = (event: string): number => dayRows.filter((r) => r.event === event).reduce((n, r) => n + r.count, 0);
       const reasons = dayRows
@@ -134,6 +134,11 @@ export function formatInsights(rows: InsightsRow[], now: Date = new Date()): str
     });
     const summary = summaries.get(releaseId) as ReleaseSummary;
     blocks.push(`${releaseId}\n${formatTable(["day", ...COUNTED, "failure reasons"], table)}\n${summaryLines(summary).join("\n")}`);
+  }
+  if (days === 1) {
+    blocks.push(
+      "Note: --days 1 covers only today, so adoption (measured on yesterday, the latest complete UTC day) is n/a. Use --days 2 or more.",
+    );
   }
   return blocks.join("\n\n");
 }
@@ -159,7 +164,7 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
   for (const platform of platforms) {
     const rows = byPlatform.get(platform) ?? [];
     if (rows.length === 0) continue;
-    const text = formatInsights(rows, now);
+    const text = formatInsights(rows, now, days);
     blocks.push(platforms.length > 1 ? `== ${platform} ==\n${text}` : text);
   }
   ctx.out(blocks.length === 0 ? `No events in the last ${days} days on channel ${channel}.` : blocks.join("\n\n"));
