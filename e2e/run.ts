@@ -261,6 +261,75 @@ async function platformFlow(platform: Platform): Promise<void> {
   await rolloutScenario(platform, r2);
   await mismatchScenario(platform);
   await insightsScenario(platform, d, { r1, r2, r3, r3b });
+  await v4Scenario(platform, d, r2);
+}
+
+/** v4 behaviours: per-event validation, binary version guard, Torq.reportError, 24 h hash window, insights rates. */
+async function v4Scenario(platform: Platform, d: Device, baseline: string): Promise<void> {
+  section(`${platform} v4 behaviours`);
+  const uuid = () => crypto.randomUUID();
+  const day = utcToday();
+  const ev = (patch: Record<string, unknown> = {}) => ({ id: uuid(), type: "active", updateId: "embedded", day, ...patch });
+
+  await check("invalid events are dropped, not refused: eventsDropped counts them and the answer is still computed", async () => {
+    const events = [ev(), ev({ id: "nope" }), ev({ type: "from_the_future" }), ev({ day: "2026-13-99x" }), ev({ reason: "x".repeat(129) }), ev({ updateId: uuid() })];
+    const { status, body } = await launchBody(platform, installIdFor(1, "v4-drop"), { events });
+    assertEqual(status, 200, "status");
+    assertEqual([body.eventsDropped, body.eventsAccepted], [5, true], "eventsDropped/eventsAccepted");
+    assert(typeof body.action === "string", "action present");
+    const clean = await launchBody(platform, installIdFor(2, "v4-drop"), { events: [ev()] });
+    assertEqual(clean.body.eventsDropped, undefined, "no eventsDropped when nothing dropped");
+    const many = await launchBody(platform, installIdFor(3, "v4-drop"), { events: Array.from({ length: 45 }, () => ev()) });
+    assertEqual([many.status, many.body.eventsDropped], [200, 5], "45 events: first 40 kept");
+    const bad = await launchBody(platform, installIdFor(4, "v4-drop"), { events: "x" });
+    assertEqual(bad.status, 400, "bad top-level field is still 400");
+  });
+
+  await check("a never-seen binary version gets none on its first launch and the newer release afterwards", async () => {
+    const rNew = await world.publish(platform, { message: "e2e v4 guard" });
+    assertEqual((await launchBody(platform, installIdFor(1, "v4-bin"), { binaryVersion: "1.0.0" })).body.action, "update", "known binary is offered rNew");
+    const fresh = installIdFor(2, "v4-bin");
+    assertEqual((await launchBody(platform, fresh, { binaryVersion: "7.7.7/70" })).body.action, "none", "never-seen binary, first launch");
+    assertEqual((await launchBody(platform, fresh, { binaryVersion: "7.7.7/70" })).body.action, "none", "second launch: still nothing older than the binary");
+    const rNew2 = await world.publish(platform, { message: "e2e v4 guard 2" });
+    const after = await launchBody(platform, fresh, { binaryVersion: "7.7.7/70" });
+    assertEqual([after.body.action, JSON.parse(after.body.manifest).id], ["update", rNew2], "release created after first_seen is offered");
+    void rNew;
+    await world.rollbackEmbedded(platform);
+  });
+
+  await check("Torq.reportError inside the health window fails the update like an uncaught error", async () => {
+    const rErr = await world.publish(platform, { message: "e2e v4 reportError" });
+    const device = newDevice(platform, "v4-report", { hermesVersion: d.options.hermesVersion });
+    device.behaviors.set(rErr, "report_error");
+    await device.coldLaunch({ check: false });
+    assertEqual(await device.foreground(), ["update"], "offered");
+    const out = await device.coldLaunch();
+    assertEqual(out.reloads, 1, "reloaded to the previous release");
+    assert(device.state().failed.includes(rErr), "release marked failed");
+    await device.foreground();
+    assertEqual(sumRows(await world.insights(platform), rErr, "failed", "js_error"), 1, "insights counts failed/js_error");
+    await world.rollbackEmbedded(platform);
+  });
+
+  await check("a hash mismatch is rejected for 24 h only: sent in failedUpdateIds inside the window, not after", async () => {
+    const { failedUpdateIdsFor, REJECTED_WINDOW_MS } = await import("../packages/nitro-ui-torq/src/launch");
+    const now = Date.now();
+    const state = { failed: ["f1"], rejected: [{ id: "young", at: now - 3_600_000 }, { id: "old", at: now - REJECTED_WINDOW_MS - 1 }] };
+    assertEqual(failedUpdateIdsFor(state, now), ["f1", "young"], "window");
+    assertEqual(failedUpdateIdsFor(state, now + REJECTED_WINDOW_MS), ["f1"], "after 24 h the young one is retried");
+  });
+
+  if (world instanceof CliWorld) {
+    const cli = world;
+    await check("torq insights prints failure rate, adoption and not-yet-run lines", async () => {
+      const out = (await cli.mustTorq(["insights", "--platform", platform])).stdout;
+      assert(/failure rate: /.test(out), "failure rate line");
+      assert(/adoption|not yet run|active/i.test(out), "adoption / not-yet-run text");
+      return out.split("\n").filter((l) => /rate|adoption|not yet/i.test(l)).slice(0, 2).join(" | ");
+    });
+  }
+  void baseline;
 }
 
 async function rolloutScenario(platform: Platform, baseline: string): Promise<void> {

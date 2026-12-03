@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { checkForUpdate, createHealthGate, HEALTHY_AFTER_MS, type HealthGate } from "../../packages/nitro-ui-torq/src/launch";
+import { reportError, setReportSink } from "../../packages/nitro-ui-torq/src/report";
 import type { TorqNative, TorqState } from "../../packages/nitro-ui-torq/src/types";
 import { NativeBridge, type DeviceKind } from "./bridge";
 import { WORK } from "./paths";
@@ -13,6 +14,8 @@ export type Behavior =
   | "startup_throw"
   /** The update loads, then an uncaught JavaScript error arrives inside the health window. */
   | "js_error"
+  /** The update loads, then the app's own error boundary calls `Torq.reportError` inside the health window. */
+  | "report_error"
   /** Native loaded the update but the JavaScript that runs does not carry its id. */
   | "hook_miss";
 
@@ -183,6 +186,13 @@ export class Device {
     this.gate.onCommit();
     const behavior = this.lastLoaded ? (this.behaviors.get(this.lastLoaded) ?? "ok") : "ok";
     if (behavior === "js_error") this.gate.onError(new Error("boom"));
+    if (behavior === "report_error") {
+      // TorqProvider's wiring: the public Torq.reportError reaches the same gate as an uncaught error.
+      const gate = this.gate;
+      setReportSink((error) => gate.onError(error));
+      reportError(new Error("caught by an error boundary"));
+      setReportSink(null);
+    }
     if (reloadRequested) {
       // reloadRuntime(): the loader runs again in the same process, then the new runtime starts its own session.
       this.reloads += 1;
