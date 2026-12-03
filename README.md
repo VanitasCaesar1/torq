@@ -68,8 +68,8 @@ go back.
 
 ## Status
 
-Version 0.1.0, not released. Nothing is published to npm and no server is
-deployed to Cloudflare.
+Version 0.1.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
+and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq).
 
 Verified:
 
@@ -88,9 +88,19 @@ Verified:
   tarballs and a local server: embedded launch, update downloaded and run on the
   next launch, a failing update falling back to the previous release, and
   `rollback`, `rollback --to` and `rollback --embedded`.
+- A real Cloudflare account: `torq deploy` from the published tarballs created
+  the D1 database and R2 bucket, applied migrations and deployed the Worker.
+  Against it, `publish` refused an unseen framework id, a launch registered the
+  binary, a published update was served with a valid signature and a bundle
+  whose SHA-256 matched, insights counted the applied and active events, the
+  admin API refused a request without the token, and `rollback --embedded`
+  sent devices back to the embedded bundle.
+- Installing `torq-cli@0.1.0` and `nitro-ui-torq@0.1.0` from npm into a fresh
+  `create-nitro-ui@0.3.0` app: typecheck, `torq init`, `doctor` and
+  `nitro-ui prepare` pass.
 
-Not verified yet: a run on an Android device or emulator (a Release APK builds),
-a physical iPhone, and a deployment to a real Cloudflare account.
+Not verified yet: a run on an Android device or emulator (a Release APK builds)
+and a physical iPhone.
 
 ## Development
 
