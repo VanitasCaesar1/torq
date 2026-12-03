@@ -1,0 +1,1293 @@
+# Torq: over-the-air updates and update health for NitroUI apps
+
+*   **Author:** Chakravarthi Chintapatla
+*   **Status:** Approved for implementation (review findings resolved, see
+    `.egm/goldfish_review_report.md`)
+*   **Date:** 2026-12-03
+*   **Version:** v3 (re-audit fixes: embedded reload loop, `rejectUpdate`,
+    staged-update rollback, `loaded` in memory, cost model; see
+    `.egm/reaudit_design_report.md` and `.egm/reaudit_readiness_report.md`)
+
+--------------------------------------------------------------------------------
+
+## Overview
+
+Torq ships JavaScript-only updates to NitroUI apps without a store release, and
+counts how each update behaves on devices. It provides a subset of Expo's EAS
+Update and Update Insights: JavaScript updates, percentage rollouts, rollbacks,
+and per-update health counts. It targets apps built with NitroUI 0.3.x
+(Margelo's native React framework, `nitro-ui-*` packages on npm). It does not
+build or submit native binaries.
+
+Torq is open source under the MIT license and hosts nothing. Each developer
+deploys the Torq server to their own Cloudflare account with one CLI command.
+The Cloudflare free tier covers an app with up to about 25,000 daily active
+devices on a release day. The limit is 100,000 Worker requests a day (see "Cost
+model").
+
+Torq has four parts:
+
+1.  `nitro-ui-torq`: a NitroUI native module that apps install. It verifies and
+    stores updates, picks which bundle to load at launch, and goes back to the
+    last good bundle when an update fails.
+2.  `torq-server`: a Cloudflare Worker with a D1 database and an R2 bucket. It
+    stores releases, answers update checks, and counts update events.
+3.  `torq-cli` (command `torq`): deploys the server, builds and signs update
+    bundles, publishes them, and controls rollouts, rollbacks and reports.
+4.  A documentation site.
+
+Terms used throughout:
+
+*   **Framework id**: NitroUI release builds compile React and NitroUI's own
+    JavaScript to native code with Static Hermes (Hermes's ahead-of-time
+    compiler). The SHA-256 of that compiled JavaScript is the framework id. The
+    binary exposes it at runtime as `globalThis.__nitroUIFramework.id`.
+*   **App bytecode**: the app's own JavaScript, compiled by `hermesc` to Hermes
+    bytecode (`main.hbc` on iOS; the asset `main.js` on Android, which holds
+    bytecode despite its name). An update replaces only this file.
+*   **Embedded bundle**: the app bytecode that shipped inside the binary.
+
+## The Problem
+
+Fixing a JavaScript bug in a NitroUI app today needs a full store release. React
+Native and Expo developers use EAS Update or hot-updater for this. Neither works
+for NitroUI:
+
+*   NitroUI is not React Native. It has its own runtime, its own bundler (built
+    on Rolldown), and its own release format, so React Native update clients
+    cannot load its bundles.
+*   App bytecode only runs on a binary with the same framework id. App bytecode
+    throws at startup with "Rebuild the app and its bytecode with the same
+    native framework." when the ids differ.
+*   NitroUI has no update check, no runtime version and no rollback.
+
+Developers also need to know whether an update is safe: how many devices got
+it, how many run it, and how many went back because it failed.
+
+## Goals
+
+*   Setup for an existing app: install one package, add one call in
+    `AppDelegate.swift`, change the superclass of `MainActivity`, wrap the root
+    component in `<TorqProvider>`, paste one generated config block into
+    `Info.plist` and one into `AndroidManifest.xml`, and run `torq init` and
+    `torq deploy`.
+*   `torq publish` builds, signs and uploads an update for iOS and Android from
+    macOS on Apple Silicon or Linux x64, in one command.
+*   A device downloads a published update on one launch and runs it from the
+    next cold launch, or right away when the app calls `Torq.reload()`.
+*   An update causes at most one failed launch. A launch counts as healthy when
+    the root component has committed and no uncaught JavaScript error has
+    reached Torq in the first 5 seconds. If an update loads with an error,
+    crashes, or is not healthy, the device runs the last good bundle from the
+    next launch on and never retries that update.
+*   A device only runs bundles signed with one of the developer's keys, built
+    for its app id, platform and channel, and for its binary's framework id.
+*   Percentage rollouts, raising a rollout, stopping a rollout, rolling back to
+    an earlier release, and rolling back to the embedded bundle.
+*   Per-release daily counts of downloads, first healthy launches, active
+    devices, failures by reason, and JavaScript errors.
+
+## Non-Goals
+
+*   Native builds, store submission, or signing-credential management.
+*   A hosted Torq service, accounts, billing, or multiple tenants on one
+    deployment. One deployment serves the developer's own apps.
+*   Shipping images, fonts or SVGs that are not already in the binary. The
+    device rejects an update that needs one.
+*   Stack traces, source maps or symbolication. Torq counts errors; it does not
+    collect them.
+*   Deploy targets other than Cloudflare.
+*   Changes to NitroUI. Torq works with NitroUI 0.3.x as published. An upstream
+    proposal is written separately and is not required.
+*   Debug builds. In Debug, NitroUI loads from its dev server and Torq does not
+    change which bundle loads.
+
+## Critical User Journeys (CUJs)
+
+### CUJ 1: Set up Torq for an existing NitroUI app
+
+*   **Given**: a NitroUI 0.3.x app; a Cloudflare account with R2 enabled;
+    `bunx wrangler@4.170.0 login` done; Bun 1.4 or later.
+*   **When**: the developer
+    1.  runs `bun add nitro-ui-torq` and `bun add -d torq-cli`;
+    2.  runs `bunx torq init`, which writes `torq.json` and a signing key;
+    3.  runs `bunx torq deploy`, which creates the database, bucket and Worker
+        and prints the config blocks for `Info.plist` and
+        `AndroidManifest.xml`, filled with the server URL, app id, channel and
+        public key;
+    4.  pastes both blocks, adds `registerTorqLoader()` to `AppDelegate.swift`,
+        changes `MainActivity` to extend `TorqActivity`, wraps the root in
+        `<TorqProvider>`;
+    5.  ships a store build.
+*   **Then**: `GET <server>/v1/health` answers; the store build sends a launch
+    request on start; `torq doctor` lists the build's framework id as seen on
+    devices.
+
+### CUJ 2: Ship a JavaScript fix
+
+*   **Given**: CUJ 1 is done and devices run the store build.
+*   **When**: the developer fixes a bug and runs `bunx torq publish`.
+*   **Then**: for each platform the CLI builds the app bytecode, checks that its
+    framework id has been reported by devices, signs it, uploads it and prints
+    the release id. Devices download it on their next launch and run it from
+    the launch after that.
+
+### CUJ 3: A bad update is rolled back on the device
+
+*   **Given**: an update that throws during startup reaches some devices.
+*   **When**: a device launches the update and the launch is not healthy.
+*   **Then**: from the next launch the device runs the previous good bundle (or
+    the embedded bundle), never retries that update, and reports a `failed`
+    event with its reason. If a JavaScript error reaches Torq in the first
+    5 seconds, the app reloads at once instead of waiting for the next launch.
+    `torq insights` shows the failures.
+*   **On the embedded bundle**: there is no earlier bundle to go back to. An
+    error in the first 5 seconds is only counted as a `js_error` event, and the
+    app keeps running. It never reloads, so it cannot loop.
+
+### CUJ 4: Staged rollout and manual rollback
+
+*   **Given**: a new release.
+*   **When**: the developer runs `torq publish --rollout 10`, checks
+    `torq insights`, then runs `torq rollout <id> --percent 100`; or runs
+    `torq rollback` (or `torq rollback --embedded`).
+*   **Then**: about 10% of devices, chosen by a stable hash of their install id,
+    get the release; raising the percentage only adds devices; after
+    `torq rollback`, devices go to the next older eligible release, or to the
+    embedded bundle if there is none, on their next launch; after
+    `torq rollback --embedded`, every device goes to the embedded bundle. A
+    device that already downloaded the rolled-back release but has not run it
+    yet drops it too.
+
+### CUJ 5: Publishing an update that no binary can run
+
+*   **Given**: the developer upgraded NitroUI, or the app started using a NitroUI
+    export the store build does not use.
+*   **When**: they run `torq publish`.
+*   **Then**: the CLI finds that no device has reported the new framework id and
+    refuses, saying a store build is needed. `--force` publishes anyway; no
+    device will receive it, because the server only offers a release to devices
+    that report the same framework id. A missing native module is not caught at
+    publish time; JavaScript finds it on the device and calls
+    `Torq.rejectUpdate`. The device never stages the update, reports `failed`
+    with reason `incompatible` once, and the server stops offering it to that
+    device.
+
+## Technical Plan (Architecture)
+
+```text
+ developer machine or CI                       Cloudflare (developer's account)
+ ┌───────────────────────────┐                 ┌───────────────────────────────┐
+ │ torq CLI                  │  admin API      │ torq-server Worker            │
+ │  build: NitroUI split +   │ ──────────────▶ │  /v1/admin/*  (Bearer token)  │
+ │         hermesc           │                 │  /v1/launch   (public)        │
+ │  sign: ECDSA P-256        │                 │  /v1/bundles/:sha256 (public) │
+ └───────────────────────────┘                 │     D1: releases, binaries,   │
+                                               │         stats                 │
+                                               │     R2: bundle bytes          │
+                                               └──────▲───────────────▲────────┘
+ device                                               │ POST launch   │ GET bundle
+ ┌────────────────────────────────────────────────────┴───────────────┴───────┐
+ │ NitroUI app                                                                 │
+ │  native  TorqLoader (iOS) / TorqActivity (Android): pick the bundle         │
+ │          TorqStore: state file, staged updates, attempt counter             │
+ │          TorqVerify: signature, hash, bytecode header, compatibility        │
+ │  JS      TorqProvider: launch request, download, stage, health, errors      │
+ └─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Compatibility
+
+An update can run on a binary only if all of these hold:
+
+1.  **Same framework id.** The id depends on the NitroUI version, the platform,
+    the lockfile layout, the working directory of the bundler, and which
+    NitroUI exports the app uses. An update targets exactly one framework id.
+    The server only offers it to devices that report that id, and the device
+    checks it again before staging.
+2.  **Required native classes exist.** The publish step lists every
+    `getHybridClass("<key>")` string in the app code, except framework classes
+    (`HybridObject`, `NitroModulesProxy`, and keys starting with `core.`,
+    `renderer.`, `navigation.`, `networking.`, `dev.`). JavaScript checks
+    `NitroModulesProxy.hasHybridClass(key)` for each before staging.
+3.  **Required assets exist.** NitroUI names bundled images and fonts by
+    content hash (`nitro_image_<64 hex>`, `nitro_webp_<64 hex>`,
+    `nitro_font_<64 hex>`). The publish step lists every such name in the app
+    code. JavaScript checks images with `ImageFactory.hasResource(name)`; native
+    checks fonts (iOS `NSDataAsset(name:)`, since NitroUI stores fonts as
+    asset-catalog datasets; Android `resources.getIdentifier(name, "font",
+    packageName)`).
+4.  **Same Hermes bytecode version.** Native compares the update's bytecode
+    header with the embedded bundle's header (see "Native verification").
+
+Torq's own JavaScript reaches NitroUI classes only through
+`globalThis.NitroModulesProxy.getHybridClass(...)`, never through imports from
+`nitro-ui-renderer` or other framework packages, so adding or upgrading Torq
+does not change the app's framework id. The one exception is the
+`Application.reloadRuntime()` call, which is reached the same way
+(`getHybridClass("renderer.Application")`).
+
+### Bundle format
+
+An update is app bytecode plus a manifest and a signature.
+
+```text
+manifest: canonical JSON (UTF-8, keys sorted at every level, no whitespace,
+          optional fields left out when empty)
+{
+  "v": 1,
+  "id": "<UUIDv7, from Bun.randomUUIDv7()>",
+  "keyId": "<8 hex: first 4 bytes of SHA-256 of the public key's SPKI DER>",
+  "appId": "<[a-z0-9-]{1,64}>",
+  "platform": "ios" | "android",
+  "channel": "<[a-z0-9-]{1,64}>",
+  "frameworkId": "<64 hex>",
+  "bundle": { "sha256": "<64 hex>", "size": <integer bytes> },
+  "requires": { "classes": [...], "images": [...], "fonts": [...] },
+  "createdAt": "<ISO-8601 UTC>",
+  "message": "<optional, at most 200 chars>"
+}
+signature: base64url (no padding) of the 64-byte IEEE P1363 encoding (r || s,
+           32 bytes each) of an ECDSA P-256 / SHA-256 signature over the exact
+           UTF-8 bytes of the manifest string.
+```
+
+### Publish pipeline
+
+`torq publish` runs these steps for each platform (`--platform` defaults to
+`all`; `--channel` defaults to `torq.json` `channel`):
+
+1.  Read `torq.json`, `app.json` (`entry` defaults to `src/index.tsx`,
+    `reactCompiler` defaults to `true`, `ios.project` defaults to
+    `ios/NitroUI.xcodeproj`), and the private key (`TORQ_PRIVATE_KEY` or
+    `.torq/private-key.pem`).
+2.  Resolve NitroUI from the app: `cliDir` = directory of
+    `nitro-ui-cli/package.json` resolved from the app root; `bundlerDir` =
+    directory of `nitro-ui-bundler/package.json` resolved from `cliDir`;
+    `hermesDir` = directory of `nitro-hermes/package.json` resolved from
+    `bundlerDir`. Refuse unless the `nitro-ui-cli` version satisfies
+    `>=0.3.0 <0.4.0`.
+3.  Generate the release id.
+4.  In a child `bun` process whose working directory is the one the native
+    build uses (the app root for Android; for iOS the directory that contains
+    the Xcode project named by `app.json` `ios.project`), import
+    `<bundlerDir>/src/staticFramework.ts` by absolute path and call
+    `splitStaticFramework(join(root, entry), { mode: 'production', platform,
+    reactCompiler, assetCatalog | androidAssetsDirectory: <new temp directory>
+    })`. This is NitroUI's own, unexported split function, so the output matches
+    what the native build compiles. The child writes the `app` string to a temp
+    file and exits. The temp asset directory is deleted afterwards.
+5.  Read the framework id from the app code with the regex
+    `/framework\?\.id !== "([0-9a-f]{64})"/` (the check NitroUI writes at the
+    top of the app code). Fail if it does not match exactly once.
+6.  Scan the app code for required classes
+    (`/getHybridClass\(\s*["']([^"']+)["']\s*\)/g`) and asset names
+    (`/nitro_(?:image|webp|font)_[0-9a-f]{64}/g`).
+7.  Prepend `globalThis.__torqUpdateId="<id>";\n` to the app code, so the device
+    can check which bundle ran.
+8.  Compile with `<hermesDir>`'s `hermescPath` and NitroUI's flags: `-O -g0
+    -Xes6-block-scoping -Xasync-generators -emit-binary -out main.hbc main.js`.
+9.  Ask the server (`GET /v1/admin/binaries`) whether devices have reported this
+    framework id for this app and platform. If not, stop with an error naming
+    the id, unless `--force`. `--dry-run` stops here and prints the id, the
+    requirements and whether devices reported it; `torq doctor` is
+    `publish --dry-run`.
+10. Build the manifest, sign it, and send manifest, signature, bytecode and
+    rollout percentage in one admin request.
+
+### Server
+
+One Worker (`torq-server`), one D1 database, one R2 bucket. Only the app and the
+CLI call it, so it sends no CORS headers.
+
+#### Public endpoints
+
+*   `GET /v1/health` returns `{ "ok": true, "version": "<package version>" }`.
+*   `POST /v1/launch`: the update check and queued events in one request.
+    Request:
+
+    ```text
+    {
+      "appId": string, "platform": "ios"|"android", "channel": string,
+      "installId": UUID string,
+      "binaryVersion": string (at most 64 chars),
+      "frameworkId": 64 hex,
+      "currentUpdateId": UUID string | null,     // pending?.id ?? current?.id;
+                                                 // null: embedded bundle
+      "failedUpdateIds": [UUID, ...]  (at most 50),
+      "events": [ { "id": UUID, "type": "downloaded"|"applied"|"active"|
+                    "failed"|"js_error"|"hook_not_run",
+                    "updateId": UUID | "embedded",
+                    "reason"?: string, "day": "YYYY-MM-DD" }, ... ]
+                    (at most 40: the device sends its oldest 40)
+    }
+    ```
+
+    Response, with `Cache-Control: private, max-age=0`:
+
+    ```text
+    { "action": "none", "eventsAccepted": bool }
+    { "action": "update", "manifest": "<exact manifest string>",
+      "signature": "<base64url>", "bundleUrl": "/v1/bundles/<sha256>",
+      "eventsAccepted": bool }
+    { "action": "rollBackToEmbedded", "eventsAccepted": bool }
+    ```
+
+    The device resolves `bundleUrl` against its configured server URL.
+*   `GET /v1/bundles/:sha256` streams the bytecode from R2 with
+    `Cache-Control: public, max-age=31536000, immutable`, or 404.
+
+#### Choosing the response
+
+The **target** is the first eligible release among the 20 newest enabled
+releases (highest `seq` first) for (appId, platform, channel, frameworkId). A
+release is eligible when it is not in `failedUpdateIds` and its rollout includes
+the device. A device is in a release's rollout when
+`parseInt(sha256Hex(installId + ":" + releaseId).slice(0, 8), 16) % 100 <
+rolloutPercent`. Hashing with the release id picks an independent subset of
+devices for each release, and raising the percentage only adds devices.
+
+The device's `currentUpdateId` is the bundle it runs next: `pending?.id ??
+current?.id`, or null for the embedded bundle. The server compares the target
+with it.
+
+| Target | Device's `currentUpdateId` | Answer |
+| --- | --- | --- |
+| none | null (embedded) | `none` |
+| none | an update | `rollBackToEmbedded` |
+| release X | X | `none` |
+| release X | anything else | `update` with X |
+
+This one rule covers every rollback. Stopping a rollout or rolling back
+disables releases. A device that runs a disabled release, or has one staged,
+then gets the next eligible release or the embedded bundle.
+
+*   `rollBackToEmbedded`: native calls `resetToEmbedded()`, which clears
+    `current`, `previous` and `pending`.
+*   `update` with X when X is already `current` (the device had staged another
+    release that was then disabled): `stageUpdate` clears `pending` and writes
+    no files (see "Native verification").
+
+#### Admin endpoints
+
+All need `Authorization: Bearer <TORQ_ADMIN_TOKEN>`. The server compares the
+SHA-256 digests of the given and expected tokens byte by byte without an early
+exit.
+
+*   `POST /v1/admin/releases`: multipart form fields `manifest` (text),
+    `signature` (text), `bundle` (file), `rolloutPercent` (integer 1-100,
+    default 100). The server parses the manifest, checks the bundle's SHA-256
+    and size, puts the bundle in R2 under its hash if absent, and inserts the
+    release. It does not verify the signature: it does not hold the public key,
+    and devices verify.
+*   `GET /v1/admin/releases?appId&platform&channel&limit` (limit default 20,
+    max 100), newest first.
+*   `PATCH /v1/admin/releases/:id` with `{ "rolloutPercent"?: int, "enabled"?:
+    bool }`. `rolloutPercent` may only increase. `enabled: true` is allowed and
+    re-enables a release.
+*   `POST /v1/admin/rollback` with `{ appId, platform, channel, to?: releaseId
+    }`. With `to`: disables every release on that channel and platform with a
+    higher `seq` than `to`, and enables `to`. Without `to`: disables every
+    release on that channel and platform, so devices go back to the embedded
+    bundle. The CLI's `torq rollback --to <id>` sends `to`, and
+    `torq rollback --embedded` omits it. Plain `torq rollback` does not use this
+    endpoint: it disables only the newest enabled release with `PATCH` (see
+    "CLI").
+*   `GET /v1/admin/binaries?appId&platform` returns the framework ids devices
+    reported, with the first day seen.
+*   `GET /v1/admin/insights?appId&platform&channel&days` (days default 14, max
+    90) returns rows `{ releaseId, day, event, reason, count }` for the channel,
+    including the synthetic embedded id below.
+
+Errors are `{ "error": "<code>", "message": "<text>" }` with status 400
+(`invalid_request`, `hash_mismatch`, `size_mismatch`), 401 (`unauthorized`),
+404 (`not_found`), 405 (`method_not_allowed`), 409 (`duplicate_release`,
+`rollout_decrease`), or 500 (`internal`).
+
+#### D1 schema (`migrations/0001_init.sql`)
+
+```text
+CREATE TABLE releases (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  app_id TEXT NOT NULL, platform TEXT NOT NULL, channel TEXT NOT NULL,
+  framework_id TEXT NOT NULL,
+  manifest TEXT NOT NULL, signature TEXT NOT NULL,
+  bundle_sha256 TEXT NOT NULL, bundle_size INTEGER NOT NULL,
+  rollout_percent INTEGER NOT NULL DEFAULT 100,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  message TEXT, created_at TEXT NOT NULL      -- server time at insert
+);
+CREATE INDEX releases_target ON releases
+  (app_id, platform, channel, framework_id, enabled, seq);
+CREATE TABLE binaries (
+  app_id TEXT NOT NULL, platform TEXT NOT NULL, framework_id TEXT NOT NULL,
+  first_seen TEXT NOT NULL,
+  PRIMARY KEY (app_id, platform, framework_id)
+);
+CREATE TABLE stats (
+  release_id TEXT NOT NULL, day TEXT NOT NULL, event TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL,
+  PRIMARY KEY (release_id, day, event, reason)
+);
+```
+
+Events for the embedded bundle are stored under the synthetic release id
+`embedded:<appId>:<platform>:<channel>`, so they stay separate per app,
+platform and channel.
+
+#### Handling a launch request
+
+1.  Validate the body. On failure, answer 400.
+2.  Compute the answer with one query on `releases`: rows for (app_id,
+    platform, channel, framework_id) with `enabled = 1`, `ORDER BY seq DESC
+    LIMIT 20`. The Worker picks the first row that is not in `failedUpdateIds`
+    and whose rollout includes the device. A release more than 20 enabled
+    releases back is never served. The query reads at most 20 rows, so the read
+    cost of a launch does not grow as releases pile up.
+3.  In one `DB.batch`: `INSERT OR IGNORE` into `binaries` (writes nothing once
+    the row exists), and one upsert into `stats` per distinct (release, day,
+    event, reason) group in the events, adding the group's count. Events whose
+    `updateId` is neither `embedded` nor a release of this app are dropped.
+4.  If the batch fails, answer anyway with `eventsAccepted: false`; the device
+    keeps the events and sends them again.
+
+#### Cost model
+
+Per launch: 1 Worker request. Per device per new update: 1 more request for the
+bundle download.
+
+D1 rows written per device per day:
+
+*   An upsert that only raises `count` writes 1 row. The index entry is written
+    only when the row is first inserted, and that cost is shared by all devices
+    in the same group.
+*   `active`: 1 row (native queues it once a day, see `reportEvent`).
+*   Each state-change event (`downloaded`, `applied`): 1 row.
+*   `binaries`: nothing after the first launch ever (`INSERT OR IGNORE`).
+*   A normal day costs 1 row per device. A release day costs 3 rows.
+
+D1 rows read per launch: the `releases` query reads at most 20 rows, the
+`binaries` check reads about 1, and each upsert reads about 1. With 3 launches
+and a release day's upserts, that is about 66 rows per device per day in the
+worst case.
+
+Free-tier limits: 100,000 Worker requests, 100,000 D1 rows written and
+5,000,000 D1 rows read per day. With 3 launches per device per day:
+
+*   Requests: 3 per device on a normal day (about 33,000 devices), 4 on a
+    release day (25,000 devices).
+*   Writes: 3 per device on a release day (about 33,000 devices).
+*   Reads: about 66 per device (about 75,000 devices).
+
+Requests are the limit, so the safe ceiling is about 25,000 daily active devices
+on a release day. Above the limit, Cloudflare answers with errors until 00:00
+UTC. Devices treat that like any network error and keep running what they have.
+The Workers Paid plan ($5 a month) raises the limits beyond any app this design
+targets.
+
+### Device
+
+#### Native configuration
+
+Each platform carries one config block that `torq deploy` prints. It is part of
+the signed binary, so an update cannot change it.
+
+*   iOS `Info.plist`: key `Torq`, a dictionary with `Server` (URL), `AppId`,
+    `Channel`, and `PublicKeys` (array of strings `"<keyId>:<base64 SPKI DER>"`).
+*   Android `AndroidManifest.xml` `<application>`: `<meta-data>` entries
+    `dev.torq.SERVER`, `dev.torq.APP_ID`, `dev.torq.CHANNEL`, and
+    `dev.torq.PUBLIC_KEYS` (comma-separated `"<keyId>:<base64 SPKI DER>"`).
+
+Several keys allow key rotation: ship a binary with the old and new key, then
+sign with the new one.
+
+#### Storage
+
+Files live in `Application Support/torq/` (excluded from iCloud backup) on iOS
+and in `noBackupFilesDir/torq/` on Android, so a restored backup does not copy
+the install id or updates to another device.
+
+```text
+torq/state.json            written as a temp file, then renamed
+torq/updates/<id>/main.hbc never changed after it is written
+```
+
+```text
+state.json
+{
+  "v": 1,
+  "installId": "<UUID v4>",
+  "binaryKey": "<see below>",
+  "binaryFrameworkId": "<64 hex> | null",
+  "current":  { "id": "<id>", "frameworkId": "<64 hex>", "confirmed": bool,
+                "attempts": int } | null,
+  "previous": { "id": "<id>", "frameworkId": "<64 hex>" } | null,
+  "pending":  { "id": "<id>", "frameworkId": "<64 hex>" } | null,
+  "failed":   ["<id>", ...],          // at most 50, oldest dropped
+  "events":   [ <event>, ... ],       // at most 200, oldest dropped
+  "lastActiveDay": "YYYY-MM-DD" | null   // set when native queues `active`
+}
+```
+
+Two values live in process memory only and are never written to `state.json`:
+
+*   `launchRan`: false until `beginLaunch()` finishes in this process.
+*   `loaded`: the id native loaded in this process, or null for the embedded
+    bundle. It is null until `beginLaunch()` runs.
+
+`binaryKey` identifies the installed binary: on iOS
+`CFBundleShortVersionString + "/" + CFBundleVersion + "/" + <modification time
+of the executable, seconds>`; on Android `versionCode + "/" +
+PackageInfo.lastUpdateTime`. Including the file time or install time catches a
+new binary that reuses a build number.
+
+A missing, unreadable or unknown-version `state.json` is replaced by a fresh
+state with a new `installId`, and the embedded bundle loads.
+
+#### `beginLaunch()`: once per load, before any JavaScript
+
+1.  If `binaryKey` differs from the running binary: delete `updates/`, set
+    `current`, `previous`, `pending`, `binaryFrameworkId` to null and `failed`
+    to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`.
+2.  If `pending` is set: if `current` is confirmed, `previous = current`. Then
+    `current = pending` with `confirmed = false`, `attempts = 0`; clear
+    `pending`.
+3.  If `current` is unconfirmed and `attempts >= 1`: the last launch of this
+    update was not healthy. Apply **mark failed** with reason `not_marked`.
+4.  If `current` is set and `binaryFrameworkId` is known and differs from
+    `current.frameworkId`: apply **mark failed** with reason `incompatible`.
+5.  If `current` is unconfirmed: `attempts += 1`.
+6.  Set the in-memory `loaded` to `current.id` or null and `launchRan` to true,
+    save, and return the file to load: `updates/<current.id>/main.hbc`, or the
+    embedded bundle.
+
+**Mark failed (id, reason)**: add id to `failed`; queue a `failed` event with
+the reason; if `current.id == id`, set `current = previous` as confirmed with
+`attempts = 0` (or null if there is no `previous`) and `previous = null`; if
+`pending.id == id`, clear `pending`.
+
+The attempt limit is 1. If the OS kills the app in the first seconds for an
+unrelated reason, a good update is rolled back with reason `not_marked`. Torq
+accepts this to avoid repeated failed launches.
+
+#### Native verification (`stageUpdate`)
+
+`stageUpdate(manifest, signature, bundle, frameworkId)` first handles one
+special case: if the manifest parses and its `id` equals `current.id`, it clears
+`pending`, saves, and returns an empty string. It writes no files, queues no
+event and ignores the bundle (JavaScript passes an empty `ArrayBuffer`).
+Otherwise it checks, in order, and returns an empty string on success or the
+first failing reason:
+
+1.  The manifest parses and has `v == 1` (`invalid`).
+2.  `keyId` matches a configured key and the signature verifies over the exact
+    manifest bytes (`signature`). iOS: CryptoKit
+    `P256.Signing.PublicKey(derRepresentation:)` and
+    `P256.Signing.ECDSASignature(rawRepresentation:)`. Android:
+    `KeyFactory.getInstance("EC")` with `X509EncodedKeySpec`, and
+    `Signature.getInstance("SHA256withECDSA")` after converting r || s to DER
+    (each integer as unsigned, with a leading 0x00 when its high bit is set,
+    leading zeros trimmed). Both are available on NitroUI's minimums (iOS 16,
+    Android API 26).
+3.  `appId`, `platform` and `channel` equal the native config, and
+    `frameworkId` equals the `frameworkId` argument, which JavaScript reads
+    from `globalThis.__nitroUIFramework.id` (`incompatible`).
+4.  The bundle's size and SHA-256 equal the manifest (`hash`).
+5.  The bundle starts with the Hermes magic `C6 1F BC 03 C1 03 19 1F` and its
+    32-bit little-endian version at byte offset 8 equals the embedded bundle's
+    (`bytecode`).
+6.  Every `requires.fonts` name exists in the binary (`incompatible`).
+7.  The id is not in `failed` (`failed_before`).
+
+On success it writes `updates/<id>/main.hbc`, sets `pending`, stores
+`binaryFrameworkId = frameworkId`, and queues `downloaded`. On failure it
+applies **mark failed** with the reason, so the id goes into `failed` and is
+listed in `failedUpdateIds`, and the server stops offering it.
+
+#### iOS loader
+
+`registerTorqLoader()`, called from the app's `AppDelegate` in Release builds
+only, sets `NitroUIAppDelegate.devLoader = TorqLoader.shared`. `DevLoader` is a
+public NitroUI protocol meant for dev tools, with four members
+(`showLauncher(onAppLoaded:)`, `handleMemoryPressure()`, `bind(to:)`,
+`unbind(from:)`). When it is set, NitroUI sends cold launch and every
+`reloadRuntime()` through `showLauncher`.
+
+`showLauncher(onAppLoaded:)`:
+
+1.  Release the current `JSRuntime` (a Static Hermes compiled unit can belong
+    to one runtime at a time).
+2.  Call `beginLaunch()`.
+3.  Create a `JSRuntime` and run the returned file with
+    `runJavaScript(fromFileURL:sourceURL:)`.
+4.  If that throws and the file was an update: release the runtime, apply
+    **mark failed** with `load_error`, set `loaded` to the bundle that loads
+    next (`current?.id` after mark failed, or null for the embedded bundle),
+    save, and go back to step 3 with the new `current` (which is `previous` or
+    the embedded bundle).
+5.  If the embedded bundle throws, call `fatalError`, as NitroUI does.
+6.  Call `onAppLoaded()`.
+
+`handleMemoryPressure` forwards to the live runtime; `bind` and `unbind` do
+nothing. Loading stays synchronous inside `didFinishLaunching`, as NitroUI's own
+Release path is, so the launch screen stays up.
+
+Risk: NitroUI may rename or restrict `DevLoader`. Torq declares the NitroUI
+versions it supports and `torq publish` checks them.
+
+#### Android activity
+
+`NitroActivity.startBundled()` is private. It reads the `bundleAsset` property
+twice, copies the asset `main.js` to `filesDir/main.js`, creates a `JSRuntime`,
+and evaluates the copy. `JSRuntime`'s constructor calls
+`context.applicationContext` (through `HybridNetworking.initialize`) after the
+copy and before the evaluation. `TorqActivity : NitroActivity` uses that order:
+
+*   The arm/hook logic lives in a plain Kotlin class, `TorqLoadHook`, with no
+    Android dependency, so the JVM can test it. `TorqActivity` delegates to it:
+    *   `onBundleAssetRead()` sets `armed = true`. The `bundleAsset` getter calls
+        it and returns `"main.js"`. It has no other effect, so reading the
+        getter twice is harmless.
+    *   `shouldInstall(stack: Array<StackTraceElement>): Boolean` returns true,
+        and sets `armed = false`, only when `armed` is true and the stack
+        contains `com.margelo.nitroui.runtime.JSRuntime.<init>` (NitroUI's
+        ProGuard rules keep that name). Otherwise it returns false.
+*   `getApplicationContext()` calls `shouldInstall(Thread.currentThread()
+    .stackTrace)`. If it returns true, `TorqActivity` calls `beginLaunch()`
+    once, and if an update should load, writes its bytes over `filesDir/main.js`
+    (temp file, then rename). Otherwise it does nothing.
+*   If NitroUI changes this order, the hook does not fire, `beginLaunch()` does
+    not run, and the embedded bundle loads. The update is not applied, and
+    nothing is marked failed. `markHealthy` sees that `beginLaunch()` did not
+    run in this process, skips the `hook_miss` check and queues one
+    `hook_not_run` event. The `binaryKey` check is skipped for that launch too.
+*   If the hook fires at the wrong moment, JavaScript detects that the running
+    bundle is not the one native loaded (see `markHealthy`) and native marks
+    the update failed with `hook_miss`.
+*   An error from `evaluateFile` cannot be caught from outside NitroUI, so it
+    ends the process. The attempt counter rolls the update back on the next
+    launch.
+
+Torq's Kotlin compiles into NitroUI's runtime module, as every Nitro module's
+Kotlin does. It references no `internal` NitroUI symbols, so renaming them does
+not break compilation. It does depend on the private call order above.
+
+#### JavaScript (`nitro-ui-torq`)
+
+```text
+<TorqProvider><App/></TorqProvider>
+useTorq(): { currentUpdateId: string | null, isEmbedded: boolean }
+Torq.reload(): void      // NitroModulesProxy.getHybridClass('renderer.Application').reloadRuntime()
+```
+
+In Release builds (`NitroModulesProxy.buildType === 'release'`), `TorqProvider`
+does this once per JavaScript runtime:
+
+1.  Installs error capture: an error boundary around its children, guards on
+    timers, `requestAnimationFrame` and microtasks, and
+    `HermesInternal.enablePromiseRejectionTracker` for unhandled rejections,
+    following `nitro-ui-harness/src/uncaught.ts`. It does not wrap
+    `console.error`: errors that the app or NitroUI already handled and logged
+    do not count. Only uncaught errors do.
+2.  After the first commit and 5 seconds with no captured error, calls
+    `markHealthy(globalThis.__torqUpdateId ?? undefined, frameworkId)`. Nitro's
+    optional converter accepts `undefined` and rejects `null`, so it never
+    passes `null`. If an error is captured first, what happens depends on the
+    running bundle:
+    *   An update is running (`globalThis.__torqUpdateId !== undefined`): calls
+        `reportFailure("js_error")`, then `Torq.reload()`, which loads the
+        previous good bundle.
+    *   The embedded bundle is running: calls `reportEvent` with a `js_error`
+        event and keeps running. It does not call `Torq.reload()`, because that
+        would run the same bundle again and loop. It skips `markHealthy` for
+        this run.
+
+    Errors after the launch is healthy are counted as `js_error` events without
+    a reason, through `reportEvent`.
+3.  Reads native config and state with `getState()` and calls
+    `reportEvent({ "event": "active" })`. Native ignores it if `lastActiveDay`
+    is already today (UTC).
+4.  Sends `POST /v1/launch` with a 10-second timeout. It sends
+    `currentUpdateId` as `pending?.id ?? current?.id ?? null` from the state,
+    and the oldest 40 queued events; the rest go on later launches. On a
+    response with `eventsAccepted: true`, calls `dropEvents` with the ids it
+    sent.
+5.  On `update`:
+    *   If the manifest's id equals `current.id` in the state, calls
+        `stageUpdate` with an empty `ArrayBuffer`, which only clears `pending`.
+    *   Otherwise checks the manifest's `frameworkId`, required classes and
+        required images. If a check fails, calls
+        `rejectUpdate(manifest, "incompatible")` and stops.
+    *   Otherwise downloads the bundle with `fetch` and calls `stageUpdate`.
+
+    On `rollBackToEmbedded`: calls `resetToEmbedded()`.
+6.  Ignores network errors.
+
+Native `reportEvent(eventJson)`: JavaScript sends `{ "event": <type>,
+"updateId"?: string, "reason"?: string }`. Native fills `id` (a new UUID) and
+`day` (today, UTC), and writes `event` as the queued event's `type`. If
+`updateId` is absent it uses `loaded`, or `embedded` when `loaded` is null. If
+the event is `active` and `lastActiveDay` is already today, native ignores it;
+otherwise queuing `active` sets `lastActiveDay` to today.
+
+Native `markHealthy(ranUpdateId, frameworkId)`: stores `binaryFrameworkId`. If
+`launchRan` is false (`beginLaunch()` did not run in this process), it queues
+one `hook_not_run` event for `embedded` and returns. Otherwise, if
+`ranUpdateId` (with `undefined` counting as null) differs from `loaded`, it
+applies **mark failed** to `loaded` with `hook_miss`. Otherwise, if `current` is
+unconfirmed, it sets `confirmed = true`, `attempts = 0`, and queues `applied`.
+It then deletes update directories other than `current`, `previous` and
+`pending`.
+
+Native `reportFailure(reason)`: if `launchRan` and `loaded` is an update,
+applies **mark failed** to `loaded`; otherwise does nothing. JavaScript calls it
+only when an update is running.
+
+Native `rejectUpdate(manifest, reason)`: parses the `id` from the manifest and
+applies **mark failed** to it with `reason`, so the id goes into `failed`, a
+`failed` event is queued, and `pending` is cleared if it holds that id. It never
+rolls back what is running: if the id equals `current.id`, or the manifest does
+not parse, it does nothing.
+
+Native `resetToEmbedded()`: sets `current`, `previous` and `pending` to null.
+The running session keeps its bytecode; the next load uses the embedded bundle.
+
+#### Native module spec (`src/Torq.nitro.ts`)
+
+A static Nitro class, the same form as `nitro-ui-dev`'s `DevBundles`
+(`export declare class X extends HybridObject` with `static` methods, Swift
+`static func`, Kotlin `companion object`), registered as `torq.Torq`:
+
+```text
+static getState(): string                      // state.json plus native config, as JSON
+static markHealthy(ranUpdateId: string | undefined, frameworkId: string): void
+static reportFailure(reason: string): void
+static rejectUpdate(manifest: string, reason: string): void
+static reportEvent(eventJson: string): void   // { event, updateId?, reason? }
+static dropEvents(idsJson: string): void
+static stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer,
+                   frameworkId: string): string
+static resetToEmbedded(): void
+static hasFont(name: string): boolean
+```
+
+All methods run on the main thread. `stageUpdate` hashes and verifies the
+bundle synchronously; for a 1-3 MB bundle this is estimated at under 20 ms.
+
+### CLI
+
+Package `torq-cli`, command `torq`, runs on Bun. `torq.json`:
+`{ "appId": string, "channel": string, "server": string | null, "workerName":
+string }`.
+
+*   `torq init`: runs without prompts. Writes `torq.json` (`appId` from
+    `app.json` `name` in lowercase, `channel: "production"`, `server: null`,
+    `workerName: "torq"`). Generates a P-256 key pair into
+    `.torq/private-key.pem` and `.torq/public-key.txt`. Adds `.torq/` to
+    `.gitignore`.
+*   `torq deploy`: runs `bunx wrangler@4.170.0` with these steps, failing with
+    the wrangler output on any error:
+    1.  `whoami` (exit code only).
+    2.  `d1 list --json`; if there is no `<workerName>` database,
+        `d1 create <workerName>`. Read its `uuid` from `d1 list --json`.
+    3.  `r2 bucket list`; if `<workerName>-bundles` is missing,
+        `r2 bucket create <workerName>-bundles`. If wrangler says R2 is not
+        enabled, print how to enable it in the dashboard.
+    4.  Write `.torq/server/wrangler.jsonc` (name, `main: "worker.js"`,
+        `compatibility_date: "2026-11-01"`, D1 binding `DB` with
+        `migrations_dir: "migrations"`, R2 binding `BUNDLES`) and copy the
+        bundled `worker.js` and `migrations/` next to it.
+    5.  `d1 migrations apply DB --remote`.
+    6.  `deploy`; read the URL with `/https:\/\/\S+\.workers\.dev/`.
+    7.  If `.torq/admin-token` is missing, generate 32 random bytes as hex and
+        save it. Pipe it to `secret put TORQ_ADMIN_TOKEN`.
+    8.  Save the URL to `torq.json` and print the `Info.plist` and
+        `AndroidManifest.xml` blocks.
+*   `torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
+    [--message <m>] [--force] [--dry-run]`.
+*   `torq doctor`: same as `torq publish --dry-run`.
+*   `torq releases [--platform] [--channel] [--limit 20]`: a table of id,
+    platform, created, rollout, enabled, message.
+*   `torq rollout <releaseId> (--percent <n> | --stop | --resume)`.
+*   `torq rollback --platform <p> [--channel <c>] [--to <releaseId> | --embedded]`:
+    *   With no flag, disables the newest enabled release for the channel and
+        platform (`PATCH` with `enabled: false`), so devices fall to the next
+        eligible release, or to the embedded bundle if there is none.
+    *   `--to` calls the admin rollback with `to`.
+    *   `--embedded` calls the admin rollback without `to`, which disables every
+        release on the channel and platform.
+*   `torq insights [--platform] [--channel] [--days 14]`: one table per release
+    with columns day, downloaded, applied, active, failed, js_error, and a
+    failure-reason summary.
+*   Admin calls read `TORQ_ADMIN_TOKEN` or `.torq/admin-token`. Publish reads
+    `TORQ_PRIVATE_KEY` or `.torq/private-key.pem`.
+
+### Documentation site
+
+`apps/docs`: Next.js with fumadocs, the same stack as NitroUI's own docs site,
+statically exported for GitHub Pages under the base path `/torq`. Pages: home,
+getting started, client setup, publishing, rollouts and rollbacks, insights,
+self-hosting and costs, how it works, CLI reference, limitations. Every page
+footer says Torq is not affiliated with Margelo. Visual tokens live in the docs
+app's theme file.
+
+## Alternatives Considered
+
+### Alternative A: Adopt the Expo Updates protocol
+
+*   **Pros**: a documented spec with existing self-hosted servers.
+*   **Cons**: multipart responses, X.509 signing and an asset model built for
+    React Native.
+*   **Reason for Rejection**: its asset model does not apply to NitroUI, whose
+    assets are native resources, and its signing adds client code with no
+    benefit here.
+
+### Alternative B: Reuse hot-updater's server
+
+*   **Pros**: MIT, has a Cloudflare plugin, rollouts and rollback.
+*   **Cons**: coupled to React Native; its license adds a "Powered by" notice
+    for hosted use.
+*   **Reason for Rejection**: Torq needs 3 public and 6 admin endpoints; writing
+    them costs less than adapting a React Native server.
+
+### Alternative C: Wait for an upstream NitroUI hook
+
+*   **Pros**: no reliance on `DevLoader` or the Android call order; Android load
+    errors become catchable.
+*   **Cons**: depends on Margelo's review, with no existing relationship.
+*   **Reason for Rejection**: it would block the first release on a third party.
+    The proposal is written (`docs/upstream/nitro-ui-bundle-hooks.md`) and can
+    replace the workaround later.
+
+### Alternative D: Android `ResourcesLoader` overlay
+
+*   **Pros**: uses only public Android API, no call-order dependence.
+*   **Cons**: API 30 and later only (NitroUI supports API 26); untested whether
+    `AssetManager.open` consults the loader under AppCompat.
+*   **Reason for Rejection**: does not cover API 26-29 and is unverified.
+
+### Alternative E: Copy NitroUI's split into Torq
+
+*   **Pros**: lets Torq add bundler plugins, needed for shipping new assets.
+*   **Cons**: drifts from NitroUI's code; needs pinning and a drift test.
+*   **Reason for Rejection**: the first version adds no plugins, so importing
+    NitroUI's installed `splitStaticFramework` gives the same output with no
+    drift.
+
+### Alternative F: Public `bundleStaticFramework` only
+
+*   **Pros**: a public, exported function.
+*   **Cons**: no way to add the `__torqUpdateId` line, and no access to the app
+    code for the requirement scan.
+*   **Reason for Rejection**: Torq needs the app code before compilation.
+
+### Alternative G: Full native-module fingerprint
+
+*   **Pros**: catches a changed native method with an unchanged class name.
+*   **Cons**: both sides must list every member of every class identically.
+*   **Reason for Rejection**: framework id plus class presence covers NitroUI
+    upgrades and added native modules.
+
+### Alternative H: A developer-declared runtime version string
+
+*   **Pros**: simple and familiar from EAS.
+*   **Cons**: a human can forget to bump it, and a wrong value makes devices
+    load bytecode that throws at startup.
+*   **Reason for Rejection**: the framework id is computed, so it cannot be
+    forgotten.
+
+### Alternative I: Client-side release selection from a cacheable catalog
+
+*   **Pros**: the check can be cached at the edge.
+*   **Cons**: events would need a second request, and rollout logic would live
+    in Swift, Kotlin or JavaScript on every device.
+*   **Reason for Rejection**: one request per launch with server-side selection
+    costs less and keeps rollout logic in one place.
+
+### Alternative J: Attempt limit of 2
+
+*   **Pros**: survives one unrelated OS kill.
+*   **Cons**: a crashing update crashes twice.
+*   **Reason for Rejection**: one failed launch is the documented promise.
+
+### Alternative K: Workers Analytics Engine for events
+
+*   **Pros**: built for event volume.
+*   **Cons**: reading needs a separate API token and the SQL API; data expires
+    after 3 months.
+*   **Reason for Rejection**: with daily `active` events, D1 counters fit the
+    free tier and keep history.
+
+## Risks & Mitigations
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| Many JavaScript changes alter the framework id (a newly used NitroUI export, a lockfile change). | Those fixes need a store build. | `torq publish` refuses with the id and the reason; docs explain what changes the id. The verification plan measures how often realistic app-only changes keep the id. |
+| The iOS bundler working directory differs from Xcode's. | Every iOS update gets the wrong id and is never offered. | The CLI uses the Xcode project's directory; `torq doctor` compares with device-reported ids; the verification plan builds a Release app and compares. |
+| NitroUI changes the Android call order or `DevLoader`. | Updates stop applying (Android) or Torq stops compiling (iOS). | Supported-version check in the CLI; `hook_miss` and `hook_not_run` reporting; upstream proposal. |
+| More than 20 enabled releases exist for one framework id. | The oldest ones are never served. | The launch query reads only the 20 newest enabled releases, which keeps D1 reads bounded; docs tell developers to disable old releases; `torq rollback --to <id>` makes that release the newest enabled one. |
+| Anyone can call `/v1/launch`. | Fake insight counts; the free tier's daily limit can be used up, which pauses update checks until 00:00 UTC. | Events are aggregated and only accepted for real releases; devices keep working without the server; docs explain the Workers rate-limiting binding. |
+| Admin token or server compromised. | An attacker can serve any older release signed by the developer for the same app, platform, channel and framework id, or disable releases. They cannot run unsigned code. | Signature check on device; token is 256-bit random; docs explain rotation with `wrangler secret put`. |
+| Signing key lost or leaked. | Lost: no more updates until a new binary ships. Leaked: attacker can sign updates. | Several public keys per binary; docs explain rotation and keeping the key in CI secrets. |
+| App Store and Play policies on downloaded code. | Store rejection. | Updates contain only JavaScript bytecode run by the app's own engine, the same model as EAS Update; docs link the relevant guideline sections. |
+| R2 must be enabled in the Cloudflare dashboard. | `torq deploy` fails. | `deploy` detects the error and prints the fix. |
+
+## Non-Functional Requirements
+
+*   **Security**: see Native verification and Risks. The server uses the random
+    install id only to compute rollout membership and does not store it. It
+    stores framework ids and daily counters. No user ids, IP addresses or
+    device models are stored.
+*   **Availability**: network errors, server errors and Cloudflare limits never
+    block launch.
+*   **Cost**: see Cost model.
+*   **Rollback**: the device rolls back after one unhealthy launch; a developer
+    rolls back with one command.
+
+## Additional Resources
+
+*   `.egm/research/nitro-ui-map.md`, `.egm/research/publish-and-runtime-version.md`,
+    `.egm/research/native-client.md`, `.egm/research/server-protocol-costs.md`.
+*   NitroUI source, checked against the published 0.3.0 packages:
+    `/Volumes/Seagate/Code/nitro-ui`.
+
+## Future Improvements
+
+*   Ship new images and fonts in updates (`ImageLoader` with `ArrayBuffer`
+    sources, `Fonts.registerFont`); needs a bundler plugin and therefore a copy
+    of the split.
+*   Source maps and symbolicated errors.
+*   Automatic server-side rollback when a release's failure rate passes a
+    threshold.
+*   Docker deploy target.
+
+--------------------------------------------------------------------------------
+
+## Detailed Implementation Plan
+
+Bun workspace monorepo. All TypeScript packages use `strict: true`.
+`torq-protocol` and `torq-server` have no runtime dependencies. `torq-cli`
+bundles `torq-protocol` at build time, finds `nitro-ui-bundler` and
+`nitro-hermes` in the app's install (see Publish pipeline step 2), and runs
+`wrangler@4.170.0` with `bunx`. The work is split into phases; each phase ends
+with a command that must pass.
+
+### Phase 1: Workspace and protocol
+
+Exit: `bun install && bun run typecheck && bun test packages/torq-protocol`.
+
+#### 1. `package.json` (Create)
+
+Root: `private: true`, workspaces `packages/*` and `apps/*`, scripts
+`typecheck` (`tsc -b`), `test` (each package's tests), `build` (server then CLI
+then docs).
+
+#### 2. `tsconfig.base.json`, `tsconfig.json` (Create)
+
+Strict, `module: esnext`, `moduleResolution: bundler`, `target: es2022`,
+`types: ["bun-types"]` where needed; root `tsconfig.json` starts with an empty `references` list. Each package's
+item below adds its own reference, in the phase that creates the package, so
+`tsc -b` passes at the end of every phase.
+
+#### 3. `LICENSE`, `.gitignore` (Create); `README.md` (Modify)
+
+MIT license, copyright Chakravarthi Chintapatla. `.gitignore`: `node_modules`,
+`.torq/`, `dist/`, `.next/`, `out/`, `.wrangler/`. README: what Torq is, the
+setup steps from CUJ 1, links to the docs, `assets/logo.svg`, and "Torq is not
+affiliated with Margelo or NitroUI."
+
+#### 4. `.github/workflows/ci.yml` (Create)
+
+On push and pull request, two jobs:
+
+*   `linux`: install Bun 1.4, `bun install`, `bun run typecheck`,
+    `bun run test`.
+*   `macos` (added in Phase 4, item 29): a macOS runner with Java 17 runs
+    `swift test --package-path packages/nitro-ui-torq/tests/swift` and
+    `./gradlew test` in `packages/nitro-ui-torq/tests/kotlin`. `swift test` with
+    CryptoKit needs macOS.
+
+#### 5. `packages/torq-protocol/package.json`, `tsconfig.json` (Create)
+
+Name `torq-protocol`, `private: true`, `exports: { ".": "./src/index.ts" }`. Adds its
+reference to the root `tsconfig.json`.
+
+#### 6. `packages/torq-protocol/src/manifest.ts` (Create)
+
+`Manifest` type; `canonicalJson(value)`; `parseManifest(text): Manifest` that
+validates every field against the rules in "Bundle format" and throws
+`ManifestError`; `sha256Hex(bytes)` with WebCrypto.
+
+#### 7. `packages/torq-protocol/src/signing.ts` (Create)
+
+`generateKeyPair(): Promise<{ privatePem, publicSpkiBase64, keyId }>`,
+`signManifest(text, privatePem): Promise<string>`,
+`verifyManifest(text, signature, publicSpkiBase64): Promise<boolean>`,
+`keyIdOf(spkiBytes)`. WebCrypto only.
+
+#### 8. `packages/torq-protocol/src/rollout.ts` (Create)
+
+`inRollout(installId, releaseId, percent): Promise<boolean>` as in "Choosing the
+response".
+
+#### 9. `packages/torq-protocol/src/api.ts`, `src/index.ts` (Create)
+
+Types for every request and response in "Server", the event and reason string
+unions, `validateLaunchRequest(body): LaunchRequest` with the limits in "Public
+endpoints" (strings at most 128 chars unless stated), and the error codes.
+
+#### 10. `packages/torq-protocol/test/*.test.ts` (Create)
+
+Canonical JSON is independent of key insertion order and leaves out empty
+optional fields; sign then verify succeeds; a one-byte change to the manifest
+fails; `inRollout` returns the same result for the same inputs, never removes a
+device when the percent rises, and puts 8-12% of 10,000 random ids in a 10%
+rollout; validation rejects each bad field.
+
+#### 11. `packages/torq-protocol/test/vectors/signing.json` (Create)
+
+Generated by a script in the same folder (`generate-vectors.ts`): 20 cases of
+{ publicSpkiBase64, manifest, signature }, including signatures whose r or s
+starts with 0x00 or has its high bit set, plus 3 invalid cases. Used by the
+Swift and Kotlin tests in Phase 4.
+
+### Phase 2: Server
+
+Exit: `bun run --cwd packages/torq-server test && bun run --cwd
+packages/torq-server build`.
+
+#### 12. `packages/torq-server/package.json`, `tsconfig.json`, `vitest.config.ts`, `wrangler.test.jsonc` (Create)
+
+Name `torq-server`, `private: true`. Dev dependencies: `vitest@3`,
+`@cloudflare/vitest-pool-workers@0.23.0`, `wrangler@4.170.0`,
+`@cloudflare/workers-types`. Tests run inside workerd with a local D1 (the real
+migration applied) and a local R2, so they exercise the real SQL. Adds its
+reference to the root `tsconfig.json`.
+
+#### 13. `packages/torq-server/src/index.ts` (Create)
+
+`export default { fetch }`; routes by method and path; returns the error shape
+from "Admin endpoints".
+
+#### 14. `packages/torq-server/src/launch.ts`, `bundles.ts`, `admin.ts`, `auth.ts` (Create)
+
+The behavior in "Server". Handlers use `env.DB` (D1) and `env.BUNDLES` (R2)
+directly. `version` for `/v1/health` comes from a build-time define.
+
+#### 15. `packages/torq-server/migrations/0001_init.sql` (Create)
+
+The DDL in "D1 schema".
+
+#### 16. `packages/torq-server/build.ts` (Create)
+
+`Bun.build` of `src/index.ts` to `dist/worker.js` (ESM, one file, minified),
+defining the version.
+
+#### 17. `packages/torq-server/test/*.test.ts` (Create)
+
+Each row of the decision table; a device whose `currentUpdateId` is a staged
+release that was then disabled gets `none` or `rollBackToEmbedded` as the table
+says; a framework id with 25 enabled releases is served from the newest 20 only;
+a device with another framework id gets
+`none`; ids in `failedUpdateIds` are skipped; 10% rollout over 1,000 install ids
+gives 70-130 devices; rollback with and without `to`; a `hook_not_run` event is accepted and counted; `--stop` makes devices on
+that release get `rollBackToEmbedded`; rollout decrease is 409; bad token is
+401; hash and size mismatches are 400; a launch with 40 distinct events
+succeeds and the counts in insights equal the events posted; events for an
+unknown release are dropped; embedded events go to the synthetic id.
+
+### Phase 3: CLI
+
+Exit: `bun run --cwd packages/torq-cli test && bun run --cwd packages/torq-cli
+build`.
+
+#### 18. `packages/torq-cli/package.json`, `tsconfig.json`, `build.ts` (Create)
+
+Name `torq-cli`, `bin: { "torq": "dist/bin.js" }`, files `dist/`. `build.ts`
+bundles `src/bin.ts` (with `torq-protocol`) for the Bun target, and copies
+`../torq-server/dist/worker.js` and `../torq-server/migrations/` into
+`dist/server/`. Adds its reference to the root `tsconfig.json`.
+
+#### 19. `packages/torq-cli/src/bin.ts`, `args.ts`, `config.ts`, `api.ts` (Create)
+
+Entry with `node:util` `parseArgs`, per-command `--help`, exit code 1 with one
+line on errors. `config.ts` reads and writes `torq.json`, finds the app root
+(nearest folder with `app.json`), and reads secrets. `api.ts` wraps the admin
+endpoints.
+
+#### 20. `packages/torq-cli/src/commands/{init,deploy,publish,releases,rollout,rollback,insights}.ts` (Create)
+
+As in "CLI". `doctor` maps to `publish --dry-run` in `bin.ts`.
+
+#### 21. `packages/torq-cli/src/bundle/{resolve,split-child,build,scan,hermes}.ts` (Create)
+
+Publish pipeline steps 2 to 8. `split-child.ts` is the script run in the child
+process.
+
+#### 22. `packages/torq-cli/test/*.test.ts` (Create)
+
+Argument parsing; `rollback` with no flag sends `PATCH enabled: false` for the
+newest enabled release, `--to` calls the admin rollback with `to`, and
+`--embedded` calls it without `to`; `init` writes the expected files; `scan` finds classes and
+assets and excludes framework classes; framework-id extraction on a sample of
+NitroUI's app wrapper; publish against a stub admin server with a fake bundle
+(the split and hermes steps injected); when `NITRO_UI_EXAMPLE` points at a
+NitroUI app, a real Android and iOS build whose framework id must match the id
+NitroUI's own `bundleStaticFramework` produces for the same app.
+
+### Phase 4: Client module
+
+Exit: `bun run --cwd packages/nitro-ui-torq test` (generates the Nitro code, then
+runs `bun test`) and `swift test --package-path
+packages/nitro-ui-torq/tests/swift` and `./gradlew test` run in
+`packages/nitro-ui-torq/tests/kotlin`.
+
+#### 23. `packages/nitro-ui-torq/package.json`, `tsconfig.json`, `nitro.json`, `Package.swift` (Create)
+
+`package.json`: name `nitro-ui-torq`, `type: module`, `exports` `./src/index.ts`,
+`imports` `#nitro/*` → `./nitrogen/generated/shared/javascript/*.cjs`,
+peer dependencies `nitro-core` `1.0.0-alpha.nightly.137.gd4793c40b8b8` (exact,
+NitroUI 0.3.0's version) and `react`. Dev dependencies `nitrogen` and
+`nitro-core`, both pinned exactly to `1.0.0-alpha.nightly.137.gd4793c40b8b8`.
+Scripts: `"specs": "bun run --bun nitrogen"` and `"test": "bun run specs && bun
+test"`, so generation runs as a step before the tests (and so in CI).
+`nitrogen/generated/` is committed, as in `nitro-ui-dev`, so `tsc -b` resolves
+`#nitro/Torq` and Swift and Kotlin find `HybridTorqSpec`. Run `bun run specs`
+after any change to `Torq.nitro.ts`. The package adds its reference to the root
+`tsconfig.json`. `nitro.json`:
+
+```text
+{ "environment": "bare", "cxxNamespace": ["torq"],
+  "apple": { "moduleName": "Torq" },
+  "android": { "namespace": ["torq"], "cxxLibName": "Torq" },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "tests"] }
+```
+
+`Package.swift`: NitroUI's module template with name `Torq`, plus products
+`NitroUIRuntime` from `nitro-ui-runtime`, as in `nitro-ui-dev`.
+
+#### 24. `packages/nitro-ui-torq/src/Torq.nitro.ts`, `index.ts`, `TorqProvider.tsx`, `launch.ts`, `errors.ts` (Create)
+
+The spec in "Native module spec" and the behavior in "JavaScript". `launch.ts`
+holds the provider logic as plain functions with the native module passed in,
+so it can be tested.
+
+#### 25. `packages/nitro-ui-torq/ios/{HybridTorq,TorqLoader,TorqStore,TorqVerify,TorqConfig}.swift` (Create)
+
+`TorqStore` and `TorqVerify` use only Foundation and CryptoKit, so they compile
+outside NitroUI for tests. `TorqLoader` and `HybridTorq` depend on NitroUI.
+
+#### 26. `packages/nitro-ui-torq/android/src/main/java/com/margelo/nitro/torq/{HybridTorq,TorqActivity,TorqLoadHook,TorqStore,TorqVerify,TorqConfig}.kt` (Create)
+
+The package path follows Nitro's required `com.margelo.nitro.<namespace>`
+convention. `TorqStore` and `TorqVerify` use only `java.*` and `org.json`, and
+`TorqLoadHook` uses only the Kotlin standard library, so they compile outside
+NitroUI for tests. `TorqActivity` delegates its `bundleAsset` getter and its
+`getApplicationContext()` check to `TorqLoadHook`.
+
+#### 27. `packages/nitro-ui-torq/tests/vectors/begin-launch.json` (Create)
+
+Cases of { state before, running binaryKey, expected state after, expected file
+}: fresh state; binary change; pending promotion with confirmed and unconfirmed
+current; unconfirmed with attempts 1 (rollback to previous, and to embedded);
+framework id mismatch; corrupt file; event cap; failed cap; `loaded` is not
+written to `state.json`.
+
+A second file, `tests/vectors/operations.json`, has the same shape for the other
+native calls: `stageUpdate` with an id equal to `current.id` clears `pending`
+and writes no file; `rejectUpdate` on a pending id, on the current id (does
+nothing) and on an unparseable manifest; `markHealthy` with and without
+`beginLaunch()` having run (`hook_not_run`), and with a mismatched id
+(`hook_miss`); the iOS fallback leaves `loaded` at the bundle actually loaded;
+`reportEvent` queues `active` once per day and fills `id` and `day`;
+`reportFailure` on the embedded bundle does nothing.
+
+#### 28. `packages/nitro-ui-torq/tests/swift/Package.swift`, `Tests/TorqTests.swift` (Create)
+
+A SwiftPM package that compiles `../../ios/TorqStore.swift` and
+`TorqVerify.swift` (symlinked sources) and runs the vectors from items 11 and
+27.
+
+#### 29. `packages/nitro-ui-torq/tests/kotlin/` (Create)
+
+A Gradle JVM project with a committed Gradle wrapper (`gradlew` and
+`gradle/wrapper/`). It compiles `TorqStore.kt`, `TorqVerify.kt` and
+`TorqLoadHook.kt` from the Android source folder. Test dependencies: JUnit and
+`org.json:json` (a plain JVM has no `org.json`). Run it with `./gradlew test`
+from that folder. It runs the same vectors, plus `TorqLoadHook` tests:
+
+*   Reading the getter twice (`onBundleAssetRead()`) runs no launch logic.
+*   `shouldInstall` with a stack that has no `JSRuntime.<init>` frame returns
+    false and stays armed.
+*   With that frame it returns true once, then false.
+*   Without a prior `onBundleAssetRead()` it returns false.
+
+This item also adds the `macos` job to `ci.yml` (item 4).
+
+#### 30. `packages/nitro-ui-torq/test/launch.test.ts` (Create)
+
+`bun test` with a fake native module:
+
+*   Healthy path on the embedded bundle passes `undefined`, never `null`, to
+    `markHealthy`.
+*   Error before healthy with an update running: calls `reportFailure` then
+    `reload`.
+*   Error before healthy on the embedded bundle: queues `js_error`, never calls
+    `reload` (no loop).
+*   `console.error` calls do not count as errors.
+*   Network failure is ignored; `eventsAccepted: false` keeps events.
+*   A queue of 60 events sends the oldest 40.
+*   `currentUpdateId` is `pending?.id ?? current?.id ?? null`.
+*   `update` with a missing class, image or wrong `frameworkId` calls
+    `rejectUpdate(manifest, "incompatible")` and neither downloads nor stages.
+*   `update` for the id that is `current` calls `stageUpdate` with an empty
+    buffer and does not download.
+*   `hook_miss` and `hook_not_run` are native and covered by item 27.
+
+### Phase 5: Docs and upstream proposal
+
+Exit: `bun run --cwd apps/docs build` produces `apps/docs/out/index.html`.
+
+#### 31. `apps/docs/**` (Create)
+
+As in "Documentation site". Adds its reference to the root `tsconfig.json`.
+
+#### 32. `docs/upstream/nitro-ui-bundle-hooks.md` (Create)
+
+For the Torq maintainer to propose to NitroUI: `bundleFile()` and
+`onBundleFailed()` on `NitroActivity`, an overridable bundle URL on
+`NitroUIAppDelegate`, and a Release error listener in `nitro-core`, with diff
+sketches from `.egm/research/native-client.md`.
+
+### Existing files, no change
+
+`assets/logo.svg` (wordmark, dark), `assets/logo-white.svg` (wordmark for dark
+backgrounds), `assets/logo-blue.svg` (wordmark in brand blue), `assets/icon.svg`
+(app icon).
+
+### Verification Plan
+
+*   **Build and types**: `bun run typecheck`; the build of each package.
+*   **Unit and integration**: the exit command of each phase.
+*   **NitroUI end to end (manual, one platform at a time on this machine)**:
+    create a NitroUI 0.3.0 app with `bunx create-nitro-ui@0.3.0`, add Torq,
+    build Release for the iOS Simulator, run the server with `wrangler dev`
+    (allow local networking in `Info.plist` for the test build), and check:
+    *   the device reports its framework id, and `torq doctor` prints the same id
+        (settles the iOS working-directory question);
+    *   a published update runs: `useTorq().currentUpdateId` equals the release
+        id after one relaunch;
+    *   an update that throws at startup is rolled back: after one relaunch
+        `currentUpdateId` is null and `torq insights` shows `failed` with
+        `load_error`;
+    *   then the same on an Android emulator with a minified Release APK
+        (settles the call-order question under R8). An update that throws at
+        startup kills the process on Android, so expect `failed` with
+        `not_marked` after the next launch, not `load_error`;
+    *   an update staged and then disabled before it runs is dropped on the next
+        launch, and `torq rollback` returns the device to the next eligible
+        release.
+*   **Framework-id stability**: on the created app, make 10 app-only changes
+    (text, a new screen, a new hook, a new dependency without native code) and
+    record which ones keep the framework id. Put the result in the docs.
