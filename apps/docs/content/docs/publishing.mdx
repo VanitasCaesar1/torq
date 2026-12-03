@@ -42,10 +42,10 @@ Before it stages an update, the device checks the signature against the keys in 
 
 The framework id is the SHA-256 of the compiled NitroUI and React code in your binary. An update only runs on a binary with the same id. The id depends on:
 
-- the NitroUI version and the platform;
-- the lockfile layout;
-- the bundler's working directory;
-- which NitroUI exports the app uses.
+- the NitroUI and React versions;
+- the lockfile layout and where `node_modules` sits relative to the bundler's working directory (the framework code carries relative file paths; the working directory is the app folder for Android and the Xcode project's folder for iOS, which is why the two platforms have different ids);
+- which React and NitroUI exports the app imports, unless you use the [framework pin](/docs/framework-pin);
+- whether the React Compiler is on, unless you use the pin (compiled code imports `react/compiler-runtime`).
 
 If you upgrade NitroUI, or the app starts using an export the store build does not use, no device has the new id. `torq publish` refuses and says a store build is needed. `--force` publishes anyway, but no device receives the release, because the server only offers a release to devices that report the same framework id.
 
@@ -53,26 +53,26 @@ A missing native module is not caught at publish time. The device finds it, neve
 
 ## What changes the framework id
 
-The table lists changes made one at a time to an app created with `bunx create-nitro-ui@0.3.0`, with `torq doctor` run after each. 8 of 14 changes kept the framework id on both platforms, so those can ship as updates. The other 6 need a store build.
+The table lists changes made one at a time to an app created with `bunx create-nitro-ui@0.3.0`, with `torq doctor` run after each. Without the pin 8 of 14 changes kept the framework id on both platforms, so those can ship as updates, and the other 6 need a store build. With the [framework pin](/docs/framework-pin) (`torq pin`, which `torq init` runs for you) all 14 kept it. Each "with pin" column compares with the pinned app's own id: adding the pin changes the id once, so the first pinned binary has to go through the store.
 
-| Change | Kind | iOS framework id | Android framework id |
-| --- | --- | --- | --- |
-| Change a visible text string | text | kept | kept |
-| Change styling values (font size, colour, layout) | style | kept | kept |
-| Add a new screen and a third tab | new screen | kept | kept |
-| Add a custom hook in its own file that uses useState and useEffect | new hook (new APIs) | **changed** | **changed** |
-| Add a custom hook built only from useMemo (a React API the app already imports) | new hook (known API) | kept | kept |
-| Import useState, a React API the app did not import before | new React API | **changed** | **changed** |
-| Add React context and a reducer (pure JS state) | new state | **changed** | **changed** |
-| Add a pure-JavaScript dependency (dayjs) | new dependency | kept | kept |
-| Add a larger pure-JavaScript dependency (zod) | new dependency | kept | kept |
-| Add a new SVG image asset and use it | new asset | kept (requires now: 3 classes, 2 images, 0 fonts) | kept (requires now: 3 classes, 4 images, 0 fonts) |
-| Use a framework component the app did not use before (TextInput) | other framework API | **changed** | **changed** |
-| Add logging and a timer effect | side effect | **changed** | **changed** |
-| Rename a component and reorder imports (no behaviour change) | refactor | kept | kept |
-| Turn the React Compiler off in app.json | build setting | **changed** | **changed** |
+| Change | Kind | iOS, no pin | Android, no pin | iOS, with pin | Android, with pin |
+| --- | --- | --- | --- | --- | --- |
+| Change a visible text string | text | kept | kept | kept | kept |
+| Change styling values (font size, colour, layout) | style | kept | kept | kept | kept |
+| Add a new screen and a third tab | new screen | kept | kept | kept | kept |
+| Add a custom hook in its own file that uses useState and useEffect | new hook (new APIs) | **changed** | **changed** | kept | kept |
+| Add a custom hook built only from useMemo (a React API the app already imports) | new hook (known API) | kept | kept | kept | kept |
+| Import useState, a React API the app did not import before | new React API | **changed** | **changed** | kept | kept |
+| Add React context and a reducer (pure JS state) | new state | **changed** | **changed** | kept | kept |
+| Add a pure-JavaScript dependency (dayjs) | new dependency | kept | kept | kept | kept |
+| Add a larger pure-JavaScript dependency (zod) | new dependency | kept | kept | kept | kept |
+| Add a new SVG image asset and use it | new asset | kept (requires now: 3 classes, 2 images, 0 fonts) | kept (requires now: 3 classes, 4 images, 0 fonts) | kept (requires now: 3 classes, 2 images, 0 fonts) | kept (requires now: 3 classes, 4 images, 0 fonts) |
+| Use a framework component the app did not use before (TextInput) | other framework API | **changed** | **changed** | kept | kept |
+| Add logging and a timer effect | side effect | **changed** | **changed** | kept | kept |
+| Rename a component and reorder imports (no behaviour change) | refactor | kept | kept | kept | kept |
+| Turn the React Compiler off in app.json | build setting | **changed** | **changed** | kept | kept |
 
-NitroUI builds the framework chunk from the framework packages and whatever of them the app imports, so a change moves the id when it changes that chunk. In this run that was every change that made the app import a React or NitroUI export it had not imported before, and turning the React Compiler off. Edits to text, styles, screens, hooks built from APIs already imported, assets and pure-JavaScript dependencies kept it. A new asset keeps the id but changes what the update requires: it must already exist in the installed binary, so an update that needs a new image is rejected on devices as `incompatible`. The data is from the end-to-end run in `e2e/RESULTS.md`; your app and NitroUI version may differ, so run `torq doctor` after a change.
+NitroUI builds the framework chunk from the framework packages and whatever of them the app imports, so a change moves the id when it changes that chunk. Without the pin that was every change that made the app import a React or NitroUI export it had not imported before, and turning the React Compiler off. Edits to text, styles, screens, hooks built from APIs already imported, assets and pure-JavaScript dependencies kept it either way. A new asset keeps the id but changes what the update requires: it must already exist in the installed binary, so an update that needs a new image is rejected on devices as `incompatible`. The data is from the end-to-end run in `e2e/RESULTS.md`; your app and NitroUI version may differ, so run `torq doctor` after a change.
 
 ## Releases and store builds
 

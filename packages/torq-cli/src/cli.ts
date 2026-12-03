@@ -2,6 +2,7 @@ import { commandHelp, parseCommand, topLevelHelp } from "./args";
 import { realBuildDeps, type BuildDeps } from "./bundle/build";
 import { runDeploy, findServerFiles, runWrangler, type DeployDeps } from "./commands/deploy";
 import { runInit } from "./commands/init";
+import { runPin } from "./commands/pin";
 import { runInsights } from "./commands/insights";
 import { publishOptions, runPublish } from "./commands/publish";
 import { runReleases } from "./commands/releases";
@@ -40,7 +41,10 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
     }
     switch (parsed.command) {
       case "init":
-        await runInit(ctx);
+        await runInit(ctx, parsed.values["no-pin"] === true);
+        break;
+      case "pin":
+        await runPin(ctx);
         break;
       case "deploy":
         await runDeploy(ctx, deps.deploy());

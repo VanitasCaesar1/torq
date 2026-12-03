@@ -19,6 +19,12 @@ The `torq` command runs on Bun. Run `torq <command> --help` for a command's opti
 
 Writes `torq.json` (the `appId` is the lowercase `name` from `app.json`, the channel is `production`) and generates a P-256 signing key pair in `.torq/private-key.pem` and `.torq/public-key.txt`, plus a backup pair in `.torq/backup-private-key.pem` and `.torq/backup-public-key.txt`. Move the backup private key offline and delete the local copy; `torq deploy` lists both public keys so the app trusts either. It refuses to run if keys already exist. Adds `.torq/` to `.gitignore`. It asks no questions.
 
+It then runs [`torq pin`](#torq-pin) so the app entry imports the framework pin. `torq init --no-pin` skips that. If the dependencies are not installed yet, it prints a note and you run `torq pin` later.
+
+### torq pin
+
+Writes `src/torq-framework-pin.ts` (next to the app entry) from the installed React and NitroUI packages and adds `import './torq-framework-pin'` as the first line of the entry. Run it again after upgrading React or NitroUI. It lists every entry point and runtime export of `react`, `nitro-ui-core`, `nitro-ui-navigation`, `nitro-ui-renderer` and `nitro-ui-runtime`, using NitroUI's own bundler, so it needs no network. See [Framework pin](/docs/framework-pin).
+
 ### torq deploy
 
 Creates the D1 database, R2 bucket and Worker, applies migrations, sets the admin token, saves the server URL and prints the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
@@ -38,7 +44,7 @@ Builds, signs and uploads an update. See [Publishing](/docs/publishing).
 torq doctor [--platform ios|android|all] [--channel <c>]
 ```
 
-Same as `torq publish --dry-run`: prints the framework id, the requirements, whether devices reported the id, and the signing keyId (from your private key) with whether `.torq/public-key.txt` has that keyId. A keyId that is not in a binary's key list makes devices reject your updates with reason `signature`.
+Same as `torq publish --dry-run`: prints the framework id, the requirements, whether devices reported the id, and the signing keyId (from your private key) with whether `.torq/public-key.txt` has that keyId. A keyId that is not in a binary's key list makes devices reject your updates with reason `signature`. It also prints a `framework pin:` line: current, missing, not imported by the entry, or stale (React or NitroUI changed since `torq pin` ran).
 
 ### torq releases
 

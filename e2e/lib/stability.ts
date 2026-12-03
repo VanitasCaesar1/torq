@@ -181,8 +181,20 @@ function changes(): Change[] {
   ];
 }
 
-/** Applies each change to the app on its own, runs `torq doctor`, and puts the app back. Returns Markdown. */
-export async function measureFrameworkStability(root: string, how: string): Promise<string> {
+interface PassRow {
+  change: Change;
+  ids: Ids | null;
+  note: string;
+}
+
+interface Pass {
+  baseline: Ids;
+  rows: PassRow[];
+  failures: string[];
+}
+
+/** Applies each change to the app on its own, runs `torq doctor`, and puts the app back. */
+async function runPass(root: string, label: string): Promise<Pass> {
   const watched = ["package.json", "bun.lock", "app.json", ...(await walk(join(root, "src"))).map((f) => relative(root, f))];
   const snapshot = new Map<string, string>();
   for (const file of watched) snapshot.set(file, await read(root, file));
@@ -194,13 +206,11 @@ export async function measureFrameworkStability(root: string, how: string): Prom
     for (const [file, text] of snapshot) await write(root, file, text);
   };
 
-  console.log("\n== framework id stability (10+ app-only changes)");
+  console.log(`\n== framework id stability, ${label} (${changes().length} app-only changes)`);
   const baseline = await doctor(root);
-  const rows: string[] = [];
-  let kept = 0;
-  const all = changes();
+  const rows: PassRow[] = [];
   const failures: string[] = [];
-  for (const change of all) {
+  for (const change of changes()) {
     let note = "";
     let ids: Ids | null = null;
     try {
@@ -208,7 +218,7 @@ export async function measureFrameworkStability(root: string, how: string): Prom
       ids = await doctor(root);
     } catch (error) {
       note = `error: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`;
-      failures.push(`${change.name}: ${note}`);
+      failures.push(`${label}, ${change.name}: ${note}`);
     }
     await restore();
     if (change.dependency) {
@@ -216,41 +226,73 @@ export async function measureFrameworkStability(root: string, how: string): Prom
       await must(["bun", "install"], { cwd: root, log: join(LOGS, "stability-bun-install.log") });
     }
     const back = await doctor(root);
-    if (back.ios !== baseline.ios || back.android !== baseline.android) failures.push(`${change.name}: baseline did not return after restoring`);
+    if (back.ios !== baseline.ios || back.android !== baseline.android) failures.push(`${label}, ${change.name}: baseline did not return after restoring`);
+    rows.push({ change, ids, note });
     if (ids) {
-      const ios = ids.ios === baseline.ios;
-      const android = ids.android === baseline.android;
-      if (ios && android) kept++;
-      const req = (p: "ios" | "android") => (ids!.requires[p] === baseline.requires[p] ? "" : ` (requires now: ${ids!.requires[p]})`);
-      rows.push(`| ${change.name} | ${change.kind} | ${ios ? "kept" : "**changed**"}${req("ios")} | ${android ? "kept" : "**changed**"}${req("android")} |`);
-      console.log(`  ${ios && android ? "kept   " : "CHANGED"}  ${change.name}`);
-    } else {
-      rows.push(`| ${change.name} | ${change.kind} | ${note} | ${note} |`);
-      console.log(`  ERROR    ${change.name}  ${note}`);
-    }
+      const same = ids.ios === baseline.ios && ids.android === baseline.android;
+      console.log(`  ${same ? "kept   " : "CHANGED"}  ${change.name}`);
+    } else console.log(`  ERROR    ${change.name}  ${note}`);
   }
+  return { baseline, rows, failures };
+}
+
+const PIN_IMPORT = /^import '\.\/torq-framework-pin'\n/m;
+
+/** Removes the pin (file and import) from an app that `torq init` pinned. Returns whether it was pinned. */
+async function unpin(root: string): Promise<boolean> {
+  const pin = join(root, "src/torq-framework-pin.ts");
+  const entry = await read(root, "src/index.tsx");
+  const pinned = existsSync(pin) || PIN_IMPORT.test(entry);
+  await rm(pin, { force: true });
+  await write(root, "src/index.tsx", entry.replace(PIN_IMPORT, ""));
+  return pinned;
+}
+
+/**
+ * Measures each of the app-only changes twice, on the app without the framework pin and with it
+ * (`torq pin`), and puts the app back as it found it. Returns Markdown.
+ */
+export async function measureFrameworkStability(root: string, how: string): Promise<string> {
+  const wasPinned = await unpin(root);
+  const plain = await runPass(root, "without the pin");
+  await must(["bun", CLI_BIN, "pin"], { cwd: root });
+  const pinned = await runPass(root, "with the pin");
+  if (!wasPinned) await unpin(root);
+
+  const cell = (row: PassRow, base: Ids, p: "ios" | "android"): string => {
+    if (!row.ids) return row.note;
+    const kept = row.ids[p] === base[p];
+    const req = row.ids.requires[p] === base.requires[p] ? "" : ` (requires now: ${row.ids.requires[p]})`;
+    return `${kept ? "kept" : "**changed**"}${req}`;
+  };
+  const rows = plain.rows.map((row, i) => {
+    const other = pinned.rows[i] as PassRow;
+    return `| ${row.change.name} | ${row.change.kind} | ${cell(row, plain.baseline, "ios")} | ${cell(row, plain.baseline, "android")} | ${cell(other, pinned.baseline, "ios")} | ${cell(other, pinned.baseline, "android")} |`;
+  });
+  const count = (pass: Pass) => pass.rows.filter((r) => r.ids && r.ids.ios === pass.baseline.ios && r.ids.android === pass.baseline.android).length;
+  const total = plain.rows.length;
+  const failures = [...plain.failures, ...pinned.failures];
   const text = [
     "## Framework-id stability",
     "",
     `App: ${how}. Baseline framework ids (from \`torq doctor\`):`,
     "",
-    `- ios \`${baseline.ios}\`, requires ${baseline.requires.ios}`,
-    `- android \`${baseline.android}\`, requires ${baseline.requires.android}`,
+    `- without the pin: ios \`${plain.baseline.ios}\`, requires ${plain.baseline.requires.ios}; android \`${plain.baseline.android}\`, requires ${plain.baseline.requires.android}`,
+    `- with the pin (\`torq pin\`): ios \`${pinned.baseline.ios}\`, requires ${pinned.baseline.requires.ios}; android \`${pinned.baseline.android}\`, requires ${pinned.baseline.requires.android}`,
     "",
-    "Each change below was applied to the baseline app on its own, \`torq doctor\` was run, and the app was restored (the baseline ids came back every time unless a failure is listed under the table).",
+    "Each change below was applied to the baseline app on its own, \`torq doctor\` was run, and the app was restored (the baseline ids came back every time unless a failure is listed under the table). Each \"with the pin\" cell compares with the pinned baseline.",
     "",
-    "| Change | Kind | iOS framework id | Android framework id |",
-    "| --- | --- | --- | --- |",
+    "| Change | Kind | iOS, no pin | Android, no pin | iOS, with pin | Android, with pin |",
+    "| --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
-    `${kept} of ${all.length} changes kept the framework id on both platforms.`,
+    `Without the pin ${count(plain)} of ${total} changes kept the framework id on both platforms; with the pin ${count(pinned)} of ${total} did.`,
     "",
-    "Reading the table: NitroUI builds the framework chunk from the framework packages and whatever of them the app imports, so a change moves the id when it changes that chunk. In this run that was every change that made the app import a React or NitroUI export it had not imported before, and turning the React Compiler off. Edits to text, styles, screens, hooks built from APIs already imported, assets and pure-JavaScript dependencies kept it.",
+    "Reading the table: NitroUI builds the framework chunk from the framework packages and whatever of them the app imports, so a change moves the id when it changes that chunk. Without the pin that is every change that makes the app import a React or NitroUI export it had not imported before, and turning the React Compiler off (the compiled code imports `react/compiler-runtime`). The pin imports every entry point of the framework packages, so the chunk no longer depends on what the app imports. Edits to text, styles, screens, hooks built from APIs already imported, assets and pure-JavaScript dependencies keep it either way.",
     ...(failures.length ? ["", "Problems:", ...failures.map((f) => `- ${f}`)] : []),
     "",
   ].join("\n");
   if (failures.length > 0) console.log(`  problems:\n    ${failures.join("\n    ")}`);
   await writeFile(join(LOGS, "stability.md"), text);
-  void existsSync;
   return text;
 }

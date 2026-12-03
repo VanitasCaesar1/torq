@@ -160,3 +160,5 @@ Torq.reload()
 ## Framework ids
 
 Torq's own JavaScript reaches NitroUI classes only through `globalThis.NitroModulesProxy.getHybridClass(...)`. Adding or upgrading Torq does not change your app's framework id.
+
+`torq init` also writes `src/torq-framework-pin.ts` and imports it first in your app entry, so that importing new React or NitroUI exports later does not change the id either. It adds about 0.15 to 0.18 MB to the binary and about 2.4 KB to each update. Read [Framework pin](/docs/framework-pin) before you ship the first build, and run `torq init --no-pin` if you do not want it.
