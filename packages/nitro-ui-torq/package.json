@@ -1,8 +1,28 @@
 {
   "name": "nitro-ui-torq",
   "version": "0.1.0",
-  "description": "Over-the-air updates for NitroUI apps.",
+  "description": "Over-the-air updates for NitroUI apps: a NitroUI native module and <TorqProvider>.",
   "license": "MIT",
+  "keywords": [
+    "torq",
+    "ota",
+    "over-the-air",
+    "updates",
+    "nitroui",
+    "nitro-ui",
+    "nitro-module",
+    "react",
+    "hermes"
+  ],
+  "homepage": "https://github.com/OWNER/torq#readme",
+  "bugs": {
+    "url": "https://github.com/OWNER/torq/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/torq.git",
+    "directory": "packages/nitro-ui-torq"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -10,6 +30,23 @@
   },
   "imports": {
     "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
+  },
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "files": [
+    "src",
+    "ios",
+    "android/src",
+    "nitrogen/generated",
+    "nitro.json",
+    "Package.swift"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest"
   },
   "peerDependencies": {
     "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
@@ -24,6 +61,7 @@
   },
   "scripts": {
     "specs": "bun run --bun nitrogen",
-    "test": "bun run specs && bun test"
+    "test": "bun run specs && bun test",
+    "prepublishOnly": "echo 'Publish the tarball made by `bun run pack` (see RELEASING.md), not this directory.' && exit 1"
   }
 }
