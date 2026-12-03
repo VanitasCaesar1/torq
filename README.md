@@ -99,8 +99,15 @@ Verified:
   `create-nitro-ui@0.3.0` app: typecheck, `torq init`, `doctor` and
   `nitro-ui prepare` pass.
 
-Not verified yet: a run on an Android device or emulator (a Release APK builds)
-and a physical iPhone.
+- Android Emulator (API 36, arm64), Release APK of a `create-nitro-ui@0.3.0`
+  app built with `torq-cli@0.1.0` and `nitro-ui-torq@0.1.0` from npm, talking to
+  the real Cloudflare server: embedded launch, an update downloaded and run on
+  the next launch, a crashing update falling back to the previous release (the
+  server counted it as `js_error`), `rollback --to` and `rollback --embedded`.
+  Adding `TorqProvider` and `useTorq` kept the framework id, as `torq pin`
+  intends.
+
+Not verified yet: a physical iPhone or Android phone.
 
 ## Development
 
