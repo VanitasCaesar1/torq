@@ -15,6 +15,25 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run test
+  pack-smoke:
+    # Packs torq-cli and nitro-ui-torq, installs the tarballs into a fresh create-nitro-ui@0.3.0 app and runs
+    # typecheck, `torq init|doctor|publish --dry-run` against a local wrangler dev server and `nitro-ui prepare`.
+    # Nothing is published.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - run: bun install --frozen-lockfile
+      - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-pack-smoke"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pack-smoke
+          path: |
+            dist/packs/*.tgz
+            ${{ runner.temp }}/torq-pack-smoke/logs
   macos:
     runs-on: macos-latest
     steps:

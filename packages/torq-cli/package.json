@@ -1,14 +1,49 @@
 {
   "name": "torq-cli",
   "version": "0.1.0",
+  "description": "CLI for Torq: deploy the server, publish, roll out and roll back over-the-air updates for NitroUI apps.",
   "license": "MIT",
+  "keywords": [
+    "torq",
+    "ota",
+    "over-the-air",
+    "updates",
+    "nitroui",
+    "nitro-ui",
+    "react",
+    "hermes",
+    "cloudflare"
+  ],
+  "homepage": "https://github.com/OWNER/torq#readme",
+  "bugs": {
+    "url": "https://github.com/OWNER/torq/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/torq.git",
+    "directory": "packages/torq-cli"
+  },
   "type": "module",
-  "bin": { "torq": "dist/bin.js" },
-  "files": ["dist/"],
-  "engines": { "bun": ">=1.4.0" },
+  "bin": {
+    "torq": "dist/bin.js"
+  },
+  "files": [
+    "dist/bin.js",
+    "dist/split-child.js",
+    "dist/pin-child.js",
+    "dist/server"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest"
+  },
   "scripts": {
     "test": "bun test",
-    "build": "bun run build.ts"
+    "build": "bun run build.ts",
+    "prepublishOnly": "echo 'Publish the tarball made by `bun run pack` (see RELEASING.md), not this directory.' && exit 1"
   },
   "devDependencies": {
     "torq-protocol": "workspace:*"

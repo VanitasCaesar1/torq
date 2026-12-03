@@ -11,7 +11,9 @@
     "typecheck": "tsc -b",
     "test": "bun run --filter '!torq-e2e' --elide-lines 0 test",
     "build": "bun run --cwd packages/torq-server build && bun run --cwd packages/torq-cli build && bun run --cwd apps/docs build",
-    "e2e": "bun run --cwd e2e test"
+    "e2e": "bun run --cwd e2e test",
+    "pack": "bun scripts/pack.ts",
+    "smoke:pack": "bun scripts/pack-smoke.ts"
   },
   "devDependencies": {
     "bun-types": "1.4.0",
