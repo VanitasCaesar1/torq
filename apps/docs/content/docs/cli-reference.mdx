@@ -38,7 +38,7 @@ Builds, signs and uploads an update. See [Publishing](/docs/publishing).
 torq doctor [--platform ios|android|all] [--channel <c>]
 ```
 
-Same as `torq publish --dry-run`: prints the framework id, the requirements and whether devices reported the id.
+Same as `torq publish --dry-run`: prints the framework id, the requirements, whether devices reported the id, and the signing keyId (from your private key) with whether `.torq/public-key.txt` has that keyId. A keyId that is not in a binary's key list makes devices reject your updates with reason `signature`.
 
 ### torq releases
 

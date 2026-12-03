@@ -3,6 +3,21 @@ import type { LaunchResponse, TorqEvent, TorqNative, TorqState } from './types'
 export const HEALTHY_AFTER_MS = 5000
 export const LAUNCH_TIMEOUT_MS = 10000
 const MAX_EVENTS_PER_LAUNCH = 40
+const MAX_FAILED_UPDATE_IDS = 50
+export const REJECTED_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * `failedUpdateIds` for the launch request: `failed`, plus the `rejected` ids younger than 24 hours.
+ * An entry with a negative age (the clock went backwards) counts as expired. At most 50, newest kept.
+ */
+export function failedUpdateIdsFor(state: Pick<TorqState, 'failed' | 'rejected'>, now: number): string[] {
+  const ids = [...state.failed]
+  for (const { id, at } of state.rejected ?? []) {
+    const age = now - at
+    if (age >= 0 && age < REJECTED_WINDOW_MS && !ids.includes(id)) ids.push(id)
+  }
+  return ids.slice(-MAX_FAILED_UPDATE_IDS)
+}
 
 export interface HealthGateOptions {
   native: TorqNative
@@ -63,6 +78,8 @@ export interface LaunchCheckOptions {
   hasImage: (name: string) => boolean
   setTimeout?: (callback: () => void, ms: number) => unknown
   clearTimeout?: (handle: any) => void
+  /** Epoch milliseconds; defaults to `Date.now`. */
+  now?: () => number
 }
 
 interface ParsedManifest {
@@ -127,16 +144,22 @@ export async function checkForUpdate(options: LaunchCheckOptions): Promise<void>
         binaryVersion: config.binaryVersion,
         frameworkId: options.frameworkId,
         currentUpdateId: state.pending?.id ?? state.current?.id ?? null,
-        failedUpdateIds: state.failed,
+        failedUpdateIds: failedUpdateIdsFor(state, (options.now ?? Date.now)()),
         events: sent.map(eventForRequest),
       }),
     })
-    if (!response.ok) return
+    const dropSent = () => {
+      if (sent.length > 0) native.dropEvents(JSON.stringify(sent.map((event) => event.id)))
+    }
+    if (!response.ok) {
+      // The server refused the request (400) or the body (413): resending the same events cannot help.
+      // Network errors and 5xx keep them for the next launch.
+      if (response.status === 400 || response.status === 413) dropSent()
+      return
+    }
     const answer = (await response.json()) as LaunchResponse
 
-    if (answer.eventsAccepted && sent.length > 0) {
-      native.dropEvents(JSON.stringify(sent.map((event) => event.id)))
-    }
+    if (answer.eventsAccepted) dropSent()
     if (answer.action === 'rollBackToEmbedded') {
       native.resetToEmbedded()
     } else if (answer.action === 'update') {

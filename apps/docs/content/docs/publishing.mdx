@@ -30,7 +30,7 @@ bunx torq publish
 | `--force` | Publish even if no device has reported the framework id. |
 | `--dry-run` | Stop after the device check and print the id, the requirements and whether devices reported it. |
 
-`torq doctor` is `torq publish --dry-run`.
+`torq doctor` is `torq publish --dry-run`. Besides the framework id, it prints the signing keyId (computed from your private key) and whether `.torq/public-key.txt` has the same keyId. If it says NO, devices would reject your signatures: fix the key before you publish. Also compare the keyId with the `PublicKeys` in the binaries you have shipped.
 
 ## What devices do
 
@@ -50,6 +50,39 @@ The framework id is the SHA-256 of the compiled NitroUI and React code in your b
 If you upgrade NitroUI, or the app starts using an export the store build does not use, no device has the new id. `torq publish` refuses and says a store build is needed. `--force` publishes anyway, but no device receives the release, because the server only offers a release to devices that report the same framework id.
 
 A missing native module is not caught at publish time. The device finds it, never stages the update, and reports `failed` with the reason `incompatible` once.
+
+## What changes the framework id
+
+The table lists changes made one at a time to an app created with `bunx create-nitro-ui@0.3.0`, with `torq doctor` run after each. 8 of 14 changes kept the framework id on both platforms, so those can ship as updates. The other 6 need a store build.
+
+| Change | Kind | iOS framework id | Android framework id |
+| --- | --- | --- | --- |
+| Change a visible text string | text | kept | kept |
+| Change styling values (font size, colour, layout) | style | kept | kept |
+| Add a new screen and a third tab | new screen | kept | kept |
+| Add a custom hook in its own file that uses useState and useEffect | new hook (new APIs) | **changed** | **changed** |
+| Add a custom hook built only from useMemo (a React API the app already imports) | new hook (known API) | kept | kept |
+| Import useState, a React API the app did not import before | new React API | **changed** | **changed** |
+| Add React context and a reducer (pure JS state) | new state | **changed** | **changed** |
+| Add a pure-JavaScript dependency (dayjs) | new dependency | kept | kept |
+| Add a larger pure-JavaScript dependency (zod) | new dependency | kept | kept |
+| Add a new SVG image asset and use it | new asset | kept (requires now: 3 classes, 2 images, 0 fonts) | kept (requires now: 3 classes, 4 images, 0 fonts) |
+| Use a framework component the app did not use before (TextInput) | other framework API | **changed** | **changed** |
+| Add logging and a timer effect | side effect | **changed** | **changed** |
+| Rename a component and reorder imports (no behaviour change) | refactor | kept | kept |
+| Turn the React Compiler off in app.json | build setting | **changed** | **changed** |
+
+NitroUI builds the framework chunk from the framework packages and whatever of them the app imports, so a change moves the id when it changes that chunk. In this run that was every change that made the app import a React or NitroUI export it had not imported before, and turning the React Compiler off. Edits to text, styles, screens, hooks built from APIs already imported, assets and pure-JavaScript dependencies kept it. A new asset keeps the id but changes what the update requires: it must already exist in the installed binary, so an update that needs a new image is rejected on devices as `incompatible`. The data is from the end-to-end run in `e2e/RESULTS.md`; your app and NitroUI version may differ, so run `torq doctor` after a change.
+
+## Releases and store builds
+
+A release is only offered to a binary version that first launched before the release was created. This stops a new store build whose framework id did not change from being offered a release older than the code it shipped with.
+
+- **A fix published while a store build is in review** must be published again after that build ships: releases created before a binary version's first launch are never offered to it.
+- **A hotfix for an older store version** published after a newer build's first launch still reaches the newer build if both share a framework id. Use one channel per store version you maintain, or disable the old-line releases.
+- **Reusing a version/build pair** in ad-hoc builds defeats the guard, because the server cannot tell the builds apart. Use a new build number for each.
+- A binary version the server has never seen gets no update on its first launch, and is recorded then.
+- Disable old releases. A never-seen binary version makes the server read every enabled release for that framework id once, on its first launch.
 
 ## Publishing from CI
 

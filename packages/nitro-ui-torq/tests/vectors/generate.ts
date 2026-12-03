@@ -2,8 +2,8 @@
 // Run: bun packages/nitro-ui-torq/tests/vectors/generate.ts
 //
 // Case format (all three files):
-//   defaults: config, binaryKey, today, embeddedBytecodeVersion, fonts
-//   cases[]:  name, only? ("ios"), binaryKey?, today?, files? (update ids whose directory exists before),
+//   defaults: config, binaryKey, today, nowMs (epoch ms), embeddedBytecodeVersion, fonts
+//   cases[]:  name, only? ("ios"), binaryKey?, today?, nowMs?, files? (update ids whose directory exists before),
 //             stateFile (null: no file | { json } | { raw }), steps[],
 //             expected { state, loaded, launchRan, files, missingFiles }
 // UUIDs handed out by the store are 00000000-0000-4000-8000-00000000000N, N counting from 1
@@ -14,6 +14,7 @@ const FW = "a".repeat(64);
 const FW2 = "b".repeat(64);
 const BINARY_KEY = "1.0.0/1/100";
 const TODAY = "2026-12-03";
+const NOW = 1796292000000; // 2026-12-03T10:00:00Z in epoch ms
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 // Update ids used in states and manifests. Real ids are UUIDs; states may use any string.
 const id = (n: number) => `0193a5c0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -28,7 +29,7 @@ const config = {
   binaryVersion: "1.0.0",
   publicKeys: [`${key.keyId}:${key.publicSpkiBase64}`],
 };
-const defaults = { config, binaryKey: BINARY_KEY, today: TODAY, embeddedBytecodeVersion: 96, fonts: ["nitro_font_present"] };
+const defaults = { config, binaryKey: BINARY_KEY, today: TODAY, nowMs: NOW, embeddedBytecodeVersion: 96, fonts: ["nitro_font_present"] };
 
 type Json = Record<string, any>;
 const state = (o: Json = {}): Json => ({
@@ -40,6 +41,7 @@ const state = (o: Json = {}): Json => ({
   previous: null,
   pending: null,
   failed: [],
+  rejected: [],
   events: [],
   lastActiveDay: null,
   ...o,
@@ -53,6 +55,7 @@ const event = (n: number, type: string, updateId: string, reason?: string, day =
   ...(reason ? { reason } : {}),
   day,
 });
+const rej = (n: number, at = NOW) => ({ id: id(n), at });
 const file = (n: number) => `updates/${id(n)}/main.hbc`;
 const begin = { op: "beginLaunch" };
 
@@ -60,6 +63,7 @@ interface Case {
   name: string;
   binaryKey?: string;
   today?: string;
+  nowMs?: number;
   files?: string[];
   only?: "ios" | "android"; // the case runs on this platform only
   stateFile: { json: Json } | { raw: string } | null;
@@ -97,6 +101,18 @@ const beginLaunch: Case[] = [
       state: state({ events: [event(500, "active", "embedded", undefined, "2026-12-02")], lastActiveDay: "2026-12-02" }),
       loaded: null, launchRan: true, missingFiles: [id(0), id(1), id(2)],
     }, { files: [id(0), id(1), id(2)] }),
+  withState("binary change clears rejected as well as failed",
+    state({ binaryKey: "0.9.0/1/50", failed: [id(9)], rejected: [rej(8)] }),
+    [{ ...begin, returns: null }],
+    { state: state(), loaded: null, launchRan: true }),
+  withState("same binary keeps rejected across a launch",
+    state({ rejected: [rej(8)], failed: [id(9)] }),
+    [{ ...begin, returns: null }],
+    { state: state({ rejected: [rej(8)], failed: [id(9)] }), loaded: null, launchRan: true }),
+  withState("a state file from before rejected existed reads as empty and is rewritten with it",
+    (() => { const old = state(); delete old.rejected; return old; })(),
+    [{ ...begin, returns: null }],
+    { state: state(), loaded: null, launchRan: true }),
   withState("same binary, confirmed current: loads it, attempts unchanged",
     state({ current: cur(1, true) }), [{ ...begin, returns: file(1) }],
     { state: state({ current: cur(1, true) }), loaded: id(1), launchRan: true }),
@@ -311,6 +327,18 @@ async function stageStep(o: StageOptions, returns: string): Promise<Json> {
   };
 }
 
+async function rejectedHash(name: string, o: StageOptions, before: Json = state(), extra: Partial<Case> = {}): Promise<Case> {
+  const n = o.n ?? 50;
+  const step = await stageStep(o, "hash");
+  const expected = state({
+    ...before,
+    pending: before.pending?.id === id(n) ? null : before.pending,
+    rejected: [...before.rejected.filter((r: Json) => r.id !== id(n)), rej(n, extra.nowMs ?? NOW)].slice(-10),
+    events: [...before.events, event(before.events.length + 1, "failed", id(n), "hash")],
+  });
+  return withState(name, before, [step], { state: expected, loaded: null, launchRan: false, missingFiles: [id(n)] }, extra);
+}
+
 async function failing(name: string, o: StageOptions, reason: string, before: Json = state(), recordsFailure = true): Promise<Case> {
   const n = o.n ?? 50;
   const step = await stageStep(o, reason);
@@ -351,8 +379,22 @@ const stageUpdate: Case[] = [
   await failing("platform differs", { manifest: { platform: "android" } }, "incompatible"),
   await failing("channel differs", { manifest: { channel: "beta" } }, "incompatible"),
   await failing("frameworkId argument differs from the manifest", { frameworkId: FW2 }, "incompatible"),
-  await failing("bundle size differs", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }, "hash"),
-  await failing("bundle content differs", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: flipped.length } }, bundle: flipped }, "hash"),
+  // A hash mismatch is a bad transfer, not a bad release: it goes into rejected (not failed) and is retried after 24 h.
+  await rejectedHash("bundle size differs: rejected, not failed", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }),
+  await rejectedHash("bundle content differs: rejected, not failed", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: flipped.length } }, bundle: flipped }),
+  await rejectedHash("hash mismatch clears pending when pending holds that id", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }, state({ pending: ref(50) })),
+  await rejectedHash("hash mismatch leaves a different pending update alone", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }, state({ pending: ref(7) })),
+  await rejectedHash(
+    "hash mismatch on an id already rejected replaces its entry",
+    { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } },
+    state({ rejected: [rej(50, NOW - 3600000), rej(51, NOW - 1000)] }),
+    { nowMs: NOW + 60000 },
+  ),
+  await rejectedHash(
+    "rejected keeps at most 10 entries, the oldest is dropped",
+    { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } },
+    state({ rejected: Array.from({ length: 10 }, (_, i) => rej(100 + i, NOW - 100000 + i)) }),
+  ),
   await failing("bundle without the Hermes magic", { bundle: bundleBytes(96, false) }, "bytecode"),
   await failing("bytecode version differs from the embedded bundle", { bundle: bundleBytes(97) }, "bytecode"),
   await failing("font missing from the binary", { manifest: { requires: { classes: [], images: [], fonts: ["nitro_font_missing"] } } }, "incompatible"),

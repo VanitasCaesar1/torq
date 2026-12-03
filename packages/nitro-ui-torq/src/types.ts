@@ -47,6 +47,8 @@ export interface TorqState {
   previous: BundleRef | null
   pending: BundleRef | null
   failed: string[]
+  /** Hash mismatches only: skipped for 24 hours (see `failedUpdateIdsFor`), then served again. */
+  rejected: Array<{ id: string; at: number }>
   events: TorqEvent[]
   lastActiveDay: string | null
   config: TorqConfig

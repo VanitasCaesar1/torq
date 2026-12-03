@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { installErrorCapture } from '../src/errors'
-import { checkForUpdate, createHealthGate, HEALTHY_AFTER_MS, type LaunchCheckOptions } from '../src/launch'
+import {
+  checkForUpdate,
+  createHealthGate,
+  failedUpdateIdsFor,
+  HEALTHY_AFTER_MS,
+  REJECTED_WINDOW_MS,
+  type LaunchCheckOptions,
+} from '../src/launch'
+import { reportError, setReportSink } from '../src/report'
 import { FRAMEWORK_ID, fakeNative, makeEvents, makeState, manifestText, names, type FakeNative } from './fakes'
 
 function gateFor(native: FakeNative, runningUpdateId: string | undefined) {
@@ -73,6 +81,52 @@ describe('health gate', () => {
     expect(names(native)).toEqual(['markHealthy', 'reportEvent'])
     expect(JSON.parse(native.calls[1]?.args[0] as string)).toEqual({ event: 'js_error' })
     expect(reloads()).toBe(0)
+  })
+})
+
+describe('Torq.reportError', () => {
+  test('does nothing before TorqProvider has installed capture', () => {
+    setReportSink(null)
+    expect(() => reportError(new Error('early'))).not.toThrow()
+  })
+
+  test('behaves like an uncaught error once capture is installed', () => {
+    const native = fakeNative()
+    const { gate, timers, reloads } = gateFor(native, 'upd-1')
+    setReportSink((error) => gate.onError(error))
+    try {
+      gate.onCommit()
+      reportError(new Error('boundary'))
+      expect(names(native)).toEqual(['reportFailure', 'reload'])
+      expect(reloads()).toBe(1)
+      timers[0]?.callback()
+      expect(names(native)).not.toContain('markHealthy')
+    } finally {
+      setReportSink(null)
+    }
+  })
+
+  test('on the embedded bundle it queues js_error and skips markHealthy; after healthy it queues js_error', () => {
+    const embedded = fakeNative()
+    const first = gateFor(embedded, undefined)
+    setReportSink((error) => first.gate.onError(error))
+    try {
+      first.gate.onCommit()
+      reportError('x')
+      first.timers[0]?.callback()
+      expect(names(embedded)).toEqual(['reportEvent'])
+      expect(JSON.parse(embedded.calls[0]?.args[0] as string)).toEqual({ event: 'js_error' })
+
+      const healthy = fakeNative()
+      const second = gateFor(healthy, undefined)
+      setReportSink((error) => second.gate.onError(error))
+      second.gate.onCommit()
+      second.timers[0]?.callback()
+      reportError('late')
+      expect(names(healthy)).toEqual(['markHealthy', 'reportEvent'])
+    } finally {
+      setReportSink(null)
+    }
   })
 })
 
@@ -201,6 +255,63 @@ describe('update check', () => {
     expect(JSON.parse(call?.args[0] as string)).toHaveLength(40)
   })
 
+  test('HTTP 400 and 413 drop the events that were sent; 500 and a network error keep them', async () => {
+    const events = makeEvents(3)
+    for (const status of [400, 413]) {
+      const native = fakeNative(makeState({ events }))
+      await checkForUpdate(launchHarness(native, [async () => ({ ok: false, status })]).options)
+      const call = native.calls.find((c) => c.name === 'dropEvents')
+      expect(JSON.parse(call?.args[0] as string)).toEqual(events.map((e) => e.id))
+    }
+    for (const status of [500, 502, 503, 429]) {
+      const native = fakeNative(makeState({ events }))
+      await checkForUpdate(launchHarness(native, [async () => ({ ok: false, status })]).options)
+      expect(names(native)).not.toContain('dropEvents')
+    }
+    const offline = fakeNative(makeState({ events }))
+    await checkForUpdate(launchHarness(offline, [async () => Promise.reject(new Error('offline'))]).options)
+    expect(names(offline)).not.toContain('dropEvents')
+  })
+
+  test('a 400 drops only the events that were sent (the oldest 40 of 60)', async () => {
+    const events = makeEvents(60)
+    const native = fakeNative(makeState({ events }))
+    await checkForUpdate(launchHarness(native, [async () => ({ ok: false, status: 400 })]).options)
+    const call = native.calls.find((c) => c.name === 'dropEvents')
+    expect(JSON.parse(call?.args[0] as string)).toEqual(events.slice(0, 40).map((e) => e.id))
+  })
+
+  test('failedUpdateIds merges failed with rejected ids younger than 24 hours', async () => {
+    const now = 1_800_000_000_000
+    const native = fakeNative(
+      makeState({
+        failed: ['f1'],
+        rejected: [
+          { id: 'fresh', at: now - 1000 },
+          { id: 'edge', at: now - REJECTED_WINDOW_MS + 1 },
+          { id: 'old', at: now - REJECTED_WINDOW_MS },
+          { id: 'future', at: now + 1 },
+          { id: 'f1', at: now - 5 },
+        ],
+      }),
+    )
+    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: false })], { now: () => now })
+    await checkForUpdate(options)
+    expect(JSON.parse(sent[0]?.init.body).failedUpdateIds).toEqual(['f1', 'fresh', 'edge'])
+  })
+
+  test('failedUpdateIds is capped at 50 and keeps the newest', () => {
+    const failed = Array.from({ length: 50 }, (_, i) => `f${i}`)
+    const ids = failedUpdateIdsFor({ failed, rejected: [{ id: 'r', at: 100 }] }, 200)
+    expect(ids).toHaveLength(50)
+    expect(ids[49]).toBe('r')
+    expect(ids[0]).toBe('f1')
+  })
+
+  test('a state without rejected still works', () => {
+    expect(failedUpdateIdsFor({ failed: ['a'] } as any, 0)).toEqual(['a'])
+  })
+
   test('rollBackToEmbedded resets', async () => {
     const native = fakeNative()
     await checkForUpdate(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
@@ -253,6 +364,13 @@ describe('update check', () => {
       expect(names(native)).not.toContain('stageUpdate')
     })
   }
+
+  test('a non-2xx bundle response stages nothing', async () => {
+    const native = fakeNative()
+    const { options } = launchHarness(native, [json(update(manifestText())), async () => ({ ok: false, status: 404 })])
+    await checkForUpdate(options)
+    expect(names(native)).not.toContain('stageUpdate')
+  })
 
   test('update for the current id stages an empty buffer and does not download', async () => {
     const id = '22222222-2222-4222-8222-222222222222'

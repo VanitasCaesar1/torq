@@ -8,6 +8,8 @@ struct TorqEnvironment {
   var hasFont: (String) -> Bool
   var today: () -> String
   var newUUID: () -> String
+  /// Epoch milliseconds, for `rejected` entries.
+  var nowMs: () -> Int64
 }
 
 struct BundleRef: Codable, Equatable {
@@ -20,6 +22,12 @@ struct CurrentBundle: Codable, Equatable {
   var frameworkId: String
   var confirmed: Bool
   var attempts: Int
+}
+
+/// An update whose download failed its hash check. JavaScript sends its id as failed for 24 hours.
+struct RejectedUpdate: Codable, Equatable {
+  var id: String
+  var at: Int64
 }
 
 struct TorqEvent: Codable, Equatable {
@@ -40,11 +48,46 @@ struct TorqState: Codable, Equatable {
   var previous: BundleRef?
   var pending: BundleRef?
   var failed: [String]
+  var rejected: [RejectedUpdate]
   var events: [TorqEvent]
   var lastActiveDay: String?
 
   enum CodingKeys: String, CodingKey {
-    case v, installId, binaryKey, binaryFrameworkId, current, previous, pending, failed, events, lastActiveDay
+    case v, installId, binaryKey, binaryFrameworkId, current, previous, pending, failed, rejected, events, lastActiveDay
+  }
+
+  init(
+    v: Int, installId: String, binaryKey: String, binaryFrameworkId: String?, current: CurrentBundle?,
+    previous: BundleRef?, pending: BundleRef?, failed: [String], rejected: [RejectedUpdate] = [],
+    events: [TorqEvent], lastActiveDay: String?
+  ) {
+    self.v = v
+    self.installId = installId
+    self.binaryKey = binaryKey
+    self.binaryFrameworkId = binaryFrameworkId
+    self.current = current
+    self.previous = previous
+    self.pending = pending
+    self.failed = failed
+    self.rejected = rejected
+    self.events = events
+    self.lastActiveDay = lastActiveDay
+  }
+
+  /// A state file written before `rejected` existed has no such key: it reads as empty.
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    v = try container.decode(Int.self, forKey: .v)
+    installId = try container.decode(String.self, forKey: .installId)
+    binaryKey = try container.decode(String.self, forKey: .binaryKey)
+    binaryFrameworkId = try container.decodeIfPresent(String.self, forKey: .binaryFrameworkId)
+    current = try container.decodeIfPresent(CurrentBundle.self, forKey: .current)
+    previous = try container.decodeIfPresent(BundleRef.self, forKey: .previous)
+    pending = try container.decodeIfPresent(BundleRef.self, forKey: .pending)
+    failed = try container.decode([String].self, forKey: .failed)
+    rejected = try container.decodeIfPresent([RejectedUpdate].self, forKey: .rejected) ?? []
+    events = try container.decode([TorqEvent].self, forKey: .events)
+    lastActiveDay = try container.decodeIfPresent(String.self, forKey: .lastActiveDay)
   }
 
   func encode(to encoder: Encoder) throws {
@@ -57,6 +100,7 @@ struct TorqState: Codable, Equatable {
     try container.encode(previous, forKey: .previous)
     try container.encode(pending, forKey: .pending)
     try container.encode(failed, forKey: .failed)
+    try container.encode(rejected, forKey: .rejected)
     try container.encode(events, forKey: .events)
     try container.encode(lastActiveDay, forKey: .lastActiveDay)
   }
@@ -78,6 +122,7 @@ private struct ParsedManifest {
 final class TorqStore {
   static let maxEvents = 200
   static let maxFailed = 50
+  static let maxRejected = 10
   private static let uuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
   let env: TorqEnvironment
@@ -91,7 +136,7 @@ final class TorqStore {
     env = environment
     let fresh = TorqState(
       v: 1, installId: "", binaryKey: environment.binaryKey, binaryFrameworkId: nil, current: nil,
-      previous: nil, pending: nil, failed: [], events: [], lastActiveDay: nil)
+      previous: nil, pending: nil, failed: [], rejected: [], events: [], lastActiveDay: nil)
     state = fresh
     if let data = try? Data(contentsOf: stateFile), let read = try? JSONDecoder().decode(TorqState.self, from: data),
       read.v == 1
@@ -138,6 +183,7 @@ final class TorqStore {
       state.pending = nil
       state.binaryFrameworkId = nil
       state.failed = []
+      state.rejected = []
       state.binaryKey = env.binaryKey
     }
     if let pending = state.pending {
@@ -284,7 +330,9 @@ final class TorqStore {
     guard parsed.appId == config.appId, parsed.platform == config.platform, parsed.channel == config.channel,
       parsed.frameworkId == frameworkId
     else { return fail(manifest, "incompatible") }
-    guard parsed.size == bundle.count, parsed.sha256 == TorqVerify.sha256Hex(bundle) else { return fail(manifest, "hash") }
+    guard parsed.size == bundle.count, parsed.sha256 == TorqVerify.sha256Hex(bundle) else {
+      return rejectHash(parsed.id)
+    }
     guard let version = TorqVerify.hermesVersion(of: bundle), version == env.embeddedBytecodeVersion() else {
       return fail(manifest, "bytecode")
     }
@@ -303,6 +351,18 @@ final class TorqStore {
     queueEvent("downloaded", updateId: parsed.id)
     save()
     return ""
+  }
+
+  /// A hash mismatch is almost always a bad transfer, so it is not a permanent failure: the id goes into `rejected`
+  /// (replacing an older entry of the same id, oldest dropped past 10) and JavaScript skips it for 24 hours.
+  private func rejectHash(_ id: String) -> String {
+    queueEvent("failed", updateId: id, reason: "hash")
+    state.rejected.removeAll { $0.id == id }
+    state.rejected.append(RejectedUpdate(id: id, at: env.nowMs()))
+    if state.rejected.count > Self.maxRejected { state.rejected.removeFirst(state.rejected.count - Self.maxRejected) }
+    if state.pending?.id == id { state.pending = nil }
+    save()
+    return "hash"
   }
 
   private func fail(_ manifest: String, _ reason: String) -> String {

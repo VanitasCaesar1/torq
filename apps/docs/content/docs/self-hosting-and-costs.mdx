@@ -43,16 +43,36 @@ A normal day writes 1 database row per device (the `active` event). A release da
 
 Anyone can call `/v1/launch`. Events are aggregated and only accepted for real releases of your app, but a flood of requests can use up the daily limit and pause update checks until 00:00 UTC. Devices keep working. Cloudflare's Workers rate-limiting binding can restrict this.
 
-## Rotate keys and the admin token
+## Signing keys, backup and rotation
 
-- **Admin token**: run `wrangler secret put TORQ_ADMIN_TOKEN` with a new value and save it in `.torq/admin-token` or `TORQ_ADMIN_TOKEN`.
-- **Signing key**: ship a binary with both the old and the new public key in the config block, then sign with the new key.
-- **Lost key**: no more updates can be signed until a binary with a new key ships.
-- **Leaked key**: an attacker can sign updates for your app. Ship a binary with a new key and stop trusting the old one.
+`torq init` writes two P-256 key pairs: the primary (`.torq/private-key.pem`) and a backup (`.torq/backup-private-key.pem`). `torq deploy` prints both public keys into both config blocks, so every binary you ship trusts both. A device checks each update with the one key whose keyId its manifest names, so a binary can list more keys during a rotation.
+
+- **Move the backup private key offline** (a password manager or offline storage) and delete the local copy. Keep `.torq/backup-public-key.txt`: `torq deploy` reads it.
+- **Lost primary key**: set `TORQ_PRIVATE_KEY` to the backup private key and publish as usual. Ship the next store build with a fresh backup key.
+- **Rotation**: ship a binary whose config lists the old and the new public key, then sign with the new key. Devices on older binaries keep trusting only their own keys.
+- **Leaked key**: the backup helps only against loss, not against a leak. A leaked key stays trusted by every binary that lists it, so an attacker can sign updates for your app until you ship a binary without it. Ship that binary promptly.
+- **Check before you publish**: `torq doctor` prints the signing keyId and whether `.torq/public-key.txt` has it. Every binary's key list must contain that keyId.
+
+## Rotate the admin token
+
+Run `wrangler secret put TORQ_ADMIN_TOKEN` with a new value and save it in `.torq/admin-token` or `TORQ_ADMIN_TOKEN`.
+
+## Remove a wrong binary row
+
+The server records each binary version the first time a device reports it (`binaryVersion` comes from the device and is not authenticated), and never offers that binary a release created before then. Someone could report a future version early and shift that version's start. To reset a version, delete its row. Run this in `.torq/server`, where `torq deploy` keeps its Wrangler setup, with your `workerName` as the database name:
+
+```sh
+bunx wrangler@4.170.0 d1 execute torq --remote --command \
+  "DELETE FROM binaries WHERE app_id = 'fieldnotes' AND platform = 'ios' AND binary_version = '1.2.0/45'"
+```
+
+The next launch of that version records it again.
 
 If the server or admin token is compromised, an attacker can serve an older release you signed for the same app, platform, channel and framework id, or disable releases. They cannot run unsigned code, because devices verify every update.
 
 Keep the signing key in your CI secrets.
+
+The server's answers are not signed. Anyone who controls the server or can intercept the TLS connection (for example a network attacker with a certificate authority the device trusts) can answer `rollBackToEmbedded` or `none`, so devices go back to the embedded bundle or stop getting updates. They still cannot run unsigned code. See [Limitations](/docs/limitations#risks-to-know).
 
 ## App store policies
 

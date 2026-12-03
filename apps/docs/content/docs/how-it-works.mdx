@@ -61,17 +61,25 @@ Then `<TorqProvider>` sends one `POST /v1/launch` request with the device's curr
 
 ### Native verification
 
-`stageUpdate` checks, in order: the manifest parses; the key id matches a configured key and the signature verifies; app id, platform, channel and framework id match; the bundle hash and size match; the bytecode header is valid and has the embedded bundle's version; required fonts exist; the id has not failed before. Any failure adds the id to the device's failed list, queues a `failed` event, and the server stops offering that update.
+`stageUpdate` checks, in order: the manifest parses; the key id matches a configured key and the signature verifies; app id, platform, channel and framework id match; the bundle hash and size match; the bytecode header is valid and has the embedded bundle's version; required fonts exist; the id has not failed before. Any failure queues a `failed` event with its reason. Every failure except `hash` also adds the id to the device's failed list, and the server stops offering that update.
+
+The server checks the bundle's hash and size at upload, so a `hash` mismatch on a device almost always means the transfer failed (a captive portal, a proxy, a cut-off body), not that the release is bad. Torq therefore treats `hash` differently: the device keeps the id in a short `rejected` list (at most 10 entries, oldest dropped) and sends it as failed for 24 hours. After that the server can offer the release again. A bad download costs at most one download a day, and a good release is not lost for good. `signature`, `bytecode`, `incompatible`, `invalid`, `load_error`, `not_marked`, `hook_miss` and `js_error` stay permanent. A new store binary clears both lists.
+
+A bundle is written to a temporary file and renamed into place, so a crash or power loss while staging never leaves a half-written update. iOS uses `Data.write(options: .atomic)`. Android writes a temp file, calls `FileOutputStream.fd.sync()`, then renames it. A non-2xx answer from the bundle download counts as a network error: nothing is staged.
+
+### Launch request details
+
+The request carries `binaryVersion`: on iOS `CFBundleShortVersionString/CFBundleVersion`, on Android `versionName/versionCode`. The server records the first time it sees each binary version and never offers that binary a release created before then. The device sends its oldest 40 queued events and drops them once the server accepted them, or answered 400 or 413 (resending cannot help). On a network error or a 5xx it keeps them for the next launch. The server checks each event on its own, so an event type it does not know (from a newer SDK) is dropped, not refused.
 
 ## Health and rollback
 
-A launch is healthy when the root component has committed and no uncaught JavaScript error reached Torq in the first 5 seconds. Then native marks the update confirmed and queues `applied`.
+A launch is healthy when the root component has committed, and no uncaught JavaScript error and no error the app passed to [`Torq.reportError`](/docs/client-setup#report-errors-from-your-error-boundaries) reached Torq in the first 5 seconds. Then native marks the update confirmed and queues `applied`.
 
 - If an update is running and an error arrives first, Torq reports `js_error` and reloads, which loads the previous good bundle.
 - If the embedded bundle is running, Torq only counts the error. It never reloads, because that would run the same bundle again.
 - If an update throws while loading, iOS marks it failed with `load_error` and loads the previous bundle in the same launch. On Android the process ends, and the attempt counter rolls the update back on the next launch.
 
-The attempt limit is 1. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`.
+The attempt limit is 1. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`. On iOS this includes an app that was started in the background (silent push, background task) and killed before any scene connected; see [iOS background launches](/docs/client-setup#ios-background-launches). On Android, `beginLaunch()` runs only where `TorqActivity` starts a `JSRuntime`, so background processes without an Activity count no attempt.
 
 ## Loaders
 

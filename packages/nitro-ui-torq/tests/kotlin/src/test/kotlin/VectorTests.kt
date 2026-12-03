@@ -65,6 +65,7 @@ class VectorTests {
       val fonts = defaults.getJSONArray("fonts").let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }
       val embeddedVersion = defaults.getInt("embeddedBytecodeVersion")
       var counter = 0
+      val nowMs = if (case.has("nowMs")) case.getLong("nowMs") else defaults.getLong("nowMs")
       val store =
         TorqStore(
           TorqEnvironment(
@@ -78,6 +79,7 @@ class VectorTests {
               counter += 1
               "00000000-0000-4000-8000-%012d".format(counter)
             },
+            nowMs = { nowMs },
           ),
         )
 
@@ -106,6 +108,8 @@ class VectorTests {
           assertFalse("$name: update ${ids.getString(i)} should be gone", File(directory, "updates/${ids.getString(i)}").exists())
         }
       }
+      // Staging writes through a temp file and a rename: nothing is left behind.
+      assertEquals("$name: temp files left behind", emptyList<String>(), directory.walkTopDown().filter { it.name.endsWith(".tmp") }.map { it.name }.toList())
       // The state file never carries in-memory fields.
       assertFalse("$name: in-memory fields leaked", onDisk.has("loaded") || onDisk.has("launchRan"))
     } finally {

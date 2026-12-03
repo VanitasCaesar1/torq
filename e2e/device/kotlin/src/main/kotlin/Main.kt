@@ -36,6 +36,7 @@ private fun handle(request: JSONObject): Any? {
             hasFont = { it in fonts },
             today = { today },
             newUUID = { UUID.randomUUID().toString() },
+            nowMs = { System.currentTimeMillis() },
           ),
         )
       return true
