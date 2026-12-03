@@ -1,0 +1,297 @@
+import { canonicalManifest, sha256Hex, type Manifest } from "torq-protocol";
+import { describe, expect, it } from "vitest";
+import { admin, call, freshApp, launch, postRelease, publish, uuidv4, uuidv7 } from "./helpers";
+
+function patch(id: string, body: unknown): Promise<Response> {
+  return admin(`/v1/admin/releases/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+function rollbackCall(body: unknown): Promise<Response> {
+  return admin("/v1/admin/rollback", { method: "POST", body: JSON.stringify(body) });
+}
+
+async function listIds(app: string): Promise<{ id: string; enabled: boolean; rolloutPercent: number }[]> {
+  const response = await admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production`);
+  return ((await response.json()) as { releases: { id: string; enabled: boolean; rolloutPercent: number }[] }).releases;
+}
+
+async function manifestFor(app: string, bytes: Uint8Array, id = uuidv7()): Promise<Manifest> {
+  return {
+    v: 1,
+    id,
+    keyId: "deadbeef",
+    appId: app,
+    platform: "ios",
+    channel: "production",
+    frameworkId: "a".repeat(64),
+    bundle: { sha256: await sha256Hex(bytes), size: bytes.byteLength },
+    requires: { classes: [], images: [], fonts: [] },
+    createdAt: new Date().toISOString(),
+  };
+}
+
+describe("auth", () => {
+  it("rejects a missing, wrong or malformed token with 401", async () => {
+    for (const headers of [{} as Record<string, string>, { authorization: "Bearer nope" }, { authorization: "test-token" }, { authorization: "Bearer " }]) {
+      const response = await call("/v1/admin/binaries?appId=a&platform=ios", { headers });
+      expect(response.status).toBe(401);
+      expect(((await response.json()) as { error: string }).error).toBe("unauthorized");
+    }
+  });
+
+  it("accepts the right token", async () => {
+    expect((await admin(`/v1/admin/binaries?appId=a&platform=ios`)).status).toBe(200);
+  });
+});
+
+describe("routing", () => {
+  it("health returns ok and the version", async () => {
+    const response = await call("/v1/health");
+    expect(await response.json()).toEqual({ ok: true, version: "test" });
+  });
+
+  it("answers 404 and 405 in the error shape", async () => {
+    const missing = await call("/v1/nothing");
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { error: string }).error).toBe("not_found");
+    const wrong = await call("/v1/launch");
+    expect(wrong.status).toBe(405);
+    expect(((await wrong.json()) as { error: string }).error).toBe("method_not_allowed");
+    expect((await admin("/v1/admin/rollback")).status).toBe(405);
+  });
+
+  it("sends no CORS headers", async () => {
+    const response = await call("/v1/health");
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
+describe("POST /v1/admin/releases", () => {
+  it("stores the bundle in R2 and serves it immutably by hash", async () => {
+    const app = freshApp();
+    const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+    const { sha256 } = await publish({ appId: app, bytes });
+    const response = await call(`/v1/bundles/${sha256}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("returns 404 for an unknown or malformed bundle hash", async () => {
+    expect((await call(`/v1/bundles/${"0".repeat(64)}`)).status).toBe(404);
+    expect((await call("/v1/bundles/xyz")).status).toBe(404);
+  });
+
+  it("returns the release with default rollout 100", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app, message: "hello" });
+    const [release] = await listIds(app);
+    expect(release?.id).toBe(id);
+    expect(release?.rolloutPercent).toBe(100);
+    expect(release?.enabled).toBe(true);
+  });
+
+  it("rejects a hash mismatch with 400 hash_mismatch", async () => {
+    const app = freshApp();
+    const bytes = new Uint8Array([1, 2, 3]);
+    const manifest = await manifestFor(app, bytes);
+    const response = await postRelease(canonicalManifest(manifest), "sig", new Uint8Array([9, 9, 9]));
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe("hash_mismatch");
+  });
+
+  it("rejects a size mismatch with 400 size_mismatch", async () => {
+    const app = freshApp();
+    const bytes = new Uint8Array([1, 2, 3]);
+    const manifest = await manifestFor(app, bytes);
+    const response = await postRelease(canonicalManifest(manifest), "sig", new Uint8Array([1, 2, 3, 4]));
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe("size_mismatch");
+  });
+
+  it("rejects a bad manifest, a bad rollout and missing fields with 400 invalid_request", async () => {
+    const bytes = new Uint8Array([1]);
+    expect((await postRelease("{}", "sig", bytes)).status).toBe(400);
+    const manifest = canonicalManifest(await manifestFor(freshApp(), bytes));
+    expect((await postRelease(manifest, "sig", bytes, 0)).status).toBe(400);
+    expect((await postRelease(manifest, "sig", bytes, 101)).status).toBe(400);
+    const empty = await admin("/v1/admin/releases", { method: "POST", body: new FormData() });
+    expect(empty.status).toBe(400);
+    expect(((await empty.json()) as { error: string }).error).toBe("invalid_request");
+  });
+
+  it("rejects a duplicate release id with 409", async () => {
+    const app = freshApp();
+    const bytes = new Uint8Array([7, 7]);
+    const manifest = canonicalManifest(await manifestFor(app, bytes));
+    expect((await postRelease(manifest, "sig", bytes)).status).toBe(200);
+    const again = await postRelease(manifest, "sig", bytes);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: string }).error).toBe("duplicate_release");
+  });
+
+  it("lets two releases share one bundle in R2", async () => {
+    const app = freshApp();
+    const bytes = new Uint8Array([4, 4, 4]);
+    await publish({ appId: app, bytes });
+    await publish({ appId: app, bytes });
+    expect(await listIds(app)).toHaveLength(2);
+  });
+});
+
+describe("GET /v1/admin/releases", () => {
+  it("lists newest first and honors limit", async () => {
+    const app = freshApp();
+    const a = await publish({ appId: app });
+    const b = await publish({ appId: app });
+    const c = await publish({ appId: app });
+    expect((await listIds(app)).map((r) => r.id)).toEqual([c.id, b.id, a.id]);
+    const limited = await admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production&limit=2`);
+    expect(((await limited.json()) as { releases: unknown[] }).releases).toHaveLength(2);
+    const tooMany = await admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production&limit=101`);
+    expect(tooMany.status).toBe(400);
+  });
+});
+
+describe("PATCH /v1/admin/releases/:id", () => {
+  it("raises the rollout and rejects a decrease with 409", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app, rolloutPercent: 10 });
+    expect((await patch(id, { rolloutPercent: 50 })).status).toBe(200);
+    expect((await listIds(app))[0]?.rolloutPercent).toBe(50);
+    const down = await patch(id, { rolloutPercent: 20 });
+    expect(down.status).toBe(409);
+    expect(((await down.json()) as { error: string }).error).toBe("rollout_decrease");
+  });
+
+  it("raising the rollout only adds devices", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app, rolloutPercent: 20 });
+    const installs = Array.from({ length: 200 }, () => uuidv4());
+    const before = new Set<string>();
+    for (const installId of installs) {
+      if ((await launch({ appId: app }, { installId })).body.action === "update") before.add(installId);
+    }
+    await patch(id, { rolloutPercent: 60 });
+    let after = 0;
+    for (const installId of installs) {
+      const got = (await launch({ appId: app }, { installId })).body.action === "update";
+      if (before.has(installId)) expect(got).toBe(true);
+      if (got) after++;
+    }
+    expect(after).toBeGreaterThan(before.size);
+  });
+
+  it("--stop: devices on a disabled release get rollBackToEmbedded; --resume restores it", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app });
+    expect((await launch({ appId: app }, { currentUpdateId: id })).body.action).toBe("none");
+    expect((await patch(id, { enabled: false })).status).toBe(200);
+    expect((await launch({ appId: app }, { currentUpdateId: id })).body.action).toBe("rollBackToEmbedded");
+    expect((await launch({ appId: app })).body.action).toBe("none");
+    expect((await patch(id, { enabled: true })).status).toBe(200);
+    expect((await launch({ appId: app })).body.action).toBe("update");
+  });
+
+  it("returns 404 for an unknown release and 400 for a bad body", async () => {
+    expect((await patch(uuidv4(), { enabled: false })).status).toBe(404);
+    const app = freshApp();
+    const { id } = await publish({ appId: app });
+    expect((await patch(id, {})).status).toBe(400);
+    expect((await patch(id, { rolloutPercent: 1.5 })).status).toBe(400);
+    expect((await patch(id, { enabled: "yes" })).status).toBe(400);
+  });
+});
+
+describe("POST /v1/admin/rollback", () => {
+  const scope = (app: string) => ({ appId: app, platform: "ios", channel: "production" });
+
+  it("with `to` disables newer releases and enables `to`", async () => {
+    const app = freshApp();
+    const a = await publish({ appId: app });
+    const b = await publish({ appId: app });
+    const c = await publish({ appId: app });
+    await patch(a.id, { enabled: false });
+    expect((await rollbackCall({ ...scope(app), to: b.id })).status).toBe(200);
+    const state = new Map((await listIds(app)).map((r) => [r.id, r.enabled]));
+    expect(state.get(c.id)).toBe(false);
+    expect(state.get(b.id)).toBe(true);
+    expect(state.get(a.id)).toBe(false); // older releases are left alone
+    // A device on the rolled-back release goes to `to`.
+    const { body } = await launch({ appId: app }, { currentUpdateId: c.id });
+    expect(body.action).toBe("update");
+    expect(body.bundleUrl).toBe(`/v1/bundles/${b.sha256}`);
+  });
+
+  it("with `to` can re-enable a disabled release", async () => {
+    const app = freshApp();
+    const a = await publish({ appId: app });
+    await publish({ appId: app });
+    await rollbackCall({ ...scope(app) });
+    await rollbackCall({ ...scope(app), to: a.id });
+    const state = new Map((await listIds(app)).map((r) => [r.id, r.enabled]));
+    expect(state.get(a.id)).toBe(true);
+  });
+
+  it("without `to` disables every release, so devices go to the embedded bundle", async () => {
+    const app = freshApp();
+    const a = await publish({ appId: app });
+    const b = await publish({ appId: app });
+    expect((await rollbackCall(scope(app))).status).toBe(200);
+    expect((await listIds(app)).every((r) => !r.enabled)).toBe(true);
+    expect((await launch({ appId: app }, { currentUpdateId: b.id })).body.action).toBe("rollBackToEmbedded");
+    expect((await launch({ appId: app }, { currentUpdateId: a.id })).body.action).toBe("rollBackToEmbedded");
+  });
+
+  it("only touches the given channel and platform", async () => {
+    const app = freshApp();
+    await publish({ appId: app });
+    const staging = await publish({ appId: app, channel: "staging" });
+    const android = await publish({ appId: app, platform: "android" });
+    await rollbackCall(scope(app));
+    expect((await launch({ appId: app, channel: "staging" })).body.bundleUrl).toBe(`/v1/bundles/${staging.sha256}`);
+    expect((await launch({ appId: app, platform: "android" })).body.bundleUrl).toBe(`/v1/bundles/${android.sha256}`);
+  });
+
+  it("returns 404 for an unknown `to` and 400 for a bad body", async () => {
+    const app = freshApp();
+    expect((await rollbackCall({ ...scope(app), to: uuidv4() })).status).toBe(404);
+    expect((await rollbackCall({ appId: app })).status).toBe(400);
+  });
+});
+
+describe("GET /v1/admin/binaries and insights", () => {
+  it("lists reported framework ids with the first day seen", async () => {
+    const app = freshApp();
+    await launch({ appId: app, frameworkId: "c".repeat(64) });
+    await launch({ appId: app, frameworkId: "d".repeat(64) });
+    await launch({ appId: app, platform: "android", frameworkId: "e".repeat(64) });
+    const response = await admin(`/v1/admin/binaries?appId=${app}&platform=ios`);
+    const { binaries } = (await response.json()) as { binaries: { frameworkId: string; firstSeen: string }[] };
+    expect(binaries.map((b) => b.frameworkId).sort()).toEqual(["c".repeat(64), "d".repeat(64)]);
+    expect(binaries[0]?.firstSeen).toMatch(/^\d{4}-\d{2}-\d{2}/);
+  });
+
+  it("insights needs appId, platform and channel and caps days at 90", async () => {
+    expect((await admin("/v1/admin/insights?appId=a&platform=ios")).status).toBe(400);
+    expect((await admin("/v1/admin/insights?appId=a&platform=ios&channel=c&days=91")).status).toBe(400);
+  });
+
+  it("insights leaves out days before the window", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app });
+    const today = new Date().toISOString().slice(0, 10);
+    await launch(
+      { appId: app },
+      {
+        events: [
+          { id: uuidv4(), type: "active", updateId: id, day: "2020-01-01" },
+          { id: uuidv4(), type: "active", updateId: id, day: today },
+        ],
+      },
+    );
+    const response = await admin(`/v1/admin/insights?appId=${app}&platform=ios&channel=production&days=14`);
+    const { rows } = (await response.json()) as { rows: { day: string }[] };
+    expect(rows.map((r) => r.day)).toEqual([today]);
+  });
+});
