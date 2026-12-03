@@ -31,6 +31,13 @@
         "zod": "4.6.7",
       },
     },
+    "e2e": {
+      "name": "torq-e2e",
+      "version": "0.1.0",
+      "devDependencies": {
+        "torq-protocol": "workspace:*",
+      },
+    },
     "packages/nitro-ui-torq": {
       "name": "nitro-ui-torq",
       "version": "0.1.0",
@@ -1035,6 +1042,8 @@
     "torq-cli": ["torq-cli@workspace:packages/torq-cli"],
 
     "torq-docs": ["torq-docs@workspace:apps/docs"],
+
+    "torq-e2e": ["torq-e2e@workspace:e2e"],
 
     "torq-protocol": ["torq-protocol@workspace:packages/torq-protocol"],
 

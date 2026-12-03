@@ -1,0 +1,100 @@
+import Foundation
+
+// Usage: torq-device <request-fifo> <response-fifo>
+// Reads one JSON object per line from the request pipe and answers with one JSON line.
+// `init` builds a TorqStore on a directory (calling it again is a process restart).
+
+guard CommandLine.arguments.count == 3 else {
+  FileHandle.standardError.write(Data("usage: torq-device <request-fifo> <response-fifo>\n".utf8))
+  exit(2)
+}
+
+guard let requests = fopen(CommandLine.arguments[1], "r") else { exit(3) }
+guard let responses = FileHandle(forWritingAtPath: CommandLine.arguments[2]) else { exit(3) }
+
+var store: TorqStore?
+var config: TorqConfig?
+
+func reply(_ object: [String: Any]) {
+  let data = try! JSONSerialization.data(withJSONObject: object, options: [.fragmentsAllowed])
+  responses.write(data)
+  responses.write(Data("\n".utf8))
+}
+
+func string(_ value: Any?) -> String? {
+  if value is NSNull { return nil }
+  return value as? String
+}
+
+func handle(_ request: [String: Any]) throws -> Any {
+  switch request["op"] as! String {
+  case "init":
+    let c = request["config"] as! [String: Any]
+    let cfg = TorqConfig(
+      server: c["server"] as! String, appId: c["appId"] as! String, channel: c["channel"] as! String,
+      platform: c["platform"] as! String, binaryVersion: c["binaryVersion"] as! String,
+      publicKeys: c["publicKeys"] as! [String])
+    config = cfg
+    let fonts = Set(request["fonts"] as? [String] ?? [])
+    let version = (request["hermesVersion"] as? Int).map { UInt32($0) }
+    let today = request["today"] as! String
+    let environment = TorqEnvironment(
+      directory: URL(fileURLWithPath: request["dir"] as! String), config: cfg,
+      binaryKey: request["binaryKey"] as! String,
+      embeddedBytecodeVersion: { version }, hasFont: { fonts.contains($0) }, today: { today },
+      newUUID: { UUID().uuidString.lowercased() })
+    store = TorqStore(environment: environment)
+    return true
+  case "verify":
+    // Checks one bundle the way stageUpdate does, one check at a time.
+    let manifest = Data((request["manifest"] as! String).utf8)
+    let bundle = Data(base64Encoded: request["bundleBase64"] as? String ?? "") ?? Data()
+    return [
+      "signature": TorqVerify.verifySignature(
+        manifest: manifest, signature: request["signature"] as! String, spkiBase64: request["spki"] as! String),
+      "sha256": TorqVerify.sha256Hex(bundle),
+      "hermesVersion": TorqVerify.hermesVersion(of: bundle).map { Int($0) } as Any? ?? NSNull(),
+    ] as [String: Any]
+  default:
+    break
+  }
+  guard let store else { throw NSError(domain: "torq-device", code: 1, userInfo: [NSLocalizedDescriptionKey: "not initialised"]) }
+  switch request["op"] as! String {
+  case "beginLaunch": return store.beginLaunch() as Any? ?? NSNull()
+  case "loadFailed": return store.loadFailed(request["id"] as! String) as Any? ?? NSNull()
+  case "markHealthy":
+    store.markHealthy(ranUpdateId: string(request["ranUpdateId"]), frameworkId: request["frameworkId"] as! String)
+    return NSNull()
+  case "reportFailure": store.reportFailure(reason: request["reason"] as! String); return NSNull()
+  case "rejectUpdate":
+    store.rejectUpdate(manifest: request["manifest"] as! String, reason: request["reason"] as! String)
+    return NSNull()
+  case "reportEvent": store.reportEvent(request["json"] as! String); return NSNull()
+  case "dropEvents": store.dropEvents(request["json"] as! String); return NSNull()
+  case "resetToEmbedded": store.resetToEmbedded(); return NSNull()
+  case "stageUpdate":
+    let bundle = Data(base64Encoded: request["bundleBase64"] as! String) ?? Data()
+    return store.stageUpdate(
+      manifest: request["manifest"] as! String, signature: request["signature"] as! String, bundle: bundle,
+      frameworkId: request["frameworkId"] as! String)
+  case "getState": return store.stateJson()
+  case "inspect": return ["loaded": store.loaded as Any? ?? NSNull(), "launchRan": store.launchRan] as [String: Any]
+  default: throw NSError(domain: "torq-device", code: 2, userInfo: [NSLocalizedDescriptionKey: "unknown op"])
+  }
+}
+
+var buffer: UnsafeMutablePointer<CChar>?
+var capacity = 0
+while true {
+  let length = getline(&buffer, &capacity, requests)
+  if length < 0 { break }
+  let line = String(cString: buffer!).trimmingCharacters(in: .whitespacesAndNewlines)
+  if line.isEmpty { continue }
+  do {
+    let request = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
+    if request["op"] as? String == "quit" { reply(["ok": true, "result": NSNull()]); break }
+    reply(["ok": true, "result": try handle(request)])
+  } catch {
+    reply(["ok": false, "error": "\(error)"])
+  }
+}
