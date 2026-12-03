@@ -1,0 +1,591 @@
+#!/usr/bin/env bun
+/**
+ * Headless end-to-end test of Torq. See e2e/README.md.
+ *
+ *   bun run --cwd e2e test            everything
+ *   bun e2e/run.ts --only=stability   only the framework-id measurement
+ *   --update-results                  also rewrite the tracked e2e/RESULTS.md
+ *
+ * Environment: TORQ_E2E_APP (NitroUI app to copy), TORQ_E2E_WORK (scratch directory), CI.
+ */
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { generateKeyPair, inRollout, type Release } from "torq-protocol";
+import { buildDevices, NativeBridge, type DeviceKind } from "./lib/bridge";
+import { Device, type DeviceOptions } from "./lib/device";
+import { LOGS, WORK } from "./lib/paths";
+import { initTorq, prepareApp } from "./lib/scaffold";
+import { buildPackages, startServer, type LocalServer } from "./lib/server";
+import { measureFrameworkStability } from "./lib/stability";
+import { allResults, assert, assertEqual, check, installIdFor, section, setCheckPrefix, sleep, utcToday } from "./lib/util";
+import { adminJson, bundleOf, CliWorld, hermesVersionOf, SyntheticWorld, type Platform, type World } from "./lib/world";
+
+const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
+/** Also copy the results into the tracked e2e/RESULTS.md (otherwise they go only to the work directory). */
+const updateResults = process.argv.includes("--update-results");
+const KIND: Record<Platform, DeviceKind> = { ios: "swift", android: "kotlin" };
+const PLATFORMS: Platform[] = process.platform === "darwin" ? ["ios", "android"] : ["android"];
+
+let server: LocalServer;
+let world: World;
+const devices: Device[] = [];
+const bridges: NativeBridge[] = [];
+
+function newDevice(platform: Platform, name: string, patch: Partial<DeviceOptions> = {}): Device {
+  const device = new Device({
+    kind: KIND[platform],
+    platform,
+    server: server.url,
+    appId: world.appId,
+    channel: world.channel,
+    publicKeys: world.publicKeys,
+    frameworkId: world.frameworkId(platform),
+    hermesVersion: null,
+    classes: world.classes(platform),
+    images: world.images(platform),
+    name: `${name}-${platform}`,
+    ...patch,
+  });
+  devices.push(device);
+  return device;
+}
+
+const updateFile = (device: Device, id: string) => join(device.dir, "updates", id, "main.hbc");
+
+async function launchBody(platform: Platform, installId: string, patch: Record<string, unknown> = {}) {
+  const response = await fetch(`${server.url}/v1/launch`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      appId: world.appId,
+      platform,
+      channel: world.channel,
+      installId,
+      binaryVersion: "1.0.0",
+      frameworkId: world.frameworkId(platform),
+      currentUpdateId: null,
+      failedUpdateIds: [],
+      events: [],
+      ...patch,
+    }),
+  });
+  return { status: response.status, body: (await response.json()) as any };
+}
+
+async function pool<T>(count: number, size: number, work: (index: number) => Promise<T>): Promise<T[]> {
+  const out: T[] = new Array(count);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: size }, async () => {
+      for (;;) {
+        const i = next++;
+        if (i >= count) return;
+        out[i] = await work(i);
+      }
+    }),
+  );
+  return out;
+}
+
+function sumRows(rows: Awaited<ReturnType<World["insights"]>>, releaseId: string, event: string, reason?: string): number {
+  return rows
+    .filter((r) => r.releaseId === releaseId && r.event === event && (reason === undefined || r.reason === reason))
+    .reduce((n, r) => n + r.count, 0);
+}
+
+async function serverBasics(): Promise<void> {
+  section("server");
+  await check("GET /v1/health answers ok", async () => {
+    const body = (await (await fetch(`${server.url}/v1/health`)).json()) as { ok: boolean; version: string };
+    assert(body.ok === true, JSON.stringify(body));
+    return `version ${body.version}`;
+  });
+  await check("admin routes refuse a missing or wrong token (401)", async () => {
+    for (const headers of [{} as Record<string, string>, { authorization: "Bearer wrong" }]) {
+      const r = await fetch(`${server.url}/v1/admin/binaries?appId=x&platform=ios`, { headers });
+      assertEqual(r.status, 401, "status");
+    }
+  });
+  await check("launch rejects a malformed body (400) and an unknown route is 404", async () => {
+    const r = await fetch(`${server.url}/v1/launch`, { method: "POST", body: "{}" });
+    assertEqual(r.status, 400, "launch status");
+    assertEqual((await fetch(`${server.url}/v1/nothing`)).status, 404, "route status");
+  });
+}
+
+async function platformFlow(platform: Platform): Promise<void> {
+  setCheckPrefix(platform);
+  section(`${platform} device flow (${KIND[platform]} store, real launch code, ${world.mode} publisher)`);
+  const cli = world instanceof CliWorld ? world : null;
+  const d = newDevice(platform, "main");
+
+  if (cli) {
+    await check("publish is refused while no device has reported the framework id", async () => {
+      const r = await cli.torq(["publish", "--platform", platform]);
+      assert(r.code === 1 && /no device has reported this framework id/.test(r.stderr), `exit ${r.code}: ${r.stderr}`);
+    });
+  }
+
+  await check("embedded first launch: no release, server answers none, events accepted", async () => {
+    const out = await d.coldLaunch();
+    assertEqual(out.actions, ["none"], "actions");
+    assertEqual(out.ran, undefined, "ran");
+    assert(d.responses.every((r) => r.eventsAccepted), "eventsAccepted");
+    const binaries = await adminJson<{ binaries: { frameworkId: string }[] }>(server, `/v1/admin/binaries?appId=${world.appId}&platform=${platform}`);
+    assert(binaries.binaries.some((b) => b.frameworkId === world.frameworkId(platform)), "device framework id is listed as reported");
+  });
+
+  let r1 = "";
+  await check("update offered, downloaded and staged (real signature, hash and bytecode checks)", async () => {
+    r1 = await world.publish(platform, { message: "e2e r1" });
+    const release = (await world.releases(platform)).find((r) => r.id === r1) as Release;
+    // The store learns the embedded bytecode version when the process starts, so restart the app once.
+    d.options.hermesVersion = hermesVersionOf(await bundleOf(server, release));
+    await d.coldLaunch({ check: false });
+    const actions = await d.foreground();
+    assertEqual(actions, ["update"], "actions");
+    const s = d.state();
+    assertEqual(s.pending?.id, r1, "pending id");
+    assert(existsSync(updateFile(d, r1)), "bundle file on disk");
+    const onDisk = new Uint8Array(await Bun.file(updateFile(d, r1)).arrayBuffer());
+    assertEqual(Buffer.from(onDisk).toString("hex") === Buffer.from(await bundleOf(server, release)).toString("hex"), true, "staged bytes equal the published bundle");
+    assert(s.events.some((e) => e.type === "downloaded" && e.updateId === r1), "downloaded queued");
+  });
+
+  await check("relaunch runs the update and the health window confirms it (applied counted)", async () => {
+    const out = await d.coldLaunch();
+    assertEqual(out.ran, r1, "ran");
+    const s = d.state();
+    assertEqual([s.current?.id, s.current?.confirmed, s.pending], [r1, true, null], "current/confirmed/pending");
+    assert(s.events.some((e) => e.type === "applied" && e.updateId === r1), "applied queued");
+    assertEqual(await d.foreground(), ["none"], "same release again answers none");
+  });
+
+  let r2 = "";
+  await check("second release replaces the first; previous is kept for fallback", async () => {
+    r2 = await world.publish(platform, { message: "e2e r2" });
+    assertEqual(await d.foreground(), ["update"], "offered");
+    const out = await d.coldLaunch();
+    assertEqual(out.ran, r2, "ran r2");
+    const s = d.state();
+    assertEqual([s.current?.id, s.previous?.id], [r2, r1], "current/previous");
+  });
+
+  let r3 = "";
+  await check(
+    platform === "ios"
+      ? "update that throws at startup: in-process fallback to the previous release, failed/load_error recorded"
+      : "update that crashes the process: next launch rolls back, failed/not_marked recorded",
+    async () => {
+      r3 = await world.publish(platform, { message: "e2e r3 (throws at startup)" });
+      d.behaviors.set(r3, "startup_throw");
+      assertEqual(await d.foreground(), ["update"], "offered");
+      const first = await d.coldLaunch();
+      if (platform === "ios") {
+        assertEqual([first.crashed, first.ran], [false, r2], "iOS falls back in the same launch");
+      } else {
+        assertEqual(first.crashed, true, "Android loses the process");
+        const second = await d.coldLaunch();
+        assertEqual(second.ran, r2, "Android second launch runs the previous release");
+      }
+      const s = d.state();
+      assertEqual([s.current?.id, s.pending], [r2, null], "back on r2");
+      assert(s.failed.includes(r3), "r3 in failedUpdateIds");
+      assertEqual(await d.foreground(), ["none"], "failedUpdateIds makes the server skip r3");
+      assert(!d.state().pending, "r3 was not downloaded again");
+    },
+  );
+
+  let r3b = "";
+  await check("uncaught JS error inside the health window: reportFailure, reload, previous release runs", async () => {
+    r3b = await world.publish(platform, { message: "e2e r3b (js error)" });
+    d.behaviors.set(r3b, "js_error");
+    assertEqual(await d.foreground(), ["update"], "offered");
+    const out = await d.coldLaunch();
+    assertEqual([out.ran, out.reloads], [r2, 1], "ran/reloads");
+    assert(d.state().failed.includes(r3b), "r3b failed");
+  });
+
+  await check("update staged, then disabled: next check clears pending and keeps the next eligible release", async () => {
+    const r4 = await world.publish(platform, { message: "e2e r4" });
+    assertEqual(await d.foreground(), ["update"], "offered");
+    assertEqual(d.state().pending?.id, r4, "pending r4");
+    await world.rollbackPlain(platform);
+    assertEqual(await d.foreground(), ["update"], "server offers the next eligible release (the current one)");
+    const s = d.state();
+    assertEqual([s.pending, s.current?.id], [null, r2], "pending dropped, current stays r2");
+    const out = await d.coldLaunch();
+    assertEqual(out.ran, r2, "r4 never runs");
+  });
+
+  await check("update staged, then every release disabled: rollBackToEmbedded drops pending", async () => {
+    const r5 = await world.publish(platform, { message: "e2e r5" });
+    assertEqual(await d.foreground(), ["update"], "offered");
+    assertEqual(d.state().pending?.id, r5, "pending r5");
+    await world.rollbackEmbedded(platform);
+    assertEqual(await d.foreground(), ["rollBackToEmbedded"], "answer");
+    const s = d.state();
+    assertEqual([s.current, s.previous, s.pending], [null, null, null], "device is on the embedded bundle");
+    assertEqual((await d.coldLaunch()).ran, undefined, "embedded runs");
+  });
+
+  await check("rollback --to re-enables the chosen release and disables newer ones", async () => {
+    await world.rollbackTo(platform, r2);
+    const releases = await world.releases(platform);
+    const enabled = releases.filter((r) => r.enabled).map((r) => r.id);
+    assertEqual(enabled, [r2], "only r2 is enabled (r1 stayed disabled by --embedded)");
+    assertEqual(await d.foreground(), ["update"], "embedded device is offered r2");
+    assertEqual((await d.coldLaunch()).ran, r2, "r2 runs");
+  });
+
+  await check("plain rollback disables the newest enabled release and the device returns to embedded", async () => {
+    await world.rollbackPlain(platform);
+    assertEqual(await d.foreground(), ["rollBackToEmbedded"], "answer");
+    assertEqual((await d.coldLaunch()).ran, undefined, "embedded runs");
+  });
+
+  await check("a binary that lacks a required class refuses the update (incompatible), without downloading", async () => {
+    if (world.classes(platform).length === 0) return "skipped: the app requires no classes";
+    const rc = await world.publish(platform, { message: "e2e needs a class" });
+    const lacking = newDevice(platform, "lacking", { classes: [], hermesVersion: d.options.hermesVersion });
+    await lacking.coldLaunch();
+    const s = lacking.state();
+    assert(s.failed.includes(rc) && !s.pending, `failed=${s.failed} pending=${s.pending?.id}`);
+    assert(!existsSync(updateFile(lacking, rc)), "no bundle written");
+    await lacking.foreground();
+    assert((await world.insights(platform)).some((r) => r.releaseId === rc && r.event === "failed" && r.reason === "incompatible"), "insights has failed/incompatible");
+    await world.rollbackEmbedded(platform);
+  });
+
+  await rolloutScenario(platform, r2);
+  await mismatchScenario(platform);
+  await insightsScenario(platform, d, { r1, r2, r3, r3b });
+}
+
+async function rolloutScenario(platform: Platform, baseline: string): Promise<void> {
+  section(`${platform} rollout`);
+  const N = 3000;
+  const ids = Array.from({ length: N }, (_, i) => installIdFor(i, `rollout-${platform}`));
+  const offered = async (): Promise<Set<number>> => {
+    const answers = await pool(N, 40, (i) => launchBody(platform, ids[i] as string));
+    return new Set(answers.flatMap((a, i) => (a.body.action === "update" ? [i] : [])));
+  };
+  await world.rollbackEmbedded(platform);
+  const r6 = await world.publish(platform, { rollout: 10, message: "e2e rollout" });
+  let at10 = new Set<number>();
+  await check("10% rollout reaches about 10% of 3000 install ids, matching inRollout", async () => {
+    at10 = await offered();
+    const pct = (at10.size / N) * 100;
+    assert(pct >= 8 && pct <= 12, `${pct.toFixed(2)}% offered`);
+    const expected = new Set<number>();
+    for (let i = 0; i < N; i++) if (await inRollout(ids[i] as string, r6, 10)) expected.add(i);
+    assertEqual(at10.size, expected.size, "server and protocol agree on the count");
+    return `${at10.size}/${N} = ${pct.toFixed(2)}%`;
+  });
+  await check("raising to 50% only adds installs (monotone), then lands near 50%", async () => {
+    await world.rollout(r6, { percent: 50 });
+    const at50 = await offered();
+    for (const i of at10) assert(at50.has(i), `install ${i} left the rollout`);
+    const pct = (at50.size / N) * 100;
+    assert(pct >= 46 && pct <= 54, `${pct.toFixed(2)}%`);
+    return `${pct.toFixed(2)}%`;
+  });
+  await check("lowering a rollout is refused", async () => {
+    let message = "";
+    try {
+      await world.rollout(r6, { percent: 5 });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    assert(/rollout_decrease|may only increase|409/.test(message), `message: ${message}`);
+  });
+  await check("--stop offers nothing, --resume restores the same set, 100% offers all", async () => {
+    await world.rollout(r6, "stop");
+    assertEqual((await offered()).size, 0, "stopped");
+    await world.rollout(r6, "resume");
+    const resumed = await offered();
+    assert(resumed.size > N * 0.46 && resumed.size < N * 0.54, `resumed ${resumed.size}`);
+    await world.rollout(r6, { percent: 100 });
+    assertEqual((await offered()).size, N, "all at 100%");
+  });
+  await check("rollback --embedded after the rollout offers nothing to a clean install", async () => {
+    await world.rollbackEmbedded(platform);
+    assertEqual((await launchBody(platform, ids[0] as string)).body.action, "none", "none");
+    void baseline;
+  });
+}
+
+async function mismatchScenario(platform: Platform): Promise<void> {
+  section(`${platform} framework id mismatch`);
+  await world.rollbackTo(platform, (await world.releases(platform))[0]?.id as string);
+  await check("a device with another framework id is offered nothing", async () => {
+    const other = "f".repeat(64);
+    const { body } = await launchBody(platform, installIdFor(1, "mismatch"), { frameworkId: other });
+    assertEqual(body.action, "none", "action");
+    const device = newDevice(platform, "mismatch", { frameworkId: other });
+    const out = await device.coldLaunch();
+    assertEqual([out.actions, out.ran], [["none"], undefined], "device launch");
+    const reported = await adminJson<{ binaries: { frameworkId: string }[] }>(server, `/v1/admin/binaries?appId=${world.appId}&platform=${platform}`);
+    assert(reported.binaries.some((b) => b.frameworkId === other) && reported.binaries.some((b) => b.frameworkId === world.frameworkId(platform)), "both ids listed");
+  });
+  await check("a device with the right framework id is offered the release", async () => {
+    assertEqual((await launchBody(platform, installIdFor(2, "mismatch"))).body.action, "update", "action");
+  });
+}
+
+async function insightsScenario(platform: Platform, d: Device, ids: { r1: string; r2: string; r3: string; r3b: string }): Promise<void> {
+  section(`${platform} insights`);
+  await check("an event backlog of 100 drains 40 per launch and every event is counted once", async () => {
+    await d.coldLaunch();
+    for (let i = 0; i < 100; i++) d.bridge.call("reportEvent", { json: JSON.stringify({ event: "js_error" }) });
+    const sizes: number[] = [];
+    for (let i = 0; i < 4 && d.state().events.length > 0; i++) {
+      sizes.push(d.state().events.length);
+      await d.foreground();
+    }
+    assertEqual(d.state().events.length, 0, "backlog drained");
+    // A health-window event may sit in the queue besides the 100 added here.
+    const [first = 0] = sizes;
+    assert(first >= 100 && first <= 102, `backlog ${first}`);
+    assertEqual(sizes, [first, first - 40, first - 80], "backlog size before each launch (40 sent per launch)");
+    return `${first} -> ${first - 40} -> ${first - 80} -> 0`;
+  });
+  await check("insights counts equal the events the device sent (and the server accepted)", async () => {
+    await d.coldLaunch({ healthy: true });
+    await d.foreground();
+    await d.foreground();
+    assertEqual(d.state().events.length, 0, "no events left on the device");
+    const rows = await world.insights(platform);
+    const actual = new Map<string, number>();
+    for (const r of rows) {
+      const key = `${r.releaseId}|${r.day}|${r.event}|${r.reason}`;
+      actual.set(key, (actual.get(key) ?? 0) + r.count);
+    }
+    const expected = new Map<string, number>();
+    for (const device of devices.filter((x) => x.options.platform === platform)) {
+      for (const [key, count] of device.accepted) {
+        const [updateId, ...rest] = key.split("|");
+        const releaseId = updateId === "embedded" ? `embedded:${world.appId}:${platform}:${world.channel}` : (updateId as string);
+        const full = `${releaseId}|${rest.join("|")}`;
+        expected.set(full, (expected.get(full) ?? 0) + count);
+      }
+    }
+    assertEqual([...actual].sort(), [...expected].sort(), "insights rows vs events sent");
+    const total = [...expected.values()].reduce((a, b) => a + b, 0);
+    return `${expected.size} rows, ${total} events`;
+  });
+  await check("per-release counts: r1 once, r2 twice (again after rollback --to), r3 downloaded once and failed once", async () => {
+    const rows = await world.insights(platform);
+    assertEqual([sumRows(rows, ids.r1, "downloaded"), sumRows(rows, ids.r1, "applied")], [1, 1], "r1");
+    assertEqual([sumRows(rows, ids.r2, "downloaded"), sumRows(rows, ids.r2, "applied")], [2, 2], "r2");
+    assertEqual(sumRows(rows, ids.r3, "downloaded"), 1, "r3 downloaded");
+    assertEqual(sumRows(rows, ids.r3, "failed", platform === "ios" ? "load_error" : "not_marked"), 1, "r3 failed reason");
+    assertEqual(sumRows(rows, ids.r3b, "failed", "js_error"), 1, "r3b failed js_error");
+    assertEqual(sumRows(rows, `embedded:${world.appId}:${platform}:${world.channel}`, "active") >= 1, true, "embedded active counted");
+  });
+  if (world instanceof CliWorld) {
+    const cli = world;
+    await check("torq releases and torq insights print what the server holds", async () => {
+      const releases = (await cli.mustTorq(["releases", "--platform", platform])).stdout;
+      for (const id of Object.values(ids)) assert(releases.includes(id), `releases lacks ${id}`);
+      const out = (await cli.mustTorq(["insights", "--platform", platform])).stdout;
+      const block = out.split(/\n\n/).find((b) => b.startsWith(ids.r1)) ?? "";
+      const row = block.split("\n").find((l) => l.startsWith(utcToday())) ?? "";
+      const cols = row.trim().split(/\s+/);
+      assertEqual(cols.slice(1, 6), ["1", "1", "0", "0", "0"], "r1 day row: downloaded applied active failed js_error");
+      assert(new RegExp(`${ids.r3}[\\s\\S]*${platform === "ios" ? "load_error" : "not_marked"}:1`).test(out), "r3 failure reason printed");
+    });
+  }
+}
+
+async function verifyMatrix(): Promise<void> {
+  setCheckPrefix("");
+  section("verify matrix (Swift and Kotlin verify the real published bundles)");
+  const platforms = PLATFORMS;
+  const kinds = [...new Set(["kotlin" as DeviceKind, ...(process.platform === "darwin" ? (["swift"] as DeviceKind[]) : [])])];
+  const other = await generateKeyPair();
+  for (const kind of kinds) {
+    const bridge = new NativeBridge(kind);
+    bridge.start();
+    bridges.push(bridge);
+    let n = 0;
+    for (const platform of platforms) {
+      const release = (await world.releases(platform))[0] as Release;
+      const bundle = await bundleOf(server, release);
+      const version = hermesVersionOf(bundle);
+      const [keyId, spki] = (world.publicKeys[0] as string).split(":") as [string, string];
+      const stage = async (label: string, expected: string, change: { manifest?: string; signature?: string; bundle?: Uint8Array; keys?: string[]; config?: Record<string, string>; fw?: string; version?: number | null; twice?: boolean } = {}) => {
+        await check(`${kind}/${platform}: ${label} -> "${expected}"`, async () => {
+          const dir = join(WORK, "matrix", `${kind}-${platform}-${n++}`);
+          await mkdir(dir, { recursive: true });
+          bridge.call("init", {
+            dir,
+            config: { server: server.url, appId: world.appId, channel: world.channel, platform, binaryVersion: "1.0.0", publicKeys: change.keys ?? world.publicKeys, ...change.config },
+            binaryKey: "1.0.0/1/1",
+            hermesVersion: change.version === undefined ? version : change.version,
+            fonts: [],
+            today: utcToday(),
+          });
+          const args = {
+            manifest: change.manifest ?? release.manifest,
+            signature: change.signature ?? release.signature,
+            bundleBase64: Buffer.from(change.bundle ?? bundle).toString("base64"),
+            frameworkId: change.fw ?? release.frameworkId,
+          };
+          if (change.twice) assertEqual(bridge.call("stageUpdate", { ...args, signature: "AAAA" }), "signature", "first, bad, attempt");
+          const answer = bridge.call("stageUpdate", args);
+          assertEqual(answer, expected, "stageUpdate result");
+          const state = JSON.parse(bridge.call("getState")) as { pending: { id: string } | null; failed: string[] };
+          const file = join(dir, "updates", release.id, "main.hbc");
+          if (expected === "") {
+            assertEqual(state.pending?.id, release.id, "pending");
+            assertEqual(new Bun.CryptoHasher("sha256").update(new Uint8Array(await Bun.file(file).arrayBuffer())).digest("hex"), release.bundleSha256, "staged file hash");
+          } else {
+            assertEqual(state.pending, null, "nothing staged");
+            assert(!existsSync(file), "no bundle written");
+            assert(state.failed.includes(release.id), "release id marked failed");
+          }
+        });
+      };
+      const flip = (bytes: Uint8Array, at: number) => {
+        const copy = new Uint8Array(bytes);
+        copy[at] = (copy[at] as number) ^ 0xff;
+        return copy;
+      };
+      await check(`${kind}/${platform}: verify() agrees with the server on sha256, bytecode version and signature`, () => {
+        const ok = bridge.call("verify", { manifest: release.manifest, signature: release.signature, spki, bundleBase64: Buffer.from(bundle).toString("base64") });
+        assertEqual([ok.signature, ok.sha256, ok.hermesVersion], [true, release.bundleSha256, version], "good bundle");
+        const bad = bridge.call("verify", { manifest: release.manifest, signature: "AAAA", spki, bundleBase64: "" });
+        assertEqual(bad.signature, false, "bad signature");
+        return `hermes bytecode version ${version}`;
+      });
+      await stage("good bundle", "");
+      const badSig = release.signature.slice(0, -2) + (release.signature.endsWith("AA") ? "BB" : "AA");
+      await stage("signature altered", "signature", { signature: badSig });
+      await stage("signature is not base64url", "signature", { signature: "!!not-a-signature!!" });
+      await stage("manifest altered after signing (trailing space)", "signature", { manifest: `${release.manifest} ` });
+      await stage("manifest signed by another key", "signature", { signature: await (await import("torq-protocol")).signManifest(release.manifest, other.privatePem) });
+      await stage("device holds another key under the same key id", "signature", { keys: [`${keyId}:${other.publicSpkiBase64}`] });
+      await stage("device does not know the key id", "signature", { keys: [`00000000:${spki}`] });
+      await stage("bundle byte flipped", "hash", { bundle: flip(bundle, bundle.length - 5) });
+      await stage("bundle truncated", "hash", { bundle: bundle.subarray(0, bundle.length - 1) });
+      await stage("bundle extended", "hash", { bundle: new Uint8Array([...bundle, 0]) });
+      await stage("bundle empty", "hash", { bundle: new Uint8Array(0) });
+      await stage("embedded bytecode version differs", "bytecode", { version: version + 1 });
+      await stage("embedded bytecode version unknown", "bytecode", { version: null });
+      await stage("device framework id differs", "incompatible", { fw: "e".repeat(64) });
+      await stage("device config is another app", "incompatible", { config: { appId: "someone-else" } });
+      await stage("device config is another channel", "incompatible", { config: { channel: "staging" } });
+      await stage("device config is the other platform", "incompatible", { config: { platform: platform === "ios" ? "android" : "ios" } });
+      await stage("release that failed before stays refused", "failed_before", { twice: true });
+    }
+  }
+}
+
+async function cliExtras(cli: CliWorld, source: string): Promise<void> {
+  setCheckPrefix("");
+  section("torq CLI extras");
+  await check("torq init wrote torq.json, a private key (0600) and the public key; .torq/ is ignored", async () => {
+    const mode = (await Bun.file(join(cli.root, ".torq/private-key.pem")).stat()).mode & 0o777;
+    assertEqual(mode, 0o600, "private key mode");
+    assert((await Bun.file(join(cli.root, ".gitignore")).text()).split("\n").includes(".torq/"), ".gitignore");
+    assert(/^[0-9a-f]{8}:[A-Za-z0-9+/=]+$/.test(cli.publicKeys[0] as string), "public key line");
+    return source;
+  });
+  await check("torq doctor lists framework id, bytecode size and requirements for both platforms", async () => {
+    const out = await cli.readDoctor();
+    for (const p of PLATFORMS) assert(out.includes(`${p}:`) && out.includes(`framework id: ${cli.frameworkId(p)}`), `doctor ${p}`);
+    assert(/reported by devices: yes/.test(out), "reported by devices: yes (the device flow ran first)");
+  });
+  await check("torq publish with no --platform publishes both platforms", async () => {
+    await cli.rollbackEmbedded("ios").catch(() => {});
+    const out = (await cli.mustTorq(["publish", "--message", "e2e both"])).stdout;
+    for (const p of ["ios", "android"]) assert(new RegExp(`Published ${p} release [0-9a-f-]{36}`).test(out), `published ${p}:\n${out}`);
+  });
+}
+
+async function writeResults(stability: string, app: string): Promise<void> {
+  const results = allResults();
+  const lines = [
+    "# Torq end-to-end results",
+    "",
+    `Generated by \`bun run --cwd e2e test\` on ${new Date().toISOString()} (${process.platform} ${process.arch}, bun ${Bun.version}).`,
+    `NitroUI app: ${app}.`,
+    "",
+  ];
+  if (results.length > 0) {
+    lines.push(`## Checks: ${results.filter((r) => r.passed).length} of ${results.length} passed`, "", "| Result | Check |", "| --- | --- |");
+    for (const r of results) lines.push(`| ${r.passed ? "pass" : "**FAIL**"} | ${r.name.replace(/\|/g, "/")}${r.passed && r.detail ? ` (${r.detail})` : ""} |`);
+    lines.push("");
+  }
+  if (stability) lines.push(stability);
+  const text = lines.join("\n");
+  await Bun.write(join(WORK, "RESULTS.md"), text);
+  if (updateResults) await Bun.write(join(import.meta.dir, "RESULTS.md"), text);
+  console.log(`results written to ${join(WORK, "RESULTS.md")}${updateResults ? " and e2e/RESULTS.md" : ""}`);
+}
+
+async function main(): Promise<void> {
+  await mkdir(LOGS, { recursive: true });
+  const started = Date.now();
+  console.log(`torq e2e. work dir ${WORK}`);
+  const source = await prepareApp();
+
+  if (only === "stability") {
+    if (source.kind === "none") throw new Error(source.reason);
+    await writeResults(await measureFrameworkStability(source.root, source.how), source.how);
+    return;
+  }
+
+  console.log("building torq-server, torq-cli and the Swift/Kotlin device programs");
+  await buildPackages();
+  await buildDevices(PLATFORMS.map((p) => KIND[p]));
+  server = await startServer();
+  console.log(`local server ${server.url} (wrangler dev --local, local D1 + R2)`);
+
+  let stability = "";
+  try {
+    setCheckPrefix("");
+    await serverBasics();
+    if (source.kind === "app") {
+      console.log(`NitroUI app: ${source.how} at ${source.root}`);
+      await initTorq(source.root, server.url);
+      world = await CliWorld.create(server, source.root);
+    } else {
+      console.log(`NOTE: ${source.reason}`);
+      world = await SyntheticWorld.create(server);
+    }
+    for (const platform of PLATFORMS) await platformFlow(platform);
+    await verifyMatrix();
+    if (world instanceof CliWorld && source.kind === "app") {
+      await cliExtras(world, source.how);
+      stability = await measureFrameworkStability(source.root, source.how);
+    } else {
+      console.log("\nSKIPPED: torq CLI extras and framework-id stability (no NitroUI app; set TORQ_E2E_APP or unset CI)");
+    }
+  } finally {
+    for (const device of devices) device.stop();
+    for (const bridge of bridges) bridge.stop();
+    server.stop();
+    await sleep(300);
+  }
+
+  await writeResults(stability, source.kind === "app" ? source.how : "none (synthetic releases)");
+  const results = allResults();
+  const failed = results.filter((r) => !r.passed);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed in ${((Date.now() - started) / 1000).toFixed(0)} s`);
+  if (failed.length > 0) {
+    for (const f of failed) console.log(`  FAILED: ${f.name}`);
+    process.exit(1);
+  }
+}
+
+await main().catch(async (error) => {
+  console.error(error);
+  try {
+    server?.stop();
+  } catch {}
+  process.exit(1);
+});
+process.exit(0);

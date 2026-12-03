@@ -5,6 +5,15 @@ description: "The changes an existing NitroUI app needs: two config blocks, the 
 
 `nitro-ui-torq` is a NitroUI native module. In Debug builds NitroUI loads from its dev server and Torq does not change which bundle loads. Everything below applies to Release builds.
 
+## Install
+
+```sh
+bun add nitro-ui-torq
+bun run nitro-ui prepare
+```
+
+`nitro-ui prepare` (it also runs on `bun install`) links the package's native code into the Xcode and Gradle projects. Rebuild the app afterwards. The package has no `pod install` or Gradle step of its own.
+
 ## Config blocks
 
 `torq deploy` prints both blocks. They are part of the signed binary, so an update cannot change them.
@@ -44,7 +53,7 @@ Each public key is `<keyId>:<base64 SPKI DER>`. A binary can carry several keys,
 
 ## iOS: register the loader
 
-Call `registerTorqLoader()` from `AppDelegate.swift` before `super.application(_:didFinishLaunchingWithOptions:)`. It only acts in Release builds.
+Call `registerTorqLoader()` from `AppDelegate.swift` before `super.application(_:didFinishLaunchingWithOptions:)`, after the starter's `registerDevLoader()`. It only acts in Release builds.
 
 ```swift
 import Torq
@@ -53,6 +62,8 @@ override func application(
   _ application: UIApplication,
   didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
 ) -> Bool {
+  nitroUIRegisterAppModules()
+  registerDevLoader()
   registerTorqLoader()
   return super.application(application, didFinishLaunchingWithOptions: launchOptions)
 }
@@ -84,7 +95,18 @@ export function Root() {
 }
 ```
 
+Make `TorqProvider` the outermost component, as above, with the whole app as its child. A render error thrown above the provider (in `Root` itself) is not seen by Torq: the screen stays blank for that launch and the update is marked failed with reason `not_marked` on the next launch.
+
 In Release builds `TorqProvider` checks for updates on launch, downloads and stages them, reports events, and marks the launch healthy. It also captures uncaught JavaScript errors; see [How it works](/docs/how-it-works#health-and-rollback).
+
+## Build and test a Release build
+
+```sh
+bun run ios --release --device <simulator-UDID>
+bun run android --release --build-only --abi arm64-v8a
+```
+
+The Info.plist block must name a server the device can reach. For a local server use `http://127.0.0.1:<port>` on the iOS Simulator and `http://10.0.2.2:<port>` on the Android Emulator; the starter's `NSAllowsLocalNetworking` setting allows the plain `http` connection. Production servers use `https`.
 
 ## Hook and reload
 

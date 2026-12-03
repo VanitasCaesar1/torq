@@ -1,3 +1,4 @@
+/// <reference path="./globals.d.ts" />
 import { reload } from './reload'
 
 export { TorqProvider } from './TorqProvider'
