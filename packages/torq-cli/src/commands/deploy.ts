@@ -1,0 +1,178 @@
+import { randomBytes } from "node:crypto";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig, type TorqConfig } from "../config";
+import type { Context } from "../context";
+import { CliError } from "../errors";
+
+export const WRANGLER = "wrangler@4.170.0";
+
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs `bunx wrangler@4.170.0 <args>`. Injected so tests do not need Cloudflare. */
+export type WranglerRunner = (args: string[], options: { cwd: string; stdin?: string }) => Promise<RunResult>;
+
+export const runWrangler: WranglerRunner = async (args, { cwd, stdin }) => {
+  const child = Bun.spawn(["bunx", WRANGLER, ...args], {
+    cwd,
+    stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { code, stdout, stderr };
+};
+
+export interface DeployDeps {
+  run: WranglerRunner;
+  /** The bundled server: `worker.js` and the `migrations/` folder. */
+  server: { workerFile: string; migrationsDir: string };
+}
+
+/** `dist/server` next to the bundled CLI, or the server package's own files when run from source. */
+export function findServerFiles(): DeployDeps["server"] {
+  const candidates = [
+    { workerFile: "./server/worker.js", migrationsDir: "./server/migrations" },
+    { workerFile: "../../../torq-server/dist/worker.js", migrationsDir: "../../../torq-server/migrations" },
+  ].map((c) => ({
+    workerFile: fileURLToPath(new URL(c.workerFile, import.meta.url)),
+    migrationsDir: fileURLToPath(new URL(c.migrationsDir, import.meta.url)),
+  }));
+  const found = candidates.find((c) => existsSync(c.workerFile) && existsSync(c.migrationsDir));
+  if (!found) throw new CliError("the bundled server (worker.js) is missing; build torq-cli again");
+  return found;
+}
+
+function failure(step: string, result: RunResult): CliError {
+  return new CliError(`${step} failed:\n${(result.stderr || result.stdout).trim()}`);
+}
+
+const R2_NOT_ENABLED = /enable R2|R2.*(not|isn't).*enabled|\b10042\b/i;
+
+export function infoPlistBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
+  return [
+    "<key>Torq</key>",
+    "<dict>",
+    "  <key>Server</key>",
+    `  <string>${server}</string>`,
+    "  <key>AppId</key>",
+    `  <string>${config.appId}</string>`,
+    "  <key>Channel</key>",
+    `  <string>${config.channel}</string>`,
+    "  <key>PublicKeys</key>",
+    "  <array>",
+    ...publicKeys.map((key) => `    <string>${key}</string>`),
+    "  </array>",
+    "</dict>",
+  ].join("\n");
+}
+
+export function androidManifestBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
+  return [
+    `<meta-data android:name="dev.torq.SERVER" android:value="${server}" />`,
+    `<meta-data android:name="dev.torq.APP_ID" android:value="${config.appId}" />`,
+    `<meta-data android:name="dev.torq.CHANNEL" android:value="${config.channel}" />`,
+    `<meta-data android:name="dev.torq.PUBLIC_KEYS" android:value="${publicKeys.join(",")}" />`,
+  ].join("\n");
+}
+
+export async function runDeploy(ctx: Context, deps: DeployDeps): Promise<void> {
+  const root = findAppRoot(ctx.cwd);
+  const config = await readTorqConfig(root);
+  const { run } = deps;
+  const database = config.workerName;
+  const bucket = `${config.workerName}-bundles`;
+  const serverDir = join(root, ".torq/server");
+  await mkdir(serverDir, { recursive: true });
+
+  ctx.out("Checking the Cloudflare login");
+  const who = await run(["whoami"], { cwd: serverDir });
+  if (who.code !== 0) throw new CliError(`not logged in to Cloudflare. Run \`bunx ${WRANGLER} login\` first`);
+
+  const listDatabases = async (): Promise<{ name: string; uuid: string }[]> => {
+    const result = await run(["d1", "list", "--json"], { cwd: serverDir });
+    if (result.code !== 0) throw failure("d1 list", result);
+    try {
+      return JSON.parse(result.stdout) as { name: string; uuid: string }[];
+    } catch {
+      throw new CliError(`d1 list --json did not return JSON:\n${result.stdout.trim()}`);
+    }
+  };
+  let existing = (await listDatabases()).find((d) => d.name === database);
+  if (!existing) {
+    ctx.out(`Creating database ${database}`);
+    const created = await run(["d1", "create", database], { cwd: serverDir });
+    if (created.code !== 0) throw failure("d1 create", created);
+    existing = (await listDatabases()).find((d) => d.name === database);
+  }
+  if (!existing) throw new CliError(`database ${database} was not found after creating it`);
+
+  const buckets = await run(["r2", "bucket", "list"], { cwd: serverDir });
+  if (buckets.code !== 0) throw r2Failure(buckets);
+  const bucketPattern = new RegExp(`^name:\\s+${bucket}\\s*$`, "m");
+  if (!bucketPattern.test(buckets.stdout)) {
+    ctx.out(`Creating bucket ${bucket}`);
+    const created = await run(["r2", "bucket", "create", bucket], { cwd: serverDir });
+    if (created.code !== 0) throw r2Failure(created);
+  }
+
+  await rm(join(serverDir, "migrations"), { recursive: true, force: true });
+  await cp(deps.server.workerFile, join(serverDir, "worker.js"));
+  await cp(deps.server.migrationsDir, join(serverDir, "migrations"), { recursive: true });
+  const wrangler = {
+    name: config.workerName,
+    main: "worker.js",
+    compatibility_date: "2026-11-01",
+    d1_databases: [{ binding: "DB", database_name: database, database_id: existing.uuid, migrations_dir: "migrations" }],
+    r2_buckets: [{ binding: "BUNDLES", bucket_name: bucket }],
+  };
+  await Bun.write(join(serverDir, "wrangler.jsonc"), `${JSON.stringify(wrangler, null, 2)}\n`);
+
+  ctx.out("Applying migrations");
+  const migrated = await run(["d1", "migrations", "apply", "DB", "--remote"], { cwd: serverDir });
+  if (migrated.code !== 0) throw failure("d1 migrations apply", migrated);
+
+  ctx.out("Deploying the Worker");
+  const deployed = await run(["deploy"], { cwd: serverDir });
+  if (deployed.code !== 0) throw failure("deploy", deployed);
+  const url = /https:\/\/\S+\.workers\.dev/.exec(`${deployed.stdout}\n${deployed.stderr}`)?.[0];
+  if (!url) throw new CliError(`could not find the workers.dev URL in the deploy output:\n${deployed.stdout.trim()}`);
+
+  const tokenFile = join(root, ".torq/admin-token");
+  if (!(await Bun.file(tokenFile).exists())) {
+    await writeFile(tokenFile, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
+  }
+  const token = (await Bun.file(tokenFile).text()).trim();
+  const secret = await run(["secret", "put", "TORQ_ADMIN_TOKEN"], { cwd: serverDir, stdin: token });
+  if (secret.code !== 0) throw failure("secret put", secret);
+
+  const server = url.replace(/\/+$/, "");
+  const updated = { ...config, server };
+  await writeTorqConfig(root, updated);
+  const publicKeys = await readPublicKeys(root);
+  ctx.out(`\nServer: ${server}`);
+  ctx.out("\nAdd this to Info.plist:\n");
+  ctx.out(infoPlistBlock(updated, server, publicKeys));
+  ctx.out("\nAdd this inside <application> in AndroidManifest.xml:\n");
+  ctx.out(androidManifestBlock(updated, server, publicKeys));
+}
+
+function r2Failure(result: RunResult): CliError {
+  const text = (result.stderr || result.stdout).trim();
+  if (R2_NOT_ENABLED.test(text)) {
+    return new CliError(
+      "R2 is not enabled for this Cloudflare account. Open the Cloudflare dashboard, go to R2 Object Storage, enable it, then run `torq deploy` again.",
+    );
+  }
+  return new CliError(`r2 bucket failed:\n${text}`);
+}

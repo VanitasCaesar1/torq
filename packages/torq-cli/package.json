@@ -1,0 +1,16 @@
+{
+  "name": "torq-cli",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "torq": "dist/bin.js" },
+  "files": ["dist/"],
+  "engines": { "bun": ">=1.4.0" },
+  "scripts": {
+    "test": "bun test",
+    "build": "bun run build.ts"
+  },
+  "devDependencies": {
+    "torq-protocol": "workspace:*"
+  }
+}
