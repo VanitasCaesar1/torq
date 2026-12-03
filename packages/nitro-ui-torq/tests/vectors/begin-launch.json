@@ -7,11 +7,12 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "029b4fbb:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+dMjUofk3kGTB0qAL8vXpLbnasdTLPBCEcmnJ+hzapxYJ0tBd0y2Ne9wbtFLGCDEXk3dObT+zocDCChhgdvvNQ=="
+        "804876e1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE63lwCPxC3pjn3piNgstPfevk36fk9QEFjTlNp0HEbwhCoPMBcvtThkb6wmFz1VLOW0DA65IQJmiWtt3CK6jQTA=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
     "today": "2026-12-03",
+    "nowMs": 1796292000000,
     "embeddedBytecodeVersion": 96,
     "fonts": [
       "nitro_font_present"
@@ -37,6 +38,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -65,6 +67,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -90,6 +93,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -110,6 +114,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -142,6 +147,7 @@
           "failed": [
             "0193a5c0-0000-7000-8000-000000000009"
           ],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000500",
@@ -169,6 +175,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000500",
@@ -194,6 +201,149 @@
       ]
     },
     {
+      "name": "binary change clears rejected as well as failed",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "0.9.0/1/50",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000009"
+          ],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000008",
+              "at": 1796292000000
+            }
+          ],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "same binary keeps rejected across a launch",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000009"
+          ],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000008",
+              "at": 1796292000000
+            }
+          ],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000009"
+          ],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000008",
+              "at": 1796292000000
+            }
+          ],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "a state file from before rejected existed reads as empty and is rewritten with it",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
       "name": "same binary, confirmed current: loads it, attempts unchanged",
       "stateFile": {
         "json": {
@@ -210,6 +360,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -235,6 +386,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -262,6 +414,7 @@
             "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -290,6 +443,7 @@
           },
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -320,6 +474,7 @@
             "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -348,6 +503,7 @@
           },
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -370,6 +526,7 @@
             "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -395,6 +552,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -419,6 +577,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -444,6 +603,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },
@@ -471,6 +631,7 @@
           },
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -498,6 +659,7 @@
           "failed": [
             "0193a5c0-0000-7000-8000-000000000002"
           ],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000001",
@@ -530,6 +692,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -552,6 +715,7 @@
           "failed": [
             "0193a5c0-0000-7000-8000-000000000002"
           ],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000001",
@@ -584,6 +748,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -606,6 +771,7 @@
           "failed": [
             "0193a5c0-0000-7000-8000-000000000001"
           ],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000001",
@@ -641,6 +807,7 @@
           },
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -668,6 +835,7 @@
           "failed": [
             "0193a5c0-0000-7000-8000-000000000002"
           ],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000001",
@@ -700,6 +868,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000001000",
@@ -1923,6 +2092,7 @@
           "failed": [
             "0193a5c0-0000-7000-8000-000000000002"
           ],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000001001",
@@ -3200,6 +3370,7 @@
             "0193a5c0-0000-7000-8000-000000002048",
             "0193a5c0-0000-7000-8000-000000002049"
           ],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -3271,6 +3442,7 @@
             "0193a5c0-0000-7000-8000-000000002049",
             "0193a5c0-0000-7000-8000-000000000002"
           ],
+          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000001",
@@ -3301,6 +3473,7 @@
             "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         }
@@ -3326,6 +3499,7 @@
           "previous": null,
           "pending": null,
           "failed": [],
+          "rejected": [],
           "events": [],
           "lastActiveDay": null
         },

@@ -63,6 +63,7 @@ final class VectorTests: XCTestCase {
     let fonts = Set(defaults["fonts"] as! [String])
     let embeddedVersion = UInt32(defaults["embeddedBytecodeVersion"] as! Int)
     var counter = 0
+    let nowMs = Int64((vector["nowMs"] as? NSNumber ?? defaults["nowMs"] as! NSNumber).int64Value)
     let environment = TorqEnvironment(
       directory: directory, config: config,
       binaryKey: (vector["binaryKey"] as? String) ?? (defaults["binaryKey"] as! String),
@@ -72,7 +73,8 @@ final class VectorTests: XCTestCase {
       newUUID: {
         counter += 1
         return "00000000-0000-4000-8000-" + String(format: "%012d", counter)
-      })
+      },
+      nowMs: { nowMs })
     let store = TorqStore(environment: environment)
 
     for step in vector["steps"] as! [[String: Any]] {
@@ -103,6 +105,9 @@ final class VectorTests: XCTestCase {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent("updates/\(id)").path),
         "\(name): update \(id) should be gone")
     }
+    // Staging writes through a temp file and a rename: nothing is left behind.
+    let leftovers = FileManager.default.enumerator(atPath: directory.path)?.allObjects as? [String] ?? []
+    XCTAssertEqual(leftovers.filter { $0.hasSuffix(".tmp") }, [], "\(name): temp files left behind")
     // The state file never carries in-memory fields.
     let keys = Set((onDisk as! [String: Any]).keys)
     XCTAssertFalse(keys.contains("loaded") || keys.contains("launchRan"), "\(name): in-memory fields leaked")

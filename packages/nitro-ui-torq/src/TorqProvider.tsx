@@ -4,6 +4,7 @@ import { checkForUpdate, createHealthGate, type HealthGate } from './launch'
 import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
 import { reload } from './reload'
+import { setReportSink } from './report'
 
 let started = false
 let checked = false
@@ -27,6 +28,7 @@ function start(): HealthGate {
     schedule: (callback, ms) => setTimeout(callback, ms),
   })
   installErrorCapture((error) => gate?.onError(error))
+  setReportSink((error) => gate?.onError(error))
   return gate
 }
 

@@ -21,6 +21,20 @@ description: "What Torq does not do, and what can stop an update from reaching a
 - **20 releases.** Only the 20 newest enabled releases for one framework id are ever served. Disable old releases.
 - **Cloudflare limits.** Above about 25,000 daily active devices on a release day, the free tier answers with errors until 00:00 UTC. Devices keep what they have.
 
+## Risks to know
+
+- **Server answers are unsigned.** `rollBackToEmbedded` and `none` come over HTTPS from your `workers.dev` URL without a signature. Whoever controls the server, or intercepts the connection with a certificate authority the device trusts, can send devices back to the embedded bundle or stop updates. They cannot run unsigned code: devices verify every update. Signed answers may come later.
+- **Counts can be doubled.** If a response is lost after the server counted a device's events, the device sends them again. Insights can read slightly high.
+- **Crashed devices never report.** A device that crashes and is never reopened sends nothing, so failure rates are lower bounds. See [Insights](/docs/insights#what-each-metric-tells-you).
+- **Rollbacks can meet migrated data.** Older code may not read data a newer update migrated. Prefer fixing forward. See [Rollouts and rollbacks](/docs/rollouts-and-rollbacks#rollbacks-and-your-data).
+- **`binaryVersion` is not authenticated.** A device (or anyone calling the public endpoint) can report a future version early, which moves that version's start. The effect is limited to older, still signed releases; [delete the row](/docs/self-hosting-and-costs#remove-a-wrong-binary-row) to reset it.
+- **A leaked signing key stays trusted** by every binary that lists it. The backup key covers loss, not a leak.
+- **A fix for a store build in review must be published again** after that build ships. See [Publishing](/docs/publishing#releases-and-store-builds).
+
+## Store policies
+
+Torq downloads and runs JavaScript bytecode, which store policies treat with care. Apple's App Store Review Guidelines section 2.5.2 allows downloaded code only when it does not change the app's primary purpose or add features that are not in the submitted app, and section 4.7 sets rules for apps that run downloaded code (mini apps and similar). Google Play's Device and Network Abuse policy restricts code that changes the app's behavior in ways not disclosed to the store. Updates contain only JavaScript bytecode run by the app's own engine, the same model as EAS Update, but you remain responsible for following the rules. Do not use updates to change what your app is. Read the [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) and the [Google Play policy](https://support.google.com/googleplay/android-developer/answer/9888379) before you rely on updates for large changes.
+
 ## Reliance on NitroUI internals
 
 Torq works with NitroUI as published and changes nothing in it. It depends on two internals:
@@ -34,6 +48,6 @@ An upstream proposal that would remove both workarounds is written in `docs/upst
 
 ## Rollback behavior
 
-- The attempt limit is 1. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`.
+- The attempt limit is 1. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`. An iOS app with background modes can hit this when iOS launches it in the background and kills it before a scene connects. See [iOS background launches](/docs/client-setup#ios-background-launches).
 - On the embedded bundle there is nothing to go back to. An error in the first 5 seconds is only counted.
-- Signing key lost: no more updates until a binary with a new key ships. Leaked: ship a binary with a new key.
+- Signing key lost: sign with the backup key (`TORQ_PRIVATE_KEY`) and ship a binary with a fresh backup. Leaked: ship a binary without that key; until then it stays trusted.

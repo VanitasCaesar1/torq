@@ -23,7 +23,8 @@ enum TorqRuntime {
         // NitroUI stores fonts as asset-catalog datasets.
         hasFont: { NSDataAsset(name: $0) != nil },
         today: { utc.string(from: Date()) },
-        newUUID: { UUID().uuidString.lowercased() }))
+        newUUID: { UUID().uuidString.lowercased() },
+        nowMs: { Int64(Date().timeIntervalSince1970 * 1000) }))
   }()
 }
 

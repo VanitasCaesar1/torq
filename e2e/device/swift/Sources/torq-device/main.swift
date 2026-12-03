@@ -42,7 +42,8 @@ func handle(_ request: [String: Any]) throws -> Any {
       directory: URL(fileURLWithPath: request["dir"] as! String), config: cfg,
       binaryKey: request["binaryKey"] as! String,
       embeddedBytecodeVersion: { version }, hasFont: { fonts.contains($0) }, today: { today },
-      newUUID: { UUID().uuidString.lowercased() })
+      newUUID: { UUID().uuidString.lowercased() },
+      nowMs: { Int64(Date().timeIntervalSince1970 * 1000) })
     store = TorqStore(environment: environment)
     return true
   case "verify":

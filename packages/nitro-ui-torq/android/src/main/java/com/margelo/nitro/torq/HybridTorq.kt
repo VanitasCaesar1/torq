@@ -37,6 +37,7 @@ internal object TorqRuntime {
           hasFont = { name -> context.resources.getIdentifier(name, "font", context.packageName) != 0 },
           today = { synchronized(day) { day.format(java.util.Date()) } },
           newUUID = { UUID.randomUUID().toString() },
+          nowMs = { System.currentTimeMillis() },
         ),
       )
   }

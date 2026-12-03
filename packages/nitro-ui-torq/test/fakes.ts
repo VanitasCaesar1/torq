@@ -24,6 +24,7 @@ export function makeState(overrides: Partial<TorqState> = {}): TorqState {
     previous: null,
     pending: null,
     failed: [],
+    rejected: [],
     events: [],
     lastActiveDay: null,
     config,

@@ -50,6 +50,12 @@ On each launch the server picks the target: the first eligible release among the
 
 Only the 20 newest enabled releases are ever served. Disable old releases, or use `torq rollback --to <id>` to make an older release the newest enabled one.
 
+## Rollbacks and your data
+
+A rollback, manual or automatic, runs older code on the device. If a newer update migrated local data (a database schema, a stored format, a cached shape), the older code may not read it. Torq does not undo migrations. Prefer fixing forward: publish a new release that repairs the problem. Expo's error-recovery guidance gives the same advice. If an update changes stored data, keep the change backward compatible, or leave the migration to a store build.
+
+Rollbacks and one channel per store version: a rollback acts on one channel. If you keep separate channels for separate store versions, roll back in the one that has the bad release.
+
 ## Devices roll back on their own
 
-A device that launches an unhealthy update returns to the last good bundle from its next launch and never retries that update. See [How it works](/docs/how-it-works#health-and-rollback).
+A device that launches an unhealthy update returns to the last good bundle from its next launch and never retries that update. This also applies to errors your own error boundary passes to [`Torq.reportError`](/docs/client-setup#report-errors-from-your-error-boundaries). The one exception is a download that fails its hash check: that release is skipped for 24 hours and then offered again. See [How it works](/docs/how-it-works#health-and-rollback).

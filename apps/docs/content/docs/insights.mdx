@@ -27,6 +27,17 @@ Adoption uses yesterday because today is incomplete. With `--days 1` the window 
 
 If many launches end before the 5 second health check with no JavaScript error caught (`not_marked`), insights prints a warning with the `hook_not_run` count on the embedded bundle. Either the update crashes early or `TorqProvider` is not running; test the release on a device before raising the rollout.
 
+## What each metric tells you
+
+All counts are lower bounds. A device that crashes and is never reopened never reports, so failure rates read low. If the response to a launch request is lost after the server counted the events, the device sends them again and they are counted twice, so counts can read slightly high. Treat small differences as noise.
+
+- **failure rate.** The share of devices that finished an attempt and went back. It leaves out `incompatible`, because those devices never ran the update: the binary lacks something it needs. Read it with the number of attempts behind it: 1 failure in 3 attempts is not 33% of your users. It cannot see devices that crashed and never came back.
+- **incompatible.** A count of devices that refused the update. A rising count means the update needs a native class, image or font that some binaries lack. It says nothing about the code itself.
+- **not yet run.** `downloaded` minus `applied` minus failures that happen after a launch (`not_marked`, `hook_miss`, `js_error`). A download dropped by a rollback, by a newer release, or by a reset to the embedded bundle is not subtracted, so this is an upper bound. Many devices stay here for a day or more because an update runs from the next cold launch.
+- **adoption.** The release's share of the devices active on the latest complete UTC day. It follows `active`, so a device that has not opened the app that day is not in it.
+- **active.** Device-days summed over the window, never unique users. One device that opens the app on 5 days counts 5.
+- **js_error.** Counts errors, not devices, and counts them after the launch is healthy too. It includes errors your app reports with `Torq.reportError`.
+
 ## Columns
 
 | Column | Counts |
@@ -39,7 +50,7 @@ If many launches end before the 5 second health check with no JavaScript error c
 
 ## Healthy launches
 
-A launch counts as healthy when the root component has committed and no uncaught JavaScript error has reached Torq in the first 5 seconds. Torq captures errors with an error boundary, guards on timers, `requestAnimationFrame` and microtasks, and unhandled-rejection tracking. It does not wrap `console.error`, so errors your app or NitroUI already handled and logged do not count.
+A launch counts as healthy when the root component has committed and no uncaught JavaScript error has reached Torq in the first 5 seconds. Torq captures errors with an error boundary, guards on timers, `requestAnimationFrame` and microtasks, and unhandled-rejection tracking. It does not wrap `console.error`, so errors your app or NitroUI already handled and logged do not count. Errors your own boundary catches count only if the boundary calls [`Torq.reportError`](/docs/client-setup#report-errors-from-your-error-boundaries).
 
 ## Failure reasons
 
@@ -50,7 +61,10 @@ A launch counts as healthy when the root component has committed and no uncaught
 | `js_error` | An uncaught error arrived in the first 5 seconds. |
 | `incompatible` | The update needs a framework id, native class, image or font the binary does not have. |
 | `hook_miss` | Torq's Android hook ran at the wrong moment, so the running bundle was not the one Torq loaded. |
-| `signature`, `hash`, `bytecode`, `invalid`, `failed_before` | The update did not pass native verification. |
+| `hash` | The downloaded bytes did not match the manifest, almost always a bad transfer. The device skips the release for 24 hours, then can try again. |
+| `signature`, `bytecode`, `invalid`, `failed_before` | The update did not pass native verification. These are permanent for that device. |
+
+A burst of `signature` failures usually means the signing key is not in the binary's key list. Run [`torq doctor`](/docs/cli-reference#torq-doctor) and compare the signing keyId with the ones in your config blocks.
 
 The `hook_not_run` event is counted for the embedded bundle when the Android hook did not fire. It means a NitroUI change broke Torq's call-order assumption.
 

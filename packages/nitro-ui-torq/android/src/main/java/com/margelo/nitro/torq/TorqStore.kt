@@ -1,6 +1,7 @@
 package com.margelo.nitro.torq
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -27,6 +28,8 @@ class TorqEnvironment(
   val hasFont: (String) -> Boolean,
   val today: () -> String,
   val newUUID: () -> String,
+  /** Epoch milliseconds, for `rejected` entries. */
+  val nowMs: () -> Long,
 )
 
 private class BundleRef(val id: String, val frameworkId: String) {
@@ -36,6 +39,11 @@ private class BundleRef(val id: String, val frameworkId: String) {
 private class CurrentBundle(val id: String, val frameworkId: String, var confirmed: Boolean, var attempts: Int) {
   fun toJson() =
     JSONObject().put("id", id).put("frameworkId", frameworkId).put("confirmed", confirmed).put("attempts", attempts)
+}
+
+/** An update whose download failed its hash check. JavaScript sends its id as failed for 24 hours. */
+private class RejectedUpdate(val id: String, val at: Long) {
+  fun toJson() = JSONObject().put("id", id).put("at", at)
 }
 
 private class QueuedEvent(val id: String, val type: String, val updateId: String, val reason: String?, val day: String) {
@@ -53,6 +61,7 @@ private class State(var installId: String, var binaryKey: String) {
   var previous: BundleRef? = null
   var pending: BundleRef? = null
   var failed = mutableListOf<String>()
+  var rejected = mutableListOf<RejectedUpdate>()
   var events = mutableListOf<QueuedEvent>()
   var lastActiveDay: String? = null
 
@@ -66,6 +75,7 @@ private class State(var installId: String, var binaryKey: String) {
       .put("previous", previous?.toJson() ?: JSONObject.NULL)
       .put("pending", pending?.toJson() ?: JSONObject.NULL)
       .put("failed", JSONArray(failed))
+      .put("rejected", JSONArray().also { array -> rejected.forEach { array.put(it.toJson()) } })
       .put("events", JSONArray().also { array -> events.forEach { array.put(it.toJson()) } })
       .put("lastActiveDay", lastActiveDay ?: JSONObject.NULL)
 
@@ -82,6 +92,12 @@ private class State(var installId: String, var binaryKey: String) {
       json.optJSONObject("pending")?.let { state.pending = BundleRef(it.getString("id"), it.getString("frameworkId")) }
       val failed = json.getJSONArray("failed")
       for (i in 0 until failed.length()) state.failed.add(failed.getString(i))
+      // A state file written before `rejected` existed has no such key: it reads as empty.
+      val rejected = json.optJSONArray("rejected")
+      for (i in 0 until (rejected?.length() ?: 0)) {
+        val r = rejected!!.getJSONObject(i)
+        state.rejected.add(RejectedUpdate(r.getString("id"), r.getLong("at")))
+      }
       val events = json.getJSONArray("events")
       for (i in 0 until events.length()) {
         val e = events.getJSONObject(i)
@@ -149,8 +165,18 @@ class TorqStore(private val env: TorqEnvironment) {
   private fun writeAtomically(target: File, bytes: ByteArray) {
     target.parentFile?.mkdirs()
     val temp = File(target.parentFile, target.name + ".tmp")
-    temp.writeBytes(bytes)
-    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    try {
+      // Flush to disk before the rename, so a power loss never leaves a renamed but empty file.
+      FileOutputStream(temp).use { out ->
+        out.write(bytes)
+        out.flush()
+        out.fd.sync()
+      }
+      Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    } catch (error: IOException) {
+      temp.delete()
+      throw error
+    }
   }
 
   // Launch
@@ -164,6 +190,7 @@ class TorqStore(private val env: TorqEnvironment) {
       state.pending = null
       state.binaryFrameworkId = null
       state.failed = mutableListOf()
+      state.rejected = mutableListOf()
       state.binaryKey = env.binaryKey
     }
     state.pending?.let { pending ->
@@ -298,7 +325,7 @@ class TorqStore(private val env: TorqEnvironment) {
     if (parsed.appId != config.appId || parsed.platform != config.platform || parsed.channel != config.channel ||
       parsed.frameworkId != frameworkId
     ) return fail(manifest, "incompatible")
-    if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) return fail(manifest, "hash")
+    if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) return rejectHash(parsed.id)
     val version = TorqVerify.hermesVersion(bundle)
     if (version == null || version != env.embeddedBytecodeVersion()) return fail(manifest, "bytecode")
     if (!parsed.fonts.all(env.hasFont)) return fail(manifest, "incompatible")
@@ -314,6 +341,20 @@ class TorqStore(private val env: TorqEnvironment) {
     queueEvent("downloaded", parsed.id)
     save()
     return ""
+  }
+
+  /**
+   * A hash mismatch is almost always a bad transfer, so it is not a permanent failure: the id goes into `rejected`
+   * (replacing an older entry of the same id, oldest dropped past 10) and JavaScript skips it for 24 hours.
+   */
+  private fun rejectHash(id: String): String {
+    queueEvent("failed", id, "hash")
+    state.rejected.removeAll { it.id == id }
+    state.rejected.add(RejectedUpdate(id, env.nowMs()))
+    while (state.rejected.size > MAX_REJECTED) state.rejected.removeAt(0)
+    if (state.pending?.id == id) state.pending = null
+    save()
+    return "hash"
   }
 
   private fun fail(manifest: String, reason: String): String {
@@ -362,6 +403,7 @@ class TorqStore(private val env: TorqEnvironment) {
   companion object {
     const val MAX_EVENTS = 200
     const val MAX_FAILED = 50
+    const val MAX_REJECTED = 10
     private val EVENT_TYPES = setOf("downloaded", "applied", "active", "failed", "js_error", "hook_not_run")
     private val UUID_PATTERN = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
   }

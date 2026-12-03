@@ -49,7 +49,9 @@ Add the entries inside `<application>` in `AndroidManifest.xml`:
 <meta-data android:name="dev.torq.PUBLIC_KEYS" android:value="3fa91c0b:MFkwEwYHKoZI..." />
 ```
 
-Each public key is `<keyId>:<base64 SPKI DER>`. A binary can carry several keys, which allows [key rotation](/docs/self-hosting-and-costs#rotate-keys-and-the-admin-token).
+Each public key is `<keyId>:<base64 SPKI DER>`. `torq init` creates a primary and a backup key pair, and both blocks list both public keys, so every binary trusts the backup from the first store build. A device checks each update with the one key whose keyId its manifest names, so a binary can list more keys during a rotation. See [key rotation](/docs/self-hosting-and-costs#signing-keys-backup-and-rotation).
+
+Every binary's `PublicKeys` (iOS) or `dev.torq.PUBLIC_KEYS` (Android) must contain the signing keyId that [`torq doctor`](/docs/cli-reference#torq-doctor) prints. A mismatch shows up as reason `signature` in [`torq insights`](/docs/insights#failure-reasons): devices reject every update you sign.
 
 ## iOS: register the loader
 
@@ -71,6 +73,10 @@ override func application(
 
 The call sets `NitroUIAppDelegate.devLoader`, a public NitroUI protocol meant for dev tools. When it is set, NitroUI sends the cold launch and every `reloadRuntime()` through Torq's loader.
 
+### iOS background launches
+
+Torq counts a launch attempt in `beginLaunch()`, before any JavaScript runs. If your app has background modes (silent push, `BGTaskScheduler`, background `URLSession`), iOS can start it in the background. No scene connects, so nothing mounts and the 5 second health check never runs. If iOS then kills the suspended process, the next launch counts as a second attempt and a good update is rolled back with reason `not_marked`. Torq accepts this: one failed launch is preferred to a crash loop, and an update that crashes before any scene connects must still roll back. If you see `not_marked` after you add background modes, this is the likely cause. NitroUI's own template has no background modes.
+
 ## Android: extend TorqActivity
 
 ```kotlin
@@ -78,6 +84,8 @@ import com.margelo.nitro.torq.TorqActivity
 
 class MainActivity : TorqActivity()
 ```
+
+Declare `TorqActivity` in a single process (the default, the main process). `beginLaunch()` runs only where `TorqActivity` starts a `JSRuntime`. Other processes (services, receivers) never call it, so they cannot touch the attempt counter. A process started with no Activity, such as an FCM or WorkManager job, loads nothing and counts no attempt.
 
 `TorqActivity` extends `NitroActivity`. It depends on the order in which `NitroActivity` copies and evaluates its bundle, so a NitroUI release can break it. If that happens the embedded bundle loads, the update is not applied and nothing is marked failed. See [Limitations](/docs/limitations).
 
@@ -98,6 +106,31 @@ export function Root() {
 Make `TorqProvider` the outermost component, as above, with the whole app as its child. A render error thrown above the provider (in `Root` itself) is not seen by Torq: the screen stays blank for that launch and the update is marked failed with reason `not_marked` on the next launch.
 
 In Release builds `TorqProvider` checks for updates on launch, downloads and stages them, reports events, and marks the launch healthy. It also captures uncaught JavaScript errors; see [How it works](/docs/how-it-works#health-and-rollback).
+
+## Report errors from your error boundaries
+
+An error boundary inside `TorqProvider` catches render errors, so they never reach Torq and the update still counts as healthy. Call `Torq.reportError(error)` from the boundary:
+
+```tsx
+import { Torq } from 'nitro-ui-torq'
+
+class AppBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown) {
+    Torq.reportError(error)
+  }
+  render() {
+    return this.state.failed ? <Fallback /> : this.props.children
+  }
+}
+```
+
+`Torq.reportError` does exactly what an uncaught error does. In the first 5 seconds of a launch that runs an update, Torq marks the update failed with `js_error` and reloads into the previous good bundle. On the embedded bundle it counts a `js_error` and skips the health mark for that run. After the launch is healthy it only counts a `js_error`. It does nothing in Debug builds, and before `TorqProvider` has started.
+
+Report only errors that mean the bundle is broken. Do not report recoverable ones such as network errors or bad data: a failed update is never retried, so one reported error in the first 5 seconds can roll a good release back for that device.
 
 ## Build and test a Release build
 
@@ -122,7 +155,7 @@ function Version() {
 Torq.reload()
 ```
 
-`useTorq()` returns `{ currentUpdateId: string | null, isEmbedded: boolean }`. `Torq.reload()` calls NitroUI's `Application.reloadRuntime()`.
+`useTorq()` returns `{ currentUpdateId: string | null, isEmbedded: boolean }`. `Torq.reload()` calls NitroUI's `Application.reloadRuntime()`. `Torq.reportError(error)` is described [above](#report-errors-from-your-error-boundaries).
 
 ## Framework ids
 

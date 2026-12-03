@@ -436,7 +436,7 @@ async function verifyMatrix(): Promise<void> {
           if (change.twice) assertEqual(bridge.call("stageUpdate", { ...args, signature: "AAAA" }), "signature", "first, bad, attempt");
           const answer = bridge.call("stageUpdate", args);
           assertEqual(answer, expected, "stageUpdate result");
-          const state = JSON.parse(bridge.call("getState")) as { pending: { id: string } | null; failed: string[] };
+          const state = JSON.parse(bridge.call("getState")) as { pending: { id: string } | null; failed: string[]; rejected: Array<{ id: string; at: number }> };
           const file = join(dir, "updates", release.id, "main.hbc");
           if (expected === "") {
             assertEqual(state.pending?.id, release.id, "pending");
@@ -444,7 +444,13 @@ async function verifyMatrix(): Promise<void> {
           } else {
             assertEqual(state.pending, null, "nothing staged");
             assert(!existsSync(file), "no bundle written");
-            assert(state.failed.includes(release.id), "release id marked failed");
+            if (expected === "hash") {
+              // A bad transfer is retried after 24 hours: rejected, not failed.
+              assert(state.rejected.some((r) => r.id === release.id && Math.abs(Date.now() - r.at) < 60_000), "release id in rejected");
+              assert(!state.failed.includes(release.id), "release id not in failed");
+            } else {
+              assert(state.failed.includes(release.id), "release id marked failed");
+            }
           }
         });
       };
