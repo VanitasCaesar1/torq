@@ -293,6 +293,25 @@ describe("no release older than the binary", () => {
     expect(next.body.bundleUrl).toBe(`/v1/bundles/${after.sha256}`);
   });
 
+  it("keeps the device's current release eligible when it is at or below the floor", async () => {
+    const app = freshApp();
+    const running = await publish({ appId: app });
+    // The binary version is first seen after `running` was published (for example after the
+    // 0002 migration recreated binaries), so `running` is at or below its min_seq.
+    const first = await launch({ appId: app }, { binaryVersion: "4.0.0/1", currentUpdateId: running.id });
+    expect(first.body.action).toBe("none");
+    // A device on embedded with the same binary still gets nothing older than the binary.
+    expect((await launch({ appId: app }, { binaryVersion: "4.0.0/1" })).body.action).toBe("none");
+    // A newer release still wins over the current one.
+    const newer = await publish({ appId: app });
+    const next = await launch({ appId: app }, { binaryVersion: "4.0.0/1", currentUpdateId: running.id });
+    expect(next.body.bundleUrl).toBe(`/v1/bundles/${newer.sha256}`);
+    // Disabling the current release still rolls the device back as before.
+    await env.DB.prepare("UPDATE releases SET enabled = 0 WHERE app_id = ?").bind(app).run();
+    const gone = await launch({ appId: app }, { binaryVersion: "4.0.0/1", currentUpdateId: running.id });
+    expect(gone.body.action).toBe("rollBackToEmbedded");
+  });
+
   it("keys min_seq by binary version, so each version has its own floor", async () => {
     const app = freshApp();
     await publish({ appId: app });
@@ -322,10 +341,10 @@ describe("launch query cost (A7)", () => {
     const known = launchBody({ appId: app }); // binaryVersion 1.0.0, registered by the first publish
     const knownResult = await queryCandidates(env as never, known);
     expect(knownResult.results).toHaveLength(20);
-    expect(knownResult.meta.rows_read).toBeLessThanOrEqual(21);
+    expect(knownResult.meta.rows_read).toBeLessThanOrEqual(23);
     const unknown = launchBody({ appId: app }, { binaryVersion: "9.9.9/9" });
     const unknownResult = await queryCandidates(env as never, unknown);
     expect(unknownResult.results).toHaveLength(0);
-    expect(unknownResult.meta.rows_read).toBeLessThanOrEqual(3);
+    expect(unknownResult.meta.rows_read).toBeLessThanOrEqual(4);
   });
 });

@@ -404,7 +404,9 @@ release is eligible when it is not in `failedUpdateIds`, it is newer than this
 binary version (`seq` greater than the `binaries` row's `min_seq`, the newest
 release `seq` when the binary version was first seen; a binary version never
 seen before gets no update on its first launch), and its rollout includes the
-device. The `min_seq` rule stops a new store build whose framework id did not
+device. The device's own `currentUpdateId` is exempt from the `min_seq` rule:
+while it stays enabled it remains a candidate, so the floor never rolls back an
+update the device already runs. The `min_seq` rule stops a new store build whose framework id did not
 change from being offered a release older than the code it shipped with. A
 device is in a release's rollout when
 `parseInt(sha256Hex(installId + ":" + releaseId).slice(0, 8), 16) % 100 <
@@ -473,9 +475,9 @@ Errors are `{ "error": "<code>", "message": "<text>" }` with status 400
 
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
-first seen again on its next launch. On that launch a device running an update
-gets `rollBackToEmbedded` (no release is newer than the new `min_seq`), and
-releases published afterwards reach it as usual.
+first seen again on its next launch. A device running an update keeps it,
+because its `currentUpdateId` stays a candidate, and releases published
+afterwards reach it as usual.
 
 ```text
 CREATE TABLE releases (
@@ -521,7 +523,7 @@ platform and channel.
     most 128 characters. Drop the events that fail and keep only the first 40 of
     a longer array; neither case is a 400. The update answer is always computed
     from the valid top-level fields.
-2.  Compute the answer with one query on `releases`: rows for (app_id,
+2.  Compute the answer with two reads on `releases`, run in parallel. The first: rows for (app_id,
     platform, channel, framework_id) with `enabled = 1`, `ORDER BY seq DESC
     LIMIT 20`, and the extra condition `AND seq > COALESCE((SELECT min_seq
     FROM binaries WHERE app_id=? AND platform=? AND framework_id=? AND
@@ -533,7 +535,10 @@ platform and channel.
     back is never served. The `seq` bound sits last in the index
     `releases_target`, so the query reads at most 20 release rows plus the one
     `binaries` row, for a known and an unknown binary version alike, and the
-    read cost of a launch does not grow as releases pile up.
+    read cost of a launch does not grow as releases pile up. The second reads the device's `currentUpdateId` by primary key (with the
+    same app, platform, channel, framework id and `enabled = 1`), so a running
+    update below the floor stays a candidate. Together they read at most about
+    22 rows.
 3.  In one `DB.batch`: `INSERT OR IGNORE INTO binaries ... SELECT ..., now,
     COALESCE(MAX(seq), 0) FROM releases` (`first_seen` = now, `min_seq` = the
     global newest release `seq`; writes nothing once the row exists), and one
