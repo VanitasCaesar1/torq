@@ -347,8 +347,8 @@ CLI call it, so it sends no CORS headers.
     the update check.
 
     Response, with `Cache-Control: private, max-age=0`. Each form may also carry
-    an optional `"eventsDropped": <count>` (events that failed validation or
-    named an unknown release):
+    an optional `"eventsDropped": <count>` (events that failed validation,
+    came after the first 40, or named an unknown release):
 
     ```text
     { "action": "none", "eventsAccepted": bool }
@@ -366,12 +366,13 @@ CLI call it, so it sends no CORS headers.
 
 The **target** is the first eligible release among the 20 newest enabled
 releases (highest `seq` first) for (appId, platform, channel, frameworkId). A
-release is eligible when it is not in `failedUpdateIds`, it was created after
-this binary version was first seen (`created_at` later than the `binaries` row's
-`first_seen`; a binary version never seen before gets no update on its first
-launch), and its rollout includes the device. The `created_at` rule stops a new
-store build whose framework id did not change from being offered a release
-older than the code it shipped with. A device is in a release's rollout when
+release is eligible when it is not in `failedUpdateIds`, it is newer than this
+binary version (`seq` greater than the `binaries` row's `min_seq`, the newest
+release `seq` when the binary version was first seen; a binary version never
+seen before gets no update on its first launch), and its rollout includes the
+device. The `min_seq` rule stops a new store build whose framework id did not
+change from being offered a release older than the code it shipped with. A
+device is in a release's rollout when
 `parseInt(sha256Hex(installId + ":" + releaseId).slice(0, 8), 16) % 100 <
 rolloutPercent`. Hashing with the release id picks an independent subset of
 devices for each release, and raising the percentage only adds devices.
@@ -434,7 +435,13 @@ Errors are `{ "error": "<code>", "message": "<text>" }` with status 400
 404 (`not_found`), 405 (`method_not_allowed`), 409 (`duplicate_release`,
 `rollout_decrease`), or 500 (`internal`).
 
-#### D1 schema (`migrations/0001_init.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`)
+
+`0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
+which had no binary version, so after a server upgrade each binary version is
+first seen again on its next launch. On that launch a device running an update
+gets `rollBackToEmbedded` (no release is newer than the new `min_seq`), and
+releases published afterwards reach it as usual.
 
 ```text
 CREATE TABLE releases (
@@ -455,6 +462,8 @@ CREATE TABLE binaries (
   binary_version TEXT NOT NULL,
   first_seen TEXT NOT NULL,     -- server time, same ISO-8601 UTC format and
                                 -- full precision as releases.created_at
+  min_seq INTEGER NOT NULL,     -- global MAX(releases.seq) (0 if none) when
+                                -- this row was first inserted
   PRIMARY KEY (app_id, platform, framework_id, binary_version)
 );
 CREATE TABLE stats (
@@ -480,23 +489,24 @@ platform and channel.
     from the valid top-level fields.
 2.  Compute the answer with one query on `releases`: rows for (app_id,
     platform, channel, framework_id) with `enabled = 1`, `ORDER BY seq DESC
-    LIMIT 20`, and the extra condition `AND created_at > COALESCE((SELECT
-    first_seen FROM binaries WHERE app_id=? AND platform=? AND framework_id=?
-    AND binary_version=?), <now>)`, in the same statement. A binary version not
-    seen before gets no rows on its first launch. The Worker picks the first row
-    that is not in `failedUpdateIds` and whose rollout includes the device. A
-    release more than 20 enabled releases back is never served. For a known
-    binary version the query reads at most 20 release rows plus the one
-    `binaries` row, so the read cost of a launch does not grow as releases pile
-    up. (A never-seen binary version reads every enabled release for the key
-    once, on its first launch only; this is why docs tell developers to disable
-    old releases.)
-3.  In one `DB.batch`: `INSERT OR IGNORE` into `binaries` with `first_seen` =
-    now (writes nothing once the row exists), and one upsert into `stats` per
-    distinct (release, day, event, reason) group in the valid events, adding the
-    group's count. Events whose `updateId` is neither `embedded` nor a release of
-    this app are dropped. The response carries `eventsDropped` when any event
-    was dropped.
+    LIMIT 20`, and the extra condition `AND seq > COALESCE((SELECT min_seq
+    FROM binaries WHERE app_id=? AND platform=? AND framework_id=? AND
+    binary_version=?), (SELECT COALESCE(MAX(seq), 0) FROM releases))`, in the
+    same statement. A binary version not seen before compares against the
+    newest `seq`, so it reads about nothing and gets no update on its first
+    launch. The Worker picks the first row that is not in `failedUpdateIds` and
+    whose rollout includes the device. A release more than 20 enabled releases
+    back is never served. The `seq` bound sits last in the index
+    `releases_target`, so the query reads at most 20 release rows plus the one
+    `binaries` row, for a known and an unknown binary version alike, and the
+    read cost of a launch does not grow as releases pile up.
+3.  In one `DB.batch`: `INSERT OR IGNORE INTO binaries ... SELECT ..., now,
+    COALESCE(MAX(seq), 0) FROM releases` (`first_seen` = now, `min_seq` = the
+    global newest release `seq`; writes nothing once the row exists), and one
+    upsert into `stats` per distinct (release, day, event, reason) group in the
+    valid events, adding the group's count. Events whose `updateId` is neither
+    `embedded` nor a release of this app are dropped. The response carries
+    `eventsDropped` when any event was dropped.
 4.  If the batch fails, answer anyway with `eventsAccepted: false`; the device
     keeps the events and sends them again.
 
@@ -517,7 +527,8 @@ D1 rows written per device per day:
 
 D1 rows read per launch: the `releases` query reads at most 20 rows, the
 `binaries` lookup folded into the same statement reads 1 (the same count as
-before, so the totals below do not change), and each upsert reads about 1. With 3 launches
+before, so the totals below do not change; a never-seen binary version reads
+about 1 row on its first launch), and each upsert reads about 1. With 3 launches
 and a release day's upserts, that is about 66 rows per device per day in the
 worst case.
 
@@ -968,13 +979,15 @@ app's theme file. The pages must also say:
     not a leak: a leaked key stays trusted until a binary without it ships.
 *   **Publishing**: a fix published while a store build is in review must be
     republished after that build ships, because releases created before a binary
-    version's first launch are not offered to it. A hotfix for an older store
-    version published after a newer build's first launch still reaches the newer
-    build if both share a framework id, so use one channel per maintained store
-    version, or disable old-line releases. Reusing a version/build pair in ad-hoc
-    builds defeats the guard. `binaryVersion` is unauthenticated, so someone could
-    pre-register a future version with an early `first_seen`; the docs show how
-    to delete that `binaries` row.
+    version's first launch (at or below its `min_seq`) are not offered to it. A
+    hotfix for an older store version published after a newer build's first
+    launch still reaches the newer build if both share a framework id, so use one
+    channel per maintained store version, or disable old-line releases. Reusing a
+    version/build pair in ad-hoc builds defeats the guard. `binaryVersion` is
+    unauthenticated, so someone could pre-register a future version with a low
+    `min_seq`; the docs show how to delete that `binaries` row. Deleting the row
+    also answers `rollBackToEmbedded` to that version's devices running an update
+    on their next launch.
 *   **Rollouts and rollbacks**: manual rollbacks and automatic device rollbacks
     can run older code on data a newer update migrated. Prefer fixing forward
     (Expo's error-recovery guidance says the same).
@@ -1117,8 +1130,8 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 | Admin token or server compromised. | An attacker can serve any older release signed by the developer for the same app, platform, channel and framework id, or disable releases. They cannot run unsigned code. | Signature check on device; token is 256-bit random; docs explain rotation with `wrangler secret put`. |
 | Response directives are unsigned. | Anyone who controls the server or the TLS path (a network attacker with a CA the device trusts) can answer `rollBackToEmbedded` or `none`, so devices go back to the embedded bundle or stop getting updates. They still cannot run unsigned code. | HTTPS only (`workers.dev`). Signed directives, as Expo does, are under Future Improvements. |
 | Signing key lost or leaked. | Lost: no more updates until a new binary ships. Leaked: attacker can sign updates. | Every binary trusts a primary and an offline backup key; losing one key does not stop updates. A leaked key stays trusted until a binary without it ships. Docs explain rotation and keeping the key in CI secrets. |
-| A release published for an older store version reaches a newer build with the same framework id, or a fix published during store review is withheld from the new build. | The `created_at` rule only orders releases against a build. A hotfix for 1.0 published after 1.1's first launch still reaches 1.1 devices; a fix published before 1.1's first launch never does. | Docs: one channel per maintained store version, or disable old-line releases; republish a fix after the build in review ships. |
-| `binaryVersion` is unauthenticated. | Someone could pre-register a future version with an early `first_seen`, which weakens the guard for that version. Only older, still signed code can run. | Docs show how to delete the `binaries` row. |
+| A release published for an older store version reaches a newer build with the same framework id, or a fix published during store review is withheld from the new build. | The `min_seq` rule only orders releases against a build. A hotfix for 1.0 published after 1.1's first launch still reaches 1.1 devices; a fix published before 1.1's first launch (at or below its `min_seq`) never does. | Docs: one channel per maintained store version, or disable old-line releases; republish a fix after the build in review ships. |
+| `binaryVersion` is unauthenticated. | Someone could pre-register a future version with a low `min_seq`, which weakens the guard for that version. Only older, still signed code can run. | Docs show how to delete the `binaries` row. |
 | An iOS app with background modes (silent push, BGTask, background URLSession) is launched in the background, suspended, then killed before any scene connects. | A good update is rolled back with `not_marked`. | Documented. One failed launch is preferred to a crash loop, so `beginLaunch()` still counts the attempt before any JavaScript runs. |
 | Events can be counted twice. | If the D1 batch commits but the response never reaches the device, the device resends and the stats upserts do not dedup by event id. Counts read slightly high. | Documented in the insights docs; deduplication by event id is under Future Improvements. |
 | Devices that crash and are never reopened never report. | Failure rates read low. | Documented in the insights docs: counts are lower bounds. |
@@ -1334,10 +1347,11 @@ unknown release are dropped; embedded events go to the synthetic id.
     reports `eventsAccepted: true`. A body with more than 40 events keeps the
     first 40 and is not a 400. A bad top-level field is a 400.
 *   A binary version never seen gets `none` on its first launch and is recorded;
-    a release created before its `first_seen` is not offered to it, and one
-    created after is.
+    a release with `seq` at or below its `min_seq` is not offered to it, and one
+    published after is. `min_seq` is the global newest `seq` at first sight.
 *   With 25 enabled releases for one framework id and a known binary version, the
-    launch target query's `meta.rows_read` is at most about 21.
+    launch target query's `meta.rows_read` is at most about 21 (the workerd test
+    measures 21), and for an unknown binary version it is small.
 
 ### Phase 3: CLI
 

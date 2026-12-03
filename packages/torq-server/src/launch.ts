@@ -1,7 +1,7 @@
 import {
   ValidationError,
   inRollout,
-  validateLaunchRequest,
+  parseLaunchRequest,
   type LaunchRequest,
 } from "torq-protocol";
 import type { Env } from "./env";
@@ -22,14 +22,23 @@ export function embeddedReleaseId(req: Pick<LaunchRequest, "appId" | "platform" 
   return `embedded:${req.appId}:${req.platform}:${req.channel}`;
 }
 
-async function findTarget(env: Env, req: LaunchRequest): Promise<CandidateRow | null> {
-  const { results } = await env.DB.prepare(
+/** The one launch query: the newest enabled releases newer than the binary's `min_seq`. Exported for the cost test. */
+export function queryCandidates(env: Env, req: LaunchRequest) {
+  return env.DB.prepare(
     `SELECT id, manifest, signature, bundle_sha256, rollout_percent FROM releases
      WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND enabled = 1
+       AND seq > COALESCE(
+         (SELECT min_seq FROM binaries
+          WHERE app_id = ? AND platform = ? AND framework_id = ? AND binary_version = ?),
+         (SELECT COALESCE(MAX(seq), 0) FROM releases))
      ORDER BY seq DESC LIMIT ${CANDIDATE_LIMIT}`,
   )
-    .bind(req.appId, req.platform, req.channel, req.frameworkId)
+    .bind(req.appId, req.platform, req.channel, req.frameworkId, req.appId, req.platform, req.frameworkId, req.binaryVersion)
     .all<CandidateRow>();
+}
+
+async function findTarget(env: Env, req: LaunchRequest): Promise<CandidateRow | null> {
+  const { results } = await queryCandidates(env, req);
   const failed = new Set(req.failedUpdateIds);
   for (const row of results) {
     if (failed.has(row.id)) continue;
@@ -55,8 +64,8 @@ function decide(target: CandidateRow | null, currentUpdateId: string | null): De
 }
 
 /** Sums events per (release, day, event, reason), dropping updates that are not this app's. */
-async function groupEvents(env: Env, req: LaunchRequest): Promise<[string, string, string, string, number][]> {
-  if (req.events.length === 0) return [];
+async function groupEvents(env: Env, req: LaunchRequest): Promise<{ groups: [string, string, string, string, number][]; dropped: number }> {
+  if (req.events.length === 0) return { groups: [], dropped: 0 };
   const releaseIds = [...new Set(req.events.map((e) => e.updateId).filter((id) => id !== "embedded"))];
   const known = new Set<string>();
   if (releaseIds.length > 0) {
@@ -67,28 +76,35 @@ async function groupEvents(env: Env, req: LaunchRequest): Promise<[string, strin
     for (const row of results) known.add(row.id);
   }
   const groups = new Map<string, [string, string, string, string, number]>();
+  let dropped = 0;
   for (const event of req.events) {
     const releaseId = event.updateId === "embedded" ? embeddedReleaseId(req) : event.updateId;
-    if (event.updateId !== "embedded" && !known.has(event.updateId)) continue;
+    if (event.updateId !== "embedded" && !known.has(event.updateId)) {
+      dropped += 1;
+      continue;
+    }
     const reason = event.reason ?? "";
     const key = JSON.stringify([releaseId, event.day, event.type, reason]);
     const group = groups.get(key);
     if (group) group[4] += 1;
     else groups.set(key, [releaseId, event.day, event.type, reason, 1]);
   }
-  return [...groups.values()];
+  return { groups: [...groups.values()], dropped };
 }
 
-async function recordEvents(env: Env, req: LaunchRequest): Promise<boolean> {
+/** `dropped` counts events removed for naming an unknown release; the caller adds validation drops. */
+async function recordEvents(env: Env, req: LaunchRequest): Promise<{ accepted: boolean; dropped: number }> {
+  let dropped = 0;
   try {
-    const groups = await groupEvents(env, req);
+    const grouped = await groupEvents(env, req);
+    dropped = grouped.dropped;
+    const { groups } = grouped;
     const statements = [
-      env.DB.prepare("INSERT OR IGNORE INTO binaries (app_id, platform, framework_id, first_seen) VALUES (?, ?, ?, ?)").bind(
-        req.appId,
-        req.platform,
-        req.frameworkId,
-        new Date().toISOString().slice(0, 10),
-      ),
+      // min_seq is the newest release seq when this binary version is first seen: it never gets older releases.
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq)
+         SELECT ?, ?, ?, ?, ?, COALESCE(MAX(seq), 0) FROM releases`,
+      ).bind(req.appId, req.platform, req.frameworkId, req.binaryVersion, new Date().toISOString()),
       ...groups.map(([releaseId, day, event, reason, count]) =>
         env.DB.prepare(
           `INSERT INTO stats (release_id, day, event, reason, count) VALUES (?, ?, ?, ?, ?)
@@ -97,22 +113,24 @@ async function recordEvents(env: Env, req: LaunchRequest): Promise<boolean> {
       ),
     ];
     await env.DB.batch(statements);
-    return true;
+    return { accepted: true, dropped };
   } catch {
-    return false;
+    return { accepted: false, dropped };
   }
 }
 
 export async function handleLaunch(env: Env, request: Request): Promise<Response> {
   const body = await readJson(request);
   let req: LaunchRequest;
+  let invalidEvents: number;
   try {
-    req = validateLaunchRequest(body);
+    ({ request: req, eventsDropped: invalidEvents } = parseLaunchRequest(body));
   } catch (error) {
     if (error instanceof ValidationError) throw new HttpError("invalid_request", error.message);
     throw error;
   }
   const answer = decide(await findTarget(env, req), req.currentUpdateId);
-  const eventsAccepted = await recordEvents(env, req);
-  return json({ ...answer, eventsAccepted }, 200, { "cache-control": "private, max-age=0" });
+  const { accepted: eventsAccepted, dropped } = await recordEvents(env, req);
+  const eventsDropped = invalidEvents + dropped;
+  return json({ ...answer, eventsAccepted, ...(eventsDropped > 0 ? { eventsDropped } : {}) }, 200, { "cache-control": "private, max-age=0" });
 }

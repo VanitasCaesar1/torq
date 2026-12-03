@@ -222,7 +222,7 @@ export async function listBinaries(env: Env, url: URL): Promise<Response> {
   const appId = requireQuery(url, "appId");
   const platform = requirePlatform(url);
   const { results } = await env.DB.prepare(
-    "SELECT framework_id, first_seen FROM binaries WHERE app_id = ? AND platform = ? ORDER BY first_seen, framework_id",
+    "SELECT framework_id, MIN(first_seen) AS first_seen FROM binaries WHERE app_id = ? AND platform = ? GROUP BY framework_id ORDER BY first_seen, framework_id",
   )
     .bind(appId, platform)
     .all<{ framework_id: string; first_seen: string }>();

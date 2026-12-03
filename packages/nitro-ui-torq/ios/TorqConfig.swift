@@ -18,10 +18,12 @@ struct TorqConfig {
       let channel = dictionary["Channel"] as? String
     else { return nil }
     let keys = (dictionary["PublicKeys"] as? [String]) ?? []
-    let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    let short = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+    // The server's "binary version": CFBundleShortVersionString/CFBundleVersion.
     return TorqConfig(
       server: server, appId: appId, channel: channel, platform: "ios",
-      binaryVersion: String(version.prefix(64)), publicKeys: keys)
+      binaryVersion: String("\(short)/\(build)".prefix(64)), publicKeys: keys)
   }
 
   /// `CFBundleShortVersionString/CFBundleVersion/<executable modification time in seconds>`.
