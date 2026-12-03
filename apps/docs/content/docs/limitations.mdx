@@ -1,0 +1,39 @@
+---
+title: Limitations
+description: "What Torq does not do, and what can stop an update from reaching a device."
+---
+
+## Scope
+
+- **JavaScript only.** Torq does not build or submit native binaries, and it does not manage signing credentials.
+- **No new assets.** An update cannot ship images, fonts or SVGs that are not already in the binary. The device rejects an update that needs one.
+- **NitroUI 0.3.x.** `torq publish` refuses other versions.
+- **Cloudflare only.** There are no other deploy targets.
+- **Your own deployment.** There is no hosted Torq service, and one deployment serves your own apps.
+- **Release builds.** In Debug builds NitroUI loads from its dev server and Torq does not change which bundle loads.
+- **Counts, not errors.** Torq does not collect stack traces or source maps and does not symbolicate.
+
+## When an update cannot reach a device
+
+- **Framework id.** An upgrade of NitroUI, a changed lockfile layout, or a newly used NitroUI export changes the id. Those fixes need a store build. `torq publish` refuses and names the id.
+- **Native modules.** A missing native class is found on the device, not at publish time.
+- **Bytecode version.** An update compiled for a different Hermes bytecode version is rejected.
+- **20 releases.** Only the 20 newest enabled releases for one framework id are ever served. Disable old releases.
+- **Cloudflare limits.** Above about 25,000 daily active devices on a release day, the free tier answers with errors until 00:00 UTC. Devices keep what they have.
+
+## Reliance on NitroUI internals
+
+Torq works with NitroUI as published and changes nothing in it. It depends on two internals:
+
+- On iOS, the public `DevLoader` protocol. NitroUI may rename or restrict it.
+- On Android, the order in which `NitroActivity` reads `bundleAsset`, copies the asset and creates the runtime. If it changes, updates stop applying and the embedded bundle loads; Torq reports `hook_not_run`.
+
+Android cannot catch an error from evaluating a bundle, so an update that throws at startup ends the process. The device rolls back on the next launch and reports `not_marked` instead of `load_error`.
+
+An upstream proposal that would remove both workarounds is written in `docs/upstream/nitro-ui-bundle-hooks.md`.
+
+## Rollback behavior
+
+- The attempt limit is 1. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`.
+- On the embedded bundle there is nothing to go back to. An error in the first 5 seconds is only counted.
+- Signing key lost: no more updates until a binary with a new key ships. Leaked: ship a binary with a new key.

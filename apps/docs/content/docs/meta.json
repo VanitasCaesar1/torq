@@ -1,0 +1,14 @@
+{
+  "title": "Torq",
+  "pages": [
+    "index",
+    "client-setup",
+    "publishing",
+    "rollouts-and-rollbacks",
+    "insights",
+    "self-hosting-and-costs",
+    "how-it-works",
+    "cli-reference",
+    "limitations"
+  ]
+}

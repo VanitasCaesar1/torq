@@ -1,0 +1,82 @@
+---
+title: CLI reference
+description: "Every torq command, its options and the files and variables it reads."
+---
+
+The `torq` command runs on Bun. Run `torq <command> --help` for a command's options.
+
+## torq.json
+
+```json
+{ "appId": "fieldnotes", "channel": "production", "server": null, "workerName": "torq" }
+```
+
+`server` is set by `torq deploy`. `workerName` names the Worker, the D1 database and the bucket (`<workerName>-bundles`).
+
+## Commands
+
+### torq init
+
+Writes `torq.json` (the `appId` is the lowercase `name` from `app.json`, the channel is `production`) and generates a P-256 key pair in `.torq/private-key.pem` and `.torq/public-key.txt`. Adds `.torq/` to `.gitignore`. It asks no questions.
+
+### torq deploy
+
+Creates the D1 database, R2 bucket and Worker, applies migrations, sets the admin token, saves the server URL and prints the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
+
+### torq publish
+
+```text
+torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
+             [--message <m>] [--force] [--dry-run]
+```
+
+Builds, signs and uploads an update. See [Publishing](/docs/publishing).
+
+### torq doctor
+
+```text
+torq doctor [--platform ios|android|all] [--channel <c>]
+```
+
+Same as `torq publish --dry-run`: prints the framework id, the requirements and whether devices reported the id.
+
+### torq releases
+
+```text
+torq releases [--platform ios|android] [--channel <c>] [--limit 20]
+```
+
+A table of id, platform, created, rollout, enabled and message, newest first. The limit is at most 100.
+
+### torq rollout
+
+```text
+torq rollout <releaseId> (--percent <n> | --stop | --resume)
+```
+
+Raises, stops or resumes a rollout. The percentage can only increase.
+
+### torq rollback
+
+```text
+torq rollback --platform ios|android [--channel <c>] [--to <releaseId> | --embedded]
+```
+
+With no flag, disables the newest enabled release. `--to` makes that release the newest enabled one. `--embedded` disables every release on the channel and platform.
+
+### torq insights
+
+```text
+torq insights [--platform ios|android] [--channel <c>] [--days 14]
+```
+
+One table per release with the columns day, downloaded, applied, active, failed, js_error and a failure-reason summary. See [Insights](/docs/insights).
+
+## Files and variables
+
+| Name | Used by | Purpose |
+| --- | --- | --- |
+| `TORQ_ADMIN_TOKEN` or `.torq/admin-token` | admin calls | Bearer token for the server. |
+| `TORQ_PRIVATE_KEY` or `.torq/private-key.pem` | publish | The signing key. |
+| `.torq/public-key.txt` | deploy | The public key written into the config blocks. |
+| `.torq/server/` | deploy | The generated Wrangler project. |

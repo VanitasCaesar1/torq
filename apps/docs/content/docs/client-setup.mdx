@@ -1,0 +1,107 @@
+---
+title: Client setup
+description: "The changes an existing NitroUI app needs: two config blocks, the iOS loader, the Android activity and the provider."
+---
+
+`nitro-ui-torq` is a NitroUI native module. In Debug builds NitroUI loads from its dev server and Torq does not change which bundle loads. Everything below applies to Release builds.
+
+## Config blocks
+
+`torq deploy` prints both blocks. They are part of the signed binary, so an update cannot change them.
+
+### iOS
+
+Add the `Torq` key to `Info.plist`:
+
+```xml
+<key>Torq</key>
+<dict>
+  <key>Server</key>
+  <string>https://torq.example.workers.dev</string>
+  <key>AppId</key>
+  <string>fieldnotes</string>
+  <key>Channel</key>
+  <string>production</string>
+  <key>PublicKeys</key>
+  <array>
+    <string>3fa91c0b:MFkwEwYHKoZI...</string>
+  </array>
+</dict>
+```
+
+### Android
+
+Add the entries inside `<application>` in `AndroidManifest.xml`:
+
+```xml
+<meta-data android:name="dev.torq.SERVER" android:value="https://torq.example.workers.dev" />
+<meta-data android:name="dev.torq.APP_ID" android:value="fieldnotes" />
+<meta-data android:name="dev.torq.CHANNEL" android:value="production" />
+<meta-data android:name="dev.torq.PUBLIC_KEYS" android:value="3fa91c0b:MFkwEwYHKoZI..." />
+```
+
+Each public key is `<keyId>:<base64 SPKI DER>`. A binary can carry several keys, which allows [key rotation](/docs/self-hosting-and-costs#rotate-keys-and-the-admin-token).
+
+## iOS: register the loader
+
+Call `registerTorqLoader()` from `AppDelegate.swift` before `super.application(_:didFinishLaunchingWithOptions:)`. It only acts in Release builds.
+
+```swift
+import Torq
+
+override func application(
+  _ application: UIApplication,
+  didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+) -> Bool {
+  registerTorqLoader()
+  return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+}
+```
+
+The call sets `NitroUIAppDelegate.devLoader`, a public NitroUI protocol meant for dev tools. When it is set, NitroUI sends the cold launch and every `reloadRuntime()` through Torq's loader.
+
+## Android: extend TorqActivity
+
+```kotlin
+import com.margelo.nitro.torq.TorqActivity
+
+class MainActivity : TorqActivity()
+```
+
+`TorqActivity` extends `NitroActivity`. It depends on the order in which `NitroActivity` copies and evaluates its bundle, so a NitroUI release can break it. If that happens the embedded bundle loads, the update is not applied and nothing is marked failed. See [Limitations](/docs/limitations).
+
+## Wrap the root component
+
+```tsx
+import { TorqProvider } from 'nitro-ui-torq'
+
+export function Root() {
+  return (
+    <TorqProvider>
+      <App />
+    </TorqProvider>
+  )
+}
+```
+
+In Release builds `TorqProvider` checks for updates on launch, downloads and stages them, reports events, and marks the launch healthy. It also captures uncaught JavaScript errors; see [How it works](/docs/how-it-works#health-and-rollback).
+
+## Hook and reload
+
+```tsx
+import { Torq, useTorq } from 'nitro-ui-torq'
+
+function Version() {
+  const { currentUpdateId, isEmbedded } = useTorq()
+  return <Text>{isEmbedded ? 'Embedded bundle' : currentUpdateId}</Text>
+}
+
+// Run a downloaded update now instead of at the next cold launch.
+Torq.reload()
+```
+
+`useTorq()` returns `{ currentUpdateId: string | null, isEmbedded: boolean }`. `Torq.reload()` calls NitroUI's `Application.reloadRuntime()`.
+
+## Framework ids
+
+Torq's own JavaScript reaches NitroUI classes only through `globalThis.NitroModulesProxy.getHybridClass(...)`. Adding or upgrading Torq does not change your app's framework id.
