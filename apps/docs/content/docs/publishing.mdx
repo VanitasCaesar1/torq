@@ -82,7 +82,8 @@ A release is only offered to a binary version that first launched before the rel
 - **A hotfix for an older store version** published after a newer build's first launch still reaches the newer build if both share a framework id. Use one channel per store version you maintain, or disable the old-line releases.
 - **Reusing a version/build pair** in ad-hoc builds defeats the guard, because the server cannot tell the builds apart. Use a new build number for each.
 - A binary version the server has never seen gets no update on its first launch, and is recorded then.
-- Disable old releases. A never-seen binary version makes the server read every enabled release for that framework id once, on its first launch.
+- A device keeps the update it already runs: its current release stays a candidate even when it is older than the binary version's first launch, so this rule never rolls a device back.
+- Disable old releases you no longer need. The server only looks at the 20 newest enabled releases for a framework id.
 
 ## Publishing from CI
 
