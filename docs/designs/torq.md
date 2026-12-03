@@ -424,8 +424,8 @@ exit.
     endpoint: it disables only the newest enabled release with `PATCH` (see
     "CLI").
 *   `GET /v1/admin/binaries?appId&platform` returns the framework ids devices
-    reported, with the first day seen (the earliest `first_seen` across binary
-    versions).
+    reported, with the time first seen (the earliest `first_seen` across binary
+    versions, an ISO-8601 UTC timestamp).
 *   `GET /v1/admin/insights?appId&platform&channel&days` (days default 14, max
     90) returns rows `{ releaseId, day, event, reason, count }` for the channel,
     including the synthetic embedded id below.

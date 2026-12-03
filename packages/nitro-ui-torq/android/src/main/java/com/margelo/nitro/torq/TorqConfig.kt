@@ -7,8 +7,8 @@ import android.os.Build
 /** Reads the `<meta-data>` entries `dev.torq.*` from `AndroidManifest.xml`. */
 internal object TorqConfigLoader {
   fun load(context: Context): TorqConfig? {
-    val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
-    val meta = info.metaData ?: return null
+    val appInfo = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+    val meta = appInfo.metaData ?: return null
     // Android parses a numeric android:value as a number, so read every entry as text.
     fun text(key: String): String? = meta.get(key)?.toString()
     val server = text("dev.torq.SERVER") ?: return null
