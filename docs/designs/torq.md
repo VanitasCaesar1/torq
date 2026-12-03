@@ -562,7 +562,8 @@ the signed binary, so an update cannot change it.
 Several keys allow key rotation: ship a binary with the old and new key, then
 sign with the new one. `torq init` creates a primary and a backup key pair, and
 `torq deploy` prints both public keys, so every binary trusts both from the
-first store build (see "CLI"). Devices verify against at most two keys.
+first store build (see "CLI"). A binary can carry any number of keys; the
+device picks one by `keyId`.
 
 #### Storage
 
@@ -685,8 +686,11 @@ The one exception is `hash`. It does not apply mark failed. Instead it:
 3.  clears `pending` if it holds that id.
 
 JavaScript builds `failedUpdateIds` as `failed` plus the `rejected` ids whose age
-satisfies `0 <= now - at < 24 h`, capped at 50. Storing `at`, not an expiry, means
-an entry with a negative age (the clock went backwards) counts as expired. Step 7
+satisfies `0 <= now - at < 24 h`, capped at 50. When the total is over 50, the
+newest 50 are kept and the oldest `failed` ids drop first. A later successful
+stage of an id does not remove its `rejected` entry; the entry expires or is
+pushed out by the cap. Storing `at`, not an expiry, means an entry with a
+negative age (the clock went backwards) counts as expired. Step 7
 (`failed_before`) checks only `failed`, so when the window ends the id can be
 served and staged again. A bad download therefore costs at most one download a
 day, and a good release is not lost for good. `signature`, `bytecode`,
