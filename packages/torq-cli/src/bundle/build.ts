@@ -31,12 +31,15 @@ export function buildCwd(root: string, app: AppJson, platform: "ios" | "android"
   return dirname(project);
 }
 
-/** Publish pipeline steps 4 to 8 for one platform. */
+/**
+ * Publish pipeline steps 4 to 8 for one platform. With `banner: false` step 7 (the
+ * `globalThis.__torqUpdateId` line) is skipped; the byte-parity test uses that to compare with NitroUI.
+ */
 export async function buildBundle(
-  input: { root: string; app: AppJson; platform: "ios" | "android"; nitro: NitroUI; releaseId: string },
+  input: { root: string; app: AppJson; platform: "ios" | "android"; nitro: NitroUI; releaseId: string; banner?: boolean },
   deps: Pick<BuildDeps, "split" | "compile">,
 ): Promise<BuildResult> {
-  const { root, app, platform, nitro, releaseId } = input;
+  const { root, app, platform, nitro, releaseId, banner = true } = input;
   const appCode = await deps.split({
     bundlerDir: nitro.bundlerDir,
     entry: join(root, app.entry),
@@ -46,7 +49,7 @@ export async function buildBundle(
   });
   const frameworkId = extractFrameworkId(appCode);
   const requires = scanRequirements(appCode);
-  const withBanner = `globalThis.__torqUpdateId="${releaseId}";\n${appCode}`;
+  const withBanner = banner ? `globalThis.__torqUpdateId="${releaseId}";\n${appCode}` : appCode;
   const bytecode = await deps.compile(nitro, withBanner);
   return { frameworkId, requires, bytecode };
 }

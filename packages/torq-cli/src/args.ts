@@ -54,9 +54,9 @@ export const COMMANDS = {
     positionals: 0,
   },
   insights: {
-    usage: "torq insights [--platform ios|android] [--channel <c>] [--days 14]",
-    summary: "Show per-release daily counts",
-    options: { platform, channel, days: { type: "string" } },
+    usage: "torq insights [--platform ios|android] [--channel <c>] [--days 14] [--json]",
+    summary: "Show per-release daily counts and derived health fields",
+    options: { platform, channel, days: { type: "string" }, json: { type: "boolean" } },
     positionals: 0,
   },
 } as const satisfies Record<string, CommandSpec>;

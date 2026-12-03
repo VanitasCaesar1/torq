@@ -137,6 +137,15 @@ describe("releases and insights", () => {
     expect(calls.at(-1)?.path).toContain("days=7");
   });
 
+  test("insights --json carries the derived fields", async () => {
+    const { ctx, lines } = makeContext(root, env);
+    await runInsights(ctx, parse(["insights", "--platform", "ios", "--json"]), new Date("2026-12-02T10:00:00Z"));
+    const out = JSON.parse(lines.join("\n"));
+    const r2 = out.platforms[0].releases.find((r: { releaseId: string }) => r.releaseId === "r2");
+    expect(r2).toMatchObject({ downloaded: 5, failed: 2, failureRate: 1, notYetRun: 5, adoptionPercent: 0 });
+    expect(out.platforms[0].rows).toHaveLength(3);
+  });
+
   test("a wrong token is reported", async () => {
     const { ctx } = makeContext(root, { TORQ_ADMIN_TOKEN: "nope" });
     await expect(runReleases(ctx, parse(["releases", "--platform", "ios"]))).rejects.toThrow(/401.*unauthorized/);

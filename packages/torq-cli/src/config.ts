@@ -83,14 +83,26 @@ export async function readPrivateKey(root: string, ctx: Pick<Context, "env">): P
   throw new CliError("no signing key: set TORQ_PRIVATE_KEY or run `torq init` to create .torq/private-key.pem");
 }
 
-/** Lines of `<keyId>:<base64 SPKI DER>` from `.torq/public-key.txt`. */
-export async function readPublicKeys(root: string): Promise<string[]> {
-  const file = Bun.file(join(root, ".torq/public-key.txt"));
-  if (!(await file.exists())) throw new CliError(".torq/public-key.txt not found. Run `torq init` first");
-  return (await file.text())
+function keyLines(text: string): string[] {
+  return text
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/**
+ * Lines of `<keyId>:<base64 SPKI DER>`: the primary key from `.torq/public-key.txt`, then the backup
+ * from `.torq/backup-public-key.txt` when it exists (projects made before the backup key have none).
+ */
+export async function readPublicKeys(root: string): Promise<string[]> {
+  const file = Bun.file(join(root, ".torq/public-key.txt"));
+  if (!(await file.exists())) throw new CliError(".torq/public-key.txt not found. Run `torq init` first");
+  const keys = keyLines(await file.text());
+  const backup = Bun.file(join(root, ".torq/backup-public-key.txt"));
+  if (await backup.exists()) {
+    for (const line of keyLines(await backup.text())) if (!keys.includes(line)) keys.push(line);
+  }
+  return keys;
 }
 
 /** Server URL and token, or an error that says what is missing. */

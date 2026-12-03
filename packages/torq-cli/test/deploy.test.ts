@@ -70,9 +70,13 @@ test("deploy creates resources, writes the wrangler config and prints both block
   const text = lines.join("\n");
   const publicKey = (await Bun.file(join(root, ".torq/public-key.txt")).text()).trim();
   expect(text).toContain("<key>Torq</key>");
+  const backupKey = (await Bun.file(join(root, ".torq/backup-public-key.txt")).text()).trim();
+  expect(backupKey).not.toBe(publicKey);
   expect(text).toContain(`<string>${publicKey}</string>`);
+  expect(text).toContain(`<string>${backupKey}</string>`);
   expect(text).toContain('android:name="dev.torq.SERVER" android:value="https://torq.someone.workers.dev"');
-  expect(text).toContain(`android:name="dev.torq.PUBLIC_KEYS" android:value="${publicKey}"`);
+  expect(text).toContain(`android:name="dev.torq.PUBLIC_KEYS" android:value="${publicKey},${backupKey}"`);
+  expect(text).not.toContain("no backup public key");
 });
 
 test("deploy reuses existing resources and the existing admin token", async () => {
