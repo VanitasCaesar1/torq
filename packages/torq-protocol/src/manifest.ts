@@ -1,0 +1,172 @@
+export class ManifestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ManifestError";
+  }
+}
+
+export type Platform = "ios" | "android";
+
+export interface Manifest {
+  v: 1;
+  id: string;
+  keyId: string;
+  appId: string;
+  platform: Platform;
+  channel: string;
+  frameworkId: string;
+  bundle: { sha256: string; size: number };
+  requires: { classes: string[]; images: string[]; fonts: string[] };
+  createdAt: string;
+  message?: string;
+}
+
+const encoder = new TextEncoder();
+
+/**
+ * Canonical JSON: keys sorted at every level, no whitespace, `undefined`
+ * values left out. Arrays keep their order.
+ */
+export function canonicalJson(value: unknown): string {
+  if (value === null) return "null";
+  switch (typeof value) {
+    case "string":
+    case "boolean":
+      return JSON.stringify(value);
+    case "number":
+      if (!Number.isFinite(value)) throw new TypeError("canonicalJson: non-finite number");
+      return JSON.stringify(value);
+    case "object": {
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(",")}]`;
+      }
+      const record = value as Record<string, unknown>;
+      const parts: string[] = [];
+      for (const key of Object.keys(record).sort()) {
+        const item = record[key];
+        if (item === undefined) continue;
+        parts.push(`${JSON.stringify(key)}:${canonicalJson(item)}`);
+      }
+      return `{${parts.join(",")}}`;
+    }
+    default:
+      throw new TypeError(`canonicalJson: unsupported value of type ${typeof value}`);
+  }
+}
+
+/** The exact string that gets signed: canonical JSON with an empty `message` left out. */
+export function canonicalManifest(manifest: Manifest): string {
+  const { message, ...rest } = manifest;
+  return canonicalJson(message ? { ...rest, message } : rest);
+}
+
+export async function sha256Hex(data: Uint8Array | string): Promise<string> {
+  const bytes = typeof data === "string" ? encoder.encode(data) : data;
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const KEY_ID = /^[0-9a-f]{8}$/;
+const SLUG = /^[a-z0-9-]{1,64}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const CLASS_KEY = /^[^\s"']{1,128}$/;
+const MAX_MESSAGE = 200;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function checkKeys(obj: Record<string, unknown>, allowed: string[], where: string): void {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.includes(key)) throw new ManifestError(`${where}: unknown field "${key}"`);
+  }
+}
+
+function stringField(obj: Record<string, unknown>, key: string, pattern: RegExp, where: string): string {
+  const value = obj[key];
+  if (typeof value !== "string" || !pattern.test(value)) {
+    throw new ManifestError(`${where}${key} is missing or invalid`);
+  }
+  return value;
+}
+
+function stringList(value: unknown, key: string, pattern: RegExp): string[] {
+  if (!Array.isArray(value)) throw new ManifestError(`requires.${key} must be an array`);
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string" || !pattern.test(item)) {
+      throw new ManifestError(`requires.${key} has an invalid entry`);
+    }
+    if (seen.has(item)) throw new ManifestError(`requires.${key} has a duplicate entry`);
+    seen.add(item);
+  }
+  return [...value];
+}
+
+/** Parses and validates a manifest string against the rules in "Bundle format". */
+export function parseManifest(text: string): Manifest {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new ManifestError("manifest is not valid JSON");
+  }
+  if (!isRecord(raw)) throw new ManifestError("manifest must be an object");
+  checkKeys(
+    raw,
+    ["v", "id", "keyId", "appId", "platform", "channel", "frameworkId", "bundle", "requires", "createdAt", "message"],
+    "manifest",
+  );
+  if (raw.v !== 1) throw new ManifestError("v must be 1");
+  const id = stringField(raw, "id", UUID_V7, "");
+  const keyId = stringField(raw, "keyId", KEY_ID, "");
+  const appId = stringField(raw, "appId", SLUG, "");
+  const platform = raw.platform;
+  if (platform !== "ios" && platform !== "android") {
+    throw new ManifestError('platform must be "ios" or "android"');
+  }
+  const channel = stringField(raw, "channel", SLUG, "");
+  const frameworkId = stringField(raw, "frameworkId", HEX64, "");
+
+  const bundle = raw.bundle;
+  if (!isRecord(bundle)) throw new ManifestError("bundle must be an object");
+  checkKeys(bundle, ["sha256", "size"], "bundle");
+  const sha256 = stringField(bundle, "sha256", HEX64, "bundle.");
+  const size = bundle.size;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) {
+    throw new ManifestError("bundle.size must be a positive integer");
+  }
+
+  const requires = raw.requires;
+  if (!isRecord(requires)) throw new ManifestError("requires must be an object");
+  checkKeys(requires, ["classes", "images", "fonts"], "requires");
+  const classes = stringList(requires.classes, "classes", CLASS_KEY);
+  const images = stringList(requires.images, "images", /^nitro_(?:image|webp)_[0-9a-f]{64}$/);
+  const fonts = stringList(requires.fonts, "fonts", /^nitro_font_[0-9a-f]{64}$/);
+
+  const createdAt = stringField(raw, "createdAt", ISO_UTC, "");
+  if (Number.isNaN(Date.parse(createdAt))) throw new ManifestError("createdAt is not a valid date");
+
+  const manifest: Manifest = {
+    v: 1,
+    id,
+    keyId,
+    appId,
+    platform,
+    channel,
+    frameworkId,
+    bundle: { sha256, size },
+    requires: { classes, images, fonts },
+    createdAt,
+  };
+  if (raw.message !== undefined) {
+    const message = raw.message;
+    if (typeof message !== "string" || message.length === 0 || message.length > MAX_MESSAGE) {
+      throw new ManifestError(`message must be 1 to ${MAX_MESSAGE} characters when present`);
+    }
+    manifest.message = message;
+  }
+  return manifest;
+}
