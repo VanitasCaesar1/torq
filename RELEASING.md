@@ -1,6 +1,6 @@
 # Releasing
 
-The owner runs these commands. Nothing here has been run for a real release: no package has been published.
+The owner runs these commands. 0.1.0 was released with them on 2026-12-04.
 
 Packages: `nitro-ui-torq` and `torq-cli`. `torq-protocol` and `torq-server` are private. `torq-protocol` is bundled
 into `torq-cli`'s `dist/bin.js`, and the server Worker is bundled into `torq-cli/dist/server/worker.js`, so neither is
