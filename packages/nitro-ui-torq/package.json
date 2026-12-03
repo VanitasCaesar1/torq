@@ -1,0 +1,29 @@
+{
+  "name": "nitro-ui-torq",
+  "version": "0.1.0",
+  "description": "Over-the-air updates for NitroUI apps.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
+  },
+  "peerDependencies": {
+    "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "react": ">=19"
+  },
+  "devDependencies": {
+    "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "nitrogen": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "@types/react": "19.2.2",
+    "react": "19.2.0",
+    "torq-protocol": "workspace:*"
+  },
+  "scripts": {
+    "specs": "bun run --bun nitrogen",
+    "test": "bun run specs && bun test"
+  }
+}
