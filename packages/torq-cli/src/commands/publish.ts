@@ -7,6 +7,7 @@ import { findAppRoot, readAdminToken, readAppJson, readPrivateKey, readPublicKey
 import type { Context } from "../context";
 import { CliError } from "../errors";
 import { keyIdOfPrivatePem } from "../keys";
+import { describePin } from "./pin";
 
 export interface PublishOptions {
   platform: "ios" | "android" | "all";
@@ -110,6 +111,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
 
   if (options.dryRun) {
     for (const item of built) for (const line of describe(item)) ctx.out(line);
+    for (const line of await describePin(root)) ctx.out(line);
     for (const line of await describeSigningKey(root, ctx)) ctx.out(line);
     return;
   }

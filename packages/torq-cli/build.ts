@@ -11,9 +11,9 @@ if (!(await worker.exists())) {
 
 await rm("dist/server", { recursive: true, force: true });
 
-// bin.js carries torq-protocol; split-child.js runs in a separate `bun` process.
+// bin.js carries torq-protocol; split-child.js and pin-child.js run in separate `bun` processes.
 const result = await Bun.build({
-  entrypoints: ["src/bin.ts", "src/bundle/split-child.ts"],
+  entrypoints: ["src/bin.ts", "src/bundle/split-child.ts", "src/bundle/pin-child.ts"],
   outdir: "dist",
   naming: "[name].js",
   target: "bun",
@@ -33,4 +33,4 @@ const bin = Bun.file("dist/bin.js");
 const text = await bin.text();
 if (!text.startsWith("#!")) await Bun.write("dist/bin.js", `#!/usr/bin/env bun\n${text}`);
 await Bun.$`chmod +x dist/bin.js`;
-console.log("built dist/bin.js, dist/split-child.js, dist/server/");
+console.log("built dist/bin.js, dist/split-child.js, dist/pin-child.js, dist/server/");

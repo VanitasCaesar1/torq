@@ -14,11 +14,11 @@ import { join } from "node:path";
 import { generateKeyPair, inRollout, type Release } from "torq-protocol";
 import { buildDevices, NativeBridge, type DeviceKind } from "./lib/bridge";
 import { Device, type DeviceOptions } from "./lib/device";
-import { LOGS, WORK } from "./lib/paths";
+import { CLI_BIN, LOGS, WORK } from "./lib/paths";
 import { initTorq, prepareApp } from "./lib/scaffold";
 import { buildPackages, startServer, type LocalServer } from "./lib/server";
 import { measureFrameworkStability } from "./lib/stability";
-import { allResults, assert, assertEqual, check, installIdFor, section, setCheckPrefix, sleep, utcToday } from "./lib/util";
+import { allResults, assert, assertEqual, check, installIdFor, must, section, setCheckPrefix, sleep, utcToday } from "./lib/util";
 import { adminJson, bundleOf, CliWorld, hermesVersionOf, SyntheticWorld, type Platform, type World } from "./lib/world";
 
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
@@ -540,6 +540,8 @@ async function main(): Promise<void> {
 
   if (only === "stability") {
     if (source.kind === "none") throw new Error(source.reason);
+    // No server: torq.json keeps `server: null`, so `torq doctor` builds without asking one.
+    await must(["bun", CLI_BIN, "init"], { cwd: source.root });
     await writeResults(await measureFrameworkStability(source.root, source.how), source.how);
     return;
   }

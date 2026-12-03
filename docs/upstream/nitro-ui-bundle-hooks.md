@@ -4,13 +4,14 @@ For the Torq maintainer to propose to NitroUI. It is written against the publish
 
 ## Summary
 
-Tools that ship JavaScript updates need three things from a NitroUI Release build that it does not offer today:
+Tools that ship JavaScript updates need four things from a NitroUI Release build that it does not offer today:
 
 1. a way to choose which bytecode file a Release build runs;
 2. a way to try another file when evaluating the first one fails;
-3. a way to observe uncaught errors in Release builds.
+3. a way to observe uncaught errors in Release builds;
+4. a framework chunk (and so a framework id) that does not depend on which exports the app imports.
 
-Torq works around all three with NitroUI as published: the public `DevLoader` protocol on iOS, a call-order hook on Android, and JavaScript-side error capture. The workarounds depend on internals that can change. This proposal asks for small, explicit extension points that remove the dependence.
+Torq works around all four with NitroUI as published: the public `DevLoader` protocol on iOS, a call-order hook on Android, and JavaScript-side error capture. The workarounds depend on internals that can change. This proposal asks for small, explicit extension points that remove the dependence.
 
 ## What Torq does today
 
@@ -107,9 +108,23 @@ static void setListener(ErrorListener listener) noexcept;
 
 `reportError` calls the listener in Release builds as well, with the message already formatted. With no listener set, behavior is unchanged. This lets update tools and crash reporters count errors that never pass through JavaScript.
 
+### 4. A "full framework" release option
+
+`splitStaticFramework` (`packages/bundler/src/staticFramework.ts`) builds the framework chunk from the framework packages (`react`, `nitro-ui-core`, `-navigation`, `-renderer`, `-runtime`) after tree-shaking, so the chunk, and the id that is the SHA-256 of its code, depends on which exports the app imports. In Torq's measurement, 6 of 14 realistic app-only changes changed the id: importing an export the app did not use before (`useState`, `TextInput`, a new hook that uses `useEffect`) and turning the React Compiler off (compiled code imports `react/compiler-runtime`). Each of them forces a store build for what is otherwise a JavaScript-only change.
+
+Torq's workaround is a generated file, `torq-framework-pin.ts`, imported first by the app entry. It imports every entry point of the five packages, and every runtime export of the ES-module ones, and keeps the references in a function that is never called. That made 14 of 14 changes keep the id, at the cost of about 4.5% more framework code (about 0.15 to 0.18 MB of arm64 code per binary, 2.4 KB more per update), and it has to be regenerated whenever a package adds or removes an export. Two details made it fragile: a namespace import is not enough (the app's own named import still adds an export to the chunk boundary), and the id also contains each module's path relative to the bundler's working directory.
+
+Proposed: a release option, for example `nitro-ui.json` `"framework": "full"` or a flag on `bundleStaticFramework`, that
+
+- adds every export of the framework packages to the chunk (the bundler already knows them, so no generated file is needed);
+- adds `react/compiler-runtime` whether or not the React Compiler is on;
+- computes the id from the code with module paths relative to the package root rather than the working directory, so moving the app does not change it.
+
+The default stays as it is, because tree-shaking is a size win for apps that never ship updates. With the option, Torq would delete `torq pin` and `torq-framework-pin.ts`.
+
 ## Compatibility
 
-- All three changes add open or protected members with defaults that match today's behavior, so existing apps need no changes.
+- The first three changes add open or protected members with defaults that match today's behavior, so existing apps need no changes.
 - Torq keeps working with NitroUI 0.3.x as published. If these changes ship, Torq adopts them in the next minor version and drops the `DevLoader` and call-order workarounds.
 
 ## What this removes from Torq
@@ -120,3 +135,4 @@ static void setListener(ErrorListener listener) noexcept;
 | Android: an update that throws at startup ends the process, and rollback waits for the next launch | `onBundleFailed()` rolls back in the same launch, with reason `load_error` |
 | iOS: relies on `DevLoader` staying public | `bundleURL()` and `javaScriptDidFail()` |
 | Errors counted only if they pass through JavaScript guards | `GlobalErrorHandler.setListener` |
+| A generated `torq-framework-pin.ts` that must be regenerated on upgrades and adds unused code the app imports | the full-framework option |

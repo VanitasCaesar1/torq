@@ -14,7 +14,18 @@ const platform: OptionSpec = { type: "string" };
 const channel: OptionSpec = { type: "string" };
 
 export const COMMANDS = {
-  init: { usage: "torq init", summary: "Write torq.json and a signing key", options: {}, positionals: 0 },
+  init: {
+    usage: "torq init [--no-pin]",
+    summary: "Write torq.json and a signing key, and pin the framework",
+    options: { "no-pin": { type: "boolean" } },
+    positionals: 0,
+  },
+  pin: {
+    usage: "torq pin",
+    summary: "Write src/torq-framework-pin.ts and import it from the app entry",
+    options: {},
+    positionals: 0,
+  },
   deploy: { usage: "torq deploy", summary: "Deploy the Torq server to your Cloudflare account", options: {}, positionals: 0 },
   publish: {
     usage: "torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--force] [--dry-run]",

@@ -4,6 +4,7 @@
     "index",
     "client-setup",
     "publishing",
+    "framework-pin",
     "rollouts-and-rollbacks",
     "insights",
     "self-hosting-and-costs",

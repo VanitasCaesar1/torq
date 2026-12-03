@@ -4,8 +4,9 @@ import { generateKeyPair } from "torq-protocol";
 import { findAppRoot, readAppJson, torqJsonPath, writeTorqConfig } from "../config";
 import type { Context } from "../context";
 import { CliError } from "../errors";
+import { writePin } from "./pin";
 
-export async function runInit(ctx: Context): Promise<void> {
+export async function runInit(ctx: Context, noPin = false): Promise<void> {
   const root = findAppRoot(ctx.cwd);
   const app = await readAppJson(root);
   if (await Bun.file(torqJsonPath(root)).exists()) throw new CliError("torq.json already exists; init does nothing");
@@ -41,5 +42,13 @@ export async function runInit(ctx: Context): Promise<void> {
     "Warning: move .torq/backup-private-key.pem offline (a password manager or offline storage) and delete the local copy. " +
       "Keep .torq/backup-public-key.txt: `torq deploy` prints both public keys.",
   );
+  if (noPin) ctx.out("Skipped the framework pin (--no-pin). Run `torq pin` later; see the docs on framework id stability.");
+  else {
+    try {
+      for (const line of await writePin(root)) ctx.out(line);
+    } catch (error) {
+      ctx.out(`Framework pin not written: ${error instanceof Error ? error.message : String(error)}. Run \`torq pin\` once the dependencies are installed.`);
+    }
+  }
   ctx.out("Keep the private key secret; CI can pass it as TORQ_PRIVATE_KEY. Next: `torq deploy`.");
 }
