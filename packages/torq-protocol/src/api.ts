@@ -40,10 +40,16 @@ export interface LaunchRequest {
   events: LaunchEvent[];
 }
 
+/** Fields every launch response carries. `eventsDropped` is present only when the server dropped any events. */
+interface LaunchResponseBase {
+  eventsAccepted: boolean;
+  eventsDropped?: number;
+}
+
 export type LaunchResponse =
-  | { action: "none"; eventsAccepted: boolean }
-  | { action: "update"; manifest: string; signature: string; bundleUrl: string; eventsAccepted: boolean }
-  | { action: "rollBackToEmbedded"; eventsAccepted: boolean };
+  | ({ action: "none" } & LaunchResponseBase)
+  | ({ action: "update"; manifest: string; signature: string; bundleUrl: string } & LaunchResponseBase)
+  | ({ action: "rollBackToEmbedded" } & LaunchResponseBase);
 
 export const ERROR_CODES = {
   invalid_request: 400,
@@ -186,8 +192,23 @@ function validateEvent(raw: unknown, index: number): LaunchEvent {
   return event;
 }
 
-/** Validates a `POST /v1/launch` body. Throws `ValidationError` naming the first bad field. */
+export interface ParsedLaunchRequest {
+  request: LaunchRequest;
+  /** Events that failed validation, plus events past the first `LIMITS.maxEvents` of a longer array. */
+  eventsDropped: number;
+}
+
+/** Validates a `POST /v1/launch` body, ignoring invalid events. See `parseLaunchRequest`. */
 export function validateLaunchRequest(body: unknown): LaunchRequest {
+  return parseLaunchRequest(body).request;
+}
+
+/**
+ * Validates a `POST /v1/launch` body. Throws `ValidationError` naming the first bad top-level field.
+ * Each event is checked on its own: an invalid one is dropped, and only the first `LIMITS.maxEvents`
+ * of a longer array are kept. Neither case throws.
+ */
+export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
   if (!isRecord(body)) throw new ValidationError("body must be an object");
   const appId = matching(body, "appId", SLUG, "");
   const platform = body.platform;
@@ -220,20 +241,21 @@ export function validateLaunchRequest(body: unknown): LaunchRequest {
   });
 
   const rawEvents = body.events;
-  if (!Array.isArray(rawEvents) || rawEvents.length > LIMITS.maxEvents) {
-    throw new ValidationError(`events must be an array of at most ${LIMITS.maxEvents} events`);
-  }
-  const events = rawEvents.map(validateEvent);
+  if (!Array.isArray(rawEvents)) throw new ValidationError("events must be an array");
+  const kept = rawEvents.slice(0, LIMITS.maxEvents);
+  let eventsDropped = rawEvents.length - kept.length;
+  const events: LaunchEvent[] = [];
+  kept.forEach((raw, i) => {
+    try {
+      events.push(validateEvent(raw, i));
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      eventsDropped += 1;
+    }
+  });
 
   return {
-    appId,
-    platform,
-    channel,
-    installId,
-    binaryVersion,
-    frameworkId,
-    currentUpdateId,
-    failedUpdateIds,
-    events,
+    request: { appId, platform, channel, installId, binaryVersion, frameworkId, currentUpdateId, failedUpdateIds, events },
+    eventsDropped,
   };
 }

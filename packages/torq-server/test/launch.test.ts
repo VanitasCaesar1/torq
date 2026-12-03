@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { queryCandidates } from "../src/launch";
 import { admin, call, daysAgo, event, freshApp, insightRows, launch, launchBody, publish, uuidv4 } from "./helpers";
 
 describe("decision table", () => {
@@ -226,10 +227,105 @@ describe("events", () => {
     expect(await insightRows({ appId: app })).toEqual([]);
   });
 
-  it("rejects more than 40 events", async () => {
+  it("keeps the first 40 of a longer events array and answers 200", async () => {
     const app = freshApp();
-    const events = Array.from({ length: 41 }, () => event("embedded", "active"));
-    const response = await call("/v1/launch", { method: "POST", body: JSON.stringify(launchBody({ appId: app }, { events })) });
-    expect(response.status).toBe(400);
+    const events = Array.from({ length: 45 }, () => event("embedded", "active"));
+    const { status, body } = await launch({ appId: app }, { events });
+    expect(status).toBe(200);
+    expect(body.eventsAccepted).toBe(true);
+    expect(body.eventsDropped).toBe(5);
+    expect((await insightRows({ appId: app })).reduce((sum, row) => sum + (row.count as number), 0)).toBe(40);
+  });
+
+  it("drops an invalid event, keeps the valid ones and reports eventsDropped", async () => {
+    const app = freshApp();
+    const raw = launchBody({ appId: app }, { events: [event("embedded", "active"), event("embedded", "active")] });
+    const events = [
+      ...raw.events,
+      { ...event("embedded", "active"), type: "from_the_future" },
+      { ...event("embedded", "active"), day: "nope" },
+    ];
+    const response = await call("/v1/launch", { method: "POST", body: JSON.stringify({ ...raw, events }) });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toEqual({ action: "none", eventsAccepted: true, eventsDropped: 2 });
+    expect((await insightRows({ appId: app })).reduce((sum, row) => sum + (row.count as number), 0)).toBe(2);
+  });
+
+  it("still answers 400 for an invalid top-level field, and for events that is not an array", async () => {
+    const app = freshApp();
+    for (const patch of [{ frameworkId: "x" }, { events: "nope" }, { binaryVersion: "" }]) {
+      const response = await call("/v1/launch", {
+        method: "POST",
+        body: JSON.stringify({ ...launchBody({ appId: app }), ...patch }),
+      });
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it("omits eventsDropped when nothing was dropped", async () => {
+    const { body } = await launch({ appId: freshApp() }, { events: [event("embedded", "active")] });
+    expect(body).not.toHaveProperty("eventsDropped");
+  });
+});
+
+describe("no release older than the binary", () => {
+  it("gives a never-seen binary no update on its first launch, even with enabled releases", async () => {
+    const app = freshApp();
+    await publish({ appId: app });
+    await publish({ appId: app });
+    const { body } = await launch({ appId: app }, { binaryVersion: "2.0.0/7" });
+    expect(body.action).toBe("none");
+  });
+
+  it("never serves that binary releases published before it was first seen, but serves later ones", async () => {
+    const app = freshApp();
+    const before = await publish({ appId: app });
+    await launch({ appId: app }, { installId: uuidv4(), binaryVersion: "2.0.0/7" });
+    // A second launch of the same binary version still gets nothing from before the first.
+    expect((await launch({ appId: app }, { binaryVersion: "2.0.0/7" })).body.action).toBe("none");
+    // Another binary version known from before gets the old release.
+    const old = await launch({ appId: app }, { binaryVersion: "1.0.0" });
+    expect(old.body.bundleUrl).toBe(`/v1/bundles/${before.sha256}`);
+    const after = await publish({ appId: app });
+    const next = await launch({ appId: app }, { binaryVersion: "2.0.0/7" });
+    expect(next.body.action).toBe("update");
+    expect(next.body.bundleUrl).toBe(`/v1/bundles/${after.sha256}`);
+  });
+
+  it("keys min_seq by binary version, so each version has its own floor", async () => {
+    const app = freshApp();
+    await publish({ appId: app });
+    await launch({ appId: app }, { binaryVersion: "3.0.0/1" });
+    const second = await publish({ appId: app });
+    await launch({ appId: app }, { binaryVersion: "3.0.0/2" });
+    await publish({ appId: app });
+    const rows = await env.DB.prepare(
+      "SELECT binary_version, min_seq, first_seen FROM binaries WHERE app_id = ? ORDER BY min_seq",
+    )
+      .bind(app)
+      .all<{ binary_version: string; min_seq: number; first_seen: string }>();
+    expect(rows.results.map((r) => r.binary_version)).toEqual(["1.0.0", "3.0.0/1", "3.0.0/2"]);
+    expect(rows.results[0]!.min_seq).toBeLessThan(rows.results[1]!.min_seq);
+    expect(rows.results[1]!.min_seq).toBeLessThan(rows.results[2]!.min_seq);
+    expect(rows.results[2]!.first_seen).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const target = await launch({ appId: app }, { binaryVersion: "3.0.0/2" });
+    expect(target.body.action).toBe("update");
+    expect(target.body.bundleUrl).not.toBe(`/v1/bundles/${second.sha256}`);
+  });
+});
+
+describe("launch query cost (A7)", () => {
+  it("reads about 21 rows for a known binary with 25 enabled releases, and few for an unknown one", async () => {
+    const app = freshApp();
+    for (let i = 0; i < 25; i++) await publish({ appId: app });
+    const known = launchBody({ appId: app }); // binaryVersion 1.0.0, registered by the first publish
+    const knownResult = await queryCandidates(env as never, known);
+    expect(knownResult.results).toHaveLength(20);
+    expect(knownResult.meta.rows_read).toBeLessThanOrEqual(21);
+    const unknown = launchBody({ appId: app }, { binaryVersion: "9.9.9/9" });
+    const unknownResult = await queryCandidates(env as never, unknown);
+    expect(unknownResult.results).toHaveLength(0);
+    expect(unknownResult.meta.rows_read).toBeLessThanOrEqual(3);
   });
 });

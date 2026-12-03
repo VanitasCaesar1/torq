@@ -15,7 +15,10 @@ internal object TorqConfigLoader {
     val appId = text("dev.torq.APP_ID") ?: return null
     val channel = text("dev.torq.CHANNEL") ?: return null
     val keys = (text("dev.torq.PUBLIC_KEYS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
-    val version = packageInfo(context).versionName ?: ""
+    val info = packageInfo(context)
+    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+    // The server's "binary version": versionName/versionCode.
+    val version = "${info.versionName ?: ""}/$code"
     return TorqConfig(server, appId, channel, "android", version.take(64), keys)
   }
 

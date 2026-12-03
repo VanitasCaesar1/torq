@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LIMITS, ValidationError, validateLaunchRequest } from "../src";
+import { LIMITS, ValidationError, parseLaunchRequest, validateLaunchRequest } from "../src";
 import { sampleLaunchRequest, uuid } from "./helpers";
 
 function event(overrides: Record<string, unknown> = {}) {
@@ -51,16 +51,37 @@ describe("validateLaunchRequest", () => {
     ["failedUpdateIds entry", (b) => (b.failedUpdateIds = ["x"])],
     ["failedUpdateIds over limit", (b) => (b.failedUpdateIds = Array.from({ length: 51 }, uuid))],
     ["events not array", (b) => (b.events = {})],
-    ["events over limit", (b) => (b.events = Array.from({ length: LIMITS.maxEvents + 1 }, () => event()))],
-    ["event not object", (b) => (b.events = [1])],
-    ["event id", (b) => (b.events = [event({ id: "x" })])],
-    ["event type", (b) => (b.events = [event({ type: "boom" })])],
-    ["event updateId", (b) => (b.events = [event({ updateId: "latest" })])],
-    ["event day format", (b) => (b.events = [event({ day: "12/03/2026" })])],
-    ["event day impossible", (b) => (b.events = [event({ day: "2026-02-31" })])],
-    ["event reason too long", (b) => (b.events = [event({ reason: "r".repeat(129) })])],
-    ["event reason not string", (b) => (b.events = [event({ reason: 4 })])],
   ];
+
+  const badEvents: [string, unknown][] = [
+    ["not an object", 1],
+    ["id", event({ id: "x" })],
+    ["type", event({ type: "boom" })],
+    ["updateId", event({ updateId: "latest" })],
+    ["day format", event({ day: "12/03/2026" })],
+    ["day impossible", event({ day: "2026-02-31" })],
+    ["reason too long", event({ reason: "r".repeat(129) })],
+    ["reason not string", event({ reason: 4 })],
+  ];
+  for (const [name, bad] of badEvents) {
+    test(`drops an event with a bad ${name} and keeps the rest`, () => {
+      const good = event();
+      const parsed = parseLaunchRequest({ ...sampleLaunchRequest(), events: [bad, good] });
+      expect(parsed.request.events).toEqual([good as any]);
+      expect(parsed.eventsDropped).toBe(1);
+    });
+  }
+
+  test("truncates more than 40 events to the first 40 without throwing", () => {
+    const events = Array.from({ length: LIMITS.maxEvents + 5 }, () => event());
+    const parsed = parseLaunchRequest({ ...sampleLaunchRequest(), events });
+    expect(parsed.request.events.map((e) => e.id)).toEqual(events.slice(0, LIMITS.maxEvents).map((e) => e.id));
+    expect(parsed.eventsDropped).toBe(5);
+  });
+
+  test("reports no dropped events for a clean request", () => {
+    expect(parseLaunchRequest(sampleLaunchRequest()).eventsDropped).toBe(0);
+  });
   for (const [name, mutate] of bad) {
     test(`rejects bad ${name}`, () => {
       const body = sampleLaunchRequest();

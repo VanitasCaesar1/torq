@@ -14,6 +14,7 @@ async function setup() {
   await mkdir(join(assets, "migrations"), { recursive: true });
   await Bun.write(join(assets, "worker.js"), "// worker");
   await Bun.write(join(assets, "migrations/0001_init.sql"), "-- sql");
+  await Bun.write(join(assets, "migrations/0002_next.sql"), "-- sql 2");
   return { root, ctx, lines, server: { workerFile: join(assets, "worker.js"), migrationsDir: join(assets, "migrations") } };
 }
 
@@ -63,6 +64,7 @@ test("deploy creates resources, writes the wrangler config and prints both block
   });
   expect(await Bun.file(join(root, ".torq/server/worker.js")).text()).toBe("// worker");
   expect(await Bun.file(join(root, ".torq/server/migrations/0001_init.sql")).exists()).toBe(true);
+  expect(await Bun.file(join(root, ".torq/server/migrations/0002_next.sql")).exists()).toBe(true);
   expect((await Bun.file(join(root, "torq.json")).json()).server).toBe("https://torq.someone.workers.dev");
 
   const text = lines.join("\n");

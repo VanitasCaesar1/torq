@@ -47,7 +47,22 @@ export interface PublishOptions extends Target {
   message?: string;
 }
 
+const registered = new Set<string>();
+
+/**
+ * Makes the default test binary ("1.0.0") known for a target before anything is published, so
+ * releases published afterwards are newer than the binary and a later `launch` is not a first launch.
+ * Tests of first-launch behaviour call `launch` with a new `binaryVersion` or a fresh app instead.
+ */
+async function registerBinary(target: Target): Promise<void> {
+  const key = [target.appId, target.platform ?? "ios", target.frameworkId ?? FRAMEWORK, "1.0.0"].join("|");
+  if (registered.has(key)) return;
+  registered.add(key);
+  await call("/v1/launch", { method: "POST", body: JSON.stringify(launchBody(target)) });
+}
+
 export async function publish(options: PublishOptions): Promise<{ id: string; sha256: string }> {
+  await registerBinary(options);
   const bytes = options.bytes ?? new TextEncoder().encode(`bundle-${crypto.randomUUID()}`);
   const sha256 = await sha256Hex(bytes);
   const id = uuidv7();
