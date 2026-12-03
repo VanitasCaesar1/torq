@@ -1,0 +1,56 @@
+---
+title: Publishing
+description: "Build, sign and upload a JavaScript update with one command."
+---
+
+```sh
+bunx torq publish
+```
+
+`torq publish` runs for each platform. `--platform` defaults to `all`, and `--channel` defaults to the `channel` in `torq.json`.
+
+## What publish does
+
+1. Reads `torq.json`, `app.json` and your private key (`TORQ_PRIVATE_KEY` or `.torq/private-key.pem`).
+2. Finds NitroUI from your app and refuses unless `nitro-ui-cli` satisfies `>=0.3.0 <0.4.0`.
+3. Runs NitroUI's own `splitStaticFramework` in a child `bun` process, in the directory the native build uses, so the output matches what the native build compiles.
+4. Reads the framework id from the app code and scans for the native classes and bundled images and fonts the app needs.
+5. Compiles the app code to Hermes bytecode with NitroUI's own `hermesc` and flags.
+6. Asks the server whether devices have reported that framework id for this app and platform. If none has, it stops and names the id.
+7. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. It prints the release id.
+
+## Options
+
+| Option | Effect |
+| --- | --- |
+| `--platform ios\|android\|all` | Which platforms to publish. |
+| `--channel <c>` | Channel to publish to. |
+| `--rollout <1-100>` | Start with a percentage of devices. See [Rollouts and rollbacks](/docs/rollouts-and-rollbacks). |
+| `--message <m>` | A note of up to 200 characters, shown in `torq releases`. |
+| `--force` | Publish even if no device has reported the framework id. |
+| `--dry-run` | Stop after the device check and print the id, the requirements and whether devices reported it. |
+
+`torq doctor` is `torq publish --dry-run`.
+
+## What devices do
+
+A device downloads a published update on one launch and runs it from the next cold launch. If the app calls `Torq.reload()`, it runs right away.
+
+Before it stages an update, the device checks the signature against the keys in its binary, the app id, platform, channel and framework id, the bundle hash and size, and the Hermes bytecode version. It also checks that every native class, image and font the update needs exists in the binary.
+
+## When publish refuses
+
+The framework id is the SHA-256 of the compiled NitroUI and React code in your binary. An update only runs on a binary with the same id. The id depends on:
+
+- the NitroUI version and the platform;
+- the lockfile layout;
+- the bundler's working directory;
+- which NitroUI exports the app uses.
+
+If you upgrade NitroUI, or the app starts using an export the store build does not use, no device has the new id. `torq publish` refuses and says a store build is needed. `--force` publishes anyway, but no device receives the release, because the server only offers a release to devices that report the same framework id.
+
+A missing native module is not caught at publish time. The device finds it, never stages the update, and reports `failed` with the reason `incompatible` once.
+
+## Publishing from CI
+
+Set `TORQ_PRIVATE_KEY` and `TORQ_ADMIN_TOKEN` as secrets in your CI, and run `bunx torq publish` on macOS with Apple Silicon or on Linux x64.

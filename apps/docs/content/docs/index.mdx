@@ -1,0 +1,77 @@
+---
+title: Getting started
+description: "Deploy the Torq server to your Cloudflare account and prepare an existing NitroUI app."
+---
+
+Torq ships JavaScript-only updates to NitroUI apps without a store release, and counts how each update behaves on devices. It targets apps built with NitroUI 0.3.x. It does not build or submit native binaries.
+
+## Before you start
+
+- A NitroUI 0.3.x app.
+- A Cloudflare account with R2 enabled.
+- Bun 1.4 or later, on macOS with Apple Silicon or on Linux x64.
+- `bunx wrangler@4.170.0 login` done.
+
+## Set up
+
+<Steps>
+<Step>
+
+### Install the packages
+
+```sh
+bun add nitro-ui-torq
+bun add -d torq-cli
+```
+
+</Step>
+<Step>
+
+### Create the config and signing key
+
+```sh
+bunx torq init
+```
+
+This writes `torq.json` and a P-256 signing key in `.torq/`, and adds `.torq/` to `.gitignore`. Back the key up or keep it in your CI secrets: updates can only be signed with it.
+
+</Step>
+<Step>
+
+### Deploy the server
+
+```sh
+bunx torq deploy
+```
+
+This creates the database, the bucket and the Worker in your Cloudflare account, and prints one config block for `Info.plist` and one for `AndroidManifest.xml`, filled with the server URL, app id, channel and public key.
+
+</Step>
+<Step>
+
+### Change the app
+
+Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change `MainActivity` to extend `TorqActivity`, and wrap the root component in `<TorqProvider>`. [Client setup](/docs/client-setup) shows each change.
+
+</Step>
+<Step>
+
+### Ship a store build
+
+Updates need a binary that contains Torq. Release the app as you normally do.
+
+</Step>
+</Steps>
+
+## Check the setup
+
+- `GET <server>/v1/health` answers `{ "ok": true, "version": "..." }`.
+- After the store build has launched on a device, `bunx torq doctor` lists the build's framework id as seen on devices.
+
+## Ship a fix
+
+```sh
+bunx torq publish
+```
+
+The CLI builds, signs and uploads the update for iOS and Android. Devices download it on their next launch and run it from the launch after that. See [Publishing](/docs/publishing).

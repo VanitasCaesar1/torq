@@ -1,0 +1,59 @@
+---
+title: Self-hosting and costs
+description: "What torq deploy creates, what it costs on the Cloudflare free tier, and how to rotate secrets."
+---
+
+Torq hosts nothing. Each developer deploys the server to their own Cloudflare account. One deployment serves your own apps; there are no accounts, billing or tenants.
+
+## What deploy creates
+
+`torq deploy` runs `bunx wrangler@4.170.0` and fails with the wrangler output on any error:
+
+1. Checks you are logged in (`whoami`).
+2. Creates a D1 database named after `workerName` (default `torq`) if it is missing.
+3. Creates an R2 bucket named `<workerName>-bundles` if it is missing. If R2 is not enabled, it prints how to enable it in the Cloudflare dashboard.
+4. Writes `.torq/server/wrangler.jsonc` and copies the bundled `worker.js` and `migrations/` next to it.
+5. Applies the database migrations with `d1 migrations apply DB --remote`.
+6. Deploys the Worker and reads its `workers.dev` URL.
+7. Generates a 32-byte admin token if `.torq/admin-token` is missing, saves it and stores it as the Worker secret `TORQ_ADMIN_TOKEN`.
+8. Saves the URL to `torq.json` and prints the `Info.plist` and `AndroidManifest.xml` blocks.
+
+Run it again to deploy a new server version. Existing databases and buckets are reused.
+
+## Cost on the free tier
+
+Each launch is one Worker request. Each device also makes one more request per new update, to download the bundle. The free tier allows 100,000 Worker requests, 100,000 D1 rows written and 5,000,000 D1 rows read a day.
+
+With 3 launches per device per day:
+
+| Limit | Per device | Devices the limit covers |
+| --- | --- | --- |
+| Requests, normal day | 3 | about 33,000 |
+| Requests, release day | 4 | 25,000 |
+| D1 rows written, release day | 3 | about 33,000 |
+| D1 rows read, worst case | about 66 | about 75,000 |
+
+Requests are the limit, so the safe ceiling is about 25,000 daily active devices on a release day.
+
+Above the limit, Cloudflare answers with errors until 00:00 UTC. Devices treat that like any network error and keep running what they have. The Workers Paid plan ($5 a month) raises the limits beyond any app Torq is designed for.
+
+A normal day writes 1 database row per device (the `active` event). A release day writes 3 (`active`, `downloaded`, `applied`). The `releases` query reads at most 20 rows, so the cost of a launch does not grow as releases pile up.
+
+## Public endpoints
+
+Anyone can call `/v1/launch`. Events are aggregated and only accepted for real releases of your app, but a flood of requests can use up the daily limit and pause update checks until 00:00 UTC. Devices keep working. Cloudflare's Workers rate-limiting binding can restrict this.
+
+## Rotate keys and the admin token
+
+- **Admin token**: run `wrangler secret put TORQ_ADMIN_TOKEN` with a new value and save it in `.torq/admin-token` or `TORQ_ADMIN_TOKEN`.
+- **Signing key**: ship a binary with both the old and the new public key in the config block, then sign with the new key.
+- **Lost key**: no more updates can be signed until a binary with a new key ships.
+- **Leaked key**: an attacker can sign updates for your app. Ship a binary with a new key and stop trusting the old one.
+
+If the server or admin token is compromised, an attacker can serve an older release you signed for the same app, platform, channel and framework id, or disable releases. They cannot run unsigned code, because devices verify every update.
+
+Keep the signing key in your CI secrets.
+
+## App store policies
+
+Updates contain only JavaScript bytecode that the app's own engine runs, the same model as EAS Update. You remain responsible for following the store rules. See the [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) (section 2.5.2) and the [Google Play Device and Network Abuse policy](https://support.google.com/googleplay/android-developer/answer/9888379).

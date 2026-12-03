@@ -1,0 +1,41 @@
+---
+title: Insights
+description: "Per-release daily counts of downloads, healthy launches, active devices, failures and errors."
+---
+
+```sh
+bunx torq insights --platform ios --days 14
+```
+
+`torq insights` prints one table per release, with a row per day. `--platform` defaults to `all`, `--channel` to the one in `torq.json`, and `--days` to 14 (at most 90). Events for the embedded bundle appear under their own synthetic release id.
+
+## Columns
+
+| Column | Counts |
+| --- | --- |
+| `downloaded` | Devices that downloaded and verified the update. |
+| `applied` | Devices whose first launch of the update was healthy. |
+| `active` | Devices that launched the release that day, once per device per day. |
+| `failed` | Devices that went back from the update, with the reasons listed. |
+| `js_error` | Uncaught JavaScript errors reported by devices running the release. |
+
+## Healthy launches
+
+A launch counts as healthy when the root component has committed and no uncaught JavaScript error has reached Torq in the first 5 seconds. Torq captures errors with an error boundary, guards on timers, `requestAnimationFrame` and microtasks, and unhandled-rejection tracking. It does not wrap `console.error`, so errors your app or NitroUI already handled and logged do not count.
+
+## Failure reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `load_error` | Loading the update threw (iOS). |
+| `not_marked` | The launch never became healthy, for example because the app crashed. |
+| `js_error` | An uncaught error arrived in the first 5 seconds. |
+| `incompatible` | The update needs a framework id, native class, image or font the binary does not have. |
+| `hook_miss` | Torq's Android hook ran at the wrong moment, so the running bundle was not the one Torq loaded. |
+| `signature`, `hash`, `bytecode`, `invalid`, `failed_before` | The update did not pass native verification. |
+
+The `hook_not_run` event is counted for the embedded bundle when the Android hook did not fire. It means a NitroUI change broke Torq's call-order assumption.
+
+## What Torq stores
+
+The server stores framework ids and daily counters. It uses the random install id only to compute rollout membership and does not store it. No user ids, IP addresses, device models, stack traces or source maps are stored: Torq counts errors, it does not collect them.
