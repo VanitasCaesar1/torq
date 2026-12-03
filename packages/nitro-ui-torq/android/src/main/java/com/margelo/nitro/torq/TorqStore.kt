@@ -1,0 +1,368 @@
+package com.margelo.nitro.torq
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** The config block `torq deploy` prints into `AndroidManifest.xml`. It is part of the signed binary. */
+data class TorqConfig(
+  val server: String,
+  val appId: String,
+  val channel: String,
+  val platform: String,
+  val binaryVersion: String,
+  /** Entries of the form `"<keyId>:<base64 SPKI DER>"`. */
+  val publicKeys: List<String>,
+)
+
+class TorqEnvironment(
+  val directory: File,
+  val config: TorqConfig,
+  val binaryKey: String,
+  val embeddedBytecodeVersion: () -> Int?,
+  val hasFont: (String) -> Boolean,
+  val today: () -> String,
+  val newUUID: () -> String,
+)
+
+private class BundleRef(val id: String, val frameworkId: String) {
+  fun toJson() = JSONObject().put("id", id).put("frameworkId", frameworkId)
+}
+
+private class CurrentBundle(val id: String, val frameworkId: String, var confirmed: Boolean, var attempts: Int) {
+  fun toJson() =
+    JSONObject().put("id", id).put("frameworkId", frameworkId).put("confirmed", confirmed).put("attempts", attempts)
+}
+
+private class QueuedEvent(val id: String, val type: String, val updateId: String, val reason: String?, val day: String) {
+  fun toJson(): JSONObject {
+    val json = JSONObject().put("id", id).put("type", type).put("updateId", updateId)
+    if (reason != null) json.put("reason", reason)
+    return json.put("day", day)
+  }
+}
+
+/** `state.json`. Nullable fields are written as explicit nulls. */
+private class State(var installId: String, var binaryKey: String) {
+  var binaryFrameworkId: String? = null
+  var current: CurrentBundle? = null
+  var previous: BundleRef? = null
+  var pending: BundleRef? = null
+  var failed = mutableListOf<String>()
+  var events = mutableListOf<QueuedEvent>()
+  var lastActiveDay: String? = null
+
+  fun toJson(): JSONObject =
+    JSONObject()
+      .put("v", 1)
+      .put("installId", installId)
+      .put("binaryKey", binaryKey)
+      .put("binaryFrameworkId", binaryFrameworkId ?: JSONObject.NULL)
+      .put("current", current?.toJson() ?: JSONObject.NULL)
+      .put("previous", previous?.toJson() ?: JSONObject.NULL)
+      .put("pending", pending?.toJson() ?: JSONObject.NULL)
+      .put("failed", JSONArray(failed))
+      .put("events", JSONArray().also { array -> events.forEach { array.put(it.toJson()) } })
+      .put("lastActiveDay", lastActiveDay ?: JSONObject.NULL)
+
+  companion object {
+    /** Throws when the JSON is not a valid version 1 state. */
+    fun fromJson(json: JSONObject): State {
+      if (json.getInt("v") != 1) throw JSONException("unknown version")
+      val state = State(json.getString("installId"), json.getString("binaryKey"))
+      state.binaryFrameworkId = json.optStringOrNull("binaryFrameworkId")
+      json.optJSONObject("current")?.let {
+        state.current = CurrentBundle(it.getString("id"), it.getString("frameworkId"), it.getBoolean("confirmed"), it.getInt("attempts"))
+      }
+      json.optJSONObject("previous")?.let { state.previous = BundleRef(it.getString("id"), it.getString("frameworkId")) }
+      json.optJSONObject("pending")?.let { state.pending = BundleRef(it.getString("id"), it.getString("frameworkId")) }
+      val failed = json.getJSONArray("failed")
+      for (i in 0 until failed.length()) state.failed.add(failed.getString(i))
+      val events = json.getJSONArray("events")
+      for (i in 0 until events.length()) {
+        val e = events.getJSONObject(i)
+        state.events.add(QueuedEvent(e.getString("id"), e.getString("type"), e.getString("updateId"), e.optStringOrNull("reason"), e.getString("day")))
+      }
+      state.lastActiveDay = json.optStringOrNull("lastActiveDay")
+      return state
+    }
+  }
+}
+
+private fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else getString(key)
+
+private class ParsedManifest(
+  val id: String,
+  val keyId: String,
+  val appId: String,
+  val platform: String,
+  val channel: String,
+  val frameworkId: String,
+  val sha256: String,
+  val size: Int,
+  val fonts: List<String>,
+)
+
+/** Update state, staging and launch bookkeeping. Only `java.*` and `org.json`, so the JVM can test it. */
+class TorqStore(private val env: TorqEnvironment) {
+  private var state: State
+
+  /** False until `beginLaunch()` has finished in this process. */
+  var launchRan = false
+    private set
+
+  /** The id native loaded in this process; null for the embedded bundle. Never written to disk. */
+  var loaded: String? = null
+    private set
+
+  init {
+    state =
+      try {
+        State.fromJson(JSONObject(stateFile.readText()))
+      } catch (_: Exception) {
+        // Missing, unreadable or unknown version: start over and drop any leftover updates.
+        updatesDirectory.deleteRecursively()
+        State(env.newUUID(), env.binaryKey)
+      }
+  }
+
+  private val stateFile get() = File(env.directory, "state.json")
+  private val updatesDirectory get() = File(env.directory, "updates")
+
+  fun fileFor(relativePath: String): File = File(env.directory, relativePath)
+
+  fun hasFont(name: String): Boolean = env.hasFont(name)
+
+  private fun save() {
+    try {
+      env.directory.mkdirs()
+      writeAtomically(stateFile, state.toJson().toString().toByteArray())
+    } catch (_: IOException) {
+      // A failed save leaves the previous state.json, which is still valid.
+    }
+  }
+
+  private fun writeAtomically(target: File, bytes: ByteArray) {
+    target.parentFile?.mkdirs()
+    val temp = File(target.parentFile, target.name + ".tmp")
+    temp.writeBytes(bytes)
+    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+  }
+
+  // Launch
+
+  /** Once per load, before any JavaScript. Returns the update file to load, relative to the directory, or null for the embedded bundle. */
+  fun beginLaunch(): String? {
+    if (state.binaryKey != env.binaryKey) {
+      updatesDirectory.deleteRecursively()
+      state.current = null
+      state.previous = null
+      state.pending = null
+      state.binaryFrameworkId = null
+      state.failed = mutableListOf()
+      state.binaryKey = env.binaryKey
+    }
+    state.pending?.let { pending ->
+      state.current?.let { current -> if (current.confirmed) state.previous = BundleRef(current.id, current.frameworkId) }
+      state.current = CurrentBundle(pending.id, pending.frameworkId, confirmed = false, attempts = 0)
+      state.pending = null
+    }
+    state.current?.let { if (!it.confirmed && it.attempts >= 1) markFailed(it.id, "not_marked") }
+    state.current?.let { current ->
+      val known = state.binaryFrameworkId
+      if (known != null && known != current.frameworkId) markFailed(current.id, "incompatible")
+    }
+    state.current?.let { if (!it.confirmed) it.attempts += 1 }
+    loaded = state.current?.id
+    launchRan = true
+    save()
+    return state.current?.let { relativeFile(it.id) }
+  }
+
+  private fun relativeFile(id: String) = "updates/$id/main.hbc"
+
+  private fun queueEvent(type: String, updateId: String, reason: String? = null) {
+    state.events.add(QueuedEvent(env.newUUID(), type, updateId, reason, env.today()))
+    while (state.events.size > MAX_EVENTS) state.events.removeAt(0)
+  }
+
+  private fun markFailed(id: String, reason: String) {
+    if (!state.failed.contains(id)) state.failed.add(id)
+    while (state.failed.size > MAX_FAILED) state.failed.removeAt(0)
+    queueEvent("failed", id, reason)
+    val current = state.current
+    if (current != null && current.id == id) {
+      val previous = state.previous
+      state.current = if (previous != null) CurrentBundle(previous.id, previous.frameworkId, confirmed = true, attempts = 0) else null
+      state.previous = null
+    }
+    if (state.pending?.id == id) state.pending = null
+  }
+
+  // Calls from JavaScript
+
+  fun markHealthy(ranUpdateId: String?, frameworkId: String) {
+    state.binaryFrameworkId = frameworkId
+    if (!launchRan) {
+      queueEvent("hook_not_run", "embedded")
+      save()
+      return
+    }
+    val ranLoaded = loaded
+    if (ranUpdateId != ranLoaded) {
+      if (ranLoaded != null) markFailed(ranLoaded, "hook_miss")
+    } else {
+      val current = state.current
+      if (current != null && !current.confirmed) {
+        current.confirmed = true
+        current.attempts = 0
+        queueEvent("applied", current.id)
+      }
+    }
+    removeUnusedUpdates()
+    save()
+  }
+
+  fun reportFailure(reason: String) {
+    val ranLoaded = loaded
+    if (!launchRan || ranLoaded == null) return
+    markFailed(ranLoaded, reason)
+    save()
+  }
+
+  fun rejectUpdate(manifest: String, reason: String) {
+    val id = manifestId(manifest) ?: return
+    if (id == state.current?.id) return
+    markFailed(id, reason)
+    save()
+  }
+
+  fun reportEvent(json: String) {
+    val event = try { JSONObject(json) } catch (_: JSONException) { return }
+    val type = event.optString("event", "")
+    if (type !in EVENT_TYPES) return
+    val today = env.today()
+    if (type == "active") {
+      if (state.lastActiveDay == today) return
+      state.lastActiveDay = today
+    }
+    val updateId = event.optStringOrNull("updateId") ?: loaded ?: "embedded"
+    queueEvent(type, updateId, event.optStringOrNull("reason"))
+    save()
+  }
+
+  fun dropEvents(idsJson: String) {
+    val ids = try { JSONArray(idsJson) } catch (_: JSONException) { return }
+    val drop = (0 until ids.length()).mapNotNull { ids.optString(it, null) }.toSet()
+    state.events.removeAll { it.id in drop }
+    save()
+  }
+
+  fun resetToEmbedded() {
+    state.current = null
+    state.previous = null
+    state.pending = null
+    save()
+  }
+
+  /** state.json plus the native config, as JSON. */
+  fun stateJson(): String {
+    val config = env.config
+    return state.toJson()
+      .put(
+        "config",
+        JSONObject().put("server", config.server).put("appId", config.appId).put("channel", config.channel)
+          .put("platform", config.platform).put("binaryVersion", config.binaryVersion),
+      )
+      .toString()
+  }
+
+  // Staging
+
+  /** Returns an empty string on success, or the first failing reason. */
+  fun stageUpdate(manifest: String, signature: String, bundle: ByteArray, frameworkId: String): String {
+    val knownId = manifestId(manifest)
+    if (knownId != null && knownId == state.current?.id) {
+      state.pending = null
+      save()
+      return ""
+    }
+    val parsed = parseManifest(manifest) ?: return fail(manifest, "invalid")
+    val config = env.config
+    val key = TorqVerify.parsePublicKeys(config.publicKeys)[parsed.keyId]
+    if (key == null || !TorqVerify.verifySignature(manifest.toByteArray(), signature, key)) return fail(manifest, "signature")
+    if (parsed.appId != config.appId || parsed.platform != config.platform || parsed.channel != config.channel ||
+      parsed.frameworkId != frameworkId
+    ) return fail(manifest, "incompatible")
+    if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) return fail(manifest, "hash")
+    val version = TorqVerify.hermesVersion(bundle)
+    if (version == null || version != env.embeddedBytecodeVersion()) return fail(manifest, "bytecode")
+    if (!parsed.fonts.all(env.hasFont)) return fail(manifest, "incompatible")
+    if (state.failed.contains(parsed.id)) return fail(manifest, "failed_before")
+
+    try {
+      writeAtomically(fileFor(relativeFile(parsed.id)), bundle)
+    } catch (_: IOException) {
+      return "write_failed"
+    }
+    state.pending = BundleRef(parsed.id, frameworkId)
+    state.binaryFrameworkId = frameworkId
+    queueEvent("downloaded", parsed.id)
+    save()
+    return ""
+  }
+
+  private fun fail(manifest: String, reason: String): String {
+    manifestId(manifest)?.let {
+      markFailed(it, reason)
+      save()
+    }
+    return reason
+  }
+
+  /** Deletes update directories other than `current`, `previous` and `pending`. */
+  private fun removeUnusedUpdates() {
+    val keep = setOfNotNull(state.current?.id, state.previous?.id, state.pending?.id)
+    for (directory in updatesDirectory.listFiles().orEmpty()) {
+      if (directory.name !in keep) directory.deleteRecursively()
+    }
+  }
+
+  // Manifest parsing
+
+  private fun manifestId(manifest: String): String? =
+    try {
+      JSONObject(manifest).optString("id", "").takeIf { UUID_PATTERN.matches(it) }
+    } catch (_: JSONException) {
+      null
+    }
+
+  private fun parseManifest(text: String): ParsedManifest? =
+    try {
+      val json = JSONObject(text)
+      val id = json.getString("id")
+      val bundle = json.getJSONObject("bundle")
+      val requires = json.getJSONObject("requires")
+      requires.getJSONArray("classes")
+      requires.getJSONArray("images")
+      val fonts = requires.getJSONArray("fonts").let { array -> (0 until array.length()).map { array.getString(it) } }
+      if (json.getInt("v") != 1 || !UUID_PATTERN.matches(id)) null
+      else ParsedManifest(
+        id, json.getString("keyId"), json.getString("appId"), json.getString("platform"), json.getString("channel"),
+        json.getString("frameworkId"), bundle.getString("sha256"), bundle.getInt("size"), fonts,
+      )
+    } catch (_: JSONException) {
+      null
+    }
+
+  companion object {
+    const val MAX_EVENTS = 200
+    const val MAX_FAILED = 50
+    private val EVENT_TYPES = setOf("downloaded", "applied", "active", "failed", "js_error", "hook_not_run")
+    private val UUID_PATTERN = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+  }
+}
