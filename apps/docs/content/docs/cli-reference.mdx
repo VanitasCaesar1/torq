@@ -17,7 +17,7 @@ The `torq` command runs on Bun. Run `torq <command> --help` for a command's opti
 
 ### torq init
 
-Writes `torq.json` (the `appId` is the lowercase `name` from `app.json`, the channel is `production`) and generates a P-256 key pair in `.torq/private-key.pem` and `.torq/public-key.txt`. Adds `.torq/` to `.gitignore`. It asks no questions.
+Writes `torq.json` (the `appId` is the lowercase `name` from `app.json`, the channel is `production`) and generates a P-256 signing key pair in `.torq/private-key.pem` and `.torq/public-key.txt`, plus a backup pair in `.torq/backup-private-key.pem` and `.torq/backup-public-key.txt`. Move the backup private key offline and delete the local copy; `torq deploy` lists both public keys so the app trusts either. It refuses to run if keys already exist. Adds `.torq/` to `.gitignore`. It asks no questions.
 
 ### torq deploy
 
@@ -67,10 +67,10 @@ With no flag, disables the newest enabled release. `--to` makes that release the
 ### torq insights
 
 ```text
-torq insights [--platform ios|android] [--channel <c>] [--days 14]
+torq insights [--platform ios|android|all] [--channel <c>] [--days 14] [--json]
 ```
 
-One table per release with the columns day, downloaded, applied, active, failed, js_error and a failure-reason summary. See [Insights](/docs/insights).
+One table per release with the columns day, downloaded, applied, active, failed, js_error and a failure-reason summary, then the derived fields (failure rate, incompatible, not yet run, adoption, active). `--json` prints the rows and derived fields per platform. See [Insights](/docs/insights).
 
 ## Files and variables
 
@@ -79,4 +79,6 @@ One table per release with the columns day, downloaded, applied, active, failed,
 | `TORQ_ADMIN_TOKEN` or `.torq/admin-token` | admin calls | Bearer token for the server. |
 | `TORQ_PRIVATE_KEY` or `.torq/private-key.pem` | publish | The signing key. |
 | `.torq/public-key.txt` | deploy | The public key written into the config blocks. |
+| `.torq/backup-public-key.txt` | deploy | The backup public key, listed beside the primary. |
+| `.torq/backup-private-key.pem` | none (keep offline) | The backup signing key. |
 | `.torq/server/` | deploy | The generated Wrangler project. |

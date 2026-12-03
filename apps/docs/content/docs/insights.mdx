@@ -9,6 +9,24 @@ bunx torq insights --platform ios --days 14
 
 `torq insights` prints one table per release, with a row per day. `--platform` defaults to `all`, `--channel` to the one in `torq.json`, and `--days` to 14 (at most 90). Events for the embedded bundle appear under their own synthetic release id.
 
+Add `--json` for machine-readable output: per platform, the raw rows and the derived fields below for each release.
+
+## Derived fields
+
+Under each table `torq insights` prints:
+
+| Field | Meaning |
+| --- | --- |
+| failure rate | Failed events excluding `incompatible`, divided by applied plus those failures. `n/a` with no data. |
+| incompatible | Devices that refused the update because the binary lacks something it needs. Not counted in the failure rate. |
+| not yet run | An upper bound on devices that downloaded the update but have not launched it healthy yet. |
+| adoption | The release's share of active devices on the latest complete UTC day (yesterday), across every release plus the embedded bundle. `n/a` when no device was active that day. |
+| active | Device-days summed over the window, not unique users. |
+
+Adoption uses yesterday because today is incomplete. With `--days 1` the window holds only today, so adoption is always `n/a`; use `--days 2` or more.
+
+If many launches end before the 5 second health check with no JavaScript error caught (`not_marked`), insights prints a warning with the `hook_not_run` count on the embedded bundle. Either the update crashes early or `TorqProvider` is not running; test the release on a device before raising the rollout.
+
 ## Columns
 
 | Column | Counts |
