@@ -14,13 +14,13 @@
     "hermes",
     "cloudflare"
   ],
-  "homepage": "https://github.com/OWNER/torq#readme",
+  "homepage": "https://github.com/VanitasCaesar1/torq#readme",
   "bugs": {
-    "url": "https://github.com/OWNER/torq/issues"
+    "url": "https://github.com/VanitasCaesar1/torq/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/OWNER/torq.git",
+    "url": "git+https://github.com/VanitasCaesar1/torq.git",
     "directory": "packages/torq-cli"
   },
   "type": "module",

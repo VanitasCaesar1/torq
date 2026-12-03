@@ -1,6 +1,6 @@
 # torq-cli
 
-The `torq` command for [Torq](https://github.com/OWNER/torq): over-the-air JavaScript updates and update health
+The `torq` command for [Torq](https://github.com/VanitasCaesar1/torq): over-the-air JavaScript updates and update health
 counts for NitroUI apps. It deploys the server to your Cloudflare account, builds, signs and publishes updates, and
 controls rollouts and rollbacks.
 

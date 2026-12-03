@@ -5,7 +5,7 @@ const basePath = '/torq'
 const withMDX = createMDX()
 
 export default withMDX({
-  // A static site for GitHub Pages at https://<user>.github.io/torq.
+  // A static site for GitHub Pages at https://vanitascaesar1.github.io/torq.
   output: 'export',
   basePath,
   trailingSlash: true,
