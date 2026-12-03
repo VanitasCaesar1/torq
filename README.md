@@ -32,29 +32,65 @@ framework id.
 ## Set up an existing app
 
 You need a NitroUI 0.3.x app, a Cloudflare account with R2 enabled, Bun 1.4 or
-later, and `bunx wrangler@4.170.0 login` done.
+later (macOS on Apple Silicon or Linux x64), and `bunx wrangler@4.170.0 login`
+done. The packages are not on npm yet (see Status); until they are, install the
+tarballs that `bun run pack` writes to `dist/packs/`.
 
 1. `bun add nitro-ui-torq` and `bun add -d torq-cli`.
-2. `bunx torq init` writes `torq.json` and a signing key.
+2. `bunx torq init` writes `torq.json`, a primary and a backup signing key in
+   `.torq/` (ignored by git), and the framework pin.
 3. `bunx torq deploy` creates the database, bucket and Worker, then prints a
    config block for `Info.plist` and one for `AndroidManifest.xml`.
 4. Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change
    `MainActivity` to extend `TorqActivity`, and wrap the root component in
    `<TorqProvider>`.
-5. Ship a store build.
+5. Ship a store build and launch it once, so the server knows its framework id.
 
 To ship a fix, run `bunx torq publish`. Use `--rollout 10` for a staged rollout,
-`torq insights` for per-release counts, and `torq rollback` to go back.
+`torq insights` for per-release counts and failure rates, and `torq rollback` to
+go back.
 
 ## Documentation
 
-The design is in [docs/designs/torq.md](docs/designs/torq.md). The documentation
-site lives in `apps/docs` and is published under `/torq` on GitHub Pages.
+- [docs/designs/torq.md](docs/designs/torq.md): the design (v4), with the
+  verification plan.
+- `apps/docs`: the documentation site (Next.js and Fumadocs, built for the
+  `/torq` base path). Its pages are in
+  [apps/docs/content/docs](apps/docs/content/docs): getting started, client
+  setup, publishing, framework pin, rollouts and rollbacks, insights,
+  self-hosting and costs, how it works, CLI reference and limitations. No
+  workflow deploys it yet; `bun run --cwd apps/docs build` builds it.
+- [e2e/README.md](e2e/README.md) and [e2e/RESULTS.md](e2e/RESULTS.md): the
+  end-to-end harness and its latest results.
+- [RELEASING.md](RELEASING.md): how the owner publishes both packages to npm.
+- [docs/upstream/nitro-ui-bundle-hooks.md](docs/upstream/nitro-ui-bundle-hooks.md):
+  a proposal for bundle hooks in NitroUI.
 
 ## Status
 
-Under construction. The workspace and `torq-protocol` are in place; the server,
-CLI, client module and docs follow the phases in the design doc.
+Version 0.1.0, not released. Nothing is published to npm and no server is
+deployed to Cloudflare.
+
+Verified:
+
+- Unit tests for `torq-protocol`, `torq-server` (Workers runtime), `torq-cli`
+  and `nitro-ui-torq`, plus the Swift (XCTest) and Kotlin (JVM) tests of the
+  native store and verification code. CI runs them on Linux and macOS.
+- The end-to-end harness (`bun run e2e`): 138 of 138 checks against the built
+  Worker under `wrangler dev --local`, the real `torq` CLI on a fresh
+  `create-nitro-ui@0.3.0` app, and the Swift and Kotlin native code driven by
+  the client's launch JavaScript. See [e2e/RESULTS.md](e2e/RESULTS.md). It
+  models the app host and lifecycle; it is not a phone.
+- Packing: `bun run smoke:pack` installs both tarballs into a fresh NitroUI app
+  and runs typecheck, `nitro-ui prepare`, `torq init`, `doctor` and
+  `publish --dry-run` for both platforms.
+- iOS Simulator, Release build of a `create-nitro-ui@0.3.0` app with the packed
+  tarballs and a local server: embedded launch, update downloaded and run on the
+  next launch, a failing update falling back to the previous release, and
+  `rollback`, `rollback --to` and `rollback --embedded`.
+
+Not verified yet: a run on an Android device or emulator (a Release APK builds),
+a physical iPhone, and a deployment to a real Cloudflare account.
 
 ## Development
 

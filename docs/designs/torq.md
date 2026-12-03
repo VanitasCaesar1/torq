@@ -1232,8 +1232,8 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
     recommendation and evidence.
 *   `.egm/research/nitro-ui-map.md`, `.egm/research/publish-and-runtime-version.md`,
     `.egm/research/native-client.md`, `.egm/research/server-protocol-costs.md`.
-*   NitroUI source, checked against the published 0.3.0 packages:
-    `/Volumes/Seagate/Code/nitro-ui`.
+*   NitroUI source ([margelo/nitro-ui](https://github.com/margelo/nitro-ui)),
+    checked against the published 0.3.0 packages.
 
 ## Future Improvements
 
