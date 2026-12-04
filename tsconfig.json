@@ -11,6 +11,9 @@
       "path": "packages/torq-cli"
     },
     {
+      "path": "packages/torq-dashboard"
+    },
+    {
       "path": "packages/nitro-ui-torq"
     },
     {
