@@ -1,0 +1,239 @@
+import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { checkForUpdate, createHealthGate, HEALTHY_AFTER_MS, type HealthGate } from "../../packages/nitro-ui-torq/src/launch";
+import { reportError, setReportSink } from "../../packages/nitro-ui-torq/src/report";
+import type { TorqNative, TorqState } from "../../packages/nitro-ui-torq/src/types";
+import { NativeBridge, type DeviceKind } from "./bridge";
+import { WORK } from "./paths";
+import { utcToday } from "./util";
+
+export type Behavior =
+  /** Loads and runs fine (the default). */
+  | "ok"
+  /** The update throws while it loads: iOS falls back in process, Android loses the process. */
+  | "startup_throw"
+  /** The update loads, then an uncaught JavaScript error arrives inside the health window. */
+  | "js_error"
+  /** The update loads, then the app's own error boundary calls `Torq.reportError` inside the health window. */
+  | "report_error"
+  /** Native loaded the update but the JavaScript that runs does not carry its id. */
+  | "hook_miss";
+
+export interface DeviceOptions {
+  kind: DeviceKind;
+  platform: "ios" | "android";
+  server: string;
+  appId: string;
+  channel: string;
+  publicKeys: string[];
+  frameworkId: string;
+  hermesVersion: number | null;
+  classes: string[];
+  images: string[];
+  fonts?: string[];
+  binaryVersion?: string;
+  name: string;
+}
+
+export interface LaunchOutcome {
+  /** The update id the JavaScript runtime ran; undefined for the embedded bundle. */
+  ran: string | undefined;
+  /** True when the process died before JavaScript ran (Android startup throw). */
+  crashed: boolean;
+  /** Answers of /v1/launch during this session. */
+  actions: string[];
+  /** How many times the runtime reloaded (JS error fallback). */
+  reloads: number;
+}
+
+export type EventTally = Map<string, number>;
+
+/**
+ * A phone: the real Swift or Kotlin store on disk, the real JavaScript launch code, and a real HTTP client.
+ * Only the host (loading bytecode into Hermes, the app lifecycle) is modelled.
+ */
+export class Device {
+  readonly bridge: NativeBridge;
+  readonly dir: string;
+  readonly behaviors = new Map<string, Behavior>();
+  /** Events the server accepted, per `${updateId}|${day}|${type}|${reason}`. */
+  readonly accepted: EventTally = new Map();
+  readonly responses: Array<{ action: string; eventsAccepted: boolean }> = [];
+  binaryKey = "1.0.0/1/1";
+  today = utcToday();
+  private timers: Array<() => void> = [];
+  private gate: HealthGate | null = null;
+  private running: string | undefined;
+  private reloads = 0;
+  private lastLoaded: string | undefined;
+
+  constructor(readonly options: DeviceOptions) {
+    this.bridge = new NativeBridge(options.kind);
+    this.dir = join(WORK, "devices", options.name);
+    rmSync(this.dir, { recursive: true, force: true });
+    mkdirSync(this.dir, { recursive: true });
+    this.bridge.start();
+  }
+
+  stop(): void {
+    this.bridge.stop();
+  }
+
+  state(): TorqState {
+    return JSON.parse(this.bridge.call("getState")) as TorqState;
+  }
+
+  private native(): TorqNative {
+    const call = (op: string, args: Record<string, unknown>) => this.bridge.call(op, args);
+    const fonts = new Set(this.options.fonts ?? []);
+    return {
+      getState: () => this.bridge.call("getState"),
+      markHealthy: (ran, frameworkId) => {
+        call("markHealthy", { ranUpdateId: ran ?? null, frameworkId });
+      },
+      reportFailure: (reason) => {
+        call("reportFailure", { reason });
+      },
+      rejectUpdate: (manifest, reason) => {
+        call("rejectUpdate", { manifest, reason });
+      },
+      reportEvent: (json) => {
+        call("reportEvent", { json });
+      },
+      dropEvents: (json) => {
+        call("dropEvents", { json });
+      },
+      stageUpdate: (manifest, signature, bundle, frameworkId) =>
+        call("stageUpdate", { manifest, signature, bundleBase64: Buffer.from(bundle).toString("base64"), frameworkId }) as string,
+      resetToEmbedded: () => {
+        call("resetToEmbedded", {});
+      },
+      hasFont: (name) => fonts.has(name),
+    };
+  }
+
+  private initStore(): void {
+    const { options } = this;
+    this.bridge.call("init", {
+      dir: this.dir,
+      config: {
+        server: options.server,
+        appId: options.appId,
+        channel: options.channel,
+        platform: options.platform,
+        binaryVersion: options.binaryVersion ?? "1.0.0",
+        publicKeys: options.publicKeys,
+      },
+      binaryKey: this.binaryKey,
+      hermesVersion: options.hermesVersion,
+      fonts: options.fonts ?? [],
+      today: this.today,
+    });
+  }
+
+  /** A fresh process: the store reads state.json from disk, then the platform loads a bundle. */
+  async coldLaunch(opts: { check?: boolean; healthy?: boolean } = {}): Promise<LaunchOutcome> {
+    this.initStore();
+    this.reloads = 0;
+    const loaded = this.load();
+    if (loaded === "crashed") return { ran: undefined, crashed: true, actions: [], reloads: 0 };
+    return await this.session(opts);
+  }
+
+  /** The app comes to the foreground again in the same process: another update check, no reload. */
+  async foreground(): Promise<string[]> {
+    const actions: string[] = [];
+    await this.check(actions);
+    return actions;
+  }
+
+  /** Mirrors TorqLoader (iOS) and TorqActivity (Android): beginLaunch, and the iOS load-error fallback. */
+  private load(): "ok" | "crashed" {
+    let file: string | null = this.bridge.call("beginLaunch");
+    while (file) {
+      const id = file.split("/")[1] as string;
+      const behavior = this.behaviors.get(id) ?? "ok";
+      if (behavior !== "startup_throw") {
+        this.lastLoaded = id;
+        this.running = behavior === "hook_miss" ? undefined : id;
+        return "ok";
+      }
+      if (this.options.platform === "android") return "crashed";
+      file = this.bridge.call("loadFailed", { id });
+    }
+    this.lastLoaded = undefined;
+    this.running = undefined;
+    return "ok";
+  }
+
+  private async session(opts: { check?: boolean; healthy?: boolean }): Promise<LaunchOutcome> {
+    const actions: string[] = [];
+    const native = this.native();
+    let reloadRequested = false;
+    this.timers = [];
+    this.gate = createHealthGate({
+      native,
+      runningUpdateId: this.running,
+      frameworkId: this.options.frameworkId,
+      reload: () => {
+        reloadRequested = true;
+      },
+      schedule: (callback, ms) => {
+        if (ms !== HEALTHY_AFTER_MS) throw new Error(`unexpected timer ${ms}`);
+        this.timers.push(callback);
+      },
+    });
+    this.gate.onCommit();
+    const behavior = this.lastLoaded ? (this.behaviors.get(this.lastLoaded) ?? "ok") : "ok";
+    if (behavior === "js_error") this.gate.onError(new Error("boom"));
+    if (behavior === "report_error") {
+      // TorqProvider's wiring: the public Torq.reportError reaches the same gate as an uncaught error.
+      const gate = this.gate;
+      setReportSink((error) => gate.onError(error));
+      reportError(new Error("caught by an error boundary"));
+      setReportSink(null);
+    }
+    if (reloadRequested) {
+      // reloadRuntime(): the loader runs again in the same process, then the new runtime starts its own session.
+      this.reloads += 1;
+      if (this.load() === "crashed") return { ran: undefined, crashed: true, actions, reloads: this.reloads };
+      const next = await this.session(opts);
+      return { ...next, actions: [...actions, ...next.actions] };
+    }
+    if (opts.check !== false) await this.check(actions);
+    if (opts.healthy !== false) this.advanceHealthWindow();
+    return { ran: this.running, crashed: false, actions, reloads: this.reloads };
+  }
+
+  advanceHealthWindow(): void {
+    const timers = this.timers;
+    this.timers = [];
+    for (const timer of timers) timer();
+  }
+
+  private async check(actions: string[]): Promise<void> {
+    await checkForUpdate({
+      native: this.native(),
+      frameworkId: this.options.frameworkId,
+      hasHybridClass: (key) => this.options.classes.includes(key),
+      hasImage: (name) => this.options.images.includes(name),
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        if (init?.method === "POST") {
+          const clone = response.clone();
+          const answer = (await clone.json()) as { action: string; eventsAccepted: boolean };
+          actions.push(answer.action);
+          this.responses.push({ action: answer.action, eventsAccepted: answer.eventsAccepted });
+          if (answer.eventsAccepted) {
+            const sent = JSON.parse(init.body as string).events as Array<{ updateId: string; day: string; type: string; reason?: string }>;
+            for (const event of sent) {
+              const key = `${event.updateId}|${event.day}|${event.type}|${event.reason ?? ""}`;
+              this.accepted.set(key, (this.accepted.get(key) ?? 0) + 1);
+            }
+          }
+        }
+        return response;
+      },
+    });
+  }
+}

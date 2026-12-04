@@ -1,0 +1,53 @@
+---
+title: Framework pin
+description: "Keep the framework id the same when your app starts importing new React or NitroUI exports, at the cost of some extra code in the binary."
+---
+
+An update runs only on a binary with the same [framework id](/docs/how-it-works). NitroUI builds the framework code (React and NitroUI's own packages) from what your app imports, so importing something new, such as `useState` for the first time or a `TextInput`, changes the code and the id. Without the pin, 6 of 14 realistic app-only changes did that, and each one needed a store build for what was a JavaScript-only change.
+
+The pin is a generated file that imports everything the framework packages export, so the framework code no longer depends on what your app imports.
+
+## What it does
+
+`torq init` runs `torq pin`, which:
+
+1. finds `react`, `nitro-ui-core`, `nitro-ui-navigation`, `nitro-ui-renderer` and `nitro-ui-runtime` in `node_modules`;
+2. asks NitroUI's own bundler which runtime names each ES-module entry point exports;
+3. writes `src/torq-framework-pin.ts` (next to your entry), which imports every entry point and every export and keeps the references in a function that is never called;
+4. adds `import './torq-framework-pin'` as the first line of your entry.
+
+The function is never called, but importing the file starts every framework module at launch, including ones your app does not use yet. It imports `nitro-ui-runtime` first, as NitroUI's `registerApp` does, so the start order of the framework stays the same. Commit the file with the rest of your source.
+
+## What it fixes
+
+With the pin, all 14 changes in the table in [Publishing](/docs/publishing#what-changes-the-framework-id) kept the framework id on both platforms, including importing `useState` and `TextInput` for the first time, a new hook that uses `useEffect`, a new context and reducer, and turning the React Compiler off. Without the pin, those changed it.
+
+## What it does not fix
+
+- **An upgrade of React or NitroUI.** The framework code itself changes. Run `torq pin` again after upgrading (the new version can add or remove exports) and ship a store build.
+- **A changed lockfile layout, or moving the app** so `node_modules` sits at a different relative path. The framework code carries relative file paths.
+- **Adding the pin to an existing app.** It changes the id once. The first pinned binary has to go through the store.
+- **A new native module.** That is a different check: the update's required classes must exist in the binary.
+
+`torq doctor` prints a `framework pin:` line. It says `STALE` when the versions named in the file's `// pinned:` header differ from the installed ones, and `MISSING` or "not imported" when the file or the import is gone. `torq publish` still refuses an id no device has reported, so a pin that missed something shows up as a refusal, not a broken update.
+
+## What it costs
+
+Measured on the `create-nitro-ui@0.3.0` app (React 19.3.0, NitroUI 0.3.0), with and without the pin:
+
+| What | Without | With the pin | Change |
+| --- | --- | --- | --- |
+| Framework JavaScript (the code Static Hermes compiles) | 789,974 bytes | 827,036 bytes | +37,062 (+4.7%) |
+| The C file Static Hermes emits from it | 9.03 MB | 9.41 MB | +0.38 MB (+4.2%) |
+| arm64 code and data of the compiled framework, iOS (clang `-Os`) | 3,916,548 bytes | 4,095,796 bytes | +179,248 (+4.6%) |
+| arm64 code and data of the compiled framework, Android (NDK clang `-Os`) | 3,518,873 bytes | 3,672,185 bytes | +153,312 (+4.4%) |
+| iOS Release app executable | about 21.87 MB (estimated) | 22,047,808 bytes (measured) | about +0.8% |
+| Each update's bytecode, iOS / Android | 7,004 / 8,336 bytes | 9,372 / 10,716 bytes | about +2.4 KB |
+
+So the pin adds about 0.15 to 0.18 MB to a store binary of about 22 MB. The iOS executable was measured on one Release build of the pinned app (`xcodebuild -configuration Release -sdk iphoneos`, unsigned); the version without the pin was not built, its size is the pinned size minus the difference in compiled framework code. No Android Release build was made, so the Android figure is the compiled framework code only. Compiling the C file took 15 s without the pin and 16 s with it for iOS, and the CLI's `torq doctor` took the same time within noise (0.3 to 0.5 s). Startup time and memory were not measured on a device. The pin's function is never called, but the top-level code of every framework module runs at launch; in NitroUI 0.3.0 that code mostly defines functions and lazy getters for native classes.
+
+The numbers are for this small app. A larger app uses more of the framework without the pin, so the difference shrinks.
+
+## Turn it off
+
+Run `torq init --no-pin`, or delete `src/torq-framework-pin.ts` and the import from your entry. Then every change that imports a new React or NitroUI export is a store build again, as before. The pin is a workaround: Torq has asked NitroUI for a release option that includes the full framework without any generated file (see `docs/upstream/nitro-ui-bundle-hooks.md` in the repository).

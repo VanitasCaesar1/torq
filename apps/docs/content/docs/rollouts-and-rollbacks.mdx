@@ -1,0 +1,61 @@
+---
+title: Rollouts and rollbacks
+description: "Roll an update out to a percentage of devices, stop it, and go back."
+---
+
+## Staged rollout
+
+```sh
+bunx torq publish --rollout 10
+bunx torq insights
+bunx torq rollout <releaseId> --percent 100
+```
+
+A device is in a release's rollout when a stable hash of its install id and the release id, modulo 100, is below the rollout percentage. Raising the percentage only adds devices. Each release picks its own independent subset, so the same devices are not always first.
+
+| Command | Effect |
+| --- | --- |
+| `torq rollout <id> --percent <n>` | Raise the rollout. It can only increase. |
+| `torq rollout <id> --stop` | Disable the release. |
+| `torq rollout <id> --resume` | Enable it again. |
+
+## Roll back
+
+```sh
+bunx torq rollback --platform ios
+bunx torq rollback --platform ios --to <releaseId>
+bunx torq rollback --platform ios --embedded
+```
+
+| Command | Result |
+| --- | --- |
+| `torq rollback` | Disables the newest enabled release. Devices go to the next eligible release, or to the embedded bundle if there is none. |
+| `torq rollback --to <id>` | Disables every release newer than `<id>` and enables `<id>`. |
+| `torq rollback --embedded` | Disables every release on the channel and platform. Every device goes to the embedded bundle. |
+
+`--platform` is required. `--channel` defaults to the one in `torq.json`.
+
+Devices act on a rollback at their next launch. A device that already downloaded the rolled-back release but has not run it yet drops it too.
+
+## How the server chooses
+
+On each launch the server picks the target: the first eligible release among the 20 newest enabled releases for the app, platform, channel and framework id. A release is eligible when the device has not failed it and its rollout includes the device. It compares the target with the bundle the device will run next.
+
+| Target | Device runs next | Answer |
+| --- | --- | --- |
+| none | embedded bundle | nothing to do |
+| none | an update | roll back to embedded |
+| release X | X | nothing to do |
+| release X | anything else | update to X |
+
+Only the 20 newest enabled releases are ever served. Disable old releases, or use `torq rollback --to <id>` to make an older release the newest enabled one.
+
+## Rollbacks and your data
+
+A rollback, manual or automatic, runs older code on the device. If a newer update migrated local data (a database schema, a stored format, a cached shape), the older code may not read it. Torq does not undo migrations. Prefer fixing forward: publish a new release that repairs the problem. Expo's error-recovery guidance gives the same advice. If an update changes stored data, keep the change backward compatible, or leave the migration to a store build.
+
+Rollbacks and one channel per store version: a rollback acts on one channel. If you keep separate channels for separate store versions, roll back in the one that has the bad release.
+
+## Devices roll back on their own
+
+A device that launches an unhealthy update returns to the last good bundle from its next launch and never retries that update. This also applies to errors your own error boundary passes to [`Torq.reportError`](/docs/client-setup#report-errors-from-your-error-boundaries). The one exception is a download that fails its hash check: that release is skipped for 24 hours and then offered again. See [How it works](/docs/how-it-works#health-and-rollback).

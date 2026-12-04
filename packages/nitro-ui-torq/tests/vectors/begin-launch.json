@@ -1,0 +1,3511 @@
+{
+  "defaults": {
+    "config": {
+      "server": "https://torq.example.workers.dev",
+      "appId": "my-app",
+      "channel": "production",
+      "platform": "ios",
+      "binaryVersion": "1.0.0",
+      "publicKeys": [
+        "804876e1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE63lwCPxC3pjn3piNgstPfevk36fk9QEFjTlNp0HEbwhCoPMBcvtThkb6wmFz1VLOW0DA65IQJmiWtt3CK6jQTA=="
+      ]
+    },
+    "binaryKey": "1.0.0/1/100",
+    "today": "2026-12-03",
+    "nowMs": 1796292000000,
+    "embeddedBytecodeVersion": 96,
+    "fonts": [
+      "nitro_font_present"
+    ]
+  },
+  "cases": [
+    {
+      "name": "fresh state: no state.json",
+      "stateFile": null,
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "00000000-0000-4000-8000-000000000001",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "corrupt state.json is replaced and leftover updates are deleted",
+      "stateFile": {
+        "raw": "{not json"
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "00000000-0000-4000-8000-000000000001",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true,
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000001"
+        ]
+      },
+      "files": [
+        "0193a5c0-0000-7000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "unknown state version is replaced",
+      "stateFile": {
+        "json": {
+          "v": 2,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "00000000-0000-4000-8000-000000000001",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "binary change wipes updates, keeps installId, events and lastActiveDay",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "0.9.0/1/50",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000000",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000009"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000500",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-02"
+            }
+          ],
+          "lastActiveDay": "2026-12-02"
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000500",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-02"
+            }
+          ],
+          "lastActiveDay": "2026-12-02"
+        },
+        "loaded": null,
+        "launchRan": true,
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000000",
+          "0193a5c0-0000-7000-8000-000000000001",
+          "0193a5c0-0000-7000-8000-000000000002"
+        ]
+      },
+      "files": [
+        "0193a5c0-0000-7000-8000-000000000000",
+        "0193a5c0-0000-7000-8000-000000000001",
+        "0193a5c0-0000-7000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "binary change clears rejected as well as failed",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "0.9.0/1/50",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000009"
+          ],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000008",
+              "at": 1796292000000
+            }
+          ],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "same binary keeps rejected across a launch",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000009"
+          ],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000008",
+              "at": 1796292000000
+            }
+          ],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000009"
+          ],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000008",
+              "at": 1796292000000
+            }
+          ],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "a state file from before rejected existed reads as empty and is rewritten with it",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "same binary, confirmed current: loads it, attempts unchanged",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "pending is promoted over a confirmed current, which becomes previous",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000002",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "pending is promoted over an unconfirmed current, previous stays",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 0
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000000",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000000",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000002",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "pending is promoted with no current",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000002",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "unconfirmed current with attempts 0: attempts becomes 1",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "unconfirmed with attempts 1 rolls back to previous (not_marked)",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "not_marked",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "unconfirmed with attempts 1 and no previous rolls back to embedded (not_marked)",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "not_marked",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "framework id mismatch with the binary fails the update (incompatible)",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000001"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000001",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "framework id mismatch rolls back to a previous that matches",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "event cap: 200 events, the oldest is dropped",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000001000",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001001",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001002",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001003",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001004",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001005",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001006",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001007",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001008",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001009",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001010",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001011",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001012",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001013",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001014",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001015",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001016",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001017",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001018",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001019",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001020",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001021",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001022",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001023",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001024",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001025",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001026",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001027",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001028",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001029",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001030",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001031",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001032",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001033",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001034",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001035",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001036",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001037",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001038",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001039",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001040",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001041",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001042",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001043",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001044",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001045",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001046",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001047",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001048",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001049",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001050",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001051",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001052",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001053",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001054",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001055",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001056",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001057",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001058",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001059",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001060",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001061",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001062",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001063",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001064",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001065",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001066",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001067",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001068",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001069",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001070",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001071",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001072",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001073",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001074",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001075",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001076",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001077",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001078",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001079",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001080",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001081",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001082",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001083",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001084",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001085",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001086",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001087",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001088",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001089",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001090",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001091",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001092",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001093",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001094",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001095",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001096",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001097",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001098",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001099",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001100",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001101",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001102",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001103",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001104",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001105",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001106",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001107",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001108",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001109",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001110",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001111",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001112",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001113",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001114",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001115",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001116",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001117",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001118",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001119",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001120",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001121",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001122",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001123",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001124",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001125",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001126",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001127",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001128",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001129",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001130",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001131",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001132",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001133",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001134",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001135",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001136",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001137",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001138",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001139",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001140",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001141",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001142",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001143",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001144",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001145",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001146",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001147",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001148",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001149",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001150",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001151",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001152",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001153",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001154",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001155",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001156",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001157",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001158",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001159",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001160",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001161",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001162",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001163",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001164",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001165",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001166",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001167",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001168",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001169",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001170",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001171",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001172",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001173",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001174",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001175",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001176",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001177",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001178",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001179",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001180",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001181",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001182",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001183",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001184",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001185",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001186",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001187",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001188",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001189",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001190",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001191",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001192",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001193",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001194",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001195",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001196",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001197",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001198",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001199",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000001001",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001002",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001003",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001004",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001005",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001006",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001007",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001008",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001009",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001010",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001011",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001012",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001013",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001014",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001015",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001016",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001017",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001018",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001019",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001020",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001021",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001022",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001023",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001024",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001025",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001026",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001027",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001028",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001029",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001030",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001031",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001032",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001033",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001034",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001035",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001036",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001037",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001038",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001039",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001040",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001041",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001042",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001043",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001044",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001045",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001046",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001047",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001048",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001049",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001050",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001051",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001052",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001053",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001054",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001055",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001056",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001057",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001058",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001059",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001060",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001061",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001062",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001063",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001064",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001065",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001066",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001067",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001068",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001069",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001070",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001071",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001072",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001073",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001074",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001075",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001076",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001077",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001078",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001079",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001080",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001081",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001082",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001083",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001084",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001085",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001086",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001087",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001088",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001089",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001090",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001091",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001092",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001093",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001094",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001095",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001096",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001097",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001098",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001099",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001100",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001101",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001102",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001103",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001104",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001105",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001106",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001107",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001108",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001109",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001110",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001111",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001112",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001113",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001114",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001115",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001116",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001117",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001118",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001119",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001120",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001121",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001122",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001123",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001124",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001125",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001126",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001127",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001128",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001129",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001130",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001131",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001132",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001133",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001134",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001135",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001136",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001137",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001138",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001139",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001140",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001141",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001142",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001143",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001144",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001145",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001146",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001147",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001148",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001149",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001150",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001151",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001152",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001153",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001154",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001155",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001156",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001157",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001158",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001159",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001160",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001161",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001162",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001163",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001164",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001165",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001166",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001167",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001168",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001169",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001170",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001171",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001172",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001173",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001174",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001175",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001176",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001177",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001178",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001179",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001180",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001181",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001182",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001183",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001184",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001185",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001186",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001187",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001188",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001189",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001190",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001191",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001192",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001193",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001194",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001195",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001196",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001197",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001198",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000001199",
+              "type": "active",
+              "updateId": "embedded",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "not_marked",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "failed cap: 50 ids, the oldest is dropped",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000002000",
+            "0193a5c0-0000-7000-8000-000000002001",
+            "0193a5c0-0000-7000-8000-000000002002",
+            "0193a5c0-0000-7000-8000-000000002003",
+            "0193a5c0-0000-7000-8000-000000002004",
+            "0193a5c0-0000-7000-8000-000000002005",
+            "0193a5c0-0000-7000-8000-000000002006",
+            "0193a5c0-0000-7000-8000-000000002007",
+            "0193a5c0-0000-7000-8000-000000002008",
+            "0193a5c0-0000-7000-8000-000000002009",
+            "0193a5c0-0000-7000-8000-000000002010",
+            "0193a5c0-0000-7000-8000-000000002011",
+            "0193a5c0-0000-7000-8000-000000002012",
+            "0193a5c0-0000-7000-8000-000000002013",
+            "0193a5c0-0000-7000-8000-000000002014",
+            "0193a5c0-0000-7000-8000-000000002015",
+            "0193a5c0-0000-7000-8000-000000002016",
+            "0193a5c0-0000-7000-8000-000000002017",
+            "0193a5c0-0000-7000-8000-000000002018",
+            "0193a5c0-0000-7000-8000-000000002019",
+            "0193a5c0-0000-7000-8000-000000002020",
+            "0193a5c0-0000-7000-8000-000000002021",
+            "0193a5c0-0000-7000-8000-000000002022",
+            "0193a5c0-0000-7000-8000-000000002023",
+            "0193a5c0-0000-7000-8000-000000002024",
+            "0193a5c0-0000-7000-8000-000000002025",
+            "0193a5c0-0000-7000-8000-000000002026",
+            "0193a5c0-0000-7000-8000-000000002027",
+            "0193a5c0-0000-7000-8000-000000002028",
+            "0193a5c0-0000-7000-8000-000000002029",
+            "0193a5c0-0000-7000-8000-000000002030",
+            "0193a5c0-0000-7000-8000-000000002031",
+            "0193a5c0-0000-7000-8000-000000002032",
+            "0193a5c0-0000-7000-8000-000000002033",
+            "0193a5c0-0000-7000-8000-000000002034",
+            "0193a5c0-0000-7000-8000-000000002035",
+            "0193a5c0-0000-7000-8000-000000002036",
+            "0193a5c0-0000-7000-8000-000000002037",
+            "0193a5c0-0000-7000-8000-000000002038",
+            "0193a5c0-0000-7000-8000-000000002039",
+            "0193a5c0-0000-7000-8000-000000002040",
+            "0193a5c0-0000-7000-8000-000000002041",
+            "0193a5c0-0000-7000-8000-000000002042",
+            "0193a5c0-0000-7000-8000-000000002043",
+            "0193a5c0-0000-7000-8000-000000002044",
+            "0193a5c0-0000-7000-8000-000000002045",
+            "0193a5c0-0000-7000-8000-000000002046",
+            "0193a5c0-0000-7000-8000-000000002047",
+            "0193a5c0-0000-7000-8000-000000002048",
+            "0193a5c0-0000-7000-8000-000000002049"
+          ],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000002001",
+            "0193a5c0-0000-7000-8000-000000002002",
+            "0193a5c0-0000-7000-8000-000000002003",
+            "0193a5c0-0000-7000-8000-000000002004",
+            "0193a5c0-0000-7000-8000-000000002005",
+            "0193a5c0-0000-7000-8000-000000002006",
+            "0193a5c0-0000-7000-8000-000000002007",
+            "0193a5c0-0000-7000-8000-000000002008",
+            "0193a5c0-0000-7000-8000-000000002009",
+            "0193a5c0-0000-7000-8000-000000002010",
+            "0193a5c0-0000-7000-8000-000000002011",
+            "0193a5c0-0000-7000-8000-000000002012",
+            "0193a5c0-0000-7000-8000-000000002013",
+            "0193a5c0-0000-7000-8000-000000002014",
+            "0193a5c0-0000-7000-8000-000000002015",
+            "0193a5c0-0000-7000-8000-000000002016",
+            "0193a5c0-0000-7000-8000-000000002017",
+            "0193a5c0-0000-7000-8000-000000002018",
+            "0193a5c0-0000-7000-8000-000000002019",
+            "0193a5c0-0000-7000-8000-000000002020",
+            "0193a5c0-0000-7000-8000-000000002021",
+            "0193a5c0-0000-7000-8000-000000002022",
+            "0193a5c0-0000-7000-8000-000000002023",
+            "0193a5c0-0000-7000-8000-000000002024",
+            "0193a5c0-0000-7000-8000-000000002025",
+            "0193a5c0-0000-7000-8000-000000002026",
+            "0193a5c0-0000-7000-8000-000000002027",
+            "0193a5c0-0000-7000-8000-000000002028",
+            "0193a5c0-0000-7000-8000-000000002029",
+            "0193a5c0-0000-7000-8000-000000002030",
+            "0193a5c0-0000-7000-8000-000000002031",
+            "0193a5c0-0000-7000-8000-000000002032",
+            "0193a5c0-0000-7000-8000-000000002033",
+            "0193a5c0-0000-7000-8000-000000002034",
+            "0193a5c0-0000-7000-8000-000000002035",
+            "0193a5c0-0000-7000-8000-000000002036",
+            "0193a5c0-0000-7000-8000-000000002037",
+            "0193a5c0-0000-7000-8000-000000002038",
+            "0193a5c0-0000-7000-8000-000000002039",
+            "0193a5c0-0000-7000-8000-000000002040",
+            "0193a5c0-0000-7000-8000-000000002041",
+            "0193a5c0-0000-7000-8000-000000002042",
+            "0193a5c0-0000-7000-8000-000000002043",
+            "0193a5c0-0000-7000-8000-000000002044",
+            "0193a5c0-0000-7000-8000-000000002045",
+            "0193a5c0-0000-7000-8000-000000002046",
+            "0193a5c0-0000-7000-8000-000000002047",
+            "0193a5c0-0000-7000-8000-000000002048",
+            "0193a5c0-0000-7000-8000-000000002049",
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "not_marked",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "loaded is in memory only: it never appears in state.json",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000003",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000003/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000003",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000003",
+        "launchRan": true
+      }
+    }
+  ]
+}

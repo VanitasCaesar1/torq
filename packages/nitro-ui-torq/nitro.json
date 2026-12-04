@@ -1,0 +1,8 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "environment": "bare",
+  "cxxNamespace": ["torq"],
+  "apple": { "moduleName": "Torq" },
+  "android": { "namespace": ["torq"], "cxxLibName": "Torq" },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "tests"]
+}

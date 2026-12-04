@@ -1,0 +1,13 @@
+node_modules
+.torq/
+dist/
+.next/
+out/
+.wrangler/
+*.tsbuildinfo
+.build/
+.swiftpm/
+.gradle/
+build/
+.kotlin/
+.source/

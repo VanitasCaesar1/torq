@@ -1,0 +1,123 @@
+/**
+ * Install smoke test: installs the packed tarballs into a fresh NitroUI app the way a user would,
+ * then runs the type check, `torq init`, `torq doctor`, `torq publish --dry-run` and `nitro-ui prepare`.
+ * Nothing is published; a local `wrangler dev` server stands in for the user's Worker.
+ *
+ *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack]
+ *
+ * Without --no-pack it first runs scripts/pack.ts into --packs (default dist/packs).
+ * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
+ */
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+const REPO = resolve(import.meta.dir, "..");
+const { values } = parseArgs({ options: { packs: { type: "string" }, work: { type: "string" }, "no-pack": { type: "boolean" } } });
+const PACKS = resolve(values.packs ?? join(REPO, "dist/packs"));
+const WORK = resolve(values.work ?? join(tmpdir(), "torq-pack-smoke"));
+process.env.TORQ_E2E_WORK = WORK; // e2e/lib/paths.ts reads it when it is imported below.
+
+const { startServer } = await import("../e2e/lib/server");
+
+const LOGS = join(WORK, "logs");
+const APP = join(WORK, "pack-app");
+let step = 0;
+
+async function sh(label: string, cmd: string[], options: { cwd?: string; env?: Record<string, string> } = {}): Promise<string> {
+  step += 1;
+  const log = join(LOGS, `${String(step).padStart(2, "0")}-${label.replace(/[^a-z0-9]+/gi, "-")}.log`);
+  const proc = Bun.spawn(cmd, { cwd: options.cwd, env: { ...process.env, ...options.env }, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  const code = await proc.exited;
+  await writeFile(log, `$ ${cmd.join(" ")}\n${stdout}\n${stderr}\n[exit ${code}]\n`);
+  if (code !== 0) {
+    console.error(`FAIL ${label} (exit ${code}), log ${log}\n${(stdout + stderr).slice(-2000)}`);
+    throw new Error(`${label} failed`);
+  }
+  console.log(`ok   ${label}`);
+  return stdout + stderr;
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`assertion failed: ${message}`);
+}
+
+// --work is wiped before each run, so refuse a folder that is not empty and not an earlier run of this script.
+if (existsSync(WORK) && (await readdir(WORK)).length > 0 && !existsSync(LOGS)) {
+  throw new Error(`${WORK} is not empty and is not an earlier pack-smoke folder; pass an empty or new --work`);
+}
+await rm(WORK, { recursive: true, force: true });
+await mkdir(LOGS, { recursive: true });
+
+if (!values["no-pack"]) await sh("pack both packages", ["bun", join(REPO, "scripts/pack.ts"), "--out", PACKS]);
+const tarballs = (await readdir(PACKS)).filter((f) => f.endsWith(".tgz"));
+const find = (prefix: string): string => {
+  const hit = tarballs.find((f) => f.startsWith(`${prefix}-`));
+  assert(hit, `${prefix} tarball in ${PACKS}`);
+  return join(PACKS, hit);
+};
+const uiTarball = find("nitro-ui-torq");
+const cliTarball = find("torq-cli");
+
+let server: { url: string; token: string; stop(): void } | undefined;
+try {
+  // A fresh app. create-nitro-ui wants an alphanumeric name, so scaffold "app" and move it.
+  await mkdir(join(WORK, "scaffold"), { recursive: true });
+  await sh("scaffold create-nitro-ui@0.3.0", ["bunx", "create-nitro-ui@0.3.0", "app"], { cwd: join(WORK, "scaffold") });
+  await rename(join(WORK, "scaffold/app"), APP);
+
+  // Install the tarballs like a user would, `bun add ./file.tgz`.
+  await sh("bun add nitro-ui-torq tarball", ["bun", "add", uiTarball], { cwd: APP });
+  await sh("bun add -d torq-cli tarball", ["bun", "add", "-d", cliTarball], { cwd: APP });
+
+  const pkg = JSON.parse(await readFile(join(APP, "package.json"), "utf8")) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  assert(!JSON.stringify(pkg).includes("workspace:"), "app package.json has no workspace: link");
+  assert(!existsSync(join(APP, "node_modules/torq-protocol")), "torq-protocol is not installed (it is bundled into torq-cli)");
+  for (const path of ["nitro.json", "Package.swift", "ios/HybridTorq.swift", "nitrogen/generated/hybrid-classes.json", "android/src/main/java/com/margelo/nitro/torq/TorqActivity.kt"]) {
+    assert(existsSync(join(APP, "node_modules/nitro-ui-torq", path)), `installed nitro-ui-torq has ${path}`);
+  }
+
+  // The app imports the package, so the type check covers its exported types.
+  await writeFile(
+    join(APP, "src/torq-smoke.tsx"),
+    `import { Torq, TorqProvider, useTorq, type TorqInfo } from "nitro-ui-torq";
+
+export function Probe(): TorqInfo {
+  return useTorq();
+}
+export const reportError: (error: unknown) => void = Torq.reportError;
+export const Wrapped = TorqProvider;
+`,
+  );
+  await sh("typecheck", ["bun", "run", "typecheck"], { cwd: APP });
+
+  // Native module linking: the postinstall already ran it, run it again as documented.
+  const prepare = await sh("nitro-ui prepare", ["bun", "run", "nitro-ui", "prepare"], { cwd: APP });
+  const native = join(APP, ".nitro/native");
+  const wrappers = existsSync(native) ? await readdir(native) : [];
+  assert(wrappers.includes("app-torq"), `.nitro/native has the app-torq wrapper (found ${wrappers.join(", ") || "nothing"})\n${prepare}`);
+  assert(existsSync(join(native, "app-torq/Package.swift")), "app-torq/Package.swift is linked");
+  const modulesCmake = await readFile(join(APP, ".nitro/android/modules.cmake"), "utf8");
+  assert(/torq/i.test(modulesCmake), ".nitro/android/modules.cmake lists the Torq native library");
+
+  server = await startServer();
+  const torq = join(APP, "node_modules/.bin/torq");
+  const env = { TORQ_ADMIN_TOKEN: server.token };
+  await sh("torq init", [torq, "init"], { cwd: APP, env });
+  const config = JSON.parse(await readFile(join(APP, "torq.json"), "utf8")) as Record<string, unknown>;
+  await writeFile(join(APP, "torq.json"), `${JSON.stringify({ ...config, server: server.url }, null, 2)}\n`);
+  assert(existsSync(join(APP, ".torq/private-key.pem")) && existsSync(join(APP, ".torq/public-key.txt")), "torq init wrote the signing keys");
+
+  for (const platform of ["ios", "android"]) {
+    const doctor = await sh(`torq doctor ${platform}`, [torq, "doctor", "--platform", platform], { cwd: APP, env });
+    assert(doctor.includes("framework id"), `doctor ${platform} prints the framework id`);
+    await sh(`torq publish --dry-run ${platform}`, [torq, "publish", "--platform", platform, "--dry-run"], { cwd: APP, env });
+  }
+  console.log("\npack smoke test passed");
+} finally {
+  server?.stop();
+  await rm(join(APP, "node_modules"), { recursive: true, force: true }).catch(() => {});
+}

@@ -1,0 +1,23 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/torq-protocol"
+    },
+    {
+      "path": "packages/torq-server"
+    },
+    {
+      "path": "packages/torq-cli"
+    },
+    {
+      "path": "packages/nitro-ui-torq"
+    },
+    {
+      "path": "apps/docs"
+    },
+    {
+      "path": "e2e"
+    }
+  ]
+}

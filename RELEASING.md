@@ -1,0 +1,77 @@
+# Releasing
+
+The owner runs these commands. 0.1.0 was released with them on 2026-12-04.
+
+Packages: `nitro-ui-torq` and `torq-cli`. `torq-protocol` and `torq-server` are private. `torq-protocol` is bundled
+into `torq-cli`'s `dist/bin.js`, and the server Worker is bundled into `torq-cli/dist/server/worker.js`, so neither is
+published and no published package depends on them. Both names were free on npm on 2026-12-04 (`npm view <name>`
+returns E404).
+
+## One-time setup
+
+1. Create the GitHub repository and set the remote: `git remote add origin git@github.com:<owner>/torq.git`.
+2. Replace the `OWNER` placeholder in the `homepage`, `bugs` and `repository` URLs of `packages/torq-cli/package.json`
+   and `packages/nitro-ui-torq/package.json`, and in `packages/torq-cli/README.md`:
+   `grep -rl OWNER packages/*/package.json packages/torq-cli/README.md | xargs sed -i '' 's#OWNER#<owner>#g'`
+   (`sed -i` without `''` on Linux). `bun run pack -- --release` refuses to pack while `OWNER` remains.
+3. `npm login` as the account that will own both names, with two-factor authentication on. If you publish under a
+   scope instead, rename both packages and every `torq-cli` and `nitro-ui-torq` reference in the docs first.
+
+## Every release
+
+```sh
+# 1. Clean tree on torq-v1 (or main) with CI green.
+git status --short        # must print nothing
+
+# 2. Bump versions together (both packages use the same number). Edit "version" in
+#    packages/torq-cli/package.json and packages/nitro-ui-torq/package.json, and update the version the docs
+#    and e2e mention if they do. Commit: git commit -am "Release 0.1.0"
+
+# 3. Full checks.
+bun install --frozen-lockfile
+bun run typecheck
+bun run test
+bun run e2e
+
+# 4. Build and pack. --release fails if the OWNER placeholder is still in a package.json or README.
+bun run pack -- --release         # writes dist/packs/nitro-ui-torq-0.1.0.tgz and torq-cli-0.1.0.tgz
+
+# 5. Smoke test exactly those tarballs in a fresh create-nitro-ui@0.3.0 app (installs, typecheck, torq init,
+#    doctor, publish --dry-run for ios and android, nitro-ui prepare). Publishes nothing.
+bun run smoke:pack -- --no-pack
+
+# 6. Dry run of the upload, then publish the tarballs (never the package directories: their prepublishOnly stops that).
+#    Publish nitro-ui-torq first, torq-cli second. They do not depend on each other; this order is only so the
+#    docs' `bun add nitro-ui-torq` works the moment `bun add -d torq-cli` does.
+npm publish dist/packs/nitro-ui-torq-0.1.0.tgz --access public --tag latest --dry-run
+npm publish dist/packs/torq-cli-0.1.0.tgz      --access public --tag latest --dry-run
+npm publish dist/packs/nitro-ui-torq-0.1.0.tgz --access public --tag latest
+npm publish dist/packs/torq-cli-0.1.0.tgz      --access public --tag latest
+
+# 7. Tag and push.
+git tag -a v0.1.0 -m "Torq 0.1.0"
+git push origin HEAD v0.1.0
+```
+
+For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`), then promote both packages with
+`npm dist-tag add nitro-ui-torq@0.2.0-rc.1 latest` and `npm dist-tag add torq-cli@0.2.0-rc.1 latest`.
+
+## After publishing
+
+```sh
+npm view nitro-ui-torq version peerDependencies
+npm view torq-cli version bin engines
+cd "$(mktemp -d)" && bunx create-nitro-ui@0.3.0 app && cd app && bun add nitro-ui-torq && bun add -d torq-cli \
+  && bunx torq --help
+```
+
+## Notes
+
+- `nitro-ui-torq` pins `nitro-core` to NitroUI 0.3.0's version (`1.0.0-alpha.nightly.137.gd4793c40b8b8`), because
+  `nitro-ui prepare` refuses a module that resolves another one. When NitroUI moves to a new nitro-core, change the
+  peer and dev dependency together, regenerate with `bun run --cwd packages/nitro-ui-torq specs`, and release.
+- `nitro-ui-torq` ships TypeScript source (like NitroUI's own packages) and Nitrogen's generated files. They are
+  committed, so a release needs no codegen. After changing `src/Torq.nitro.ts` run `specs` and commit the result.
+- Unpublish window: npm allows `npm unpublish <pkg>@<version>` for 72 hours. After that use `npm deprecate`.
+- The registry's GitHub-linked provenance (`--provenance`) needs a CI publish job with `id-token: write`; this repo
+  deliberately has none, so releases are run by hand.

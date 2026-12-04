@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "classes": {
+    "Torq": {
+      "android": {
+        "implementation": {
+          "className": "HybridTorq"
+        },
+        "language": "kotlin"
+      },
+      "apple": {
+        "implementation": {
+          "className": "HybridTorq"
+        },
+        "language": "swift"
+      }
+    }
+  }
+}
