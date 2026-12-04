@@ -190,6 +190,13 @@ describe('0004_accounts over 0003 rows', () => {
     }
   })
 
+  it('reads the audit rows of a release through audit_target', async () => {
+    const plan = await db
+      .prepare("EXPLAIN QUERY PLAN SELECT * FROM audit WHERE target = 'r1' ORDER BY id DESC LIMIT 20")
+      .all<{ detail: string }>()
+    expect(plan.results.map((row) => row.detail).join(' ')).toMatch(/USING (COVERING )?INDEX audit_target/)
+  })
+
   it('refuses a role outside viewer, releaser and owner, and a claim purpose outside owner and recover', async () => {
     const member = (role: string) =>
       db

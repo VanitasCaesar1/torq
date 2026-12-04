@@ -23,6 +23,8 @@ CREATE TABLE invites (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
 -- detail is JSON.
 CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL,
   action TEXT NOT NULL, target TEXT, detail TEXT);
+-- A release's audit rows, for its page's Audit panel and its chart events.
+CREATE INDEX audit_target ON audit (target, id);
 -- Defaults live in code, so a missing row means the default and nothing is seeded here.
 -- Keys: name, retention_days, last_prune_day, email_from, feedback_daily_reports, feedback_daily_bytes.
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
