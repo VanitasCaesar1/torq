@@ -40,6 +40,15 @@ export function ArrowIcon() {
   )
 }
 
+// A five-point star in the same outline style, for the header's Star button. CSS can fill it.
+export function StarIcon() {
+  return (
+    <MicroIcon>
+      <polygon points="10 3 12.06 7.77 17.23 8.25 13.33 11.68 14.47 16.75 10 14.1 5.53 16.75 6.67 11.68 2.77 8.25 7.94 7.77" />
+    </MicroIcon>
+  )
+}
+
 // Nucleo has no brand logos, so this one is drawn here.
 export function GitHubIcon() {
   return (

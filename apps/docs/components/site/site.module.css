@@ -217,6 +217,35 @@
   height: 16px;
   flex: none;
 }
+/* The header's Star button: the star fills in Torq blue on hover, and the count sits in its own segment. */
+.star svg:last-of-type polygon {
+  fill: transparent;
+  transition: fill 120ms ease-out;
+}
+.star:hover svg:last-of-type polygon,
+.star:focus-visible svg:last-of-type polygon {
+  fill: currentColor;
+}
+.star:hover {
+  color: var(--accent);
+}
+.starCount {
+  margin-right: -12px;
+  padding: 0 10px;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  border-left: 1px solid var(--rule);
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+/* On a phone the button keeps the star and the count, and drops the words and the GitHub mark. */
+@media (max-width: 479px) {
+  .wide,
+  .star svg:first-child {
+    display: none;
+  }
+}
 
 .command {
   font: 500 14px/1 var(--font-code);
@@ -319,7 +348,6 @@
     font-size: 16.5px;
   }
 }
-
 
 /*
   A black-and-white video tinted like the line art. Light: the video screens
@@ -608,4 +636,3 @@
   font-weight: 400;
   letter-spacing: -0.02em;
 }
-
