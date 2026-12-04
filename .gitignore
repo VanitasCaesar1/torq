@@ -11,3 +11,4 @@ out/
 build/
 .kotlin/
 .source/
+apps/docs/AGENTS.md

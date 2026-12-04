@@ -1,0 +1,74 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository. People should read [CONTRIBUTING.md](CONTRIBUTING.md); this is
+the same ground, shorter.
+
+## What Torq is
+
+Over-the-air JavaScript updates for NitroUI apps, self-hosted on the developer's own Cloudflare account. The CLI signs
+and publishes bundles to a Worker; the native module on the device verifies them, runs them, and falls back to the
+last good bundle when an update fails in its first 5 seconds.
+
+## Map
+
+- `packages/torq-protocol`: manifest format, signing, shared types. Private; bundled into the CLI.
+- `packages/torq-server`: the Cloudflare Worker (D1 + R2) and its migrations. Private; bundled into the CLI.
+- `packages/torq-cli`: the `torq` command. Published to npm as `torq-cli`.
+- `packages/nitro-ui-torq`: the Swift and Kotlin native module and `<TorqProvider>`. Published as `nitro-ui-torq`.
+- `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
+- `e2e`: the end-to-end harness. `e2e/RESULTS.md` is its latest tracked result.
+- `docs/designs/torq.md`: the approved design and verification plan. It is the source of truth for behaviour.
+
+## Commands
+
+```sh
+bun install
+bun run typecheck                                            # tsc -b across the workspace
+bun run test                                                 # unit tests; the server's run in the Workers runtime
+swift test --package-path packages/nitro-ui-torq/tests/swift # iOS native store and verification
+(cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android native store and verification
+bun run smoke:pack                                           # pack both packages and install them into a fresh app
+bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
+bun run --cwd apps/docs dev                                  # docs site at http://localhost:3000/torq/
+```
+
+Bun is pinned to 1.4.0 in CI. Run the checks that match what you changed, and report which ones you ran.
+
+## Rules that protect users
+
+These are deliberate. Do not relax them without a change to `docs/designs/torq.md` that the owner approves.
+
+- A device runs a bundle only after checking its ECDSA P-256 signature, its SHA-256, the Hermes bytecode version and
+  the framework id, for its own app id, platform and channel.
+- An update that throws or dies within its 5-second health window is rolled back and never retried on that device.
+- Rollout percentages only go up. Lowering one is refused.
+- `torq publish` refuses a framework id no device has reported yet (`--force` overrides, and no device gets it).
+- Signing keys and the admin token live in `.torq/`, which git ignores. Never commit, print or log them.
+
+## Conventions
+
+- TypeScript: single quotes, no semicolons, 120-character lines. There is no Prettier config, so run
+  `bunx prettier --single-quote --no-semi --print-width 120 --write <files>`.
+- Comments and docs: plain, short sentences that say what the code does and why.
+- Behaviour changes update the matching page in `apps/docs/content/docs` in the same change.
+- The logo (`apps/docs/scripts/logo.py`) and the hero clip (`apps/docs/scripts/car-lines.py`) are generated. Change
+  the script, not its output.
+- Only `bun e2e/run.ts --update-results` rewrites `e2e/RESULTS.md`. Do not edit it by hand.
+- Next's dev server rewrites `apps/docs/next-env.d.ts`; don't commit that change.
+- Releases to npm are made by the owner ([RELEASING.md](RELEASING.md)). Do not publish.
+
+## Git and GitHub
+
+- One change per pull request. Split unrelated work into separate branches from `main` before committing; stack a
+  pull request on another only when it needs that code, and say so in its description.
+- Branches are `<area>/<short-topic>`. Commit subjects follow `Area: what changed` (see `git log`), at most 72
+  characters, with the why in the body. Every commit builds and passes the checks.
+- Use `.github/pull_request_template.md` and the issue templates. Say which checks you ran and what you did not
+  verify, and link issues with `Fixes #n`.
+- Commit, push, open, merge or close pull requests only when the person you work for asks. Never push to `main` or
+  force-push a shared branch.
+- The same goes for issues: open, comment on, label or close one only when asked. When you find something worth
+  tracking, draft the issue (title and body) and let them file it or tell you to.
+- Label issues you file or triage with the repo's scheme: one kind (`bug`, `enhancement`, `maintenance`), `area:`
+  labels, `os:` when platform specific, `urgency:` for bugs, and a `triage:` state (see CONTRIBUTING.md).
+- Report security problems privately (Security tab, "Report a vulnerability"), never in a public issue.
