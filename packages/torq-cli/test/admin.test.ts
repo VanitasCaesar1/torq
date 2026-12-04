@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { parseCommand, type ParsedCommand } from "../src/args";
+import { commandHelp, parseCommand, type ParsedCommand } from "../src/args";
 import { runInsights } from "../src/commands/insights";
 import { runReleases } from "../src/commands/releases";
 import { runRollback } from "../src/commands/rollback";
@@ -16,7 +16,7 @@ const calls: Call[] = [];
 let server: ReturnType<typeof Bun.serve>;
 let root: string;
 
-const release = (id: string, enabled: boolean, seq: number) => ({
+const release = (id: string, enabled: boolean, seq: number, paused = false) => ({
   seq,
   id,
   appId: "myapp",
@@ -29,8 +29,10 @@ const release = (id: string, enabled: boolean, seq: number) => ({
   bundleSize: 1,
   rolloutPercent: 100,
   enabled,
+  paused,
   message: null,
   createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: null,
 });
 
 beforeAll(async () => {
@@ -42,7 +44,7 @@ beforeAll(async () => {
       calls.push({ method: request.method, path: url.pathname + url.search, body: text ? JSON.parse(text) : null });
       if (request.headers.get("authorization") !== "Bearer secret") return Response.json({ error: "unauthorized", message: "no" }, { status: 401 });
       if (request.method === "GET" && url.pathname === "/v1/admin/releases") {
-        return Response.json({ releases: [release("r3", false, 3), release("r2", true, 2), release("r1", true, 1)] });
+        return Response.json({ releases: [release("r3", false, 3, true), release("r2", true, 2), release("r1", true, 1, true)] });
       }
       if (request.method === "PATCH") return Response.json({ release: release("r2", false, 2) });
       if (url.pathname === "/v1/admin/rollback") return Response.json({ disabled: 2, enabledId: null });
@@ -108,14 +110,37 @@ describe("rollback", () => {
 });
 
 describe("rollout", () => {
-  test("percent, stop and resume", async () => {
+  test("percent, pause, unpause, stop and resume", async () => {
     const { ctx } = makeContext(root, env);
     calls.length = 0;
     await runRollout(ctx, parse(["rollout", "r2", "--percent", "50"]));
+    await runRollout(ctx, parse(["rollout", "r2", "--pause"]));
+    await runRollout(ctx, parse(["rollout", "r2", "--unpause"]));
     await runRollout(ctx, parse(["rollout", "r2", "--stop"]));
     await runRollout(ctx, parse(["rollout", "r2", "--resume"]));
-    expect(calls.map((c) => c.body)).toEqual([{ rolloutPercent: 50 }, { enabled: false }, { enabled: true }]);
+    expect(calls.map((c) => c.body)).toEqual([
+      { rolloutPercent: 50 },
+      { paused: true },
+      { paused: false },
+      { enabled: false },
+      { enabled: true },
+    ]);
     await expect(runRollout(ctx, parse(["rollout", "r2"]))).rejects.toThrow(/exactly one/);
+    await expect(runRollout(ctx, parse(["rollout", "r2", "--pause", "--stop"]))).rejects.toThrow(/exactly one/);
+    await expect(runRollout(ctx, parse(["rollout", "r2", "--pause", "--unpause"]))).rejects.toThrow(/exactly one/);
+  });
+
+  test("prints the state the server answered with", async () => {
+    const { ctx, lines } = makeContext(root, env);
+    await runRollout(ctx, parse(["rollout", "r2", "--stop"]));
+    expect(lines).toEqual(["Release r2: rollout 100%, stopped."]);
+  });
+
+  test("help names pause, unpause and what --resume does", () => {
+    const help = commandHelp("rollout");
+    expect(help).toContain("--pause");
+    expect(help).toContain("--unpause");
+    expect(help).toMatch(/--resume\s+re-enable a stopped release/);
   });
 });
 
@@ -123,8 +148,11 @@ describe("releases and insights", () => {
   test("releases prints a table", async () => {
     const { ctx, lines } = makeContext(root, env);
     await runReleases(ctx, parse(["releases", "--platform", "ios", "--limit", "5"]));
-    expect(lines[0]).toMatch(/^id\s+platform\s+created\s+rollout\s+enabled\s+message/);
-    expect(lines[0]).toContain("r3");
+    expect(lines[0]).toMatch(/^id\s+platform\s+created\s+rollout\s+state\s+message/);
+    const state = (id: string) => lines[0]?.split("\n").find((line) => line.startsWith(id))?.match(/\b(live|paused|stopped)\b/)?.[1];
+    expect(state("r3")).toBe("stopped"); // stopped wins over a kept `paused`
+    expect(state("r2")).toBe("live");
+    expect(state("r1")).toBe("paused");
   });
 
   test("insights prints one table per release with a failure summary", async () => {

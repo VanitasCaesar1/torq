@@ -18,7 +18,7 @@ description: "What Torq does not do, and what can stop an update from reaching a
 - **Framework id.** An upgrade of React or NitroUI, a changed lockfile layout, or moving the app so `node_modules` sits at a different relative path changes the id. Without the [framework pin](/docs/framework-pin), a newly used React or NitroUI export or turning the React Compiler off does too. Those fixes need a store build. `torq publish` refuses and names the id.
 - **Native modules.** A missing native class is found on the device, not at publish time.
 - **Bytecode version.** An update compiled for a different Hermes bytecode version is rejected.
-- **20 releases.** Only the 20 newest enabled releases for one framework id are ever served. Disable old releases.
+- **20 releases.** Only the 20 newest live releases (enabled and not paused) for one framework id are ever served. Stop old releases.
 - **Cloudflare limits.** Above about 25,000 daily active devices on a release day, the free tier answers with errors until 00:00 UTC. Devices keep what they have.
 
 ## Risks to know

@@ -45,7 +45,7 @@ bunx torq publish --rollout 10
 | --- | --- |
 | **Signed end to end** | Every bundle is signed with your ECDSA P-256 key. A device runs it only after checking the signature, the SHA-256, the Hermes bytecode version and the framework id, for its own app, platform and channel. |
 | **Rolls itself back** | An update that throws, or dies before it has run 5 seconds, goes back to the last good bundle, and that device never retries it. Failures come back with a reason: `load_error`, `js_error`, `not_marked`. |
-| **Rollouts you control** | Start at 10%, raise, pause, resume. Raising only adds devices, so nobody flips between versions. `torq rollback` returns everyone to a release or to the embedded bundle. |
+| **Rollouts you control** | Start at 10%, raise, pause, stop. Raising only adds devices, so nobody flips between versions. `torq rollback` returns everyone to a release or to the embedded bundle. |
 | **Health you can read** | `torq insights` prints downloads, healthy launches, failures and their reasons, failure rate and adoption, per release and per day. |
 | **You own all of it** | Torq hosts nothing. One command deploys a Worker, a D1 database and an R2 bucket to your Cloudflare account. The free tier covers about 25,000 daily active devices on a release day; Workers Paid ($5 a month) goes far past that. |
 | **Open by design** | MIT licensed and typed end to end. The [design doc](docs/designs/torq.md) has a verification plan, and the [end-to-end harness](e2e/README.md) runs every part of it that needs no phone. |

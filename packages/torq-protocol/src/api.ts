@@ -87,8 +87,12 @@ export interface Release {
   bundleSize: number;
   rolloutPercent: number;
   enabled: boolean;
+  /** A paused release is kept by devices that run or have staged it, and offered to no new device. */
+  paused: boolean;
   message: string | null;
   createdAt: string;
+  /** When a rollout, enabled or paused change last took effect; null if it never changed. */
+  updatedAt: string | null;
 }
 
 export interface CreateReleaseResponse {
@@ -102,6 +106,7 @@ export interface ListReleasesResponse {
 export interface PatchReleaseRequest {
   rolloutPercent?: number;
   enabled?: boolean;
+  paused?: boolean;
 }
 
 export interface RollbackRequest {

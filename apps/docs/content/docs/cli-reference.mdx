@@ -59,15 +59,20 @@ Same as `torq publish --dry-run`: prints the framework id, the requirements, whe
 torq releases [--platform ios|android] [--channel <c>] [--limit 20]
 ```
 
-A table of id, platform, created, rollout, enabled and message, newest first. The limit is at most 100.
+A table of id, platform, created, rollout, state and message, newest first. The state is `live`, `paused` or `stopped`. The limit is at most 100.
 
 ### torq rollout
 
 ```text
-torq rollout <releaseId> (--percent <n> | --stop | --resume)
+torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop | --resume)
 ```
 
-Raises, stops or resumes a rollout. The percentage can only increase.
+Raises a rollout, pauses or unpauses it, or stops or re-enables the release. Give exactly one flag. The percentage can only increase.
+
+- `--pause`: offer the release to no new device. Devices that already run it or have it staged keep it. A stopped release can't be paused.
+- `--unpause`: offer a paused release to its rollout again.
+- `--stop`: offer it to no one. Devices on it move to the next eligible release, or to the embedded bundle, at their next launch.
+- `--resume`: re-enable a stopped release.
 
 ### torq rollback
 

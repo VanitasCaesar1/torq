@@ -397,6 +397,29 @@ async function rolloutScenario(platform: Platform, baseline: string): Promise<vo
     await world.rollout(r6, { percent: 100 });
     assertEqual((await offered()).size, N, "all at 100%");
   });
+  await check("--pause offers nothing to a new install, a device on the release keeps it, --unpause offers it again", async () => {
+    // r6 is at 100% here, so every install is in its rollout. Devices that report r6 as their current update (running
+    // it, or having staged it) are the ones a pause leaves alone.
+    await world.rollout(r6, "pause");
+    const paused = (await world.releases(platform)).find((r) => r.id === r6) as Release;
+    assert(paused.enabled && paused.paused, `r6 after pause: enabled ${paused.enabled}, paused ${paused.paused}`);
+    assertEqual((await offered()).size, 0, "paused: new installs");
+    const holders = await pool(200, 20, (i) => launchBody(platform, ids[i] as string, { currentUpdateId: r6 }));
+    assert(holders.every((a) => a.body.action === "none"), "a device on the paused release is left alone");
+    if (world instanceof CliWorld) {
+      const table = (await world.mustTorq(["releases", "--platform", platform])).stdout;
+      const line = table.split("\n").find((l) => l.startsWith(r6)) ?? "";
+      assert(/\bpaused\b/.test(line), `torq releases shows paused: ${line}`);
+    }
+    await world.rollout(r6, "unpause");
+    assertEqual((await offered()).size, N, "unpaused: all at 100%");
+    await world.rollout(r6, "pause");
+    await world.rollout(r6, "stop");
+    const stopped = await launchBody(platform, ids[0] as string, { currentUpdateId: r6 });
+    assertEqual(stopped.body.action, "rollBackToEmbedded", "a stopped release moves its devices off, paused or not");
+    await world.rollout(r6, "resume");
+    assertEqual((await offered()).size, N, "re-enabled release is live again");
+  });
   await check("rollback --embedded after the rollout offers nothing to a clean install", async () => {
     await world.rollbackEmbedded(platform);
     assertEqual((await launchBody(platform, ids[0] as string)).body.action, "none", "none");

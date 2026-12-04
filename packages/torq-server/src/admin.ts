@@ -15,8 +15,10 @@ interface ReleaseRow {
   bundle_size: number;
   rollout_percent: number;
   enabled: number;
+  paused: number;
   message: string | null;
   created_at: string;
+  updated_at: string | null;
 }
 
 function toRelease(row: ReleaseRow): Release {
@@ -33,8 +35,10 @@ function toRelease(row: ReleaseRow): Release {
     bundleSize: row.bundle_size,
     rolloutPercent: row.rollout_percent,
     enabled: row.enabled === 1,
+    paused: row.paused === 1,
     message: row.message,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -161,27 +165,38 @@ export async function listReleases(env: Env, url: URL): Promise<Response> {
 export async function patchRelease(env: Env, request: Request, id: string): Promise<Response> {
   const body = await readJson(request, { requireJsonType: true });
   if (!isRecord(body)) throw new HttpError("invalid_request", "body must be an object");
-  const { rolloutPercent, enabled } = body;
+  const { rolloutPercent, enabled, paused } = body;
   if (rolloutPercent !== undefined && !isPercent(rolloutPercent)) {
     throw new HttpError("invalid_request", "rolloutPercent must be an integer from 1 to 100");
   }
   if (enabled !== undefined && typeof enabled !== "boolean") {
     throw new HttpError("invalid_request", "enabled must be a boolean");
   }
-  if (rolloutPercent === undefined && enabled === undefined) {
+  if (paused !== undefined && typeof paused !== "boolean") {
+    throw new HttpError("invalid_request", "paused must be a boolean");
+  }
+  if (rolloutPercent === undefined && enabled === undefined && paused === undefined) {
     throw new HttpError("invalid_request", "nothing to change");
   }
   const row = await env.DB.prepare("SELECT * FROM releases WHERE id = ?").bind(id).first<ReleaseRow>();
   if (!row) throw new HttpError("not_found", "no such release");
-  // The early check refuses an obvious decrease without a write. The conditional statements below decide races.
+  // The early checks refuse an obvious decrease or a pause of a stopped release without a write. The conditional
+  // statements below decide races.
   if (rolloutPercent !== undefined && rolloutPercent < row.rollout_percent) {
     throw new HttpError("rollout_decrease", "rolloutPercent may only increase");
   }
+  // A body is checked as a whole: pausing is refused if the release is stopped once the `enabled` part has applied.
+  if (paused === true && (enabled === undefined ? row.enabled === 0 : enabled === false)) {
+    throw new HttpError("conflict", "a stopped release cannot be paused; re-enable it first");
+  }
 
   // Each statement writes only a real change and stamps `updated_at` with it. The raise is conditional, so requests
-  // racing each other can only leave the largest value. A refused raise also blocks the `enabled` change in the same
-  // body, so a refused request writes nothing, as before.
+  // racing each other can only leave the largest value. A refused raise also blocks the `enabled` and `paused`
+  // changes in the same body, so a refused request writes nothing, as before. The statements run in one batch:
+  // rollout, then `enabled`, then `paused`.
   const now = new Date().toISOString();
+  const guard = rolloutPercent === undefined ? "" : " AND rollout_percent <= ?";
+  const guardBind = rolloutPercent === undefined ? [] : [rolloutPercent];
   const statements: D1PreparedStatement[] = [];
   if (rolloutPercent !== undefined) {
     statements.push(
@@ -190,19 +205,31 @@ export async function patchRelease(env: Env, request: Request, id: string): Prom
       ).bind(rolloutPercent, now, id, rolloutPercent),
     );
   }
-  if (enabled !== undefined) {
-    const flag = enabled ? 1 : 0;
+  if (enabled === false) {
     statements.push(
-      rolloutPercent === undefined
-        ? env.DB.prepare("UPDATE releases SET enabled = ?, updated_at = ? WHERE id = ? AND enabled != ?").bind(
-            flag,
-            now,
-            id,
-            flag,
-          )
-        : env.DB.prepare(
-            "UPDATE releases SET enabled = ?, updated_at = ? WHERE id = ? AND enabled != ? AND rollout_percent <= ?",
-          ).bind(flag, now, id, flag, rolloutPercent),
+      env.DB.prepare(`UPDATE releases SET enabled = 0, updated_at = ? WHERE id = ? AND enabled = 1${guard}`).bind(
+        now,
+        id,
+        ...guardBind,
+      ),
+    );
+  } else if (enabled === true) {
+    // Re-enabling makes the release live: it also clears `paused`, unless the same body sets `paused` itself.
+    const change = paused === undefined ? "enabled = 0 OR paused = 1" : "enabled = 0";
+    statements.push(
+      env.DB.prepare(
+        `UPDATE releases SET enabled = 1, paused = 0, updated_at = ? WHERE id = ? AND (${change})${guard}`,
+      ).bind(now, id, ...guardBind),
+    );
+  }
+  if (paused !== undefined) {
+    const flag = paused ? 1 : 0;
+    // Pausing needs a release that is enabled. Unpausing works on any release and leaves `enabled` alone.
+    const live = paused ? " AND enabled = 1" : "";
+    statements.push(
+      env.DB.prepare(
+        `UPDATE releases SET paused = ?, updated_at = ? WHERE id = ? AND paused != ?${live}${guard}`,
+      ).bind(flag, now, id, flag, ...guardBind),
     );
   }
   const results = await env.DB.batch(statements);
@@ -213,6 +240,10 @@ export async function patchRelease(env: Env, request: Request, id: string): Prom
   // another request got there first; an equal value is a no-op.
   if (rolloutPercent !== undefined && results[0]?.meta.changes === 0 && updated.rollout_percent > rolloutPercent) {
     throw new HttpError("rollout_decrease", "rolloutPercent may only increase");
+  }
+  // The release was stopped between the early check and the write.
+  if (paused === true && updated.enabled === 0) {
+    throw new HttpError("conflict", "a stopped release cannot be paused; re-enable it first");
   }
   return json({ release: toRelease(updated) });
 }
@@ -245,7 +276,10 @@ export async function rollback(env: Env, request: Request): Promise<Response> {
     env.DB.prepare(
       "UPDATE releases SET enabled = 0, updated_at = ? WHERE app_id = ? AND platform = ? AND channel = ? AND seq > ? AND enabled = 1",
     ).bind(now, appId, platform, channel, target.seq),
-    env.DB.prepare("UPDATE releases SET enabled = 1, updated_at = ? WHERE id = ? AND enabled = 0").bind(now, to),
+    // Rolling back to a release makes it live, so a paused one is unpaused too.
+    env.DB.prepare(
+      "UPDATE releases SET enabled = 1, paused = 0, updated_at = ? WHERE id = ? AND (enabled = 0 OR paused = 1)",
+    ).bind(now, to),
   ]);
   return json({ disabled: disable?.meta.changes ?? 0, enabledId: to });
 }

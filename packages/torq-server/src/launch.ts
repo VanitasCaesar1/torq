@@ -23,25 +23,33 @@ export function embeddedReleaseId(req: Pick<LaunchRequest, "appId" | "platform" 
   return `embedded:${req.appId}:${req.platform}:${req.channel}`;
 }
 
+const COLUMNS = "id, seq, manifest, signature, bundle_sha256, rollout_percent";
+
 /**
- * The one launch query: the newest enabled releases newer than the binary's `min_seq`,
- * plus, in a parallel read, the device's current release if it is still enabled (one primary-key read), so the
- * `min_seq` floor never rolls back an update the device already runs. Exported for the cost test.
+ * The first read: the newest live (enabled, not paused) releases newer than the binary's `min_seq`. It names its
+ * index, so SQLite can't fall back to an older plan that ignores `paused`. Exported for the plan test.
  */
-export async function queryCandidates(env: Env, req: LaunchRequest) {
-  const columns = "id, seq, manifest, signature, bundle_sha256, rollout_percent";
-  const [newer, current] = await Promise.all([
-    env.DB.prepare(
-      `SELECT ${columns} FROM releases
-       WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND enabled = 1
+export const NEWER_CANDIDATES_SQL = `SELECT ${COLUMNS} FROM releases INDEXED BY releases_target_v2
+       WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND enabled = 1 AND paused = 0
          AND seq > COALESCE(
            (SELECT min_seq FROM binaries
             WHERE app_id = ? AND platform = ? AND framework_id = ? AND binary_version = ?),
            (SELECT COALESCE(MAX(seq), 0) FROM releases))
-       ORDER BY seq DESC LIMIT ${CANDIDATE_LIMIT}`,
-    ).bind(req.appId, req.platform, req.channel, req.frameworkId, req.appId, req.platform, req.frameworkId, req.binaryVersion).all<CandidateRow>(),
+       ORDER BY seq DESC LIMIT ${CANDIDATE_LIMIT}`;
+
+/**
+ * The one launch query: the newest live releases newer than the binary's `min_seq`,
+ * plus, in a parallel read, the device's current release if it is still enabled (one primary-key read), so the
+ * `min_seq` floor never rolls back an update the device already runs. That second read does not look at `paused`,
+ * so a paused release stays the answer for a device that runs it or has it staged. Exported for the cost test.
+ */
+export async function queryCandidates(env: Env, req: LaunchRequest) {
+  const [newer, current] = await Promise.all([
+    env.DB.prepare(NEWER_CANDIDATES_SQL)
+      .bind(req.appId, req.platform, req.channel, req.frameworkId, req.appId, req.platform, req.frameworkId, req.binaryVersion)
+      .all<CandidateRow>(),
     env.DB.prepare(
-      `SELECT ${columns} FROM releases
+      `SELECT ${COLUMNS} FROM releases
        WHERE id = ? AND app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND enabled = 1`,
     ).bind(req.currentUpdateId ?? "", req.appId, req.platform, req.channel, req.frameworkId).all<CandidateRow>(),
   ]);
