@@ -4,7 +4,7 @@ rim, drilled disc, caliper, forged twin spokes with motion ghosts) beside outlin
 Usage: python logo.py <font dir> <out.json> ["A · Saira Expanded Bold Italic"]
 The font dir holds Saira-Italic[wdth,wght].ttf, Archivo-Italic[wdth,wght].ttf and Michroma-Regular.ttf from
 github.com/google/fonts (OFL). Needs fonttools, numpy and opencv-python. With a variant name it rewrites
-components/logo.tsx and the static logo SVGs."""
+components/logo.tsx, the static logo SVGs and the favicon, app/icon.svg."""
 import json, math, re, sys
 import cv2
 import numpy as np
@@ -341,7 +341,7 @@ def build(font, text, size_k=1.08, slant_deg=None, track=0.0, streaks=True, thet
                         minx = min(minx, a)
                     run = None
     vb = (min(0, minx) - 2, 8, end + 2 - (min(0, minx) - 2), 82)
-    return dict(ys=(min(py for p in polys for _, py in p), max(py for p in polys for _, py in p)), letters=letters, wheel=render(wheel_items), items=wheel_items, spokes=wheel.spokes_d, streaks=sl, vb=vb)
+    return dict(ys=(min(py for p in polys for _, py in p), max(py for p in polys for _, py in p)), letters=letters, wheel=render(wheel_items), items=wheel_items, spokes=wheel.spokes_d, streaks=sl, vb=vb, slant=wheel_t, theta=theta)
 
 
 fonts = {
@@ -418,3 +418,32 @@ export function Logo({{ className = 'h-6 w-auto' }}: {{ className?: string }}) {
                          ('assets/logo-blue.svg', '#1d5cff', '#0b1020')]:
         static(fg, ac, name)
     print('viewBox', vb, 'aspect', round(aspect, 3))
+
+    # Favicon: the wheel alone, white on a navy tile with a Torq-blue stripe. It leaves out the motion ghosts and the
+    # drilled holes, which are noise at 16 to 32 pixels.
+    def icon(size=64, pad=7, fg='#ffffff', ac='#5b8cff', tile='#0b1020'):
+        def page_pts(items):
+            return [tuple(map(float, q.split())) for it in items if it[0] in ('ink', 'mid', 'faint')
+                    for seg in it[1].split('M')[1:] for q in seg.replace('Z', '').split('L')]
+        pts = page_pts(Wheel(0, 0, 1, 0, v['slant'], v['theta']).build(False))
+        x0, x1 = min(q[0] for q in pts), max(q[0] for q in pts)
+        y0, y1 = min(q[1] for q in pts), max(q[1] for q in pts)
+        s = (size - 2 * pad) / max(x1 - x0, y1 - y0)
+        cy = size / 2 - s * (y0 + y1) / 2
+        w = Wheel(size / 2 - s * (x0 + x1) / 2, cy, s, cy, v['slant'], v['theta'])
+        items = []
+        for it in w.build(False):
+            if it[0] in ('ink', 'mid', 'faint'):  # page units: one decimal is plenty
+                it = (it[0], re.sub(r'(\d+\.\d)\d+', r'\1', it[1])) + tuple(it[2:])
+            elif it[0] == 'g' and it[3] and it[3][0][0] == 'disc':
+                it = it[:3] + ([('disc', 'z'.join(it[3][0][1].split('z')[:2]) + 'z', 'evenodd')],)
+            items.append(it)
+        paint = {'ink': f'fill="{fg}"', 'mid': f'fill="{fg}" fill-opacity=".6"', 'faint': f'fill="{fg}" fill-opacity=".12"',
+                 'disc': f'fill="{fg}" fill-opacity=".3"', 'accent': f'fill="{ac}"', 'spin': ''}
+        body = render(items, lambda c: paint[c]).replace('<circle r="1" fill="none"/>', '').replace('<g >', '<g>')
+        body = re.sub(r'<g>(.*?)</g>', r'\1', body)
+        body = body.replace('<use href="#torq-spokes" ', f'<path d="{w.spokes_d}" ')
+        open(ROOT + 'apps/docs/app/icon.svg', 'w').write(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">\n  <title>Torq</title>\n'
+            f'  <rect width="{size}" height="{size}" rx="15" fill="{tile}"/>\n  {body}\n</svg>\n')
+    icon()

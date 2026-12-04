@@ -90,8 +90,9 @@ Next's dev server rewrites `apps/docs/next-env.d.ts`. Don't commit that change.
 Both are generated, so change the script and run it again rather than editing the output by hand.
 
 - **Logo:** `apps/docs/scripts/logo.py` outlines the wordmark from Saira Expanded Bold Italic and draws the O as a
-  wheel. With a variant name it rewrites `apps/docs/components/logo.tsx`, `apps/docs/public/logo*.svg` and
-  `assets/logo*.svg`. The script's docstring lists the fonts and packages it needs.
+  wheel. With a variant name it rewrites `apps/docs/components/logo.tsx`, `apps/docs/public/logo*.svg`,
+  `assets/logo*.svg` and the favicon, `apps/docs/app/icon.svg`. Format `logo.tsx` with the Prettier command above
+  afterwards. The script's docstring lists the fonts and packages it needs.
 - **Hero clip:** `apps/docs/scripts/car-lines.py` traces the car clip into line art. The source clip, its licence and
   the full recipe are in [apps/docs/public/video/README.md](apps/docs/public/video/README.md).
 
