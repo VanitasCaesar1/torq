@@ -64,6 +64,18 @@ const reasonPaths = {
     'M7.5 3a1.5 1.5 0 0 1 3 0v11.5a1.5 1.5 0 0 1-3 0V3Z',
     'M2 9.5a1.5 1.5 0 0 1 3 0v5a1.5 1.5 0 0 1-3 0v-5ZM13 6.5a1.5 1.5 0 0 1 3 0v8a1.5 1.5 0 0 1-3 0v-8Z',
   ],
+  // A quarter of a circle filled in, for staged rollouts.
+  rollout: ['M9 1.5A7.5 7.5 0 0 1 16.5 9H9V1.5Z', 'M9 1.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15Z'],
+  // A check on a shield, for signed updates.
+  signed: [
+    'M12.03 6.97a.75.75 0 0 1 0 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-1.5-1.5a.75.75 0 1 1 1.06-1.06l.97.97 2.97-2.97a.75.75 0 0 1 1.06 0Z',
+    'M9 1.25 14.75 3.4v4.85c0 3.7-2.4 6.8-5.75 8.1-3.35-1.3-5.75-4.4-5.75-8.1V3.4L9 1.25Z',
+  ],
+  // Two arrowheads pointing back, for the automatic rollback.
+  rollback: [
+    'M8.5 4.3v9.4a.6.6 0 0 1-.97.47L1.95 9.47a.6.6 0 0 1 0-.94l5.58-4.7a.6.6 0 0 1 .97.47Z',
+    'M16 4.3v9.4a.6.6 0 0 1-.97.47L9.45 9.47a.6.6 0 0 1 0-.94l5.58-4.7a.6.6 0 0 1 .97.47Z',
+  ],
   // A cloud over a ledge, for your own Cloudflare account.
   cloud: [
     'M9 2.5a4.25 4.25 0 0 0-4.07 3.04A3.5 3.5 0 0 0 5.5 12.5h7a3.75 3.75 0 0 0 .56-7.46A4.25 4.25 0 0 0 9 2.5Z',

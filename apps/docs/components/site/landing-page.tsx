@@ -19,6 +19,7 @@ export function LandingPage() {
       <Hero />
       <OneUpdate id="how-it-works" />
       <Why />
+      <Proof />
       <CodeSample />
       <Closing />
     </>
@@ -30,14 +31,33 @@ function Why() {
     {
       icon: 'update',
       title: 'Updates without a store release',
-      detail: 'Ship a JavaScript fix to iOS and Android with one command, or roll out to 10% first.',
+      detail: 'Ship a JavaScript fix to iOS and Android with one command. Devices run it on their next launch.',
+    },
+    {
+      icon: 'rollout',
+      title: 'Rollouts you control',
+      detail:
+        'Start at 10%, raise it, pause it, resume it. Raising only adds devices, so nobody flips between versions.',
+    },
+    {
+      icon: 'signed',
+      title: 'Signed end to end',
+      detail:
+        'Every bundle is signed with your P-256 key. Devices check the signature, the SHA-256 and the bytecode version before it runs.',
+    },
+    {
+      icon: 'rollback',
+      title: 'Rolls itself back',
+      detail:
+        'A device whose update fails goes back to its last good bundle on its own, and tells your server why it failed.',
     },
     {
       icon: 'health',
       title: 'Health you can read',
       detail: (
         <>
-          Downloads, healthy launches, failures and their reasons, per release and per day, from <code>torq insights</code>.
+          Downloads, healthy launches, failures and their reasons, per release and per day, from{' '}
+          <code>torq insights</code>.
         </>
       ),
     },
@@ -51,7 +71,8 @@ function Why() {
     <section className={styles.band} id="why">
       <div className={`${styles.col} ${styles.sectionTop}`}>
         <div className={styles.featureHead}>
-          <h2>Built to be cheap to run</h2>
+          <h2>Everything a release needs</h2>
+          <p>Signing, staged rollouts, rollback and counts, deployed to your own Cloudflare account.</p>
         </div>
         <div className={`${styles.ruled} ${styles.three}`}>
           {reasons.map((reason) => (
@@ -59,6 +80,56 @@ function Why() {
               <ReasonIcon name={reason.icon} />
               <h3>{reason.title}</h3>
               <p>{reason.detail}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+const repo = 'https://github.com/VanitasCaesar1/torq'
+
+/** What has been checked, with the numbers, and where to read the results. */
+function Proof() {
+  const facts = [
+    {
+      figure: '138/138',
+      title: 'End-to-end checks pass',
+      detail:
+        'The built Worker, the real torq CLI on a fresh NitroUI app, and the Swift and Kotlin code that runs on devices.',
+    },
+    {
+      figure: 'iOS + Android',
+      title: 'Release builds, real server',
+      detail:
+        'Updates, crash fallbacks and rollbacks run on the iOS Simulator and the Android Emulator against a live Cloudflare deployment.',
+    },
+    {
+      figure: 'MIT',
+      title: 'Open source, nothing hosted',
+      detail: 'No accounts, no Torq servers and no telemetry to us. You can read every line that touches your users.',
+    },
+  ]
+  return (
+    <section className={styles.band} id="proof">
+      <div className={`${styles.col} ${styles.sectionTop}`}>
+        <div className={styles.featureHead}>
+          <h2>Checked before you trust it</h2>
+          <p>
+            The harness and its latest results are in the repository.{' '}
+            <a className={styles.textLink} href={`${repo}/blob/main/e2e/RESULTS.md`}>
+              Read the results
+            </a>
+            .
+          </p>
+        </div>
+        <div className={`${styles.ruled} ${styles.three}`}>
+          {facts.map((fact) => (
+            <div key={fact.title} className={styles.lesson}>
+              <p className={styles.figure}>{fact.figure}</p>
+              <h3>{fact.title}</h3>
+              <p>{fact.detail}</p>
             </div>
           ))}
         </div>
