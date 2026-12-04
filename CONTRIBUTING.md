@@ -93,8 +93,9 @@ Both are generated, so change the script and run it again rather than editing th
   wheel. With a variant name it rewrites `apps/docs/components/logo.tsx`, `apps/docs/public/logo*.svg`,
   `assets/logo*.svg` and the favicon, `apps/docs/app/icon.svg`. Format `logo.tsx` with the Prettier command above
   afterwards. The script's docstring lists the fonts and packages it needs.
-- **Hero clip:** `apps/docs/scripts/car-lines.py` traces the car clip into line art. The source clip, its licence and
-  the full recipe are in [apps/docs/public/video/README.md](apps/docs/public/video/README.md).
+- **Hero clip:** `apps/docs/scripts/car-loop.py` holds the car still on its wheels and joins the clip into a seamless
+  loop, and `apps/docs/scripts/car-lines.py` traces it into line art. The source clip, its licence and the full recipe
+  are in [apps/docs/public/video/README.md](apps/docs/public/video/README.md).
 
 ## Issues
 
