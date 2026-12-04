@@ -78,7 +78,7 @@ Four packages, one repo:
   verifies and stores updates, loads the right bundle at launch and falls back when an update fails.
 - [`torq-cli`](packages/torq-cli) (command `torq`): deploys the server, builds, signs and publishes updates, and runs
   rollouts, rollbacks and insights.
-- [`torq-server`](packages/torq-server): the Cloudflare Worker, bundled into the CLI.
+- [`torq-server`](packages/torq-server): the device and console Workers, bundled into the CLI.
 - [`torq-protocol`](packages/torq-protocol): the manifest format, signing and shared types.
 
 ## Set up an existing app
@@ -89,7 +89,7 @@ x64), and `bunx wrangler@4.170.0 login` done.
 1. `bun add nitro-ui-torq` and `bun add -d torq-cli`.
 2. `bunx torq init` writes `torq.json`, a primary and a backup signing key in `.torq/` (ignored by git), and the
    framework pin.
-3. `bunx torq deploy` creates the database, bucket and Worker, then prints a config block for `Info.plist` and one for
+3. `bunx torq deploy` creates the database, bucket and two Workers (device and console), then prints a config block for `Info.plist` and one for
    `AndroidManifest.xml`.
 4. Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change `MainActivity` to extend
    `TorqActivity`, and wrap the root component in `<TorqProvider>`.

@@ -5,20 +5,42 @@ description: "What torq deploy creates, what it costs on the Cloudflare free tie
 
 Torq hosts nothing. Each developer deploys the server to their own Cloudflare account. One deployment serves your own apps; there are no accounts, billing or tenants.
 
+## Two Workers
+
+A Torq server is two Workers that share one D1 database and one R2 bucket:
+
+- **The device Worker**, named `<workerName>` (default `torq`). Your apps and the CLI call it: `/v1/launch`, `/v1/bundles/:sha256` and `/v1/admin/*`. It has no runtime dependencies, so every app launch stays small and fast. Its address is the `server` in `torq.json`, and the one compiled into your binaries.
+- **The console Worker**, named `<workerName>-console`. It serves the Torq Console's files and its own routes. For now that is a placeholder page and `/v1/health`. Its address is the `console` in `torq.json`. It reaches the device Worker through a service binding named `DEVICE`, because a Worker cannot fetch another Worker on its own domain by URL.
+
+Both Workers answer `/v1/health` with `{ ok, version, schema }`. `schema` is the number of the newest database migration the Worker was built with. Requests for the console's static files do not count toward the daily request limit.
+
 ## What deploy creates
 
 `torq deploy` runs `bunx wrangler@4.170.0` and fails with the wrangler output on any error:
 
-1. Checks you are logged in (`whoami`).
-2. Creates a D1 database named after `workerName` (default `torq`) if it is missing.
-3. Creates an R2 bucket named `<workerName>-bundles` if it is missing. If R2 is not enabled, it prints how to enable it in the Cloudflare dashboard.
-4. Writes `.torq/server/wrangler.jsonc` and copies the bundled `worker.js` and `migrations/` next to it.
-5. Applies the database migrations with `d1 migrations apply DB --remote`.
-6. Deploys the Worker and reads its `workers.dev` URL.
-7. Generates a 32-byte admin token if `.torq/admin-token` is missing, saves it and stores it as the Worker secret `TORQ_ADMIN_TOKEN`.
-8. Saves the URL to `torq.json` and prints the `Info.plist` and `AndroidManifest.xml` blocks.
+1. Reads the deployed device Worker's `/v1/health`, when `torq.json` has a `server`. If its `schema` is higher than the newest migration this `torq-cli` carries, deploy stops, so an older CLI cannot put older code on a database that newer code already migrated. A server that reports no `schema` counts as 2. If the server cannot be read, deploy stops and names `--force`. `torq deploy --force` skips the check. A first deploy has no `server` and skips it.
+2. Checks you are logged in (`whoami`).
+3. Creates a D1 database named after `workerName` (default `torq`) if it is missing.
+4. Creates an R2 bucket named `<workerName>-bundles` if it is missing. If R2 is not enabled, it prints how to enable it in the Cloudflare dashboard.
+5. Writes `.torq/server/` for the device Worker (`wrangler.jsonc`, `worker.js` and `migrations/`) and `.torq/console/` for the console Worker (`wrangler.jsonc`, `console.js` and `assets/`).
+6. Applies the database migrations with `d1 migrations apply DB --remote`. They only add tables and columns, so a running device Worker keeps serving.
+7. Deploys the device Worker, then the console Worker. The order matters: the console's `DEVICE` binding needs the device Worker to exist.
+8. Generates a 32-byte admin token if `.torq/admin-token` is missing, saves it and stores it as the secret `TORQ_ADMIN_TOKEN` on both Workers.
+9. Creates the console Worker's secret `TORQ_AUTH_SECRET` (32 random bytes) if `secret list` does not show it. It is created once and kept only in Cloudflare, so a redeploy does not end anyone's session. Nothing prints it.
+10. Saves both URLs to `torq.json` as `server` and `console`, and prints the `Info.plist` and `AndroidManifest.xml` blocks.
 
-Run it again to deploy a new server version. Existing databases and buckets are reused.
+Run it again to deploy a new server version. Existing databases, buckets and secrets are reused.
+
+## Use your own domain
+
+```sh
+bunx torq deploy --domain torq.example.com
+```
+
+This serves the device Worker at `torq.example.com` and the console Worker at `console.torq.example.com`, as Cloudflare custom domains. The domain's zone must be on your Cloudflare account. Deploy saves `https://torq.example.com` as `server` and `https://console.torq.example.com` as `console`, and prints the config blocks with the custom domain.
+
+- **Set the domain before your first store build.** The server URL is compiled into each binary, so changing it later means a new build.
+- **Pass `--domain` on every deploy.** Deploy does not remember it, and without it `server` and `console` in `torq.json` are set to the `workers.dev` addresses again.
 
 ## Cost on the free tier
 
@@ -55,7 +77,7 @@ Anyone can call `/v1/launch`. Events are aggregated and only accepted for real r
 
 ## Rotate the admin token
 
-Run `wrangler secret put TORQ_ADMIN_TOKEN` with a new value and save it in `.torq/admin-token` or `TORQ_ADMIN_TOKEN`.
+Run `wrangler secret put TORQ_ADMIN_TOKEN` with a new value in `.torq/server` and again in `.torq/console`, because both Workers check it. Save it in `.torq/admin-token` or `TORQ_ADMIN_TOKEN`. A later `torq deploy` stores the token it finds on both Workers.
 
 ## Remove a wrong binary row
 

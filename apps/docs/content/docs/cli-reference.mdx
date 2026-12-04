@@ -11,7 +11,7 @@ The `torq` command runs on Bun. Run `torq <command> --help` for a command's opti
 { "appId": "fieldnotes", "channel": "production", "server": null, "workerName": "torq" }
 ```
 
-`server` is set by `torq deploy`. `workerName` names the Worker, the D1 database and the bucket (`<workerName>-bundles`).
+`server` and `console` are set by `torq deploy`: the device Worker's URL and the console Worker's URL. `workerName` names the device Worker, the D1 database and the bucket (`<workerName>-bundles`). The console Worker is `<workerName>-console`.
 
 ## Commands
 
@@ -27,7 +27,14 @@ Writes `src/torq-framework-pin.ts` (next to the app entry) from the installed Re
 
 ### torq deploy
 
-Creates the D1 database, R2 bucket and Worker, applies migrations, sets the admin token, saves the server URL and prints the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
+```text
+torq deploy [--domain <host>] [--force]
+```
+
+Creates the D1 database and R2 bucket, applies migrations, deploys the device Worker and then the console Worker, sets the admin token on both, creates the console's `TORQ_AUTH_SECRET` once, saves `server` and `console` to `torq.json` and prints the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
+
+- `--domain <host>`: serve the device Worker at `<host>` and the console Worker at `console.<host>`, as Cloudflare custom domains, and save those URLs. `<host>` is a bare host name such as `torq.example.com`. Pass it on every deploy.
+- `--force`: skip the check that stops a deploy when the deployed server is newer than this `torq-cli` (its `/v1/health` `schema` is higher than the newest migration the CLI carries), or cannot be read. Without it, deploy never puts older code on a newer server.
 
 ### torq publish
 
@@ -87,4 +94,5 @@ One table per release with the columns day, downloaded, applied, active, failed,
 | `.torq/public-key.txt` | deploy | The public key written into the config blocks. |
 | `.torq/backup-public-key.txt` | deploy | The backup public key, listed beside the primary. |
 | `.torq/backup-private-key.pem` | none (keep offline) | The backup signing key. |
-| `.torq/server/` | deploy | The generated Wrangler project. |
+| `.torq/server/` | deploy | The generated Wrangler project for the device Worker. |
+| `.torq/console/` | deploy | The generated Wrangler project for the console Worker. |

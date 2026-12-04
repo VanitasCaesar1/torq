@@ -126,8 +126,8 @@ it, how many run it, and how many went back because it failed.
     1.  runs `bun add nitro-ui-torq` and `bun add -d torq-cli`;
     2.  runs `bunx torq init`, which writes `torq.json` and two signing key pairs
         (primary and backup);
-    3.  runs `bunx torq deploy`, which creates the database, bucket and Worker
-        and prints the config blocks for `Info.plist` and
+    3.  runs `bunx torq deploy`, which creates the database, bucket and two
+        Workers (device and console) and prints the config blocks for `Info.plist` and
         `AndroidManifest.xml`, filled with the server URL, app id, channel and
         both public keys;
     4.  pastes both blocks, adds `registerTorqLoader()` to `AppDelegate.swift`,
@@ -348,12 +348,20 @@ signature: base64url (no padding) of the 64-byte IEEE P1363 encoding (r || s,
 
 ### Server
 
-One Worker (`torq-server`), one D1 database, one R2 bucket. Only the app and the
-CLI call it, so it sends no CORS headers.
+Two Workers (`torq-server`) share one D1 database and one R2 bucket. The device
+Worker (`<workerName>`) serves everything below; only the app and the CLI call
+it, so it sends no CORS headers. The console Worker (`<workerName>-console`)
+serves the Torq Console's static files and its own `/v1/*` routes, and today
+answers only `/v1/health` (see `dashboard.md`). It reaches the device Worker
+through a service binding, `DEVICE`. The device Worker has no runtime
+dependencies and none of the console's code.
 
 #### Public endpoints
 
-*   `GET /v1/health` returns `{ "ok": true, "version": "<package version>" }`.
+*   `GET /v1/health` returns `{ "ok": true, "version": "<package version>",
+    "schema": <n> }`. `schema` is the highest migration number the Worker was
+    built with. Both Workers answer it. A v4.1 server leaves `schema` out, which
+    counts as 2.
 *   `POST /v1/launch`: the update check and queued events in one request.
     Request:
 
@@ -486,7 +494,7 @@ Errors are `{ "error": "<code>", "message": "<text>" }` with status 400
 `forbidden`, `conflict`, `payload_too_large` and `rate_limited` are reserved:
 the device Worker does not send them yet.
 
-#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql` and `0003_release_state.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql` and `0004_accounts.sql`)
 
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
@@ -498,8 +506,14 @@ afterwards reach it as usual.
 `enabled` flag first changes), `releases.paused` (INTEGER NOT NULL DEFAULT 0;
 nothing reads or writes it yet) and the index `releases_target_v2` on
 `(app_id, platform, channel, framework_id, enabled, paused, seq)`. It only adds,
-so a running Worker keeps working while it is applied. The listing below is the
-`0001` shape.
+so a running Worker keeps working while it is applied.
+
+`0004` adds the tables the console needs: `members`, `claims`, `invites`,
+`audit`, `settings`, `project_settings`, and the built-in sign-in's `users`,
+`passkeys`, `sessions` and `auth_challenges`. It touches no existing table and
+seeds no row. The device Worker does not read any of them.
+
+The listing below is the `0001` shape.
 
 ```text
 CREATE TABLE releases (
@@ -973,26 +987,47 @@ string }`.
     `// pinned: react@19.3.0 nitro-ui-core@0.3.0 ...` header. Adds
     `import './torq-framework-pin'` as the first line of the entry unless it is
     there. Run it again after upgrading React or NitroUI.
-*   `torq deploy`: runs `bunx wrangler@4.170.0` with these steps, failing with
-    the wrangler output on any error:
-    1.  `whoami` (exit code only).
-    2.  `d1 list --json`; if there is no `<workerName>` database,
+*   `torq deploy [--domain <host>] [--force]`: runs `bunx wrangler@4.170.0` with
+    these steps, failing with the wrangler output on any error:
+    1.  If `torq.json` has a `server`, `GET <server>/v1/health`. If its `schema`
+        is higher than the highest migration number the CLI carries (a missing
+        `schema` counts as 2), stop: older code must not replace newer code.
+        If the request fails or is not 2xx, stop and name `--force`. `--force`
+        skips this step. A first deploy has no `server` and skips it.
+    2.  `whoami` (exit code only).
+    3.  `d1 list --json`; if there is no `<workerName>` database,
         `d1 create <workerName>`. Read its `uuid` from `d1 list --json`.
-    3.  `r2 bucket list`; if `<workerName>-bundles` is missing,
+    4.  `r2 bucket list`; if `<workerName>-bundles` is missing,
         `r2 bucket create <workerName>-bundles`. If wrangler says R2 is not
         enabled, print how to enable it in the dashboard.
-    4.  Write `.torq/server/wrangler.jsonc` (name, `main: "worker.js"`,
+    5.  Write `.torq/server/wrangler.jsonc` (name, `main: "worker.js"`,
         `compatibility_date: "2026-11-01"`, D1 binding `DB` with
         `migrations_dir: "migrations"`, R2 binding `BUNDLES`) and copy the
-        bundled `worker.js` and `migrations/` next to it.
-    5.  `d1 migrations apply DB --remote`.
-    6.  `deploy`; read the URL with `/https:\/\/\S+\.workers\.dev/`.
-    7.  If `.torq/admin-token` is missing, generate 32 random bytes as hex and
-        save it. Pipe it to `secret put TORQ_ADMIN_TOKEN`.
-    8.  Save the URL to `torq.json` and print the `Info.plist` and
-        `AndroidManifest.xml` blocks. Both blocks list both `"<keyId>:<spki>"`
-        entries (the `PublicKeys` array and `dev.torq.PUBLIC_KEYS`); the backup
-        one is read from `backup-public-key.txt`, which stays local.
+        bundled `worker.js` and `migrations/` next to it. Write
+        `.torq/console/wrangler.jsonc` (name `<workerName>-console`,
+        `main: "console.js"`, `compatibility_flags: ["nodejs_compat"]`, the same
+        D1 and R2 bindings, the service binding `DEVICE` to `<workerName>`, and
+        `assets` with `binding: "ASSETS"`, `not_found_handling:
+        "single-page-application"` and `run_worker_first: ["/v1/*"]`) and copy
+        `console.js` and `assets/` next to it. Both configs come from
+        `packages/torq-cli/src/wrangler-config.ts`. With `--domain <host>` each
+        also gets a `routes` entry with `custom_domain: true`: `<host>` for the
+        device Worker and `console.<host>` for the console Worker.
+    6.  `d1 migrations apply DB --remote`, in `.torq/server`.
+    7.  `deploy` in `.torq/server`, then `deploy` in `.torq/console`. Read each
+        URL with `/https:\/\/\S+\.workers\.dev/`; with `--domain` they are
+        `https://<host>` and `https://console.<host>`.
+    8.  If `.torq/admin-token` is missing, generate 32 random bytes as hex and
+        save it. Pipe it to `secret put TORQ_ADMIN_TOKEN` in both directories.
+    9.  `secret list --format json` in `.torq/console`. If `TORQ_AUTH_SECRET` is
+        missing, pipe 32 random bytes (base64url) to `secret put
+        TORQ_AUTH_SECRET`. It is created once and is never printed or saved to
+        disk.
+    10. Save the device URL as `server` and the console URL as `console` in
+        `torq.json`, and print the `Info.plist` and `AndroidManifest.xml`
+        blocks. Both blocks list both `"<keyId>:<spki>"` entries (the
+        `PublicKeys` array and `dev.torq.PUBLIC_KEYS`); the backup one is read
+        from `backup-public-key.txt`, which stays local.
 *   `torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
     [--message <m>] [--force] [--dry-run]`.
 *   `torq doctor`: same as `torq publish --dry-run`. It also prints

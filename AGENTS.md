@@ -12,7 +12,8 @@ last good bundle when an update fails in its first 5 seconds.
 ## Map
 
 - `packages/torq-protocol`: manifest format, signing, shared types. Private; bundled into the CLI.
-- `packages/torq-server`: the Cloudflare Worker (D1 + R2) and its migrations. Private; bundled into the CLI.
+- `packages/torq-server`: the device Worker and the console Worker (both on one D1 + R2) and the migrations. Private;
+  bundled into the CLI.
 - `packages/torq-cli`: the `torq` command. Published to npm as `torq-cli`.
 - `packages/nitro-ui-torq`: the Swift and Kotlin native module and `<TorqProvider>`. Published as `nitro-ui-torq`.
 - `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
@@ -25,6 +26,7 @@ last good bundle when an update fails in its first 5 seconds.
 bun install
 bun run typecheck                                            # tsc -b across the workspace
 bun run test                                                 # unit tests; the server's run in the Workers runtime
+bun run --cwd packages/torq-server size                      # build both Workers; hold worker.js to its size limit
 swift test --package-path packages/nitro-ui-torq/tests/swift # iOS native store and verification
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android native store and verification
 bun run smoke:pack                                           # pack both packages and install them into a fresh app
