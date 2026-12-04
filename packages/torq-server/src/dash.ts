@@ -1,5 +1,6 @@
 // The console API under /v1/dash/ (dashboard.md, "Console API"). Each route names its row in the permission table.
 import type { LinkResponse, MeResponse } from 'torq-protocol'
+import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
 import type { ConsoleEnv } from './env'
 import { randomToken, sha256Url } from './encoding'
 import { HttpError, errorResponse, json, methodNotAllowed } from './http'
@@ -94,6 +95,12 @@ async function makeLink({ env, request, url }: DashContext, purpose: 'owner' | '
 
 export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/me$/, action: 'read', handler: me },
+  { method: 'GET', pattern: /^\/v1\/dash\/projects$/, action: 'read', handler: projects },
+  { method: 'GET', pattern: /^\/v1\/dash\/releases$/, action: 'read', handler: releases },
+  { method: 'GET', pattern: /^\/v1\/dash\/channel-days$/, action: 'read', handler: channelDays },
+  { method: 'GET', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'read', handler: release },
+  { method: 'GET', pattern: /^\/v1\/dash\/binaries$/, action: 'read', handler: binaries },
+  { method: 'GET', pattern: /^\/v1\/dash\/audit$/, action: 'read', handler: audit },
   { method: 'POST', pattern: /^\/v1\/dash\/claim$/, action: 'owner.claim', handler: (c) => makeLink(c, 'owner') },
   { method: 'POST', pattern: /^\/v1\/dash\/recover$/, action: 'owner.claim', handler: (c) => makeLink(c, 'recover') },
 ]
