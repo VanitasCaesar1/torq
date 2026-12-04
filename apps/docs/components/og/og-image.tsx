@@ -28,7 +28,7 @@ export async function renderOgImage(content: OgContent) {
         style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '56px 64px', width: 680 }}
       >
         {/* The logo's box has a little padding, so pull it left to line up with the text below. */}
-        <img src={logo} width={(52 * 205) / 93} height={52} alt="" style={{ marginLeft: -10 }} />
+        <img src={logo} width={Math.round(52 * 3.755)} height={52} alt="" style={{ marginLeft: -10 }} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div
             style={{
