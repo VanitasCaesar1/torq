@@ -65,6 +65,8 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   characters, with the why in the body. Every commit builds and passes the checks.
 - Use `.github/pull_request_template.md` and the issue templates. Say which checks you ran and what you did not
   verify, and link issues with `Fixes #n`.
+- Use the Git identity of the person you work for. No AI author or co-author: no `Co-authored-by` trailer for an AI,
+  and no "Generated with" line in commits or pull request descriptions.
 - Commit, push, open, merge or close pull requests only when the person you work for asks. Never push to `main` or
   force-push a shared branch.
 - The same goes for issues: open, comment on, label or close one only when asked. When you find something worth
