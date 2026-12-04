@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in Torq does not work as the docs say.
+labels: [bug, "triage: pending"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One problem per issue, and please search open and closed issues first.
+        A security problem (running unsigned code, leaking a key, bypassing a check) goes to the owner privately: use "Report a vulnerability" on the Security tab instead.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you saw, including any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. torq publish --rollout 10
+        2. Launch the app twice
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: torq-cli, nitro-ui-torq, NitroUI and Bun.
+      placeholder: torq-cli 0.1.0, nitro-ui-torq 0.1.0, nitro-ui 0.3.0, bun 1.4.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - iOS device
+        - iOS Simulator
+        - Android device
+        - Android Emulator
+        - CLI or server only
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of torq doctor
+      description: Remove any secrets before you paste.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and insights
+      description: Device logs, `torq insights --json` for the release, or the server's response.
+      render: text
