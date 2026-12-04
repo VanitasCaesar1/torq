@@ -1,0 +1,70 @@
+/* Adapted from the NitroUI docs site (MIT, Margelo); see apps/docs/THIRD_PARTY_NOTICES.md. */
+/* The landing page's code sample section. Tokens come from .site in site.module.css. */
+
+/* ---------- The code card ---------- */
+.card {
+  /* Syntax colours from the site palette: blue keywords, brown strings, plain ink for names. */
+  --syn-key: var(--accent-text);
+  --syn-fn: #5c3a28;
+  --syn-str: #9c5a1c;
+  --syn-punct: #b3a396;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  overflow: hidden;
+  min-width: 0;
+}
+:global(.dark) .card {
+  --syn-fn: #ecd3b8;
+  --syn-str: #e0b07a;
+  --syn-punct: #6e5d53;
+}
+.code {
+  margin: 0;
+  padding: 18px 0;
+  overflow-x: auto;
+  font-family: var(--font-code);
+  font-size: 12.5px;
+  line-height: 1.75;
+  tab-size: 2;
+}
+.line {
+  display: block;
+  padding-inline: 20px;
+  white-space: pre;
+}
+.k {
+  color: var(--syn-key);
+}
+.s {
+  color: var(--syn-str);
+}
+.t {
+  color: var(--syn-fn);
+  /* 500 is the heaviest weight of IBM Plex Mono the site loads, so it renders true rather than faux bold. */
+  font-weight: 500;
+}
+.p {
+  color: var(--syn-punct);
+}
+.f {
+  color: var(--syn-fn);
+  font-weight: 500;
+}
+
+/* ---------- The landing page's section: the copy on the left, a wider code column ---------- */
+.landing {
+  display: grid;
+  gap: 48px;
+  align-items: center;
+}
+@media (min-width: 900px) {
+  .landing {
+    /* The code column is only as wide as its longest line. */
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 64px;
+  }
+}
+.landing > * {
+  min-width: 0;
+}
