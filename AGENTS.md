@@ -51,8 +51,8 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   `bunx prettier --single-quote --no-semi --print-width 120 --write <files>`.
 - Comments and docs: plain, short sentences that say what the code does and why.
 - Behaviour changes update the matching page in `apps/docs/content/docs` in the same change.
-- The logo (`apps/docs/scripts/logo.py`) and the hero clip (`apps/docs/scripts/car-lines.py`) are generated. Change
-  the script, not its output.
+- The logo (`apps/docs/scripts/logo.py`) and the hero clip (`apps/docs/scripts/car-loop.py` and `car-lines.py`) are
+  generated. Change the script, not its output.
 - Only `bun e2e/run.ts --update-results` rewrites `e2e/RESULTS.md`. Do not edit it by hand.
 - Next's dev server rewrites `apps/docs/next-env.d.ts`; don't commit that change.
 - Releases to npm are made by the owner ([RELEASING.md](RELEASING.md)). Do not publish.
