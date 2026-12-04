@@ -19,17 +19,17 @@ export interface HeroVideo {
  * the page's blue and white in the page's background, done with blend modes
  * so the browser does the work every frame.
  *
- * The page opens on the small poster. The clip itself starts loading once the
- * page has finished loading and the browser is idle, or earlier if a pointer
- * is already over its hero, and its sharp first
- * frame then replaces the poster. It plays, muted and looping, only while a
- * mouse or pen pointer is over its hero, and pauses where it is when the
- * pointer leaves or the tab is hidden. With reduced motion it never plays.
+ * The page opens on the poster, which is the clip's first frame. Once the page
+ * has loaded and the browser is idle, the clip loads and loops, muted, for as
+ * long as it is on screen. It pauses where it is when it scrolls away or the
+ * tab is hidden, and picks up from there when it comes back. With reduced
+ * motion it never plays and shows its first frame.
  *
  * While the clip is paused, an image of the paused frame stands in for it.
  * Safari can discard a paused video's picture while its tab is hidden and does
  * not draw it again when the tab comes back, which left the hero a flat blue.
- * An image it can always draw again.
+ * An image it can always draw again. The clip takes over from the image only
+ * once it has drawn a new frame, so resuming never flashes.
  */
 export function TintedVideo({ video }: { video: HeroVideo }) {
   const boxRef = useRef<HTMLDivElement>(null)
@@ -40,8 +40,7 @@ export function TintedVideo({ video }: { video: HeroVideo }) {
     const box = boxRef.current
     const element = ref.current
     const still = stillRef.current
-    const hero = box?.closest('[data-hero]')
-    if (!box || !element || !still || !(hero instanceof HTMLElement)) return
+    if (!box || !element || !still) return
 
     // Copies the paused frame into the still and shows it in place of the clip.
     // A newer pause or a play makes an earlier copy stale.
@@ -85,11 +84,17 @@ export function TintedVideo({ video }: { video: HeroVideo }) {
         0.92,
       )
     }
-    // Shows the clip again once it has a frame playing.
+    // Shows the clip again. Safari reports playing before it has drawn the
+    // frame, so wait for a drawn frame where the browser can say when that is.
     const thaw = () => {
       cancelAnimationFrame(retry)
       latestFreeze += 1
-      delete box.dataset.still
+      const freezeNumber = latestFreeze
+      const show = () => {
+        if (freezeNumber === latestFreeze) delete box.dataset.still
+      }
+      if ('requestVideoFrameCallback' in element) element.requestVideoFrameCallback(show)
+      else show()
     }
     const onSeeked = () => freeze()
     const onPause = () => freeze()
@@ -97,27 +102,37 @@ export function TintedVideo({ video }: { video: HeroVideo }) {
     element.addEventListener('seeked', onSeeked)
     element.addEventListener('playing', thaw)
 
-    // Seeking to the start hides the poster in favour of the clip's own first frame.
+    // Seeking to the start shows the clip's own sharp first frame under reduced motion.
     const showFirstFrame = () => {
       if (element.paused) element.currentTime = 0
     }
     element.addEventListener('loadeddata', showFirstFrame, { once: true })
-    // play() starts the download on its own. load() after it would reset the
-    // clip and stop it under a pointer that has already entered, which is likely
-    // on a reload in Safari, where the clip is cached and the pointer is already
-    // over the hero. So load at most once, and never after play().
-    let loadStarted = false
+
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let ready = false
+    let onScreen = false
+    // Plays while the clip is loaded, on screen and in a visible tab, and motion is allowed.
+    const update = () => {
+      if (ready && onScreen && !document.hidden && !reduce.matches) {
+        if (element.paused) element.play().catch(() => {})
+      } else if (!element.paused) {
+        element.pause()
+      }
+    }
+    // Load once, after the page itself. play() before load() would start the
+    // download early, and load() after play() would reset the clip.
     const load = () => {
-      if (loadStarted) return
-      loadStarted = true
+      if (ready) return
+      ready = true
       element.preload = 'auto'
       element.load()
+      update()
     }
     // Safari has no requestIdleCallback; a short delay after load does the same job there.
     let cancel = () => {}
     const startLoading = () => {
       if ('requestIdleCallback' in window) {
-        const id = window.requestIdleCallback(load)
+        const id = window.requestIdleCallback(load, { timeout: 2000 })
         cancel = () => window.cancelIdleCallback(id)
       } else {
         const id = setTimeout(load, 200)
@@ -130,62 +145,40 @@ export function TintedVideo({ video }: { video: HeroVideo }) {
       window.addEventListener('load', startLoading, { once: true })
     }
 
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const play = () => {
-      if (reduce.matches || document.hidden) return
-      loadStarted = true
-      element.play().catch(() => {})
-    }
-    const pause = () => element.pause()
-    // A tap fires enter and leave back to back, so only a hovering pointer plays the clip.
-    const onPointerEnter = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') play()
-    }
-    const onPointerLeave = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') pause()
-    }
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen = entry?.isIntersecting ?? false
+      update()
+    })
+    observer.observe(box)
     // Safari refuses play() without a user gesture in Low Power Mode or with
     // auto-play turned off for the site. A press in the hero is one, so try again then.
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' && element.paused) play()
+    const hero = box.closest('[data-hero]') ?? box
+    const onPointerDown = () => {
+      load()
+      update()
     }
-    // Pause in a hidden tab, so the still holds the frame while Safari may drop
-    // the clip's own. Coming back with the pointer still over the hero, which
-    // fires no pointerenter, play again.
-    const onVisibilityChange = () => {
-      if (document.hidden) {
-        pause()
-      } else if (hero.matches(':hover')) {
-        play()
-      }
-    }
-    // A page restored from the back-forward cache comes back the same way.
+    // A page restored from the back-forward cache comes back paused.
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) onVisibilityChange()
+      if (event.persisted) update()
     }
-    hero.addEventListener('pointerenter', onPointerEnter)
-    hero.addEventListener('pointerleave', onPointerLeave)
     hero.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('visibilitychange', onVisibilityChange)
+    document.addEventListener('visibilitychange', update)
     window.addEventListener('pageshow', onPageShow)
-    reduce.addEventListener('change', pause)
-    // A pointer that entered before this effect ran fires no pointerenter for it.
-    if (hero.matches(':hover')) play()
+    reduce.addEventListener('change', update)
     return () => {
       window.removeEventListener('load', startLoading)
       cancel()
+      observer.disconnect()
       element.removeEventListener('loadeddata', showFirstFrame)
       cancelAnimationFrame(retry)
       element.removeEventListener('pause', onPause)
       element.removeEventListener('seeked', onSeeked)
       element.removeEventListener('playing', thaw)
       if (stillUrl !== undefined) URL.revokeObjectURL(stillUrl)
-      hero.removeEventListener('pointerenter', onPointerEnter)
-      hero.removeEventListener('pointerleave', onPointerLeave)
       hero.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
+      document.removeEventListener('visibilitychange', update)
       window.removeEventListener('pageshow', onPageShow)
-      reduce.removeEventListener('change', pause)
+      reduce.removeEventListener('change', update)
     }
   }, [])
 
