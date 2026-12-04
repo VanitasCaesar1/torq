@@ -1,0 +1,201 @@
+import type { LaunchResponse, TorqEvent, TorqNative, TorqState } from './types'
+
+export const HEALTHY_AFTER_MS = 5000
+export const LAUNCH_TIMEOUT_MS = 10000
+const MAX_EVENTS_PER_LAUNCH = 40
+const MAX_FAILED_UPDATE_IDS = 50
+export const REJECTED_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * `failedUpdateIds` for the launch request: `failed`, plus the `rejected` ids younger than 24 hours.
+ * An entry with a negative age (the clock went backwards) counts as expired. At most 50, newest kept.
+ */
+export function failedUpdateIdsFor(state: Pick<TorqState, 'failed' | 'rejected'>, now: number): string[] {
+  const ids = [...state.failed]
+  for (const { id, at } of state.rejected ?? []) {
+    const age = now - at
+    if (age >= 0 && age < REJECTED_WINDOW_MS && !ids.includes(id)) ids.push(id)
+  }
+  return ids.slice(-MAX_FAILED_UPDATE_IDS)
+}
+
+export interface HealthGateOptions {
+  native: TorqNative
+  /** `globalThis.__torqUpdateId`: the update this runtime runs, undefined for the embedded bundle. */
+  runningUpdateId: string | undefined
+  frameworkId: string
+  reload: () => void
+  schedule: (callback: () => void, ms: number) => unknown
+}
+
+export interface HealthGate {
+  /** The root component committed: start the 5 second window. */
+  onCommit(): void
+  /** An uncaught JavaScript error reached Torq. */
+  onError(error: unknown): void
+}
+
+/** Decides when a launch counts as healthy, and what an early error does. */
+export function createHealthGate(options: HealthGateOptions): HealthGate {
+  const { native, runningUpdateId, frameworkId, reload, schedule } = options
+  let errored = false
+  let healthy = false
+  let failureHandled = false
+
+  return {
+    onCommit() {
+      schedule(() => {
+        if (errored || healthy) return
+        healthy = true
+        // Nitro's optional converter accepts undefined and rejects null.
+        native.markHealthy(runningUpdateId ?? undefined, frameworkId)
+      }, HEALTHY_AFTER_MS)
+    },
+    onError() {
+      if (healthy) {
+        native.reportEvent(JSON.stringify({ event: 'js_error' }))
+        return
+      }
+      errored = true
+      if (runningUpdateId === undefined) {
+        // Reloading would run the same embedded bundle again and loop.
+        native.reportEvent(JSON.stringify({ event: 'js_error' }))
+        return
+      }
+      if (failureHandled) return
+      failureHandled = true
+      native.reportFailure('js_error')
+      reload()
+    },
+  }
+}
+
+export interface LaunchCheckOptions {
+  native: TorqNative
+  fetch: (url: string, init?: any) => Promise<any>
+  frameworkId: string
+  hasHybridClass: (key: string) => boolean
+  hasImage: (name: string) => boolean
+  setTimeout?: (callback: () => void, ms: number) => unknown
+  clearTimeout?: (handle: any) => void
+  /** Epoch milliseconds; defaults to `Date.now`. */
+  now?: () => number
+}
+
+interface ParsedManifest {
+  id: string
+  frameworkId: string
+  requires: { classes: string[]; images: string[] }
+}
+
+function parseManifest(text: string): ParsedManifest | null {
+  try {
+    const value = JSON.parse(text)
+    if (typeof value?.id !== 'string' || typeof value.frameworkId !== 'string') return null
+    const requires = value.requires ?? {}
+    return {
+      id: value.id,
+      frameworkId: value.frameworkId,
+      requires: {
+        classes: Array.isArray(requires.classes) ? requires.classes : [],
+        images: Array.isArray(requires.images) ? requires.images : [],
+      },
+    }
+  } catch {
+    return null
+  }
+}
+
+function eventForRequest(event: TorqEvent): TorqEvent {
+  const { id, type, updateId, reason, day } = event
+  return reason === undefined || reason === null ? { id, type, updateId, day } : { id, type, updateId, reason, day }
+}
+
+async function fetchWithTimeout(options: LaunchCheckOptions, url: string, init: any): Promise<any> {
+  const set: (callback: () => void, ms: number) => unknown = options.setTimeout ?? globalThis.setTimeout
+  const clear: (handle: any) => void = options.clearTimeout ?? globalThis.clearTimeout
+  const controller = new AbortController()
+  const timer = set(() => controller.abort(), LAUNCH_TIMEOUT_MS)
+  try {
+    return await options.fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clear(timer)
+  }
+}
+
+/** Queues `active`, sends the launch request and applies its answer. Network errors are ignored. */
+export async function checkForUpdate(options: LaunchCheckOptions): Promise<void> {
+  const { native } = options
+  try {
+    native.reportEvent(JSON.stringify({ event: 'active' }))
+    const state = JSON.parse(native.getState()) as TorqState
+    const { config } = state
+    const server = config.server.replace(/\/+$/, '')
+    const sent = state.events.slice(0, MAX_EVENTS_PER_LAUNCH)
+
+    const response = await fetchWithTimeout(options, `${server}/v1/launch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        appId: config.appId,
+        platform: config.platform,
+        channel: config.channel,
+        installId: state.installId,
+        binaryVersion: config.binaryVersion,
+        frameworkId: options.frameworkId,
+        currentUpdateId: state.pending?.id ?? state.current?.id ?? null,
+        failedUpdateIds: failedUpdateIdsFor(state, (options.now ?? Date.now)()),
+        events: sent.map(eventForRequest),
+      }),
+    })
+    const dropSent = () => {
+      if (sent.length > 0) native.dropEvents(JSON.stringify(sent.map((event) => event.id)))
+    }
+    if (!response.ok) {
+      // The server refused the request (400) or the body (413): resending the same events cannot help.
+      // Network errors and 5xx keep them for the next launch.
+      if (response.status === 400 || response.status === 413) dropSent()
+      return
+    }
+    const answer = (await response.json()) as LaunchResponse
+
+    if (answer.eventsAccepted) dropSent()
+    if (answer.action === 'rollBackToEmbedded') {
+      native.resetToEmbedded()
+    } else if (answer.action === 'update') {
+      await applyUpdate(options, state, server, answer)
+    }
+  } catch {
+    // Network and server errors never block a launch.
+  }
+}
+
+async function applyUpdate(
+  options: LaunchCheckOptions,
+  state: TorqState,
+  server: string,
+  answer: Extract<LaunchResponse, { action: 'update' }>,
+): Promise<void> {
+  const { native } = options
+  const manifest = parseManifest(answer.manifest)
+  if (manifest === null) {
+    native.rejectUpdate(answer.manifest, 'invalid')
+    return
+  }
+  if (manifest.id === state.current?.id) {
+    native.stageUpdate(answer.manifest, answer.signature, new ArrayBuffer(0), options.frameworkId)
+    return
+  }
+  const compatible =
+    manifest.frameworkId === options.frameworkId &&
+    manifest.requires.classes.every(options.hasHybridClass) &&
+    manifest.requires.images.every(options.hasImage)
+  if (!compatible) {
+    native.rejectUpdate(answer.manifest, 'incompatible')
+    return
+  }
+  const download = await fetchWithTimeout(options, `${server}${answer.bundleUrl}`, { method: 'GET' })
+  if (!download.ok) return
+  const bundle = (await download.arrayBuffer()) as ArrayBuffer
+  native.stageUpdate(answer.manifest, answer.signature, bundle, options.frameworkId)
+}

@@ -1,0 +1,75 @@
+import { commandHelp, parseCommand, topLevelHelp } from "./args";
+import { realBuildDeps, type BuildDeps } from "./bundle/build";
+import { runDeploy, findServerFiles, runWrangler, type DeployDeps } from "./commands/deploy";
+import { runInit } from "./commands/init";
+import { runPin } from "./commands/pin";
+import { runInsights } from "./commands/insights";
+import { publishOptions, runPublish } from "./commands/publish";
+import { runReleases } from "./commands/releases";
+import { runRollback } from "./commands/rollback";
+import { runRollout } from "./commands/rollout";
+import type { Context } from "./context";
+import { CliError } from "./errors";
+
+declare const __TORQ_CLI_VERSION__: string | undefined;
+
+export interface CliDeps {
+  build: BuildDeps;
+  deploy: () => DeployDeps;
+}
+
+export const realCliDeps: CliDeps = {
+  build: realBuildDeps,
+  deploy: () => ({ run: runWrangler, server: findServerFiles() }),
+};
+
+/** Runs one command. Returns the process exit code. */
+export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realCliDeps): Promise<number> {
+  try {
+    if (argv[0] === "--version" || argv[0] === "-v") {
+      ctx.out(typeof __TORQ_CLI_VERSION__ === "string" ? __TORQ_CLI_VERSION__ : "dev");
+      return 0;
+    }
+    const parsed = parseCommand(argv);
+    if (parsed.command === null) {
+      ctx.out(topLevelHelp());
+      return 0;
+    }
+    if (parsed.help) {
+      ctx.out(commandHelp(parsed.command));
+      return 0;
+    }
+    switch (parsed.command) {
+      case "init":
+        await runInit(ctx, parsed.values["no-pin"] === true);
+        break;
+      case "pin":
+        await runPin(ctx);
+        break;
+      case "deploy":
+        await runDeploy(ctx, deps.deploy());
+        break;
+      case "publish":
+      case "doctor":
+        await runPublish(ctx, publishOptions(parsed), deps.build);
+        break;
+      case "releases":
+        await runReleases(ctx, parsed);
+        break;
+      case "rollout":
+        await runRollout(ctx, parsed);
+        break;
+      case "rollback":
+        await runRollback(ctx, parsed);
+        break;
+      case "insights":
+        await runInsights(ctx, parsed);
+        break;
+    }
+    return 0;
+  } catch (error) {
+    const message = error instanceof CliError || error instanceof Error ? error.message : String(error);
+    console.error(`torq: ${message}`);
+    return 1;
+  }
+}

@@ -1,0 +1,90 @@
+---
+title: How it works
+description: "The parts of Torq, the update format, and what happens on a device at launch."
+---
+
+## Parts
+
+```text
+developer machine or CI                       Cloudflare (your account)
+┌───────────────────────────┐                 ┌───────────────────────────────┐
+│ torq CLI                  │  admin API      │ torq-server Worker            │
+│  build: NitroUI split +   │ ──────────────▶ │  /v1/admin/*  (Bearer token)  │
+│         hermesc           │                 │  /v1/launch   (public)        │
+│  sign: ECDSA P-256        │                 │  /v1/bundles/:sha256 (public) │
+└───────────────────────────┘                 │     D1: releases, binaries,   │
+                                              │         stats                 │
+                                              │     R2: bundle bytes          │
+                                              └──────▲───────────────▲────────┘
+device                                               │ POST launch   │ GET bundle
+┌────────────────────────────────────────────────────┴───────────────┴───────┐
+│ NitroUI app                                                                 │
+│  native  TorqLoader (iOS) / TorqActivity (Android): pick the bundle         │
+│          TorqStore: state file, staged updates, attempt counter             │
+│          TorqVerify: signature, hash, bytecode header, compatibility        │
+│  JS      TorqProvider: launch request, download, stage, health, errors      │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+- `nitro-ui-torq`: the native module and `<TorqProvider>` that apps install.
+- `torq-server`: a Cloudflare Worker with a D1 database and an R2 bucket.
+- `torq-cli`: the `torq` command.
+
+## Compatibility
+
+An update runs on a binary only if all of these hold:
+
+1. **Same framework id.** NitroUI release builds compile React and NitroUI's own JavaScript to native code with Static Hermes. The SHA-256 of that code is the framework id, exposed at runtime as `globalThis.__nitroUIFramework.id`. An update targets exactly one id. The server offers it only to devices that report that id, and the device checks again before staging.
+2. **Required native classes exist.** Publish lists every `getHybridClass("<key>")` string in the app code, except NitroUI's own classes. JavaScript checks each with `NitroModulesProxy.hasHybridClass(key)`.
+3. **Required assets exist.** NitroUI names bundled images and fonts by content hash. JavaScript checks images with `ImageFactory.hasResource(name)`, and native checks fonts.
+4. **Same Hermes bytecode version.** Native compares the update's bytecode header with the embedded bundle's.
+
+App bytecode throws at startup on a binary with a different framework id. That is why Torq checks the id on the CLI, the server and the device.
+
+## Bundle format
+
+An update is app bytecode plus a manifest and a signature. The manifest is canonical JSON (keys sorted at every level, no whitespace) with the fields `v`, `id`, `keyId`, `appId`, `platform`, `channel`, `frameworkId`, `bundle` (SHA-256 and size), `requires` (classes, images, fonts), `createdAt` and an optional `message`.
+
+The signature is an ECDSA P-256 / SHA-256 signature over the exact manifest bytes, encoded as base64url of the 64-byte IEEE P1363 form. The server does not verify it: it does not hold your public key. Devices verify.
+
+## At launch
+
+On every launch, `beginLaunch()` runs natively before any JavaScript:
+
+1. If the binary changed, it deletes stored updates and starts clean.
+2. If an update is staged, it becomes the current one, unconfirmed, with zero attempts.
+3. If the current update is unconfirmed and was already attempted once, it is marked failed with `not_marked`.
+4. If the current update's framework id differs from the binary's, it is marked failed with `incompatible`.
+5. It counts an attempt and returns the file to load: the update, or the embedded bundle.
+
+Then `<TorqProvider>` sends one `POST /v1/launch` request with the device's current update id and its queued events. The server answers `none`, `update` (with the signed manifest and a bundle URL) or `rollBackToEmbedded`. For an update, JavaScript checks compatibility, downloads the bundle, and native verifies and stages it.
+
+### Native verification
+
+`stageUpdate` checks, in order: the manifest parses; the key id matches a configured key and the signature verifies; app id, platform, channel and framework id match; the bundle hash and size match; the bytecode header is valid and has the embedded bundle's version; required fonts exist; the id has not failed before. Any failure queues a `failed` event with its reason. Every failure except `hash` also adds the id to the device's failed list, and the server stops offering that update.
+
+The server checks the bundle's hash and size at upload, so a `hash` mismatch on a device almost always means the transfer failed (a captive portal, a proxy, a cut-off body), not that the release is bad. Torq therefore treats `hash` differently: the device keeps the id in a short `rejected` list (at most 10 entries, oldest dropped) and sends it as failed for 24 hours. After that the server can offer the release again. A bad download costs at most one download a day, and a good release is not lost for good. `signature`, `bytecode`, `incompatible`, `invalid`, `load_error`, `not_marked`, `hook_miss` and `js_error` stay permanent. A new store binary clears both lists.
+
+A bundle is written to a temporary file and renamed into place, so a crash or power loss while staging never leaves a half-written update. iOS uses `Data.write(options: .atomic)`. Android writes a temp file, calls `FileOutputStream.fd.sync()`, then renames it. A non-2xx answer from the bundle download counts as a network error: nothing is staged.
+
+### Launch request details
+
+The request carries `binaryVersion`: on iOS `CFBundleShortVersionString/CFBundleVersion`, on Android `versionName/versionCode`. The server records the first time it sees each binary version and never offers that binary a release created before then. The device sends its oldest 40 queued events and drops them once the server accepted them, or answered 400 or 413 (resending cannot help). On a network error or a 5xx it keeps them for the next launch. The server checks each event on its own, so an event type it does not know (from a newer SDK) is dropped, not refused.
+
+## Health and rollback
+
+A launch is healthy when the root component has committed, and no uncaught JavaScript error and no error the app passed to [`Torq.reportError`](/docs/client-setup#report-errors-from-your-error-boundaries) reached Torq in the first 5 seconds. Then native marks the update confirmed and queues `applied`.
+
+- If an update is running and an error arrives first, Torq reports `js_error` and reloads, which loads the previous good bundle.
+- If the embedded bundle is running, Torq only counts the error. It never reloads, because that would run the same bundle again.
+- If an update throws while loading, iOS marks it failed with `load_error` and loads the previous bundle in the same launch. On Android the process ends, and the attempt counter rolls the update back on the next launch.
+
+The attempt limit is 1. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`. On iOS this includes an app that was started in the background (silent push, background task) and killed before any scene connected; see [iOS background launches](/docs/client-setup#ios-background-launches). On Android, `beginLaunch()` runs only where `TorqActivity` starts a `JSRuntime`, so background processes without an Activity count no attempt.
+
+## Loaders
+
+**iOS.** `registerTorqLoader()` sets NitroUI's public `devLoader`. NitroUI then sends cold launch and `reloadRuntime()` through Torq, which releases the old runtime, calls `beginLaunch()` and runs the chosen file.
+
+**Android.** `NitroActivity.startBundled()` is private. It reads `bundleAsset`, copies the asset `main.js`, creates a `JSRuntime` and evaluates the copy. `TorqActivity` arms a hook when `bundleAsset` is read, and when `JSRuntime`'s constructor calls `getApplicationContext()` it writes the update over the copy. If NitroUI changes this order, the hook does not fire and the embedded bundle loads.
+
+The proposal to NitroUI for hooks that remove these workarounds is in the repository under `docs/upstream/nitro-ui-bundle-hooks.md`.

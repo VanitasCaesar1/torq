@@ -1,0 +1,38 @@
+# torq-e2e
+
+A headless, repeatable end-to-end test of Torq. It needs no phone and no Cloudflare account.
+
+```sh
+bun run --cwd e2e test          # or: bun e2e/run.ts, or: bun run e2e (from the repo root)
+bun e2e/run.ts --only=stability # only the framework-id measurement
+bun e2e/run.ts --update-results # also rewrite the tracked RESULTS.md
+```
+
+## What runs
+
+1. Builds `torq-server` and `torq-cli`, and the two device programs (below).
+2. Starts the built Worker with `wrangler dev --local` on a free port: local D1 with the real migration applied, local R2, a generated admin token. Nothing is deployed.
+3. Gets a NitroUI app (see "The app") and runs the real `torq` binary on it: `init`, `doctor`, `publish` (real `splitStaticFramework` and `hermesc`), `releases`, `rollout`, `rollback` (plain, `--to`, `--embedded`) and `insights`.
+4. Acts as a device per platform. The JavaScript launch code (`packages/nitro-ui-torq/src/launch.ts`: the health gate and `checkForUpdate`) runs unchanged and calls `POST /v1/launch` and the bundle download over real HTTP. Its native module is the real `TorqStore` and `TorqVerify`: Swift for iOS (`device/swift`, symlinks to `packages/nitro-ui-torq/ios`) and Kotlin on the JVM for Android (`device/kotlin`, compiled from `packages/nitro-ui-torq/android`). Each runs as a child process behind two named pipes with a JSON-lines protocol (`lib/bridge.ts`), so the JavaScript's synchronous native calls stay synchronous. `init` on the same directory is a process restart: state.json is read back from disk.
+5. Asserts the behaviours of the Verification Plan that need no phone (list in `RESULTS.md`), including bad signature, altered manifest, hash mismatch, wrong key and wrong bytecode version rejected by both Swift and Kotlin against the real published bundles.
+6. Measures framework-id stability: applies each of 14 app-only changes to the app on its own, runs `torq doctor`, restores the app, and adds the table to the results. It does this twice, on the app without the framework pin and with it (`torq pin`; `torq init` pins by default, so the harness removes the pin for the first pass and restores it afterwards). `bun e2e/run.ts --only=stability` runs `torq init` itself and needs no server.
+7. Stops the server and the device programs (the whole process tree).
+8. Writes the results to `RESULTS.md` in the work directory. Only `--update-results` rewrites the tracked `e2e/RESULTS.md`, so an ordinary or CI run leaves the tree clean.
+
+## The app
+
+- `TORQ_E2E_APP=/path/to/app`: a copy of that app is used (APFS clone), so your app is never changed.
+- Unset: a fresh app from `bunx create-nitro-ui@0.3.0` (npm registry).
+- Unset and `CI` set: the app part is skipped with a message. The device, rollout, rollback, insights and verify checks still run, against releases signed with a generated key and bundles that only carry a Hermes header (`SyntheticWorld` in `lib/world.ts`). Framework-id stability and the `torq` CLI checks are skipped.
+
+`TORQ_E2E_WORK` is the scratch directory (default `$TMPDIR/torq-e2e`); logs are in `logs/` under it.
+
+## Needs
+
+bun 1.4, JDK 17 (Gradle wrapper from `packages/nitro-ui-torq/tests/kotlin`), and for the iOS device a macOS machine with Swift 6 (CryptoKit). On Linux the iOS device is skipped. First run downloads wrangler's `workerd`, the Gradle distribution and the app's npm dependencies.
+
+## What is real and what is modelled
+
+Real: the server bundle, D1 and R2 (local), the CLI, NitroUI's bundler and `hermesc`, the Swift and Kotlin store and verification code, the launch JavaScript, HTTP.
+
+Modelled (by `lib/device.ts`): the host that loads bytecode into Hermes and the app lifecycle. It mirrors `TorqLoader` (iOS: `beginLaunch`, then `loadFailed` and a fallback in the same process) and `TorqActivity` (Android: a startup throw ends the process), and the health window is a manual 5 second timer. The device's framework id is taken from `torq doctor`, so this run does not settle whether a real iOS binary reports the same id; that, the Hermes runtime, R8 and `reloadRuntime()` still need a phone.

@@ -1,0 +1,17 @@
+{
+  "name": "torq-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "build": "bun run build.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "@cloudflare/workers-types": "5.20261202.1",
+    "torq-protocol": "workspace:*",
+    "vitest": "4.1.12",
+    "wrangler": "4.170.0"
+  }
+}

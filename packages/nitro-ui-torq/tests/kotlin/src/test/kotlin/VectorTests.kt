@@ -1,0 +1,188 @@
+import com.margelo.nitro.torq.TorqConfig
+import com.margelo.nitro.torq.TorqEnvironment
+import com.margelo.nitro.torq.TorqStore
+import com.margelo.nitro.torq.TorqVerify
+import java.io.File
+import java.nio.file.Files
+import java.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Converts JSON to plain maps and lists, dropping nulls, so a missing key and an explicit null compare equal. */
+private fun plain(value: Any?): Any? =
+  when (value) {
+    is JSONObject -> value.keySet().filter { !value.isNull(it) }.associateWith { plain(value.get(it)) }
+    is JSONArray -> (0 until value.length()).map { plain(value.get(it)) }
+    JSONObject.NULL -> null
+    else -> value
+  }
+
+class VectorTests {
+  private val vectors = File(System.getProperty("torq.vectors"))
+
+  @Test fun beginLaunchVectors() = run("begin-launch")
+
+  @Test fun operationVectors() = run("operations")
+
+  @Test fun stageUpdateVectors() = run("stage-update")
+
+  private fun run(name: String) {
+    val file = JSONObject(File(vectors, "$name.json").readText())
+    val defaults = file.getJSONObject("defaults")
+    val cases = file.getJSONArray("cases")
+    assertTrue(cases.length() > 0)
+    for (i in 0 until cases.length()) runCase(cases.getJSONObject(i), defaults)
+  }
+
+  private fun runCase(case: JSONObject, defaults: JSONObject) {
+    val name = case.getString("name")
+    if (case.optString("only", "android") != "android") return // iOS-only case
+    val directory = Files.createTempDirectory("torq-").toFile()
+    try {
+      val files = case.optJSONArray("files")
+      for (i in 0 until (files?.length() ?: 0)) {
+        val update = File(directory, "updates/${files!!.getString(i)}/main.hbc")
+        update.parentFile.mkdirs()
+        update.writeText("x")
+      }
+      val stateFile = File(directory, "state.json")
+      case.optJSONObject("stateFile")?.let {
+        if (it.has("json")) stateFile.writeText(it.getJSONObject("json").toString()) else stateFile.writeText(it.getString("raw"))
+      }
+
+      val configJson = defaults.getJSONObject("config")
+      val config =
+        TorqConfig(
+          configJson.getString("server"), configJson.getString("appId"), configJson.getString("channel"),
+          configJson.getString("platform"), configJson.getString("binaryVersion"),
+          configJson.getJSONArray("publicKeys").let { keys -> (0 until keys.length()).map { keys.getString(it) } },
+        )
+      val fonts = defaults.getJSONArray("fonts").let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }
+      val embeddedVersion = defaults.getInt("embeddedBytecodeVersion")
+      var counter = 0
+      val nowMs = if (case.has("nowMs")) case.getLong("nowMs") else defaults.getLong("nowMs")
+      val store =
+        TorqStore(
+          TorqEnvironment(
+            directory = directory,
+            config = config,
+            binaryKey = case.optString("binaryKey", defaults.getString("binaryKey")),
+            embeddedBytecodeVersion = { embeddedVersion },
+            hasFont = { it in fonts },
+            today = { case.optString("today", defaults.getString("today")) },
+            newUUID = {
+              counter += 1
+              "00000000-0000-4000-8000-%012d".format(counter)
+            },
+            nowMs = { nowMs },
+          ),
+        )
+
+      val steps = case.getJSONArray("steps")
+      for (s in 0 until steps.length()) {
+        val step = steps.getJSONObject(s)
+        val result = perform(step, store)
+        if (step.has("returns")) {
+          val expected = if (step.isNull("returns")) null else step.getString("returns")
+          assertEquals("$name: ${step.getString("op")} return value", expected, result)
+        }
+      }
+
+      val expected = case.getJSONObject("expected")
+      val onDisk = JSONObject(stateFile.readText())
+      assertEquals("$name: state.json", plain(expected.getJSONObject("state")), plain(onDisk))
+      assertEquals("$name: loaded", if (expected.isNull("loaded")) null else expected.getString("loaded"), store.loaded)
+      assertEquals("$name: launchRan", expected.getBoolean("launchRan"), store.launchRan)
+      expected.optJSONArray("files")?.let { ids ->
+        for (i in 0 until ids.length()) {
+          assertTrue("$name: update ${ids.getString(i)} should exist", File(directory, "updates/${ids.getString(i)}/main.hbc").exists())
+        }
+      }
+      expected.optJSONArray("missingFiles")?.let { ids ->
+        for (i in 0 until ids.length()) {
+          assertFalse("$name: update ${ids.getString(i)} should be gone", File(directory, "updates/${ids.getString(i)}").exists())
+        }
+      }
+      // Staging writes through a temp file and a rename: nothing is left behind.
+      assertEquals("$name: temp files left behind", emptyList<String>(), directory.walkTopDown().filter { it.name.endsWith(".tmp") }.map { it.name }.toList())
+      // The state file never carries in-memory fields.
+      assertFalse("$name: in-memory fields leaked", onDisk.has("loaded") || onDisk.has("launchRan"))
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  private fun perform(step: JSONObject, store: TorqStore): String? {
+    when (val op = step.getString("op")) {
+      "beginLaunch" -> return store.beginLaunch()
+      "markHealthy" ->
+        store.markHealthy(if (step.isNull("ranUpdateId")) null else step.getString("ranUpdateId"), step.getString("frameworkId"))
+      "reportFailure" -> store.reportFailure(step.getString("reason"))
+      "rejectUpdate" -> store.rejectUpdate(step.getString("manifest"), step.getString("reason"))
+      "reportEvent" -> store.reportEvent(step.getJSONObject("event").toString())
+      "dropEvents" -> store.dropEvents(step.getJSONArray("ids").toString())
+      "resetToEmbedded" -> store.resetToEmbedded()
+      "stageUpdate" ->
+        return store.stageUpdate(
+          step.getString("manifest"), step.getString("signature"), Base64.getDecoder().decode(step.getString("bundleBase64")),
+          step.getString("frameworkId"),
+        )
+      else -> error("unknown op $op")
+    }
+    return null
+  }
+}
+
+class SigningVectorTests {
+  @Test
+  fun signingVectorsFromTheProtocolPackage() {
+    val vectors = JSONArray(File(System.getProperty("torq.signingVectors")).readText())
+    assertTrue(vectors.length() >= 23)
+    for (i in 0 until vectors.length()) {
+      val vector = vectors.getJSONObject(i)
+      val result =
+        TorqVerify.verifySignature(
+          vector.getString("manifest").toByteArray(), vector.getString("signature"), vector.getString("publicSpkiBase64"),
+        )
+      assertEquals(vector.getString("name"), vector.getBoolean("valid"), result)
+    }
+  }
+
+  @Test
+  fun derConversionTrimsLeadingZerosAndPadsHighBits() {
+    val raw = ByteArray(64)
+    raw[0] = 0x00
+    raw[1] = 0x01 // r = 0x01 followed by 30 zero bytes: leading zero trimmed
+    raw[32] = 0x80.toByte() // s has its high bit set: needs a 0x00 prefix
+    val der = TorqVerify.p1363ToDer(raw)
+    assertEquals(0x30, der[0].toInt())
+    assertEquals(0x02, der[2].toInt())
+    assertEquals(31, der[3].toInt()) // r: 63 - ... trimmed to 31 bytes
+    val sOffset = 4 + 31
+    assertEquals(0x02, der[sOffset].toInt())
+    assertEquals(33, der[sOffset + 1].toInt())
+    assertEquals(0x00, der[sOffset + 2].toInt())
+    assertEquals(0x80, der[sOffset + 3].toInt() and 0xFF)
+  }
+
+  @Test
+  fun hermesVersionReadsLittleEndianAtOffset8() {
+    val bytes = TorqVerify.hermesMagic + byteArrayOf(0x60, 0x01, 0x00, 0x00)
+    assertEquals(0x160, TorqVerify.hermesVersion(bytes))
+    assertNull(TorqVerify.hermesVersion(ByteArray(12)))
+    assertNull(TorqVerify.hermesVersion(TorqVerify.hermesMagic))
+  }
+
+  @Test
+  fun publicKeyEntriesAreParsed() {
+    assertEquals(
+      mapOf("a1b2c3d4" to "AAA=", "e5f6a7b8" to "BBB="),
+      TorqVerify.parsePublicKeys(listOf("a1b2c3d4:AAA=", "bad", "e5f6a7b8: BBB=")),
+    )
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/types",
+    "tsBuildInfoFile": "dist/types/.tsbuildinfo"
+  },
+  "include": [
+    "run.ts",
+    "lib"
+  ],
+  "references": [
+    {
+      "path": "../packages/torq-protocol"
+    },
+    {
+      "path": "../packages/nitro-ui-torq"
+    }
+  ]
+}

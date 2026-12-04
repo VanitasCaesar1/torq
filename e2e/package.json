@@ -1,0 +1,14 @@
+{
+  "name": "torq-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless end-to-end test: local server, real CLI, real Swift and Kotlin device code.",
+  "scripts": {
+    "test": "bun run.ts",
+    "stability": "bun run.ts --only=stability"
+  },
+  "devDependencies": {
+    "torq-protocol": "workspace:*"
+  }
+}

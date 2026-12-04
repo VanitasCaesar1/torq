@@ -1,0 +1,163 @@
+[
+  {
+    "name": "valid: plain #1",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeab-76b4-9930-f4341f1dbe1b\",\"keyId\":\"1c5062d9\",\"message\":\"case 0 é\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "OgfkA0bUNmOWfMR8bjjT56TEYE42Kpb8NbA4pMCAGM0Or_wZ4qRtGi_n4GP8eww88D7bfMEBCjaLrLlrUozS7A"
+  },
+  {
+    "name": "valid: s high bit #2",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJtlCwMcb6CHSiiR+uZgK1vLcMD07nyanTDB/03FqOSY4bkzKL9Im4phLykQMgYDmWFKrwHtCJ7IMpF5EBFMCTg==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb7-75db-a5ee-2c628d1d0bb9\",\"keyId\":\"4499e5c4\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "Rtq99GxvH5Wxxsvh6ARHXbhx-fKhIX1aStxNHz_VMqeT8Zg8FN_fd6RzsYJRtCxRJ63n-mOajpfk9RGE0E8ffQ"
+  },
+  {
+    "name": "valid: r high bit #3",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb7-75dc-a9e0-0e84117ff077\",\"keyId\":\"1c5062d9\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "3kVL-PBvbKr2zCvhsoBsFTFSj5hZJBm0id_StD6ZhlKy255B7U0AMlr4JwwnSFOfcKHqGg_OtwckrYWwMgfUrw"
+  },
+  {
+    "name": "valid: r high bit #4",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESEN6iH1XNFqPQtwLEu48AT0k+Wjprzdk55T58R5OJCbiXvXl7RBBa+ZRp/yV8b7cKcehvnt2tbRo3nudRa3NKg==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb7-75dd-a60a-92ebaec9773d\",\"keyId\":\"bea5b8ab\",\"message\":\"case 3 é\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "0py4DkgBmMoAGXTlmGeUVWi3Jbn4epVBMGxzkVfN52fa-OiCRcEqbq0kAgYR0e4psWmO8AVJ0zOBWi4y4jurYw"
+  },
+  {
+    "name": "valid: r high bit #5",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f1-a190-23801d45fe44\",\"keyId\":\"1c5062d9\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "pBnhBWprzdzWQXj9dfOmLtzMQJhvGPlOdrAELE0H98JbddPiQv781ErtsioWtYS4JakCRWn18vKSEVWLLS9cFQ"
+  },
+  {
+    "name": "valid: plain #6",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESFg6t/2cJ3atkUAN0ssM/itEJdHRr4O5idtBOcirMFCiflb1WfEgEy038CI33n7CJeagZZpD7o2NGaoehdJUug==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f2-9430-2da6d10bce12\",\"keyId\":\"fc5bb56a\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "rz6hroCG8vrkg8n4HKDgTqgmwkWJ4UXArq7pXgS_SGtgi6jx19dbkVbUcbzReIyk_qwvfpEr557xUcopIGBrgw"
+  },
+  {
+    "name": "valid: plain #7",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f3-bd03-cafbb2847f2e\",\"keyId\":\"1c5062d9\",\"message\":\"case 6 é\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "FDO028gdJDujvaMmfZjHm4YeGlq1Mkls2RSjFDJloGsWHGSv6wZSmlcM0VKDJ_fyQchTbm0vBg8cBa7EknreqQ"
+  },
+  {
+    "name": "valid: plain #8",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+ZmM5d2lJHKEGmZGeuKfYOI2rDbTZpKuWC2PjIQlG1YCb/byfJsyHobGqyd112/dPahaLimqvMY9AGyYFJqAGw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f4-8b23-4c595db357c2\",\"keyId\":\"7e75d83d\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "w-rcCLS3sQlbuJ7plh-XaHW_4GiGeZmVq58AcautrmUotLDPL1SNsOsbyo4lceJKSGTUGvBmG9pAgPFHABahCQ"
+  },
+  {
+    "name": "valid: plain #9",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f5-90c0-27002e1e7416\",\"keyId\":\"1c5062d9\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "TQmbDSSuGhHdni1Woqgu5468jHjzxOaE9L0mCE9eBo1R7Z90SqWbvB0nAUINx3I6RAvBTergXhjmc1dAGrla6A"
+  },
+  {
+    "name": "valid: s high bit #10",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAET4xNaq2eOrNkmKvYT89WT/ondoe8WY5fSqzCKosUlksGQnITNuWAWKlMKRFgAJJAtDAkSEZlg5JOIw+5MCCEDA==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f6-a36f-877011aa5c6c\",\"keyId\":\"d5650d3e\",\"message\":\"case 9 é\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "XBHyV1L_7lBcGNelgzI5jknelpBBvzaRqt_rEgoS6V_vC5Y3SZ4zAZgdtP2kxd-NGyH7mb4JIMKb6H9Coan0ww"
+  },
+  {
+    "name": "valid: plain #11",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f7-9a36-e81ae4bfdeff\",\"keyId\":\"1c5062d9\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "Wf0wJ0kfqasw7dSFqlRXUvSWRnKyaWoD6hWHIKVQ7pFq2_Rdzgtym1eHucMtJ3UHHgqAHyZBA-zBb_Twa0giqw"
+  },
+  {
+    "name": "valid: s high bit #12",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPoJ6vNstAOQDJVRCGKIetzQHlDFpLWri6M7M3BFzGG9cG9MMvcR8cKfNJf2gSUKeTaC+YWQck5PN4jzm12FJCg==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb8-77f8-b0e5-3d75c6fc9b45\",\"keyId\":\"20358e40\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "uZVjvHkOJaqhkYoMZgvEe7I-r8cpC4sc7xNT8jcSPMGWyVRDlXpgpw3MNNm83_UlDvihHPY7alPecOOEIQpBsQ"
+  },
+  {
+    "name": "valid: plain #13",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb9-722d-a430-18c35aa1d659\",\"keyId\":\"1c5062d9\",\"message\":\"case 12 é\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "q1pOLjpF-wo7X3FbF93oqA3LF5F7i3XeJ-z6GL3OX6CK-D8Js6ArqMj4y44kLRMS-fTmFf9FAFOZ2uC8OFvjKA"
+  },
+  {
+    "name": "valid: plain #14",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYUNH8GSdYmg/Xq8Cpb/maMSzOHBl5GjAmOoQjNYNWqPAqZesAJI+hlWBvmuEZ9R1pBgAsBQ4TfE6QuRyqxTrow==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eeb9-722e-9115-f43b771af20f\",\"keyId\":\"f0d79952\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "nNEeyATRgj1Lin0d01mkUC2y0xFVOIHc4E1DOO8UIFkOwnBRvCZsF4p9O1iNw5J1WBGLZK7mQfZMfr84qVr95g"
+  },
+  {
+    "name": "valid: r leading 0x00 #15",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1aUAj9B8dBEB+50aktCFeWeudBS7q8SioZpD7qcbs7+wrs4GzJFPzjywUIErJdFaJUJyQq+mMQwT9kAdTZevmQ==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eebd-74b7-a563-01db786f62a3\",\"keyId\":\"e983f687\",\"message\":\"case 33 é\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "AD-TD2EtxUFBxuIiNrIS3L9JcEfWbPE31Lj45Sj6WppSUWZ-OQ1F77zxgjKtCGlmmO9abIdFLF3_Vs9y6CBCyg"
+  },
+  {
+    "name": "valid: r leading 0x00 #16",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExZS9bG1k6eye046sppAX/bbOUTkF6BMJVDU0ti5kHlcyrhQlKG63MOe3R8ds4SWNlSZYo42ycGQ8iBRazH3v9Q==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eebf-7481-967a-f95f0443bc42\",\"keyId\":\"6a7457cb\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "ADQCEEu4lQ65ilGEwgYaOykgE-tJSbDJGvefBPXQtC80uaQwg6L-eSCClYRmnRJL-v960O21o-_UCCFG2mcPuA"
+  },
+  {
+    "name": "valid: s leading 0x00 #17",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp7GnRv0RxMD58kpNIOvsfQfLRi4LXfMsIKnS5qNcgK6rnn1Td4zCcZzXN1gjFdHxYgye8etOWUIO2CaVkhUA4Q==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eed3-7419-b743-6bbb6786b19d\",\"keyId\":\"d4c3b217\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "Nj6rJREDzamkXVH8ilynMJG1cjwjMfLzhPgE-ERfzE4Aiw-o2ERF53IlHgfU5viRgSsT6CFMcF8c4lL305qi9Q"
+  },
+  {
+    "name": "valid: s leading 0x00 #18",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVjQ9i7TFH70Xv3gIqZf/X5E8W6XiKKG6FlL/+AoRXff1aSxzOS406J0wquepyB/ObDOg3fs76EOq7HP2DLbofw==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eedb-74d1-8c66-eb06b829212f\",\"keyId\":\"1c5062d9\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "gRO_FbCP5OaBpxBlS5UtMFHbx4CeUZLaiVJhAVwnlpUAdMSU_nzuXCyb9FIIR370chbQ-QkrE7R1wksZwk2GLw"
+  },
+  {
+    "name": "valid: s leading 0x00 #19",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwSpf75SUFE21DqiJ3cmDZRP6LSrzkHK3GvhOeQvRML80Wfpf15DhPw0iedJZkidx9pkX/VFlDkNOAbrOzkYl0Q==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-eedf-7164-9245-914731c767b4\",\"keyId\":\"7d9d3b4b\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "5vE9Vnq5B7t1Upo4N3XOHqOH0smwi2VYQ0QydB6F9DgAdBfZNquDhrvH-R_8sutkvM_rJz7B7OHKqwZ4eLLGuA"
+  },
+  {
+    "name": "valid: r leading 0x00 #20",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9qBDQkjpOHHzdQQCMUvbjXD1xg6nfYKyhFy6mP3Svj8aVg8rDuQfbEPeCsSQV09txx3HBtV1bKSD3GXT6BFu4Q==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-ef13-74e7-bd3b-c4ae7992b1c9\",\"keyId\":\"341b6463\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "AGeO49WPQ2lAsWtFH0GoZbyZZG04p8IsyvIxyeBjLhtFdfML3XksGTPzGB5Sm9qbjVvVcuSkluMxXoq1IpM80Q"
+  },
+  {
+    "name": "invalid: manifest changed by one byte",
+    "valid": false,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQlZXYxJLWaT7/yDS/X8dC4yrAYQpTFQwKc8WfPQlFVKGK4agQqA1m1jXeSZK+dpF9NVBgAqX7fZUBG9YCiyZow==",
+    "manifest": "{\"appId\":\"my-apq\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-ef14-73e5-8af1-6e2b02b54c9e\",\"keyId\":\"9a1e5554\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "fAdDgMWKKs2Gxse1NhUFInHrByteSzcrvqCpKzJ3h25wpwedyL3KY64kwgwrRhItGdynxkau9FQHrf1hEpUKuQ"
+  },
+  {
+    "name": "invalid: signed by another key",
+    "valid": false,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZOFKKS7tyLIwPg+9La5AWrZbAISrmMh9MtjW2kmf0nMZZbmNu/7/SlIKWhZ58i5jxSUj/yfy4WkALW7UYwvW3A==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-ef14-73e5-8af1-6e2b02b54c9e\",\"keyId\":\"9a1e5554\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "fAdDgMWKKs2Gxse1NhUFInHrByteSzcrvqCpKzJ3h25wpwedyL3KY64kwgwrRhItGdynxkau9FQHrf1hEpUKuQ"
+  },
+  {
+    "name": "invalid: signature truncated",
+    "valid": false,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQlZXYxJLWaT7/yDS/X8dC4yrAYQpTFQwKc8WfPQlFVKGK4agQqA1m1jXeSZK+dpF9NVBgAqX7fZUBG9YCiyZow==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-ef14-73e5-8af1-6e2b02b54c9e\",\"keyId\":\"9a1e5554\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "fAdDgMWKKs2Gxse1NhUFInHrByteSzcrvqCpKzJ3h25wpwedyL3KY64kwgwr"
+  }
+]
