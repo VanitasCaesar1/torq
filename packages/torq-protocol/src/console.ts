@@ -170,3 +170,86 @@ export interface DashRollbackResponse {
   disabled: number
   enabledId: string | null
 }
+
+/** One row of Settings → Members. `lastSeenAt` is the member's newest session refresh, or null with no session. */
+export interface DashMember {
+  id: string
+  name: string
+  role: Role
+  /** How many passkeys the member has. */
+  passkeys: number
+  lastSeenAt: string | null
+}
+
+export interface MembersResponse {
+  members: DashMember[]
+}
+
+/** `PATCH /v1/dash/members/:id`. The last owner can't be demoted: 409 `conflict`. */
+export interface PatchMemberRequest {
+  role: Role
+}
+
+export interface PatchMemberResponse {
+  member: DashMember
+}
+
+/** A pending invite: unused and not expired. The link itself is never listed, because only its hash is stored. */
+export interface DashInvite {
+  id: string
+  role: Role
+  /** The id and name of the member who made it. */
+  createdBy: string
+  createdByName: string
+  expiresAt: string
+}
+
+export interface InvitesResponse {
+  invites: DashInvite[]
+}
+
+export interface CreateInviteRequest {
+  role: Role
+}
+
+/** `POST /v1/dash/invites`: the link is shown once. `expiresAt` is the server's real expiry. */
+export interface CreateInviteResponse {
+  id: string
+  url: string
+  expiresAt: string
+}
+
+/** What `POST /v1/auth/invite/options` adds to the WebAuthn registration options. */
+export interface InviteOptionsExtra {
+  role: Role
+  /** The name of the member who made the invite. */
+  invitedBy: string
+}
+
+export interface DashPasskey {
+  /** The credential id in base64url. */
+  id: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+export interface PasskeysResponse {
+  passkeys: DashPasskey[]
+}
+
+export interface AddPasskeyResponse {
+  passkey: DashPasskey
+}
+
+/** `GET /v1/dash/settings`. A missing row means the default. */
+export interface DashSettings {
+  /** The deployment's name; the console's host name until an owner sets one. */
+  name: string
+  retentionDays: number
+  emailFrom: string | null
+  feedbackDailyReports: number
+  feedbackDailyBytes: number
+}
+
+/** `PATCH /v1/dash/settings` takes any subset of the keys; `emailFrom: null` clears it. */
+export type PatchSettingsRequest = Partial<DashSettings>
