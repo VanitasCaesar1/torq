@@ -1,6 +1,6 @@
 name: Feature request
 description: A problem Torq could solve, or a change to how it works.
-labels: [enhancement]
+labels: [enhancement, "triage: pending"]
 body:
   - type: markdown
     attributes:
