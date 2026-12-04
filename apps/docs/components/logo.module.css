@@ -1,0 +1,60 @@
+.logo {
+  display: block;
+}
+/* Paints: the text colour at a few strengths for the wheel's depth, and Torq blue for the stripe, caliper and nut. */
+.ink {
+  fill: currentColor;
+}
+.mid {
+  fill: currentColor;
+  opacity: 0.6;
+}
+.disc {
+  fill: currentColor;
+  opacity: 0.26;
+}
+.faint {
+  fill: currentColor;
+  opacity: 0.1;
+}
+.ghost1 {
+  fill: currentColor;
+  opacity: 0.14;
+}
+.ghost2 {
+  fill: currentColor;
+  opacity: 0.08;
+}
+.ghost3 {
+  fill: currentColor;
+  opacity: 0.04;
+}
+.streak {
+  fill: currentColor;
+  opacity: 0.55;
+}
+.accent {
+  fill: var(--logo-accent, #1d5cff);
+}
+:global(.dark) .accent {
+  fill: var(--logo-accent, #5b8cff);
+}
+/* The disc, spokes and sidewall stripe turn about the hub; the caliper stays put. */
+.spin {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spin {
+    animation: spin 0.45s linear infinite paused;
+  }
+  a:hover .logo .spin,
+  a:focus-visible .logo .spin {
+    animation-play-state: running;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

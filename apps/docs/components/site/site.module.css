@@ -158,7 +158,7 @@
   display: inline-flex;
   align-items: center;
 }
-.brand img {
+.brand svg {
   height: 28px;
   width: auto;
 }
