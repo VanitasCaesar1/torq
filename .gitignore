@@ -1,6 +1,8 @@
 node_modules
 .torq/
 dist/
+# The console build, copied from packages/torq-dashboard/dist by packages/torq-server/build.ts.
+packages/torq-server/assets/
 .next/
 out/
 .wrangler/

@@ -115,11 +115,11 @@ async function serverBasics(): Promise<void> {
     // The console Worker has none of the device routes.
     const launch = await fetch(`${server.url}/v1/launch`, { method: "POST", body: "{}", headers: asConsole });
     assertEqual(launch.status, 404, "launch on the console Worker");
-    // Files come from its assets: the placeholder page, and the same page for a path the console routes itself.
+    // Files come from its assets: the console's page, and the same page for a path the console routes itself.
     for (const path of ["/", "/releases/anything"]) {
       const page = await fetch(`${server.consoleUrl}${path}`);
       assertEqual(page.status, 200, `GET ${path}`);
-      assert((await page.text()).includes("Torq Console"), `GET ${path} serves the placeholder page`);
+      assert((await page.text()).includes('<div id="root">'), `GET ${path} serves the console page`);
     }
     // The router sends /v1/dash/* to the console Worker: it wants a credential, and the admin token is one.
     const dash = await fetch(`${server.consoleUrl}/v1/dash/me`);
