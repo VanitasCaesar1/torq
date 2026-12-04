@@ -38,7 +38,7 @@ export async function renderOgImage(content: OgContent) {
               lineHeight: 1.04,
               letterSpacing: -1.5,
               color: ink,
-              lineClamp: 2,
+              lineClamp: 3,
             }}
           >
             {content.title}
