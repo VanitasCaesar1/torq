@@ -3,6 +3,7 @@ import type { LinkResponse, MeResponse } from 'torq-protocol'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
 import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
+import { getSettings, patchSettings } from './dash-settings'
 import { patchRelease, rollback } from './dash-writes'
 import type { ConsoleEnv } from './env'
 import { randomToken, sha256Url } from './encoding'
@@ -108,6 +109,8 @@ export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/audit$/, action: 'read', handler: audit },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },
+  { method: 'GET', pattern: /^\/v1\/dash\/settings$/, action: 'owner.settings', handler: getSettings },
+  { method: 'PATCH', pattern: /^\/v1\/dash\/settings$/, action: 'owner.settings', handler: patchSettings },
   { method: 'GET', pattern: /^\/v1\/dash\/passkeys$/, action: 'passkeys.own', handler: listPasskeys },
   { method: 'POST', pattern: /^\/v1\/dash\/passkeys\/options$/, action: 'passkeys.own', handler: addPasskeyOptions },
   { method: 'POST', pattern: /^\/v1\/dash\/passkeys\/finish$/, action: 'passkeys.own', handler: addPasskeyFinish },
