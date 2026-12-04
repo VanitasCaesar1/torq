@@ -15,7 +15,7 @@ Torq hosts nothing. Each developer deploys the server to their own Cloudflare ac
 4. Writes `.torq/server/wrangler.jsonc` and copies the bundled `worker.js` and `migrations/` next to it.
 5. Applies the database migrations with `d1 migrations apply DB --remote`.
 6. Deploys the Worker and reads its `workers.dev` URL.
-7. Generates a 32-byte admin token if `.torq/admin-token` is missing, saves it and stores it as the Worker secret `TORQ_ADMIN_TOKEN`.
+7. Sets the admin token. It checks with `wrangler secret list` whether the Worker already has the secret `TORQ_ADMIN_TOKEN`. With no token in `TORQ_ADMIN_TOKEN` or `.torq/admin-token` and no secret on the Worker, it generates a 32-byte token, saves it to `.torq/admin-token` and stores it as the secret. With a token, it stores that one. With no token but an existing secret, it stops and tells you to copy `.torq/admin-token` from the repo that deployed the server, or to run `torq deploy --rotate-admin-token`.
 8. Saves the URL to `torq.json` and prints the `Info.plist` and `AndroidManifest.xml` blocks.
 
 Run it again to deploy a new server version. Existing databases and buckets are reused.
@@ -55,7 +55,11 @@ Anyone can call `/v1/launch`. Events are aggregated and only accepted for real r
 
 ## Rotate the admin token
 
-Run `wrangler secret put TORQ_ADMIN_TOKEN` with a new value and save it in `.torq/admin-token` or `TORQ_ADMIN_TOKEN`.
+Run `torq deploy --rotate-admin-token`. It generates a new token, stores it as the Worker secret `TORQ_ADMIN_TOKEN` and writes it to `.torq/admin-token`. It leaves the Worker's old secret in place if the upload fails.
+
+The old token stops working at once. Update every other copy: CI secrets, other checkouts and the `TORQ_ADMIN_TOKEN` variable in your shell, which wins over the file. The command prints a reminder when that variable is set. It never prints the token.
+
+Rotate the token if it leaks. Run `torq deploy` from a second checkout only after copying `.torq/admin-token` to it; without the token the command refuses, so it cannot replace the secret by accident.
 
 ## Remove a wrong binary row
 

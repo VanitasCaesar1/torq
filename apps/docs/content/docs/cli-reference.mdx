@@ -27,7 +27,15 @@ Writes `src/torq-framework-pin.ts` (next to the app entry) from the installed Re
 
 ### torq deploy
 
+```text
+torq deploy [--rotate-admin-token]
+```
+
 Creates the D1 database, R2 bucket and Worker, applies migrations, sets the admin token, saves the server URL and prints the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
+
+It keeps the admin token the server already has. After it deploys the Worker, it asks Cloudflare whether the Worker has a `TORQ_ADMIN_TOKEN` secret (the names only, never the values). If it does and this folder has no token (`TORQ_ADMIN_TOKEN` or `.torq/admin-token`), it stops with "Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token". That way a deploy from a second checkout cannot lock out the first.
+
+`--rotate-admin-token` generates a new token, stores it as the Worker secret and writes it to `.torq/admin-token`, replacing the old one. Every other copy of the old token (CI secrets, other checkouts) stops working until you update it.
 
 ### torq publish
 

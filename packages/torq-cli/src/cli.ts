@@ -47,7 +47,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         await runPin(ctx);
         break;
       case "deploy":
-        await runDeploy(ctx, deps.deploy());
+        await runDeploy(ctx, deps.deploy(), { rotateAdminToken: parsed.values["rotate-admin-token"] === true });
         break;
       case "publish":
       case "doctor":

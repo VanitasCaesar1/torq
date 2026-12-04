@@ -64,7 +64,8 @@ export async function writeTorqConfig(root: string, config: TorqConfig): Promise
   await Bun.write(torqJsonPath(root), `${JSON.stringify(config, null, 2)}\n`);
 }
 
-export async function readAdminToken(root: string, ctx: Pick<Context, "env">): Promise<string> {
+/** The admin token from `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`, or null when neither has one. */
+export async function findAdminToken(root: string, ctx: Pick<Context, "env">): Promise<string | null> {
   const fromEnv = ctx.env.TORQ_ADMIN_TOKEN?.trim();
   if (fromEnv) return fromEnv;
   const file = Bun.file(join(root, ".torq/admin-token"));
@@ -72,6 +73,12 @@ export async function readAdminToken(root: string, ctx: Pick<Context, "env">): P
     const text = (await file.text()).trim();
     if (text) return text;
   }
+  return null;
+}
+
+export async function readAdminToken(root: string, ctx: Pick<Context, "env">): Promise<string> {
+  const token = await findAdminToken(root, ctx);
+  if (token) return token;
   throw new CliError("no admin token: set TORQ_ADMIN_TOKEN or run `torq deploy` to create .torq/admin-token");
 }
 
