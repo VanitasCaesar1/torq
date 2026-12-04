@@ -65,8 +65,10 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   characters, with the why in the body. Every commit builds and passes the checks.
 - Use `.github/pull_request_template.md` and the issue templates. Say which checks you ran and what you did not
   verify, and link issues with `Fixes #n`.
-- Commit, push, open, merge or close only when the person you work for asks. Never push to `main` or force-push a
-  shared branch.
+- Commit, push, open, merge or close pull requests only when the person you work for asks. Never push to `main` or
+  force-push a shared branch.
+- The same goes for issues: open, comment on, label or close one only when asked. When you find something worth
+  tracking, draft the issue (title and body) and let them file it or tell you to.
 - Label issues you file or triage with the repo's scheme: one kind (`bug`, `enhancement`, `maintenance`), `area:`
   labels, `os:` when platform specific, `urgency:` for bugs, and a `triage:` state (see CONTRIBUTING.md).
 - Report security problems privately (Security tab, "Report a vulnerability"), never in a public issue.
