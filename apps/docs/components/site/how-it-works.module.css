@@ -49,124 +49,212 @@
   font-size: 11px;
 }
 
-/* ---------- One update: two lanes on a timeline with a sweeping playhead ---------- */
-/* On a narrow screen the timeline keeps its width and scrolls, so every step stays readable. */
-.scroller {
-  overflow-x: auto;
-  /* Room for the bracket label, which sits above the frame's top edge. */
-  padding-top: 10px;
-  margin-top: -10px;
-}
-/* Straight on the page, no card: the bracket and track sit in the column. The label cuts the line in the page colour. */
+/* ---------- One update: two launches, two lanes, and a playhead that lights each step as it passes ---------- */
 .frame {
-  min-width: 640px;
-  padding-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  --gutter: 56px;
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  row-gap: 14px;
 }
-.bracketLine {
-  position: relative;
-  height: 14px;
+/* A bracket over each launch, its name cutting the line in the page colour. */
+.launches {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: var(--next) minmax(0, 1fr);
+  padding-top: 10px;
+}
+/* Each bracket stops 3px short of where the launches meet, so the two read as separate. */
+.launch:first-child {
+  margin-right: 3px;
+}
+.launch:last-child {
+  margin-left: 3px;
+}
+.launch {
+  height: 12px;
   border: 1px solid var(--accent);
   border-bottom: 0;
   display: flex;
   justify-content: center;
 }
-.bracketLine span {
+.launch span {
   position: relative;
-  top: -10px;
+  top: -7px;
+  height: 14px;
   padding: 0 8px;
   background: var(--bg);
   color: var(--accent-text);
+  line-height: 14px;
 }
-.track {
+/* The lane names, each beside its own lane. */
+.lanes {
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+  color: var(--muted);
+}
+.trackBox {
+  grid-column: 2;
+  grid-row: 2;
   position: relative;
-  height: 96px;
+  height: 124px;
   border-radius: 6px;
-  /*
-    Clips the sweep while it waits off the left edge. A square clip rather than
-    overflow: hidden, which would round the blocks' corners with the radius.
-  */
+  /* A square clip for the playhead while it waits at the edges; overflow: hidden would round the blocks' corners. */
   clip-path: inset(0);
   background: repeating-linear-gradient(-60deg, transparent 0 6px, color-mix(in srgb, var(--rule) 70%, transparent) 6px 7px);
+}
+.track {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .block {
   position: absolute;
   top: calc(var(--lane) * 50%);
-  height: 50%;
   left: var(--from);
   width: var(--width);
+  height: 50%;
   display: flex;
   align-items: center;
-  padding: 0 10px;
+  gap: 10px;
+  padding: 0 12px;
   border-right: 2px solid var(--bg);
   border-bottom: 2px solid var(--bg);
-  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
   color: var(--fg);
-  font-size: 12.5px;
-  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
 }
-/* The app's steps are dark, Torq's are tinted blue, and the healthy launch carries the one spark of orange. */
-.blockApp {
-  background: var(--btn);
-  color: var(--btn-fg);
-}
-.blockSpark {
-  background: var(--spark);
-  color: #2a1a13;
-}
-/* The lane names sit in the stretch of each lane that holds no step. */
-.laneLabel {
-  position: absolute;
-  height: 50%;
-  display: flex;
-  align-items: center;
+.number {
   color: var(--muted);
 }
-.laneApp {
-  top: 0;
-  left: calc(16% + 14px);
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
-.laneTorq {
-  top: 50%;
-  left: calc(64% + 14px);
+.label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
-.sweep {
+.note {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* On the timeline the lane says whose step it is, so the tag is only for screen readers there. */
+.laneTag {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The app's steps in a neutral tint, Torq's in a blue tint, the healthy launch in solid Torq blue,
+   and the way back drawn in outline, since it happens only when an update fails. */
+.app {
+  background: color-mix(in srgb, var(--fg) 9%, var(--bg));
+}
+.torq {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg));
+}
+.spark {
+  background: var(--spark);
+  color: var(--spark-fg);
+}
+.spark .number,
+.spark .note {
+  color: color-mix(in srgb, var(--spark-fg) 75%, transparent);
+}
+.fallback {
+  background: var(--bg);
+  outline: 1px dashed color-mix(in srgb, var(--fg) 40%, transparent);
+  outline-offset: -5px;
+}
+/*
+  Dims what the playhead has not reached yet. It slides with transform, which
+  Safari runs on the compositor, then holds with every step lit and fades back
+  in from the start. Linear while it moves, so it reads as time passing.
+*/
+.unplayed {
   position: absolute;
   inset: 0;
-  border-right: 2px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-left: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
   pointer-events: none;
-  /*
-    Slides in with transform rather than growing its width. Safari runs the
-    opacity fade on the compositor and a width change on the main thread, so at
-    the loop's wrap it could paint a frame of the full overlay before both reset.
-    Transform and opacity both run on the compositor and reset together.
-  */
-  transform: translateX(-100%);
-  animation: sweep 4s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+  animation: play 7s linear infinite;
 }
-@keyframes sweep {
+@keyframes play {
   0% {
-    transform: translateX(-100%);
-    opacity: 1;
-  }
-  80% {
-    transform: translateX(0);
-    opacity: 1;
-  }
-  100% {
     transform: translateX(0);
     opacity: 0;
   }
+  6% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  76%,
+  100% {
+    transform: translateX(100%);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .unplayed {
+    display: none;
+  }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sweep {
-    animation: none;
-    transform: translateX(-20%);
+/* On a narrow screen the timeline becomes a list in the same order, each step tagged with its lane. */
+@media (max-width: 719px) {
+  .frame {
+    display: block;
   }
+  .launches,
+  .lanes,
+  .unplayed {
+    display: none;
+  }
+  .trackBox {
+    height: auto;
+    clip-path: none;
+    background: none;
+  }
+  .track {
+    position: static;
+    display: grid;
+    gap: 6px;
+  }
+  .block {
+    position: static;
+    width: auto;
+    height: auto;
+    padding: 12px 14px;
+    border: 0;
+    border-radius: 6px;
+    white-space: normal;
+  }
+  /* The second launch starts here. */
+  .block:nth-child(4) {
+    margin-top: 10px;
+  }
+  .fallback {
+    outline-offset: -1px;
+  }
+  .laneTag {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+.kicker {
+  color: var(--accent-text);
 }
