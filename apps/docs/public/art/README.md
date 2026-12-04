@@ -1,6 +1,6 @@
 # Photos
 
-The landing page prints these as dithered dots in its own palette. Both are from Unsplash, under the [Unsplash License](https://unsplash.com/license), which allows commercial use without permission. They are the same photos the NitroUI docs site uses.
+The landing page prints `trails.jpg` as dithered dots in its own palette. `launch.jpg` is kept as the source of the social preview art. Both are from Unsplash, under the [Unsplash License](https://unsplash.com/license), which allows commercial use without permission. They are the same photos the NitroUI docs site uses.
 
 | File         | Source                                                                                                         | By                  |
 | ------------ | -------------------------------------------------------------------------------------------------------------- | ------------------- |

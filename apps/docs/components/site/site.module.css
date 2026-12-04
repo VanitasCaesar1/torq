@@ -319,6 +319,60 @@
 }
 
 
+/*
+  A black-and-white video tinted like the line art. Light: the video screens
+  over the accent, so black stays blue and white goes white, then the page colour
+  multiplies over it, so white turns cream. Dark: the video is inverted and
+  multiplies over the accent, so the lines turn blue on black, then the page colour
+  screens over it, so black turns the dark page.
+*/
+.tintedVideo {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--accent);
+}
+/*
+  Both overflow the box by 2px on every side. Safari draws a playing video in
+  its own layer, sized to the cover box rounded to device pixels and filled
+  aspect-fit, which can leave a transparent sliver under a pixel wide at the
+  sides; the overflow clips it away.
+*/
+.tintedVideo video,
+.tintedVideo .still {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  max-width: none;
+  height: calc(100% + 4px);
+  object-fit: cover;
+  object-position: center bottom;
+  mix-blend-mode: screen;
+}
+/* Only one of the two prints at a time: blending both would print the frame twice. */
+.tintedVideo .still,
+.tintedVideo[data-still] video {
+  visibility: hidden;
+}
+.tintedVideo[data-still] .still {
+  visibility: visible;
+}
+.tintPaper {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  mix-blend-mode: multiply;
+}
+:global(.dark) .tintedVideo video,
+:global(.dark) .tintedVideo .still {
+  filter: invert(1);
+  mix-blend-mode: multiply;
+}
+:global(.dark) .tintPaper {
+  mix-blend-mode: screen;
+}
+
 .dither {
   position: absolute;
   inset: 0;
