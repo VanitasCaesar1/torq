@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://vanitascaesar1.github.io/torq/docs/
+    about: Setup, publishing, rollouts and rollbacks, insights, and known limitations.
+  - name: Report a security problem
+    url: https://github.com/VanitasCaesar1/torq/security/advisories/new
+    about: Report it privately to the owner, not in a public issue.

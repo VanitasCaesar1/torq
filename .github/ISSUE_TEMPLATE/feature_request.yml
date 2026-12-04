@@ -1,0 +1,26 @@
+name: Feature request
+description: A problem Torq could solve, or a change to how it works.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start with the problem, then the idea. Changes to signing, the protocol or rollbacks also need a change to docs/designs/torq.md before code.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: How Torq could solve it. Commands or API you imagine are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead
