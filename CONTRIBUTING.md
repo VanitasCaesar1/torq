@@ -118,6 +118,8 @@ Both are generated, so change the script and run it again rather than editing th
   `cli/insights-json`.
 - Every commit builds and passes the checks. The subject says what changed in the repo's style, `Area: what changed`
   (for example `Docs: a sharper hero clip that plays reliably`), in 72 characters or fewer. The body says why.
+- Commits carry your own Git identity. If an AI tool helped, you are still the author: no AI `Co-authored-by`
+  trailer, and no "Generated with" line in commits or pull request descriptions.
 - Fold fix-up commits in before you ask for review; a pull request should not carry "wip" or "fix typo" commits.
 - Never commit `.torq/`, keys, admin tokens or `.env` files. Git ignores `.torq/`; keep it that way.
 
