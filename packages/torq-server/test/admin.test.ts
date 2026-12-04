@@ -71,9 +71,11 @@ describe("auth", () => {
 });
 
 describe("routing", () => {
-  it("health returns ok and the version", async () => {
+  it("health returns ok, the version and the schema number", async () => {
     const response = await call("/v1/health");
-    expect(await response.json()).toEqual({ ok: true, version: "test" });
+    const schema = Math.max(...env.TEST_MIGRATIONS.map((m) => Number.parseInt(m.name, 10)));
+    expect(schema).toBeGreaterThanOrEqual(4);
+    expect(await response.json()).toEqual({ ok: true, version: "test", schema });
   });
 
   it("answers 404 and 405 in the error shape", async () => {

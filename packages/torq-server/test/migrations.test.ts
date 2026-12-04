@@ -62,7 +62,7 @@ describe('0003_release_state over v4.1 rows', () => {
       ),
     ])
 
-    await migrateBefore()
+    await migrateBefore('0004')
 
     const { results } = await db
       .prepare(
@@ -109,5 +109,137 @@ describe('0003_release_state over v4.1 rows', () => {
       .bind('a'.repeat(64))
       .all<{ id: string }>()
     expect(results.map((r) => r.id)).toEqual(['v41-insert', 'old-staged', 'old-live'])
+  })
+})
+
+describe('0004_accounts over 0003 rows', () => {
+  const insertRelease = (id: string, extra: { paused?: number; updatedAt?: string | null } = {}) =>
+    db
+      .prepare(
+        `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
+           bundle_sha256, bundle_size, rollout_percent, enabled, paused, message, created_at, updated_at)
+         VALUES (?, 'accounts-app', 'android', 'production', ?, '{}', 'sig', ?, 5, 40, 1, ?, NULL, '2026-11-01T00:00:00.000Z', ?)`,
+      )
+      .bind(id, 'a'.repeat(64), 'c'.repeat(64), extra.paused ?? 0, extra.updatedAt ?? null)
+
+  const tables = async (): Promise<string[]> => {
+    const { results } = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all<{ name: string }>()
+    return results.map((r) => r.name)
+  }
+
+  it('adds the account tables beside the old ones and keeps every release, stat and binary row', async () => {
+    await migrateBefore('0004')
+    const before = await tables()
+    for (const table of [
+      'members',
+      'claims',
+      'invites',
+      'audit',
+      'settings',
+      'project_settings',
+      'users',
+      'sessions',
+    ]) {
+      expect(before).not.toContain(table)
+    }
+    await db.batch([
+      insertRelease('v3-live'),
+      insertRelease('v3-paused', { paused: 1, updatedAt: '2026-11-02T00:00:00.000Z' }),
+      db.prepare(
+        "INSERT INTO stats (release_id, day, event, reason, count) VALUES ('v3-live', '2026-11-02', 'active', '', 3)",
+      ),
+    ])
+
+    await migrateBefore()
+
+    const after = await tables()
+    for (const table of [
+      'users',
+      'passkeys',
+      'sessions',
+      'auth_challenges',
+      'members',
+      'claims',
+      'invites',
+      'audit',
+      'settings',
+      'project_settings',
+    ]) {
+      expect(after).toContain(table)
+    }
+    // Every table that was there is still there.
+    for (const table of before) expect(after).toContain(table)
+
+    const { results } = await db
+      .prepare(
+        "SELECT id, rollout_percent, paused, updated_at FROM releases WHERE app_id = 'accounts-app' ORDER BY seq",
+      )
+      .all()
+    expect(results).toEqual([
+      { id: 'v3-live', rollout_percent: 40, paused: 0, updated_at: null },
+      { id: 'v3-paused', rollout_percent: 40, paused: 1, updated_at: '2026-11-02T00:00:00.000Z' },
+    ])
+    expect(await db.prepare("SELECT count FROM stats WHERE release_id = 'v3-live'").first('count')).toBe(3)
+  })
+
+  it('seeds nothing: a missing settings row means the default', async () => {
+    for (const table of ['users', 'members', 'claims', 'invites', 'audit', 'settings', 'project_settings']) {
+      expect(await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first('n')).toBe(0)
+    }
+  })
+
+  it('refuses a role outside viewer, releaser and owner, and a claim purpose outside owner and recover', async () => {
+    const member = (role: string) =>
+      db
+        .prepare("INSERT INTO members (user_id, role, created_at) VALUES ('u1', ?, '2026-12-01T00:00:00.000Z')")
+        .bind(role)
+    await expect(member('admin').run()).rejects.toThrow(/CHECK/i)
+    await member('owner').run()
+    await expect(
+      db
+        .prepare(
+          "INSERT INTO claims (token_hash, purpose, expires_at) VALUES ('h', 'other', '2026-12-01T00:00:00.000Z')",
+        )
+        .run(),
+    ).rejects.toThrow(/CHECK/i)
+    await expect(
+      db
+        .prepare(
+          "INSERT INTO invites (id, token_hash, role, created_by, expires_at) VALUES ('i', 'h', 'boss', 'u1', '2026-12-01T00:00:00.000Z')",
+        )
+        .run(),
+    ).rejects.toThrow(/CHECK/i)
+  })
+
+  it('gives a project no display name and feedback off, and numbers audit rows in order', async () => {
+    await db.prepare("INSERT INTO project_settings (app_id) VALUES ('accounts-app')").run()
+    expect(
+      await db.prepare("SELECT name, feedback_enabled FROM project_settings WHERE app_id = 'accounts-app'").first(),
+    ).toEqual({ name: null, feedback_enabled: 0 })
+
+    const audit = (action: string) =>
+      db
+        .prepare("INSERT INTO audit (at, actor, action) VALUES ('2026-12-01T00:00:00.000Z', 'admin-token', ?)")
+        .bind(action)
+    await db.batch([audit('owner.claimed'), audit('member.invited')])
+    const { results } = await db.prepare('SELECT id, action, target, detail FROM audit ORDER BY id').all()
+    expect(results).toEqual([
+      { id: 1, action: 'owner.claimed', target: null, detail: null },
+      { id: 2, action: 'member.invited', target: null, detail: null },
+    ])
+  })
+
+  it('keeps the v4.1 launch lookup working on the migrated database', async () => {
+    const { results } = await db
+      .prepare(
+        `SELECT id FROM releases
+         WHERE app_id = 'accounts-app' AND platform = 'android' AND channel = 'production' AND framework_id = ? AND enabled = 1
+         ORDER BY seq DESC LIMIT 20`,
+      )
+      .bind('a'.repeat(64))
+      .all<{ id: string }>()
+    expect(results.map((r) => r.id)).toEqual(['v3-paused', 'v3-live'])
   })
 })
