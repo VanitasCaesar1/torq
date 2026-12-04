@@ -22,6 +22,16 @@ describe("parseCommand", () => {
     expect(() => parseCommand(["rollout", "--percent", "50"])).toThrow(CliError);
   });
 
+  test("deploy takes --rotate-admin-token", () => {
+    expect(parseCommand(["deploy"])).toMatchObject({ command: "deploy", values: {} });
+    expect(parseCommand(["deploy", "--rotate-admin-token"])).toMatchObject({
+      command: "deploy",
+      values: { "rotate-admin-token": true },
+    });
+    expect(commandHelp("deploy")).toContain("--rotate-admin-token");
+    expect(() => parseCommand(["deploy", "--nope"])).toThrow(CliError);
+  });
+
   test("unknown command and unknown option are errors", () => {
     expect(() => parseCommand(["bogus"])).toThrow(/unknown command/);
     expect(() => parseCommand(["publish", "--nope"])).toThrow(CliError);

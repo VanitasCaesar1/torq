@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig, type TorqConfig } from "../config";
+import { findAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig, type TorqConfig } from "../config";
 import type { Context } from "../context";
 import { CliError } from "../errors";
 
@@ -58,6 +58,28 @@ function failure(step: string, result: RunResult): CliError {
 }
 
 const R2_NOT_ENABLED = /enable R2|R2.*(not|isn't).*enabled|\b10042\b/i;
+const WORKER_NOT_FOUND = /does not exist|not found|\b10007\b/i;
+const ADMIN_TOKEN_SECRET = "TORQ_ADMIN_TOKEN";
+
+export interface DeployOptions {
+  /** Replace the admin token (file and Worker secret) even when one exists. */
+  rotateAdminToken?: boolean;
+}
+
+/** Whether the Worker already has the admin token secret. `secret list` shows names, never values. */
+async function adminSecretExists(run: WranglerRunner, cwd: string): Promise<boolean> {
+  const result = await run(["secret", "list", "--format", "json"], { cwd });
+  if (result.code !== 0) {
+    if (WORKER_NOT_FOUND.test(`${result.stderr}\n${result.stdout}`)) return false;
+    throw failure("secret list", result);
+  }
+  try {
+    const secrets = JSON.parse(result.stdout) as { name: string }[];
+    return secrets.some((secret) => secret.name === ADMIN_TOKEN_SECRET);
+  } catch {
+    throw new CliError("secret list --format json did not return JSON");
+  }
+}
 
 export function infoPlistBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
   return [
@@ -86,7 +108,7 @@ export function androidManifestBlock(config: TorqConfig, server: string, publicK
   ].join("\n");
 }
 
-export async function runDeploy(ctx: Context, deps: DeployDeps): Promise<void> {
+export async function runDeploy(ctx: Context, deps: DeployDeps, options: DeployOptions = {}): Promise<void> {
   const root = findAppRoot(ctx.cwd);
   const config = await readTorqConfig(root);
   const { run } = deps;
@@ -149,12 +171,34 @@ export async function runDeploy(ctx: Context, deps: DeployDeps): Promise<void> {
   if (!url) throw new CliError(`could not find the workers.dev URL in the deploy output:\n${deployed.stdout.trim()}`);
 
   const tokenFile = join(root, ".torq/admin-token");
-  if (!(await Bun.file(tokenFile).exists())) {
-    await writeFile(tokenFile, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
+  const rotate = options.rotateAdminToken === true;
+  let token = rotate ? null : await findAdminToken(root, ctx);
+  if (!rotate) {
+    const secretExists = await adminSecretExists(run, serverDir);
+    // The server has a token this folder does not know. Replacing it would lock out every other CLI and CI setup.
+    if (!token && secretExists) {
+      throw new CliError("Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token");
+    }
   }
-  const token = (await Bun.file(tokenFile).text()).trim();
-  const secret = await run(["secret", "put", "TORQ_ADMIN_TOKEN"], { cwd: serverDir, stdin: token });
+  if (!token) {
+    token = randomBytes(32).toString("hex");
+    if (!rotate) {
+      // Saved before the secret is set, so a failed `secret put` keeps the token for the next run.
+      await writeFile(tokenFile, `${token}\n`, { mode: 0o600 });
+      ctx.out("Created the admin token in .torq/admin-token");
+    }
+  }
+  const secret = await run(["secret", "put", ADMIN_TOKEN_SECRET], { cwd: serverDir, stdin: token });
   if (secret.code !== 0) throw failure("secret put", secret);
+  if (rotate) {
+    // Saved after the secret is set, so a failed `secret put` leaves the old token in place and in the file.
+    await writeFile(tokenFile, `${token}\n`, { mode: 0o600 });
+    await chmod(tokenFile, 0o600);
+    ctx.out("Rotated the admin token. The new one is in .torq/admin-token");
+    if (ctx.env.TORQ_ADMIN_TOKEN?.trim()) {
+      ctx.out("TORQ_ADMIN_TOKEN is set here and still holds the old token. Update it, or unset it to use the file.");
+    }
+  }
 
   const server = url.replace(/\/+$/, "");
   const updated = { ...config, server };
