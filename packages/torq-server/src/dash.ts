@@ -1,7 +1,7 @@
 // The console API under /v1/dash/ (dashboard.md, "Console API"). Each route names its row in the permission table.
 import type { LinkResponse, MeResponse } from 'torq-protocol'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
-import { createInvite, listInvites, revokeInvite } from './dash-team'
+import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
 import { patchRelease, rollback } from './dash-writes'
 import type { ConsoleEnv } from './env'
 import { randomToken, sha256Url } from './encoding'
@@ -105,6 +105,9 @@ export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/audit$/, action: 'read', handler: audit },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },
+  { method: 'GET', pattern: /^\/v1\/dash\/members$/, action: 'members', handler: listMembers },
+  { method: 'PATCH', pattern: /^\/v1\/dash\/members\/([^/]+)$/, action: 'members', handler: changeMemberRole },
+  { method: 'DELETE', pattern: /^\/v1\/dash\/members\/([^/]+)$/, action: 'members', handler: removeMember },
   { method: 'GET', pattern: /^\/v1\/dash\/invites$/, action: 'members', handler: listInvites },
   { method: 'POST', pattern: /^\/v1\/dash\/invites$/, action: 'members', handler: createInvite },
   { method: 'DELETE', pattern: /^\/v1\/dash\/invites\/([^/]+)$/, action: 'members', handler: revokeInvite },
