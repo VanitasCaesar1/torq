@@ -10,6 +10,8 @@ Over-the-air JavaScript updates and update health counts for
 without a store release, roll it out to a percentage of devices, roll it back,
 and see how many devices downloaded it, run it, or went back because it failed.
 
+Docs: [vanitascaesar1.github.io/torq](https://vanitascaesar1.github.io/torq/)
+
 Torq hosts nothing. You deploy the server to your own Cloudflare account with
 one command. It is open source under the MIT license.
 
@@ -58,8 +60,11 @@ go back.
   `/torq` base path). Its pages are in
   [apps/docs/content/docs](apps/docs/content/docs): getting started, client
   setup, publishing, framework pin, rollouts and rollbacks, insights,
-  self-hosting and costs, how it works, CLI reference and limitations. No
-  workflow deploys it yet; `bun run --cwd apps/docs build` builds it.
+  self-hosting and costs, how it works, CLI reference and limitations. The
+  `docs` workflow publishes it to
+  [vanitascaesar1.github.io/torq](https://vanitascaesar1.github.io/torq/) on
+  every push to `main` that changes it; `bun run --cwd apps/docs build` builds
+  it locally.
 - [e2e/README.md](e2e/README.md) and [e2e/RESULTS.md](e2e/RESULTS.md): the
   end-to-end harness and its latest results.
 - [RELEASING.md](RELEASING.md): how the owner publishes both packages to npm.
