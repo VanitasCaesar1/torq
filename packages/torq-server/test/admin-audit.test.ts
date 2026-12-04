@@ -14,10 +14,12 @@ interface AuditRow {
   detail: Record<string, unknown> | null
 }
 
+/** The change rows for these releases. Publishing writes `release.created`, which has its own test below. */
 async function rowsFor(...ids: string[]): Promise<AuditRow[]> {
   const marks = ids.map(() => '?').join(',')
   const { results } = await env.DB.prepare(
-    `SELECT id, at, actor, action, target, detail FROM audit WHERE target IN (${marks}) ORDER BY id`,
+    `SELECT id, at, actor, action, target, detail FROM audit
+     WHERE target IN (${marks}) AND action != 'release.created' ORDER BY id`,
   )
     .bind(...ids)
     .all<Omit<AuditRow, 'detail'> & { detail: string | null }>()
@@ -50,6 +52,19 @@ async function state(id: string): Promise<{ rollout_percent: number; enabled: nu
     .bind(id)
     .first()) as never
 }
+
+describe('audit rows for publishing', () => {
+  it('writes release.created with the starting percent', async () => {
+    const app = freshApp()
+    const { id } = await publish({ appId: app, rolloutPercent: 10 })
+    const { results } = await env.DB.prepare('SELECT actor, action, target, detail FROM audit WHERE target = ?')
+      .bind(id)
+      .all<{ actor: string; action: string; target: string; detail: string }>()
+    expect(results).toEqual([
+      { actor: 'admin-token', action: 'release.created', target: id, detail: JSON.stringify({ percent: 10 }) },
+    ])
+  })
+})
 
 describe('audit rows for each admin action', () => {
   it('writes one row per real change, with the release as target and the admin token as actor', async () => {

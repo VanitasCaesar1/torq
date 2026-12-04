@@ -60,10 +60,11 @@ Devices act on a rollback at their next launch. A device that already downloaded
 
 ## The audit log
 
-Your server records every change to a release in an audit log, in the same write as the change: who made it, what changed, and when. Changes made with the CLI are logged as `admin-token`, because the CLI signs in with the admin token. Each entry belongs to the release it changed.
+Your server records every release it receives, and every change to one, in an audit log, in the same write as the change: who made it, what changed, and when. Changes made with the CLI are logged as `admin-token`, because the CLI signs in with the admin token. Each entry belongs to the release it changed.
 
 | Change | Entry |
 | --- | --- |
+| Publish | `release.created`, with the starting rollout percentage |
 | Raise | `release.rollout`, with the old and new percentage |
 | Pause, unpause | `release.paused`, `release.unpaused`, with the rollout percentage at the time |
 | Stop | `release.stopped` |

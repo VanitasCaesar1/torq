@@ -91,13 +91,15 @@ export async function createRelease(env: Env, request: Request): Promise<Respons
   if (!(await env.BUNDLES.head(manifest.bundle.sha256))) {
     await env.BUNDLES.put(manifest.bundle.sha256, bytes);
   }
+  const createdAt = new Date().toISOString();
   try {
-    await env.DB.prepare(
-      `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
-         bundle_sha256, bundle_size, rollout_percent, enabled, message, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-    )
-      .bind(
+    // The release and its `release.created` audit row commit together: a duplicate id writes neither.
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
+           bundle_sha256, bundle_size, rollout_percent, enabled, message, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      ).bind(
         manifest.id,
         manifest.appId,
         manifest.platform,
@@ -109,9 +111,14 @@ export async function createRelease(env: Env, request: Request): Promise<Respons
         manifest.bundle.size,
         rolloutPercent,
         manifest.message ?? null,
-        new Date().toISOString(),
-      )
-      .run();
+        createdAt,
+      ),
+      // Every change made with the admin token is logged as `admin-token`.
+      env.DB.prepare(
+        `INSERT INTO audit (at, actor, action, target, detail)
+         SELECT ?, 'admin-token', 'release.created', id, json_object('percent', rollout_percent) FROM releases WHERE id = ?`,
+      ).bind(createdAt, manifest.id),
+    ]);
   } catch (error) {
     if (error instanceof Error && /UNIQUE/i.test(error.message)) {
       throw new HttpError("duplicate_release", "a release with this id exists");

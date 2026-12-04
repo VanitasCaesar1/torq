@@ -444,11 +444,12 @@ async function rolloutScenario(platform: Platform, baseline: string): Promise<vo
   await check("the device Worker's changes to r6 are in the audit log the console Worker reads, as admin-token", async () => {
     const rows = await auditOf(r6);
     assert(rows.every((r) => r.actor === "admin-token"), `actors: ${rows.map((r) => r.actor)}`);
-    // Oldest first: the raise to 50%, a stop and resume, the raise to 100%, then the pause checks. The refused lowering
-    // wrote nothing.
+    // Oldest first: the publish at 10%, the raise to 50%, a stop and resume, the raise to 100%, then the pause checks.
+    // The refused lowering wrote nothing.
     assertEqual(
       rows.map((r) => r.line).reverse(),
       [
+        'release.created {"percent":10}',
         'release.rollout {"from":10,"to":50}',
         "release.stopped -",
         'release.enabled {"percent":50}',
