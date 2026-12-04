@@ -143,3 +143,30 @@ export interface AuditResponse {
 export interface LinkResponse {
   url: string
 }
+
+/**
+ * `PATCH /v1/dash/releases/:id` takes one field per request. (The device Worker's admin `PATCH` still takes the
+ * v4.1 body, `PatchReleaseRequest`, with several.)
+ */
+export type PatchDashReleaseRequest = { rolloutPercent: number } | { paused: boolean } | { enabled: boolean }
+
+export interface PatchDashReleaseResponse {
+  release: DashRelease
+}
+
+/**
+ * `POST /v1/dash/rollback`: exactly one of `to`, `newest` and `embedded`.
+ *
+ * - `to`: stops every newer release on the channel and platform, and makes that release live.
+ * - `newest`: stops only the newest enabled release, paused or not.
+ * - `embedded`: stops every enabled release, so devices go back to the store build.
+ */
+export type DashRollbackRequest = { appId: string; platform: Platform; channel: string } & (
+  { to: string } | { newest: true } | { embedded: true }
+)
+
+/** The admin API's answer: how many releases the rollback stopped, and the release it made live (or null). */
+export interface DashRollbackResponse {
+  disabled: number
+  enabledId: string | null
+}
