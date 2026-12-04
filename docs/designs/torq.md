@@ -394,7 +394,11 @@ CLI call it, so it sends no CORS headers.
 
     The device resolves `bundleUrl` against its configured server URL.
 *   `GET /v1/bundles/:sha256` streams the bytecode from R2 with
-    `Cache-Control: public, max-age=31536000, immutable`, or 404.
+    `Cache-Control: public, max-age=31536000, immutable`,
+    `X-Content-Type-Options: nosniff`,
+    `Content-Disposition: attachment; filename="<sha256>.hbc"` and
+    `Content-Security-Policy: sandbox`, or 404. The last three keep a browser
+    from sniffing the bytes or running them as a page.
 
 #### Choosing the response
 
@@ -438,7 +442,10 @@ then gets the next eligible release or the embedded bundle.
 
 All need `Authorization: Bearer <TORQ_ADMIN_TOKEN>`. The server compares the
 SHA-256 digests of the given and expected tokens byte by byte without an early
-exit.
+exit. Routes that read a JSON body (`PATCH` and `POST /v1/admin/rollback`) also
+need `Content-Type: application/json`, and answer 415 `unsupported_media_type`
+otherwise, so a browser form or `text/plain` request cannot reach them.
+`/v1/launch` does not check the content type.
 
 *   `POST /v1/admin/releases`: multipart form fields `manifest` (text),
     `signature` (text), `bundle` (file), `rolloutPercent` (integer 1-100,
@@ -449,13 +456,18 @@ exit.
 *   `GET /v1/admin/releases?appId&platform&channel&limit` (limit default 20,
     max 100), newest first.
 *   `PATCH /v1/admin/releases/:id` with `{ "rolloutPercent"?: int, "enabled"?:
-    bool }`. `rolloutPercent` may only increase. `enabled: true` is allowed and
-    re-enables a release.
+    bool }`. `rolloutPercent` may only increase: a raise is one conditional
+    `UPDATE ... WHERE rollout_percent < ?`, so overlapping requests leave the
+    largest value, and a lower value is refused with `rollout_decrease` even
+    when it loses a race. An equal value is a no-op. `enabled: true` is allowed
+    and re-enables a release. A change sets `releases.updated_at`; a request that
+    changes nothing leaves it alone.
 *   `POST /v1/admin/rollback` with `{ appId, platform, channel, to?: releaseId
     }`. With `to`: disables every release on that channel and platform with a
     higher `seq` than `to`, and enables `to`. Without `to`: disables every
     release on that channel and platform, so devices go back to the embedded
-    bundle. The CLI's `torq rollback --to <id>` sends `to`, and
+    bundle. Both forms set `updated_at` on each release they change. The CLI's
+    `torq rollback --to <id>` sends `to`, and
     `torq rollback --embedded` omits it. Plain `torq rollback` does not use this
     endpoint: it disables only the newest enabled release with `PATCH` (see
     "CLI").
@@ -468,16 +480,26 @@ exit.
 
 Errors are `{ "error": "<code>", "message": "<text>" }` with status 400
 (`invalid_request`, `hash_mismatch`, `size_mismatch`), 401 (`unauthorized`),
-404 (`not_found`), 405 (`method_not_allowed`), 409 (`duplicate_release`,
-`rollout_decrease`), or 500 (`internal`).
+403 (`forbidden`), 404 (`not_found`), 405 (`method_not_allowed`), 409
+(`duplicate_release`, `rollout_decrease`, `conflict`), 413 (`payload_too_large`),
+415 (`unsupported_media_type`), 429 (`rate_limited`), or 500 (`internal`).
+`forbidden`, `conflict`, `payload_too_large` and `rate_limited` are reserved:
+the device Worker does not send them yet.
 
-#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql` and `0003_release_state.sql`)
 
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
 first seen again on its next launch. A device running an update keeps it,
 because its `currentUpdateId` stays a candidate, and releases published
 afterwards reach it as usual.
+
+`0003` adds `releases.updated_at` (TEXT, NULL until the release's rollout or
+`enabled` flag first changes), `releases.paused` (INTEGER NOT NULL DEFAULT 0;
+nothing reads or writes it yet) and the index `releases_target_v2` on
+`(app_id, platform, channel, framework_id, enabled, paused, seq)`. It only adds,
+so a running Worker keeps working while it is applied. The listing below is the
+`0001` shape.
 
 ```text
 CREATE TABLE releases (

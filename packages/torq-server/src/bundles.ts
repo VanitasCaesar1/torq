@@ -12,6 +12,10 @@ export async function handleBundle(env: Env, sha256: string): Promise<Response> 
       "content-type": "application/octet-stream",
       "content-length": String(object.size),
       "cache-control": "public, max-age=31536000, immutable",
+      // A bundle is bytes to download, never a page: keep a browser from sniffing, rendering or running it.
+      "x-content-type-options": "nosniff",
+      "content-disposition": `attachment; filename="${sha256}.hbc"`,
+      "content-security-policy": "sandbox",
     },
   });
 }

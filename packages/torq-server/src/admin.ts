@@ -159,7 +159,7 @@ export async function listReleases(env: Env, url: URL): Promise<Response> {
 }
 
 export async function patchRelease(env: Env, request: Request, id: string): Promise<Response> {
-  const body = await readJson(request);
+  const body = await readJson(request, { requireJsonType: true });
   if (!isRecord(body)) throw new HttpError("invalid_request", "body must be an object");
   const { rolloutPercent, enabled } = body;
   if (rolloutPercent !== undefined && !isPercent(rolloutPercent)) {
@@ -173,21 +173,52 @@ export async function patchRelease(env: Env, request: Request, id: string): Prom
   }
   const row = await env.DB.prepare("SELECT * FROM releases WHERE id = ?").bind(id).first<ReleaseRow>();
   if (!row) throw new HttpError("not_found", "no such release");
+  // The early check refuses an obvious decrease without a write. The conditional statements below decide races.
   if (rolloutPercent !== undefined && rolloutPercent < row.rollout_percent) {
     throw new HttpError("rollout_decrease", "rolloutPercent may only increase");
   }
-  await env.DB.prepare(
-    "UPDATE releases SET rollout_percent = COALESCE(?, rollout_percent), enabled = COALESCE(?, enabled) WHERE id = ?",
-  )
-    .bind(rolloutPercent ?? null, enabled === undefined ? null : enabled ? 1 : 0, id)
-    .run();
+
+  // Each statement writes only a real change and stamps `updated_at` with it. The raise is conditional, so requests
+  // racing each other can only leave the largest value. A refused raise also blocks the `enabled` change in the same
+  // body, so a refused request writes nothing, as before.
+  const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  if (rolloutPercent !== undefined) {
+    statements.push(
+      env.DB.prepare(
+        "UPDATE releases SET rollout_percent = ?, updated_at = ? WHERE id = ? AND rollout_percent < ?",
+      ).bind(rolloutPercent, now, id, rolloutPercent),
+    );
+  }
+  if (enabled !== undefined) {
+    const flag = enabled ? 1 : 0;
+    statements.push(
+      rolloutPercent === undefined
+        ? env.DB.prepare("UPDATE releases SET enabled = ?, updated_at = ? WHERE id = ? AND enabled != ?").bind(
+            flag,
+            now,
+            id,
+            flag,
+          )
+        : env.DB.prepare(
+            "UPDATE releases SET enabled = ?, updated_at = ? WHERE id = ? AND enabled != ? AND rollout_percent <= ?",
+          ).bind(flag, now, id, flag, rolloutPercent),
+    );
+  }
+  const results = await env.DB.batch(statements);
+
   const updated = await env.DB.prepare("SELECT * FROM releases WHERE id = ?").bind(id).first<ReleaseRow>();
   if (!updated) throw new Error("release missing after update");
+  // The raise (the first statement) wrote nothing. Rollouts only rise, so a stored value above the request means
+  // another request got there first; an equal value is a no-op.
+  if (rolloutPercent !== undefined && results[0]?.meta.changes === 0 && updated.rollout_percent > rolloutPercent) {
+    throw new HttpError("rollout_decrease", "rolloutPercent may only increase");
+  }
   return json({ release: toRelease(updated) });
 }
 
 export async function rollback(env: Env, request: Request): Promise<Response> {
-  const body = await readJson(request);
+  const body = await readJson(request, { requireJsonType: true });
   if (!isRecord(body)) throw new HttpError("invalid_request", "body must be an object");
   const { appId, platform, channel, to } = body;
   if (typeof appId !== "string" || typeof channel !== "string" || (platform !== "ios" && platform !== "android")) {
@@ -195,11 +226,12 @@ export async function rollback(env: Env, request: Request): Promise<Response> {
   }
   if (to !== undefined && typeof to !== "string") throw new HttpError("invalid_request", "to must be a release id");
 
+  const now = new Date().toISOString();
   if (to === undefined) {
     const result = await env.DB.prepare(
-      "UPDATE releases SET enabled = 0 WHERE app_id = ? AND platform = ? AND channel = ? AND enabled = 1",
+      "UPDATE releases SET enabled = 0, updated_at = ? WHERE app_id = ? AND platform = ? AND channel = ? AND enabled = 1",
     )
-      .bind(appId, platform, channel)
+      .bind(now, appId, platform, channel)
       .run();
     return json({ disabled: result.meta.changes, enabledId: null });
   }
@@ -211,9 +243,9 @@ export async function rollback(env: Env, request: Request): Promise<Response> {
   if (!target) throw new HttpError("not_found", "no such release on this channel and platform");
   const [disable] = await env.DB.batch([
     env.DB.prepare(
-      "UPDATE releases SET enabled = 0 WHERE app_id = ? AND platform = ? AND channel = ? AND seq > ? AND enabled = 1",
-    ).bind(appId, platform, channel, target.seq),
-    env.DB.prepare("UPDATE releases SET enabled = 1 WHERE id = ? AND enabled = 0").bind(to),
+      "UPDATE releases SET enabled = 0, updated_at = ? WHERE app_id = ? AND platform = ? AND channel = ? AND seq > ? AND enabled = 1",
+    ).bind(now, appId, platform, channel, target.seq),
+    env.DB.prepare("UPDATE releases SET enabled = 1, updated_at = ? WHERE id = ? AND enabled = 0").bind(now, to),
   ]);
   return json({ disabled: disable?.meta.changes ?? 0, enabledId: to });
 }

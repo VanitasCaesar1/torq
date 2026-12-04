@@ -6,6 +6,8 @@ declare global {
   namespace Cloudflare {
     interface Env extends WorkerEnv {
       TEST_MIGRATIONS: D1Migration[];
+      /** A second D1 database that only migrations.test.ts touches. */
+      DB_UPGRADE: D1Database;
     }
   }
 }

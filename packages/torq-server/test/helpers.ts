@@ -24,8 +24,15 @@ export function freshApp(): string {
   return `app-${crypto.randomUUID().slice(0, 12)}`;
 }
 
+/**
+ * Sends a request to the Worker. A string body gets `content-type: application/json` unless the caller set a type,
+ * as a real client would. FormData and binary bodies are left alone, so `postRelease()`'s multipart upload keeps its
+ * boundary. A test of a wrong content type passes its own header.
+ */
 export function call(path: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(`https://torq.test${path}`, init), env as never);
+  const headers = new Headers(init.headers);
+  if (typeof init.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
+  return worker.fetch(new Request(`https://torq.test${path}`, { ...init, headers }), env as never);
 }
 
 export function admin(path: string, init: RequestInit = {}): Promise<Response> {
