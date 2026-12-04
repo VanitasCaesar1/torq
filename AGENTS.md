@@ -56,3 +56,15 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
 - Only `bun e2e/run.ts --update-results` rewrites `e2e/RESULTS.md`. Do not edit it by hand.
 - Next's dev server rewrites `apps/docs/next-env.d.ts`; don't commit that change.
 - Releases to npm are made by the owner ([RELEASING.md](RELEASING.md)). Do not publish.
+
+## Git and GitHub
+
+- One change per pull request. Split unrelated work into separate branches from `main` before committing; stack a
+  pull request on another only when it needs that code, and say so in its description.
+- Branches are `<area>/<short-topic>`. Commit subjects follow `Area: what changed` (see `git log`), at most 72
+  characters, with the why in the body. Every commit builds and passes the checks.
+- Use `.github/pull_request_template.md` and the issue templates. Say which checks you ran and what you did not
+  verify, and link issues with `Fixes #n`.
+- Commit, push, open, merge or close only when the person you work for asks. Never push to `main` or force-push a
+  shared branch.
+- Report security problems privately (Security tab, "Report a vulnerability"), never in a public issue.

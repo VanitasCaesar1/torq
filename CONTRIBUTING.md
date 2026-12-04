@@ -95,11 +95,36 @@ Both are generated, so change the script and run it again rather than editing th
 - **Hero clip:** `apps/docs/scripts/car-lines.py` traces the car clip into line art. The source clip, its licence and
   the full recipe are in [apps/docs/public/video/README.md](apps/docs/public/video/README.md).
 
+## Issues
+
+- One problem or request per issue. Search open and closed issues first, and add to an existing one rather than
+  opening a duplicate.
+- Use the templates. A bug needs what happened, what you expected, the steps, your versions (`torq-cli`,
+  `nitro-ui-torq`, NitroUI, platform and OS) and the output of `torq doctor`. A feature request starts with the
+  problem it solves.
+- The title states the problem ("Rollout accepts a lower percent"), not the fix.
+- Security problems (a way to run unsigned code, leak a key or bypass a check) go to the owner privately through
+  GitHub's "Report a vulnerability" on the Security tab, not to a public issue.
+
+## Branches and commits
+
+- Branch from an up-to-date `main`, named `<area>/<short-topic>`: `docs/hero-clip`, `fix/rollout-percent`,
+  `cli/insights-json`.
+- Every commit builds and passes the checks. The subject says what changed in the repo's style, `Area: what changed`
+  (for example `Docs: a sharper hero clip that plays reliably`), in 72 characters or fewer. The body says why.
+- Fold fix-up commits in before you ask for review; a pull request should not carry "wip" or "fix typo" commits.
+- Never commit `.torq/`, keys, admin tokens or `.env` files. Git ignores `.torq/`; keep it that way.
+
 ## Pull requests
 
-Branch from `main`, keep each pull request to one change, and make sure CI is green. Describe what you checked: the
-commands you ran, and the device or simulator if you tested on one. A pass on Linux or in the e2e harness is not a
-pass on a phone, so say which it was.
+- **One change per pull request.** A feature, a fix, a refactor or a docs change, never a mix. If your branch holds
+  two changes, split it into two pull requests. Small pull requests are reviewed and merged faster.
+- If a pull request needs another one's code, base it on that branch and say so at the top ("Stacked on #3"). Say
+  when one must merge after another.
+- Fill in the template: what changed and why, the commands you ran, and what you did not verify. A pass on Linux or
+  in the e2e harness is not a pass on a phone, so say which it was. Link the issue with `Fixes #n`.
+- CI must be green. If a check fails for a reason unrelated to your change, say so in the pull request.
+- Answer every review comment with a change or a reason.
 
 Releases to npm are made by the owner; see [RELEASING.md](RELEASING.md).
 
