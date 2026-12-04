@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { InsightsRow } from "torq-protocol";
-import { formatInsights, latestCompleteDay, summarize } from "../src/commands/insights";
+import { latestCompleteDay, summarize, type InsightsRow } from "torq-protocol";
+import { formatInsights } from "../src/commands/insights";
 
 const EMB = "embedded:myapp:ios:production";
 const row = (releaseId: string, day: string, event: string, count: number, reason = ""): InsightsRow => ({
