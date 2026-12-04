@@ -15,6 +15,23 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run test
+      # The device Worker loads on every app launch. This holds its minified size to the size at f91b853 plus 12 KB.
+      - run: bun run --cwd packages/torq-server size
+  e2e:
+    # Starts the device and console Workers with `wrangler dev --local` (a test-only router in front) and runs the
+    # end-to-end harness. With CI set it uses synthetic releases and needs no app, phone or Cloudflare account.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: bun install --frozen-lockfile
+      - run: bun run e2e
   pack-smoke:
     # Packs torq-cli and nitro-ui-torq, installs the tarballs into a fresh create-nitro-ui@0.3.0 app and runs
     # typecheck, `torq init|doctor|publish --dry-run` against a local wrangler dev server and `nitro-ui prepare`.

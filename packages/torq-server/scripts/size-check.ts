@@ -1,7 +1,7 @@
 // Holds the device Worker to its size at commit f91b853 plus 12 KB, minified. Every app launch loads this file, so
 // the console, its sign-in code and its checks must stay out of it.
 //
-//   bun run build && bun run size
+//   bun run size   (builds the Workers first)
 import { statSync } from 'node:fs'
 
 /** Bytes of the minified `dist/worker.js` built at commit f91b853 with Bun 1.4.0. */
@@ -18,7 +18,7 @@ try {
 }
 const line = `worker.js is ${size} bytes; the limit is ${BUDGET_BYTES} (${BASELINE_BYTES} at f91b853 + 12 KB)`
 if (size > BUDGET_BYTES) {
-  console.error(`${line}. It grew by ${size - BUDGET_BYTES} bytes too many.`)
+  console.error(`${line}. It is ${size - BUDGET_BYTES} bytes over.`)
   process.exit(1)
 }
 console.log(`${line}.`)

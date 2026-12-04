@@ -6,7 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "build": "bun run build.ts",
-    "size": "bun run scripts/size-check.ts"
+    "size": "bun run build && bun run scripts/size-check.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",
