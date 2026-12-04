@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import worker from '../src/console'
 import type { ConsoleEnv } from '../src/env'
 import { randomToken, sha256Url } from '../src/encoding'
+import { SoftwareAuthenticator } from './webauthn'
 
 export const ORIGIN = 'https://console.test'
 export const ADMIN_TOKEN = 'test-token'
@@ -168,4 +169,37 @@ export class Client {
     }
     return { status: response.status, body, response }
   }
+}
+
+export interface SignedUp {
+  client: Client
+  auth: SoftwareAuthenticator
+  userId: string
+  name: string
+}
+
+/**
+ * A member who joined the way a person does: a seeded owner makes an invite, and a browser (a `Client` with its own
+ * software passkey) walks the invite ceremony. The client then holds a session with a fresh passkey check, and
+ * `reauth_at` is as old as `now`.
+ */
+export async function signUp(role: SeededMember['role'] = 'viewer', name = 'Sam'): Promise<SignedUp> {
+  const inviter = await seedMember('owner', { name: 'Inviter' })
+  const made = await browserCall('/v1/dash/invites', { body: { role }, cookie: inviter.cookie })
+  const token = ((await made.json()) as { url: string }).url.slice(`${ORIGIN}/invite/`.length)
+  const client = new Client()
+  const auth = new SoftwareAuthenticator(client.base, client.rpId)
+  const options = await client.call('/v1/auth/invite/options', { body: { token } })
+  const credential = await auth.register(options.body)
+  const finish = await client.call('/v1/auth/invite/finish', { body: { token, name, credential } })
+  if (finish.status !== 200) throw new Error(`invite failed: ${finish.status} ${JSON.stringify(finish.body)}`)
+  const me = await client.call('/v1/dash/me', { method: 'GET' })
+  return { client, auth, userId: me.body.member.id, name }
+}
+
+/** Answers the member's passkey check, which sets the session's `reauth_at` to now. */
+export async function recheck(who: Pick<SignedUp, 'client' | 'auth'>): Promise<number> {
+  const options = await who.client.call('/v1/auth/reauth/options', { body: {} })
+  const credential = await who.auth.authenticate(options.body)
+  return (await who.client.call('/v1/auth/reauth/finish', { body: { credential } })).status
 }

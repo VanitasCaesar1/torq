@@ -57,6 +57,8 @@ export interface Authenticated {
   principal: Principal
   /** `Set-Cookie` values to add to the response: the refreshed cache cookie. */
   cookies: string[]
+  /** The browser session behind a cookie request; absent for a bearer request. */
+  session?: Session
 }
 
 /**
@@ -128,7 +130,11 @@ export async function authenticate(
   const found = await readSession(env, request, { fresh: request.method !== 'GET' })
   if (!found) return null
   const { session } = found
-  return { principal: { kind: 'session', userId: session.userId, role: session.role }, cookies: found.cookies }
+  return {
+    principal: { kind: 'session', userId: session.userId, role: session.role },
+    cookies: found.cookies,
+    session,
+  }
 }
 
 /**
