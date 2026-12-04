@@ -103,6 +103,12 @@ Both are generated, so change the script and run it again rather than editing th
   `nitro-ui-torq`, NitroUI, platform and OS) and the output of `torq doctor`. A feature request starts with the
   problem it solves.
 - The title states the problem ("Rollout accepts a lower percent"), not the fix.
+- Labels follow nitro-ui's scheme. The template sets the kind (`bug`, `enhancement` or `maintenance`) and
+  `triage: pending`. Triage then adds one or more `area:` labels (`cli`, `server`, `client`, `native`, `protocol`,
+  `signing`, `rollouts`, `insights`, `framework pin`, `website`, `testing`), an `os:` label when it is platform
+  specific, and an `urgency:` label for bugs, and moves `triage:` on to `needs info`, `needs human` or `reviewed`.
+  `upstream` marks a fix that needs a change in NitroUI, `regression` a break in a published version, and
+  `agent-able` an issue a coding agent can check on its own.
 - Security problems (a way to run unsigned code, leak a key or bypass a check) go to the owner privately through
   GitHub's "Report a vulnerability" on the Security tab, not to a public issue.
 

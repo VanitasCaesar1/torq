@@ -67,4 +67,6 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   verify, and link issues with `Fixes #n`.
 - Commit, push, open, merge or close only when the person you work for asks. Never push to `main` or force-push a
   shared branch.
+- Label issues you file or triage with the repo's scheme: one kind (`bug`, `enhancement`, `maintenance`), `area:`
+  labels, `os:` when platform specific, `urgency:` for bugs, and a `triage:` state (see CONTRIBUTING.md).
 - Report security problems privately (Security tab, "Report a vulnerability"), never in a public issue.
