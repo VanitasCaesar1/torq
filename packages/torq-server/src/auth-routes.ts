@@ -3,12 +3,9 @@
 // Everything that changes state is one D1 batch, so a claim, its passkey, its member, its session and its audit row
 // commit together or not at all. Nothing is written until the passkey has been verified: a cancelled passkey prompt
 // leaves the link usable until it expires.
-import {
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  verifyRegistrationResponse,
-} from '@simplewebauthn/server'
+import { generateAuthenticationOptions, verifyRegistrationResponse } from '@simplewebauthn/server'
 import type { RegistrationResponseJSON } from '@simplewebauthn/server'
+import type { InviteOptionsExtra, Role } from 'torq-protocol'
 import { isDevRequest, requestNow } from './clock'
 import {
   CEREMONY_TIMEOUT_MS,
@@ -16,8 +13,8 @@ import {
   findPasskey,
   memberName,
   readBody,
+  registrationOptions,
   relyingParty,
-  relyingPartyName,
   storeChallenge,
   takeChallenge,
   transportsOf,
@@ -68,20 +65,9 @@ async function claimOptions(request: Request, env: ConsoleEnv): Promise<Response
   if (!link) throw new HttpError('not_found', DEAD_LINK)
   if (link.purpose === 'owner' && (await ownerWithPasskeyExists(env))) throw new HttpError('conflict', OWNER_EXISTS)
 
-  // The member id is the WebAuthn user handle: 16 random bytes. No email or user name is used.
   const handle = crypto.getRandomValues(new Uint8Array(16))
   const userId = toBase64Url(handle)
-  const { rpID } = relyingParty(request)
-  const options = await generateRegistrationOptions({
-    rpName: await relyingPartyName(env, request),
-    rpID,
-    userName: `member-${userId.slice(0, 8)}`,
-    userID: handle,
-    attestationType: 'none',
-    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
-    supportedAlgorithmIDs: [-7, -257],
-    timeout: CEREMONY_TIMEOUT_MS,
-  })
+  const options = await registrationOptions(env, request, handle)
   const cookie = await storeChallenge(env, request, {
     kind: 'registration',
     value: options.challenge,
@@ -190,6 +176,143 @@ async function claimFinish(request: Request, env: ConsoleEnv): Promise<Response>
     if (!recovering && (await ownerWithPasskeyExists(env))) throw new HttpError('conflict', OWNER_EXISTS)
     throw new HttpError('not_found', DEAD_LINK)
   }
+  const dev = isDevRequest(env, request)
+  return withCookies(json({ ok: true }), [
+    sessionCookie(env, request, session.token),
+    clearCookie(cookieNames(dev).challenge, dev),
+  ])
+}
+
+const INVITE_UNUSED = `EXISTS (SELECT 1 FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?)`
+const DEAD_INVITE = 'this invite has expired or was already used'
+
+interface UsableInvite {
+  id: string
+  role: Role
+  created_by: string
+  invited_by: string
+}
+
+/** The invite a token names, while it is unused and unexpired, with the name of the member who made it. */
+async function usableInvite(env: ConsoleEnv, tokenHash: string, now: Date): Promise<UsableInvite | null> {
+  return env.DB.prepare(
+    `SELECT i.id, i.role, i.created_by, u.name AS invited_by FROM invites i JOIN users u ON u.id = i.created_by
+     WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ?`,
+  )
+    .bind(tokenHash, now.toISOString())
+    .first<UsableInvite>()
+}
+
+/**
+ * `POST /v1/auth/invite/options`: registration options as for a claim, plus `{ role, invitedBy }` for the invite card.
+ * An invite that is unknown, used, revoked or expired is 404, and the server can't tell which. A browser that is
+ * already signed in gets the same answer: the page decides what to show, and nothing here reads the session cookie.
+ */
+async function inviteOptions(request: Request, env: ConsoleEnv): Promise<Response> {
+  const body = await readBody(request)
+  if (typeof body.token !== 'string' || body.token === '') throw new HttpError('invalid_request', 'token is required')
+  const tokenHash = await sha256Url(body.token)
+  const invite = await usableInvite(env, tokenHash, requestNow(env, request))
+  if (!invite) throw new HttpError('not_found', DEAD_INVITE)
+
+  const handle = crypto.getRandomValues(new Uint8Array(16))
+  const userId = toBase64Url(handle)
+  const options = await registrationOptions(env, request, handle)
+  const cookie = await storeChallenge(env, request, {
+    kind: 'registration',
+    value: options.challenge,
+    tokenHash: `invite:${tokenHash}`,
+    userId,
+  })
+  const extra: InviteOptionsExtra = { role: invite.role, invitedBy: invite.invited_by }
+  return withCookies(json({ ...options, ...extra }), [cookie])
+}
+
+/**
+ * `POST /v1/auth/invite/finish`: verifies the passkey, then in one batch creates the member with the invite's role,
+ * stores the passkey, writes `member.joined`, creates the session and marks the invite used. The invite is spent only
+ * if the member now exists, and every statement after the first runs only if it did, so two requests with one link
+ * can't both get in. The cookie is set only when the whole batch committed.
+ */
+async function inviteFinish(request: Request, env: ConsoleEnv): Promise<Response> {
+  const body = await readBody(request)
+  if (typeof body.token !== 'string' || body.token === '') throw new HttpError('invalid_request', 'token is required')
+  const name = memberName(body.name)
+  const credential = credentialOf(body)
+  const now = requestNow(env, request)
+  const at = now.toISOString()
+  const tokenHash = await sha256Url(body.token)
+
+  const invite = await usableInvite(env, tokenHash, now)
+  if (!invite) throw new HttpError('not_found', DEAD_INVITE)
+  const challenge = await takeChallenge(env, request, 'registration')
+  if (!challenge || challenge.token_hash !== `invite:${tokenHash}` || !challenge.user_id) {
+    throw new HttpError('invalid_request', 'the passkey request expired; open the link again')
+  }
+  const { rpID, origin } = relyingParty(request)
+  const verified = await verifyRegistrationResponse({
+    response: credential as unknown as RegistrationResponseJSON,
+    expectedChallenge: challenge.challenge,
+    expectedOrigin: origin,
+    expectedRPID: rpID,
+    requireUserVerification: true,
+  }).catch(() => null)
+  if (!verified?.verified) throw new HttpError('invalid_request', 'the passkey could not be verified')
+
+  const userId = challenge.user_id
+  const passkey = verified.registrationInfo.credential
+  const session = await sessionInsert(env.DB, userId, now)
+  let changes: number | undefined
+  try {
+    const results = await env.DB.batch([
+      // The only statement that checks the invite. Every later one runs only if this created the user.
+      env.DB.prepare(`INSERT INTO users (id, name, created_at) SELECT ?, ?, ? WHERE ${INVITE_UNUSED}`).bind(
+        userId,
+        name,
+        at,
+        tokenHash,
+        at,
+      ),
+      env.DB.prepare(
+        `INSERT INTO passkeys (id, user_id, public_key, sign_count, transports, created_at)
+         SELECT ?, ?, ?, ?, ?, ? WHERE ${USER_EXISTS}`,
+      ).bind(
+        passkey.id,
+        userId,
+        toArrayBuffer(passkey.publicKey),
+        passkey.counter,
+        (passkey.transports ?? []).join(','),
+        at,
+        userId,
+      ),
+      env.DB.prepare(`INSERT INTO members (user_id, role, created_at) SELECT ?, ?, ? WHERE ${USER_EXISTS}`).bind(
+        userId,
+        invite.role,
+        at,
+        userId,
+      ),
+      session.statement,
+      env.DB.prepare(
+        `INSERT INTO audit (at, actor, action, target, detail) SELECT ?, ?, 'member.joined', ?, ? WHERE ${MEMBER_EXISTS}`,
+      ).bind(
+        at,
+        `user:${userId}`,
+        userId,
+        JSON.stringify({ name, role: invite.role, invitedBy: invite.created_by }),
+        userId,
+      ),
+      env.DB.prepare(
+        `UPDATE invites SET used_at = ?, used_by = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+           AND ${MEMBER_EXISTS}`,
+      ).bind(at, userId, tokenHash, at, userId),
+    ])
+    changes = results[5]?.meta.changes
+  } catch {
+    // The batch rolled back, so the invite is still usable: a passkey that is already registered here, for one.
+    throw new HttpError('conflict', 'this passkey is already registered')
+  }
+  // Nothing was written: the invite was spent, revoked or expired while this ran.
+  if (changes !== 1) throw new HttpError('not_found', DEAD_INVITE)
   const dev = isDevRequest(env, request)
   return withCookies(json({ ok: true }), [
     sessionCookie(env, request, session.token),
@@ -324,6 +447,8 @@ async function reauthFinish(request: Request, env: ConsoleEnv): Promise<Response
 const HANDLERS: Record<string, Handler> = {
   '/v1/auth/claim/options': claimOptions,
   '/v1/auth/claim/finish': claimFinish,
+  '/v1/auth/invite/options': inviteOptions,
+  '/v1/auth/invite/finish': inviteFinish,
   '/v1/auth/signin/options': signInOptions,
   '/v1/auth/signin/finish': signInFinish,
   '/v1/auth/signout': signOut,

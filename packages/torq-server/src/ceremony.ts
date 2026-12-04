@@ -1,10 +1,10 @@
 // What the sign-in routes and the console's passkey routes share: reading a JSON body, the relying party, the
 // single-use challenges, and checking a registration or an assertion.
-import { verifyAuthenticationResponse } from '@simplewebauthn/server'
+import { generateRegistrationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server'
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture } from '@simplewebauthn/server'
 import { isDevRequest, requestNow } from './clock'
 import { cookieNames, readCookies, setCookie } from './cookies'
-import { randomToken } from './encoding'
+import { randomToken, toBase64Url } from './encoding'
 import type { ConsoleEnv } from './env'
 import { HttpError, readJson } from './http'
 
@@ -150,4 +150,29 @@ export async function verifyAssertion(
     },
   }).catch(() => null)
   return verified?.verified ? verified.authenticationInfo.newCounter : null
+}
+
+/**
+ * WebAuthn registration options for a member. The member id is the user handle: 16 random bytes, in base64url. No email
+ * or user name is used. A passkey the member already has is listed in `exclude`, so the authenticator won't register it
+ * twice.
+ */
+export async function registrationOptions(
+  env: ConsoleEnv,
+  request: Request,
+  handle: Uint8Array<ArrayBuffer>,
+  exclude: { id: string; transports: string | null }[] = [],
+) {
+  const userId = toBase64Url(handle)
+  return generateRegistrationOptions({
+    rpName: await relyingPartyName(env, request),
+    rpID: relyingParty(request).rpID,
+    userName: `member-${userId.slice(0, 8)}`,
+    userID: handle,
+    attestationType: 'none',
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    supportedAlgorithmIDs: [-7, -257],
+    timeout: CEREMONY_TIMEOUT_MS,
+    excludeCredentials: exclude.map((row) => ({ id: row.id, transports: transportsOf(row.transports) })),
+  })
 }
