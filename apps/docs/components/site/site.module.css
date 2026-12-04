@@ -489,6 +489,25 @@
   padding: 1px 5px;
   border-radius: 4px;
 }
+/* A proof cell's figure: the display serif, with numbers that keep their width. */
+.lesson .figure {
+  font-family: var(--font-display);
+  font-size: clamp(34px, 4vw, 44px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  margin-bottom: 8px;
+}
+.textLink {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+.textLink:hover {
+  text-decoration-color: currentColor;
+}
 .lesson svg {
   width: 24px;
   height: 24px;
