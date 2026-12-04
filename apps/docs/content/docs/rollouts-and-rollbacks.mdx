@@ -58,6 +58,20 @@ Each release records when its rollout, enabled or paused state last changed. A r
 
 Devices act on a rollback at their next launch. A device that already downloaded the rolled-back release but has not run it yet drops it too.
 
+## The audit log
+
+Your server records every change to a release in an audit log, in the same write as the change: who made it, what changed, and when. Changes made with the CLI are logged as `admin-token`, because the CLI signs in with the admin token. Each entry belongs to the release it changed.
+
+| Change | Entry |
+| --- | --- |
+| Raise | `release.rollout`, with the old and new percentage |
+| Pause, unpause | `release.paused`, `release.unpaused`, with the rollout percentage at the time |
+| Stop | `release.stopped` |
+| Re-enable | `release.enabled`, with the rollout percentage at the time |
+| Roll back | `release.rollback` on each release it stops, and on the release it makes live. Each says which release you rolled back to, or `embedded`, and whether it stopped or enabled that release. |
+
+Only changes are logged. Raising to the percentage a release already has, pausing a paused release or stopping a stopped one writes no entry, and neither does a request the server refuses. A request that changes several things at once, such as `torq rollback --to`, writes one entry for each release it changes.
+
 ## How the server chooses
 
 On each launch the server picks the target: the first eligible release among the 20 newest live releases (enabled and not paused) for the app, platform, channel and framework id. A release is eligible when the device has not failed it and its rollout includes the device. It compares the target with the bundle the device will run next. A paused release is the answer only for a device that already runs it or has it staged.
