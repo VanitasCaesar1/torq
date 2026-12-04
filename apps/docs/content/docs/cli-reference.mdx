@@ -90,11 +90,28 @@ torq insights [--platform ios|android|all] [--channel <c>] [--days 14] [--json]
 
 One table per release with the columns day, downloaded, applied, active, failed, js_error and a failure-reason summary, then the derived fields (failure rate, incompatible, not yet run, adoption, active). `--json` prints the rows and derived fields per platform. See [Insights](/docs/insights).
 
+### torq console
+
+```text
+torq console claim
+torq console recover
+torq console open [--print]
+```
+
+Sets up and opens the console. All three read the console's address from `console` in `torq.json`, which `torq deploy` writes.
+
+- `claim`: asks the console for a link that makes you its first owner and prints it. The link works once and expires in 15 minutes. Opening it asks for your name and a new passkey. Once an owner with a passkey exists, `claim` is refused.
+- `recover`: the same, for an owner who lost their passkey. Opening the link adds you as an owner and removes any owner that has no passkey.
+- `open`: prints the console's address and opens it in your browser. `--print` only prints it.
+
+`claim` and `recover` send the admin token, and only the admin token can ask for these links: a personal or service token is not used for them. The link is the only thing they print.
+
 ## Files and variables
 
 | Name | Used by | Purpose |
 | --- | --- | --- |
-| `TORQ_ADMIN_TOKEN` or `.torq/admin-token` | admin calls | Bearer token for the server. |
+| `TORQ_ADMIN_TOKEN` or `.torq/admin-token` | admin calls, `torq console claim` and `recover` | Bearer token for the server. Only the admin token can make an owner link. |
+| `TORQ_TOKEN` or `.torq/token` | calls to the server | A personal or service token, tried before the admin token. The server does not issue these yet. |
 | `TORQ_PRIVATE_KEY` or `.torq/private-key.pem` | publish | The signing key. |
 | `.torq/public-key.txt` | deploy | The public key written into the config blocks. |
 | `.torq/backup-public-key.txt` | deploy | The backup public key, listed beside the primary. |

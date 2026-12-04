@@ -5,3 +5,15 @@ export class CliError extends Error {
     this.name = "CliError";
   }
 }
+
+/** A server answer that was not 2xx. The message is the status and the server's own text; it never holds a token. */
+export class HttpError extends CliError {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message: string,
+  ) {
+    super(message);
+    this.name = "HttpError";
+  }
+}

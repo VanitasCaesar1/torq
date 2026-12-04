@@ -1,5 +1,6 @@
 import { commandHelp, parseCommand, topLevelHelp } from "./args";
 import { realBuildDeps, type BuildDeps } from "./bundle/build";
+import { openInBrowser, runConsole } from "./commands/console";
 import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps } from "./commands/deploy";
 import { runInit } from "./commands/init";
 import { runPin } from "./commands/pin";
@@ -16,11 +17,13 @@ declare const __TORQ_CLI_VERSION__: string | undefined;
 export interface CliDeps {
   build: BuildDeps;
   deploy: () => DeployDeps;
+  open: (url: string) => Promise<void>;
 }
 
 export const realCliDeps: CliDeps = {
   build: realBuildDeps,
   deploy: () => ({ run: runWrangler, server: findServerFiles() }),
+  open: openInBrowser,
 };
 
 /** Runs one command. Returns the process exit code. */
@@ -36,7 +39,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
       return 0;
     }
     if (parsed.help) {
-      ctx.out(commandHelp(parsed.command));
+      ctx.out(commandHelp(parsed.command, parsed.subcommand));
       return 0;
     }
     switch (parsed.command) {
@@ -64,6 +67,9 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break;
       case "insights":
         await runInsights(ctx, parsed);
+        break;
+      case "console":
+        await runConsole(ctx, parsed, deps);
         break;
     }
     return 0;

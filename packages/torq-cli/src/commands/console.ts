@@ -1,0 +1,75 @@
+import { ConsoleApi } from '../api'
+import type { ParsedCommand } from '../args'
+import { findAppRoot, readAdminTokenOnly, readTorqConfig } from '../config'
+import type { Context } from '../context'
+import { CliError, HttpError } from '../errors'
+
+export interface ConsoleDeps {
+  /** Opens a URL in the default browser. */
+  open: (url: string) => Promise<void>
+}
+
+/** Opens a URL with the system's own opener. */
+export async function openInBrowser(url: string): Promise<void> {
+  const command =
+    process.platform === 'darwin'
+      ? ['open', url]
+      : process.platform === 'win32'
+        ? ['cmd', '/c', 'start', '', url]
+        : ['xdg-open', url]
+  try {
+    const child = Bun.spawn(command, { stdout: 'ignore', stderr: 'ignore' })
+    if ((await child.exited) !== 0) throw new Error(`${command[0]} exited with ${child.exitCode}`)
+  } catch (error) {
+    throw new CliError(
+      `could not open a browser (${error instanceof Error ? error.message : String(error)}). The address is ${url}`,
+    )
+  }
+}
+
+/** The console's address from torq.json, which `torq deploy` writes. */
+async function consoleUrl(ctx: Context): Promise<{ root: string; url: string }> {
+  const root = findAppRoot(ctx.cwd)
+  const config = await readTorqConfig(root)
+  if (!config.console) throw new CliError('torq.json has no console yet. Run `torq deploy` first')
+  return { root, url: config.console }
+}
+
+async function ownerLink(ctx: Context, kind: 'claim' | 'recover'): Promise<void> {
+  const { root, url } = await consoleUrl(ctx)
+  const api = new ConsoleApi(url, await readAdminTokenOnly(root, ctx), ctx.fetch)
+  let link: string
+  try {
+    link = await api.ownerLink(kind)
+  } catch (error) {
+    if (kind === 'claim' && error instanceof HttpError && error.status === 409) {
+      throw new CliError(
+        'this deployment already has an owner. If they lost their passkey, run `torq console recover` to replace them',
+      )
+    }
+    throw error
+  }
+  ctx.out(
+    kind === 'claim'
+      ? 'Open this link to become the owner. It works once and expires in 15 minutes:'
+      : 'Open this link to replace the owner. It works once and expires in 15 minutes:',
+  )
+  ctx.out('')
+  ctx.out(link)
+}
+
+export async function runConsole(ctx: Context, parsed: ParsedCommand, deps: ConsoleDeps): Promise<void> {
+  switch (parsed.subcommand) {
+    case 'claim':
+    case 'recover':
+      return ownerLink(ctx, parsed.subcommand)
+    case 'open': {
+      const { url } = await consoleUrl(ctx)
+      ctx.out(url)
+      if (parsed.values.print !== true) await deps.open(url)
+      return
+    }
+    default:
+      throw new CliError('expected a subcommand. Usage: torq console <claim|recover|open>')
+  }
+}

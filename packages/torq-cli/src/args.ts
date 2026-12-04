@@ -10,6 +10,8 @@ export interface CommandSpec {
   positionals: number;
   /** Extra lines for `torq <command> --help`. */
   notes?: readonly string[];
+  /** A command with subcommands (`torq console claim`) names the next word; each has its own options and positionals. */
+  subcommands?: Record<string, CommandSpec>;
 }
 
 const platform: OptionSpec = { type: "string" };
@@ -90,6 +92,32 @@ export const COMMANDS = {
     options: { platform, channel, days: { type: "string" }, json: { type: "boolean" } },
     positionals: 0,
   },
+  console: {
+    usage: "torq console <claim|recover|open>",
+    summary: "Set up and open the console",
+    options: {},
+    positionals: 0,
+    subcommands: {
+      claim: {
+        usage: "torq console claim",
+        summary: "Print a single-use link that makes you the console's first owner",
+        options: {},
+        positionals: 0,
+      },
+      recover: {
+        usage: "torq console recover",
+        summary: "Print a single-use link that replaces an owner who lost their passkey",
+        options: {},
+        positionals: 0,
+      },
+      open: {
+        usage: "torq console open [--print]",
+        summary: "Open the console in your browser",
+        options: { print: { type: "boolean" } },
+        positionals: 0,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof COMMANDS;
@@ -105,28 +133,37 @@ export function topLevelHelp(): string {
   return lines.join("\n");
 }
 
-export function commandHelp(name: CommandName): string {
+/** The spec for a command, or for one of its subcommands. */
+function specOf(name: CommandName, subcommand: string | null): CommandSpec {
   const spec: CommandSpec = COMMANDS[name];
-  return `${spec.summary}\n\nUsage: ${spec.usage}${spec.notes ? `\n\n${spec.notes.join("\n")}` : ""}`;
+  return subcommand === null ? spec : (spec.subcommands?.[subcommand] ?? spec);
+}
+
+export function commandHelp(name: CommandName, subcommand: string | null = null): string {
+  const spec = specOf(name, subcommand);
+  const lines = [spec.summary, "", `Usage: ${spec.usage}`];
+  if (spec.notes) lines.push("", ...spec.notes);
+  if (subcommand === null && spec.subcommands) {
+    lines.push("", "Subcommands:");
+    for (const [sub, subSpec] of Object.entries(spec.subcommands)) lines.push(`  ${sub.padEnd(10)} ${subSpec.summary}`);
+    lines.push("", `Run \`torq ${name} <subcommand> --help\` for a subcommand's options.`);
+  }
+  return lines.join("\n");
 }
 
 export interface ParsedCommand {
   command: CommandName;
+  /** The subcommand's name, for a command that has them. */
+  subcommand: string | null;
   help: boolean;
   values: Record<string, string | boolean | undefined>;
   positionals: string[];
 }
 
-/** Parses `argv` (without the program name). Throws `CliError` for unknown commands or options. */
-export function parseCommand(argv: string[]): ParsedCommand | { help: true; command: null } {
-  const [name, ...rest] = argv;
-  if (!name || name === "--help" || name === "-h" || name === "help") return { help: true, command: null };
-  if (!isCommand(name)) throw new CliError(`unknown command "${name}". Run \`torq --help\``);
-  const spec: CommandSpec = COMMANDS[name];
-  let parsed;
+function parseWith(spec: CommandSpec, args: string[]) {
   try {
-    parsed = parseArgs({
-      args: rest,
+    return parseArgs({
+      args,
       options: { ...spec.options, help: { type: "boolean", short: "h" } },
       allowPositionals: spec.positionals > 0,
       strict: true,
@@ -134,11 +171,42 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
   } catch (error) {
     throw new CliError(`${error instanceof Error ? error.message : String(error)}. Usage: ${spec.usage}`);
   }
+}
+
+/**
+ * Parses `argv` (without the program name). Throws `CliError` for unknown commands or options.
+ * `torq help <command> [subcommand]` is the same as `torq <command> [subcommand] --help`.
+ */
+export function parseCommand(argv: string[]): ParsedCommand | { help: true; command: null } {
+  let [name, ...rest] = argv;
+  if (!name || name === "--help" || name === "-h") return { help: true, command: null };
+  const asked = name === "help";
+  if (asked) {
+    [name, ...rest] = rest;
+    if (!name) return { help: true, command: null };
+  }
+  if (!isCommand(name)) throw new CliError(`unknown command "${name}". Run \`torq --help\``);
+  const top: CommandSpec = COMMANDS[name];
+
+  let subcommand: string | null = null;
+  let spec = top;
+  if (top.subcommands) {
+    const [word, ...after] = rest;
+    if (word === undefined || word === "--help" || word === "-h") return { command: name, subcommand: null, help: true, values: {}, positionals: [] };
+    if (!Object.hasOwn(top.subcommands, word)) {
+      throw new CliError(`unknown subcommand "${word}". Usage: ${top.usage}`);
+    }
+    subcommand = word;
+    spec = top.subcommands[word] as CommandSpec;
+    rest = after;
+  }
+
+  const parsed = parseWith(spec, rest);
   const { help, ...values } = parsed.values;
-  if (!help && parsed.positionals.length !== spec.positionals) {
+  if (!asked && !help && parsed.positionals.length !== spec.positionals) {
     throw new CliError(`expected ${spec.positionals} argument(s). Usage: ${spec.usage}`);
   }
-  return { command: name, help: help === true, values, positionals: parsed.positionals };
+  return { command: name, subcommand, help: asked || help === true, values, positionals: parsed.positionals };
 }
 
 /** Parses an integer option within [min, max]. */

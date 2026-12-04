@@ -3,7 +3,7 @@ import { canonicalManifest, parseManifest, sha256Hex, signManifest, type Manifes
 import { AdminApi } from "../api";
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from "../args";
 import { buildBundle, type BuildDeps, type BuildResult } from "../bundle/build";
-import { findAppRoot, readAdminToken, readAppJson, readPrivateKey, readPublicKeys, readTorqConfig } from "../config";
+import { findAppRoot, readCredential, readAppJson, readPrivateKey, readPublicKeys, readTorqConfig } from "../config";
 import type { Context } from "../context";
 import { CliError } from "../errors";
 import { keyIdOfPrivatePem } from "../keys";
@@ -88,7 +88,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   let api: AdminApi | null = null;
   if (config.server) {
     try {
-      api = new AdminApi(config.server, await readAdminToken(root, ctx), ctx.fetch);
+      api = new AdminApi(config.server, await readCredential(root, ctx), ctx.fetch);
     } catch (error) {
       if (!options.dryRun) throw error;
     }
