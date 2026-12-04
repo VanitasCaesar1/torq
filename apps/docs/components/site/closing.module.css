@@ -1,0 +1,9 @@
+/* Adapted from the NitroUI docs site (MIT, Margelo); see apps/docs/THIRD_PARTY_NOTICES.md. */
+/* The column clips its picture in site.module.css, which also cuts off the corner marks that
+   sit just outside it. Clip the picture itself instead, so the marks stay whole. */
+.col {
+  overflow: visible !important;
+}
+.clip {
+  overflow: hidden;
+}
