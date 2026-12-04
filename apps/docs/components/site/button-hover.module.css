@@ -1,0 +1,28 @@
+/* Adapted from the NitroUI docs site (MIT, Margelo); see apps/docs/THIRD_PARTY_NOTICES.md. */
+/* The site's button hover: filled buttons turn Torq blue, outlined ones get blue type.
+   Add `.filled` or `.outlined` next to the button's classes from site.module.css. */
+
+.filled,
+.outlined {
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+.filled:hover {
+  background: var(--accent);
+  color: #fff;
+}
+/* The command's blue `$` would vanish on blue, so it turns white with the rest. */
+.filled:hover .prompt {
+  color: #fff;
+}
+.outlined:hover {
+  color: var(--accent-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filled,
+  .outlined {
+    transition: none;
+  }
+}

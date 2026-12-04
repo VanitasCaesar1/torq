@@ -1,0 +1,172 @@
+/* Adapted from the NitroUI docs site (MIT, Margelo); see apps/docs/THIRD_PARTY_NOTICES.md. */
+/* The landing page's How it works section. Tokens come from .site in site.module.css. */
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+/* As much room above the heading as under it: the 48px gap plus the 10px the bracket sits down inside the frame.
+   Two classes, so it wins over the column's padding. */
+.column.column {
+  padding-top: 58px;
+}
+/* Two classes, so it wins over the heading row's grid. */
+.column .centeredHeading {
+  display: block;
+  text-align: center;
+}
+
+.points {
+  display: grid;
+  gap: 24px;
+}
+@media (min-width: 768px) {
+  .points {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px;
+  }
+}
+.point {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.point h3 {
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.point p {
+  color: var(--muted);
+  font-size: 14.5px;
+}
+.mono {
+  font-family: var(--font-code);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+
+/* ---------- One update: two lanes on a timeline with a sweeping playhead ---------- */
+/* On a narrow screen the timeline keeps its width and scrolls, so every step stays readable. */
+.scroller {
+  overflow-x: auto;
+  /* Room for the bracket label, which sits above the frame's top edge. */
+  padding-top: 10px;
+  margin-top: -10px;
+}
+/* Straight on the page, no card: the bracket and track sit in the column. The label cuts the line in the page colour. */
+.frame {
+  min-width: 640px;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bracketLine {
+  position: relative;
+  height: 14px;
+  border: 1px solid var(--accent);
+  border-bottom: 0;
+  display: flex;
+  justify-content: center;
+}
+.bracketLine span {
+  position: relative;
+  top: -10px;
+  padding: 0 8px;
+  background: var(--bg);
+  color: var(--accent-text);
+}
+.track {
+  position: relative;
+  height: 96px;
+  border-radius: 6px;
+  /*
+    Clips the sweep while it waits off the left edge. A square clip rather than
+    overflow: hidden, which would round the blocks' corners with the radius.
+  */
+  clip-path: inset(0);
+  background: repeating-linear-gradient(-60deg, transparent 0 6px, color-mix(in srgb, var(--rule) 70%, transparent) 6px 7px);
+}
+.block {
+  position: absolute;
+  top: calc(var(--lane) * 50%);
+  height: 50%;
+  left: var(--from);
+  width: var(--width);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-right: 2px solid var(--bg);
+  border-bottom: 2px solid var(--bg);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* The app's steps are dark, Torq's are tinted blue, and the healthy launch carries the one spark of orange. */
+.blockApp {
+  background: var(--btn);
+  color: var(--btn-fg);
+}
+.blockSpark {
+  background: var(--spark);
+  color: #2a1a13;
+}
+/* The lane names sit in the stretch of each lane that holds no step. */
+.laneLabel {
+  position: absolute;
+  height: 50%;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+.laneApp {
+  top: 0;
+  left: calc(16% + 14px);
+}
+.laneTorq {
+  top: 50%;
+  left: calc(64% + 14px);
+}
+.sweep {
+  position: absolute;
+  inset: 0;
+  border-right: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  pointer-events: none;
+  /*
+    Slides in with transform rather than growing its width. Safari runs the
+    opacity fade on the compositor and a width change on the main thread, so at
+    the loop's wrap it could paint a frame of the full overlay before both reset.
+    Transform and opacity both run on the compositor and reset together.
+  */
+  transform: translateX(-100%);
+  animation: sweep 4s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+}
+@keyframes sweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 1;
+  }
+  80% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sweep {
+    animation: none;
+    transform: translateX(-20%);
+  }
+}
