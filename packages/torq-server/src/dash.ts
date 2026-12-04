@@ -1,7 +1,9 @@
 // The console API under /v1/dash/ (dashboard.md, "Console API"). Each route names its row in the permission table.
-import type { MeResponse } from 'torq-protocol'
+import type { LinkResponse, MeResponse } from 'torq-protocol'
 import type { ConsoleEnv } from './env'
+import { randomToken, sha256Url } from './encoding'
 import { HttpError, errorResponse, json, methodNotAllowed } from './http'
+import { requestNow } from './clock'
 import { withCookies } from './cookies'
 import { can, type Action, type Principal } from './permissions'
 import { requireBrowserRules } from './request-rules'
@@ -60,7 +62,41 @@ async function me({ env, url, principal }: DashContext): Promise<Response> {
   return json(body)
 }
 
-export const ROUTES: Route[] = [{ method: 'GET', pattern: /^\/v1\/dash\/me$/, action: 'read', handler: me }]
+const LINK_MINUTES = 15
+
+/**
+ * Makes a single-use link that is good for 15 minutes: 32 random bytes in the link, and only their SHA-256 stored. A
+ * claim is refused once an owner with a passkey exists; a recovery is not, because it is for an owner who lost theirs.
+ */
+async function makeLink({ env, request, url }: DashContext, purpose: 'owner' | 'recover'): Promise<Response> {
+  if (purpose === 'owner') {
+    const owner = await env.DB.prepare(
+      "SELECT 1 AS found FROM members m JOIN passkeys p ON p.user_id = m.user_id WHERE m.role = 'owner' LIMIT 1",
+    ).first()
+    if (owner) {
+      throw new HttpError('conflict', 'this deployment already has an owner; run `torq console recover` to replace one')
+    }
+  }
+  const now = requestNow(env, request)
+  const token = randomToken(32)
+  await env.DB.batch([
+    // Links that expired unused are of no use to anyone.
+    env.DB.prepare('DELETE FROM claims WHERE used_at IS NULL AND expires_at < ?').bind(now.toISOString()),
+    env.DB.prepare('INSERT INTO claims (token_hash, purpose, expires_at) VALUES (?, ?, ?)').bind(
+      await sha256Url(token),
+      purpose,
+      new Date(now.getTime() + LINK_MINUTES * 60_000).toISOString(),
+    ),
+  ])
+  const body: LinkResponse = { url: `${url.origin}/${purpose === 'owner' ? 'claim' : 'recover'}/${token}` }
+  return json(body)
+}
+
+export const ROUTES: Route[] = [
+  { method: 'GET', pattern: /^\/v1\/dash\/me$/, action: 'read', handler: me },
+  { method: 'POST', pattern: /^\/v1\/dash\/claim$/, action: 'owner.claim', handler: (c) => makeLink(c, 'owner') },
+  { method: 'POST', pattern: /^\/v1\/dash\/recover$/, action: 'owner.claim', handler: (c) => makeLink(c, 'recover') },
+]
 
 export async function handleDash(request: Request, env: ConsoleEnv): Promise<Response> {
   const url = new URL(request.url)

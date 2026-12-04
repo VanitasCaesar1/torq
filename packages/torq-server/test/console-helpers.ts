@@ -113,3 +113,59 @@ export async function clearAccounts(): Promise<void> {
     env.DB.prepare('DELETE FROM auth_challenges'),
   ])
 }
+
+/** A browser's cookie jar and the console's own page: it keeps cookies between calls, as a browser would. */
+export class Client {
+  jar = new Map<string, string>()
+  readonly ip = freshIp()
+
+  constructor(
+    readonly base = ORIGIN,
+    readonly overrides: Partial<ConsoleEnv> = {},
+  ) {}
+
+  get rpId(): string {
+    return new URL(this.base).hostname
+  }
+
+  get cookie(): string {
+    return [...this.jar].map(([name, value]) => `${name}=${value}`).join('; ')
+  }
+
+  /** The session cookie's value, under either name. */
+  get sessionToken(): string | undefined {
+    return this.jar.get('__Host-torq_session') ?? this.jar.get('torq_session')
+  }
+
+  async call(
+    path: string,
+    init: BrowserInit & { raw?: string } = {},
+  ): Promise<{ status: number; body: any; response: Response }> {
+    const response = await browserCall(
+      path,
+      {
+        ...init,
+        base: this.base,
+        cookie: this.cookie || undefined,
+        headers: { 'cf-connecting-ip': this.ip, ...init.headers },
+      },
+      this.overrides,
+    )
+    for (const header of response.headers.getSetCookie()) {
+      const [pair = ''] = header.split(';')
+      const at = pair.indexOf('=')
+      const name = pair.slice(0, at)
+      const value = pair.slice(at + 1)
+      if (/Max-Age=0/i.test(header) || value === '') this.jar.delete(name)
+      else this.jar.set(name, value)
+    }
+    const text = await response.clone().text()
+    let body: any = text
+    try {
+      body = JSON.parse(text)
+    } catch {
+      // Not JSON.
+    }
+    return { status: response.status, body, response }
+  }
+}
