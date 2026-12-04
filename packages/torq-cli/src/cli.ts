@@ -1,6 +1,6 @@
 import { commandHelp, parseCommand, topLevelHelp } from "./args";
 import { realBuildDeps, type BuildDeps } from "./bundle/build";
-import { runDeploy, findServerFiles, runWrangler, type DeployDeps } from "./commands/deploy";
+import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps } from "./commands/deploy";
 import { runInit } from "./commands/init";
 import { runPin } from "./commands/pin";
 import { runInsights } from "./commands/insights";
@@ -47,7 +47,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         await runPin(ctx);
         break;
       case "deploy":
-        await runDeploy(ctx, deps.deploy());
+        await runDeploy(ctx, deps.deploy(), deployOptions(parsed));
         break;
       case "publish":
       case "doctor":

@@ -8,6 +8,8 @@ export interface TorqConfig {
   channel: string;
   server: string | null;
   workerName: string;
+  /** The console Worker's URL. `torq deploy` writes it. */
+  console?: string;
 }
 
 export interface AppJson {
@@ -50,14 +52,23 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   const file = Bun.file(torqJsonPath(root));
   if (!(await file.exists())) throw new CliError("torq.json not found. Run `torq init` first");
   const raw = (await file.json()) as Record<string, unknown>;
-  const { appId, channel, server, workerName } = raw;
+  const { appId, channel, server, workerName, console: consoleUrl } = raw;
   if (typeof appId !== "string" || !SLUG.test(appId)) throw new CliError("torq.json: appId must match [a-z0-9-]{1,64}");
   if (typeof channel !== "string" || !SLUG.test(channel)) {
     throw new CliError("torq.json: channel must match [a-z0-9-]{1,64}");
   }
   if (server !== null && typeof server !== "string") throw new CliError("torq.json: server must be a string or null");
   if (typeof workerName !== "string" || !workerName) throw new CliError("torq.json: workerName must be a string");
-  return { appId, channel, server: server ? server.replace(/\/+$/, "") : null, workerName };
+  if (consoleUrl !== undefined && consoleUrl !== null && typeof consoleUrl !== "string") {
+    throw new CliError("torq.json: console must be a string");
+  }
+  return {
+    appId,
+    channel,
+    server: server ? server.replace(/\/+$/, "") : null,
+    workerName,
+    ...(consoleUrl ? { console: consoleUrl.replace(/\/+$/, "") } : {}),
+  };
 }
 
 export async function writeTorqConfig(root: string, config: TorqConfig): Promise<void> {

@@ -42,7 +42,10 @@ const MUST_HAVE: Record<string, string[]> = {
     "package/dist/split-child.js",
     "package/dist/pin-child.js",
     "package/dist/server/worker.js",
+    "package/dist/server/console.js",
+    "package/dist/server/assets/index.html",
     "package/dist/server/migrations/0001_init.sql",
+    "package/dist/server/migrations/0004_accounts.sql",
   ],
 };
 const MUST_NOT_HAVE = ["package/test/", "package/tests/", "package/dist/types/", "package/node_modules/", "package/tsconfig.json", "package/build.ts"];

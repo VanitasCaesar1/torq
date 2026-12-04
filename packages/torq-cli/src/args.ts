@@ -26,7 +26,12 @@ export const COMMANDS = {
     options: {},
     positionals: 0,
   },
-  deploy: { usage: "torq deploy", summary: "Deploy the Torq server to your Cloudflare account", options: {}, positionals: 0 },
+  deploy: {
+    usage: "torq deploy [--domain <host>] [--force]",
+    summary: "Deploy the device and console Workers to your Cloudflare account",
+    options: { domain: { type: "string" }, force: { type: "boolean" } },
+    positionals: 0,
+  },
   publish: {
     usage: "torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--force] [--dry-run]",
     summary: "Build, sign and upload an update",
