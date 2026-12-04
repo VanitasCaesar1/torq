@@ -5,7 +5,7 @@ import type { HeroVideo } from './tinted-video'
 // The art the landing page shows, tuned for the tones it prints in. The photo is from Unsplash, under
 // the Unsplash License (credits in public/art/README.md); the clip is from Mixkit (public/video/README.md).
 
-/** A highway at night printed in reverse: the dark sky turns to cream and the trails to brown and blue. */
+/** A highway at night printed in reverse: the dark sky turns to paper and the trails to navy and blue. */
 export const trailsArt: DitherArt = { src: '/art/trails.jpg', invert: true, top: 0.65, levels: [0.15, 0.97], gamma: 1.6 }
 
 /**

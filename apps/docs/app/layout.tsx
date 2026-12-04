@@ -13,11 +13,11 @@ export const metadata: Metadata = {
   applicationName: siteName,
 }
 
-/** The browser chrome in the page colour, cream or dark brown. */
+/** The browser chrome in the page colour, cool paper or navy. */
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f3f0e8' },
-    { media: '(prefers-color-scheme: dark)', color: '#1a120e' },
+    { media: '(prefers-color-scheme: light)', color: '#f5f7fb' },
+    { media: '(prefers-color-scheme: dark)', color: '#0b1020' },
   ],
 }
 

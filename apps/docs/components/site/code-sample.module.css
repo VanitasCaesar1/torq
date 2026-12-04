@@ -3,11 +3,11 @@
 
 /* ---------- The code card ---------- */
 .card {
-  /* Syntax colours from the site palette: blue keywords, brown strings, plain ink for names. */
+  /* Syntax colours from the site palette: blue keywords, teal strings, plain ink for names. */
   --syn-key: var(--accent-text);
-  --syn-fn: #5c3a28;
-  --syn-str: #9c5a1c;
-  --syn-punct: #b3a396;
+  --syn-fn: #0b1020;
+  --syn-str: #0b7a83;
+  --syn-punct: #8a93a6;
   background: var(--card);
   border: 1px solid var(--rule);
   border-radius: 12px;
@@ -15,9 +15,9 @@
   min-width: 0;
 }
 :global(.dark) .card {
-  --syn-fn: #ecd3b8;
-  --syn-str: #e0b07a;
-  --syn-punct: #6e5d53;
+  --syn-fn: #eef2fa;
+  --syn-str: #5fd0d8;
+  --syn-punct: #5f6a82;
 }
 .code {
   margin: 0;
