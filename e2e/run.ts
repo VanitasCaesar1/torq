@@ -116,9 +116,17 @@ async function serverBasics(): Promise<void> {
       assertEqual(page.status, 200, `GET ${path}`);
       assert((await page.text()).includes("Torq Console"), `GET ${path} serves the placeholder page`);
     }
-    // The router sends /v1/dash/* to the console Worker, which has no such route yet.
+    // The router sends /v1/dash/* to the console Worker: it wants a credential, and the admin token is one.
     const dash = await fetch(`${server.consoleUrl}/v1/dash/me`);
-    assertEqual(dash.status, 404, "GET /v1/dash/me");
+    assertEqual(dash.status, 401, "GET /v1/dash/me without a credential");
+    const me = await fetch(`${server.consoleUrl}/v1/dash/me`, { headers: { authorization: `Bearer ${server.token}` } });
+    assertEqual(me.status, 200, "GET /v1/dash/me with the admin token");
+    assertEqual(((await me.json()) as { member: unknown }).member, null, "the admin token belongs to no member");
+    // `torq console claim` asks for an owner link with the admin token; the link is the only thing it returns.
+    const claim = await fetch(`${server.consoleUrl}/v1/dash/claim`, { method: "POST", headers: { authorization: `Bearer ${server.token}` } });
+    assertEqual(claim.status, 200, "POST /v1/dash/claim with the admin token");
+    const { url: link } = (await claim.json()) as { url: string };
+    assert(new RegExp(`^${server.consoleUrl}/claim/[A-Za-z0-9_-]{43}$`).test(link), "the link is the console's /claim/<token>");
   });
   await check("admin routes refuse a missing or wrong token (401)", async () => {
     for (const headers of [{} as Record<string, string>, { authorization: "Bearer wrong" }]) {
