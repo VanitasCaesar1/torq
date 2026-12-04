@@ -2,7 +2,7 @@
 import type { ThemeRegistration } from 'shiki'
 
 // Shiki themes for the docs' code blocks, in the landing page's palette:
-// blue keywords, brown strings, plain ink for names and faint punctuation.
+// blue keywords, teal strings, plain ink for names and faint punctuation.
 
 interface Palette {
   background: string
@@ -54,25 +54,25 @@ function theme(name: string, type: 'light' | 'dark', palette: Palette): ThemeReg
 }
 
 export const torqLight = theme('torq-light', 'light', {
-  background: '#faf8f3',
-  foreground: '#3b2720',
+  background: '#fbfcfe',
+  foreground: '#0b1020',
   keyword: '#1d5cff',
-  string: '#9c5a1c',
-  number: '#b8410c',
-  name: '#3b2720',
-  property: '#7a685e',
-  punctuation: '#a8968a',
-  comment: '#9a887d',
+  string: '#0b7a83',
+  number: '#0b7a83',
+  name: '#0b1020',
+  property: '#5d6679',
+  punctuation: '#8a93a6',
+  comment: '#8a93a6',
 })
 
 export const torqDark = theme('torq-dark', 'dark', {
-  background: '#22180f',
-  foreground: '#f3f0e8',
-  keyword: '#5b8cff',
-  string: '#e0b07a',
-  number: '#ff9a5c',
-  name: '#f3f0e8',
-  property: '#b3a396',
-  punctuation: '#7d6b60',
-  comment: '#8d7b70',
+  background: '#111829',
+  foreground: '#eef2fa',
+  keyword: '#6f9bff',
+  string: '#5fd0d8',
+  number: '#5fd0d8',
+  name: '#eef2fa',
+  property: '#9aa3b8',
+  punctuation: '#5f6a82',
+  comment: '#737d93',
 })

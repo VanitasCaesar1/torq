@@ -1,25 +1,26 @@
 /* Adapted from the NitroUI docs site (MIT, Margelo); see apps/docs/THIRD_PARTY_NOTICES.md. */
 /*
   Torq's marketing site: one 72rem ruled column (rules down both sides, a pixel where
-  rules cross) in NitroUI's cream and brown, with Torq blue as the primary colour and
-  NitroUI's orange kept for small sparks. Tokens live on .site, and Fumadocs' .dark
+  rules cross) in Torq's own colours: the logo's navy ink on cool paper, and Torq blue
+  for everything that should catch the eye. Tokens live on .site, and Fumadocs' .dark
   class on <html> switches them.
 */
 .site {
-  --bg: #f3f0e8;
-  --fg: #3b2720;
-  --muted: #7a685e;
-  --rule: #e4d5c8;
-  --slant: rgba(29, 92, 255, 0.28);
-  --card: #faf8f3;
-  --strip: #ebe5da;
+  --bg: #f5f7fb;
+  --fg: #0b1020;
+  --muted: #5d6679;
+  --rule: #dce2ec;
+  --slant: rgba(29, 92, 255, 0.24);
+  --card: #fbfcfe;
+  --strip: #eaeef6;
   --accent: #1d5cff;
   --accent-text: #1d5cff;
-  --spark: #ff5a0b;
-  --btn: #3b2720;
-  --btn-fg: #f3f0e8;
-  --tok-dim: #9a887d;
-  --dither: #3b2720 #1b3fb0 #1d5cff #b9ccff #f3f0e8;
+  --spark: #1d5cff;
+  --spark-fg: #ffffff;
+  --btn: #0b1020;
+  --btn-fg: #f5f7fb;
+  --tok-dim: #8a93a6;
+  --dither: #0b1020 #1b3fb0 #1d5cff #b9ccff #f5f7fb;
   --font-sans: 'Switzer', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-code: var(--font-plex-mono), ui-monospace, 'SF Mono', Menlo, monospace;
   --font-display: var(--font-hedvig), Georgia, 'Times New Roman', serif;
@@ -36,20 +37,21 @@
 }
 
 :global(.dark) .site {
-  --bg: #1a120e;
-  --fg: #f3f0e8;
-  --muted: #b3a396;
-  --rule: #3a2a22;
+  --bg: #0b1020;
+  --fg: #eef2fa;
+  --muted: #9aa3b8;
+  --rule: #1f2840;
   --slant: rgba(91, 140, 255, 0.3);
-  --card: #22180f;
-  --strip: #2b1f18;
+  --card: #111829;
+  --strip: #141c30;
   --accent: #5b8cff;
-  --accent-text: #5b8cff;
-  --spark: #ff6a1f;
-  --btn: #f3f0e8;
-  --btn-fg: #2a1a13;
-  --tok-dim: #8d7b70;
-  --dither: #120b08 #3b2720 #1b44c9 #5b8cff #1a120e;
+  --accent-text: #6f9bff;
+  --spark: #5b8cff;
+  --spark-fg: #0b1020;
+  --btn: #eef2fa;
+  --btn-fg: #0b1020;
+  --tok-dim: #737d93;
+  --dither: #060912 #1a2236 #1b44c9 #5b8cff #0b1020;
 }
 
 /* Element defaults under :where(), so any class on the element wins over them. */
@@ -103,7 +105,7 @@
     padding-right: max(48px, env(safe-area-inset-right, 0px));
     padding-block: 96px;
   }
-  /* A pixel where the rules cross: both rules stop short and one orange spark fills the gap. */
+  /* A pixel where the rules cross: both rules stop short and one blue spark fills the gap. */
   .col::before,
   .col::after {
     content: '';
@@ -322,7 +324,7 @@
 /*
   A black-and-white video tinted like the line art. Light: the video screens
   over the accent, so black stays blue and white goes white, then the page colour
-  multiplies over it, so white turns cream. Dark: the video is inverted and
+  multiplies over it, so white turns to the page colour. Dark: the video is inverted and
   multiplies over the accent, so the lines turn blue on black, then the page colour
   screens over it, so black turns the dark page.
 */

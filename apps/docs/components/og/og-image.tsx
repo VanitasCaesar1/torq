@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { ImageResponse } from 'next/og'
 
 // Social preview images in the landing page's style, drawn with next/og at
-// build time: the logo, a serif title and its description on cream at the
+// build time: the logo, a serif title and its description on paper at the
 // left, and the hero's launch arc in Torq blue filling the right.
 
 export const ogSize = { width: 1200, height: 630 }
@@ -15,15 +15,15 @@ export interface OgContent {
   description?: string
 }
 
-const cream = '#f3f0e8'
-const brown = '#3b2720'
-const muted = '#7a685e'
+const paper = '#f5f7fb'
+const ink = '#0b1020'
+const muted = '#5d6679'
 
 /** Renders an image as a PNG response. */
 export async function renderOgImage(content: OgContent) {
   const [fonts, art, logo] = await Promise.all([loadFonts(), loadArt(), loadLogo()])
   return new ImageResponse(
-    <div style={{ display: 'flex', width: '100%', height: '100%', background: cream }}>
+    <div style={{ display: 'flex', width: '100%', height: '100%', background: paper }}>
       <div
         style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '56px 64px', width: 680 }}
       >
@@ -37,7 +37,7 @@ export async function renderOgImage(content: OgContent) {
               fontSize: 64,
               lineHeight: 1.04,
               letterSpacing: -1.5,
-              color: brown,
+              color: ink,
               lineClamp: 2,
             }}
           >
@@ -59,9 +59,9 @@ export async function renderOgImage(content: OgContent) {
 }
 
 /**
- * The hero's launch arc, cropped to 520 by 630 and printed as Torq blue on cream, as a data URL.
+ * The hero's launch arc, cropped to 520 by 630 and printed as Torq blue on paper, as a data URL.
  * It was made from public/art/launch.jpg: scale to 630 px high, crop 520 px wide at x = 330, invert
- * the brightness, stretch levels 0.2 to 0.84 with gamma 1.2, and blend cream to #1d5cff by the result.
+ * the brightness, stretch levels 0.2 to 0.84 with gamma 1.2, and blend paper (#f5f7fb) to #1d5cff by the result.
  */
 async function loadArt() {
   const data = await readFile(join(process.cwd(), 'components/og/launch-blue.jpg'))
