@@ -11,9 +11,9 @@ export const trailsArt: DitherArt = { src: '/art/trails.jpg', invert: true, top:
 /**
  * A sports car in a side-on tracking shot, traced into ink lines and slowed down, after NitroUI's line cheetah.
  * From Mixkit clip 5017 (Mixkit Stock Video Free License): 3.9 s cropped to follow the car, every frame played
- * at 24 fps (0.8x), edge-traced to black lines on white, and cross-faded end into start so it loops in 4.5 s.
- * AV1 for browsers that play it, H.264 for the rest, and a half-width AVIF of the first frame to show until
- * the clip loads. The recipe is in public/video/README.md.
+ * at 24 fps (0.8x), traced into black lines on white around the car and the road only, and cross-faded end into
+ * start so it loops in 4.5 s. AV1 for browsers that play it, H.264 for the rest, and an AVIF of the first frame
+ * to show until the clip loads. The recipe is in public/video/README.md.
  */
 export const carLinesVideo: HeroVideo = {
   sources: [

@@ -15,7 +15,7 @@ export const lede =
 
 /**
  * The page's opening: the headline, one line under it and the ways in, over the line-traced car clip.
- * The clip plays while a mouse or pen is over the hero; `data-hero` is what TintedVideo listens on.
+ * The clip loops while it is on screen; a press anywhere in the `data-hero` band retries play() where Safari refused it.
  */
 export function Hero() {
   return (
