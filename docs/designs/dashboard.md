@@ -648,7 +648,8 @@ CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, acto
 CREATE INDEX audit_target ON audit (target, id);   -- a release's audit rows, for its page and its chart events
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   -- keys: name, retention_days (180), last_prune_day, email_from, feedback_daily_reports (500),
-  --       feedback_daily_bytes (209715200)
+  --       feedback_daily_bytes (209715200), console_url (the console's origin, taken from the owner's request
+  --       when a notification target is added or changed, because a cron run has no request to read it from)
 CREATE TABLE project_settings (app_id TEXT PRIMARY KEY, name TEXT, feedback_enabled INTEGER NOT NULL DEFAULT 0);
 
 -- 0005_checks.sql (PR 14)
