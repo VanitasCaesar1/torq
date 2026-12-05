@@ -8,12 +8,12 @@ import { usePage } from '@/lib/page'
 export function NotFound() {
   usePage(copy.errors.notFound.title)
   return (
-    <div className="mx-auto flex max-w-[44ch] flex-col items-start pt-16">
+    <div className="mx-auto flex min-h-[calc(100dvh-200px)] max-w-[480px] flex-col items-center justify-center text-center">
       <h1 id="page-title" tabIndex={-1} className="t-display outline-none">
         {copy.errors.notFound.title}
       </h1>
       <p className="mono mt-3 max-w-full break-all text-muted-foreground">{window.location.pathname}</p>
-      <p className="t-body mt-4 text-muted-foreground">{copy.errors.notFound.line}</p>
+      <p className="t-body mt-4 text-balance text-muted-foreground">{copy.errors.notFound.line}</p>
       <Button asChild variant="primary" className="mt-6">
         <Link href="/">{copy.actions.goToProjects}</Link>
       </Button>

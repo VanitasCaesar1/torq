@@ -271,7 +271,7 @@ export const copy = {
     waiting: 'Waiting for your passkey…',
     cancelled: 'Passkey sign-in was cancelled. Try again.',
     unsupported: 'This browser doesn’t support passkeys.',
-    goToSignIn: 'Go to sign-in',
+    goToSignIn: 'Go to sign in',
     signIn: {
       heading: 'Sign in',
       button: 'Sign in with a passkey',

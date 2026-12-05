@@ -118,6 +118,7 @@
     .quiet-card {
       width: auto;
       margin: 48px 16px 0;
+      padding: 24px;
       border: 1px solid var(--border);
       border-radius: 10px;
     }

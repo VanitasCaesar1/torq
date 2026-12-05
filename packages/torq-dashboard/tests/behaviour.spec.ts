@@ -9,6 +9,8 @@ import { dayRate, lastDays } from '../src/lib/series'
 import { IDS, NOW, ORIGIN, fixClock, open, settle, signIn, SCREENS } from './screens'
 
 const screen = (name: string) => SCREENS.find((s) => s.name === name)!
+/** The screen without its `before`: a test that patches the release answer itself must not meet the alert patch. */
+const plain = (name: string) => ({ ...screen(name), before: undefined })
 
 /** Answers the release request with the real answer, changed by `change`. Returns what the server said. */
 async function patchRelease(page: Page, id: string, change: (body: ReleaseResponse) => void): Promise<void> {
@@ -99,7 +101,7 @@ for (const c of CASES) {
       if (c.previous === null) body.previous = null
       else if (body.previous) Object.assign(body.previous.summary, counts(...c.previous), { incompatible: 0 })
     })
-    await open(page, screen('release'))
+    await open(page, plain('release'))
     const tile = page.locator('[data-slot="tile"]').filter({ hasText: 'Failure rate' })
     if (c.text === null) {
       await expect(tile).not.toContainText(/points (higher|lower)|No clear difference|Too few launches/)
@@ -130,7 +132,7 @@ test('the failure-rate chart reaches the previous release and its y maximum foll
 
   // With the previous release at 0.4% the line is under every other term, so it changes nothing.
   await patchRelease(page, IDS.NEW, (b) => (body = b))
-  await open(page, screen('release'))
+  await open(page, plain('release'))
   await expect(page.locator('a.chart-key[data-kind="previous"]')).toContainText('Previous release 01JF8K3P')
   expect(await labels()).toEqual(expected(0.4))
 

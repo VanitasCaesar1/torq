@@ -35,7 +35,7 @@ export function Empty({
         </span>
       ) : null}
       <Heading className={cn('t-body font-semibold', icon && 'mt-3')}>{title}</Heading>
-      {children ? <p className="t-cell mt-1 max-w-[44ch] text-muted-foreground">{children}</p> : null}
+      {children ? <p className="t-cell mt-1 max-w-[44ch] text-balance text-muted-foreground">{children}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   )

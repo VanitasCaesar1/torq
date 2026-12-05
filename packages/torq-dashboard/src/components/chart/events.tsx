@@ -5,6 +5,7 @@ import { RolloutRing } from '@/components/state-badge'
 import { copy } from '@/copy'
 import { clock, eventKind, sentence, whoOf, type EventKind } from '@/lib/audit'
 import { shortId } from '@/lib/format'
+import { threeLetterMonth } from '@/lib/time'
 
 const GLYPHS: Record<Exclude<EventKind, 'rollout'>, { icon: LucideIcon; tone: string }> = {
   paused: { icon: Pause, tone: 'ev-warn' },
@@ -52,12 +53,16 @@ export interface Mark {
 export const hasAlert = (entries: AuditEntry[]) => entries.some((e) => e.action === 'item.opened')
 
 const dayLabel = (day: string) =>
-  new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
-    new Date(`${day}T00:00:00Z`),
+  threeLetterMonth(
+    new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+      new Date(`${day}T00:00:00Z`),
+    ),
   )
 const weekdayLabel = (day: string) =>
-  new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
-    new Date(`${day}T00:00:00Z`),
+  threeLetterMonth(
+    new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+      new Date(`${day}T00:00:00Z`),
+    ),
   )
 
 export { dayLabel, weekdayLabel }

@@ -40,7 +40,7 @@ export function Project() {
         }
       />
       {status.stale ? <StaleRow since={status.since} onRetry={status.retry} retrying={status.retrying} /> : null}
-      <ColumnHeader />
+      {query.isError && !project ? null : <ColumnHeader />}
       <Region
         ready={project !== undefined || query.isError}
         skeleton={

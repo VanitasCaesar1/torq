@@ -5,6 +5,9 @@
  *  - `my-app` ios/production has a new release at 10% (`NEW`, 508 first launches, 31 failures: 6.1%), the release
  *    before it (`PREVIOUS`, 22 failures in 5,512 launches: 0.4%), an older one, a stopped one, and the store build.
  *  - `my-app` android/production has one live release, and ios/staging only a stopped one.
+ *  - The two iOS binaries were built with different frameworks, so 2.2.1/38 gets the store build.
+ *  - The new release has an open alert, #12. The server has no items yet, so `withOpenAlert` (tests/screens.ts) puts it
+ *    on the answers of the screens that show it; the audit row and the chart mark are here.
  *  - `other-app` is named "Other App". Its newest release was published today, so it has no count yet.
  *
  * Time is fixed: tests send `x-torq-now`, so "today" is 5 Dec 2026 and the latest complete day is 4 Dec.
@@ -41,7 +44,10 @@ export const LINKS = {
   recover: 'screens-recover-link-000000000000000000000',
 }
 
-const FRAMEWORK = createHash('sha256').update('screens-framework').digest('hex')
+const framework = (name: string) => createHash('sha256').update(`screens-framework-${name}`).digest('hex')
+/** The framework (React Native and Nitro) a binary was built with: 2.3.0 and 2.2.1 were built with different ones. */
+const FRAMEWORK = framework('current')
+const OLD_FRAMEWORK = framework('previous')
 const KEY_ID = '7a1c4e90b2d3f4a5'
 
 const q = (value: string | number | null): string =>
@@ -296,15 +302,15 @@ export function seedSql(): string {
       created_at: r.created,
     })
   }
-  for (const [app, platform, version, seen] of [
-    ['my-app', 'ios', '2.3.0/41', at(-50)],
-    ['my-app', 'ios', '2.2.1/38', at(-90)],
-    ['my-app', 'android', '2.3.0/12', at(-30)],
+  for (const [app, platform, version, seen, frameworkId] of [
+    ['my-app', 'ios', '2.3.0/41', at(-50), FRAMEWORK],
+    ['my-app', 'ios', '2.2.1/38', at(-90), OLD_FRAMEWORK],
+    ['my-app', 'android', '2.3.0/12', at(-30), FRAMEWORK],
   ] as const) {
     insert('binaries', {
       app_id: app,
       platform,
-      framework_id: FRAMEWORK,
+      framework_id: frameworkId,
       binary_version: version,
       first_seen: seen,
       min_seq: 1,

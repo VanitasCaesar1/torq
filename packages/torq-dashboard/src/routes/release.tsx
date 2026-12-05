@@ -169,7 +169,9 @@ function TilesSkeleton() {
         Object.values(copy.release.tiles).map((label, i) => (
           <Panel
             key={label}
-            className={i === 2 ? 'min-h-[152px] p-4 sm:min-h-[134px]' : 'min-h-[128px] p-4 sm:min-h-[116px]'}
+            className={
+              i === 2 ? 'min-h-[152px] p-3 sm:min-h-[134px] sm:p-4' : 'min-h-[128px] p-3 sm:min-h-[116px] sm:p-4'
+            }
           >
             <div className="t-label text-muted-foreground">{label}</div>
             <Bar width={64} className="mt-3 h-6" />
@@ -385,7 +387,7 @@ function ChartsSkeleton() {
       {Object.values(copy.release.charts).map((title) => (
         <Panel key={title} className="p-4">
           <div className="chart-head">
-            <h3 className="t-label">{title}</h3>
+            <h3 className="t-button">{title}</h3>
           </div>
           <ChartSkeleton />
           <div className="mt-2 h-7" />
@@ -400,7 +402,7 @@ function Section({ title, actions, children }: { title: string; actions?: ReactN
     <section className="mt-8">
       <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="t-section">{title}</h2>
-        {actions}
+        {actions ? <div className="max-sm:w-full">{actions}</div> : null}
       </div>
       {children}
     </section>
@@ -453,7 +455,7 @@ function AuditPanel({ audit }: { audit: ReturnType<typeof useAudit> }) {
               entry.actor.startsWith('pat:') || entry.actor.startsWith('svc:') || entry.actor === 'admin-token'
             return (
               <li key={entry.id} className="flex h-9 items-center gap-3 border-b border-border px-4 last:border-0">
-                <span className="t-cell min-w-0 shrink-[0.2] truncate-1">{sentence(entry)}</span>
+                <span className="t-cell min-w-0 shrink-0 truncate-1">{sentence(entry)}</span>
                 <span className={`${machine ? 'mono-12' : 't-cell'} min-w-0 truncate-1 text-muted-foreground`}>
                   {who}
                 </span>
@@ -518,7 +520,7 @@ function Details({ data }: { data: ReleaseResponse }) {
         {rows.map(([term, value]) => (
           <div
             key={term}
-            className="t-cell grid min-h-11 grid-cols-[120px_minmax(0,1fr)] items-center gap-3 border-b border-border px-4 py-2 last:border-0 sm:grid-cols-[240px_minmax(0,1fr)]"
+            className="t-cell grid min-h-9 grid-cols-[120px_minmax(0,1fr)] items-center gap-3 border-b border-border px-4 py-1.5 last:border-0 sm:grid-cols-[172px_minmax(0,1fr)]"
           >
             <dt className="text-muted-foreground">{term}</dt>
             <dd className="min-w-0 break-words">{value}</dd>
@@ -556,6 +558,7 @@ export function Release() {
 
   const toggle = (
     <ToggleGroup
+      className="max-sm:flex max-sm:w-full"
       aria-label={copy.release.range}
       value={String(range)}
       onValueChange={(v) =>
@@ -563,7 +566,7 @@ export function Release() {
       }
     >
       {RANGES.map((r) => (
-        <ToggleGroupItem key={r} value={String(r)}>
+        <ToggleGroupItem key={r} value={String(r)} className="max-sm:flex-1">
           {copy.release.rangeDays(r)}
         </ToggleGroupItem>
       ))}
@@ -588,7 +591,7 @@ export function Release() {
         }
       />
       {data ? (
-        <p className="t-cell -mt-4 mb-6 text-muted-foreground">
+        <p className="t-cell -mt-6 mb-6 h-5 text-muted-foreground">
           {copy.release.published}
           <RelTime at={data.release.createdAt} />
           {created ? (
@@ -600,8 +603,8 @@ export function Release() {
             </>
           ) : null}
         </p>
-      ) : (
-        <div className="-mt-4 mb-6 h-5" />
+      ) : query.isError ? null : (
+        <div className="-mt-6 mb-6 h-5" />
       )}
       {status.stale ? <StaleRow since={status.since} onRetry={status.retry} retrying={status.retrying} /> : null}
 

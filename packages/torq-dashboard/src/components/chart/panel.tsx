@@ -92,11 +92,12 @@ export function ChartPanel({
   return (
     <Panel className="p-4">
       <div className="chart-head">
-        <h3 className="t-label text-foreground">{title}</h3>
+        <h3 className="t-button text-foreground">{title}</h3>
         {keys ? <div className="chart-keys">{keys}</div> : null}
         <div className="chart-actions">
-          {actions}
+          {actions ? <div className="chart-range">{actions}</div> : null}
           <Button
+            className="chart-table-btn"
             variant="ghost"
             size="sm"
             aria-controls={id}

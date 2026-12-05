@@ -114,7 +114,8 @@
   }
   .chart-still {
     position: absolute;
-    padding: 0 4px;
+    z-index: 1;
+    padding: 0 3px;
     border-radius: 2px;
     background: var(--card);
     color: var(--muted-foreground);
@@ -332,8 +333,10 @@
     min-height: 28px;
     margin-bottom: 8px;
   }
+  /* Under 640 px the header is the title and "Show as table" on one row, then the range toggle across the full width,
+     then the keys. The actions wrapper steps aside so its children join the header's row. */
   .chart-head .chart-keys {
-    order: 3;
+    order: 4;
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
@@ -341,16 +344,22 @@
     width: 100%;
   }
   .chart-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 4px 8px;
+    display: contents;
+  }
+  .chart-table-btn {
     order: 2;
     margin-left: auto;
   }
-  .chart-keys + .chart-actions {
-    margin-left: 12px;
+  .chart-range {
+    order: 3;
+    width: 100%;
+  }
+  .chart-range [data-slot='toggle-group'] {
+    display: flex;
+    width: 100%;
+  }
+  .chart-range [data-slot='toggle-group-item'] {
+    flex: 1 1 0;
   }
   .chart-table {
     width: 100%;
@@ -391,6 +400,33 @@
       gap: 0 16px;
       margin-left: auto;
       width: auto;
+    }
+    .chart-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px 8px;
+      order: 2;
+      margin-left: auto;
+    }
+    .chart-keys + .chart-actions {
+      margin-left: 12px;
+    }
+    .chart-table-btn {
+      order: 0;
+      margin-left: 0;
+    }
+    .chart-range {
+      order: 0;
+      width: auto;
+    }
+    .chart-range [data-slot='toggle-group'] {
+      display: inline-flex;
+      width: auto;
+    }
+    .chart-range [data-slot='toggle-group-item'] {
+      flex: none;
     }
   }
 

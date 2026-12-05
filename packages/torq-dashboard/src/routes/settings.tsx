@@ -65,7 +65,7 @@ function Row({ term, children, last }: { term: string; children: ReactNode; last
   return (
     <div
       className={cn(
-        'grid items-center gap-x-4 gap-y-1 px-4 py-3 max-sm:grid-cols-1 sm:min-h-11 sm:grid-cols-[200px_minmax(0,1fr)] sm:py-2',
+        'grid items-center gap-x-4 gap-y-1 px-4 py-3 max-sm:grid-cols-1 sm:min-h-9 sm:grid-cols-[168px_minmax(0,1fr)] sm:py-1.5',
         !last && 'border-b border-border',
       )}
     >
@@ -96,7 +96,7 @@ function Deployment({ me }: { me: MeResponse }) {
       <dl>
         <Row term={words.name}>{me.deployment.name}</Row>
         <Row term={words.console}>
-          <CommandChip command={window.location.host} className="text-[13px]" />
+          <CommandChip command={window.location.host} plain />
         </Row>
         <Row term={words.consoleVersion}>
           <Version version={me.deployment.version} schema={me.deployment.schema} />
@@ -212,7 +212,7 @@ export function Settings() {
     <div className="flex gap-12 max-sm:flex-col max-sm:gap-4">
       <nav
         aria-label={copy.settings.sections}
-        className="sticky top-16 hidden h-fit w-[200px] flex-none self-start pt-6 sm:block"
+        className="sticky top-16 hidden h-fit w-[200px] flex-none self-start sm:block"
       >
         <ul className="flex flex-col gap-0.5">
           {list.map((s) => (
@@ -231,7 +231,7 @@ export function Settings() {
           ))}
         </ul>
       </nav>
-      <div className="min-w-0 max-w-[720px] flex-1 sm:pt-6">
+      <div className="min-w-0 max-w-[720px] flex-1">
         {/* Under 640 px the list is a select that is also the title; the section's own title is then hidden. */}
         <label className="relative mb-4 block sm:hidden">
           <span className="sr-only">{copy.settings.sections}</span>

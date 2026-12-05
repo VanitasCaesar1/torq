@@ -8,7 +8,8 @@
     position: sticky;
     top: 0;
     z-index: 30;
-    height: 48px;
+    /* Content box plus the 1 px rule: 48 px in all. */
+    height: 47px;
     padding-top: env(safe-area-inset-top);
     box-sizing: content-box;
     background: var(--tq-topbar);
@@ -54,8 +55,9 @@
     background: var(--tq-rule-strong);
     transform: rotate(var(--tq-lean));
   }
+  /* The switcher carries 12 px of its own left padding, so the rule is 14 px from the wordmark and from its text. */
   .topbar .sep-lean {
-    margin: 0 10px 0 12px;
+    margin: 0 2px 0 14px;
   }
 
   /* The top bar's links: 48 px hit areas, the active one underlined by the accent on the bar's rule. */
@@ -95,6 +97,8 @@
   }
   .topbar-phone {
     margin-left: auto;
+    /* The menu button's 20 px icon sits in a 44 px box: pull it so the icon, not the box, meets the content edge. */
+    margin-right: -10px;
     display: flex;
     align-items: center;
   }

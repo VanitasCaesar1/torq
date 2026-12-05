@@ -2,7 +2,8 @@
  * The screens the browser tests walk: each has an address, a role to sign in as (or none), and what to wait for. The
  * screenshot, axe and reflow tests all read this one list, so a new screen is added once.
  */
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Page, Route } from '@playwright/test'
+import type { ProjectsResponse, ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 
 export { IDS, LINKS, NOW }
@@ -44,6 +45,32 @@ export const mock = async (page: Page, pattern: string, answer: ReturnType<typeo
   await page.route(pattern, (route) => route.fulfill(answer))
 }
 
+/**
+ * The story's open alert, #12 on ios/production's new release, the one the audit says opened at 11:46. The server has
+ * no items yet (alerts arrive with the inbox), so its answers are changed here: the projects list carries the open
+ * item, and the release carries `openAlert`. The screenshots then show the strip, the tile badge, the row's critical
+ * edge and the Alert badge, which is what the fixture's audit row and chart mark already promise.
+ */
+export const withOpenAlert = async (page: Page): Promise<void> => {
+  const headers = (route: Route) => ({ ...route.request().headers(), 'x-torq-now': NOW })
+  await page.route('**/v1/dash/projects', async (route) => {
+    const response = await route.fetch({ headers: headers(route) })
+    const body = (await response.json()) as ProjectsResponse
+    for (const project of body.projects) {
+      for (const channel of project.channels) {
+        if (channel.live?.releaseId === IDS.NEW) channel.openItems = 1
+      }
+    }
+    await route.fulfill({ response, json: body })
+  })
+  await page.route(`**/v1/dash/releases/${IDS.NEW}?*`, async (route) => {
+    const response = await route.fetch({ headers: headers(route) })
+    const body = (await response.json()) as ReleaseResponse
+    body.openAlert = { number: 12 }
+    await route.fulfill({ response, json: body })
+  })
+}
+
 export const SCREENS: Screen[] = [
   { name: 'sign-in', path: '/sign-in' },
   { name: 'claim', path: `/claim/${LINKS.claim}` },
@@ -59,10 +86,10 @@ export const SCREENS: Screen[] = [
       ),
   },
   { name: 'recover', path: `/recover/${LINKS.recover}` },
-  { name: 'projects', path: '/', role: 'owner' },
-  { name: 'project', path: '/p/my-app', role: 'owner' },
+  { name: 'projects', path: '/', role: 'owner', before: withOpenAlert },
+  { name: 'project', path: '/p/my-app', role: 'owner', before: withOpenAlert },
   { name: 'channel', path: '/p/my-app/ios/production', role: 'owner' },
-  { name: 'release', path: `/r/${IDS.NEW}`, role: 'owner' },
+  { name: 'release', path: `/r/${IDS.NEW}`, role: 'owner', before: withOpenAlert },
   { name: 'release-no-count', path: `/r/${IDS.OTHER_NEW}`, role: 'owner' },
   { name: 'settings-deployment', path: '/settings/deployment', role: 'owner' },
   { name: 'settings-deployment-viewer', path: '/settings/deployment', role: 'viewer' },
