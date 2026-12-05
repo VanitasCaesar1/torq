@@ -1,10 +1,19 @@
 import { defineConfig, devices } from '@playwright/test'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /**
- * Screenshots of the kit in WebKit at the two widths that matter, in both themes. Baselines are made in the pinned
- * Playwright container (`bun run test:e2e:update`), so fonts and anti-aliasing match CI. Axe runs on the same page.
+ * Two kinds of test, both in WebKit at the two widths that matter, in both themes. Baselines are made in the pinned
+ * Playwright container (`bun run test:e2e:update`), so fonts and anti-aliasing match CI. Axe runs on the same pages.
+ *
+ *  - The kit (`/_kit`) is read from Vite's dev server.
+ *  - The screens and their behaviour are read from the built console on a local Torq server with the fixture in its
+ *    database (tests/screens-server.ts). Chromium runs the passkey tests last: WebKit has no virtual authenticator.
  */
-const PORT = 5273
+const KIT_PORT = 5273
+const SCREENS_PORT = Number(process.env.TORQ_SCREENS_PORT ?? 5373)
+const phone = { ...devices['iPhone 14'], viewport: { width: 375, height: 812 }, defaultBrowserType: 'webkit' as const }
+const desktop = { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } }
 
 export default defineConfig({
   testDir: 'tests',
@@ -14,23 +23,36 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled' } },
   use: {
-    baseURL: `http://localhost:${PORT}`,
     locale: 'en-GB',
     timezoneId: 'UTC',
     trace: 'retain-on-failure',
   },
   projects: [
+    { name: 'phone', testMatch: 'kit.spec.ts', use: { ...phone, baseURL: `http://localhost:${KIT_PORT}` } },
+    { name: 'desktop', testMatch: 'kit.spec.ts', use: { ...desktop, baseURL: `http://localhost:${KIT_PORT}` } },
+    { name: 'screens-phone', testMatch: ['screens.spec.ts', 'behaviour.spec.ts'], use: phone },
+    { name: 'screens-desktop', testMatch: ['screens.spec.ts', 'behaviour.spec.ts'], use: desktop },
     {
-      name: 'phone',
-      use: { ...devices['iPhone 14'], viewport: { width: 375, height: 812 }, defaultBrowserType: 'webkit' },
+      name: 'passkeys',
+      testMatch: 'passkeys.spec.ts',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+      dependencies: ['screens-phone', 'screens-desktop'],
     },
-    { name: 'desktop', use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } } },
   ],
-  webServer: {
-    command: `bunx vite --port ${PORT} --strictPort`,
-    url: `http://localhost:${PORT}/_kit`,
-    reuseExistingServer: !process.env.CI,
-    env: { TORQ_RETOUCHE: 'off' },
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      command: `bunx vite --port ${KIT_PORT} --strictPort`,
+      url: `http://localhost:${KIT_PORT}/_kit`,
+      reuseExistingServer: !process.env.CI,
+      env: { TORQ_RETOUCHE: 'off' },
+      timeout: 60_000,
+    },
+    {
+      command: 'bun tests/screens-server.ts',
+      url: `http://localhost:${SCREENS_PORT}/v1/health`,
+      reuseExistingServer: !process.env.CI,
+      env: { TORQ_E2E_WORK: join(tmpdir(), 'torq-screens'), TORQ_SCREENS_PORT: String(SCREENS_PORT) },
+      timeout: 300_000,
+    },
+  ],
 })
