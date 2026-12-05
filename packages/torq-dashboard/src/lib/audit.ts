@@ -51,6 +51,8 @@ export function sentence(entry: AuditEntry): string {
       return copy.audit.alertResolved(num(d.number))
     case 'item.reply':
       return num(d.number) === null ? copy.audit.other['item.reply']! : copy.audit.replied(num(d.number)!)
+    case 'feedback.erased':
+      return num(d.erased) === null ? copy.audit.other['feedback.erased']! : copy.audit.erased(num(d.erased)!)
     case 'token.created':
       return copy.audit.tokenCreated(text(d.label) ?? text(d.name))
     case 'token.revoked':

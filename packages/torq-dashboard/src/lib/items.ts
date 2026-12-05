@@ -126,6 +126,83 @@ export function useInboxCount(enabled = true): { count: number; alert: boolean }
   return { count: items.length, alert: items.some((i) => i.severity === 'alert') }
 }
 
+// ---- Feedback ------------------------------------------------------------------------------------------------------
+
+/** The Feedback page's views, in the order the toggle lists them. `open` is the default. */
+export const SHOWS = ['open', 'mine', 'resolved'] as const
+export type FeedbackShow = (typeof SHOWS)[number]
+
+export const parseShow = (value: unknown): FeedbackShow =>
+  (SHOWS as readonly unknown[]).includes(value) ? (value as FeedbackShow) : 'open'
+
+/** The Feedback page's query string: the view (Open is the default) and a project from the switcher. */
+export interface FeedbackSearch {
+  show?: FeedbackShow
+  appId?: string
+}
+
+export function validateFeedbackSearch(search: Record<string, unknown>): FeedbackSearch {
+  const show = parseShow(search.show)
+  return {
+    ...(show !== 'open' ? { show } : {}),
+    ...(typeof search.appId === 'string' && search.appId ? { appId: search.appId } : {}),
+  }
+}
+
+/** `?show=mine&appId=my-app`, or nothing. A link between reports keeps the view. */
+export function showSearch(search: FeedbackSearch): string {
+  const query = new URLSearchParams()
+  if (search.show && search.show !== 'open') query.set('show', search.show)
+  if (search.appId) query.set('appId', search.appId)
+  const text = query.toString()
+  return text ? `?${text}` : ''
+}
+
+/** A report's address on the Feedback page: the same report as `/inbox/:appId/:number`, with this page's list beside it. */
+export const reportHref = (item: Key): string => `/feedback/${encodeURIComponent(item.appId)}/${item.number}`
+
+/**
+ * The Feedback page's list for a view (and, from the project switcher, one app). `Open` and `Mine` read the open and
+ * the
+ * acknowledged reports (`Mine` keeps the ones assigned to the member); `Resolved` reads the resolved ones, and only
+ * asks
+ * for them when it is chosen. Each is the newest 100: a report has no id the client can page by.
+ */
+export function useFeedbackItems(show: FeedbackShow, appId?: string, enabled = true) {
+  const memberId = useMe().data?.member?.id ?? null
+  const scopes = show === 'resolved' ? ['resolved'] : ['open', 'acknowledged']
+  return useQueries({
+    queries: scopes.map((state) => ({
+      ...itemsQuery(`feedback-${state}`, { kind: 'feedback', state }),
+      enabled,
+    })),
+    combine: (results) => {
+      const seen = new Set<string>()
+      const items = results
+        .flatMap((r) => r.data?.items ?? [])
+        .filter((i) => {
+          const id = `${i.appId}/${i.number}`
+          if (seen.has(id)) return false
+          seen.add(id)
+          if (appId !== undefined && i.appId !== appId) return false
+          return show !== 'mine' || (memberId !== null && i.assignee === memberId)
+        })
+        .sort(newest)
+      const times = results.map((r) => r.dataUpdatedAt)
+      return {
+        items,
+        isPending: results.some((r) => r.isPending),
+        isError: results.some((r) => r.isError),
+        error: results.find((r) => r.error)?.error ?? null,
+        isRefetchError: results.some((r) => r.isRefetchError),
+        isFetching: results.some((r) => r.isFetching),
+        dataUpdatedAt: times.length === 0 ? 0 : Math.min(...times),
+        refetch: () => Promise.all(results.map((r) => r.refetch())),
+      }
+    },
+  })
+}
+
 // ---- Changes ------------------------------------------------------------------------------------------------------
 
 export type ItemChange =
@@ -187,16 +264,27 @@ function patch(client: QueryClient, key: Key, change: (item: Item) => Item, tags
   })
   const now = changed as Item | null
   if (now === null) return
-  for (const scope of ['open', 'acknowledged'] as const) {
+  for (const [scope, state, reports] of SCOPES) {
+    // A feedback list holds reports only.
+    if (reports && now.kind !== 'feedback') continue
     client.setQueryData<ItemsResponse>([...keys.items, scope], (old) => {
       if (!old) return old
       const held = old.items.some((i) => sameItem(i, key))
-      if (now.state === scope && !held) return { items: [now, ...old.items] }
-      if (now.state !== scope && held) return { items: old.items.filter((i) => !sameItem(i, key)) }
+      if (now.state === state && !held) return { items: [now, ...old.items] }
+      if (now.state !== state && held) return { items: old.items.filter((i) => !sameItem(i, key)) }
       return old
     })
   }
 }
+
+/** The lists that hold items by state: the inbox's two, and the Feedback page's three (reports only). */
+const SCOPES = [
+  ['open', 'open', false],
+  ['acknowledged', 'acknowledged', false],
+  ['feedback-open', 'open', true],
+  ['feedback-acknowledged', 'acknowledged', true],
+  ['feedback-resolved', 'resolved', true],
+] as const
 
 /** Where the item stands in the cache now: the item itself, from a list or its own answer, and its tags. */
 function cached(client: QueryClient, key: Key): { item: Item | null; tags: string[] } {

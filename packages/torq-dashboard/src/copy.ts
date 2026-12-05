@@ -111,6 +111,7 @@ export const copy = {
       deployment: 'the deployment',
       inbox: 'the inbox',
       item: 'this item',
+      feedback: 'the reports',
       checks: 'the check settings',
       settings: 'the feedback settings',
     },
@@ -255,6 +256,7 @@ export const copy = {
       `Alert ${number === null ? '' : `#${number} `}${reopened ? 'reopened' : 'opened'}`,
     alertResolved: (number: number | null) => `Alert ${number === null ? '' : `#${number} `}resolved`,
     replied: (number: number) => `Replied to #${number}`,
+    erased: (count: number) => `Erased an install’s reports (${count})`,
     tokenCreated: (label: string | null) => (label ? `Created the token ${label}` : 'Created a token'),
     tokenRevoked: (label: string | null) => (label ? `Revoked the token ${label}` : 'Revoked a token'),
     joinedAs: (role: string) => `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
@@ -732,6 +734,70 @@ export const copy = {
       tooMany: 'An item has at most 20 tags.',
     },
     notFound: { title: 'No such item', line: 'The link may be old, or it may belong to another deployment.' },
+  },
+
+  /** The Feedback page and the report detail (docs/designs/dashboard.md, Screens → Feedback and the report detail). */
+  feedback: {
+    title: 'Feedback',
+    list: 'Reports',
+    filter: 'Show',
+    shows: { open: 'Open', mine: 'Mine', resolved: 'Resolved' },
+    back: 'Feedback',
+    detailFor: (n: number) => `Report #${n}`,
+    off: {
+      title: 'Feedback is off',
+      /** The line is words, then code, then words: `Torq.sendFeedback()` is set as code. */
+      owner: ['Turn it on for a project, then call ', 'Torq.sendFeedback()', ' in the app.'] as const,
+      others: 'An owner can turn it on in Settings.',
+      open: 'Open project settings',
+    },
+    none: { title: 'No reports yet', line: 'Reports appear when app users send feedback from the app.' },
+    thread: 'Messages',
+    appUser: 'App user',
+    team: 'Team',
+    reply: {
+      label: 'Reply',
+      help: 'The app user reads this in the app. Nothing is emailed.',
+      send: 'Send reply',
+      sending: 'Sending…',
+      /** Read out by a screen reader once the message has joined the thread: there is no toast. */
+      sent: 'Reply sent.',
+      /** From this many characters the count shows. */
+      countFrom: 3800,
+      limit: 4000,
+      failed: (reason: string) => `Couldn’t send. ${reason}`,
+      viewerTip: 'Releasers and owners can reply.',
+    },
+    screenshot: {
+      open: 'Open screenshot',
+      alt: 'The screenshot the app user sent',
+      lightbox: 'Screenshot',
+      unavailable: 'The screenshot couldn’t be loaded.',
+    },
+    fields: {
+      label: 'Device and install',
+      channel: 'Channel',
+      binary: 'Binary',
+      release: 'Release',
+      storeBuild: 'Store build',
+      screen: 'Screen',
+      device: 'Device',
+      locale: 'Locale',
+      email: 'Email',
+      install: 'Install',
+      copyInstall: 'Copy install id',
+    },
+    menu: { export: 'Export report', erase: 'Erase this install…' },
+    erase: {
+      title: 'Erase this install?',
+      body: (appId: string) =>
+        `Deletes every report this install sent to ${appId}, with its messages, tags and screenshots. This can’t be undone.`,
+      confirm: 'Erase install',
+      busy: 'Erasing…',
+      failed: 'Couldn’t erase.',
+      toast: (count: number) => `Erased ${count} ${count === 1 ? 'report' : 'reports'}.`,
+    },
+    exportFailed: (number: number, reason: string) => `Couldn’t export #${number}. ${reason}`,
   },
 
   /** The shortcuts overlay (docs/designs/dashboard.md, Shell and navigation → The shortcuts overlay). */

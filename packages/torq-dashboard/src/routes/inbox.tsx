@@ -1,6 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { CheckCheck, ChevronLeft, Clock, MessageSquare, SearchX, TriangleAlert, type LucideIcon } from 'lucide-react'
+import {
+  CheckCheck,
+  ChevronLeft,
+  Clock,
+  MessageSquare,
+  MessageSquareOff,
+  SearchX,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Item } from 'torq-protocol'
 import { Icon } from '@/components/icon'
@@ -20,12 +29,19 @@ import { copy } from '@/copy'
 import { itemQuery, useMe, useProjects } from '@/lib/api'
 import {
   FILTERS,
+  SHOWS,
   itemHref,
   parseFilter,
+  parseShow,
+  reportHref,
   sameItem,
+  showSearch,
+  useFeedbackItems,
   useInboxItems,
   useItemWrites,
   viewSearch,
+  type FeedbackSearch,
+  type FeedbackShow,
   type InboxFilter,
   type InboxSearch,
 } from '@/lib/items'
@@ -62,12 +78,15 @@ function ItemRow({
   selected,
   tabbable,
   names,
+  platformTag = false,
 }: {
   item: Item
   href: string
   selected: boolean
   tabbable: boolean
   names: ReadonlyMap<string, string>
+  /** The Feedback page's rows name the platform in a neutral tag, then at most one more tag. */
+  platformTag?: boolean
 }) {
   const { icon, tone } = SEVERITY[item.severity]
   const tags = useQuery({ ...itemQuery(item.appId, item.number), enabled: false }).data?.tags ?? []
@@ -108,7 +127,12 @@ function ItemRow({
         <span className="mt-1 flex h-5 items-center gap-2">
           <span className="mono-12 flex-none text-muted-foreground">{`#${item.number}`}</span>
           <span className="t-secondary min-w-0 truncate-1">{projectName(item.appId, names)}</span>
-          {tags.slice(0, 2).map((tag) => (
+          {platformTag && item.platform ? (
+            <Badge tone="neutral" className="h-[18px] flex-none px-1.5 text-[11px] leading-4" data-slot="platform-tag">
+              {item.platform}
+            </Badge>
+          ) : null}
+          {tags.slice(0, platformTag ? 1 : 2).map((tag) => (
             <Badge key={tag} tone="neutral" className="h-[18px] flex-none px-1.5 text-[11px] leading-4">
               {tag}
             </Badge>
@@ -145,20 +169,33 @@ function RowsSkeleton() {
  * never scrolls: the list on the left (400 px), the item on the right, the first row selected on load. Under 1,024 px the
  * list and an item are two routes, and the item has a back link.
  */
-export function Inbox() {
+export const Inbox = () => <ItemsPage mode="inbox" />
+
+/**
+ * Feedback (docs/designs/dashboard.md, Screens → Feedback): the inbox's split with other views, the reports only:
+ * `Open`, `Mine` and `Resolved`, in `?show=`. A report is the same detail as in the inbox.
+ */
+export const Feedback = () => <ItemsPage mode="feedback" />
+
+function ItemsPage({ mode }: { mode: 'inbox' | 'feedback' }) {
+  const reports = mode === 'feedback'
   const params = useParams({ strict: false }) as { appId?: string; number?: string }
-  const search = useSearch({ strict: false }) as InboxSearch
+  const search = useSearch({ strict: false }) as InboxSearch & FeedbackSearch
   const navigate = useNavigate()
   const wide = useMedia('(min-width: 1024px)')
   const filter = parseFilter(search.filter)
-  const list = useInboxItems(filter, search.appId)
+  const show = parseShow(search.show)
+  const inboxList = useInboxItems(filter, search.appId, !reports)
+  const feedbackList = useFeedbackItems(show, search.appId, reports)
+  const list = reports ? feedbackList : inboxList
   const projects = useProjects()
   const me = useMe()
   const online = useOnline()
   const writes = useItemWrites()
   const status = usePageStatus([list])
   const shortcuts = useShortcutsOn()
-  usePage(copy.inbox.title, !wide)
+  const title = reports ? copy.feedback.title : copy.inbox.title
+  usePage(title, !wide)
 
   const names = useMemo(
     () => new Map((projects.data?.projects ?? []).map((p) => [p.appId, p.name ?? p.appId])),
@@ -171,8 +208,13 @@ export function Inbox() {
   const items = list.items
   const first = items[0] ?? null
   const selected = routed ?? (wide && first ? { appId: first.appId, number: first.number } : null)
-  const view = { filter: search.filter, appId: search.appId } satisfies InboxSearch
-  const hrefOf = (item: Pick<Item, 'appId' | 'number'>) => `${itemHref(item)}${viewSearch(view)}`
+  // The list's own address and what it keeps between items: the view, and the project from the switcher.
+  const base = reports ? '/feedback' : '/inbox'
+  const query = reports
+    ? showSearch({ show: search.show, appId: search.appId })
+    : viewSearch({ filter: search.filter, appId: search.appId })
+  const listHref = `${base}${query}`
+  const hrefOf = (item: Pick<Item, 'appId' | 'number'>) => `${reports ? reportHref(item) : itemHref(item)}${query}`
   const canWrite = (me.data?.member?.role ?? 'owner') !== 'viewer' && online
 
   const go = (to: string, replace = false) => void navigate({ to: to as never, replace })
@@ -217,7 +259,7 @@ export function Inbox() {
     if (wide && selected && sameItem(selected, item)) {
       carriedFocus = focusKey.current
       if (next) go(hrefOf(next), true)
-      else go(`/inbox${viewSearch(view)}`, true)
+      else go(listHref, true)
     }
   }
 
@@ -247,7 +289,27 @@ export function Inbox() {
   }
 
   // ---- The filter ----
-  const filterGroup = (
+  const filterGroup = reports ? (
+    <ToggleGroup
+      aria-label={copy.feedback.filter}
+      value={show}
+      onValueChange={(next) =>
+        void navigate({
+          to: '/feedback',
+          search: {
+            ...(next !== 'open' ? { show: next as FeedbackShow } : {}),
+            ...(search.appId ? { appId: search.appId } : {}),
+          } as never,
+        })
+      }
+    >
+      {SHOWS.map((s) => (
+        <ToggleGroupItem key={s} value={s}>
+          {copy.feedback.shows[s]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  ) : (
     <ToggleGroup
       aria-label={copy.inbox.filter}
       value={filter}
@@ -269,20 +331,48 @@ export function Inbox() {
     </ToggleGroup>
   )
 
-  const empty = (
+  const unfiltered = (reports ? show === 'open' : filter === 'open') && !search.appId
+  const owner = (me.data?.member?.role ?? 'owner') === 'owner'
+  // Feedback is off for the project in view, or for every project when none is: nothing can arrive.
+  const feedbackOn = search.appId
+    ? (projects.data?.projects.find((p) => p.appId === search.appId)?.feedbackEnabled ?? false)
+    : (projects.data?.projects ?? []).some((p) => p.feedbackEnabled)
+  const clear = (
+    <Button onClick={() => void navigate({ to: base as never, search: {} as never })}>{copy.inbox.clearFilters}</Button>
+  )
+  // Only the unfiltered Open view says so: Mine and Resolved may be empty while reports exist.
+  const off = reports && !feedbackOn && unfiltered
+  const empty = off ? (
     <Empty
       level={2}
-      icon={filter === 'open' && !search.appId ? CheckCheck : SearchX}
-      title={filter === 'open' && !search.appId ? copy.empty.inbox.title : copy.empty.filtered.title}
+      icon={MessageSquareOff}
+      title={copy.feedback.off.title}
       action={
-        filter === 'open' && !search.appId ? undefined : (
-          <Button onClick={() => void navigate({ to: '/inbox', search: {} as never })}>
-            {copy.inbox.clearFilters}
-          </Button>
-        )
+        owner ? (
+          <Button onClick={() => void navigate({ to: '/settings/projects' as never })}>{copy.feedback.off.open}</Button>
+        ) : undefined
       }
     >
-      {filter === 'open' && !search.appId ? copy.empty.inbox.line : undefined}
+      {owner ? (
+        <>
+          {copy.feedback.off.owner[0]}
+          <code className="mono rounded-4 bg-muted px-[5px] py-px text-[0.86em] text-foreground">
+            {copy.feedback.off.owner[1]}
+          </code>
+          {copy.feedback.off.owner[2]}
+        </>
+      ) : (
+        copy.feedback.off.others
+      )}
+    </Empty>
+  ) : (
+    <Empty
+      level={2}
+      icon={unfiltered ? (reports ? MessageSquare : CheckCheck) : SearchX}
+      title={unfiltered ? (reports ? copy.feedback.none.title : copy.empty.inbox.title) : copy.empty.filtered.title}
+      action={unfiltered ? undefined : clear}
+    >
+      {unfiltered ? (reports ? copy.feedback.none.line : copy.empty.inbox.line) : undefined}
     </Empty>
   )
 
@@ -296,7 +386,7 @@ export function Inbox() {
       {items.length === 0 ? (
         empty
       ) : (
-        <ul aria-label={copy.inbox.list}>
+        <ul aria-label={reports ? copy.feedback.list : copy.inbox.list}>
           {items.map((item) => {
             const isSelected = selected !== null && sameItem(selected, item)
             // One tab stop in the list: the selected row, or the first.
@@ -309,6 +399,7 @@ export function Inbox() {
                 selected={isSelected}
                 tabbable={tabbable}
                 names={names}
+                platformTag={reports}
               />
             )
           })}
@@ -319,7 +410,7 @@ export function Inbox() {
 
   if (routed && (!Number.isInteger(routed.number) || routed.number < 1)) return <NotFound />
 
-  const header = <PageHeader title={copy.inbox.title} />
+  const header = <PageHeader title={title} />
 
   const stale = status.stale ? (
     <StaleRow since={status.since} onRetry={status.retry} retrying={status.retrying} />
@@ -347,20 +438,18 @@ export function Inbox() {
     if (routed) {
       return (
         <>
-          <BackLink href={`/inbox${viewSearch(view)}`} label={copy.inbox.back} />
+          <BackLink href={listHref} label={title} />
           {/* From 640 px the top bar has no trail for the inbox, so the item carries its own way back. */}
-          <Link
-            href={`/inbox${viewSearch(view)}`}
-            className="t-cell mb-4 hidden h-8 items-center gap-1 text-muted-foreground sm:flex"
-          >
+          <Link href={listHref} className="t-cell mb-4 hidden h-8 items-center gap-1 text-muted-foreground sm:flex">
             <Icon icon={ChevronLeft} />
-            {copy.inbox.back}
+            {title}
           </Link>
           {stale}
           <ItemDetail
             appId={routed.appId}
             number={routed.number}
             search={search}
+            listHref={listHref}
             wide={false}
             names={names}
             writes={writes}
@@ -374,13 +463,13 @@ export function Inbox() {
         {header}
         {stale}
         <Region
-          ready={!list.isPending}
+          ready={!list.isPending && !(reports && projects.isPending)}
           skeleton={
             <Panel className="overflow-clip">
               <RowsSkeleton />
             </Panel>
           }
-          data-stable="inbox"
+          data-stable={reports ? 'feedback' : 'inbox'}
         >
           <Panel className="overflow-clip">
             <div className="flex h-11 items-center border-b border-border px-3">{filterGroup}</div>
@@ -397,7 +486,7 @@ export function Inbox() {
       {header}
       {stale}
       <Region
-        ready={!list.isPending}
+        ready={!list.isPending && !(reports && projects.isPending)}
         skeleton={
           <Panel className={cn('flex overflow-clip', height)}>
             <div className="w-[400px] flex-none border-r border-border">
@@ -409,7 +498,7 @@ export function Inbox() {
             </div>
           </Panel>
         }
-        data-stable="inbox"
+        data-stable={reports ? 'feedback' : 'inbox'}
       >
         <Panel className={cn('flex overflow-clip', height)} data-slot="inbox-split">
           <div className="flex w-[400px] flex-none flex-col border-r border-border">
@@ -423,6 +512,7 @@ export function Inbox() {
                 appId={selected.appId}
                 number={selected.number}
                 search={search}
+                listHref={listHref}
                 wide
                 names={names}
                 writes={writes}
