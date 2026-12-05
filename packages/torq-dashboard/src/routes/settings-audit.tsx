@@ -48,6 +48,13 @@ function On({ entry }: { entry: AuditEntry }) {
   return <span className="text-subtle">{EMPTY}</span>
 }
 
+/** Clearing the filter removes the button that had focus, so focus goes to the page's heading. */
+function clearAndFocus(onClear: () => void): void {
+  onClear()
+  document.getElementById('page-title')?.focus({ preventScroll: true })
+}
+
+/** The clear button is 24 px; under a finger its hit area grows to 44 px with a pseudo-element, not a larger box. */
 function Chip({ target, onClear }: { target: string; onClear: () => void }) {
   return (
     <div className="mb-4 flex">
@@ -59,8 +66,8 @@ function Chip({ target, onClear }: { target: string; onClear: () => void }) {
         <button
           type="button"
           aria-label={copy.auditLog.clearFilter}
-          onClick={onClear}
-          className="inline-flex size-6 items-center justify-center rounded-4 text-muted-foreground hover:bg-accent hover:text-foreground coarse:size-11"
+          onClick={() => clearAndFocus(onClear)}
+          className="relative inline-flex size-6 items-center justify-center rounded-4 text-muted-foreground before:absolute before:-inset-2.5 before:hidden before:content-[''] hover:bg-accent hover:text-foreground coarse:before:block"
         >
           <Icon icon={X} size={12} />
         </button>
@@ -101,7 +108,7 @@ export function Audit({ target, onClear }: { target: string | undefined; onClear
           <Skeleton />
         ) : log.isError && entries.length === 0 ? (
           <PanelError
-            what={copy.errors.what.auditLog}
+            what={copy.errors.what.audit}
             error={log.error}
             onRetry={() => void log.refetch()}
             retrying={log.isFetching}
@@ -168,7 +175,7 @@ export function Audit({ target, onClear }: { target: string | undefined; onClear
         <div className="mt-4 flex flex-col items-center gap-2">
           {log.isFetchNextPageError ? (
             <p role="alert" className="t-secondary text-crit-text">
-              {copy.errors.loadFailed(copy.errors.what.auditLog)}
+              {copy.errors.loadFailed(copy.errors.what.audit)}
             </p>
           ) : null}
           <Button

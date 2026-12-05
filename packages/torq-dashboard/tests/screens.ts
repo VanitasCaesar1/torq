@@ -157,6 +157,8 @@ export const SCREENS: Screen[] = [
       await layer(page).getByRole('textbox').fill('ios/production')
     },
   },
+  // The oldest live release: no older release to go to, so its devices go to the store build.
+  { name: 'stop-store', path: `/r/${IDS.OLDER}`, role: 'owner', after: openLayer('stop') },
   { name: 'enable', path: `/r/${IDS.STOPPED}`, role: 'owner', after: openLayer('enable') },
   {
     name: 'unpause',

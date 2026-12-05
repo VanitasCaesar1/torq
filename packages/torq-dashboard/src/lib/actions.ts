@@ -21,7 +21,8 @@ export interface ActionSet {
  * | Rolling out, no alert       | stop, pause, raise        | none             |
  * | Rolling out, an open alert  | stop, pause (raise in …)  | pause            |
  * | Live at 100%                | stop                      | none             |
- * | Paused                      | stop, raise, unpause      | unpause, unless an alert is open |
+ * | Paused (under 100%)         | stop, raise, unpause      | unpause, unless an alert is open |
+ * | Paused at 100%              | stop, unpause             | unpause, unless an alert is open |
  * | Stopped                     | enable                    | none             |
  */
 export function actionsFor(
@@ -33,7 +34,12 @@ export function actionsFor(
     case 'stopped':
       return { row: ['enable'], primary: null, menu: tail }
     case 'paused':
-      return { row: ['stop', 'raise', 'unpause'], primary: options.alert ? null : 'unpause', menu: tail }
+      // At 100% there is nothing to raise to, so Raise would open a dialog that can't confirm.
+      return {
+        row: release.rolloutPercent < 100 ? ['stop', 'raise', 'unpause'] : ['stop', 'unpause'],
+        primary: options.alert ? null : 'unpause',
+        menu: tail,
+      }
     case 'live':
       return { row: ['stop'], primary: null, menu: tail }
     case 'rolling_out':

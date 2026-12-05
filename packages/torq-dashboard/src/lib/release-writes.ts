@@ -43,8 +43,12 @@ export function useReleaseWrites(channel: ChannelKey) {
       refresh(client, channel, id)
       return answer
     },
-    /** `POST /v1/dash/rollback`. Every release it touched is fetched again. */
-    async rollback(body: { newest: true } | { embedded: true } | { to: string }): Promise<DashRollbackResponse> {
+    /**
+     * `POST /v1/dash/rollback`: to a release or to the store build. Every release it touched is fetched again. Stopping
+     * one named release is a `patch`, not a rollback: the server's `newest` mode picks the release when the request
+     * arrives, which can be a different one from the release the member read.
+     */
+    async rollback(body: { embedded: true } | { to: string }): Promise<DashRollbackResponse> {
       const request = { ...channel, ...body } as DashRollbackRequest
       const answer = await api<DashRollbackResponse>('/v1/dash/rollback', { method: 'POST', body: request })
       refresh(client, channel)
