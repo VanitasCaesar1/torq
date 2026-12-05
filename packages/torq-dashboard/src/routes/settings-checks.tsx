@@ -16,6 +16,7 @@ import { ApiError, api, keys, useCheckSettings } from '@/lib/api'
 import { useOnline } from '@/lib/online'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { keepFieldFocus } from '@/lib/forms'
 
 /** One input of a check: which setting it edits, its label, its unit and its rule. */
 type FieldId = 'threshold' | 'minSample'
@@ -325,6 +326,7 @@ export function Checks() {
                 busy={busy}
                 busyLabel={words.saving}
                 data-action="save-checks"
+                onMouseDown={keepFieldFocus}
                 onClick={() => void save()}
               >
                 {words.save}
