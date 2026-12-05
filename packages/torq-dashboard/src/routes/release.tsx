@@ -187,8 +187,13 @@ const series = (data: ReleaseResponse, range: number) => {
   return { days, names: days.map((d) => d.day) }
 }
 
+/** Off until PR 15 (inbox and check settings), which draws the threshold line, as dashboard.md orders it. */
+const SHOW_THRESHOLD_LINE = false
+
 function Activity({ data, range, threshold }: { data: ReleaseResponse; range: number; threshold: number | null }) {
   const group = useChartGroup()
+  // The threshold sets the y axis now; its dashed line and key come with the inbox and check settings (PR 15).
+  const shownThreshold = SHOW_THRESHOLD_LINE ? threshold : null
   const { days, names } = useMemo(() => series(data, range), [data, range])
   const rates = useMemo(() => days.map(dayRate), [days])
   const events = useMemo(() => eventsIn(data.events, names).filter((e) => eventKind(e) !== null), [data.events, names])
@@ -298,7 +303,7 @@ function Activity({ data, range, threshold }: { data: ReleaseResponse; range: nu
                 {copy.chart.previousKey(shortId(line.id).replace('…', ''), formatRate(line.rate))}
               </Link>
             ) : null}
-            {threshold !== null ? (
+            {shownThreshold !== null ? (
               <span className="chart-key" data-kind="threshold">
                 <svg width="12" height="2" aria-hidden="true">
                   <line
@@ -311,7 +316,7 @@ function Activity({ data, range, threshold }: { data: ReleaseResponse; range: nu
                     strokeDasharray="2 3"
                   />
                 </svg>
-                {copy.chart.thresholdKey(String(threshold))}
+                {copy.chart.thresholdKey(String(shownThreshold))}
               </span>
             ) : null}
           </>
@@ -334,7 +339,7 @@ function Activity({ data, range, threshold }: { data: ReleaseResponse; range: nu
             format: (v) => (v === 0 ? '0' : `${formatInt(v)}%`),
             references: [
               ...(line ? [{ kind: 'previous' as const, value: line.rate }] : []),
-              ...(threshold !== null ? [{ kind: 'threshold' as const, value: threshold }] : []),
+              ...(shownThreshold !== null ? [{ kind: 'threshold' as const, value: shownThreshold }] : []),
             ],
             sampleSizes: rates.map((r) => r.n),
             summary: copy.chart.summary(
@@ -549,7 +554,9 @@ export function Release() {
 
   // `release.created` is the oldest row, so it is only here while the release has five rows or fewer.
   const created = audit.data?.entries.find((e) => e.action === 'release.created')
-  const threshold = me.data?.thresholds.find((t) => t.kind === 'failure_rate')?.threshold ?? null
+  // `/v1/dash/me` gives the failure-rate threshold as a fraction (0.05); the chart works in percent (5).
+  const fraction = me.data?.thresholds.find((t) => t.kind === 'failure_rate')?.threshold ?? null
+  const threshold = fraction === null ? null : Math.round(fraction * 10000) / 100
   const [r0, r1, r2] = revealOrder([data !== undefined, data !== undefined, data !== undefined]) as [
     boolean,
     boolean,
