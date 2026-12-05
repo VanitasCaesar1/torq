@@ -359,10 +359,78 @@ export interface ItemsResponse {
   items: Item[]
 }
 
-/** `GET /v1/dash/items/:appId/:number`. Feedback reports (PR 21) will add `feedback` and `messages`. */
+/** What a feedback report holds besides its item: what the app user sent, and about the install it came from. */
+export interface FeedbackDetail {
+  installId: string
+  platform: Platform
+  channel: string
+  binaryVersion: string
+  /** The update the app ran when it sent the report; null for the embedded bundle. */
+  updateId: string | null
+  message: string
+  email: string | null
+  screen: string | null
+  locale: string | null
+  os: string | null
+  model: string | null
+  /** The image is at `GET /v1/dash/items/:appId/:number/screenshot`. */
+  hasScreenshot: boolean
+  screenshotBytes: number
+  createdAt: string
+}
+
+/** One line of a report's thread. `author` is `app-user`, `user:<id>` for a member, or the actor of a token. */
+export interface FeedbackMessage {
+  id: number
+  author: string
+  /** The member's name, when the author is a member who still exists. */
+  authorName: string | null
+  body: string
+  at: string
+}
+
+/** `GET /v1/dash/items/:appId/:number`. A feedback report also carries `feedback` and its `messages`, oldest first. */
 export interface ItemResponse {
   item: Item
+  feedback?: FeedbackDetail
+  messages?: FeedbackMessage[]
   tags: string[]
+}
+
+/** `POST /v1/dash/items/:appId/:number/messages`: a team reply to a feedback report, 1 to 4,000 characters. */
+export interface ReplyRequest {
+  body: string
+}
+
+export interface ReplyResponse {
+  message: FeedbackMessage
+}
+
+/** `PUT /v1/dash/projects/:appId`: any subset. `name: null` clears the display name. */
+export interface PutProjectRequest {
+  name?: string | null
+  feedbackEnabled?: boolean
+}
+
+export interface ProjectResponse {
+  appId: string
+  name: string | null
+  feedbackEnabled: boolean
+}
+
+/** `DELETE /v1/dash/feedback?appId&installId`: how many reports were erased, with their messages, tags and screenshots. */
+export interface EraseFeedbackResponse {
+  erased: number
+}
+
+/** `GET /v1/dash/feedback/:appId/:number/export`: the report, its thread and where its screenshot is. */
+export interface FeedbackExport {
+  item: Item
+  feedback: FeedbackDetail
+  messages: FeedbackMessage[]
+  tags: string[]
+  /** The screenshot's address on the console, or null when the report has none. */
+  screenshotUrl: string | null
 }
 
 /** `POST /v1/dash/items/:appId/:number`. Any subset; a request that changes nothing gets 200 and writes no audit row. */
