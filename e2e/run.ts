@@ -8,7 +8,7 @@
  *
  * Environment: TORQ_E2E_APP (NitroUI app to copy), TORQ_E2E_WORK (scratch directory), CI.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { generateKeyPair, inRollout, type Release } from "torq-protocol";
@@ -301,6 +301,7 @@ async function platformFlow(platform: Platform): Promise<void> {
   await insightsScenario(platform, d, { r1, r2, r3, r3b });
   await v4Scenario(platform, d, r2);
   await announcementScenario(platform);
+  await feedbackScenario(platform);
 }
 
 /**
@@ -393,6 +394,156 @@ async function announcementScenario(platform: Platform): Promise<void> {
     await d.foreground();
     assertEqual(d.announcements(), [], "gone with the next response");
     await end(ids[1] as string);
+  });
+}
+
+
+/**
+ * Feedback: the real JavaScript queues a report in the real store, posts it to the real server, and keeps the reply
+ * token; the team's reply comes back through the replies store. Feedback never touches the update state.
+ */
+async function feedbackScenario(platform: Platform): Promise<void> {
+  section(`${platform} feedback`);
+  const json = { "content-type": "application/json" };
+  const putProject = (feedbackEnabled: boolean) =>
+    adminJson(server, `/v1/dash/projects/${world.appId}`, { method: "PUT", headers: json, body: JSON.stringify({ feedbackEnabled }) });
+  const report = (n: number) => adminJson<{ feedback: any; messages: any[] }>(server, `/v1/dash/items/${world.appId}/${n}`);
+  const reply = (n: number, body: string) =>
+    adminJson(server, `/v1/dash/items/${world.appId}/${n}/messages`, { method: "POST", headers: json, body: JSON.stringify({ body }) });
+  const feedbackDir = (device: Device) => {
+    try {
+      return readdirSync(join(device.dir, "feedback"));
+    } catch {
+      return [];
+    }
+  };
+  const updateFields = (device: Device) => {
+    const { current, previous, pending, failed, rejected } = device.state();
+    return { current, previous, pending, failed, rejected };
+  };
+
+  const d = newDevice(platform, "feedback");
+  await d.coldLaunch();
+  // The first restart (below) runs the update this device was just sent; what follows must leave the update state as it is.
+  let updatesBefore = updateFields(d);
+  const numbers: number[] = [];
+  const words = "Café ☕ — the cart crashes";
+
+  await check("with feedback off the server says 404: the app is told the report is saved, and it waits in the queue", async () => {
+    await putProject(false);
+    const result = await d.sendFeedback({ message: words, screen: "Cart" });
+    assertEqual(result, { number: null }, "result");
+    const queued = d.queuedFeedback();
+    assertEqual(queued.map((q) => q.report.message), [words], "queued messages");
+    assertEqual(queued[0]?.report.model, "e2e-phone", "the device model is in the report");
+    assertEqual(d.sentFeedback(), [], "nothing was sent");
+  });
+
+  await check("turned on, the next launch sends the waiting report; the server stores it with the device fields", async () => {
+    await putProject(true);
+    await d.coldLaunch();
+    updatesBefore = updateFields(d);
+    const sent = await d.flushFeedback();
+    assertEqual(sent.length, 1, "reports sent");
+    const [[, number]] = sent as [[string, number]];
+    numbers.push(number);
+    const stored = await report(number);
+    assertEqual(stored.feedback.message, words, "message, with its accents, symbols and dash");
+    assertEqual(
+      [stored.feedback.screen, stored.feedback.os, stored.feedback.model, stored.feedback.locale, stored.feedback.platform, stored.feedback.binaryVersion],
+      ["Cart", "TestOS 1", "e2e-phone", "en-GB", platform, "1.0.0"],
+      "device fields",
+    );
+    assertEqual(stored.feedback.installId, d.state().installId, "install id");
+    assertEqual(stored.feedback.hasScreenshot, false, "no screenshot");
+    assertEqual(d.queuedFeedback(), [], "the queue is empty");
+    assertEqual(d.sentFeedback().map((s) => [s.number, s.state, s.seen]), [[number, "open", 0]], "the reply token is kept");
+  });
+
+  await check("a screenshot is uploaded, the server stores the same bytes, and the device keeps no copy", async () => {
+    const result = await d.sendFeedback({ message: "With a picture", screenshot: true });
+    assert(result.number !== null, "sent at once");
+    numbers.push(result.number);
+    assertEqual((await report(result.number)).feedback.hasScreenshot, true, "the report has a screenshot");
+    const image = await fetch(`${server.url}/v1/dash/items/${world.appId}/${result.number}/screenshot`, {
+      headers: { authorization: `Bearer ${server.token}` },
+    });
+    assertEqual(image.status, 200, "screenshot status");
+    assertEqual(image.headers.get("content-type"), "image/jpeg", "screenshot type");
+    assertEqual(Array.from(new Uint8Array(await image.arrayBuffer())), Array.from(d.screenshotBytes), "screenshot bytes");
+    assertEqual(feedbackDir(d), [], "no file is left on the device");
+  });
+
+  await check("a team reply reaches the app, is unread until seen, and what was seen survives a restart", async () => {
+    const [first, second] = numbers as [number, number];
+    await reply(first, "We are looking into it.");
+    const store = d.repliesStore();
+    await store.refresh();
+    let { threads, unread } = store.getSnapshot();
+    assertEqual(threads.map((t) => t.number), [second, first], "newest report first");
+    assertEqual(threads.find((t) => t.number === first)?.messages.map((m) => [m.from, m.body]), [["you", words], ["team", "We are looking into it."]], "thread");
+    assertEqual(unread, 1, "unread");
+    const stored = d.sentFeedback().find((s) => s.number === first);
+    assert(stored !== undefined && stored.checkedAt > 0 && stored.seen === 0, "the time of the read is kept, and nothing is seen yet");
+
+    store.markSeen(first);
+    assertEqual(d.sentFeedback().find((s) => s.number === first)?.seen, 1, "seen is stored");
+    await d.coldLaunch();
+    const next = d.repliesStore();
+    await next.refresh();
+    assertEqual(next.getSnapshot().unread, 0, "nothing unread after the restart");
+    await reply(first, "Fixed in the next update.");
+    await next.refresh();
+    ({ threads, unread } = next.getSnapshot());
+    assertEqual(unread, 1, "the new reply is the only unread one");
+  });
+
+  await check("a phone with no network keeps at most 5 reports across a restart, and sends them in order when it is back", async () => {
+    const offline = newDevice(platform, "feedback-offline");
+    await offline.coldLaunch();
+    offline.offline = true;
+    for (let i = 1; i <= 6; i++) {
+      assertEqual(await offline.sendFeedback({ message: `offline ${i}`, screenshot: i === 1 || i === 6 }), { number: null }, `report ${i}`);
+    }
+    const waiting = () => offline.queuedFeedback().map((q) => [q.report.message, q.screenshot]);
+    const expected = [["offline 2", false], ["offline 3", false], ["offline 4", false], ["offline 5", false], ["offline 6", true]];
+    assertEqual(waiting(), expected, "the oldest was dropped");
+    assertEqual(feedbackDir(offline).length, 1, "only the screenshot of a queued report stays on disk");
+
+    await offline.coldLaunch();
+    assertEqual(waiting(), expected, "the queue survived the restart");
+    offline.offline = false;
+    const sent = await offline.flushFeedback();
+    assertEqual(sent.length, 5, "all five went out");
+    const stored = await Promise.all(sent.map(([, n]) => report(n)));
+    assertEqual(stored.map((r) => r.feedback.message), ["offline 2", "offline 3", "offline 4", "offline 5", "offline 6"], "in order");
+    assertEqual(stored.map((r) => r.feedback.hasScreenshot), [false, false, false, false, true], "screenshots");
+    assertEqual([offline.queuedFeedback().length, feedbackDir(offline).length, offline.sentFeedback().length], [0, 0, 5], "queue, files, sent");
+
+    // A report the server refuses is dropped, not retried for ever.
+    offline.bridge.call("queueFeedback", { json: JSON.stringify({ message: "no app id, no install id" }), screenshotPath: "" });
+    assertEqual((await offline.flushFeedback()).length, 0, "nothing sent");
+    assertEqual([offline.queuedFeedback().length, offline.sentFeedback().length], [0, 5], "dropped, and not recorded as sent");
+  });
+
+  await check("feedback leaves the update state alone, and its fields stay out of what JavaScript reads", async () => {
+    assertEqual(updateFields(d), updatesBefore, "update fields");
+    assertEqual(await d.foreground(), ["none"], "the update check still works");
+    const state = d.state() as unknown as Record<string, unknown>;
+    assertEqual([state.feedbackQueue, state.sentFeedback], [undefined, undefined], "getState has no feedback");
+  });
+
+  await check("erasing an install's reports on the server ends their threads on the device", async () => {
+    const erased = await adminJson<{ erased: number }>(
+      server,
+      `/v1/dash/feedback?appId=${world.appId}&installId=${d.state().installId}`,
+      { method: "DELETE" },
+    );
+    assertEqual(erased.erased, 2, "reports erased");
+    const store = d.repliesStore();
+    await store.refresh();
+    assertEqual(store.getSnapshot().threads, [], "no threads");
+    assertEqual(d.sentFeedback().map((s) => s.state), ["gone", "gone"], "marked gone, so they are not asked about again");
   });
 }
 
