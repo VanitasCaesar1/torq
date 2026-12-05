@@ -1,10 +1,11 @@
 // `runChecks`: one pass of the background checks (dashboard.md, "Background checks"). The console Worker's cron trigger
 // calls it every 15 minutes. It reads the enabled releases and their stats in a handful of queries, decides, and writes
 // every result in one batch.
-import type { CheckKind, ChecksDryRunResponse, Platform } from 'torq-protocol'
+import type { CheckKind, ChecksDryRunResponse, Platform, PlannedItem } from 'torq-protocol'
 import { SUMMARY_DAYS, windowStart } from '../stats'
 import { evaluate, countsOf, outdatedFinding, type Finding, type LiveRelease, type StatRow } from './evaluate'
 import { changeStatements, planChanges, plannedItem, type Change, type ItemRow } from './lifecycle'
+import { notifyStatements, plannedSends, sendDue } from './notify'
 import { SETTINGS_SQL, effectiveSettings, settingsByKind, type SettingsRow } from './settings'
 
 /** What a run needs of the console Worker's bindings. `DEVICE` is missing on Docker, where one process serves both. */
@@ -20,6 +21,8 @@ export interface RunOptions {
   releaseCap?: number
   /** How many grouped stats rows to read. 3,000, about 8 per release at the release cap. */
   statRowCap?: number
+  /** What sends a notification. The global `fetch`; a test, or the Docker server's guarded fetch, passes its own. */
+  fetch?: typeof fetch
 }
 
 export const RELEASE_CAP = 100
@@ -57,6 +60,7 @@ const ITEM_COLUMNS = [
   'title',
   'quiet_until',
   'clean_runs',
+  'last_notified_at',
   'auto_paused_at',
   'first_at',
 ]
@@ -77,6 +81,8 @@ export interface Plan {
   changes: Change[]
   /** Releases not checked, or not checked for regressions. */
   skipped: number
+  /** The alerts a dry run would send; empty in a real run, which sends the outbox instead. */
+  send: PlannedItem[]
   /** Something that could not be done, such as an unreachable device Worker; null when all went well. */
   error: string | null
   /** Set when the run could not decide at all (so it writes nothing and counts as failed). */
@@ -114,7 +120,7 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
   ])
   // A cut-short stats read would make some releases look healthy or silent. The run decides nothing instead.
   if (statRows.results.length >= statRowCap) {
-    return { changes: [], skipped: 0, error: 'stats_truncated', failed: true }
+    return { changes: [], skipped: 0, send: [], error: 'stats_truncated', failed: true }
   }
 
   const settings = effectiveSettings(settingsRows.results)
@@ -159,7 +165,7 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     now,
     autoPause: settingsByKind(settings).get('failure_rate')?.autoPause === true,
   })
-  return { changes, skipped: cut + evaluation.regressionSkipped, error, failed: false }
+  return { changes, skipped: cut + evaluation.regressionSkipped, send: [], error, failed: false }
 }
 
 /** The dry run's answer. */
@@ -185,7 +191,7 @@ export function dryRunResponse(plan: Plan): ChecksDryRunResponse {
     updated: of('touch', 'clean'),
     resolved: of('resolve'),
     paused,
-    send: [],
+    send: plan.send,
     skipped: plan.skipped,
     error: plan.error,
   }
@@ -204,7 +210,10 @@ export type RunResult =
  * the lease back. A run that fails records why and returns `ok: false`; it never throws.
  */
 export async function runChecks(env: ChecksEnv, now: Date, options: RunOptions = {}): Promise<RunResult> {
-  if (options.dryRun) return { ran: true, dryRun: true, plan: await decide(env, now, options) }
+  if (options.dryRun) {
+    const plan = await decide(env, now, options)
+    return { ran: true, dryRun: true, plan: { ...plan, send: await plannedSends(env.DB, plan.changes, now) } }
+  }
   const db = env.DB
   const at = now.toISOString()
   const holder = crypto.randomUUID()
@@ -230,14 +239,14 @@ export async function runChecks(env: ChecksEnv, now: Date, options: RunOptions =
     if (plan.failed) {
       result = { ...result, error: plan.error }
     } else {
-      const statements = changeStatements(db, plan.changes, now)
-      if (statements.length > 0) {
-        // One more try: a clash on an item number, or any other passing failure, leaves the batch unapplied.
-        try {
-          await db.batch(statements)
-        } catch {
-          await db.batch(changeStatements(db, plan.changes, now))
-        }
+      // The results and the outbox rows for the items that need a message go in one batch: an item the run wrote and an
+      // item a member changed meanwhile are both read as the batch leaves them. One more try: a clash on an item number,
+      // or any other passing failure, leaves the batch unapplied.
+      const statements = () => [...changeStatements(db, plan.changes, now), ...notifyStatements(db, now)]
+      try {
+        await db.batch(statements())
+      } catch {
+        await db.batch(statements())
       }
       const count = (...types: Change['type'][]) => plan.changes.filter((change) => types.includes(change.type)).length
       result = {
@@ -254,8 +263,19 @@ export async function runChecks(env: ChecksEnv, now: Date, options: RunOptions =
     result = { ...result, error: error instanceof Error ? error.message : String(error) }
   }
 
+  // Send what is due. A failure here never undoes the checks: it is noted, and the rows stay for the next run.
+  let sends: D1PreparedStatement[] = []
+  if (result.ok) {
+    try {
+      sends = (await sendDue(db, now, options.fetch ?? fetch)).statements
+    } catch (error) {
+      result = { ...result, error: result.error ?? `notify: ${error instanceof Error ? error.message : String(error)}` }
+    }
+  }
+
   try {
     await db.batch([
+      ...sends,
       db
         .prepare(
           'UPDATE check_runs SET finished_at = ?, ok = ?, error = ?, opened = ?, resolved = ?, skipped = ? WHERE id = ?',

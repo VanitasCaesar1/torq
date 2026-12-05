@@ -67,6 +67,7 @@ export const ERROR_CODES = {
   unsupported_media_type: 415,
   rate_limited: 429,
   internal: 500,
+  bad_gateway: 502,
 } as const;
 export type ErrorCode = keyof typeof ERROR_CODES;
 

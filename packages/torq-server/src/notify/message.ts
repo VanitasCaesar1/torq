@@ -1,0 +1,200 @@
+// What a notification says (dashboard.md, "Notifications"): one notice, written for a webhook, for Slack and for Discord.
+// Everything an app or a device can influence (an app id, a channel, a title that quotes a report) is escaped for the
+// place it lands. The bodies are built here and sent by `deliver.ts`.
+import type { WebhookBody } from 'torq-protocol'
+
+/** One message to send. It is built from an item's row, or by `testNotice`. */
+export interface Notice {
+  type: WebhookBody['type']
+  deployment: string
+  sentAt: string
+  appId: string
+  number: number
+  kind: string
+  severity: string
+  state: string
+  title: string
+  platform: string | null
+  channel: string | null
+  releaseId: string | null
+  /** The console's address; null when no one has added a target through the console yet (so no link can be made). */
+  consoleUrl: string | null
+  /** The release is rolling out: live and under 100%. Only then does an alert carry a Pause link. */
+  rollingOut: boolean
+  firstAt: string
+  lastAt: string
+  detail: Record<string, unknown> | null
+}
+
+/** The link to an item in the console. */
+export function itemUrl(notice: Notice): string | null {
+  if (notice.consoleUrl === null) return null
+  return `${notice.consoleUrl}/inbox/${encodeURIComponent(notice.appId)}/${notice.number}`
+}
+
+/** The link that opens the Pause confirmation. It changes nothing by itself. */
+export function pauseUrl(notice: Notice): string | null {
+  const url = itemUrl(notice)
+  return url !== null && notice.severity === 'alert' && notice.rollingOut ? `${url}?confirm=pause` : null
+}
+
+/** The webhook body: `{ type, deployment, sentAt, item }`. */
+export function webhookBody(notice: Notice): WebhookBody {
+  const pause = pauseUrl(notice)
+  return {
+    type: notice.type,
+    deployment: notice.deployment,
+    sentAt: notice.sentAt,
+    item: {
+      appId: notice.appId,
+      number: notice.number,
+      kind: notice.kind,
+      severity: notice.severity,
+      state: notice.state,
+      title: notice.title,
+      platform: notice.platform,
+      channel: notice.channel,
+      releaseId: notice.releaseId,
+      url: itemUrl(notice),
+      ...(pause === null ? {} : { pauseUrl: pause }),
+      firstAt: notice.firstAt,
+      lastAt: notice.lastAt,
+      detail: notice.detail,
+    },
+  }
+}
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const percent = (fraction: number) => `${Math.round(fraction * 1000) / 10}%`
+
+/** A launch count as the checks store it, `{ failed, n, rate }`, as "20 of 100 (20%)". */
+function launches(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { failed, n, rate } = value as Record<string, unknown>
+  if (!isNumber(failed) || !isNumber(n) || !isNumber(rate)) return null
+  return `${failed} of ${n} (${percent(rate)})`
+}
+
+const NOT_AUTHENTICATED = 'Device counts are not authenticated.'
+
+/** The line of numbers, or null when the item has none. It is built from numbers alone, so it needs no escaping. */
+function numbersLine(notice: Notice): string | null {
+  const detail = notice.detail
+  if (detail === null) return null
+  switch (notice.kind) {
+    case 'failure_rate': {
+      const now = launches(detail)
+      if (now === null) return null
+      const bounds =
+        isNumber(detail.lower) && isNumber(detail.threshold)
+          ? `. Lower bound ${percent(detail.lower)}, threshold ${percent(detail.threshold)}`
+          : ''
+      return `${now} launches failed${bounds}. ${NOT_AUTHENTICATED}`
+    }
+    case 'regression': {
+      const now = launches(detail)
+      if (now === null) return null
+      const before = launches(detail.previous)
+      return `${now} launches failed${before === null ? '' : `. Previous release: ${before}`}. ${NOT_AUTHENTICATED}`
+    }
+    case 'no_healthy_launches':
+      if (!isNumber(detail.downloaded) || !isNumber(detail.hoursLive)) return null
+      return `${detail.downloaded} downloads and no launch applied, ${Math.round(detail.hoursLive)} hours live. ${NOT_AUTHENTICATED}`
+    case 'server_outdated':
+      if (!isNumber(detail.consoleSchema)) return null
+      return `Device Worker schema ${isNumber(detail.deviceSchema) ? detail.deviceSchema : 'none'}, console schema ${detail.consoleSchema}.`
+    default:
+      return null
+  }
+}
+
+/** The app, platform and channel, as one line. The deployment-wide item has no app of its own. */
+function whereLine(notice: Notice, escape: (text: string) => string): string {
+  const parts = [notice.appId === '*' ? 'Whole deployment' : notice.appId, notice.platform, notice.channel]
+  return parts
+    .filter((part): part is string => part !== null)
+    .map(escape)
+    .join(' · ')
+}
+
+/** What a chat message is made of: the title, where, the numbers, and the links. The two chats write them differently. */
+interface Style {
+  escape: (text: string) => string
+  bold: (text: string) => string
+  link: (url: string, label: string) => string
+}
+
+function lines(notice: Notice, style: Style): string[] {
+  if (notice.type === 'torq.test') {
+    return [style.bold(`[Torq] ${style.escape(notice.title)}`), 'This is a test. Nothing is wrong.']
+  }
+  const out = [style.bold(`[Torq] ${style.escape(notice.title)}`), whereLine(notice, style.escape)]
+  const numbers = numbersLine(notice)
+  if (numbers !== null) out.push(style.escape(numbers))
+  const url = itemUrl(notice)
+  const pause = pauseUrl(notice)
+  const links = [
+    url === null ? null : style.link(url, notice.severity === 'report' ? 'Open report' : 'Open alert'),
+    pause === null ? null : style.link(pause, 'Pause rollout'),
+  ].filter((link): link is string => link !== null)
+  if (links.length > 0) out.push(links.join(' · '))
+  return out
+}
+
+/** Slack reads `&`, `<` and `>` as markup, so `<!channel>` and `<http://x|y>` in a title would otherwise act. */
+export function escapeSlack(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+export function slackBody(notice: Notice): { text: string } {
+  const text = lines(notice, {
+    escape: escapeSlack,
+    bold: (text) => `*${text}*`,
+    link: (url, label) => `<${url}|${label}>`,
+  }).join('\n')
+  return { text }
+}
+
+/** Discord's limit for a message. */
+const DISCORD_LIMIT = 2000
+
+/** A backtick would open or close a code span. A backslash in front of it keeps it a backtick. */
+export function escapeDiscord(text: string): string {
+  return text.replace(/`/g, '\\`')
+}
+
+/**
+ * `allowed_mentions: { parse: [] }` makes Discord ping no one, whatever the text says (`@everyone`, `<@123>`).
+ * The text is cut to Discord's limit, so a long title can't make the message fail.
+ */
+export function discordBody(notice: Notice): { content: string; allowed_mentions: { parse: never[] } } {
+  const content = lines(notice, {
+    escape: escapeDiscord,
+    bold: (text) => `**${text}**`,
+    link: (url, label) => `[${label}](${url})`,
+  }).join('\n')
+  return { content: content.slice(0, DISCORD_LIMIT), allowed_mentions: { parse: [] } }
+}
+
+/** What Send test sends, so an owner can see a message arrive before an alert needs one. */
+export function testNotice(deployment: string, consoleUrl: string | null, now: Date): Notice {
+  return {
+    type: 'torq.test',
+    deployment,
+    sentAt: now.toISOString(),
+    appId: '*',
+    number: 0,
+    kind: 'test',
+    severity: 'alert',
+    state: 'open',
+    title: 'Test message',
+    platform: null,
+    channel: null,
+    releaseId: null,
+    consoleUrl,
+    rollingOut: false,
+    firstAt: now.toISOString(),
+    lastAt: now.toISOString(),
+    detail: null,
+  }
+}

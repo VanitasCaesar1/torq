@@ -367,7 +367,7 @@ export interface ChecksDryRunResponse {
   resolved: PlannedItem[]
   /** Releases the failure-rate check would pause. */
   paused: { releaseId: string; appId: string; platform: Platform; channel: string; number: number | null }[]
-  /** Items that would be sent to notification targets. Always empty until notifications exist (PR 16). */
+  /** Check items that would be sent to a target now: an alert that opens or reopens, or whose 24 hours are up. */
   send: PlannedItem[]
   /** Releases the run would not check, or not check for regressions. */
   skipped: number
