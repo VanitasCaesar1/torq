@@ -98,7 +98,7 @@ export function Layout({ children }: { children?: ReactNode }) {
           active={path.startsWith('/settings') ? 'settings' : undefined}
           member={member ? { name: member.name, role: member.role } : undefined}
           host={window.location.host}
-          accountItems={{}}
+          accountItems={{ tokens: true }}
           onSignOut={() => void signOut()}
           offline={!online}
         />

@@ -14,6 +14,7 @@ import type {
   ProjectsResponse,
   ReleaseResponse,
   ReleasesResponse,
+  TokensResponse,
 } from 'torq-protocol'
 
 /** An answer that wasn't a 2xx: the API's own `{ error, message }`, or a stand-in when the network failed. */
@@ -29,12 +30,12 @@ export class ApiError extends Error {
 
 /**
  * Reads and writes the console API. The session cookie rides along on its own (same origin, `SameSite=Strict`), and
- * so does the signed cache cookie the server sets to save a database read. A POST or PATCH carries the headers the request
+ * so does the signed cache cookie the server sets to save a database read. A POST, PATCH or DELETE carries the headers the request
  * rules ask of a browser: a JSON content type and `X-Torq: 1`. The browser adds the origin.
  */
 export async function api<T>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   let response: Response
   try {
@@ -42,9 +43,9 @@ export async function api<T>(
       method: init.method ?? 'GET',
       credentials: 'same-origin',
       headers:
-        init.method === 'POST' || init.method === 'PATCH'
-          ? { 'content-type': 'application/json', 'x-torq': '1' }
-          : { accept: 'application/json' },
+        init.method === undefined || init.method === 'GET'
+          ? { accept: 'application/json' }
+          : { 'content-type': 'application/json', 'x-torq': '1' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     })
   } catch {
@@ -117,6 +118,7 @@ export const keys = {
   release: (id: string) => ['release', id] as const,
   binaries: (c: ChannelKey) => ['binaries', c.appId, c.platform, c.channel] as const,
   audit: (target: string) => ['audit', target] as const,
+  tokens: ['tokens'] as const,
 }
 
 export const meQuery = () => ({ queryKey: keys.me, queryFn: () => api<MeResponse>('/v1/dash/me') })
@@ -157,6 +159,10 @@ export const useAudit = (target: string): UseQueryResult<AuditResponse, ApiError
     queryKey: keys.audit(target),
     queryFn: () => api<AuditResponse>(`/v1/dash/audit?${qs({ target, limit: 5 })}`),
   })
+
+/** Settings → Tokens: the member's own personal tokens, and for an owner every service token. */
+export const useTokens = (): UseQueryResult<TokensResponse, ApiError> =>
+  useQuery({ queryKey: keys.tokens, queryFn: () => api<TokensResponse>('/v1/dash/tokens') })
 
 /** Settings → Audit: pages of 50, newest first, optionally one release's rows. `Load older` fetches the next page. */
 export const AUDIT_PAGE = 50
