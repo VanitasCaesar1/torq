@@ -585,3 +585,76 @@ describe('0008_feedback over the earlier migrations', () => {
     )
   })
 })
+
+describe('0009_announcements over the earlier migrations', () => {
+  it('adds the announcements table beside every earlier table and keeps their rows', async () => {
+    await migrateBefore('0009')
+    const before = await tables()
+    expect(before).not.toContain('announcements')
+    await db.batch([
+      db.prepare("INSERT INTO users (id, name, created_at) VALUES ('an-user', 'Sam', '2026-12-01T00:00:00.000Z')"),
+      db.prepare(
+        `INSERT INTO feedback_messages (item_id, author, body, created_at) VALUES (1, 'app-user', 'Old message', '2026-12-01T00:00:00.000Z')`,
+      ),
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('retention_days', '45')"),
+    ])
+
+    await migrateBefore()
+
+    const after = await tables()
+    expect(after).toContain('announcements')
+    for (const table of before) expect(after).toContain(table)
+    expect((await columns('announcements')).map((c) => c.name)).toEqual([
+      'id',
+      'app_id',
+      'platform',
+      'channel',
+      'min_binary_version',
+      'title',
+      'body',
+      'url',
+      'starts_at',
+      'ends_at',
+      'created_by',
+      'created_at',
+    ])
+    expect(
+      await db.prepare("SELECT body FROM feedback_messages WHERE item_id = 1 AND author = 'app-user'").first('body'),
+    ).toBe('Old message')
+    expect(await db.prepare("SELECT value FROM settings WHERE key = 'retention_days'").first('value')).toBe('45')
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM announcements').first('n')).toBe(0)
+  })
+
+  it('applies again with no effect', async () => {
+    await migrateBefore()
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM announcements').first('n')).toBe(0)
+  })
+
+  it('needs a title, a body, a start, an end and an author, and allows the rest to be null', async () => {
+    const insert = (id: string, columns: string, values: string) =>
+      db.prepare(`INSERT INTO announcements (id, app_id, ${columns}) VALUES ('${id}', 'app', ${values})`)
+    const full =
+      "'t', 'b', '2026-12-01T00:00:00.000Z', '9999-12-31T00:00:00.000Z', 'admin-token', '2026-12-01T00:00:00.000Z'"
+    const named = 'title, body, starts_at, ends_at, created_by, created_at'
+    await insert('a1', named, full).run()
+    const row = await db
+      .prepare('SELECT platform, channel, min_binary_version, url FROM announcements WHERE id = ?')
+      .bind('a1')
+      .first()
+    expect(row).toEqual({ platform: null, channel: null, min_binary_version: null, url: null })
+    await expect(insert('a1', named, full).run()).rejects.toThrow(/UNIQUE|PRIMARY/i)
+    await expect(
+      insert('a2', 'body, starts_at, ends_at, created_by, created_at', "'b', 'x', 'y', 'z', 'w'").run(),
+    ).rejects.toThrow(/NOT NULL/i)
+    await expect(
+      insert('a3', 'title, body, starts_at, ends_at, created_at', "'t', 'b', 'x', 'y', 'w'").run(),
+    ).rejects.toThrow(/NOT NULL/i)
+  })
+
+  it("reads an app's announcements that have not ended through announcements_live", async () => {
+    const { results } = await db
+      .prepare("EXPLAIN QUERY PLAN SELECT id FROM announcements WHERE app_id = 'app' AND ends_at > 'x'")
+      .all<{ detail: string }>()
+    expect(results.map((r) => r.detail).join('\n')).toMatch(/USING (COVERING )?INDEX announcements_live/)
+  })
+})
