@@ -1,6 +1,9 @@
 // The console API under /v1/dash/ (dashboard.md, "Console API"). Each route names its row in the permission table.
 import type { LinkResponse, MeResponse } from 'torq-protocol'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
+import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
+import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
+import { getSettings, patchSettings } from './dash-settings'
 import { patchRelease, rollback } from './dash-writes'
 import type { ConsoleEnv } from './env'
 import { randomToken, sha256Url } from './encoding'
@@ -9,17 +12,19 @@ import { requestNow } from './clock'
 import { withCookies } from './cookies'
 import { can, type Action, type Principal } from './permissions'
 import { requireBrowserRules } from './request-rules'
-import { authenticate } from './session'
+import { authenticate, type Session } from './session'
 
 export interface DashContext {
   env: ConsoleEnv
   request: Request
   url: URL
   principal: Principal
+  /** The browser session behind a cookie request; null for a bearer request. */
+  session: Session | null
 }
 
 interface Route {
-  method: 'GET' | 'POST' | 'PATCH'
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   pattern: RegExp
   /** The row of the permission table that decides who may call it. */
   action: Action
@@ -104,6 +109,18 @@ export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/audit$/, action: 'read', handler: audit },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },
+  { method: 'GET', pattern: /^\/v1\/dash\/settings$/, action: 'owner.settings', handler: getSettings },
+  { method: 'PATCH', pattern: /^\/v1\/dash\/settings$/, action: 'owner.settings', handler: patchSettings },
+  { method: 'GET', pattern: /^\/v1\/dash\/passkeys$/, action: 'passkeys.own', handler: listPasskeys },
+  { method: 'POST', pattern: /^\/v1\/dash\/passkeys\/options$/, action: 'passkeys.own', handler: addPasskeyOptions },
+  { method: 'POST', pattern: /^\/v1\/dash\/passkeys\/finish$/, action: 'passkeys.own', handler: addPasskeyFinish },
+  { method: 'DELETE', pattern: /^\/v1\/dash\/passkeys\/([^/]+)$/, action: 'passkeys.own', handler: removePasskey },
+  { method: 'GET', pattern: /^\/v1\/dash\/members$/, action: 'members', handler: listMembers },
+  { method: 'PATCH', pattern: /^\/v1\/dash\/members\/([^/]+)$/, action: 'members', handler: changeMemberRole },
+  { method: 'DELETE', pattern: /^\/v1\/dash\/members\/([^/]+)$/, action: 'members', handler: removeMember },
+  { method: 'GET', pattern: /^\/v1\/dash\/invites$/, action: 'members', handler: listInvites },
+  { method: 'POST', pattern: /^\/v1\/dash\/invites$/, action: 'members', handler: createInvite },
+  { method: 'DELETE', pattern: /^\/v1\/dash\/invites\/([^/]+)$/, action: 'members', handler: revokeInvite },
   { method: 'POST', pattern: /^\/v1\/dash\/claim$/, action: 'owner.claim', handler: (c) => makeLink(c, 'owner') },
   { method: 'POST', pattern: /^\/v1\/dash\/recover$/, action: 'owner.claim', handler: (c) => makeLink(c, 'recover') },
 ]
@@ -121,6 +138,9 @@ export async function handleDash(request: Request, env: ConsoleEnv): Promise<Res
   const authenticated = await authenticate(env, request)
   if (!authenticated) throw new HttpError('unauthorized', 'sign in, or send a valid token')
   if (!can(found.route.action, authenticated.principal)) throw new HttpError('forbidden', 'your role can not do this')
-  const response = await found.route.handler({ env, request, url, principal: authenticated.principal }, found.match)
+  const response = await found.route.handler(
+    { env, request, url, principal: authenticated.principal, session: authenticated.session ?? null },
+    found.match,
+  )
   return withCookies(response, authenticated.cookies)
 }
