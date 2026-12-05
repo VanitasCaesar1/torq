@@ -87,4 +87,17 @@ A release is only offered to a binary version that first launched before the rel
 
 ## Publishing from CI
 
-Set `TORQ_PRIVATE_KEY` and `TORQ_ADMIN_TOKEN` as secrets in your CI, and run `bunx torq publish` on macOS with Apple Silicon or on Linux x64.
+Set `TORQ_PRIVATE_KEY` and `TORQ_TOKEN` as secrets in your CI, and run `bunx torq publish` on macOS with Apple Silicon or on Linux x64.
+
+`TORQ_TOKEN` should be a service token with the `releaser` role. An owner makes one in the console under **Settings → Tokens**, and the console shows it once, so copy it straight into your CI's secrets. A releaser token can upload releases, change them (raise, pause, stop, roll back), work the feedback inbox and publish announcements. It can't manage members, tokens or settings, or turn feedback on or off. A `viewer` service token can read but not publish. Deploying uses your Cloudflare login, not a Torq token, so a CI job that only publishes needs no Cloudflare credentials.
+
+For GitHub Actions:
+
+```yaml
+- run: bunx torq publish
+  env:
+    TORQ_PRIVATE_KEY: ${{ secrets.TORQ_PRIVATE_KEY }}
+    TORQ_TOKEN: ${{ secrets.TORQ_TOKEN }}
+```
+
+`TORQ_ADMIN_TOKEN` still works, and the CLI uses it when `TORQ_TOKEN` is not set. It has full power, and the audit log records every change it makes as `admin-token`. A service token is recorded as `svc:<token id>`, so you can tell which pipeline made a change, and you can revoke it under Settings → Tokens without touching anything else.
