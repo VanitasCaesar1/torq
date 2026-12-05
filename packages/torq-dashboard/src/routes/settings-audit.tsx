@@ -120,7 +120,7 @@ export function Audit({ target, onClear }: { target: string | undefined; onClear
         ) : (
           <>
             <div className="max-sm:hidden">
-              <Table className="table-fixed">
+              <Table className="table-fixed" framed={false}>
                 <TableHeader>
                   <TableRow className="h-8 hover:bg-transparent">
                     <TableHead className="w-[104px]">{c.when}</TableHead>
