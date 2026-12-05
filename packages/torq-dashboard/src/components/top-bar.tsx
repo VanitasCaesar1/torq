@@ -1,6 +1,6 @@
 import { Inbox } from 'lucide-react'
 import { Fragment } from 'react'
-import { AccountMenu, type Member } from '@/components/account-menu'
+import { AccountMenu, type AccountItems, type Member } from '@/components/account-menu'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { Logo } from '@/components/logo'
@@ -43,8 +43,15 @@ export function TopBar({
   member,
   host,
   preview,
+  accountItems,
+  onSignOut,
+  offline,
 }: {
-  switcher?: { current: string | null; projects: ProjectOption[]; onSelect?: (name: string | null) => void }
+  /** The account menu's optional items. The kit shows them all; the console passes the ones that exist. */
+  accountItems?: AccountItems
+  onSignOut?: () => void
+  offline?: boolean
+  switcher?: { current: string | null; projects: ProjectOption[]; onSelect?: (id: string | null) => void }
   trail?: TrailPart[]
   links?: TopBarLink[]
   active?: NavId
@@ -75,11 +82,11 @@ export function TopBar({
         {trail.length > 0 ? (
           <nav
             aria-label="Breadcrumb"
-            className="t-button ml-1 hidden min-w-0 items-center whitespace-nowrap text-muted-foreground sm:flex"
+            className="t-button hidden min-w-0 items-center whitespace-nowrap text-muted-foreground sm:flex"
           >
             {trail.map((part, index) => (
               <Fragment key={part.href}>
-                <span className="sep-lean !mx-2" aria-hidden="true" />
+                <span className={cn('sep-lean !mx-2', index === 0 && '!ml-0')} aria-hidden="true" />
                 <Link
                   href={part.href}
                   aria-current={index === trail.length - 1 ? 'page' : undefined}
@@ -114,7 +121,7 @@ export function TopBar({
         ) : null}
         {member ? (
           <div className={cn('flex items-center', links.length === 0 ? 'ml-auto' : 'ml-5', 'max-sm:hidden')}>
-            <AccountMenu member={member} />
+            <AccountMenu member={member} items={accountItems} onSignOut={onSignOut} offline={offline} />
           </div>
         ) : null}
         {links.length > 0 || member ? (
@@ -133,7 +140,16 @@ export function TopBar({
                 />
               </Link>
             ) : null}
-            <PhoneMenu member={member} active={active} links={nav} inboxCount={inboxCount} host={host} />
+            <PhoneMenu
+              member={member}
+              active={active}
+              links={nav}
+              inboxCount={inboxCount}
+              host={host}
+              items={accountItems ?? { passkeys: true, tokens: true }}
+              onSignOut={onSignOut}
+              offline={offline}
+            />
           </div>
         ) : null}
       </div>

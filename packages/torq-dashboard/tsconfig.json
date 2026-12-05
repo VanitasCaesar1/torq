@@ -9,5 +9,7 @@
     "types": ["bun-types", "vite/client"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "scripts", "plugins", "tests", "vite.config.ts", "playwright.config.ts", "retouche.config.ts"]
+  "include": ["src", "scripts", "plugins", "tests", "vite.config.ts", "playwright.config.ts", "retouche.config.ts"],
+  "exclude": ["tests/screens-server.ts"],
+  "references": [{ "path": "../torq-protocol" }]
 }

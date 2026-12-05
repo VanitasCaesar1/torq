@@ -53,13 +53,20 @@ export function Region({
 
   const showContent = ready && (!skeletonShown || leaving)
   return (
-    <div data-slot="region" aria-busy={!ready || leaving || undefined} className={cn('grid', className)} {...props}>
+    <div
+      data-slot="region"
+      aria-busy={!ready || leaving || undefined}
+      className={cn('grid grid-cols-[minmax(0,1fr)]', className)}
+      {...props}
+    >
       {skeletonShown ? (
-        <div aria-hidden="true" className={cn('[grid-area:1/1]', leaving && 'motion-crossfade-out')}>
+        <div aria-hidden="true" className={cn('[grid-area:1/1] min-w-0', leaving && 'motion-crossfade-out')}>
           {skeleton}
         </div>
       ) : null}
-      {showContent ? <div className={cn('[grid-area:1/1]', leaving && 'motion-crossfade-in')}>{children}</div> : null}
+      {showContent ? (
+        <div className={cn('[grid-area:1/1] min-w-0', leaving && 'motion-crossfade-in')}>{children}</div>
+      ) : null}
     </div>
   )
 }

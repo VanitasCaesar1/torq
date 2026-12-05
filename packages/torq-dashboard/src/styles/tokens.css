@@ -62,6 +62,8 @@
   --tq-chart-axis: #6b7489;
   --tq-hatch: rgb(29 92 255 / 0.24);
   --tq-hatch-soft: rgb(29 92 255 / 0.12);
+  /* The "Still arriving" band on a chart's canvas. The docs site fixes --tq-hatch, so the chart has its own. */
+  --tq-chart-hatch: rgb(29 92 255 / 0.24);
   --tq-threshold: #dc3c3d;
   --tq-series-1: #1d5cff;
   --tq-series-2: #0d9298;
@@ -215,6 +217,8 @@
   --tq-chart-axis: #7f89a1;
   --tq-hatch: rgb(91 140 255 / 0.3);
   --tq-hatch-soft: rgb(91 140 255 / 0.15);
+  /* 30% lighter than the site's hatch: at full strength it covered a third of the dark plot. */
+  --tq-chart-hatch: rgb(91 140 255 / 0.21);
   --tq-threshold: #e5484d;
   --tq-series-1: #5b8cff;
   --tq-series-2: #40b1b7;
