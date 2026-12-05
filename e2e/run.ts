@@ -255,6 +255,10 @@ async function platformFlow(platform: Platform): Promise<void> {
     const s = d.state();
     assertEqual([s.current, s.previous, s.pending], [null, null, null], "device is on the embedded bundle");
     assertEqual((await d.coldLaunch()).ran, undefined, "embedded runs");
+    assert(
+      (await auditOf(r5)).some((r) => r.line === 'release.rollback {"to":"embedded","effect":"stopped"}'),
+      "r5 has the stopped row of the rollback to the store build",
+    );
   });
 
   await check("rollback --to re-enables the chosen release and disables newer ones", async () => {
@@ -264,6 +268,7 @@ async function platformFlow(platform: Platform): Promise<void> {
     assertEqual(enabled, [r2], "only r2 is enabled (r1 stayed disabled by --embedded)");
     assertEqual(await d.foreground(), ["update"], "embedded device is offered r2");
     assertEqual((await d.coldLaunch()).ran, r2, "r2 runs");
+    assert((await auditOf(r2)).some((r) => r.line === `release.rollback {"to":"${r2}","effect":"enabled"}`), "r2 has the enabled row");
   });
 
   await check("plain rollback disables the newest enabled release and the device returns to embedded", async () => {
@@ -359,6 +364,14 @@ async function v4Scenario(platform: Platform, d: Device, baseline: string): Prom
   void baseline;
 }
 
+/** A release's audit rows as the console Worker reads them, newest first: `<action> <detail>` for each. */
+async function auditOf(releaseId: string): Promise<{ actor: string; line: string }[]> {
+  const response = await fetch(`${server.consoleUrl}/v1/dash/audit?target=${releaseId}`, { headers: { authorization: `Bearer ${server.token}` } });
+  assertEqual(response.status, 200, "GET /v1/dash/audit");
+  const { entries } = (await response.json()) as { entries: { actor: string; action: string; detail: unknown }[] };
+  return entries.map((e) => ({ actor: e.actor, line: `${e.action} ${e.detail === null ? "-" : JSON.stringify(e.detail)}` }));
+}
+
 async function rolloutScenario(platform: Platform, baseline: string): Promise<void> {
   section(`${platform} rollout`);
   const N = 3000;
@@ -427,6 +440,28 @@ async function rolloutScenario(platform: Platform, baseline: string): Promise<vo
     assertEqual(stopped.body.action, "rollBackToEmbedded", "a stopped release moves its devices off, paused or not");
     await world.rollout(r6, "resume");
     assertEqual((await offered()).size, N, "re-enabled release is live again");
+  });
+  await check("the device Worker's changes to r6 are in the audit log the console Worker reads, as admin-token", async () => {
+    const rows = await auditOf(r6);
+    assert(rows.every((r) => r.actor === "admin-token"), `actors: ${rows.map((r) => r.actor)}`);
+    // Oldest first: the publish at 10%, the raise to 50%, a stop and resume, the raise to 100%, then the pause checks.
+    // The refused lowering wrote nothing.
+    assertEqual(
+      rows.map((r) => r.line).reverse(),
+      [
+        'release.created {"percent":10}',
+        'release.rollout {"from":10,"to":50}',
+        "release.stopped -",
+        'release.enabled {"percent":50}',
+        'release.rollout {"from":50,"to":100}',
+        'release.paused {"percent":100}',
+        'release.unpaused {"percent":100}',
+        'release.paused {"percent":100}',
+        "release.stopped -",
+        'release.enabled {"percent":100}',
+      ],
+      "audit rows, oldest first",
+    );
   });
   await check("rollback --embedded after the rollout offers nothing to a clean install", async () => {
     await world.rollbackEmbedded(platform);

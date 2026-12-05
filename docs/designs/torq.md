@@ -498,7 +498,22 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     `torq rollback --to <id>` sends `to`, and
     `torq rollback --embedded` omits it. Plain `torq rollback` does not use this
     endpoint: it disables only the newest enabled release with `PATCH` (see
-    "CLI").
+    "CLI"). A body with `newest` is refused with 400: that field belongs to the
+    console's `POST /v1/dash/rollback`, and ignoring it here would stop every
+    release.
+*   **Audit log.** `PATCH` and `POST /v1/admin/rollback` write rows to the
+    `audit` table (migration 0004) in the same `batch` as the change, with the
+    actor `admin-token` and the release id as `target`. A row is written only
+    for a change that happens: a no-op or a refused request leaves none. Each
+    row is an `INSERT ... SELECT ... FROM releases WHERE <the update's own
+    conditions>` just before its update, so it records the value replaced
+    (`release.rollout` `{ from, to }`) however requests race. `release.paused`,
+    `release.unpaused` and `release.enabled` store `{ percent }`;
+    `release.stopped` stores nothing; a rollback writes `release.rollback`
+    `{ to, effect }` for each release it stops (`effect` `stopped`, and `to` the
+    target or `embedded`) and for the target if it was stopped or paused
+    (`enabled`). The console's `PATCH` and `POST /v1/dash/rollback` run the
+    same rules and write the same rows as the member or token that called.
 *   `GET /v1/admin/binaries?appId&platform` returns the framework ids devices
     reported, with the time first seen (the earliest `first_seen` across binary
     versions, an ISO-8601 UTC timestamp).

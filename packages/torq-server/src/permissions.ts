@@ -60,6 +60,20 @@ export type Principal =
   | { kind: 'personal'; tokenId: string; userId: string; role: Role }
   | { kind: 'service'; tokenId: string; role: 'viewer' | 'releaser' }
 
+/** The audit actor for a principal: `admin-token`, `user:<id>`, `pat:<token id>` or `svc:<token id>`. */
+export function actorOf(principal: Principal): string {
+  switch (principal.kind) {
+    case 'admin':
+      return 'admin-token'
+    case 'session':
+      return `user:${principal.userId}`
+    case 'personal':
+      return `pat:${principal.tokenId}`
+    case 'service':
+      return `svc:${principal.tokenId}`
+  }
+}
+
 export function can(action: Action, principal: Principal): boolean {
   const row = PERMISSIONS[action]
   switch (principal.kind) {

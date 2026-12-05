@@ -165,6 +165,11 @@ describe("POST /v1/admin/releases", () => {
     const again = await postRelease(manifest, "sig", bytes);
     expect(again.status).toBe(409);
     expect(((await again.json()) as { error: string }).error).toBe("duplicate_release");
+    // The refused duplicate writes no second release.created row.
+    const created = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE target = ? AND action = 'release.created'")
+      .bind(JSON.parse(manifest).id)
+      .first<{ n: number }>();
+    expect(created?.n).toBe(1);
   });
 
   it("lets two releases share one bundle in R2", async () => {
