@@ -362,7 +362,7 @@ export interface PlannedItem {
 export interface ChecksDryRunResponse {
   dryRun: true
   opened: PlannedItem[]
-  /** Items whose condition is still true: they only get new numbers. */
+  /** Items that stay open, or are one clean run closer to resolving: they only get new numbers. */
   updated: PlannedItem[]
   resolved: PlannedItem[]
   /** Releases the failure-rate check would pause. */
