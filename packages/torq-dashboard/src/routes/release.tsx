@@ -11,6 +11,7 @@ import { Link } from '@/components/link'
 import { PanelError, StaleRow } from '@/components/notices'
 import { BackLink, PageHeader } from '@/components/page-header'
 import { Panel } from '@/components/panel'
+import { useReleaseActions } from '@/components/release-actions'
 import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
 import { RolloutMeter } from '@/components/rollout-meter'
@@ -545,6 +546,7 @@ export function Release() {
   const query = useRelease(releaseId)
   const me = useMe()
   const audit = useAudit(releaseId)
+  const actions = useReleaseActions(query.data)
   const status = usePageStatus([query])
   const data = query.data
   const channel = data ? `${data.release.platform}/${data.release.channel}` : ''
@@ -596,6 +598,7 @@ export function Release() {
             {data ? <StateBadge state={badgeOf(data.release.state)} percent={data.release.rolloutPercent} /> : null}
           </>
         }
+        actions={actions.header}
       />
       {data ? (
         <p className="t-cell -mt-6 mb-6 h-5 text-muted-foreground">
@@ -675,6 +678,8 @@ export function Release() {
           <Details data={data} />
         </Section>
       ) : null}
+      {actions.bar}
+      {actions.layers}
     </>
   )
 }

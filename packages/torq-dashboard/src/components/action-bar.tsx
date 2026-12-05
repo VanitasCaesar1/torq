@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { copy } from '@/copy'
 import { motion } from '@/motion.generated'
 import { cn } from '@/lib/utils'
 
@@ -18,6 +19,9 @@ export function ActionBar({
   variant = 'primary',
   secondary,
   className,
+  actionId,
+  disabled,
+  scrolled,
 }: {
   label: string
   /** Changes whenever the button's label or action changes. */
@@ -26,10 +30,17 @@ export function ActionBar({
   variant?: 'primary' | 'secondary'
   secondary?: ReactNode
   className?: string
+  /** Names the button for the code that returns focus to the control that opened a dialog (`data-action`). */
+  actionId?: string
+  /** Stays focusable with `aria-disabled`, as every disabled button does. */
+  disabled?: boolean
+  /** From 640 px the bar shows only once the page's own actions have scrolled out of view. */
+  scrolled?: boolean
 }) {
   const [guarded, setGuarded] = useState(false)
   const first = useRef(true)
-  useEffect(() => {
+  // A layout effect, so the guard is on in the frame the new label is painted.
+  useLayoutEffect(() => {
     if (first.current) {
       first.current = false
       return
@@ -49,12 +60,20 @@ export function ActionBar({
   }, [])
 
   return (
-    <div data-slot="action-bar" className={cn('actionbar no-print', className)}>
+    <div
+      data-slot="action-bar"
+      data-scrolled={scrolled || undefined}
+      role="toolbar"
+      aria-label={copy.act.actionsBar}
+      className={cn('actionbar no-print', className)}
+    >
       <Button
         size="lg"
         variant={variant}
         className={cn('flex-1', guarded && 'pointer-events-none')}
         data-box="action"
+        data-action={actionId}
+        disabled={disabled}
         onClick={onPress}
       >
         {label}
