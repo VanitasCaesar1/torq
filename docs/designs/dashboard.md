@@ -1106,9 +1106,10 @@ That is at most 13 queries and 22 subrequests.
 
     Every item state write is `UPDATE items … WHERE id = ? AND state = ?` with the state the writer read. Its audit
     row is `INSERT INTO audit … SELECT …, json_object('appId', app_id, 'number', number, 'kind', kind) FROM items
-    WHERE id = ? AND state = ? AND acted_at = ?` in the same batch, with the state and the exact `acted_at` the update
-    just set (a check's write sets `acted_at` to its run's time), so a lost race writes nothing. A member's reopen
-    clears `quiet_until`, keeps `first_at`, and doesn't notify.
+    WHERE id = ? AND state = ?`, with the update's own `WHERE`, placed just before the update in the same batch (as
+    for releases, under "Audit rows only for real changes"), so a lost race writes nothing. A new item is the one
+    exception: its `item.opened` row follows the insert and finds the row by its fingerprint and the `acted_by` and
+    `acted_at` the insert set. A member's reopen clears `quiet_until`, keeps `first_at`, and doesn't notify.
 
 #### Notifications
 
