@@ -75,7 +75,7 @@ export interface ChartProps {
   /** Rows start with the release's id in the tooltip (the adoption chart). */
   eventPrefix?: boolean
   summary: string
-  /** Where an alert mark goes. Without it, an alert mark does nothing on Enter. */
+  /** Where an alert mark (an item opened or resolved) goes. Without it, the mark does nothing on Enter. */
   alertHref?: (entry: AuditEntry) => string | null
   /** A narrow band's "Still arriving" line under the plot. False when the page's own legend carries that row. */
   stillRow?: boolean
@@ -606,7 +606,9 @@ export function Chart(props: ChartProps) {
             const label = markLabel(mark, days)
             const entry = mark.entries[mark.entries.length - 1]!
             const href =
-              mark.entries.length === 1 && entry.action === 'item.opened' ? (props.alertHref?.(entry) ?? null) : null
+              mark.entries.length === 1 && (entry.action === 'item.opened' || entry.action === 'item.resolved')
+                ? (props.alertHref?.(entry) ?? null)
+                : null
             const events = {
               tabIndex: props.laneTabbable && index === Math.min(roving, marks.length - 1) ? 0 : -1,
               'aria-label': label,

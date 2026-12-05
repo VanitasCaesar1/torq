@@ -22,11 +22,11 @@ export function Empty({
   title: ReactNode
   children?: ReactNode
   action?: ReactNode
-  /** The heading level: 2 where the Empty is a page's first content under its h1, 3 inside a section with its own h2. */
-  level?: 2 | 3
+  /** The heading level: 1 where the Empty is the whole page, 2 as a page's first content under its h1, 3 inside a section with its own h2. */
+  level?: 1 | 2 | 3
   className?: string
 }) {
-  const Heading = level === 2 ? 'h2' : 'h3'
+  const Heading = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3'
   return (
     <div data-slot="empty" className={cn('flex flex-col items-center px-6 py-12 text-center', className)}>
       {icon ? (

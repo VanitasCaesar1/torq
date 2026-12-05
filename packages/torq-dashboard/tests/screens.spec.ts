@@ -6,8 +6,10 @@ const themes = ['light', 'dark'] as const
 
 // The mockups' pictures, in WebKit at 375 and 1,280 px, in both themes: every screen and its empty and error states.
 for (const screen of SCREENS) {
-  const phoneOnly = (info: { project: { name: string } }) =>
+  const phoneOnly = (info: { project: { name: string } }) => {
     test.skip(screen.phoneOnly === true && !info.project.name.includes('phone'), 'a phone screen')
+    test.skip(screen.desktopOnly === true && info.project.name.includes('phone'), 'a desktop screen')
+  }
 
   for (const theme of themes) {
     test(`${screen.name}, ${theme}`, async ({ page }, info) => {

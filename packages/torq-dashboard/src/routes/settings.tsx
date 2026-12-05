@@ -19,6 +19,7 @@ import { formatClock } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { NotFound } from '@/routes/not-found'
 import { Audit } from '@/routes/settings-audit'
+import { Checks } from '@/routes/settings-checks'
 import { Tokens } from '@/routes/settings-tokens'
 
 type SectionId = keyof typeof copy.settings.names
@@ -39,7 +40,7 @@ const SECTIONS: Section[] = [
   { id: 'projects', roles: OWNER, built: false },
   { id: 'members', roles: OWNER, built: false },
   { id: 'notifications', roles: OWNER, built: false },
-  { id: 'checks', roles: OWNER, built: false },
+  { id: 'checks', roles: OWNER, built: true },
   { id: 'feedback', roles: OWNER, built: false },
   { id: 'passkeys', roles: EVERYONE, built: false },
   { id: 'tokens', roles: EVERYONE, built: true },
@@ -215,6 +216,8 @@ export function Settings() {
     <Forbidden />
   ) : current?.id === 'deployment' ? (
     <Deployment me={me.data} />
+  ) : current?.id === 'checks' ? (
+    <Checks />
   ) : current?.id === 'tokens' ? (
     <Tokens me={me.data} />
   ) : current?.id === 'audit' ? (

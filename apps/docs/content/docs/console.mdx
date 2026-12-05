@@ -1,9 +1,9 @@
 ---
 title: Console
-description: "Sign in with a passkey, read a release's numbers, change a release from the console, and read the audit log."
+description: "Sign in with a passkey, read a release's numbers, change a release from the console, work the inbox, and read the audit log."
 ---
 
-The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can do in it today: sign in, read projects, channels and releases, raise, pause, stop and roll back a release, and read the audit log. Publishing still goes through the CLI.
+The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can do in it today: sign in, read projects, channels and releases, raise, pause, stop and roll back a release, work the inbox of alerts, and read the audit log. Publishing still goes through the CLI.
 
 Run `torq console open` to open it. The address is the `console` value in `torq.json`.
 
@@ -97,6 +97,10 @@ When a change touches more than 1,000 devices, or more than half of the channel'
 
 The bar's button changes with the release's state, for instance from **Actions…** to **Unpause rollout…** after a pause. For 400 ms after any change, taps on it do nothing and show no press, so a tap meant for the old button can't land on the new one. **Stop release…** is never the bar's own button: it is in the **Actions…** sheet.
 
+An alert's mark links to its item: click it, or press `Enter` on it, to open it in the inbox. A mark that opened or resolved an alert shows a triangle or a check, and a merged count that holds an alert opening shows the triangle before the number, so a busy day never hides one.
+
+The failure rate chart draws the check's threshold as a dashed line, with its key above the chart: "Alert when the lower bound passes 5%". The line follows the threshold set in [Settings → Checks](#settings--checks), and sits at 5% until you change it. An alert opens when the lower end of the release's 95% interval over the last 14 days is over the line, not when one day's rate is, so a single bad day can sit above it without an alert.
+
 A sheet's buttons stay above the on-screen keyboard while you type.
 
 If another member changed the release while your dialog was open, the server answers with a conflict. The console reloads the release, tells you what happened and closes the dialog. A rollout can't go down: a raise that is lower than the stored value is refused the same way.
@@ -116,6 +120,74 @@ Under the failure rate, the tile can say how the release compares with the one b
 The points are the difference of the two unrounded rates, shown with one decimal. The line never changes colour: it states a difference and leaves the judgement to you.
 
 The failure rate chart draws the previous release as a thin grey line across the same 14 days. It is a level, not a daily series, because the previous release's daily counts are too small to draw. Its label above the chart gives its rate and links to it.
+
+## Inbox
+
+The inbox is where the [background checks](/docs/checks-and-notifications) and feedback reports land. Open it from **Inbox** in the top bar. The number beside it counts the items that still need someone: open and acknowledged. It is red while one of them is an alert, and the page title leads with it, such as `(3) Inbox · Torq`.
+
+An item is an **alert** (a check found a problem), a **reminder** (a rollout has waited too long) or a **report** (an app user sent feedback). Each is **open**, **acknowledged** or **resolved**.
+
+From 1,024 px wide the inbox is a list on the left and the selected item on the right. The first item is selected when the page opens. Under 1,024 px they are two pages, and the item has a link back. The toggle above the list filters it:
+
+| Filter | Shows |
+| --- | --- |
+| Open | Every item that isn't resolved, acknowledged ones included. |
+| Mine | The items assigned to you. |
+| Alerts, Reports, Reminders | One kind of item. |
+
+The filter is in the address, so a link keeps it. The project switcher in the top bar filters the inbox to one project instead of leaving the page. The list shows the newest 100 items of each state.
+
+An item shows what the check measured: for a failure-rate alert, the failed launches out of all of them, the window (the last 14 days), when it went over the threshold, and its channel and project. An alert about a release adds a box with the release, its failure rate and 95% interval beside the threshold, and the release's actions. **Pause rollout…** comes first. It opens the same confirmation as on the release page, and a phone has it in the bar at the bottom.
+
+The buttons above an item change it at once, and put it back with an error message if saving fails:
+
+- **Acknowledge** says you've seen it. It stays in Open, and the same condition doesn't open it again for 24 hours.
+- **Resolve** closes it, with the same 24 hours. Its toast has **Undo**, which reopens it. Reopening an alert writes an `item.opened` row in the audit log, marked as reopened.
+- **Reopen** brings a resolved item back.
+- **More** has **Assign…** and **Tag…**. An owner can assign an item to any member. A releaser can take it for themselves or let it go. A tag is up to 32 characters, and an item has up to 20.
+
+Viewers can read the inbox but not change it: the buttons are off, with the reason in their tooltip. Changes need a network connection.
+
+An alert's notification can link straight to **Pause rollout**: the link `/inbox/<app id>/<number>?confirm=pause` opens the item with the Pause confirmation already showing. Opening it changes nothing. The release is paused only when you press **Pause rollout**.
+
+The inbox fetches again every five minutes while the page is visible, and stops while the tab is hidden. From the command line, [`torq inbox`](/docs/cli-reference#torq-inbox) lists the same items and can acknowledge or resolve them.
+
+## Keyboard shortcuts
+
+Press `?` anywhere for the list. The shortcuts are:
+
+| Keys | What it does |
+| --- | --- |
+| `?` | Shows the shortcuts. |
+| `g` then `i` | Opens the inbox. The second key must come within a second. |
+| `g` then `p` | Opens projects. |
+| `j`, `k` | In the inbox list: moves to the next or the previous item. |
+| `Enter` | In the inbox list: opens the item. |
+| `a`, `r` | In the inbox list: acknowledges or resolves the item. |
+| `Alt` `T` | Moves focus to the newest toast. |
+| `⌘` `Z` (`Ctrl` `Z` elsewhere) | Undoes, while a toast offers it. |
+
+The list keys work only while the list has focus. No key works while you are typing in a field. No shortcut changes a release: the release actions are buttons only.
+
+Single-key shortcuts can be turned off, with the **Single-key shortcuts** switch in the shortcuts list or in the account menu. With them off, `?` is off too, and the account menu still opens the list. The choice is kept in this browser. Touch screens have no shortcuts.
+
+## Settings → Checks
+
+Owners change the [background checks](/docs/checks-and-notifications) in **Settings → Checks**. Each check is a row with a switch and the settings that check uses:
+
+| Check | Settings |
+| --- | --- |
+| Failure rate | **Threshold** (a percentage, 5 by default) and **Minimum launches** (50). |
+| Regression | **Minimum launches** (50). |
+| No healthy launches | **After** (hours, 6) and **Minimum downloads** (20). |
+| Server outdated | None. |
+| Rollout waiting | **After** (hours, 24). |
+
+A switched-off check keeps its settings, with the fields disabled. **Auto-pause** is a second switch: it pauses a rollout when its failure-rate alert opens, once per alert. It keeps the devices that already have the update on it. It only keeps new devices from getting it. Device counts aren't signed, so a forged spike can pause a rollout, but it can't move a device off an update.
+
+A field is checked when you leave it. A threshold is a percentage from 0.1 to 100, and hours are a whole number of 1 or more. Every minimum is a whole number of 20 or more: the server refuses less, with `invalid_request`. **Save changes** sends every check at once and shows "Check settings saved." If the server refuses, the reason is in a row above the button.
+
+The console doesn't have a "run the checks now" button. [`torq checks run --dry-run`](/docs/cli-reference#torq-checks) shows what the next run would do.
 
 ## Settings → Tokens
 
@@ -142,4 +214,4 @@ The release page's **Audit** panel shows that release's five newest rows, and **
 
 Every member can read **Settings → Deployment**. It shows the deployment's name, the console's address, the versions and schema of the console Worker and the device Worker, and when checks last ran. A device Worker that is behind the console says so, with the command to run: `torq deploy`.
 
-Settings lists only the sections your role can open. A viewer sees Tokens, Audit and Deployment. Sections for owners arrive with the screens that use them.
+Settings lists only the sections your role can open. A viewer sees Tokens, Audit and Deployment. An owner also sees Checks. The other sections for owners arrive with the screens that use them.

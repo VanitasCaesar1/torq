@@ -1,16 +1,24 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Outlet, useNavigate, useParams, useRouterState } from '@tanstack/react-router'
-import { useMemo, type ReactNode } from 'react'
+import { Outlet, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { AppShell } from '@/components/app-shell'
 import { OfflineBanner, PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
+import { ShortcutsDialog } from '@/components/shortcuts-dialog'
 import { TopBar, type TopBarLink, type TrailPart } from '@/components/top-bar'
 import { api, oldestFetch, releaseQuery, useMe, useProjects } from '@/lib/api'
 import { shortId } from '@/lib/format'
+import { useInboxCount, type InboxSearch } from '@/lib/items'
 import { useOnline } from '@/lib/online'
+import { OpenCountContext } from '@/lib/page'
+import { useCoarse } from '@/lib/platform'
+import { setShortcutsOn, useGlobalShortcuts, useShortcutsOn, type ShortcutAction } from '@/lib/shortcuts'
 import { copy } from '@/copy'
 
-const LINKS: TopBarLink[] = [{ id: 'settings', href: '/settings' }]
+const LINKS: TopBarLink[] = [
+  { id: 'inbox', href: '/inbox' },
+  { id: 'settings', href: '/settings' },
+]
 
 /**
  * The frame every signed-in screen sits in: the top bar (switcher, trail, links and account menu, from the session and
@@ -30,11 +38,18 @@ export function Layout({ children }: { children?: ReactNode }) {
     releaseId?: string
   }
   const path = useRouterState({ select: (state) => state.location.pathname })
+  const search = useSearch({ strict: false }) as InboxSearch
+  const coarse = useCoarse()
+  const shortcutsOn = useShortcutsOn()
+  const [help, setHelp] = useState(false)
+  const onInbox = path.startsWith('/inbox')
+  const inbox = useInboxCount(me.data !== undefined)
   // The release page's trail needs its project and channel, which only the release knows. Its page asks for the same
   // query, so this shares the answer.
   const release = useQuery({ ...releaseQuery(params.releaseId ?? ''), enabled: Boolean(params.releaseId) })
 
-  const appId = params.appId ?? release.data?.release.appId
+  // On the inbox the switcher is a filter: `/inbox/:appId/:number` names an item's project, not the filtered one.
+  const appId = onInbox ? search.appId : (params.appId ?? release.data?.release.appId)
   const projectList = projects.data?.projects ?? []
   const options = useMemo(
     () =>
@@ -59,6 +74,16 @@ export function Layout({ children }: { children?: ReactNode }) {
   if (params.releaseId) trail.push({ label: shortId(params.releaseId), href: `/r/${params.releaseId}`, mono: true })
 
   const member = me.data?.member
+  const onKey = useCallback(
+    (action: ShortcutAction) => {
+      if (coarse) return
+      if (action === 'help') setHelp(true)
+      else if (action === 'go-inbox') void navigate({ to: '/inbox' as never })
+      else if (action === 'go-projects') void navigate({ to: '/' as never })
+    },
+    [coarse, navigate],
+  )
+  useGlobalShortcuts(onKey)
   const signOut = async () => {
     try {
       await api('/v1/auth/signout', { method: 'POST', body: {} })
@@ -89,16 +114,26 @@ export function Layout({ children }: { children?: ReactNode }) {
               ? {
                   current: appId ?? null,
                   projects: options,
-                  onSelect: (id) => void navigate({ to: (id === null ? '/' : `/p/${id}`) as never }),
+                  onSelect: (id) =>
+                    void navigate(
+                      onInbox
+                        ? ({ to: '/inbox', search: { ...search, appId: id ?? undefined, confirm: undefined } } as never)
+                        : { to: (id === null ? '/' : `/p/${id}`) as never },
+                    ),
                 }
               : undefined
           }
           trail={trail}
           links={member ? LINKS : []}
-          active={path.startsWith('/settings') ? 'settings' : undefined}
+          active={path.startsWith('/settings') ? 'settings' : onInbox ? 'inbox' : undefined}
+          inboxCount={inbox.count}
+          inboxHasAlert={inbox.alert}
           member={member ? { name: member.name, role: member.role } : undefined}
           host={window.location.host}
-          accountItems={{ tokens: true }}
+          accountItems={{ tokens: true, shortcuts: true }}
+          shortcuts={shortcutsOn}
+          onShortcutsChange={setShortcutsOn}
+          onOpenShortcuts={() => setHelp(true)}
           onSignOut={() => void signOut()}
           offline={!online}
         />
@@ -114,8 +149,11 @@ export function Layout({ children }: { children?: ReactNode }) {
           />
         </Panel>
       ) : me.data ? (
-        (children ?? <Outlet />)
+        <OpenCountContext.Provider value={inbox.alert ? inbox.count : 0}>
+          {children ?? <Outlet />}
+        </OpenCountContext.Provider>
       ) : null}
+      {member && !coarse ? <ShortcutsDialog open={help} onOpenChange={setHelp} /> : null}
     </AppShell>
   )
 }

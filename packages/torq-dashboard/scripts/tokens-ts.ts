@@ -29,6 +29,8 @@ export const WANTED = [
   'tooltip-delay',
   'copied-life',
   'relative-refresh',
+  'inbox-refresh',
+  'chord-window',
 ] as const
 
 const camel = (name: string) => name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
