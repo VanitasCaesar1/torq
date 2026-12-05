@@ -92,6 +92,30 @@ namespace margelo::nitro::torq {
     return std::move(__result.value());
   }
 
+  swift::String HybridTorqSpecSwift::getAnnouncements() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::getAnnouncements(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  void HybridTorqSpecSwift::setAnnouncements(const swift::String& json) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::setAnnouncements(json);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+  }
+
+  void HybridTorqSpecSwift::dismissAnnouncement(const swift::String& id) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::dismissAnnouncement(id);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+  }
+
   const std::shared_ptr<const HybridClass>& HybridTorqSpecSwift::Class::get() {
     static const auto hybridClass = HybridClass::create<Class>([](HybridClass& clazz) {
       clazz.registerStaticHybridMethod("getState", &HybridTorqSpecSwift::getState);
@@ -103,6 +127,9 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("stageUpdate", &HybridTorqSpecSwift::stageUpdate);
       clazz.registerStaticHybridMethod("resetToEmbedded", &HybridTorqSpecSwift::resetToEmbedded);
       clazz.registerStaticHybridMethod("hasFont", &HybridTorqSpecSwift::hasFont);
+      clazz.registerStaticHybridMethod("getAnnouncements", &HybridTorqSpecSwift::getAnnouncements);
+      clazz.registerStaticHybridMethod("setAnnouncements", &HybridTorqSpecSwift::setAnnouncements);
+      clazz.registerStaticHybridMethod("dismissAnnouncement", &HybridTorqSpecSwift::dismissAnnouncement);
     });
     return hybridClass;
   }

@@ -78,5 +78,15 @@ class HybridTorq : HybridTorqSpec() {
     }
 
     override fun hasFont(name: String): Boolean = TorqRuntime.store?.hasFont(name) ?: false
+
+    override fun getAnnouncements(): String = TorqRuntime.store?.announcementsJson() ?: "[]"
+
+    override fun setAnnouncements(json: String) {
+      TorqRuntime.store?.setAnnouncements(json)
+    }
+
+    override fun dismissAnnouncement(id: String) {
+      TorqRuntime.store?.dismissAnnouncement(id)
+    }
   }
 }

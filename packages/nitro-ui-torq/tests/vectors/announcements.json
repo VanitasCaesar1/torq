@@ -1,0 +1,1622 @@
+{
+  "defaults": {
+    "config": {
+      "server": "https://torq.example.workers.dev",
+      "appId": "my-app",
+      "channel": "production",
+      "platform": "ios",
+      "binaryVersion": "1.0.0",
+      "publicKeys": [
+        "804876e1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE63lwCPxC3pjn3piNgstPfevk36fk9QEFjTlNp0HEbwhCoPMBcvtThkb6wmFz1VLOW0DA65IQJmiWtt3CK6jQTA=="
+      ]
+    },
+    "binaryKey": "1.0.0/1/100",
+    "today": "2026-12-03",
+    "nowMs": 1796292000000,
+    "embeddedBytecodeVersion": 96,
+    "fonts": [
+      "nitro_font_present"
+    ]
+  },
+  "cases": [
+    {
+      "name": "a launch response's announcements are stored, with url and endsAt",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "setAnnouncements",
+          "items": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1",
+              "url": "https://example.com/news",
+              "endsAt": "2026-12-24T02:00:00.000Z"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1",
+              "url": "https://example.com/news",
+              "endsAt": "2026-12-24T02:00:00.000Z"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1",
+              "url": "https://example.com/news",
+              "endsAt": "2026-12-24T02:00:00.000Z"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "only the first 3 are kept",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "setAnnouncements",
+          "items": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            },
+            {
+              "id": "ann-4",
+              "title": "Title 4",
+              "body": "Body 4"
+            },
+            {
+              "id": "ann-5",
+              "title": "Title 5",
+              "body": "Body 5"
+            }
+          ]
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "items without a usable id, title or body are skipped, and a repeated id keeps its first",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "setAnnouncements",
+          "items": [
+            {
+              "title": "no id",
+              "body": "x"
+            },
+            {
+              "id": "",
+              "title": "empty id",
+              "body": "x"
+            },
+            {
+              "id": "a",
+              "title": "",
+              "body": "empty title"
+            },
+            {
+              "id": "b",
+              "title": "no body"
+            },
+            {
+              "id": "c",
+              "title": "number body",
+              "body": 5
+            },
+            "not an object",
+            null,
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1",
+              "url": 7,
+              "endsAt": false
+            },
+            {
+              "id": "ann-1",
+              "title": "repeated id",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "text that is not a JSON array changes nothing",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "setAnnouncements",
+          "json": "garbage"
+        },
+        {
+          "op": "setAnnouncements",
+          "json": "{}"
+        },
+        {
+          "op": "setAnnouncements",
+          "json": ""
+        },
+        {
+          "op": "setAnnouncements",
+          "json": "\"text\""
+        },
+        {
+          "op": "setAnnouncements",
+          "json": "null"
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "an empty array clears the announcements and the dismissals",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "setAnnouncements",
+          "items": []
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a dismissed announcement is hidden, and the others stay",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-1"
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a dismissal survives the next launch response that still sends the announcement",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "setAnnouncements",
+          "items": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            }
+          ]
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a dismissal is dropped once its announcement is no longer sent, so it shows again if it comes back",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "setAnnouncements",
+          "items": [
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        {
+          "op": "setAnnouncements",
+          "items": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "dismissing an empty or a repeated id changes nothing",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "dismissAnnouncement",
+          "id": ""
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-1"
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "at most 50 dismissed ids are kept, the oldest dropped",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-100"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-101"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-102"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-103"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-104"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-105"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-106"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-107"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-108"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-109"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-110"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-111"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-112"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-113"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-114"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-115"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-116"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-117"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-118"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-119"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-120"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-121"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-122"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-123"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-124"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-125"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-126"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-127"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-128"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-129"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-130"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-131"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-132"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-133"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-134"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-135"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-136"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-137"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-138"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-139"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-140"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-141"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-142"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-143"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-144"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-145"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-146"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-147"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-148"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-149"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-150"
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-151"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "dismissedAnnouncements": [
+            "ann-102",
+            "ann-103",
+            "ann-104",
+            "ann-105",
+            "ann-106",
+            "ann-107",
+            "ann-108",
+            "ann-109",
+            "ann-110",
+            "ann-111",
+            "ann-112",
+            "ann-113",
+            "ann-114",
+            "ann-115",
+            "ann-116",
+            "ann-117",
+            "ann-118",
+            "ann-119",
+            "ann-120",
+            "ann-121",
+            "ann-122",
+            "ann-123",
+            "ann-124",
+            "ann-125",
+            "ann-126",
+            "ann-127",
+            "ann-128",
+            "ann-129",
+            "ann-130",
+            "ann-131",
+            "ann-132",
+            "ann-133",
+            "ann-134",
+            "ann-135",
+            "ann-136",
+            "ann-137",
+            "ann-138",
+            "ann-139",
+            "ann-140",
+            "ann-141",
+            "ann-142",
+            "ann-143",
+            "ann-144",
+            "ann-145",
+            "ann-146",
+            "ann-147",
+            "ann-148",
+            "ann-149",
+            "ann-150",
+            "ann-151"
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a stored list longer than 3 is read as its first 3",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            },
+            {
+              "id": "ann-4",
+              "title": "Title 4",
+              "body": "Body 4"
+            },
+            {
+              "id": "ann-5",
+              "title": "Title 5",
+              "body": "Body 5"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            },
+            {
+              "id": "ann-3",
+              "title": "Title 3",
+              "body": "Body 3"
+            },
+            {
+              "id": "ann-4",
+              "title": "Title 4",
+              "body": "Body 4"
+            },
+            {
+              "id": "ann-5",
+              "title": "Title 5",
+              "body": "Body 5"
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "announcements that cannot be read do not reset the update state",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": "nope",
+          "dismissedAnnouncements": {
+            "a": 1
+          }
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "announcement items of the wrong shape read as none, and the update state stays",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": 5
+            },
+            7
+          ],
+          "dismissedAnnouncements": [
+            1,
+            2
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "announcements do not change the launch, health and rollback bookkeeping around them",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        },
+        {
+          "op": "setAnnouncements",
+          "items": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        },
+        {
+          "op": "dismissAnnouncement",
+          "id": "ann-1"
+        },
+        {
+          "op": "reportFailure",
+          "reason": "js_error"
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "js_error",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            },
+            {
+              "id": "ann-2",
+              "title": "Title 2",
+              "body": "Body 2"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000002",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "a new binary clears the updates and keeps the announcements",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "0.9.0/1/1",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ],
+          "dismissedAnnouncements": [
+            "ann-1"
+          ]
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "resetToEmbedded keeps the announcements",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "resetToEmbedded"
+        },
+        {
+          "op": "getAnnouncements",
+          "returnsJson": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "announcements": [
+            {
+              "id": "ann-1",
+              "title": "Title 1",
+              "body": "Body 1"
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    }
+  ]
+}
