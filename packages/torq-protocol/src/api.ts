@@ -41,10 +41,28 @@ export interface LaunchRequest {
   events: LaunchEvent[];
 }
 
-/** Fields every launch response carries. `eventsDropped` is present only when the server dropped any events. */
+/** The `ends_at` of an announcement with no end. The launch response leaves `endsAt` out for it. */
+export const OPEN_ENDED = "9999-12-31T00:00:00.000Z";
+
+/** A message for the app's users that the server sends with the launch response (dashboard.md, "Announcements"). */
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  /** An `https:` link. */
+  url?: string;
+  /** When it stops showing; left out when it has no end. */
+  endsAt?: string;
+}
+
+/**
+ * Fields every launch response carries. `eventsDropped` is present only when the server dropped any events.
+ * `announcements` is present only when at least one announcement matches the device, newest first, at most 3.
+ */
 interface LaunchResponseBase {
   eventsAccepted: boolean;
   eventsDropped?: number;
+  announcements?: Announcement[];
 }
 
 export type LaunchResponse =

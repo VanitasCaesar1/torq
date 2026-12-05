@@ -400,6 +400,15 @@ dependencies and none of the console's code.
     { "action": "rollBackToEmbedded", "eventsAccepted": bool }
     ```
 
+    Each form may also carry `"announcements": [ { "id": UUID, "title": string,
+    "body": string, "url"?: string, "endsAt"?: ISO time }, ... ]`: the messages
+    the developer published that match this device, newest first, at most 3.
+    The field is left out when none match. `url` is an `https:` link and is left
+    out when the announcement has none; `endsAt` is left out when it has no end.
+    An older SDK ignores the field. An error while reading announcements is
+    caught, and the answer simply leaves the field out: it never fails a launch.
+    "Handling a launch request" says which announcements match.
+
     The device resolves `bundleUrl` against its configured server URL.
 *   `GET /v1/bundles/:sha256` streams the bytecode from R2 with
     `Cache-Control: public, max-age=31536000, immutable`,
@@ -613,14 +622,29 @@ platform and channel.
     `paused`), so a running update below the floor, or a paused one, stays a
     candidate. Together they read at most about
     22 rows.
-3.  In one `DB.batch`: `INSERT OR IGNORE INTO binaries ... SELECT ..., now,
+3.  In parallel with those two reads, read the app's announcements:
+    `SELECT id, platform, channel, min_binary_version, title, body, url,
+    starts_at, ends_at FROM announcements WHERE app_id = ? AND ends_at > now
+    AND starts_at <= now ORDER BY starts_at DESC, id LIMIT 10`. The index
+    `announcements_live` on `(app_id, ends_at)` serves it, so announcements that
+    have ended are never read, however many there are. The Worker keeps the rows
+    that match the device and sends the first 3 in the `announcements` field. An
+    announcement matches when its `platform` is null or the device's, its
+    `channel` is null or the device's, and its `min_binary_version` is null or
+    not newer than the device's `binaryVersion`. Binary versions are
+    `<version>[/<build>]`, such as `2.3.0/41`: the version parts are compared
+    number by number (a missing part is 0); if they are equal and both sides
+    have a build, the builds are compared as integers; a minimum without a
+    build compares the version only; anything that is not digits and dots never
+    matches. An error in this read is caught and the field is left out.
+4.  In one `DB.batch`: `INSERT OR IGNORE INTO binaries ... SELECT ..., now,
     COALESCE(MAX(seq), 0) FROM releases` (`first_seen` = now, `min_seq` = the
     global newest release `seq`; writes nothing once the row exists), and one
     upsert into `stats` per distinct (release, day, event, reason) group in the
     valid events, adding the group's count. Events whose `updateId` is neither
     `embedded` nor a release of this app are dropped. The response carries
     `eventsDropped` when any event was dropped.
-4.  If the batch fails, answer anyway with `eventsAccepted: false`; the device
+5.  If the batch fails, answer anyway with `eventsAccepted: false`; the device
     keeps the events and sends them again.
 
 #### Cost model
@@ -644,6 +668,14 @@ before, so the totals below do not change; a never-seen binary version reads
 about 1 row on its first launch), and each upsert reads about 1. With 3 launches
 and a release day's upserts, that is about 66 rows per device per day in the
 worst case.
+
+The announcements read costs about 2 rows when no announcement is current or one
+is, 4 when two are (the usual case), and about 2 more for each further current
+one (21 when ten are). It returns at most 10 rows but reads every current
+announcement of the app, so the cost follows the number showing at once, not the
+number made. Ended announcements add nothing: an app with 100 of them reads the
+same 2 rows. That is under 7% of the 66 rows in the usual case, so the totals
+below do not change.
 
 Free-tier limits: 100,000 Worker requests, 100,000 D1 rows written and
 5,000,000 D1 rows read per day. With 3 launches per device per day:

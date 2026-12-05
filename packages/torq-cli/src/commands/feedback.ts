@@ -9,7 +9,7 @@ import { formatTable } from '../table'
 import { consoleUrl } from './console'
 
 /** The app a command is about: `--app`, else the appId in torq.json. */
-async function appOf(ctx: Context, parsed: ParsedCommand, root: string): Promise<string> {
+export async function appOf(ctx: Context, parsed: ParsedCommand, root: string): Promise<string> {
   const flag = parsed.values.app
   if (typeof flag === 'string') {
     if (flag === '') throw new CliError('--app needs an app id')

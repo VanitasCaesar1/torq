@@ -199,6 +199,58 @@ export const COMMANDS = {
       },
     },
   },
+  announce: {
+    usage: "torq announce <create|list|end>",
+    summary: "Publish a message that your app's users get with their next launch, list messages, or end one",
+    options: {},
+    positionals: 0,
+    notes: [
+      "An announcement is for one app: the appId in torq.json, or --app. It reaches every platform, channel and binary version unless you narrow it.",
+      "The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token. Publishing and ending need a releaser or an owner.",
+    ],
+    subcommands: {
+      create: {
+        usage:
+          "torq announce create --title <t> --body <b> [--url <u>] [--platform ios|android] [--channel <c>] [--min-binary <v>] [--starts <iso>] [--ends <iso>] [--app <id>]",
+        summary: "Publish an announcement",
+        notes: [
+          "--title       1 to 80 characters",
+          "--body        1 to 500 characters",
+          "--url         an https: link, at most 500 characters",
+          "--platform    only ios or only android; the default is both",
+          "--channel     only this channel; the default is every channel",
+          "--min-binary  only binaries not older than this, such as 2.3.0 or 2.3.0/41 (version/build)",
+          "--starts      when it begins showing, as an ISO 8601 time with a zone, such as 2026-12-24T09:00:00Z; the default is now",
+          "--ends        when it stops showing, in the same form; the default is until you end it",
+        ],
+        options: {
+          title: { type: "string" },
+          body: { type: "string" },
+          url: { type: "string" },
+          platform,
+          channel,
+          "min-binary": { type: "string" },
+          starts: { type: "string" },
+          ends: { type: "string" },
+          app: { type: "string" },
+        },
+        positionals: 0,
+      },
+      list: {
+        usage: "torq announce list [--ended] [--app <id>] [--json]",
+        summary: "List the announcements that are showing or scheduled, or with --ended the ones that are over",
+        options: { ended: { type: "boolean" }, app: { type: "string" }, json: { type: "boolean" } },
+        positionals: 0,
+      },
+      end: {
+        usage: "torq announce end <id>",
+        summary: "Stop showing an announcement now",
+        notes: ["Devices stop getting it with their next launch. Find the id with `torq announce list`."],
+        options: {},
+        positionals: 1,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof COMMANDS;
