@@ -74,7 +74,10 @@ describe('a run over the seed', () => {
       new Set(['failure_rate', 'regression', 'no_healthy_launches', 'rollout_waiting']),
     )
     expect(steady.result.opened).toBe(0)
-    for (const { queries } of [first, steady]) expect(queries).toBeLessThanOrEqual(10)
+    // The day's first run also prunes feedback (3 more queries, 13 in all, as the design counts); once that is done, the
+    // runs after it read one setting and stay within 10.
+    expect(first.queries).toBeLessThanOrEqual(13)
+    expect(steady.queries).toBeLessThanOrEqual(10)
     // The grouped read returns about 5 rows per release, but D1 counts the raw rows it scans to group them: each stats row
     // is read from the primary-key index and from the table, so a run reads about twice the raw rows.
     const grouped = await env.DB.prepare(STATS_SQL).bind(daysAgo(13), 100, 3000).all()

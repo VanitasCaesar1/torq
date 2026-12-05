@@ -3,6 +3,7 @@ import type { LinkResponse, MeResponse } from 'torq-protocol'
 import { checksStatus } from './checks/run'
 import { SETTINGS_SQL, effectiveSettings, type SettingsRow } from './checks/settings'
 import { getCheckSettings, putCheckSettings, runChecksNow } from './dash-checks'
+import { eraseFeedback, exportFeedback, putProject, reply, screenshot } from './dash-feedback'
 import { getItem, listItems, updateItem } from './dash-items'
 import { createTarget, deleteTarget, listTargets, patchTarget, testTarget } from './dash-targets'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
@@ -121,6 +122,16 @@ export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/items$/, action: 'read', handler: listItems },
   { method: 'GET', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)$/, action: 'read', handler: getItem },
   { method: 'POST', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)$/, action: 'item.update', handler: updateItem },
+  { method: 'GET', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)\/screenshot$/, action: 'read', handler: screenshot },
+  { method: 'POST', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)\/messages$/, action: 'item.update', handler: reply },
+  { method: 'PUT', pattern: /^\/v1\/dash\/projects\/([^/]+)$/, action: 'feedback.admin', handler: putProject },
+  { method: 'DELETE', pattern: /^\/v1\/dash\/feedback$/, action: 'feedback.admin', handler: eraseFeedback },
+  {
+    method: 'GET',
+    pattern: /^\/v1\/dash\/feedback\/([^/]+)\/(\d+)\/export$/,
+    action: 'feedback.admin',
+    handler: exportFeedback,
+  },
   { method: 'GET', pattern: /^\/v1\/dash\/check-settings$/, action: 'owner.settings', handler: getCheckSettings },
   { method: 'PUT', pattern: /^\/v1\/dash\/check-settings$/, action: 'owner.settings', handler: putCheckSettings },
   { method: 'POST', pattern: /^\/v1\/dash\/checks\/run$/, action: 'item.update', handler: runChecksNow },

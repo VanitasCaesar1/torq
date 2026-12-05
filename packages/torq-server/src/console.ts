@@ -15,7 +15,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 function withSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers)
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value)
+  // A route that sets one of these itself keeps its value: a screenshot's `Content-Security-Policy: sandbox` is stricter.
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (!headers.has(name)) headers.set(name, value)
   // Sign-in and the API answer for one member, so no cache may keep them.
   if (!headers.has('cache-control')) headers.set('cache-control', 'no-store')
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })

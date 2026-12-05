@@ -1,12 +1,13 @@
 import { createRelease, insights, listBinaries, listReleases, patchRelease, rollback } from "./admin";
 import { handleBundle } from "./bundles";
-import type { Env } from "./env";
+import type { DeviceEnv } from "./env";
 import { HttpError, errorResponse, json, methodNotAllowed } from "./http";
+import { handleFeedback, handleReplies } from "./feedback";
 import { handleLaunch } from "./launch";
 import { actorOf, can, type Action } from "./permissions";
 import { authenticateBearer } from "./tokens";
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: DeviceEnv): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
@@ -15,6 +16,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     return method === "GET" ? json({ ok: true, version: __TORQ_VERSION__, schema: __TORQ_SCHEMA__ }) : methodNotAllowed();
   }
   if (path === "/v1/launch") return method === "POST" ? handleLaunch(env, request) : methodNotAllowed();
+  if (path === "/v1/feedback") return method === "POST" ? handleFeedback(env, request) : methodNotAllowed();
+  if (path === "/v1/feedback/replies") return method === "GET" ? handleReplies(env, request) : methodNotAllowed();
   const bundle = /^\/v1\/bundles\/([^/]+)$/.exec(path);
   if (bundle) return method === "GET" ? handleBundle(env, bundle[1] ?? "") : methodNotAllowed();
 
@@ -46,7 +49,7 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: DeviceEnv): Promise<Response> {
     try {
       return await route(request, env);
     } catch (error) {

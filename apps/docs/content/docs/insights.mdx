@@ -70,4 +70,4 @@ The `hook_not_run` event is counted for the embedded bundle when the Android hoo
 
 ## What Torq stores
 
-The server stores framework ids and daily counters. It uses the random install id only to compute rollout membership and does not store it. No user ids, IP addresses, device models, stack traces or source maps are stored: Torq counts errors, it does not collect them.
+The server stores framework ids and daily counters. It uses the random install id only to compute rollout membership and does not store it. For release data, no user ids, IP addresses, device models, stack traces or source maps are stored: Torq counts errors, it does not collect crash reports or stack traces. [Feedback](/docs/feedback) is separate and off until you turn it on: it stores what an app user chooses to send, including the device model.

@@ -217,13 +217,10 @@ export function validateLaunchRequest(body: unknown): LaunchRequest {
   return parseLaunchRequest(body).request;
 }
 
-/**
- * Validates a `POST /v1/launch` body. Throws `ValidationError` naming the first bad top-level field.
- * Each event is checked on its own: an invalid one is dropped, and only the first `LIMITS.maxEvents`
- * of a longer array are kept. Neither case throws.
- */
-export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
-  if (!isRecord(body)) throw new ValidationError("body must be an object");
+/** The fields a launch and a feedback report both open with, under the same rules. */
+function identity(
+  body: Record<string, unknown>,
+): Pick<LaunchRequest, "appId" | "platform" | "channel" | "installId" | "binaryVersion"> {
   const appId = matching(body, "appId", SLUG, "");
   const platform = body.platform;
   if (platform !== "ios" && platform !== "android") {
@@ -232,6 +229,17 @@ export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
   const channel = matching(body, "channel", SLUG, "");
   const installId = matching(body, "installId", UUID, "");
   const binaryVersion = str(body, "binaryVersion", LIMITS.maxBinaryVersion, "");
+  return { appId, platform, channel, installId, binaryVersion };
+}
+
+/**
+ * Validates a `POST /v1/launch` body. Throws `ValidationError` naming the first bad top-level field.
+ * Each event is checked on its own: an invalid one is dropped, and only the first `LIMITS.maxEvents`
+ * of a longer array are kept. Neither case throws.
+ */
+export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
+  if (!isRecord(body)) throw new ValidationError("body must be an object");
+  const { appId, platform, channel, installId, binaryVersion } = identity(body);
   const frameworkId = matching(body, "frameworkId", HEX64, "");
 
   const current = body.currentUpdateId;
@@ -271,5 +279,86 @@ export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
   return {
     request: { appId, platform, channel, installId, binaryVersion, frameworkId, currentUpdateId, failedUpdateIds, events },
     eventsDropped,
+  };
+}
+
+// ---- Feedback (dashboard.md, "Feedback (PR 21)") ----------------------------------------------------------------------
+
+export const FEEDBACK_LIMITS = {
+  message: 4000,
+  email: 254,
+  screen: 128,
+  locale: 35,
+  os: 64,
+  model: 64,
+  /** A screenshot: 1.5 MiB. */
+  screenshotBytes: 1_572_864,
+  /** The whole multipart body: 1.6 MiB, which leaves the screenshot room for the report and the multipart framing. */
+  bodyBytes: 1_677_722,
+} as const;
+
+/** The `report` part of `POST /v1/feedback`. Optional text fields the app leaves out, null or empty are null. */
+export interface FeedbackReport {
+  appId: string;
+  platform: Platform;
+  channel: string;
+  installId: string;
+  binaryVersion: string;
+  currentUpdateId: string | null;
+  message: string;
+  email: string | null;
+  screen: string | null;
+  locale: string | null;
+  os: string | null;
+  model: string | null;
+}
+
+/** `200` from `POST /v1/feedback`. The app keeps `replyToken` to read the team's replies. */
+export interface FeedbackResponse {
+  number: number;
+  replyToken: string;
+}
+
+/** `GET /v1/feedback/replies`: the one report the token belongs to. */
+export interface FeedbackRepliesResponse {
+  number: number;
+  state: "open" | "acknowledged" | "resolved";
+  messages: { from: "team" | "you"; body: string; at: string }[];
+}
+
+function text(obj: Record<string, unknown>, key: string, max: number): string | null {
+  const value = obj[key];
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || value.length > max) {
+    throw new ValidationError(`${key} must be a string of at most ${max} characters`);
+  }
+  return value;
+}
+
+/**
+ * Validates the `report` JSON of `POST /v1/feedback`. Throws `ValidationError` naming the first bad field. The app id,
+ * platform, channel, install id, binary version and current update id follow the launch request's rules.
+ */
+export function parseFeedbackReport(body: unknown): FeedbackReport {
+  if (!isRecord(body)) throw new ValidationError("report must be an object");
+  const id = identity(body);
+  const current = body.currentUpdateId ?? null;
+  if (current !== null && (typeof current !== "string" || !UUID.test(current))) {
+    throw new ValidationError("currentUpdateId must be a UUID or null");
+  }
+  const message = text(body, "message", FEEDBACK_LIMITS.message);
+  if (!message?.trim()) {
+    throw new ValidationError(`message must be 1 to ${FEEDBACK_LIMITS.message} characters`);
+  }
+  const optional = (key: "email" | "screen" | "locale" | "os" | "model") => text(body, key, FEEDBACK_LIMITS[key]);
+  return {
+    ...id,
+    currentUpdateId: current,
+    message,
+    email: optional("email"),
+    screen: optional("screen"),
+    locale: optional("locale"),
+    os: optional("os"),
+    model: optional("model"),
   };
 }

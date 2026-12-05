@@ -1,0 +1,79 @@
+---
+title: Feedback
+description: "What app users can send you, where it is kept, the limits on it, and what to tell them."
+---
+
+Feedback is optional and off for every app until you turn it on. When it is on, your app can send a short message, with an email address and a screenshot if the person chooses, and your team can read it in the console and reply. It is the one place where Torq stores something a person typed, so read [What to tell your app users](#what-to-tell-your-app-users) before you switch it on.
+
+Torq counts errors. It does not collect crash reports or stack traces, and feedback does not change that.
+
+## Turn it on
+
+Feedback is a switch per app, the app id in `torq.json`. Until it is on, `POST /v1/feedback` answers 404 for that app and nothing is stored. An app id is a project once it has a release, so publish first.
+
+The switch is `feedbackEnabled` on `PUT /v1/dash/projects/<appId>`, which only the owner and the admin token may call. The Settings screens for it arrive with the console's feedback screens.
+
+## What is stored
+
+Each report is one item of kind `feedback` in the inbox, numbered per app like every item, with its own thread of messages.
+
+| Field | Limit | Notes |
+| --- | --- | --- |
+| Message | 4,000 characters | Required. The item's title is its first line, cut to 80 characters. |
+| Email | 254 characters | Optional. Only what the person types. Torq never mails it. |
+| Screen | 128 characters | Optional. The name of the screen the person was on. |
+| Locale, OS, model | 35, 64 and 64 characters | Optional. The device model is stored when the app sends it. |
+| Screenshot | 1.5 MiB, PNG or JPEG | Optional. Kept in the R2 bucket under `feedback/`. |
+
+The server also keeps what it needs to answer the person: the install id, platform, channel, binary version and the update the app ran. A report holds the install's random id so that you can erase everything one install sent. No IP address is stored.
+
+A screenshot's type is decided by its first bytes, not by what the app says it is. Anything that is not a PNG or a JPEG is refused. The bundle route can never serve a `feedback/` key, and the console serves a screenshot only as an image, with `nosniff` and a sandbox policy.
+
+## Limits
+
+A limited request gets 429 `rate_limited`, and nothing is written for it.
+
+| Limit | Value |
+| --- | --- |
+| One install | 5 reports a minute and 50 a day |
+| One IP address | 10 reports a minute |
+| The whole deployment | 500 reports and 200 MB of screenshots a day, both settings you can change |
+| Reading replies | 30 a minute per IP address |
+
+The per-minute limits are Cloudflare's `ratelimits` bindings, which count per location and approximately. `torq deploy` adds them to the device Worker's config. The daily limits are exact: they are checked in the same statement that stores the report, so many requests at once cannot pass a cap.
+
+## Replies
+
+Your team replies in the console. The app keeps the reply token that `POST /v1/feedback` returned, and reads the thread with `GET /v1/feedback/replies` and that token in the `X-Torq-Reply` header. The token is 32 random bytes and only its hash is stored, so a lost token can not be recovered, and a report's thread can be read by whoever holds it and no one else. Replies are shown to the app, never emailed.
+
+## Retention, export and erase
+
+- **Retention.** Reports older than the retention (180 days unless you change it) are deleted once a day by the background checks, with their threads, tags and screenshots.
+- **Export.** `torq feedback export <n>` prints one report, its thread and its tags as JSON, and where its screenshot can be fetched. For when someone asks what you hold about them.
+- **Erase.** `torq feedback erase --install <id>` deletes every report an install sent, with their threads, tags and screenshots, and writes a `feedback.erased` row to the audit log. The install id is in the export.
+
+Only the owner and the admin token can export or erase. A releaser can reply, and a viewer can read.
+
+## What to tell your app users
+
+Your privacy policy and the screen that asks for feedback should say, in plain words:
+
+- what they type, and the screenshot if they attach one, is sent to your server, and your team reads it;
+- the report comes with the app version, the update it is running, the screen, the language, the operating system and the device model;
+- an email address is kept only if they type one, and is used only to write back;
+- you keep reports for as long as your retention allows, and you delete a person's reports when they ask.
+
+Tell them not to put passwords or health details in a message or a screenshot, because a screenshot shows whatever was on the screen.
+
+## Sending a report
+
+The native helper for sending a report and reading its replies is not part of `nitro-ui-torq` yet. Until it is, a report is a multipart `POST` to `/v1/feedback` on the device Worker, with a `report` part that holds JSON and an optional `screenshot` file part. The `report` JSON has `appId`, `platform`, `channel`, `installId`, `binaryVersion`, `currentUpdateId` and `message`, and any of `email`, `screen`, `locale`, `os` and `model`. The answer is `{ "number": 7, "replyToken": "…" }`.
+
+| Status | Meaning |
+| --- | --- |
+| 400 `invalid_request` | A field is missing or too long, or the screenshot is not a PNG or a JPEG. |
+| 404 `not_found` | Feedback is off for this app. |
+| 413 | The body is over 1.6 MiB. |
+| 429 `rate_limited` | A limit above is full. |
+
+See [`torq feedback`](/docs/cli-reference#torq-feedback) for reading reports from the terminal.

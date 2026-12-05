@@ -4,6 +4,16 @@ export interface Env {
   TORQ_ADMIN_TOKEN: string;
 }
 
+/** What the device Worker is bound to: the shared bindings, and the three limits on the feedback routes. */
+export interface DeviceEnv extends Env {
+  /** 5 requests per 60 seconds per install id on `POST /v1/feedback`. Namespace 1002 in `wrangler-config.ts`. */
+  FEEDBACK_INSTALL_LIMIT: RateLimit;
+  /** 10 requests per 60 seconds per IP on `POST /v1/feedback`. Namespace 1003. */
+  FEEDBACK_IP_LIMIT: RateLimit;
+  /** 30 requests per 60 seconds per IP on `GET /v1/feedback/replies`. Namespace 1004. */
+  REPLIES_LIMIT: RateLimit;
+}
+
 /** What the console Worker is bound to: the same database and bucket, plus its own secret, the device Worker and its files. */
 export interface ConsoleEnv extends Env {
   /** 32 random bytes that `torq deploy` creates once. It signs the session cache cookie. */
