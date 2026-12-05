@@ -106,6 +106,18 @@ Sets up and opens the console. All three read the console's address from `consol
 
 `claim` and `recover` send the admin token, and only the admin token can ask for these links: a personal or service token is not used for them. The link is the only thing they print.
 
+### torq checks
+
+```text
+torq checks run --dry-run [--json]
+```
+
+Asks the console what the next run of the background checks would do, and prints what it would open, update, resolve and pause, and what it would send (nothing yet). It changes nothing: it takes no lease and writes no row. The checks themselves run on the console Worker every 15 minutes, so a run by hand is always a dry run, and `torq checks run` without `--dry-run` is refused.
+
+- `--json`: print the answer as JSON.
+
+It reads the console's address from `console` in `torq.json` and sends your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token). The credential needs the releaser role or more. See [Checks and notifications](/docs/checks-and-notifications).
+
 ## Files and variables
 
 | Name | Used by | Purpose |

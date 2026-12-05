@@ -1,0 +1,85 @@
+---
+title: Checks and notifications
+description: "The background checks that watch your releases, the inbox items they open, and what pauses a release."
+---
+
+Every 15 minutes the console Worker looks at the numbers your devices report and opens an **item** when something is wrong. Items are the entries of the inbox. The checks only read what devices sent and write items. The one thing they can do to a release is pause it, and only if you turn that on.
+
+Device counts are not authenticated: anyone who knows your server's address can post to `/v1/launch`. A forged spike can at worst make an alert, or pause a rollout. It can never move a device off an update.
+
+## The checks
+
+Each check looks at the last 14 UTC days of counts, as `torq insights` does. The failure rate is the one `torq insights` shows: failed launches (not counting `incompatible`) over applied plus failed. Alerts are judged by the lower end of its 95% Wilson interval, so a handful of launches never raises one.
+
+| Check | Raises an item when | Default | Kind |
+| --- | --- | --- | --- |
+| `failure_rate` | The lower bound of a release's failure rate is above the threshold, with enough launches. | 5%, at least 50 launches | alert |
+| `regression` | A release's lower bound is above the upper bound of the previous release's, both with enough launches. | at least 50 launches | alert |
+| `no_healthy_launches` | A live release has had at least 6 hours and has at least 20 downloads, and not one launch applied. | 6 hours, 20 downloads | alert |
+| `server_outdated` | The device Worker's `/v1/health` has no `schema`, or a lower one than the console's. | none | alert |
+| `rollout_waiting` | A live rollout under 100% has not changed for over 24 hours, and its failure rate is below the `failure_rate` threshold with enough launches. | 24 hours, at least 50 launches | reminder |
+
+- **Which releases.** The newest 100 enabled releases, paused or not. A stopped release is never checked.
+- **The previous release** is the newest enabled release with a lower sequence number on the same app, platform, channel and framework id, paused or not. A stopped release is skipped, because a stopped release is usually a bad one and would flatter the new one. Another framework id is another binary, so it is never a baseline. The embedded bundle never is either.
+- **Releases not checked.** With more than 100 enabled releases, the oldest are left out. A release whose previous release is among them is left out of the `regression` check only. The console shows how many.
+- **`server_outdated`** is one item for the whole deployment, with the app id `*`. If the health fetch fails, the run records the error and neither raises nor clears it.
+
+## Items
+
+An item is **open**, **acknowledged** or **resolved**. Each check result has one item, found by `<kind>:<release id>`, so a check updates its item and never adds a second.
+
+- A check opens an item when its condition is true. Items are numbered from 1 for each app.
+- A run where the condition is false adds a clean run. Two in a row resolve the item. A true run starts the count again.
+- **Acknowledge** and **resolve**, by hand, keep the item quiet for 24 hours: a true condition does not reopen it until then. After that a check reopens it, with the same number.
+- A member can reopen a resolved item (Undo). That sends nothing.
+- Reopening by a check sets the item's first-seen time to now.
+
+Alerts write `item.opened` and `item.resolved` to the audit log, with the release id as the target. A reminder, or a feedback report, writes neither: a member's change to one is an `item.updated` row. A check that wakes an acknowledged item once its quiet time is over writes nothing.
+
+Every item change is made only if the item is still in the state the writer read. If two people resolve an alert at once, one of them wins, the other gets a conflict, and there is one audit row.
+
+## Pausing a failing release
+
+Turn on **auto-pause** for `failure_rate` and a failing live release is paused when its alert opens. It is off by default.
+
+- A pause is the same as `torq rollout <id> --pause`: devices that have the release keep it, and no new device gets it. The audit log shows it as `release.paused` by `check:failure_rate`.
+- It happens at most once for an item. Once an item has paused its release, it never pauses it again, even after you unpause.
+- It never pauses a release that is already paused, or an item you have acknowledged.
+
+## What a run costs
+
+On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 9 queries and one service call (to the device Worker's health route), and takes a 5-minute lease first, so two runs never overlap. It writes its results in one batch.
+
+Measured on this repository's test database with 100 enabled releases, each with 14 days of stats, and 44 open items:
+
+| | Queries | Rows read | Rows written |
+| --- | --- | --- | --- |
+| A first run, which opens every item | 8 | about 10,300 | 331 |
+| A later run, which refreshes them | 8 | about 10,000 | 94 |
+
+A run reads each stats row once for the index and once for the table, so it reads about twice the stats rows there are for the 100 releases. At 96 runs a day that is about 1,000,000 of the free plan's 5,000,000 rows read. Each open item is rewritten on every run. The CPU a deployed Worker spends has not been measured yet.
+
+`/v1/health` on the console shows `checks.lastOk`: when the newest run that finished well finished. A monitor can watch it. A job that has not finished a run for 60 minutes is never an item and sends nothing.
+
+## Settings
+
+Owners change the checks in Settings → Checks, or with `PUT /v1/dash/check-settings`. For each check:
+
+- turn it off (its open items then resolve after two runs);
+- change the threshold: a fraction for `failure_rate` (`0.05` is 5%), hours for `no_healthy_launches` and `rollout_waiting`;
+- change the sample the check needs. It is a whole number, and **never under 20**: the console refuses less.
+- turn on auto-pause (`failure_rate` only).
+
+The console's screens for the inbox and for these settings arrive later. Until then the console API has the routes: `GET /v1/dash/items`, `GET` and `POST /v1/dash/items/<app id>/<number>`, and `GET`/`PUT /v1/dash/check-settings`.
+
+## See what the next run would do
+
+```sh
+bunx torq checks run --dry-run
+```
+
+Asks the console what the next run would open, update, resolve and pause, from the same reads and rules as a real one. It changes nothing, and it needs a releaser role or the admin token. A run by hand is always a dry run. See [CLI reference](/docs/cli-reference#torq-checks).
+
+## Notifications
+
+Nothing is sent yet. Items show in the inbox, and `torq checks run --dry-run` lists what would open. Slack, Discord, webhook and email targets come later.
