@@ -26,11 +26,13 @@ last good bundle when an update fails in its first 5 seconds.
 bun install
 bun run typecheck                                            # tsc -b across the workspace
 bun run test                                                 # unit tests; the server's run in the Workers runtime, then `bun test` for the Docker entry
+bun run --cwd packages/torq-server test:bun-target           # the same server suite on the Bun target (SQLite, a folder, in-memory limits)
 bun run --cwd packages/torq-server size                      # build both Workers; hold worker.js to its size limit
 swift test --package-path packages/nitro-ui-torq/tests/swift # iOS native store and verification
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android native store and verification
 bun run smoke:pack                                           # pack both packages and install them into a fresh app
 bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
+bun run e2e --target docker                                  # the same harness against `bun dist/bun.js`, no container
 bun run --cwd apps/docs dev                                  # docs site at http://localhost:3000/torq/
 ```
 
@@ -51,6 +53,9 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
 
 - TypeScript: single quotes, no semicolons, 120-character lines. There is no Prettier config, so run
   `bunx prettier --single-quote --no-semi --print-width 120 --write <files>`.
+- Server tests (`packages/torq-server/test`) import `env`, `call`, `consoleCall` and `runScheduled` from `test/target.ts`,
+  never from `cloudflare:*`, so one suite runs on the Workers runtime and on Bun. A test that needs the Workers runtime
+  (D1's `rows_read`, a service binding, the cron trigger) goes in `test/cloudflare-only/`, which the Bun run skips.
 - Comments and docs: plain, short sentences that say what the code does and why.
 - Behaviour changes update the matching page in `apps/docs/content/docs` in the same change.
 - The logo (`apps/docs/scripts/logo.py`) and the hero clip (`apps/docs/scripts/car-loop.py` and `car-lines.py`) are

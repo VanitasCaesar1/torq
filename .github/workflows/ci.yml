@@ -32,6 +32,23 @@ jobs:
           java-version: "17"
       - run: bun install --frozen-lockfile
       - run: bun run e2e
+  bun-target:
+    # The Docker entry's target. It runs the server's test suite with the bindings `bun.ts` builds (SQLite, a folder and
+    # in-memory limits) instead of the Workers runtime, then the end-to-end harness against `bun dist/bun.js`, with no
+    # container. With CI set the harness uses synthetic releases and needs no app, phone or Cloudflare account.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd packages/torq-server test:bun-target
+      - run: bun run e2e --target docker
   pack-smoke:
     # Packs torq-cli and nitro-ui-torq, installs the tarballs into a fresh create-nitro-ui@0.3.0 app and runs
     # typecheck, `torq init|doctor|publish --dry-run` against a local wrangler dev server and `nitro-ui prepare`.

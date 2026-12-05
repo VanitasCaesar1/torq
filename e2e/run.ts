@@ -5,6 +5,7 @@
  *   bun run --cwd e2e test            everything
  *   bun e2e/run.ts --only=stability   only the framework-id measurement
  *   --update-results                  also rewrite the tracked e2e/RESULTS.md
+ *   --target docker                   run against `bun dist/bun.js` (the Docker entry, no container) instead of the Workers
  *
  * Environment: TORQ_E2E_APP (NitroUI app to copy), TORQ_E2E_WORK (scratch directory), CI.
  */
@@ -16,7 +17,7 @@ import { buildDevices, NativeBridge, type DeviceKind } from "./lib/bridge";
 import { Device, type DeviceOptions } from "./lib/device";
 import { CLI_BIN, LOGS, WORK } from "./lib/paths";
 import { initTorq, prepareApp } from "./lib/scaffold";
-import { buildPackages, startServer, type LocalServer } from "./lib/server";
+import { buildPackages, parseTarget, startServer, type LocalServer } from "./lib/server";
 import { measureFrameworkStability } from "./lib/stability";
 import { allResults, assert, assertEqual, check, installIdFor, must, section, setCheckPrefix, sleep, utcToday } from "./lib/util";
 import { adminJson, bundleOf, CliWorld, hermesVersionOf, SyntheticWorld, type Platform, type World } from "./lib/world";
@@ -24,6 +25,8 @@ import { adminJson, bundleOf, CliWorld, hermesVersionOf, SyntheticWorld, type Pl
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 /** Also copy the results into the tracked e2e/RESULTS.md (otherwise they go only to the work directory). */
 const updateResults = process.argv.includes("--update-results");
+/** What the server is: the Workers under `wrangler dev` (default), or the Docker entry run directly with bun. */
+const TARGET = parseTarget(process.argv);
 const KIND: Record<Platform, DeviceKind> = { ios: "swift", android: "kotlin" };
 const PLATFORMS: Platform[] = process.platform === "darwin" ? ["ios", "android"] : ["android"];
 
@@ -102,19 +105,31 @@ async function serverBasics(): Promise<void> {
     assert(Number.isInteger(body.schema) && body.schema >= 4, `schema in ${JSON.stringify(body)}`);
     return `version ${body.version}, schema ${body.schema}`;
   });
-  await check("the console Worker runs beside the device Worker: same build, its own routes", async () => {
-    const asConsole = { "x-torq-worker": "console" };
-    const device = (await (await fetch(`${server.url}/v1/health`)).json()) as { version: string; schema: number };
-    const console_ = (await (await fetch(`${server.url}/v1/health`, { headers: asConsole })).json()) as typeof device & {
-      checks: unknown;
-    };
-    // The console's health adds when the background checks last ran; the cron does not fire under `wrangler dev`.
-    const { checks, ...rest } = console_;
-    assertEqual(rest, { ok: true, ...device } as never, "console health equals the device Worker's, plus checks");
-    assertEqual(checks, { lastOk: null, skipped: 0 }, "console health: no check has run yet");
-    // The console Worker has none of the device routes.
-    const launch = await fetch(`${server.url}/v1/launch`, { method: "POST", body: "{}", headers: asConsole });
-    assertEqual(launch.status, 404, "launch on the console Worker");
+  const twoHandlers =
+    server.target === "docker"
+      ? "one process serves the device and console routes: the console's health, the device routes, its own pages"
+      : "the console Worker runs beside the device Worker: same build, its own routes";
+  await check(twoHandlers, async () => {
+    if (server.target === "docker") {
+      // There is one process and no router: `/v1/health` is the console's, so it has `checks`, and the timer's first pass is
+      // 15 minutes off. A device route answers as the device handlers do (405 for the wrong method).
+      const health = (await (await fetch(`${server.url}/v1/health`)).json()) as { checks: unknown };
+      assertEqual(health.checks, { lastOk: null, skipped: 0 }, "health: no check has run yet");
+      assertEqual((await fetch(`${server.url}/v1/launch`)).status, 405, "GET /v1/launch");
+    } else {
+      const asConsole = { "x-torq-worker": "console" };
+      const device = (await (await fetch(`${server.url}/v1/health`)).json()) as { version: string; schema: number };
+      const console_ = (await (await fetch(`${server.url}/v1/health`, { headers: asConsole })).json()) as typeof device & {
+        checks: unknown;
+      };
+      // The console's health adds when the background checks last ran; the cron does not fire under `wrangler dev`.
+      const { checks, ...rest } = console_;
+      assertEqual(rest, { ok: true, ...device } as never, "console health equals the device Worker's, plus checks");
+      assertEqual(checks, { lastOk: null, skipped: 0 }, "console health: no check has run yet");
+      // The console Worker has none of the device routes.
+      const launch = await fetch(`${server.url}/v1/launch`, { method: "POST", body: "{}", headers: asConsole });
+      assertEqual(launch.status, 404, "launch on the console Worker");
+    }
     // Files come from its assets: the placeholder page, and the same page for a path the console routes itself.
     for (const path of ["/", "/releases/anything"]) {
       const page = await fetch(`${server.consoleUrl}${path}`);
@@ -677,6 +692,7 @@ async function writeResults(stability: string, app: string): Promise<void> {
     "",
     `Generated by \`bun run --cwd e2e test\` on ${new Date().toISOString()} (${process.platform} ${process.arch}, bun ${Bun.version}).`,
     `NitroUI app: ${app}.`,
+    ...(TARGET === "cloudflare" ? [] : [`Target: ${TARGET} (the Docker entry run directly with bun, no container).`]),
     "",
   ];
   if (results.length > 0) {
@@ -692,6 +708,8 @@ async function writeResults(stability: string, app: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  // The tracked results are the Workers' run. Another target has other check names.
+  if (updateResults && TARGET !== "cloudflare") throw new Error("--update-results records the cloudflare target; run it without --target");
   await mkdir(LOGS, { recursive: true });
   const started = Date.now();
   console.log(`torq e2e. work dir ${WORK}`);
@@ -708,8 +726,12 @@ async function main(): Promise<void> {
   console.log("building torq-server, torq-cli and the Swift/Kotlin device programs");
   await buildPackages();
   await buildDevices(PLATFORMS.map((p) => KIND[p]));
-  server = await startServer();
-  console.log(`local server ${server.url} (wrangler dev --local, local D1 + R2)`);
+  server = await startServer(TARGET);
+  console.log(
+    TARGET === "docker"
+      ? `local server ${server.url} (bun dist/bun.js, SQLite file and folder)`
+      : `local server ${server.url} (wrangler dev --local, local D1 + R2)`,
+  );
 
   let stability = "";
   try {
@@ -734,7 +756,7 @@ async function main(): Promise<void> {
   } finally {
     for (const device of devices) device.stop();
     for (const bridge of bridges) bridge.stop();
-    server.stop();
+    await server.stop();
     await sleep(300);
   }
 
@@ -751,7 +773,7 @@ async function main(): Promise<void> {
 await main().catch(async (error) => {
   console.error(error);
   try {
-    server?.stop();
+    await server?.stop();
   } catch {}
   process.exit(1);
 });
