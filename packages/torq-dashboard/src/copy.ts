@@ -490,6 +490,17 @@ export const copy = {
       command: 'torq console recover',
       welcome: 'You own this deployment.',
     },
+    invite: {
+      heading: 'Join this deployment',
+      button: 'Create a passkey',
+      foot: null,
+      sentence: (invitedBy: string, role: 'viewer' | 'releaser' | 'owner') =>
+        `${invitedBy} invited you as ${{ viewer: 'a viewer', releaser: 'a releaser', owner: 'an owner' }[role]}.`,
+      dead: 'This invite has expired or was already used. Ask an owner for a new one.',
+      signedInAs: (name: string) => `You’re signed in as ${name}.`,
+      welcome: (role: 'viewer' | 'releaser' | 'owner') =>
+        `Joined as ${{ viewer: 'a viewer', releaser: 'a releaser', owner: 'an owner' }[role]}.`,
+    },
   },
 
   commands: { publish: 'torq publish' },

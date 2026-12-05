@@ -49,6 +49,12 @@ const recoverRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/claim'), 'Recover'),
 })
 
+const inviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invite/$token',
+  component: lazyRouteComponent(() => import('@/routes/claim'), 'Invite'),
+})
+
 // Everything else sits in the layout: the top bar, the offline banner and the session.
 const layoutRoute = createRoute({ getParentRoute: () => rootRoute, id: 'layout', component: Layout })
 
@@ -104,6 +110,7 @@ const routes: AnyRoute[] = [
   signInRoute,
   claimRoute,
   recoverRoute,
+  inviteRoute,
   layoutRoute.addChildren([
     projectsRoute,
     projectRoute,
