@@ -29,7 +29,7 @@ bun run test
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs four jobs on every push and pull request. Run the ones your change touches
+CI (`.github/workflows/ci.yml`) runs five jobs on every push and pull request. Run the ones your change touches
 before you open it:
 
 ```sh
@@ -38,6 +38,11 @@ before you open it:
 bun run typecheck
 bun run test
 bun run --cwd packages/torq-server size
+
+# bun-target: the server's test suite on the Docker entry's bindings (SQLite, a folder, in-memory limits), then the
+# end-to-end harness against `bun dist/bun.js`, with no container
+bun run --cwd packages/torq-server test:bun-target
+bun run e2e --target docker
 
 # macos: the native store and verification code
 swift test --package-path packages/nitro-ui-torq/tests/swift
@@ -55,6 +60,11 @@ bun run e2e
 ```
 
 The `e2e` job in CI runs the same command. Run `bun e2e/run.ts --update-results` only when you mean to update the tracked `e2e/RESULTS.md`.
+
+The server's tests (`packages/torq-server/test`) run on two targets, the Workers runtime and Bun, through
+`test/target.ts`. Import `env`, `call`, `consoleCall` and `runScheduled` from it and never from `cloudflare:*`. A test
+that only makes sense on Cloudflare, such as one that counts D1's `rows_read` or uses a service binding, goes in
+`test/cloudflare-only/`; the Bun run skips that folder.
 
 ## Changing how Torq works
 
