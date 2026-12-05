@@ -79,6 +79,9 @@ const settingsRoute = createRoute({
 const settingsSectionRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings/$section',
+  // Audit's one filter: a release's id.
+  validateSearch: (search: Record<string, unknown>): { target?: string } =>
+    typeof search.target === 'string' && search.target ? { target: search.target } : {},
   component: lazyRouteComponent(() => import('@/routes/settings'), 'Settings'),
 })
 
