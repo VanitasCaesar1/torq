@@ -32,7 +32,7 @@ export function parseServerUrl(text: string): { origin: string; domain: string }
   return { origin: url.origin, domain: url.hostname }
 }
 
-/** The Caddyfile. Caddy gets the domain from the `TORQ_DOMAIN` it reads in `.env`. */
+/** The Caddyfile. Caddy gets the domain from `TORQ_DOMAIN`, the one value compose passes it from `.env`. */
 export function caddyfile(): string {
   return `{$TORQ_DOMAIN} {
   encode zstd gzip
@@ -42,7 +42,10 @@ export function caddyfile(): string {
 `
 }
 
-/** The compose file. `torq` publishes no port, so Caddy is the only one that can reach it. */
+/**
+ * The compose file. `torq` publishes no port, so Caddy is the only one that can reach it. Caddy gets only the domain,
+ * not the whole `.env` with the admin token and the auth secret: compose reads `.env` to fill in `${TORQ_DOMAIN}`.
+ */
 export function composeYaml(): string {
   return `services:
   torq:
@@ -53,7 +56,7 @@ export function composeYaml(): string {
   caddy:
     image: caddy:2
     ports: ["80:80", "443:443"]
-    env_file: .env
+    environment: { TORQ_DOMAIN: "\${TORQ_DOMAIN}" }
     volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
     restart: unless-stopped
 volumes: { torq-data: {}, caddy-data: {} }

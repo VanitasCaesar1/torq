@@ -63,7 +63,9 @@ test('the compose file has the services, volumes, env file and ports the design 
   expect(torq.ports).toBeUndefined()
   expect(caddy.image).toBe('caddy:2')
   expect(caddy.ports).toEqual(['80:80', '443:443'])
-  expect(caddy.env_file).toBe('.env')
+  // Caddy gets the domain and nothing else from `.env`: never the admin token or the auth secret.
+  expect(caddy.env_file).toBeUndefined()
+  expect(caddy.environment).toEqual({ TORQ_DOMAIN: '${TORQ_DOMAIN}' })
   expect(caddy.volumes).toEqual(['./Caddyfile:/etc/caddy/Caddyfile:ro', 'caddy-data:/data'])
   expect(caddy.restart).toBe('unless-stopped')
   expect(Object.keys(compose.volumes).sort()).toEqual(['caddy-data', 'torq-data'])
@@ -111,7 +113,7 @@ test('deploy writes the folder, and every variable the compose file and Caddyfil
     ...[...composeYaml().matchAll(/\$\{(\w+)\}/g)].map((m) => m[1]),
     ...[...caddyfile().matchAll(/\{\$(\w+)\}/g)].map((m) => m[1]),
   ]
-  expect(used.sort()).toEqual(['TORQ_DOMAIN', 'TORQ_VERSION'])
+  expect([...new Set(used)].sort()).toEqual(['TORQ_DOMAIN', 'TORQ_VERSION'])
   for (const name of used) expect(env.get(name as string)).toBeTruthy()
 })
 
