@@ -70,6 +70,14 @@ namespace margelo::nitro::torq {
     static swift::String getAnnouncements();
     static void setAnnouncements(const swift::String& json);
     static void dismissAnnouncement(const swift::String& id);
+    static swift::String getDeviceInfo();
+    static swift::String captureScreenshot(double maxEdge, double quality);
+    static swift::String queueFeedback(const swift::String& reportJson, const swift::String& screenshotPath);
+    static swift::String getQueuedFeedback();
+    static void dropQueuedFeedback(const swift::String& id, double number, const swift::String& replyToken);
+    static ArrayBuffer readQueuedScreenshot(const swift::String& id);
+    static swift::String getSentFeedback();
+    static void recordFeedbackReplies(const swift::String& replyToken, const swift::String& state, double seen, double checkedAt);
 
   protected:
     const std::shared_ptr<const HybridClass>& getHybridClass() override {

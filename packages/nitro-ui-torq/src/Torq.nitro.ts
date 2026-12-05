@@ -24,4 +24,23 @@ export declare class Torq extends HybridObject {
   static setAnnouncements(json: string): void
   /** Hides one announcement until the server stops sending it. */
   static dismissAnnouncement(id: string): void
+  /** `{ os, model, locale }` as JSON, for a feedback report. Empty strings when unknown. */
+  static getDeviceInfo(): string
+  /**
+   * Writes a JPEG of the key window (iOS) or the activity window (Android), at most `maxEdge` px on its long edge and
+   * under 1.5 MB, to a file only `queueFeedback` accepts. `quality` is 0 to 1. Returns the path, or "" on failure.
+   */
+  static captureScreenshot(maxEdge: number, quality: number): string
+  /** Queues a report: JSON fields plus an optional screenshot path. Returns the queue id, or "" when it was refused. */
+  static queueFeedback(reportJson: string, screenshotPath: string): string
+  /** Queued reports as JSON, oldest first: `[{ id, report, screenshot }]`. */
+  static getQueuedFeedback(): string
+  /** Removes a queued report and its screenshot. A positive `number` and a `replyToken` also record it as sent. */
+  static dropQueuedFeedback(id: string, number: number, replyToken: string): void
+  /** The queued screenshot's bytes, or an empty buffer when there is none. */
+  static readQueuedScreenshot(id: string): ArrayBuffer
+  /** Sent reports as JSON, oldest first: `[{ number, replyToken, state, seen, checkedAt }]`. */
+  static getSentFeedback(): string
+  /** Stores what the app learned about a sent report: its state, how many team replies the user has seen, and when. */
+  static recordFeedbackReplies(replyToken: string, state: string, seen: number, checkedAt: number): void
 }

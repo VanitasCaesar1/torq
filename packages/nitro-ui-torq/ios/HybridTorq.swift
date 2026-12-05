@@ -54,4 +54,46 @@ final class HybridTorq: HybridTorqSpec {
   static func dismissAnnouncement(id: String) throws {
     MainActor.assumeIsolated { TorqRuntime.store?.dismissAnnouncement(id) }
   }
+
+  static func getDeviceInfo() throws -> String {
+    MainActor.assumeIsolated { TorqScreenshot.deviceInfoJson() }
+  }
+
+  static func captureScreenshot(maxEdge: Double, quality: Double) throws -> String {
+    MainActor.assumeIsolated {
+      // `Int(exactly:)`: a converting `Int(_:)` traps on a value out of range, and these numbers come from JavaScript.
+      guard let store = TorqRuntime.store, let edge = Int(exactly: maxEdge.rounded()), quality.isFinite else { return "" }
+      return TorqScreenshot.capture(maxEdge: edge, quality: quality, to: store.screenshotCaptureURL)
+    }
+  }
+
+  static func queueFeedback(reportJson: String, screenshotPath: String) throws -> String {
+    MainActor.assumeIsolated { TorqRuntime.store?.queueFeedback(reportJson, screenshotPath: screenshotPath) ?? "" }
+  }
+
+  static func getQueuedFeedback() throws -> String {
+    MainActor.assumeIsolated { TorqRuntime.store?.queuedFeedbackJson() ?? "[]" }
+  }
+
+  static func dropQueuedFeedback(id: String, number: Double, replyToken: String) throws {
+    MainActor.assumeIsolated {
+      TorqRuntime.store?.dropQueuedFeedback(id: id, number: Int(exactly: number) ?? 0, replyToken: replyToken)
+    }
+  }
+
+  static func readQueuedScreenshot(id: String) throws -> ArrayBuffer {
+    let data = MainActor.assumeIsolated { TorqRuntime.store?.readQueuedScreenshot(id) ?? Data() }
+    return try ArrayBuffer.copy(data: data)
+  }
+
+  static func getSentFeedback() throws -> String {
+    MainActor.assumeIsolated { TorqRuntime.store?.sentFeedbackJson() ?? "[]" }
+  }
+
+  static func recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double) throws {
+    MainActor.assumeIsolated {
+      guard let seen = Int(exactly: seen), let checkedAt = Int64(exactly: checkedAt) else { return }
+      TorqRuntime.store?.recordFeedbackReplies(replyToken: replyToken, state: state, seen: seen, checkedAt: checkedAt)
+    }
+  }
 }

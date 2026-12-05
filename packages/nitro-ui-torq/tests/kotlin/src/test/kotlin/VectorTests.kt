@@ -33,6 +33,8 @@ class VectorTests {
 
   @Test fun announcementVectors() = run("announcements")
 
+  @Test fun feedbackVectors() = run("feedback")
+
   private fun run(name: String) {
     val file = JSONObject(File(vectors, "$name.json").readText())
     val defaults = file.getJSONObject("defaults")
@@ -51,6 +53,13 @@ class VectorTests {
         val update = File(directory, "updates/${files!!.getString(i)}/main.hbc")
         update.parentFile.mkdirs()
         update.writeText("x")
+      }
+      case.optJSONObject("feedbackFiles")?.let { written ->
+        for (path in written.keySet()) {
+          val file = File(directory, path)
+          file.parentFile.mkdirs()
+          file.writeText(written.getString(path))
+        }
       }
       val stateFile = File(directory, "state.json")
       case.optJSONObject("stateFile")?.let {
@@ -88,7 +97,7 @@ class VectorTests {
       val steps = case.getJSONArray("steps")
       for (s in 0 until steps.length()) {
         val step = steps.getJSONObject(s)
-        val result = perform(step, store)
+        val result = perform(step, store, directory)
         if (step.has("returnsJson")) {
           assertEquals("$name: ${step.getString("op")} return value", plain(step.getJSONArray("returnsJson")), plain(JSONArray(result!!)))
         }
@@ -113,6 +122,16 @@ class VectorTests {
           assertFalse("$name: update ${ids.getString(i)} should be gone", File(directory, "updates/${ids.getString(i)}").exists())
         }
       }
+      expected.optJSONArray("feedbackDir")?.let { names ->
+        val wanted = (0 until names.length()).map { names.getString(it) }.sorted()
+        assertEquals("$name: feedback directory", wanted, File(directory, "feedback").list().orEmpty().sorted())
+      }
+      expected.optJSONObject("files2")?.let { files ->
+        for (path in files.keySet()) {
+          val file = File(directory, path)
+          assertEquals("$name: $path", files.getString(path), if (file.isFile) file.readText() else null)
+        }
+      }
       // Staging writes through a temp file and a rename: nothing is left behind.
       assertEquals("$name: temp files left behind", emptyList<String>(), directory.walkTopDown().filter { it.name.endsWith(".tmp") }.map { it.name }.toList())
       // The state file never carries in-memory fields.
@@ -122,7 +141,7 @@ class VectorTests {
     }
   }
 
-  private fun perform(step: JSONObject, store: TorqStore): String? {
+  private fun perform(step: JSONObject, store: TorqStore, directory: File): String? {
     when (val op = step.getString("op")) {
       "beginLaunch" -> return store.beginLaunch()
       "markHealthy" ->
@@ -136,6 +155,24 @@ class VectorTests {
         store.setAnnouncements(if (step.has("json")) step.getString("json") else JSONObject.wrap(step.get("items")).toString())
       "dismissAnnouncement" -> store.dismissAnnouncement(step.getString("id"))
       "getAnnouncements" -> return store.announcementsJson()
+      "writeCapture" -> {
+        val capture = store.screenshotCaptureFile
+        capture.parentFile.mkdirs()
+        capture.writeText(step.getString("text"))
+      }
+      "queueFeedback" -> {
+        val text = if (step.has("json")) step.getString("json") else step.getJSONObject("report").toString()
+        var path = ""
+        if (step.optBoolean("screenshot")) path = store.screenshotCaptureFile.path
+        if (step.has("screenshotFile")) path = File(directory, step.getString("screenshotFile")).path
+        return store.queueFeedback(text, path)
+      }
+      "getQueuedFeedback" -> return store.queuedFeedbackJson()
+      "dropQueuedFeedback" -> store.dropQueuedFeedback(step.getString("id"), step.getInt("number"), step.getString("replyToken"))
+      "readQueuedScreenshot" -> return String(store.readQueuedScreenshot(step.getString("id")))
+      "getSentFeedback" -> return store.sentFeedbackJson()
+      "recordFeedbackReplies" ->
+        store.recordFeedbackReplies(step.getString("replyToken"), step.getString("state"), step.getInt("seen"), step.getLong("checkedAt"))
       "stageUpdate" ->
         return store.stageUpdate(
           step.getString("manifest"), step.getString("signature"), Base64.getDecoder().decode(step.getString("bundleBase64")),

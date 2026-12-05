@@ -30,6 +30,6 @@
 #include <Torq/private/HybridTorqSpec_cxx-Swift.hpp>
 #include <NitroModules/NitroModules-Swift-Cxx-Umbrella.hpp>
 #include <NitroModules/JSIConverter+SwiftString.hpp>
-#include <NitroModules/JSIConverter+SwiftOptional.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/JSIConverter+SwiftOptional.hpp>
 #include <NitroModules/Result.hpp>

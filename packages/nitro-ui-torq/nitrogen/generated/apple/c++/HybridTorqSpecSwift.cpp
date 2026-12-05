@@ -116,6 +116,78 @@ namespace margelo::nitro::torq {
     }
   }
 
+  swift::String HybridTorqSpecSwift::getDeviceInfo() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::getDeviceInfo(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  swift::String HybridTorqSpecSwift::captureScreenshot(double maxEdge, double quality) {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::captureScreenshot(maxEdge, quality, __onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  swift::String HybridTorqSpecSwift::queueFeedback(const swift::String& reportJson, const swift::String& screenshotPath) {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::queueFeedback(reportJson, screenshotPath, __onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  swift::String HybridTorqSpecSwift::getQueuedFeedback() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::getQueuedFeedback(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  void HybridTorqSpecSwift::dropQueuedFeedback(const swift::String& id, double number, const swift::String& replyToken) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::dropQueuedFeedback(id, number, replyToken);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+  }
+
+  ArrayBuffer HybridTorqSpecSwift::readQueuedScreenshot(const swift::String& id) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::readQueuedScreenshot(id);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  swift::String HybridTorqSpecSwift::getSentFeedback() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::getSentFeedback(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  void HybridTorqSpecSwift::recordFeedbackReplies(const swift::String& replyToken, const swift::String& state, double seen, double checkedAt) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::recordFeedbackReplies(replyToken, state, seen, checkedAt);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+  }
+
   const std::shared_ptr<const HybridClass>& HybridTorqSpecSwift::Class::get() {
     static const auto hybridClass = HybridClass::create<Class>([](HybridClass& clazz) {
       clazz.registerStaticHybridMethod("getState", &HybridTorqSpecSwift::getState);
@@ -130,6 +202,14 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("getAnnouncements", &HybridTorqSpecSwift::getAnnouncements);
       clazz.registerStaticHybridMethod("setAnnouncements", &HybridTorqSpecSwift::setAnnouncements);
       clazz.registerStaticHybridMethod("dismissAnnouncement", &HybridTorqSpecSwift::dismissAnnouncement);
+      clazz.registerStaticHybridMethod("getDeviceInfo", &HybridTorqSpecSwift::getDeviceInfo);
+      clazz.registerStaticHybridMethod("captureScreenshot", &HybridTorqSpecSwift::captureScreenshot);
+      clazz.registerStaticHybridMethod("queueFeedback", &HybridTorqSpecSwift::queueFeedback);
+      clazz.registerStaticHybridMethod("getQueuedFeedback", &HybridTorqSpecSwift::getQueuedFeedback);
+      clazz.registerStaticHybridMethod("dropQueuedFeedback", &HybridTorqSpecSwift::dropQueuedFeedback);
+      clazz.registerStaticHybridMethod("readQueuedScreenshot", &HybridTorqSpecSwift::readQueuedScreenshot);
+      clazz.registerStaticHybridMethod("getSentFeedback", &HybridTorqSpecSwift::getSentFeedback);
+      clazz.registerStaticHybridMethod("recordFeedbackReplies", &HybridTorqSpecSwift::recordFeedbackReplies);
     });
     return hybridClass;
   }

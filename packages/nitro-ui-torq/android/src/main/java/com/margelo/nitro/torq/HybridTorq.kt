@@ -88,5 +88,32 @@ class HybridTorq : HybridTorqSpec() {
     override fun dismissAnnouncement(id: String) {
       TorqRuntime.store?.dismissAnnouncement(id)
     }
+
+    override fun getDeviceInfo(): String = TorqScreen.deviceInfoJson()
+
+    override fun captureScreenshot(maxEdge: Double, quality: Double): String {
+      val store = TorqRuntime.store ?: return ""
+      if (!maxEdge.isFinite() || !quality.isFinite()) return ""
+      return TorqScreen.capture(maxEdge.toInt(), quality, store.screenshotCaptureFile)
+    }
+
+    override fun queueFeedback(reportJson: String, screenshotPath: String): String =
+      TorqRuntime.store?.queueFeedback(reportJson, screenshotPath) ?: ""
+
+    override fun getQueuedFeedback(): String = TorqRuntime.store?.queuedFeedbackJson() ?: "[]"
+
+    override fun dropQueuedFeedback(id: String, number: Double, replyToken: String) {
+      TorqRuntime.store?.dropQueuedFeedback(id, if (number.isFinite()) number.toInt() else 0, replyToken)
+    }
+
+    override fun readQueuedScreenshot(id: String): ArrayBuffer =
+      ArrayBuffer.copy(TorqRuntime.store?.readQueuedScreenshot(id) ?: ByteArray(0))
+
+    override fun getSentFeedback(): String = TorqRuntime.store?.sentFeedbackJson() ?: "[]"
+
+    override fun recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double) {
+      if (!seen.isFinite() || !checkedAt.isFinite()) return
+      TorqRuntime.store?.recordFeedbackReplies(replyToken, state, seen.toInt(), checkedAt.toLong())
+    }
   }
 }
