@@ -195,6 +195,20 @@ test.describe('a report', () => {
     else expect(box.y).toBeGreaterThan(first.y)
   })
 
+  test('beside the list, the report’s pane fades at the bottom while there is more below the fold', async ({
+    page,
+  }) => {
+    test.skip(!isWide(page), 'the split view starts at 1,024 px')
+    await go(page, '/feedback/my-app/9')
+    const pane = page.locator('[data-slot="inbox-split"] > div').last()
+    const fade = pane.locator('[data-slot="scroll-fade"]')
+    // At 800 px the device fields run past the fold, under the screenshot.
+    await expect(fade).toHaveAttribute('data-more', 'true')
+    await pane.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+    await expect(fade).not.toHaveAttribute('data-more')
+    await expect(page.getByText('Install', { exact: true })).toBeInViewport()
+  })
+
   test('the lightbox closes with Escape, with a click outside and with its button', async ({ page }) => {
     await go(page, '/feedback/my-app/9')
     const shot = page.getByRole('button', { name: 'Open screenshot' })

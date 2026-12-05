@@ -20,6 +20,7 @@ import { PanelError, StaleRow } from '@/components/notices'
 import { Panel } from '@/components/panel'
 import { Region } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
+import { ScrollFade } from '@/components/scroll-fade'
 import { Bar } from '@/components/skeletons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -221,6 +222,8 @@ function ItemsPage({ mode }: { mode: 'inbox' | 'feedback' }) {
 
   // ---- Keys in the list ----
   const box = useRef<HTMLDivElement | null>(null)
+  // The report's pane scrolls on its own; its fade says when there is more below the fold.
+  const detailPane = useRef<HTMLDivElement | null>(null)
   const [carried] = useState(() => {
     const key = carriedFocus
     carriedFocus = null
@@ -505,7 +508,7 @@ function ItemsPage({ mode }: { mode: 'inbox' | 'feedback' }) {
             <div className="flex h-11 flex-none items-center border-b border-border px-3">{filterGroup}</div>
             {rows}
           </div>
-          <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+          <div ref={detailPane} className="min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
             {selected ? (
               <ItemDetail
                 key={rowKey(selected)}
@@ -519,6 +522,7 @@ function ItemsPage({ mode }: { mode: 'inbox' | 'feedback' }) {
                 onResolved={moveOn}
               />
             ) : null}
+            <ScrollFade pane={detailPane} />
           </div>
         </Panel>
       </Region>
