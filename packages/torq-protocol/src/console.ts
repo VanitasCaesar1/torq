@@ -446,6 +446,63 @@ export interface UpdateItemRequest {
 export type CheckSettingsResponse = CheckSetting[]
 export type PutCheckSettingsRequest = CheckSetting[]
 
+// ---- Announcements ------------------------------------------------------------------------------------------------
+
+/** What an announcement may hold, which `POST /v1/dash/announcements` enforces. */
+export const ANNOUNCEMENT_LIMITS = { title: 80, body: 500, url: 500 } as const
+
+/** An announcement as the console reads it: the `announcements` columns in camelCase, and who made it. */
+export interface DashAnnouncement {
+  id: string
+  appId: string
+  /** Null for both platforms. */
+  platform: Platform | null
+  /** Null for every channel. */
+  channel: string | null
+  /** `<version>[/<build>]`; the announcement reaches binaries at or above it. Null for every binary. */
+  minBinaryVersion: string | null
+  title: string
+  body: string
+  /** An `https:` link, or null. */
+  url: string | null
+  startsAt: string
+  /** Null when it has no end. */
+  endsAt: string | null
+  /** `user:<id>`, `admin-token` or `svc:<id>`. */
+  createdBy: string
+  /** The member's name for a `user:` author that still exists, and "Admin token" for the admin token. */
+  createdByName: string | null
+  createdAt: string
+}
+
+/**
+ * `GET /v1/dash/announcements?appId&show=current|ended&before=&limit=`. `current` (ends after now: showing and scheduled)
+ * is ordered `startsAt` newest first, then `id`; `ended` is ordered `endsAt` newest first, then `id`. `next` is the
+ * `before` for the page after this one, or null on the last page.
+ */
+export interface AnnouncementsResponse {
+  announcements: DashAnnouncement[]
+  next: string | null
+}
+
+/** `GET /v1/dash/announcements/:id`, and what `POST /v1/dash/announcements` and `…/:id/end` return. */
+export interface AnnouncementResponse {
+  announcement: DashAnnouncement
+}
+
+/** `POST /v1/dash/announcements`. `startsAt` defaults to now and `endsAt` to no end; times are ISO 8601 with a zone. */
+export interface CreateAnnouncementRequest {
+  appId: string
+  title: string
+  body: string
+  url?: string | null
+  platform?: Platform | null
+  channel?: string | null
+  minBinaryVersion?: string | null
+  startsAt?: string | null
+  endsAt?: string | null
+}
+
 /** An item as a dry run would leave it. `number` is null for an item that does not exist yet. */
 export interface PlannedItem {
   appId: string

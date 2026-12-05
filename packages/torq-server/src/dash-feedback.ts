@@ -23,7 +23,7 @@ const ERASE_ROUND = 500
 const ERASE_ROUNDS = 10
 
 /** A member's replies are authored `user:<id>`; a token's are its actor (`admin-token`, `svc:<id>`). */
-function authorOf(principal: DashContext['principal']): string {
+export function authorOf(principal: DashContext['principal']): string {
   return principal.kind === 'session' || principal.kind === 'personal' ? `user:${principal.userId}` : actorOf(principal)
 }
 
