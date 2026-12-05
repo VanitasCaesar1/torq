@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { ConsoleApi } from '../api'
 import type { ParsedCommand } from '../args'
-import { findAppRoot, readAdminTokenOnly, readTorqConfig } from '../config'
+import { findAppRoot, readAdminTokenOnly, readTorqConfig, torqJsonPath } from '../config'
 import type { Context } from '../context'
 import { CliError, HttpError } from '../errors'
 import type { WranglerRunner } from './deploy'
@@ -76,6 +76,12 @@ async function storeResendKey(ctx: Context, deps: ConsoleDeps): Promise<void> {
     throw new CliError('standard input holds more than a key. Pipe in the Resend API key alone')
   }
   const root = findAppRoot(ctx.cwd)
+  if ((await Bun.file(torqJsonPath(root)).exists()) && (await readTorqConfig(root)).target === 'docker') {
+    throw new CliError(
+      'this app runs on Docker, where the key is a setting, not a Worker secret. Set RESEND_API_KEY in .torq/docker/.env ' +
+        '(`torq deploy` keeps it), copy the folder to the host and run `docker compose up -d`',
+    )
+  }
   const consoleDir = join(root, '.torq/console')
   if (!(await Bun.file(join(consoleDir, 'wrangler.jsonc')).exists())) {
     throw new CliError('the console Worker is not deployed from this folder yet. Run `torq deploy` first')

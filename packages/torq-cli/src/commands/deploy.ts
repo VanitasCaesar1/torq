@@ -15,6 +15,10 @@ import { stringOption, type ParsedCommand } from "../args";
 import type { Context } from "../context";
 import { CliError } from "../errors";
 import { consoleConfig, consoleDomain, deviceConfig, parseDomain } from "../wrangler-config";
+import { androidManifestBlock, infoPlistBlock } from "../native-blocks";
+import { runDockerDeploy } from "./deploy-docker";
+
+export { androidManifestBlock, infoPlistBlock };
 
 export const WRANGLER = "wrangler@4.170.0";
 
@@ -156,38 +160,20 @@ async function secretNames(run: WranglerRunner, cwd: string, step: string): Prom
   }
 }
 
-export function infoPlistBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
-  return [
-    "<key>Torq</key>",
-    "<dict>",
-    "  <key>Server</key>",
-    `  <string>${server}</string>`,
-    "  <key>AppId</key>",
-    `  <string>${config.appId}</string>`,
-    "  <key>Channel</key>",
-    `  <string>${config.channel}</string>`,
-    "  <key>PublicKeys</key>",
-    "  <array>",
-    ...publicKeys.map((key) => `    <string>${key}</string>`),
-    "  </array>",
-    "</dict>",
-  ].join("\n");
-}
-
-export function androidManifestBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
-  return [
-    `<meta-data android:name="dev.torq.SERVER" android:value="${server}" />`,
-    `<meta-data android:name="dev.torq.APP_ID" android:value="${config.appId}" />`,
-    `<meta-data android:name="dev.torq.CHANNEL" android:value="${config.channel}" />`,
-    `<meta-data android:name="dev.torq.PUBLIC_KEYS" android:value="${publicKeys.join(",")}" />`,
-  ].join("\n");
-}
-
 const WORKERS_DEV_URL = /https:\/\/\S+\.workers\.dev/;
 
-export async function runDeploy(ctx: Context, deps: DeployDeps, options: DeployOptions = {}): Promise<void> {
+/**
+ * `deps` may be a function so that a Docker deploy, which needs no bundled Workers, never looks for them.
+ */
+export async function runDeploy(
+  ctx: Context,
+  depsOrLoad: DeployDeps | (() => DeployDeps),
+  options: DeployOptions = {},
+): Promise<void> {
   const root = findAppRoot(ctx.cwd);
   const config = await readTorqConfig(root);
+  if (config.target === "docker") return runDockerDeploy(ctx, options);
+  const deps = typeof depsOrLoad === "function" ? depsOrLoad() : depsOrLoad;
   const { run } = deps;
   const { domain } = options;
   const database = config.workerName;

@@ -106,7 +106,7 @@ test("pinState and doctor tell missing, not imported, current and stale apart", 
 test("init --no-pin skips the pin; plain init without installed packages notes it and still succeeds", async () => {
   const skipped = await makeApp();
   const a = makeContext(skipped);
-  await runInit(a.ctx, true);
+  await runInit(a.ctx, { noPin: true });
   expect(a.lines.join("\n")).toContain("Skipped the framework pin");
 
   const bare = await makeApp();

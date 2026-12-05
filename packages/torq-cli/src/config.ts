@@ -1,4 +1,6 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Context } from "./context";
 import { CliError } from "./errors";
@@ -10,7 +12,11 @@ export interface TorqConfig {
   workerName: string;
   /** The console Worker's URL. `torq deploy` writes it. */
   console?: string;
+  /** Where the server runs. Missing means `cloudflare`. */
+  target?: DeployTarget;
 }
+
+export type DeployTarget = "cloudflare" | "docker";
 
 export interface AppJson {
   name: string;
@@ -52,7 +58,7 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   const file = Bun.file(torqJsonPath(root));
   if (!(await file.exists())) throw new CliError("torq.json not found. Run `torq init` first");
   const raw = (await file.json()) as Record<string, unknown>;
-  const { appId, channel, server, workerName, console: consoleUrl } = raw;
+  const { appId, channel, server, workerName, console: consoleUrl, target } = raw;
   if (typeof appId !== "string" || !SLUG.test(appId)) throw new CliError("torq.json: appId must match [a-z0-9-]{1,64}");
   if (typeof channel !== "string" || !SLUG.test(channel)) {
     throw new CliError("torq.json: channel must match [a-z0-9-]{1,64}");
@@ -62,12 +68,16 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   if (consoleUrl !== undefined && consoleUrl !== null && typeof consoleUrl !== "string") {
     throw new CliError("torq.json: console must be a string");
   }
+  if (target !== undefined && target !== "cloudflare" && target !== "docker") {
+    throw new CliError('torq.json: target must be "cloudflare" or "docker"');
+  }
   return {
     appId,
     channel,
     server: server ? server.replace(/\/+$/, "") : null,
     workerName,
     ...(consoleUrl ? { console: consoleUrl.replace(/\/+$/, "") } : {}),
+    ...(target ? { target } : {}),
   };
 }
 
@@ -104,6 +114,14 @@ export async function readAdminTokenOnly(root: string, ctx: Pick<Context, "env">
   const token = await findAdminToken(root, ctx);
   if (token) return token;
   throw new CliError("no admin token: set TORQ_ADMIN_TOKEN or run `torq deploy` to create .torq/admin-token");
+}
+
+/** `.torq/admin-token`, created with 32 random bytes (owner-only) when it is missing. Returns the token. */
+export async function ensureAdminToken(root: string): Promise<string> {
+  const file = join(root, ".torq/admin-token");
+  await mkdir(dirname(file), { recursive: true });
+  if (!(await Bun.file(file).exists())) await writeFile(file, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
+  return (await Bun.file(file).text()).trim();
 }
 
 /**

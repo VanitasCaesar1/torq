@@ -567,3 +567,11 @@ test("config blocks", () => {
   expect(infoPlistBlock(config, "https://s", ["k1:AAA", "k2:BBB"])).toContain("<string>k2:BBB</string>");
   expect(androidManifestBlock(config, "https://s", ["k1:AAA", "k2:BBB"])).toContain('android:value="k1:AAA,k2:BBB"');
 });
+
+test("a Cloudflare deploy keeps target in torq.json", async () => {
+  const { root, ctx, server } = await setup({ health: healthOf({ ok: true, schema: 2 }) });
+  const config = await readTorqConfig(root);
+  await writeTorqConfig(root, { ...config, server: "https://old.example.workers.dev", target: "cloudflare" });
+  await runDeploy(ctx, { run: fakeWrangler(), server });
+  expect((await readTorqConfig(root)).target).toBe("cloudflare");
+});

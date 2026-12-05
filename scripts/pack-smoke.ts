@@ -1,6 +1,7 @@
 /**
  * Install smoke test: installs the packed tarballs into a fresh NitroUI app the way a user would,
- * then runs the type check, `torq init`, `torq doctor`, `torq publish --dry-run` and `nitro-ui prepare`.
+ * then runs the type check, `torq init`, `torq doctor`, `torq publish --dry-run` and `nitro-ui prepare`, and
+ * writes a Docker target's folder with `torq init --target docker` and `torq deploy`.
  * Nothing is published; a local `wrangler dev` server stands in for the user's Worker.
  *
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack]
@@ -116,6 +117,20 @@ export const Wrapped = TorqProvider;
     assert(doctor.includes("framework id"), `doctor ${platform} prints the framework id`);
     await sh(`torq publish --dry-run ${platform}`, [torq, "publish", "--platform", platform, "--dry-run"], { cwd: APP, env });
   }
+  // The Docker target's templates are inside the packed CLI: init and deploy write the folder without a build or a login.
+  const dockerApp = join(WORK, "docker-app");
+  await mkdir(dockerApp, { recursive: true });
+  await writeFile(join(dockerApp, "app.json"), JSON.stringify({ name: "DockerApp" }));
+  await sh("torq init --target docker", [torq, "init", "--no-pin", "--target", "docker", "--server-url", "https://torq.example.com"], { cwd: dockerApp });
+  await sh("torq deploy (docker)", [torq, "deploy"], { cwd: dockerApp });
+  const folder = join(dockerApp, ".torq/docker");
+  for (const file of ["compose.yaml", "Caddyfile", ".env"]) assert(existsSync(join(folder, file)), `torq deploy wrote .torq/docker/${file}`);
+  const envText = await readFile(join(folder, ".env"), "utf8");
+  assert(/^TORQ_PUBLIC_URL=https:\/\/torq\.example\.com$/m.test(envText), ".env has the public URL");
+  assert(!envText.includes("TORQ_VERSION=dev"), "the packed CLI writes its own version as TORQ_VERSION, not dev");
+  const dockerConfig = JSON.parse(await readFile(join(dockerApp, "torq.json"), "utf8")) as Record<string, unknown>;
+  assert(dockerConfig.target === "docker" && dockerConfig.console === "https://torq.example.com", "torq.json keeps target and console");
+
   console.log("\npack smoke test passed");
 } finally {
   server?.stop();
