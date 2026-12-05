@@ -377,15 +377,31 @@ describe('which apps take feedback', () => {
 })
 
 describe('limits', () => {
+  /**
+   * Runs a burst against a per-minute limit inside one window. The local rate limiter's windows are aligned to the clock
+   * (Cloudflare's are too), so a burst that crosses a minute starts a new count halfway and the last request isn't
+   * limited. That run is thrown away and the burst repeated once, in the minute that has just begun, which it can't
+   * cross. Each burst makes its own install or IP.
+   */
+  async function inOneMinute<T>(burst: () => Promise<T>): Promise<T> {
+    const minute = () => Math.floor(Date.now() / 60_000)
+    const start = minute()
+    const result = await burst()
+    return minute() === start ? result : burst()
+  }
+
   it('lets one install send 5 reports a minute and answers the 6th with 429, writing nothing', async () => {
     const appId = await app()
-    const install = installId()
-    for (let i = 0; i < 5; i += 1) {
-      const response = await send(appId, { report: reportOf(appId, { installId: install }) })
-      expect(response.status, `report ${i + 1}`).toBe(200)
-    }
-    const before = await everything()
-    const sixth = await send(appId, { report: reportOf(appId, { installId: install }), screenshot: { bytes: png() } })
+    const { before, sixth } = await inOneMinute(async () => {
+      const install = installId()
+      for (let i = 0; i < 5; i += 1) {
+        const response = await send(appId, { report: reportOf(appId, { installId: install }) })
+        expect(response.status, `report ${i + 1}`).toBe(200)
+      }
+      const before = await everything()
+      const sixth = await send(appId, { report: reportOf(appId, { installId: install }), screenshot: { bytes: png() } })
+      return { before, sixth }
+    })
     expect(await error(sixth)).toEqual({ status: 429, error: 'rate_limited' })
     expect(await everything()).toEqual(before)
     // Another install is not held up by it.
@@ -394,10 +410,12 @@ describe('limits', () => {
 
   it('lets one IP send 10 reports a minute and answers the 11th with 429, writing nothing', async () => {
     const appId = await app()
-    const ip = freshIp()
-    for (let i = 0; i < 10; i += 1) expect((await send(appId, { ip })).status, `report ${i + 1}`).toBe(200)
-    const before = await everything()
-    const eleventh = await send(appId, { ip, screenshot: { bytes: png() } })
+    const { before, eleventh } = await inOneMinute(async () => {
+      const ip = freshIp()
+      for (let i = 0; i < 10; i += 1) expect((await send(appId, { ip })).status, `report ${i + 1}`).toBe(200)
+      const before = await everything()
+      return { before, eleventh: await send(appId, { ip, screenshot: { bytes: png() } }) }
+    })
     expect(await error(eleventh)).toEqual({ status: 429, error: 'rate_limited' })
     expect(await everything()).toEqual(before)
     // Another IP is not held up by it.
@@ -406,10 +424,12 @@ describe('limits', () => {
 
   it('refuses a flood from one IP before it reads the body', async () => {
     const appId = await app()
-    const ip = freshIp()
-    for (let i = 0; i < 10; i += 1) await send(appId, { ip })
-    // Not even valid multipart: the IP limit answers first.
-    const response = await send(appId, { ip, raw: { body: 'junk', type: 'text/plain' } })
+    const response = await inOneMinute(async () => {
+      const ip = freshIp()
+      for (let i = 0; i < 10; i += 1) await send(appId, { ip })
+      // Not even valid multipart: the IP limit answers first.
+      return send(appId, { ip, raw: { body: 'junk', type: 'text/plain' } })
+    })
     expect(response.status).toBe(429)
   })
 
