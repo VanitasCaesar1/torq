@@ -66,7 +66,7 @@ export const withOpenAlert = async (page: Page): Promise<void> => {
     await route.fulfill({ response, json: body })
   })
   await patchRelease(page, IDS.NEW, (body) => {
-    body.openAlert = { number: 12 }
+    body.openAlert = { number: 12, autoPausedAt: null }
   })
 }
 

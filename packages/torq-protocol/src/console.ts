@@ -118,9 +118,9 @@ export interface ReleaseResponse {
   release: DashRelease
   /**
    * The release's newest alert that is open or acknowledged, or null. `autoPausedAt` is when the failure-rate check
-   * paused the release for this alert, if it did; the Unpause dialog says so.
+   * paused the release for this alert, or null if it didn't; the Unpause dialog says so.
    */
-  openAlert: { number: number; autoPausedAt?: string | null } | null
+  openAlert: { number: number; autoPausedAt: string | null } | null
   summary: ReleaseSummary
   days: ReleaseDay[]
   events: AuditEntry[]
