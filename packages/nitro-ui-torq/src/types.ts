@@ -12,6 +12,9 @@ export type TorqNative = Pick<
   | 'stageUpdate'
   | 'resetToEmbedded'
   | 'hasFont'
+  | 'getAnnouncements'
+  | 'setAnnouncements'
+  | 'dismissAnnouncement'
 >
 
 export type EventType = 'downloaded' | 'applied' | 'active' | 'failed' | 'js_error' | 'hook_not_run'
@@ -54,7 +57,24 @@ export interface TorqState {
   config: TorqConfig
 }
 
+/** A message for the app's users, sent with the launch response. */
+export interface Announcement {
+  id: string
+  title: string
+  body: string
+  /** An `https:` link; left out when there is none. */
+  url?: string
+  /** When it stops showing, as ISO 8601 text; left out when it has no end. */
+  endsAt?: string
+}
+
+interface LaunchAnswer {
+  eventsAccepted: boolean
+  /** Left out when no announcement matches the device, and by servers older than announcements. */
+  announcements?: Announcement[]
+}
+
 export type LaunchResponse =
-  | { action: 'none'; eventsAccepted: boolean }
-  | { action: 'rollBackToEmbedded'; eventsAccepted: boolean }
-  | { action: 'update'; manifest: string; signature: string; bundleUrl: string; eventsAccepted: boolean }
+  | ({ action: 'none' } & LaunchAnswer)
+  | ({ action: 'rollBackToEmbedded' } & LaunchAnswer)
+  | ({ action: 'update'; manifest: string; signature: string; bundleUrl: string } & LaunchAnswer)

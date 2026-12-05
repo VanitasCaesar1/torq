@@ -80,6 +80,8 @@ export interface LaunchCheckOptions {
   clearTimeout?: (handle: any) => void
   /** Epoch milliseconds; defaults to `Date.now`. */
   now?: () => number
+  /** Called after the launch response's announcements were stored, so a mounted banner can read them. */
+  onAnnouncements?: () => void
 }
 
 interface ParsedManifest {
@@ -160,6 +162,7 @@ export async function checkForUpdate(options: LaunchCheckOptions): Promise<void>
     const answer = (await response.json()) as LaunchResponse
 
     if (answer.eventsAccepted) dropSent()
+    storeAnnouncements(options, answer)
     if (answer.action === 'rollBackToEmbedded') {
       native.resetToEmbedded()
     } else if (answer.action === 'update') {
@@ -167,6 +170,22 @@ export async function checkForUpdate(options: LaunchCheckOptions): Promise<void>
     }
   } catch {
     // Network and server errors never block a launch.
+  }
+}
+
+/**
+ * Hands the response's announcements to native, an empty list when it has none. A failed launch never reaches this, so
+ * the stored ones stay. It has its own try/catch and runs before the update is applied: an announcement problem can
+ * neither stop nor change what happens to the update.
+ */
+function storeAnnouncements(options: LaunchCheckOptions, answer: LaunchResponse): void {
+  try {
+    const list = answer.announcements
+    if (list !== undefined && !Array.isArray(list)) return
+    options.native.setAnnouncements(JSON.stringify(list ?? []))
+    options.onAnnouncements?.()
+  } catch {
+    // Announcements are optional.
   }
 }
 

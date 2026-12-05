@@ -60,6 +60,9 @@ private fun handle(request: JSONObject): Any? {
     "resetToEmbedded" -> s.resetToEmbedded()
     "stageUpdate" ->
       s.stageUpdate(request.getString("manifest"), request.getString("signature"), Base64.getDecoder().decode(request.getString("bundleBase64")), request.getString("frameworkId"))
+    "getAnnouncements" -> s.announcementsJson()
+    "setAnnouncements" -> s.setAnnouncements(request.getString("json"))
+    "dismissAnnouncement" -> s.dismissAnnouncement(request.getString("id"))
     "getState" -> s.stateJson()
     "inspect" -> JSONObject().put("loaded", s.loaded ?: JSONObject.NULL).put("launchRan", s.launchRan)
     else -> error("unknown op $op")

@@ -78,6 +78,9 @@ func handle(_ request: [String: Any]) throws -> Any {
     return store.stageUpdate(
       manifest: request["manifest"] as! String, signature: request["signature"] as! String, bundle: bundle,
       frameworkId: request["frameworkId"] as! String)
+  case "getAnnouncements": return store.announcementsJson()
+  case "setAnnouncements": store.setAnnouncements(request["json"] as! String); return NSNull()
+  case "dismissAnnouncement": store.dismissAnnouncement(request["id"] as! String); return NSNull()
   case "getState": return store.stateJson()
   case "inspect": return ["loaded": store.loaded as Any? ?? NSNull(), "launchRan": store.launchRan] as [String: Any]
   default: throw NSError(domain: "torq-device", code: 2, userInfo: [NSLocalizedDescriptionKey: "unknown op"])

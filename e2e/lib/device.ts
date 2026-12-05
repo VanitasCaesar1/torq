@@ -109,6 +109,13 @@ export class Device {
         call("resetToEmbedded", {});
       },
       hasFont: (name) => fonts.has(name),
+      getAnnouncements: () => call("getAnnouncements", {}) as string,
+      setAnnouncements: (json) => {
+        call("setAnnouncements", { json });
+      },
+      dismissAnnouncement: (id) => {
+        call("dismissAnnouncement", { id });
+      },
     };
   }
 

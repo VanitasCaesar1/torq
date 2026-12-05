@@ -4,6 +4,7 @@ import { checkForUpdate, createHealthGate, type HealthGate } from './launch'
 import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
 import { reload } from './reload'
+import { announcementStore } from './useTorqAnnouncements'
 import { setReportSink } from './report'
 
 let started = false
@@ -66,6 +67,7 @@ export function TorqProvider({ children }: { children: ReactNode }) {
       frameworkId: frameworkId(),
       hasHybridClass: (key) => nitroProxy().hasHybridClass(key),
       hasImage: (name) => nitroProxy().getHybridClass('renderer.ImageFactory').hasResource(name),
+      onAnnouncements: () => announcementStore().refresh(),
     })
   }, [release])
 
