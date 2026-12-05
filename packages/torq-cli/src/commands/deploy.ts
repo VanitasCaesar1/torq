@@ -1,13 +1,17 @@
 import { randomBytes } from "node:crypto";
-import { cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig, type TorqConfig } from "../config";
+import { ensureAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig, type TorqConfig } from "../config";
 import { stringOption, type ParsedCommand } from "../args";
 import type { Context } from "../context";
 import { CliError } from "../errors";
 import { consoleConfig, consoleDomain, deviceConfig, parseDomain } from "../wrangler-config";
+import { androidManifestBlock, infoPlistBlock } from "../native-blocks";
+import { runDockerDeploy } from "./deploy-docker";
+
+export { androidManifestBlock, infoPlistBlock };
 
 export const WRANGLER = "wrangler@4.170.0";
 
@@ -128,38 +132,20 @@ function failure(step: string, result: RunResult): CliError {
 
 const R2_NOT_ENABLED = /enable R2|R2.*(not|isn't).*enabled|\b10042\b/i;
 
-export function infoPlistBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
-  return [
-    "<key>Torq</key>",
-    "<dict>",
-    "  <key>Server</key>",
-    `  <string>${server}</string>`,
-    "  <key>AppId</key>",
-    `  <string>${config.appId}</string>`,
-    "  <key>Channel</key>",
-    `  <string>${config.channel}</string>`,
-    "  <key>PublicKeys</key>",
-    "  <array>",
-    ...publicKeys.map((key) => `    <string>${key}</string>`),
-    "  </array>",
-    "</dict>",
-  ].join("\n");
-}
-
-export function androidManifestBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
-  return [
-    `<meta-data android:name="dev.torq.SERVER" android:value="${server}" />`,
-    `<meta-data android:name="dev.torq.APP_ID" android:value="${config.appId}" />`,
-    `<meta-data android:name="dev.torq.CHANNEL" android:value="${config.channel}" />`,
-    `<meta-data android:name="dev.torq.PUBLIC_KEYS" android:value="${publicKeys.join(",")}" />`,
-  ].join("\n");
-}
-
 const WORKERS_DEV_URL = /https:\/\/\S+\.workers\.dev/;
 
-export async function runDeploy(ctx: Context, deps: DeployDeps, options: DeployOptions = {}): Promise<void> {
+/**
+ * `deps` may be a function so that a Docker deploy, which needs no bundled Workers, never looks for them.
+ */
+export async function runDeploy(
+  ctx: Context,
+  depsOrLoad: DeployDeps | (() => DeployDeps),
+  options: DeployOptions = {},
+): Promise<void> {
   const root = findAppRoot(ctx.cwd);
   const config = await readTorqConfig(root);
+  if (config.target === "docker") return runDockerDeploy(ctx, options);
+  const deps = typeof depsOrLoad === "function" ? depsOrLoad() : depsOrLoad;
   const { run } = deps;
   const { domain } = options;
   const database = config.workerName;
@@ -253,11 +239,7 @@ export async function runDeploy(ctx: Context, deps: DeployDeps, options: DeployO
     consoleUrl = urlOf(consoleDeployed, "console Worker");
   }
 
-  const tokenFile = join(root, ".torq/admin-token");
-  if (!(await Bun.file(tokenFile).exists())) {
-    await writeFile(tokenFile, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
-  }
-  const token = (await Bun.file(tokenFile).text()).trim();
+  const token = await ensureAdminToken(root);
   const secret = await run(["secret", "put", "TORQ_ADMIN_TOKEN"], { cwd: serverDir, stdin: token });
   if (secret.code !== 0) throw failure("secret put", secret);
   const consoleSecret = await run(["secret", "put", "TORQ_ADMIN_TOKEN"], { cwd: consoleDir, stdin: token });
