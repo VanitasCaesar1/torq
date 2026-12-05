@@ -548,7 +548,7 @@ describe('what a run costs with notifications', () => {
     const device = {
       fetch: (...args: Parameters<Fetcher['fetch']>) => {
         services += 1
-        return env.DEVICE.fetch(...args)
+        return (env.DEVICE as Fetcher).fetch(...args)
       },
     } as unknown as Fetcher
     let fetches = 0
