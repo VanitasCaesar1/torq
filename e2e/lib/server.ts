@@ -1,11 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  COMPATIBILITY_DATE,
+  consoleConfig,
+  consoleWorkerName,
+  deviceConfig,
+} from "../../packages/torq-cli/src/wrangler-config";
 import { LOGS, REPO, WORK, WRANGLER } from "./paths";
 import { freePort, killTree, must, run, waitFor } from "./util";
 
 export interface LocalServer {
+  /** The one origin that reaches both Workers (see router-worker.ts). */
   url: string;
+  /** The console Worker's URL. The harness's router serves both Workers from `url`, so this is the same origin. */
+  consoleUrl: string;
   token: string;
   stop(): void;
 }
@@ -17,47 +26,71 @@ export async function buildPackages(): Promise<void> {
 }
 
 /**
- * Starts the built worker with `wrangler dev --local`: local D1 with the real migration applied
- * and local R2, both persisted under the work directory. Nothing is deployed anywhere.
+ * Starts both built Workers with one `wrangler dev --local`: the same D1 database (with the real migrations applied)
+ * and R2 bucket, persisted under the work directory, the console Worker's assets, and the DEVICE service binding.
+ * Only the first config is served over HTTP, so that is a test-only router (`router-worker.ts`). Nothing is deployed.
  */
 export async function startServer(): Promise<LocalServer> {
   const dir = join(WORK, "server");
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   await cp(join(REPO, "packages/torq-server/dist/worker.js"), join(dir, "worker.js"));
+  await cp(join(REPO, "packages/torq-server/dist/console.js"), join(dir, "console.js"));
+  await cp(join(REPO, "packages/torq-server/assets"), join(dir, "assets"), { recursive: true });
   await cp(join(REPO, "packages/torq-server/migrations"), join(dir, "migrations"), { recursive: true });
-  // The same config `torq deploy` writes, with a placeholder database id for the local database.
-  await Bun.write(
-    join(dir, "wrangler.jsonc"),
-    JSON.stringify({
-      name: "torq-e2e",
-      main: "worker.js",
-      compatibility_date: "2026-11-01",
-      d1_databases: [{ binding: "DB", database_name: "torq-e2e", database_id: "00000000-0000-0000-0000-000000000000", migrations_dir: "migrations" }],
-      r2_buckets: [{ binding: "BUNDLES", bucket_name: "torq-e2e-bundles" }],
-    }),
-  );
+  await cp(join(import.meta.dir, "router-worker.ts"), join(dir, "router.ts"));
+
+  const token = randomBytes(24).toString("hex");
+  // The same configs `torq deploy` writes, with a placeholder database id for the local database. A local server has no
+  // secret store, so both Workers' secrets are variables here.
+  const input = {
+    workerName: "torq-e2e",
+    databaseName: "torq-e2e",
+    databaseId: "00000000-0000-0000-0000-000000000000",
+    bucketName: "torq-e2e-bundles",
+  };
+  const configs = {
+    "router.jsonc": {
+      name: "torq-e2e-router",
+      main: "router.ts",
+      compatibility_date: COMPATIBILITY_DATE,
+      services: [
+        { binding: "DEVICE", service: input.workerName },
+        { binding: "CONSOLE", service: consoleWorkerName(input.workerName) },
+      ],
+    },
+    "device.jsonc": { ...deviceConfig(input), vars: { TORQ_ADMIN_TOKEN: token } },
+    "console.jsonc": {
+      ...consoleConfig(input),
+      vars: { TORQ_ADMIN_TOKEN: token, TORQ_AUTH_SECRET: randomBytes(32).toString("base64url") },
+    },
+  };
+  for (const [name, config] of Object.entries(configs)) await Bun.write(join(dir, name), JSON.stringify(config));
+
   const persist = join(dir, "state");
   const env = { WRANGLER_SEND_METRICS: "false", WRANGLER_LOG_PATH: join(LOGS, "wrangler-logs"), CI: "1", NO_COLOR: "1" };
-  await must([WRANGLER, "d1", "migrations", "apply", "DB", "--local", "--persist-to", persist], {
+  await must([WRANGLER, "d1", "migrations", "apply", "DB", "--local", "--persist-to", persist, "-c", "device.jsonc"], {
     cwd: dir,
     env,
     log: join(LOGS, "wrangler-migrate.log"),
   });
 
-  const token = randomBytes(24).toString("hex");
   const port = await freePort();
   const inspector = await freePort();
   const logFile = Bun.file(join(LOGS, "wrangler-dev.log"));
   await Bun.write(logFile, "");
   const child = Bun.spawn(
-    [WRANGLER, "dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector), "--persist-to", persist, "--var", `TORQ_ADMIN_TOKEN:${token}`],
+    [
+      WRANGLER, "dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector),
+      "--persist-to", persist, "-c", "router.jsonc", "-c", "device.jsonc", "-c", "console.jsonc",
+    ],
     { cwd: dir, env: { ...process.env, ...env } as Record<string, string>, stdin: "ignore", stdout: Bun.file(join(LOGS, "wrangler-dev.log")), stderr: Bun.file(join(LOGS, "wrangler-dev.err.log")) },
   );
   const url = `http://127.0.0.1:${port}`;
-  const server: LocalServer = { url, token, stop: () => killTree(child.pid) };
+  const server: LocalServer = { url, consoleUrl: url, token, stop: () => killTree(child.pid) };
   try {
     await waitFor("wrangler dev to answer /v1/health", async () => (await fetch(`${url}/v1/health`)).ok, 120_000, 500);
+    await waitFor("the console Worker to answer", async () => (await fetch(`${url}/v1/health`, { headers: { "x-torq-worker": "console" } })).ok, 60_000, 500);
   } catch (error) {
     server.stop();
     throw error;

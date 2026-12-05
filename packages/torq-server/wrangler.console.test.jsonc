@@ -1,0 +1,20 @@
+{
+  "name": "torq-console-test",
+  "main": "src/console.ts",
+  // Older than the deployed 2026-11-01: the workerd that the test pool bundles supports dates up to 2026-08-22.
+  "compatibility_date": "2026-08-01",
+  // The console Worker always asks for Node compatibility. The device Worker asks for none.
+  "compatibility_flags": ["nodejs_compat"],
+  // The same database and bucket names as wrangler.test.jsonc, so both projects read the same data.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "torq-test", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "r2_buckets": [{ "binding": "BUNDLES", "bucket_name": "torq-test-bundles" }],
+  "services": [{ "binding": "DEVICE", "service": "torq-device-test" }],
+  "assets": {
+    "directory": "./assets",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/v1/*"]
+  }
+}

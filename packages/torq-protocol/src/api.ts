@@ -130,6 +130,8 @@ export interface InsightsResponse {
 export interface HealthResponse {
   ok: true;
   version: string;
+  /** The highest migration number the Worker was built with. A v4.1 server leaves it out, which counts as 2. */
+  schema?: number;
 }
 
 export const LIMITS = {

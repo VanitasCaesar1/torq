@@ -19,7 +19,7 @@ bun run test
 | Path                     | What it is                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------ |
 | `packages/torq-protocol` | The manifest format, signing and shared types. Private; bundled into the CLI.  |
-| `packages/torq-server`   | The Cloudflare Worker, with its D1 migrations. Private; bundled into the CLI.  |
+| `packages/torq-server`   | The device and console Workers, with the D1 migrations. Private; in the CLI.   |
 | `packages/torq-cli`      | The `torq` command, published to npm as `torq-cli`.                            |
 | `packages/nitro-ui-torq` | The NitroUI native module and `<TorqProvider>`, published as `nitro-ui-torq`.  |
 | `apps/docs`              | The documentation site (Next.js and Fumadocs).                                 |
@@ -29,13 +29,14 @@ bun run test
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push and pull request. Run the ones your change touches
+CI (`.github/workflows/ci.yml`) runs four jobs on every push and pull request. Run the ones your change touches
 before you open it:
 
 ```sh
-# linux: types and unit tests (the server's tests run in the Workers runtime)
+# linux: types and unit tests (the server's tests run in the Workers runtime), then the device Worker's size
 bun run typecheck
 bun run test
+bun run --cwd packages/torq-server size
 
 # macos: the native store and verification code
 swift test --package-path packages/nitro-ui-torq/tests/swift
@@ -52,7 +53,7 @@ and no Cloudflare account; [e2e/README.md](e2e/README.md) explains what it does.
 bun run e2e
 ```
 
-Run `bun e2e/run.ts --update-results` only when you mean to update the tracked `e2e/RESULTS.md`.
+The `e2e` job in CI runs the same command. Run `bun e2e/run.ts --update-results` only when you mean to update the tracked `e2e/RESULTS.md`.
 
 ## Changing how Torq works
 

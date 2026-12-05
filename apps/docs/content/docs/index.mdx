@@ -44,7 +44,7 @@ This writes `torq.json` and a P-256 signing key in `.torq/`, and adds `.torq/` t
 bunx torq deploy
 ```
 
-This creates the database, the bucket and the Worker in your Cloudflare account, and prints one config block for `Info.plist` and one for `AndroidManifest.xml`, filled with the server URL, app id, channel and public key.
+This creates the database, the bucket and two Workers (one for devices, one for the console) in your Cloudflare account, and prints one config block for `Info.plist` and one for `AndroidManifest.xml`, filled with the server URL, app id, channel and public key.
 
 </Step>
 <Step>

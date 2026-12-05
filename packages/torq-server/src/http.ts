@@ -11,7 +11,11 @@ export function errorResponse(code: ErrorCode, message: string): Response {
   return json({ error: code, message }, ERROR_CODES[code]);
 }
 
-/** Thrown inside handlers; `index.ts` turns it into the error shape. */
+export function methodNotAllowed(): Response {
+  return errorResponse("method_not_allowed", "method not allowed for this path");
+}
+
+/** Thrown inside handlers; the Worker entry turns it into the error shape. */
 export class HttpError extends Error {
   constructor(
     readonly code: ErrorCode,

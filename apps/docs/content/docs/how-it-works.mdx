@@ -27,7 +27,7 @@ device                                               │ POST launch   │ GET b
 ```
 
 - `nitro-ui-torq`: the native module and `<TorqProvider>` that apps install.
-- `torq-server`: a Cloudflare Worker with a D1 database and an R2 bucket.
+- `torq-server`: two Cloudflare Workers that share a D1 database and an R2 bucket. The device Worker is the one in the diagram and the one apps call. The console Worker serves the Torq Console.
 - `torq-cli`: the `torq` command.
 
 ## Compatibility

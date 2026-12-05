@@ -3,7 +3,7 @@
 The owner runs these commands. 0.1.0 was released with them on 2026-12-04.
 
 Packages: `nitro-ui-torq` and `torq-cli`. `torq-protocol` and `torq-server` are private. `torq-protocol` is bundled
-into `torq-cli`'s `dist/bin.js`, and the server Worker is bundled into `torq-cli/dist/server/worker.js`, so neither is
+into `torq-cli`'s `dist/bin.js`, and the server Workers are bundled into `torq-cli/dist/server/worker.js` and `console.js`, so neither is
 published and no published package depends on them. Both names were free on npm on 2026-12-04 (`npm view <name>`
 returns E404).
 

@@ -96,10 +96,29 @@ function sumRows(rows: Awaited<ReturnType<World["insights"]>>, releaseId: string
 
 async function serverBasics(): Promise<void> {
   section("server");
-  await check("GET /v1/health answers ok", async () => {
-    const body = (await (await fetch(`${server.url}/v1/health`)).json()) as { ok: boolean; version: string };
+  await check("GET /v1/health answers ok, with the version and the schema number", async () => {
+    const body = (await (await fetch(`${server.url}/v1/health`)).json()) as { ok: boolean; version: string; schema: number };
     assert(body.ok === true, JSON.stringify(body));
-    return `version ${body.version}`;
+    assert(Number.isInteger(body.schema) && body.schema >= 4, `schema in ${JSON.stringify(body)}`);
+    return `version ${body.version}, schema ${body.schema}`;
+  });
+  await check("the console Worker runs beside the device Worker: same build, its own routes", async () => {
+    const asConsole = { "x-torq-worker": "console" };
+    const device = (await (await fetch(`${server.url}/v1/health`)).json()) as { version: string; schema: number };
+    const console_ = (await (await fetch(`${server.url}/v1/health`, { headers: asConsole })).json()) as typeof device;
+    assertEqual(console_, { ok: true, ...device } as never, "console health equals the device Worker's");
+    // The console Worker has none of the device routes.
+    const launch = await fetch(`${server.url}/v1/launch`, { method: "POST", body: "{}", headers: asConsole });
+    assertEqual(launch.status, 404, "launch on the console Worker");
+    // Files come from its assets: the placeholder page, and the same page for a path the console routes itself.
+    for (const path of ["/", "/releases/anything"]) {
+      const page = await fetch(`${server.consoleUrl}${path}`);
+      assertEqual(page.status, 200, `GET ${path}`);
+      assert((await page.text()).includes("Torq Console"), `GET ${path} serves the placeholder page`);
+    }
+    // The router sends /v1/dash/* to the console Worker, which has no such route yet.
+    const dash = await fetch(`${server.consoleUrl}/v1/dash/me`);
+    assertEqual(dash.status, 404, "GET /v1/dash/me");
   });
   await check("admin routes refuse a missing or wrong token (401)", async () => {
     for (const headers of [{} as Record<string, string>, { authorization: "Bearer wrong" }]) {

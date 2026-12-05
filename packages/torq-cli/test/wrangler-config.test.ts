@@ -1,0 +1,104 @@
+import { expect, test } from 'bun:test'
+import { consoleConfig, consoleDomain, consoleWorkerName, deviceConfig, parseDomain } from '../src/wrangler-config'
+
+const input = {
+  workerName: 'torq',
+  databaseName: 'torq',
+  databaseId: 'db-1',
+  bucketName: 'torq-bundles',
+}
+
+test('the device Worker has the database, the bucket and no Node compatibility, assets or service binding', () => {
+  expect(deviceConfig(input)).toEqual({
+    name: 'torq',
+    main: 'worker.js',
+    compatibility_date: '2026-11-01',
+    d1_databases: [{ binding: 'DB', database_name: 'torq', database_id: 'db-1', migrations_dir: 'migrations' }],
+    r2_buckets: [{ binding: 'BUNDLES', bucket_name: 'torq-bundles' }],
+  })
+})
+
+test('the console Worker shares the database and bucket, binds the device Worker and serves assets', () => {
+  expect(consoleConfig(input)).toEqual({
+    name: 'torq-console',
+    main: 'console.js',
+    compatibility_date: '2026-11-01',
+    compatibility_flags: ['nodejs_compat'],
+    d1_databases: [{ binding: 'DB', database_name: 'torq', database_id: 'db-1' }],
+    r2_buckets: [{ binding: 'BUNDLES', bucket_name: 'torq-bundles' }],
+    services: [{ binding: 'DEVICE', service: 'torq' }],
+    assets: {
+      directory: 'assets',
+      binding: 'ASSETS',
+      not_found_handling: 'single-page-application',
+      run_worker_first: ['/v1/*'],
+    },
+  })
+})
+
+test('both Workers use the same database and bucket, and only the console asks for Node compatibility', () => {
+  const device = deviceConfig(input) as Record<string, any>
+  const console_ = consoleConfig(input) as Record<string, any>
+  expect(console_.d1_databases[0].database_id).toBe(device.d1_databases[0].database_id)
+  expect(console_.r2_buckets).toEqual(device.r2_buckets)
+  expect(device.compatibility_date).toBe(console_.compatibility_date)
+  expect(device).not.toHaveProperty('compatibility_flags')
+  expect(console_.compatibility_flags).toEqual(['nodejs_compat'])
+})
+
+test('the console Worker is named after the device Worker', () => {
+  expect(consoleWorkerName('my-app-ota')).toBe('my-app-ota-console')
+  const custom = { ...input, workerName: 'my-app-ota' }
+  expect((consoleConfig(custom) as { name: string }).name).toBe('my-app-ota-console')
+  expect((consoleConfig(custom) as { services: unknown[] }).services).toEqual([
+    { binding: 'DEVICE', service: 'my-app-ota' },
+  ])
+})
+
+test('a custom domain adds one custom_domain route per Worker, and none without it', () => {
+  expect(deviceConfig(input)).not.toHaveProperty('routes')
+  expect(consoleConfig(input)).not.toHaveProperty('routes')
+  const withDomain = { ...input, domain: 'torq.example.com' }
+  expect((deviceConfig(withDomain) as { routes: unknown }).routes).toEqual([
+    { pattern: 'torq.example.com', custom_domain: true },
+  ])
+  expect((consoleConfig(withDomain) as { routes: unknown }).routes).toEqual([
+    { pattern: 'console.torq.example.com', custom_domain: true },
+  ])
+  expect(consoleDomain('torq.example.com')).toBe('console.torq.example.com')
+})
+
+test('neither config ever sets TORQ_DEV or carries a secret', () => {
+  for (const config of [
+    deviceConfig({ ...input, domain: 'torq.example.com' }),
+    consoleConfig({ ...input, domain: 'torq.example.com' }),
+  ]) {
+    const text = JSON.stringify(config)
+    expect(text).not.toContain('TORQ_DEV')
+    expect(text).not.toContain('TORQ_ADMIN_TOKEN')
+    expect(text).not.toContain('TORQ_AUTH_SECRET')
+    expect(config).not.toHaveProperty('vars')
+  }
+})
+
+test('parseDomain keeps a bare host name, lower-cased', () => {
+  expect(parseDomain('torq.example.com')).toBe('torq.example.com')
+  expect(parseDomain(' Torq.Example.COM ')).toBe('torq.example.com')
+  expect(parseDomain('ota.my-app.co.uk')).toBe('ota.my-app.co.uk')
+})
+
+test('parseDomain refuses a URL, a path, a port, a wildcard and a bare word', () => {
+  for (const bad of [
+    'https://torq.example.com',
+    'torq.example.com/path',
+    'torq.example.com:8787',
+    '*.example.com',
+    'localhost',
+    '-torq.example.com',
+    'torq..example.com',
+    'torq example.com',
+    '',
+  ]) {
+    expect(() => parseDomain(bad)).toThrow(/--domain must be a host name/)
+  }
+})
