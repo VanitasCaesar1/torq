@@ -1,6 +1,6 @@
 // Email targets (dashboard.md, "Notifications"): the Resend call a run and Send test make, the address limit, the key's
 // whereabouts, and that email follows the outbox, retry, switched-off and severity rules of the other kinds.
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SEND_LIMIT } from '../src/checks/notify'
 import type { RunOptions } from '../src/checks/run'

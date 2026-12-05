@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { adminHeaders, browserCall, Client, clearAccounts, consoleCall, seedMember } from './console-helpers'
 import type { SeededMember } from './console-helpers'

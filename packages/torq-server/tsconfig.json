@@ -8,7 +8,7 @@
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-pool-workers/types"]
   },
   "include": ["src", "test", "vitest.config.ts"],
-  // The Docker entry runs under Bun and has its own project, `tsconfig.bun.json`.
-  "exclude": ["src/adapters", "src/bun.ts"],
+  // The Docker entry and the Bun test target run under Bun and have their own project, `tsconfig.bun.json`.
+  "exclude": ["src/adapters", "src/bun.ts", "test/target.bun.ts", "test/bun-preload.ts"],
   "references": [{ "path": "../torq-protocol" }]
 }

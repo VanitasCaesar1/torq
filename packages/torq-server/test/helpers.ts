@@ -1,6 +1,5 @@
-import { env } from "cloudflare:workers";
 import { canonicalManifest, sha256Hex, type LaunchEvent, type LaunchRequest, type Manifest } from "torq-protocol";
-import worker from "../src/index";
+import { call as deviceCall } from "./target";
 
 export const FRAMEWORK = "a".repeat(64);
 export const TOKEN = "test-token";
@@ -32,13 +31,17 @@ export function freshApp(): string {
 export function call(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (typeof init.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
-  return worker.fetch(new Request(`https://torq.test${path}`, { ...init, headers }), env as never);
+  return deviceCall(path, { ...init, headers });
 }
 
 export function admin(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${TOKEN}`);
   return call(path, { ...init, headers });
+}
+
+export function patchRelease(id: string, body: unknown): Promise<Response> {
+  return admin(`/v1/admin/releases/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 }
 
 export interface Target {

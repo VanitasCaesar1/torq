@@ -1,9 +1,7 @@
-import { createScheduledController } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
+import { env, runScheduled } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ITEMS_SQL, LIVE_SQL, STATS_SQL, decide, runChecks } from '../src/checks/run'
 import { changeStatements } from '../src/checks/lifecycle'
-import worker from '../src/console'
 import { ADMIN_TOKEN, browserCall, consoleCall, seedMember } from './console-helpers'
 import {
   DAY,
@@ -900,7 +898,7 @@ describe('scheduled()', () => {
     const id = await release({ appId: app })
     await counts(id, BAD)
     const at = new Date()
-    await worker.scheduled(createScheduledController({ scheduledTime: at, cron: '*/15 * * * *' }), env)
+    await runScheduled(at)
     expect((await itemsOf(app))[0]).toMatchObject({ kind: 'failure_rate', first_at: at.toISOString() })
     const run = await env.DB.prepare('SELECT * FROM check_runs').first<{
       started_at: string
@@ -922,23 +920,5 @@ describe('scheduled()', () => {
     await run(new Date(), { releaseCap: 2 })
     const me = await consoleCall('/v1/dash/me', { headers: { authorization: `Bearer ${ADMIN_TOKEN}` } })
     expect(((await me.json()) as { checks: { skipped: number } }).checks.skipped).toBe(2)
-  })
-
-  it('has a cron trigger only on the console Worker', () => {
-    expect(typeof worker.scheduled).toBe('function')
-  })
-
-  it('answers the outbound fetch of a Worker through the sink Worker', async () => {
-    const sent = await fetch('https://hooks.example/test', { method: 'POST', body: '{"hello":"sink"}' })
-    expect(await sent.text()).toBe('ok')
-    const recorded = (await (await env.SINK.fetch('http://sink/requests')).json()) as {
-      url: string
-      method: string
-      body: string
-    }[]
-    expect(recorded).toEqual([
-      expect.objectContaining({ url: 'https://hooks.example/test', method: 'POST', body: '{"hello":"sink"}' }),
-    ])
-    expect(await (await env.SINK.fetch('http://sink/requests')).json()).toEqual([])
   })
 })

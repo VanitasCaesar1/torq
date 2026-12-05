@@ -1,9 +1,7 @@
 // Helpers for the feedback tests: a report sent through the device Worker, with a screenshot if a test wants one, and
 // a clean slate for the rows and objects a report leaves behind. They run in both test projects.
-import { env } from 'cloudflare:workers'
+import { call, env, listKeys } from './target'
 import type { FeedbackReport } from 'torq-protocol'
-import device from '../src/device'
-import type { DeviceEnv } from '../src/env'
 
 let counter = 0
 /** An address no other request in the file used, so the per-IP limit never links two tests. */
@@ -81,13 +79,13 @@ export function send(appId: string, options: Send = {}): Promise<Response> {
     if (options.screenshotText !== undefined) form.set('screenshot', options.screenshotText)
     body = form
   }
-  return device.fetch(new Request('https://torq.test/v1/feedback', { method: 'POST', headers, body }), env as DeviceEnv)
+  return call('/v1/feedback', { method: 'POST', headers, body })
 }
 
 export function replies(token: string | null, ip = freshIp()): Promise<Response> {
   const headers: Record<string, string> = { 'cf-connecting-ip': ip }
   if (token !== null) headers['x-torq-reply'] = token
-  return device.fetch(new Request('https://torq.test/v1/feedback/replies', { headers }), env as DeviceEnv)
+  return call('/v1/feedback/replies', { headers })
 }
 
 /** Switches feedback on (or off) for an app, the way `PUT /v1/dash/projects/:appId` does. */
@@ -112,14 +110,7 @@ export async function setSetting(key: string, value: string | null): Promise<voi
 
 /** The R2 keys under `feedback/`. */
 export async function screenshotKeys(): Promise<string[]> {
-  const keys: string[] = []
-  let cursor: string | undefined
-  do {
-    const page = await env.BUNDLES.list({ prefix: 'feedback/', cursor })
-    keys.push(...page.objects.map((object) => object.key))
-    cursor = page.truncated ? page.cursor : undefined
-  } while (cursor)
-  return keys
+  return listKeys('feedback/')
 }
 
 /** Removes every report, thread, counter and screenshot, and the settings the feedback limits and the prune read. */

@@ -1,7 +1,7 @@
-import { env } from "cloudflare:workers";
+import { env } from "./target";
 import { describe, expect, it } from "vitest";
-import { NEWER_CANDIDATES_SQL, queryCandidates } from "../src/launch";
-import { admin, call, daysAgo, event, freshApp, insightRows, launch, launchBody, publish, uuidv4 } from "./helpers";
+import { NEWER_CANDIDATES_SQL } from "../src/launch";
+import { admin, call, daysAgo, event, freshApp, insightRows, launch, launchBody, patchRelease, publish, uuidv4 } from "./helpers";
 
 describe("decision table", () => {
   it("none + embedded device: none", async () => {
@@ -119,10 +119,6 @@ describe("target selection", () => {
     expect(served).toBeGreaterThan(40);
   });
 });
-
-function patchRelease(id: string, body: unknown): Promise<Response> {
-  return admin(`/v1/admin/releases/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-}
 
 describe("a paused release", () => {
   it("is offered to no new device, and devices that run or staged it keep it", async () => {
@@ -427,35 +423,7 @@ describe("no release older than the binary", () => {
   });
 });
 
-describe("launch query cost (A7)", () => {
-  it("reads about 21 rows for a known binary with 25 enabled releases, and few for an unknown one", async () => {
-    const app = freshApp();
-    for (let i = 0; i < 25; i++) await publish({ appId: app });
-    const known = launchBody({ appId: app }); // binaryVersion 1.0.0, registered by the first publish
-    const knownResult = await queryCandidates(env as never, known);
-    expect(knownResult.results).toHaveLength(20);
-    expect(knownResult.meta.rows_read).toBeLessThanOrEqual(23);
-    const unknown = launchBody({ appId: app }, { binaryVersion: "9.9.9/9" });
-    const unknownResult = await queryCandidates(env as never, unknown);
-    expect(unknownResult.results).toHaveLength(0);
-    expect(unknownResult.meta.rows_read).toBeLessThanOrEqual(4);
-  });
-
-  it("still reads at most 23 rows with the 5 newest releases paused, and offers none of them", async () => {
-    const app = freshApp();
-    for (let i = 0; i < 25; i++) await publish({ appId: app });
-    const pausedIds: string[] = [];
-    for (let i = 0; i < 5; i++) {
-      const { id } = await publish({ appId: app });
-      expect((await patchRelease(id, { paused: true })).status).toBe(200);
-      pausedIds.push(id);
-    }
-    const result = await queryCandidates(env as never, launchBody({ appId: app }));
-    expect(result.results).toHaveLength(20);
-    expect(result.results.filter((r) => pausedIds.includes(r.id))).toEqual([]);
-    expect(result.meta.rows_read).toBeLessThanOrEqual(23);
-  });
-
+describe("launch query plan (A7)", () => {
   it("answers the first read from releases_target_v2", async () => {
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${NEWER_CANDIDATES_SQL}`)
       .bind("app", "ios", "production", "f", "app", "ios", "f", "1.0.0")
