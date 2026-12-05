@@ -28,6 +28,7 @@ test('the console Worker shares the database and bucket, binds the device Worker
     r2_buckets: [{ binding: 'BUNDLES', bucket_name: 'torq-bundles' }],
     services: [{ binding: 'DEVICE', service: 'torq' }],
     ratelimits: [{ name: 'AUTH_LIMIT', namespace_id: '1001', simple: { limit: 30, period: 60 } }],
+    triggers: { crons: ['*/15 * * * *'] },
     assets: {
       directory: 'assets',
       binding: 'ASSETS',
@@ -109,4 +110,10 @@ test('parseDomain refuses a URL, a path, a port, a wildcard and a bare word', ()
   ]) {
     expect(() => parseDomain(bad)).toThrow(/--domain must be a host name/)
   }
+})
+
+test('only the console Worker has the checks cron, every 15 minutes', () => {
+  expect(deviceConfig(input)).not.toHaveProperty('triggers')
+  expect((consoleConfig(input) as { triggers: unknown }).triggers).toEqual({ crons: ['*/15 * * * *'] })
+  expect(consoleConfig({ ...input, domain: 'torq.example.com' })).toHaveProperty('triggers')
 })

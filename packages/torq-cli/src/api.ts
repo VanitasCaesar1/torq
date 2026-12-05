@@ -1,6 +1,7 @@
 import type {
   ApiError,
   BinariesResponse,
+  ChecksDryRunResponse,
   CreateReleaseResponse,
   InsightsResponse,
   LinkResponse,
@@ -50,6 +51,11 @@ export class ConsoleApi {
   async ownerLink(kind: "claim" | "recover"): Promise<string> {
     const result = await callServer<LinkResponse>(this.console, this.token, this.doFetch, `/v1/dash/${kind}`, { method: "POST" });
     return result.url;
+  }
+
+  /** Asks what the next run of the checks would do. Nothing is changed on the server. */
+  checksDryRun(): Promise<ChecksDryRunResponse> {
+    return callServer<ChecksDryRunResponse>(this.console, this.token, this.doFetch, "/v1/dash/checks/run?dryRun=1", { method: "POST" });
   }
 }
 

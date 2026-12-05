@@ -1,5 +1,9 @@
 // The console API under /v1/dash/ (dashboard.md, "Console API"). Each route names its row in the permission table.
 import type { LinkResponse, MeResponse } from 'torq-protocol'
+import { checksStatus } from './checks/run'
+import { SETTINGS_SQL, effectiveSettings, type SettingsRow } from './checks/settings'
+import { getCheckSettings, putCheckSettings, runChecksNow } from './dash-checks'
+import { getItem, listItems, updateItem } from './dash-items'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
 import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
@@ -24,7 +28,7 @@ export interface DashContext {
 }
 
 interface Route {
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   pattern: RegExp
   /** The row of the permission table that decides who may call it. */
   action: Action
@@ -49,10 +53,15 @@ async function deviceWorker(env: ConsoleEnv): Promise<MeResponse['deviceWorker']
 async function me({ env, url, principal }: DashContext): Promise<Response> {
   // The admin token and service tokens belong to no member.
   const account = principal.kind === 'session' || principal.kind === 'personal' ? principal : null
-  const [name, deployment] = await env.DB.batch<{ name?: string; value?: string }>([
-    env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(account?.userId ?? ''),
-    env.DB.prepare("SELECT value FROM settings WHERE key = 'name'"),
+  const [names, settings, checks] = await Promise.all([
+    env.DB.batch<{ name?: string; value?: string }>([
+      env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(account?.userId ?? ''),
+      env.DB.prepare("SELECT value FROM settings WHERE key = 'name'"),
+    ]),
+    env.DB.prepare(SETTINGS_SQL).all<SettingsRow>(),
+    checksStatus(env.DB),
   ])
+  const [name, deployment] = names
   const memberName = name?.results[0]?.name
   const body: MeResponse = {
     member: account && memberName !== undefined ? { id: account.userId, name: memberName, role: account.role } : null,
@@ -62,9 +71,9 @@ async function me({ env, url, principal }: DashContext): Promise<Response> {
       version: __TORQ_VERSION__,
       schema: __TORQ_SCHEMA__,
     },
-    checks: { lastOk: null, skipped: 0 },
+    checks,
     deviceWorker: await deviceWorker(env),
-    thresholds: [],
+    thresholds: effectiveSettings(settings.results).map(({ kind, threshold }) => ({ kind, threshold })),
   }
   return json(body)
 }
@@ -107,6 +116,12 @@ export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'read', handler: release },
   { method: 'GET', pattern: /^\/v1\/dash\/binaries$/, action: 'read', handler: binaries },
   { method: 'GET', pattern: /^\/v1\/dash\/audit$/, action: 'read', handler: audit },
+  { method: 'GET', pattern: /^\/v1\/dash\/items$/, action: 'read', handler: listItems },
+  { method: 'GET', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)$/, action: 'read', handler: getItem },
+  { method: 'POST', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)$/, action: 'item.update', handler: updateItem },
+  { method: 'GET', pattern: /^\/v1\/dash\/check-settings$/, action: 'owner.settings', handler: getCheckSettings },
+  { method: 'PUT', pattern: /^\/v1\/dash\/check-settings$/, action: 'owner.settings', handler: putCheckSettings },
+  { method: 'POST', pattern: /^\/v1\/dash\/checks\/run$/, action: 'item.update', handler: runChecksNow },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },
   { method: 'GET', pattern: /^\/v1\/dash\/settings$/, action: 'owner.settings', handler: getSettings },

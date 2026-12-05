@@ -105,8 +105,13 @@ async function serverBasics(): Promise<void> {
   await check("the console Worker runs beside the device Worker: same build, its own routes", async () => {
     const asConsole = { "x-torq-worker": "console" };
     const device = (await (await fetch(`${server.url}/v1/health`)).json()) as { version: string; schema: number };
-    const console_ = (await (await fetch(`${server.url}/v1/health`, { headers: asConsole })).json()) as typeof device;
-    assertEqual(console_, { ok: true, ...device } as never, "console health equals the device Worker's");
+    const console_ = (await (await fetch(`${server.url}/v1/health`, { headers: asConsole })).json()) as typeof device & {
+      checks: unknown;
+    };
+    // The console's health adds when the background checks last ran; the cron does not fire under `wrangler dev`.
+    const { checks, ...rest } = console_;
+    assertEqual(rest, { ok: true, ...device } as never, "console health equals the device Worker's, plus checks");
+    assertEqual(checks, { lastOk: null, skipped: 0 }, "console health: no check has run yet");
     // The console Worker has none of the device routes.
     const launch = await fetch(`${server.url}/v1/launch`, { method: "POST", body: "{}", headers: asConsole });
     assertEqual(launch.status, 404, "launch on the console Worker");

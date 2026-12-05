@@ -8,11 +8,12 @@ function consoleCall(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 describe('console Worker routes', () => {
-  it('health returns ok, the version and the schema number', async () => {
+  it('health returns ok, the version, the schema number and the checks status', async () => {
     const response = await consoleCall('/v1/health')
     expect(response.status).toBe(200)
     const schema = Math.max(...env.TEST_MIGRATIONS.map((m) => Number.parseInt(m.name, 10)))
-    expect(await response.json()).toEqual({ ok: true, version: 'test', schema })
+    // No run has finished yet, so `checks.lastOk` reads as never.
+    expect(await response.json()).toEqual({ ok: true, version: 'test', schema, checks: { lastOk: null, skipped: 0 } })
   })
 
   it('answers the wrong method and unknown API paths in the error shape', async () => {

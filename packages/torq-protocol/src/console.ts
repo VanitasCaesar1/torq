@@ -46,12 +46,12 @@ export interface MeResponse {
   /** Null when the request used the admin token, which belongs to no member. */
   member: { id: string; name: string; role: Role } | null
   deployment: { name: string; version: string; schema: number }
-  /** `lastOk` is null and `skipped` is 0 until the checks run (PR 14). */
+  /** `lastOk` is when the newest run that finished `ok` finished (null before the first), and `skipped` is how many releases that run did not check. */
   checks: { lastOk: string | null; skipped: number }
   /** Null when the device Worker could not be reached. */
   deviceWorker: { version: string; schema: number } | null
-  /** Empty until PR 14. */
-  thresholds: { kind: string; threshold: number | null }[]
+  /** One entry per check kind, with the threshold in force: a fraction for `failure_rate`, hours for the time checks, null for the rest. */
+  thresholds: { kind: CheckKind; threshold: number | null }[]
 }
 
 /** A channel's release with the numbers a row needs. `ReleaseSummary` has no state, so the row carries it. */
@@ -67,7 +67,7 @@ export interface ProjectChannel {
   live: ChannelRelease | null
   /** Enabled, unpaused releases under 100%, newest first. */
   rollingOut: ChannelRelease[]
-  /** Always 0 until the inbox exists (PR 14). */
+  /** Items on this channel that are open or acknowledged (not resolved). */
   openItems: number
 }
 
@@ -114,7 +114,7 @@ export interface PreviousRelease {
 
 export interface ReleaseResponse {
   release: DashRelease
-  /** The release's open alert. Always null until alerts exist (PR 14). */
+  /** The release's newest alert that is open or acknowledged, or null. */
   openAlert: { number: number } | null
   summary: ReleaseSummary
   days: ReleaseDay[]
@@ -253,3 +253,124 @@ export interface DashSettings {
 
 /** `PATCH /v1/dash/settings` takes any subset of the keys; `emailFrom: null` clears it. */
 export type PatchSettingsRequest = Partial<DashSettings>
+
+// ---- Checks and the inbox -----------------------------------------------------------------------------------------
+
+/** The kinds of check, in the order Settings → Checks lists them. */
+export const CHECK_KINDS = [
+  'failure_rate',
+  'regression',
+  'no_healthy_launches',
+  'server_outdated',
+  'rollout_waiting',
+] as const
+export type CheckKind = (typeof CHECK_KINDS)[number]
+
+/** What an item is about: a check, or (from PR 21) a feedback report. */
+export type ItemKind = CheckKind | 'feedback'
+export type ItemSeverity = 'alert' | 'reminder' | 'report'
+export type ItemState = 'open' | 'acknowledged' | 'resolved'
+export const ITEM_STATES: readonly ItemState[] = ['open', 'acknowledged', 'resolved']
+
+/** The fewest first launches a sample may need: Settings → Checks refuses less. */
+export const MIN_SAMPLE_FLOOR = 20
+
+/** One row of Settings → Checks. `null` marks a field the kind has no use for. */
+export interface CheckSetting {
+  kind: CheckKind
+  enabled: boolean
+  /** `failure_rate`: a fraction (0.05 is 5%). `no_healthy_launches` and `rollout_waiting`: hours. */
+  threshold: number | null
+  /** Launches the sample needs; `no_healthy_launches` counts downloads. At least 20. */
+  minSample: number | null
+  /** Pause a live release when its failure-rate alert opens, once per item. Only `failure_rate` has it. */
+  autoPause: boolean
+}
+
+/** The defaults. A missing `check_settings` row means these. */
+export const CHECK_DEFAULTS: Record<CheckKind, CheckSetting> = {
+  failure_rate: { kind: 'failure_rate', enabled: true, threshold: 0.05, minSample: 50, autoPause: false },
+  regression: { kind: 'regression', enabled: true, threshold: null, minSample: 50, autoPause: false },
+  no_healthy_launches: { kind: 'no_healthy_launches', enabled: true, threshold: 6, minSample: 20, autoPause: false },
+  server_outdated: { kind: 'server_outdated', enabled: true, threshold: null, minSample: null, autoPause: false },
+  rollout_waiting: { kind: 'rollout_waiting', enabled: true, threshold: 24, minSample: 50, autoPause: false },
+}
+
+/** An inbox entry. `appId` is `*` for the one item about the deployment itself (`server_outdated`). */
+export interface Item {
+  appId: string
+  /** Counts up per app id. */
+  number: number
+  kind: ItemKind
+  severity: ItemSeverity
+  platform: Platform | null
+  channel: string | null
+  releaseId: string | null
+  state: ItemState
+  title: string
+  /** The numbers from the last run that found the condition true. */
+  detail: Record<string, unknown> | null
+  firstAt: string
+  lastAt: string
+  /** Until when a true condition does not reopen an acknowledged or resolved item. */
+  quietUntil: string | null
+  /** Set once the failure-rate check has paused the release for this item. It never pauses it again. */
+  autoPausedAt: string | null
+  assignee: string | null
+  assigneeName: string | null
+  /** `user:<id>`, `admin-token`, `pat:<id>`, `svc:<id>` or `check:<kind>`. */
+  actedBy: string | null
+  actedAt: string | null
+}
+
+export interface ItemsResponse {
+  items: Item[]
+}
+
+/** `GET /v1/dash/items/:appId/:number`. Feedback reports (PR 21) will add `feedback` and `messages`. */
+export interface ItemResponse {
+  item: Item
+  tags: string[]
+}
+
+/** `POST /v1/dash/items/:appId/:number`. Any subset; a request that changes nothing gets 200 and writes no audit row. */
+export interface UpdateItemRequest {
+  state?: ItemState
+  /** A member's id, or null to clear. */
+  assignee?: string | null
+  addTags?: string[]
+  removeTags?: string[]
+}
+
+/** `GET`/`PUT /v1/dash/check-settings`: one entry per kind. A `PUT` replaces the kinds it lists. */
+export type CheckSettingsResponse = CheckSetting[]
+export type PutCheckSettingsRequest = CheckSetting[]
+
+/** An item as a dry run would leave it. `number` is null for an item that does not exist yet. */
+export interface PlannedItem {
+  appId: string
+  number: number | null
+  kind: ItemKind
+  severity: ItemSeverity
+  platform: Platform | null
+  channel: string | null
+  releaseId: string | null
+  title: string
+}
+
+/** `POST /v1/dash/checks/run?dryRun=1`: what the next run would do. Nothing is written. */
+export interface ChecksDryRunResponse {
+  dryRun: true
+  opened: PlannedItem[]
+  /** Items that stay open, or are one clean run closer to resolving: they only get new numbers. */
+  updated: PlannedItem[]
+  resolved: PlannedItem[]
+  /** Releases the failure-rate check would pause. */
+  paused: { releaseId: string; appId: string; platform: Platform; channel: string; number: number | null }[]
+  /** Items that would be sent to notification targets. Always empty until notifications exist (PR 16). */
+  send: PlannedItem[]
+  /** Releases the run would not check, or not check for regressions. */
+  skipped: number
+  /** Why part of the run could not be done, such as an unreachable device Worker; null when all went well. */
+  error: string | null
+}

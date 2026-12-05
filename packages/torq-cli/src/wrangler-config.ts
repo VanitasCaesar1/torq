@@ -39,6 +39,12 @@ export function parseDomain(value: string): string {
  */
 export const AUTH_LIMIT = { name: 'AUTH_LIMIT', namespace_id: '1001', simple: { limit: 30, period: 60 } }
 
+/**
+ * The checks' cron trigger: every 15 minutes, 96 runs a day, one of the account's five free cron triggers. Only the
+ * console Worker has it: a launch must never wait for the checks.
+ */
+export const CHECKS_CRON = '*/15 * * * *'
+
 function routes(domain: string | undefined, host: (domain: string) => string): object {
   return domain === undefined ? {} : { routes: [{ pattern: host(domain), custom_domain: true }] }
 }
@@ -66,8 +72,8 @@ export function deviceConfig(input: WranglerConfigInput): Record<string, unknown
  * The console Worker: the console's files, sign-in, API and checks. It shares the database and bucket, reaches the
  * device Worker through the `DEVICE` service binding (a Worker cannot fetch another Worker on its own zone by URL),
  * and always asks for Node compatibility, which the device Worker never does. Only `/v1/*` runs code first; every other
- * path is a file, or the single-page fallback. `AUTH_LIMIT` rate-limits `/v1/auth/*`. It never sets `TORQ_DEV`: that
- * variable is for local test servers.
+ * path is a file, or the single-page fallback. `AUTH_LIMIT` rate-limits `/v1/auth/*`, and the cron trigger runs the
+ * background checks. It never sets `TORQ_DEV`: that variable is for local test servers.
  */
 export function consoleConfig(input: WranglerConfigInput): Record<string, unknown> {
   return {
@@ -79,6 +85,7 @@ export function consoleConfig(input: WranglerConfigInput): Record<string, unknow
     r2_buckets: [{ binding: 'BUNDLES', bucket_name: input.bucketName }],
     services: [{ binding: 'DEVICE', service: input.workerName }],
     ratelimits: [AUTH_LIMIT],
+    triggers: { crons: [CHECKS_CRON] },
     assets: {
       directory: 'assets',
       binding: 'ASSETS',

@@ -36,14 +36,20 @@ export default defineConfig(async () => {
                   TORQ_ADMIN_TOKEN: "test-token",
                   TORQ_AUTH_SECRET: "test-auth-secret",
                 },
-                // DEVICE is a stand-in for the device Worker until a check calls it.
+                // DEVICE answers the device Worker's /v1/health, which is all a check asks of it. DEVICE_OLD answers as a
+                // v4.1 Worker does, with no `schema`, for the `server_outdated` test. Every other outbound fetch goes
+                // to the sink Worker, which records it (PR 16 reads the payloads from it).
                 workers: [
                   {
                     name: "torq-device-test",
                     modules: true,
                     script: `export default { fetch: () => Response.json({ ok: true, version: "test", schema: ${schema} }) }`,
                   },
+                  { name: "torq-device-old-test", modules: true, scriptPath: "./test/old-health-worker.ts" },
+                  { name: "torq-sink-test", modules: true, scriptPath: "./test/sink-worker.ts" },
                 ],
+                serviceBindings: { DEVICE_OLD: "torq-device-old-test", SINK: "torq-sink-test" },
+                outboundService: "torq-sink-test",
               },
             }),
           ],

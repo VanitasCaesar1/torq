@@ -66,7 +66,7 @@ function intQuery(url: URL, key: string, fallback: number, max: number): number 
 }
 
 /** `?before=<cursor>&limit=<n>`: the cursor is a number (a `seq` or an audit `id`), the limit 1 to 100, default 50. */
-function pageQuery(url: URL): { before: number | null; limit: number } {
+export function pageQuery(url: URL): { before: number | null; limit: number } {
   const raw = url.searchParams.get('before')
   const before = raw === null ? null : Number(raw)
   if (before !== null && (!Number.isInteger(before) || before < 1)) {
@@ -167,7 +167,7 @@ function channelRelease(row: ReleaseRow, summary: ReleaseSummary): ChannelReleas
  */
 export async function projects({ env, request }: DashContext): Promise<Response> {
   const now = requestNow(env, request)
-  const [releases, names, stats] = await env.DB.batch<unknown>([
+  const [releases, names, stats, open] = await env.DB.batch<unknown>([
     env.DB.prepare(
       'SELECT seq, id, app_id, platform, channel, enabled, paused, rollout_percent FROM releases ORDER BY seq DESC',
     ),
@@ -175,7 +175,18 @@ export async function projects({ env, request }: DashContext): Promise<Response>
     env.DB.prepare('SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?').bind(
       windowStart(now, SUMMARY_DAYS),
     ),
+    // Items that are open or acknowledged, per channel. The deployment's own item has no channel.
+    env.DB.prepare(
+      `SELECT app_id, platform, channel, COUNT(*) AS n FROM items
+       WHERE state IN ('open', 'acknowledged') AND platform IS NOT NULL GROUP BY app_id, platform, channel`,
+    ),
   ])
+  const openItems = new Map(
+    ((open?.results ?? []) as { app_id: string; platform: string; channel: string; n: number }[]).map((r) => [
+      `${r.app_id}\u0000${r.platform}\u0000${r.channel}`,
+      r.n,
+    ]),
+  )
 
   const releaseRows = (releases?.results ?? []) as unknown as ReleaseRow[]
   const channelOf = new Map<string, Channel>()
@@ -227,8 +238,7 @@ export async function projects({ env, request }: DashContext): Promise<Response>
       channel: channel.channel,
       live: live ? withSummary(live) : null,
       rollingOut: enabled.filter((r) => r.paused === 0 && r.rollout_percent < 100).map(withSummary),
-      // The inbox arrives in PR 14.
-      openItems: 0,
+      openItems: openItems.get(`${channel.appId}\u0000${channel.platform}\u0000${channel.channel}`) ?? 0,
     }
     apps.set(channel.appId, [...(apps.get(channel.appId) ?? []), entry])
   }
@@ -333,20 +343,26 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
 
   const before = await previousRelease(env.DB, row)
   const ids = before ? [row.id, before.id] : [row.id]
-  const [summaries, series, marked] = await Promise.all([
+  const [summaries, series, marked, alert] = await Promise.all([
     releaseSummaries(env.DB, channel, ids, now),
     env.DB.prepare('SELECT day, event, reason, count FROM stats WHERE release_id = ? AND day >= ?')
       .bind(row.id, windowStart(now, days))
       .all<{ day: string; event: string; reason: string; count: number }>(),
     events(env.DB, { release: row.id }, windowStart(now, days)),
+    // The newest alert that still needs someone: open or acknowledged. Reads `items_state`, then filters.
+    env.DB.prepare(
+      `SELECT number FROM items WHERE state IN ('open', 'acknowledged') AND severity = 'alert' AND release_id = ?
+       ORDER BY number DESC LIMIT 1`,
+    )
+      .bind(row.id)
+      .first<{ number: number }>(),
   ])
   const previous: PreviousRelease | null = before
     ? { id: before.id, state: releaseState(before), summary: summaries.get(before.id) as ReleaseSummary }
     : null
   const body: ReleaseResponse = {
     release: toDashRelease(row),
-    // Alerts arrive in PR 14, so no release has an open one yet.
-    openAlert: null,
+    openAlert: alert ? { number: alert.number } : null,
     summary: summaries.get(row.id) as ReleaseSummary,
     days: releaseDays(series.results, now, days),
     ...marked,
