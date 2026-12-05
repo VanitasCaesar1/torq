@@ -40,10 +40,22 @@ const ICONS: Record<ActionId, LucideIcon> = {
 
 type Layer = { kind: Exclude<ActionId, 'copy'>; from: string; snap: Snapshot }
 
-/** The control that opened a layer, by its `data-action`: the one on screen, if it still exists. */
+/** The sticky top bar's height. Anything under it is out of sight. */
+const TOP_BAR = 48
+
+/**
+ * The control that opened a layer, by its `data-action`: the one the member can see, if it still exists. The page has
+ * the header's button and, once the header has scrolled away, the bar's: the one in the viewport wins.
+ */
 function opener(from: string): HTMLElement | null {
-  const all = [...document.querySelectorAll<HTMLElement>(`[data-action="${from}"]`)]
-  return all.find((el) => el.getClientRects().length > 0) ?? null
+  const shown = [...document.querySelectorAll<HTMLElement>(`[data-action="${from}"]`)].filter(
+    (el) => el.getClientRects().length > 0,
+  )
+  const inView = (el: HTMLElement) => {
+    const box = el.getBoundingClientRect()
+    return box.bottom > TOP_BAR && box.top < window.innerHeight
+  }
+  return shown.find(inView) ?? shown[0] ?? null
 }
 
 /**
@@ -76,6 +88,18 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
 
   const [layer, setLayer] = useState<Layer | null>(null)
   const [sheet, setSheet] = useState(false)
+  // A sheet belongs to the phone layout: leaving it (a window made wider) closes the sheet, so it can't open later.
+  useEffect(() => {
+    if (!phone) setSheet(false)
+  }, [phone])
+  // A toast that offers `Unpause…` is for this page: it goes when the member leaves it.
+  const tracked = useRef<(string | number)[]>([])
+  useEffect(
+    () => () => {
+      for (const id of tracked.current) toast.dismiss(id)
+    },
+    [],
+  )
   const [count, setCount] = useState(0)
   const shown = useRef<Layer | null>(null)
   if (layer) shown.current = layer
@@ -110,8 +134,6 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     },
     [snapshot],
   )
-  const openRef = useRef(open)
-  openRef.current = open
   // A menu that opened a layer leaves focus to it; one that was only dismissed gives focus back to its button.
   const chose = useRef(false)
 
@@ -135,6 +157,8 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
 
   const reason = (id: Exclude<ActionId, 'copy'>): string | undefined =>
     !online ? copy.act.offlineTip : !allowed ? copy.act.roleTip[id] : undefined
+  /** One line for the sheet and the bar, where a tooltip doesn't exist: why every action is off. */
+  const note = !online ? copy.act.offlineTip : !allowed ? copy.act.roleSheet : undefined
   const blocked = (id: ActionId) => id !== 'copy' && (!online || !allowed || basis === null)
 
   // ---- The header's buttons (from 640 px) ----
@@ -143,10 +167,14 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
   useEffect(() => {
     const node = headerRef.current
     if (!node || typeof IntersectionObserver === 'undefined') return
-    const watch = new IntersectionObserver(([entry]) => {
-      // Scrolled out through the top: the bar takes over.
-      setScrolled(entry !== undefined && !entry.isIntersecting && entry.boundingClientRect.top < 0)
-    })
+    // The sticky top bar covers the first 48 px, so the header counts as gone once it is under it.
+    const watch = new IntersectionObserver(
+      ([entry]) => {
+        // Scrolled out through the top: the bar takes over.
+        setScrolled(entry !== undefined && !entry.isIntersecting && entry.boundingClientRect.top < TOP_BAR)
+      },
+      { rootMargin: `-${TOP_BAR}px 0px 0px 0px` },
+    )
     watch.observe(node)
     return () => watch.disconnect()
   }, [set === null])
@@ -197,22 +225,29 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     </DropdownMenu>
   )
 
+  /** The row's buttons and the `…` menu: in the header, and in the bar once the header has scrolled away. */
+  const rowButtons = (current: NonNullable<typeof set>): ReactNode => (
+    <>
+      {current.row.map((id) => (
+        <Tooltip key={id} content={id === 'copy' ? undefined : reason(id)}>
+          <Button
+            variant={current.primary === id ? 'primary' : 'secondary'}
+            disabled={blocked(id)}
+            data-action={id}
+            onClick={() => run(id, id)}
+          >
+            {copy.act.labels[id]}
+          </Button>
+        </Tooltip>
+      ))}
+      {moreMenu(current.menu)}
+    </>
+  )
+
   const header: ReactNode =
     set && data ? (
       <div ref={headerRef} className="flex items-center gap-2 max-sm:hidden" data-slot="release-actions">
-        {set.row.map((id) => (
-          <Tooltip key={id} content={id === 'copy' ? undefined : reason(id)}>
-            <Button
-              variant={set.primary === id ? 'primary' : 'secondary'}
-              disabled={blocked(id)}
-              data-action={id}
-              onClick={() => run(id, id)}
-            >
-              {copy.act.labels[id]}
-            </Button>
-          </Tooltip>
-        ))}
-        {moreMenu(set.menu)}
+        {rowButtons(set)}
       </div>
     ) : null
 
@@ -226,6 +261,8 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
         actionId={bar.button}
         variant={bar.button === 'actions' ? 'secondary' : 'primary'}
         disabled={bar.button !== 'actions' && blocked(bar.button)}
+        reason={bar.button !== 'actions' ? note : undefined}
+        wide={set ? rowButtons(set) : undefined}
         scrolled={scrolled}
         onPress={() => (bar.button === 'actions' ? setSheet(true) : run(bar.button, bar.button))}
         secondary={bar.more.length > 0 ? moreMenu(bar.more, { 'data-bar-more': '' }) : undefined}
@@ -247,7 +284,14 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
       event.preventDefault()
       restoreFocus(current.from)
     },
-    onUnpause: () => openRef.current('unpause', 'toast'),
+    onUnpause: (snap) => {
+      setCount((n) => n + 1)
+      setSheet(false)
+      setLayer({ kind: 'unpause', from: 'toast', snap })
+    },
+    track: (id) => {
+      tracked.current.push(id)
+    },
   })
 
   const current = shown.current
@@ -268,6 +312,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
           onOpenChange={setSheet}
           target={[shortId(data.release.id), `${data.release.platform}/${data.release.channel}`]}
           ids={bar.sheet}
+          note={note}
           blocked={blocked}
           onChoose={(id) => run(id, 'actions')}
           onCloseAutoFocus={(event) => {
@@ -283,12 +328,16 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
   return { header, bar: barButton, layers, set, open, basis: basis as Basis | null }
 }
 
-/** The `Actions…` sheet: the allowed actions as 48 px rows, and `Cancel` in the ActionBar's box. */
+/**
+ * The `Actions…` sheet: the allowed actions as 48 px rows, and `Cancel` in the ActionBar's box. When the actions are
+ * off (a viewer, or no network) one muted line says why, and each row points at it.
+ */
 function ActionsSheet({
   open,
   onOpenChange,
   target,
   ids,
+  note,
   blocked,
   onChoose,
   onCloseAutoFocus,
@@ -297,6 +346,7 @@ function ActionsSheet({
   onOpenChange: (open: boolean) => void
   target: string[]
   ids: ActionId[]
+  note: string | undefined
   blocked: (id: ActionId) => boolean
   onChoose: (id: ActionId) => void
   onCloseAutoFocus: (event: Event) => void
@@ -327,6 +377,7 @@ function ActionsSheet({
               key={id}
               type="button"
               aria-disabled={blocked(id) || undefined}
+              aria-describedby={blocked(id) && note ? 'actions-sheet-reason' : undefined}
               data-action-item={id}
               onClick={() => {
                 if (blocked(id)) return
@@ -341,6 +392,11 @@ function ActionsSheet({
             </button>
           ))}
         </div>
+        {note ? (
+          <p id="actions-sheet-reason" className="t-secondary mt-3">
+            {note}
+          </p>
+        ) : null}
         <SheetFooter className="mt-4 gap-3">
           <Button variant="ghost" size="lg" onClick={() => onOpenChange(false)}>
             {copy.actions.cancel}
@@ -362,9 +418,13 @@ export function ChannelRollback({ channel }: { channel: ChannelKey }) {
   const [count, setCount] = useState(0)
   const snap = useRef<Snapshot | null>(null)
   const hasEnabled = basis !== null && basis.releases.some((r) => r.enabled)
-  if (!hasEnabled && !basis) return null
+  // The button's box is held while the releases load, so it doesn't push the header when it arrives.
+  if (basis === null && releases.isPending)
+    return <span aria-hidden="true" className="inline-block h-8 w-24 coarse:h-11" />
+  // With no enabled release there is nothing to roll back, so the button doesn't apply and is hidden.
+  if (!basis || !hasEnabled) return null
   const reason = !online ? copy.act.offlineTip : !allowed ? copy.act.roleTip.rollback : undefined
-  const disabled = !online || !allowed || !hasEnabled
+  const disabled = !online || !allowed
   return (
     <>
       <Tooltip content={reason}>
@@ -397,6 +457,7 @@ export function ChannelRollback({ channel }: { channel: ChannelKey }) {
               restoreFocus('rollback')
             }}
             onUnpause={() => undefined}
+            track={() => undefined}
           />
         </div>
       ) : null}

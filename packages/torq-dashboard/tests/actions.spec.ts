@@ -32,6 +32,13 @@ async function stored(page: Page, id: string) {
   ).release
 }
 
+/** A paused release, set behind the page's back before it loads. */
+async function pausedElsewhere(page: Page): Promise<void> {
+  await fixClock(page.context())
+  await signIn(page.context(), 'owner')
+  await elsewhere(page, IDS.NEW, { paused: true })
+}
+
 const confirmButton = (page: Page) => layer(page).locator('[data-slot="confirm"]')
 const toastText = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text })
 
@@ -141,6 +148,67 @@ test.describe('each action', () => {
   })
 })
 
+test.describe('Roll back: stopping the newest release', () => {
+  /** A release another member's CI publishes while the dialog is open: newer than 01JG8Q2M…, enabled at 100%. */
+  const PUBLISHED = '01JH3A4B5C6D7E8F9G0H1J2K3M'
+
+  test('names the release it stops, so one published meanwhile is left alone', async ({ page }) => {
+    await go(page, '/p/my-app/ios/production')
+    await page.getByRole('button', { name: 'Roll back…' }).click()
+    await layer(page)
+      .getByRole('radio', { name: /Stop the newest release/ })
+      .check()
+    await expect(confirmButton(page)).toContainText('Stop 01JG8Q2M…')
+    sql(
+      `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature, bundle_sha256, bundle_size, ` +
+        `rollout_percent, enabled, message, created_at) SELECT '${PUBLISHED}', app_id, platform, channel, framework_id, ` +
+        `manifest, signature, bundle_sha256, bundle_size, 100, 1, 'Published meanwhile', '2026-12-05T11:50:00.000Z' ` +
+        `FROM releases WHERE id = '${IDS.NEW}';`,
+    )
+    try {
+      const request = page.waitForRequest(
+        (r) => r.method() === 'PATCH' && r.url().endsWith(`/v1/dash/releases/${IDS.NEW}`),
+      )
+      await confirmButton(page).click()
+      expect((await request).postDataJSON()).toEqual({ enabled: false })
+      await expect(toastText(page, 'Stopped 01JG8Q2M….')).toBeVisible()
+      expect((await stored(page, IDS.NEW)).enabled).toBe(false)
+      expect((await stored(page, PUBLISHED)).enabled).toBe(true)
+      // The audit log records the stop of the release that was named.
+      const audit = await page.request.get(`${ORIGIN}/v1/dash/audit?target=${IDS.NEW}`, { headers })
+      const rows = ((await audit.json()) as { entries: { action: string }[] }).entries
+      expect(rows[0]?.action).toBe('release.stopped')
+    } finally {
+      sql(`DELETE FROM releases WHERE id = '${PUBLISHED}';`)
+    }
+  })
+
+  test('one request leaves per dialog: a second click, in flight or while the layer leaves, sends nothing', async ({
+    page,
+  }) => {
+    await go(page, `/r/${IDS.NEW}`)
+    let sent = 0
+    await page.route(`**/v1/dash/releases/${IDS.NEW}`, async (route) => {
+      if (route.request().method() === 'PATCH') sent += 1
+      await route.continue()
+    })
+    await trigger(page, 'pause')
+    const confirm = (await confirmButton(page).elementHandle())!
+    const answered = page.waitForResponse((r) => r.request().method() === 'PATCH')
+    // Two clicks in one task: the second lands before the button has re-rendered as busy.
+    await confirm.evaluate((el) => {
+      ;(el as HTMLElement).click()
+      ;(el as HTMLElement).click()
+    })
+    await answered
+    // The layer is on its way out. Its button must not be live again.
+    await confirm.evaluate((el) => (el as HTMLElement).click())
+    await expect(toastText(page, 'Paused at 10%.')).toHaveCount(1)
+    await page.waitForTimeout(500)
+    expect(sent).toBe(1)
+  })
+})
+
 test.describe('refusals and races', () => {
   test('a decrease is refused: the slider stops at the current value, by keyboard and by dragging', async ({
     page,
@@ -200,7 +268,7 @@ test.describe('refusals and races', () => {
   })
 
   test('a paused release’s Raise dialog says it takes effect when you unpause', async ({ page }) => {
-    await elsewhereBefore(page)
+    await pausedElsewhere(page)
     await go(page, `/r/${IDS.NEW}`)
     await trigger(page, 'raise')
     await expect(layer(page).getByText('Takes effect when you unpause.')).toBeVisible()
@@ -211,12 +279,6 @@ test.describe('refusals and races', () => {
     expect(release.rolloutPercent).toBe(50)
     expect(release.paused).toBe(true)
   })
-
-  async function elsewhereBefore(page: Page): Promise<void> {
-    await fixClock(page.context())
-    await signIn(page.context(), 'owner')
-    await elsewhere(page, IDS.NEW, { paused: true })
-  }
 })
 
 test.describe('type to confirm', () => {
@@ -309,20 +371,128 @@ test.describe('Unpause and Re-enable', () => {
   })
 })
 
+test.describe('the toast’s Unpause…', () => {
+  test('unpauses the release that was paused, even after the page moved to another release', async ({ page }) => {
+    await go(page, `/r/${IDS.NEW}`)
+    await trigger(page, 'pause')
+    await confirmButton(page).click()
+    const toast = toastText(page, 'Paused at 10%.')
+    await expect(toast).toBeVisible()
+    // Client-side navigation, so the page's actions keep their state: the member moves on to the previous release.
+    await page.evaluate((id) => {
+      history.pushState({}, '', `/r/${id}`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }, IDS.PREVIOUS)
+    await expect(page.locator('#page-title')).toContainText('01JF8K3P')
+    await toast.getByRole('button', { name: 'Unpause…' }).click()
+    // The dialog is about the paused release (at 10%), not the one on the page (at 100%).
+    await expect(layer(page).getByRole('heading', { name: 'Unpause rollout at 10%?' })).toBeVisible()
+    await expect(layer(page)).toContainText('01JG8Q2M…')
+    await confirmButton(page).click()
+    await expect(toastText(page, 'Unpaused at 10%.')).toBeVisible()
+    expect((await stored(page, IDS.NEW)).paused).toBe(false)
+    expect((await stored(page, IDS.PREVIOUS)).paused).toBe(false)
+  })
+})
+
+test.describe('dialog details', () => {
+  test('Stop on a release with no older live release names the store build', async ({ page }) => {
+    // 01JD4H7T… is the oldest live release on its channel: its devices go to the store build.
+    await go(page, `/r/${IDS.OLDER}`)
+    await trigger(page, 'stop')
+    const estimate = layer(page).locator('#action-estimate')
+    await expect(estimate).toContainText(/on their next launch, to the bundle in the store build\.$/)
+    await expect(estimate).not.toContainText('to to')
+  })
+
+  test('a failure row goes when the choice it was about changes', async ({ page }) => {
+    await go(page, '/p/my-app/ios/production')
+    await page.route('**/v1/dash/rollback', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: '{"error":"unavailable","message":"Busy."}',
+      }),
+    )
+    await page.getByRole('button', { name: 'Roll back…' }).click()
+    await layer(page)
+      .getByRole('radio', { name: /Store build/ })
+      .check()
+    await layer(page).getByRole('textbox').fill('ios/production')
+    await confirmButton(page).click()
+    await expect(layer(page).getByRole('alert')).toContainText('Couldn’t roll back.')
+    await expect(confirmButton(page)).toContainText('Try again')
+    await layer(page)
+      .getByRole('radio', { name: /A specific release/ })
+      .check()
+    await expect(layer(page).getByRole('alert')).toHaveCount(0)
+    await expect(confirmButton(page)).not.toContainText('Try again')
+  })
+
+  test('the dialog’s description is the estimate sentence, not the controls around it', async ({ page }) => {
+    await go(page, `/r/${IDS.NEW}`)
+    await trigger(page, 'raise')
+    await expect(layer(page)).toHaveAccessibleDescription(/^Up to about .* more devices can get this release/)
+    await expect(layer(page)).not.toHaveAccessibleDescription(/Presets/)
+  })
+
+  test('the Roll back button is hidden on a channel with no enabled release', async ({ page }) => {
+    await go(page, '/p/my-app/ios/staging')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Roll back…' })).toHaveCount(0)
+  })
+})
+
+test.describe('the bar past 640 px', () => {
+  test('once the header has scrolled away, the bar holds its buttons and they work', async ({ page }, info) => {
+    test.skip(!info.project.name.includes('desktop'), 'a bar of buttons is a wide-screen control')
+    await go(page, `/r/${IDS.NEW}`)
+    const bar = page.locator('[data-slot="action-bar"]')
+    await expect(bar).toBeHidden()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect(bar).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Stop release…' })).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Raise rollout…' })).toBeVisible()
+    await bar.getByRole('button', { name: 'Pause rollout…' }).click()
+    await expect(layer(page).getByRole('heading', { name: 'Pause rollout at 10%?' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(layer(page)).toHaveCount(0)
+    // Focus goes back to the button the member can see, not to the header's scrolled-away twin.
+    await expect(bar.getByRole('button', { name: 'Pause rollout…' })).toBeFocused()
+  })
+
+  test('a sheet opened on a phone does not wait to open when the window grows and shrinks again', async ({
+    page,
+  }, info) => {
+    test.skip(!info.project.name.includes('phone'), 'a sheet is a phone layer')
+    await go(page, `/r/${IDS.NEW}`)
+    await page.locator('[data-action="actions"]:visible').click()
+    await expect(layer(page).getByRole('heading', { name: 'Actions' })).toBeVisible()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(layer(page)).toHaveCount(0)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.waitForTimeout(400)
+    await expect(layer(page)).toHaveCount(0)
+  })
+})
+
 test.describe('roles', () => {
-  test('a viewer can read the release and its actions are off, with the reason', async ({ page }, info) => {
+  test('a viewer can read the release and its actions are off, with the reason', async ({ page }) => {
     await go(page, `/r/${IDS.NEW}`, 'viewer')
     if (phoneWidth(page)) {
+      // Under a finger there is no tooltip, so the sheet says why in a line the rows point at.
       await expect(page.locator('[data-slot="action-bar"] [data-action="actions"]')).toBeVisible()
       await page.locator('[data-action="actions"]:visible').click()
-      await expect(layer(page).locator('[data-action-item="pause"]')).toHaveAttribute('aria-disabled', 'true')
+      const pause = layer(page).locator('[data-action-item="pause"]')
+      await expect(pause).toHaveAttribute('aria-disabled', 'true')
+      await expect(layer(page).getByText('Releasers and owners can change a release.')).toBeVisible()
+      await expect(pause).toHaveAccessibleDescription('Releasers and owners can change a release.')
       return
     }
     const pause = page.locator('[data-slot="release-actions"] [data-action="pause"]')
     await expect(pause).toBeDisabled()
     await pause.hover()
     await expect(page.getByRole('tooltip')).toContainText('Releasers and owners can pause a rollout.')
-    void info
   })
 })
 
@@ -335,8 +505,9 @@ test.describe('the ActionBar', () => {
       await go(page, `/r/${id}`)
       const bar = page.locator('[data-slot="action-bar"]')
       await expect(bar.locator('[data-box="action"]')).toHaveText('Actions…')
-      await expect(bar.locator('[data-action="stop"]')).toHaveCount(0)
-      await expect(bar).not.toContainText('Stop release…')
+      // The bar also holds the wide screen's buttons, which are hidden here: none of them is on screen.
+      await expect(bar.locator('[data-action="stop"]:visible')).toHaveCount(0)
+      await expect(bar.getByRole('button', { name: 'Stop release…' })).toHaveCount(0)
     }
     // A paused release has a primary, and it is Unpause.
     await patchRelease(page, IDS.NEW, pausedRelease())
@@ -454,7 +625,9 @@ test.describe('chart events', () => {
   test('pausing adds a pause mark on today in all four charts, reachable and readable with the keyboard', async ({
     page,
   }) => {
-    await go(page, `/r/${IDS.NEW}`)
+    // Seven days: a lane's marks merge when they are closer than 24 px, and on a phone's 14 days yesterday's rollout and
+    // today's alert are. The clock is fixed, so nothing here depends on the time of day.
+    await go(page, `/r/${IDS.NEW}?days=7`)
     const charts = ['downloads', 'healthy', 'active', 'failure']
     const lastMark = (chart: string) => page.locator(`[data-chart="${chart}"] .chart-lane button`).last()
     // Today already holds the alert that opened at 11:46: one mark.
@@ -493,6 +666,13 @@ test.describe('chart events', () => {
 })
 
 test.describe('the audit log', () => {
+  test('clearing the filter chip leaves focus on the page’s heading', async ({ page }) => {
+    await go(page, `/settings/audit?target=${IDS.PREVIOUS}`)
+    await page.locator('[data-slot="filter-chip"]').getByRole('button', { name: 'Clear filter' }).click()
+    await expect(page).toHaveURL(`${ORIGIN}/settings/audit`)
+    await expect(page.locator('#page-title')).toBeFocused()
+  })
+
   test('the release page’s Audit panel shows the newest rows and refetches after an action', async ({ page }) => {
     await go(page, `/r/${IDS.NEW}`)
     const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Audit', exact: true }) })

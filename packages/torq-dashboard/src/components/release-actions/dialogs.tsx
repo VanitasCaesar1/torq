@@ -1,5 +1,5 @@
 import { Check, Info, TriangleAlert } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ReleaseListItem } from 'torq-protocol'
 import { dayLabel } from '@/components/chart/events'
 import { Icon } from '@/components/icon'
@@ -53,8 +53,10 @@ export interface LayerProps {
   /** A 409: the layer leaves with no toast of its own. */
   onConflict: () => void
   onCloseAutoFocus: (event: Event) => void
-  /** `Unpause…` on the Paused toast opens the Unpause dialog. */
-  onUnpause: () => void
+  /** `Unpause…` on the Paused toast opens the Unpause dialog for the release that was paused. */
+  onUnpause: (snap: Snapshot) => void
+  /** A toast that belongs to the page the layer is on: the page dismisses it when the member leaves. */
+  track: (toast: string | number) => void
 }
 
 const day = (basis: Basis) => dayLabel(basis.day)
@@ -108,23 +110,25 @@ function AlertRow({ item, alert }: { item: ReleaseListItem; alert: NonNullable<S
     <Callout tone="crit">
       {band
         ? copy.act.alertRow(alert.number, formatRate(band.rate), formatInterval(band.lower, band.upper))
-        : `Alert #${alert.number} is open.`}
+        : copy.act.alertOpen(alert.number)}
     </Callout>
   )
 }
 
-/** What a dialog does: busy while the request is out, a failure row after it, and the 409 rule. */
+/**
+ * What a dialog does: busy while the request is out, a failure row after it, and the 409 rule.
+ *
+ * One request leaves per dialog. `sent` is set when it leaves and cleared only by a failure the member can retry, so
+ * a double click, or a click while the layer is leaving after an answer or a 409, sends nothing. `busy` stays on in
+ * those cases for the same reason: the button must not look free again while the layer is still on screen.
+ */
 function useRunner(props: LayerProps, failed: string) {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const alive = useRef(true)
-  useEffect(
-    () => () => {
-      alive.current = false
-    },
-    [],
-  )
+  const sent = useRef(false)
   const run = async (act: () => Promise<void>, after: () => void, reload: () => void) => {
+    if (sent.current) return
+    sent.current = true
     setBusy(true)
     setFailure(null)
     try {
@@ -133,18 +137,22 @@ function useRunner(props: LayerProps, failed: string) {
     } catch (error) {
       if (isConflict(error)) {
         reload()
-        toast.error(error.code === 'rollout_decrease' ? copy.act.raise.stale : error.message)
-        props.onConflict()
-      } else {
-        setFailure(
-          `${failed} ${error instanceof ApiError && error.code !== 'offline' ? error.message : copy.errors.networkLine}`,
+        toast.error(
+          error.code === 'rollout_decrease' ? copy.act.raise.stale : copy.errors.serverSentence(error.message),
         )
+        props.onConflict()
+        return
       }
-    } finally {
-      if (alive.current) setBusy(false)
+      sent.current = false
+      setBusy(false)
+      setFailure(
+        `${failed} ${error instanceof ApiError && error.code !== 'offline' ? error.message : copy.errors.networkLine}`,
+      )
     }
   }
-  return { busy, failure, run }
+  /** The member changed what the button would do, so a failure about the old choice no longer applies. */
+  const clear = () => setFailure(null)
+  return { busy, failure, run, clear }
 }
 
 const confirmLabel = (failure: string | null, label: string) => (failure ? copy.actions.tryAgain : label)
@@ -159,11 +167,18 @@ export function RaiseDialog(props: LayerProps) {
   const release = snap.item!
   const writes = useReleaseWrites(snap.channel)
   const current = release.rolloutPercent
-  const [value, setValue] = useState(() => PRESETS.find((p) => p > current) ?? current)
-  const { busy, failure, run } = useRunner(props, copy.act.raise.failed)
+  const [value, setPicked] = useState(() => PRESETS.find((p) => p > current) ?? current)
+  const { busy, failure, run, clear } = useRunner(props, copy.act.raise.failed)
+  const setValue = (next: number) => {
+    setPicked(next)
+    clear()
+  }
   const estimate = raiseEstimate(snap.basis, current, value)
-  const more = copy.act.raise.moreDevices(formatInt(estimate.n ?? 0))
-  const text = copy.act.sentence.raise(formatInt(estimate.n ?? 0))
+  const more = copy.act.raise.moreDevices(estimate.n ?? 0)
+  const text = copy.act.sentence.raise(estimate.n ?? 0)
+
+  // The thumb's centre is not at `current%` of the track: it stays inside it, which shifts it by up to half its width.
+  const tickAt = `calc(${current}% + ${(50 - current) / 5}px)`
 
   const confirm: Confirm = {
     label: confirmLabel(failure, copy.act.raise.confirm(value)),
@@ -224,12 +239,12 @@ export function RaiseDialog(props: LayerProps) {
         <span
           aria-hidden="true"
           className="pointer-events-none absolute top-1 h-3 w-px bg-rule-strong"
-          style={{ left: `${current}%` }}
+          style={{ left: tickAt }}
         />
         <span
           aria-hidden="true"
           className="num absolute top-[26px] text-[11px] leading-4 whitespace-nowrap text-muted-foreground"
-          style={{ left: `${current}%`, transform: current > 80 ? 'translateX(-100%)' : 'translateX(-8px)' }}
+          style={{ left: tickAt, transform: current > 80 ? 'translateX(-100%)' : 'translateX(-8px)' }}
         >
           {copy.act.raise.current(current)}
         </span>
@@ -272,7 +287,13 @@ export function PauseDialog(props: LayerProps) {
           void run(
             () => writes.patch(release.id, { paused: true }).then(() => undefined),
             () =>
-              toast.withAction(copy.toast.pausedAt(percent), { label: copy.toast.unpause, onAction: props.onUnpause }),
+              props.track(
+                toast.withAction(copy.toast.pausedAt(percent), {
+                  label: copy.toast.unpause,
+                  // The dialog is about this release, whatever the page shows by then.
+                  onAction: () => props.onUnpause({ ...snap, item: { ...release, paused: true, state: 'paused' } }),
+                }),
+              ),
             () => writes.reload(release.id),
           ),
       }}
@@ -282,7 +303,7 @@ export function PauseDialog(props: LayerProps) {
         <Estimate>{copy.act.noCount(day(snap.basis)) + copy.act.pause.noNew}</Estimate>
       ) : (
         <Estimate footnote={copy.act.footnote(day(snap.basis))}>
-          <Sentence text={copy.act.sentence.pause(formatInt(estimate.n))} bold={formatInt(estimate.n)} />
+          <Sentence text={copy.act.sentence.pause(estimate.n)} bold={formatInt(estimate.n)} />
         </Estimate>
       )}
     </ActionLayer>
@@ -330,7 +351,7 @@ export function UnpauseDialog(props: LayerProps) {
           <Estimate footnote={copy.act.footnote(day(snap.basis))}>{copy.act.unpause.none}</Estimate>
         ) : (
           <Estimate footnote={copy.act.footnote(day(snap.basis))}>
-            <Sentence text={copy.act.sentence.raise(formatInt(estimate.n))} bold={formatInt(estimate.n)} />
+            <Sentence text={copy.act.sentence.raise(estimate.n)} bold={formatInt(estimate.n)} />
           </Estimate>
         )}
       </div>
@@ -376,7 +397,7 @@ export function EnableDialog(props: LayerProps) {
       <p className="t-cell text-muted-foreground">{copy.act.enable.goesLive(percent, release.paused)}</p>
       <div className="mt-3">
         <Estimate footnote={copy.act.footnote(day(snap.basis))}>
-          <Sentence text={copy.act.sentence.enable(formatInt(estimate.n ?? 0))} bold={formatInt(estimate.n ?? 0)} />
+          <Sentence text={copy.act.sentence.enable(estimate.n ?? 0)} bold={formatInt(estimate.n ?? 0)} />
         </Estimate>
       </div>
       {newer ? (
@@ -391,7 +412,10 @@ export function EnableDialog(props: LayerProps) {
 
 // ---- Type to confirm ----------------------------------------------------------------------------------------------
 
-/** "Type `ios/production` to confirm": an exact match after trimming, with a check inside the input once it matches. */
+/**
+ * "Type `ios/production` to confirm": an exact match after trimming, with a check inside the input once it matches.
+ * While the request is out the input is read-only, not disabled, so focus stays where it is.
+ */
 function TypeToConfirm({
   name,
   value,
@@ -417,7 +441,8 @@ function TypeToConfirm({
         <Input
           id="type-to-confirm"
           value={value}
-          disabled={disabled}
+          readOnly={disabled}
+          aria-disabled={disabled || undefined}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && matches) onEnter()
@@ -426,7 +451,7 @@ function TypeToConfirm({
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
-          className="mono pr-8 text-[13px] leading-5"
+          className="mono pr-8 text-[13px] leading-5 aria-disabled:opacity-50"
         />
         {matches ? (
           <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-good-icon">
@@ -446,7 +471,7 @@ function stopSentence(snap: Snapshot, release: ReleaseListItem, estimate: Count)
   const target = stopTarget(snap.basis, release)
   const n = formatInt(estimate.n)
   const words = copy.act.sentence.stop
-  const head = words.before(n)
+  const head = words.before(estimate.n)
   const at = head.indexOf(n)
   return (
     <>
@@ -459,7 +484,7 @@ function stopSentence(snap: Snapshot, release: ReleaseListItem, estimate: Count)
           {words.mid}
         </>
       ) : (
-        words.store.trimStart()
+        words.store
       )}
     </>
   )
@@ -524,7 +549,7 @@ export function RollbackDialog(props: LayerProps) {
   const { snap } = props
   const { basis } = snap
   const writes = useReleaseWrites(snap.channel)
-  const { busy, failure, run } = useRunner(props, copy.act.rollback.failed)
+  const { busy, failure, run, clear } = useRunner(props, copy.act.rollback.failed)
   const newest = newestEnabled(basis)
   const older = useMemo(
     () => (newest ? basis.releases.filter((r) => r.enabled && r.seq < newest.seq) : []),
@@ -557,12 +582,11 @@ export function RollbackDialog(props: LayerProps) {
 
   const go = () => {
     if (!ready || choice === null) return
-    const body =
+    // Stopping the newest names its release: a release published while the dialog is open is not the one stopped.
+    const request =
       choice === 'newest'
-        ? { newest: true as const }
-        : choice === 'store'
-          ? { embedded: true as const }
-          : { to: picked!.id }
+        ? () => writes.patch(newest!.id, { enabled: false }).then(() => undefined)
+        : () => writes.rollback(choice === 'store' ? { embedded: true } : { to: picked!.id }).then(() => undefined)
     const after = () =>
       toast.show(
         choice === 'newest'
@@ -571,11 +595,7 @@ export function RollbackDialog(props: LayerProps) {
             ? copy.toast.rolledBackToStore
             : copy.toast.rolledBackTo(shortId(picked!.id)),
       )
-    void run(
-      () => writes.rollback(body).then(() => undefined),
-      after,
-      () => writes.reload(),
-    )
+    void run(request, after, () => writes.reload(choice === 'newest' ? newest!.id : undefined))
   }
 
   const row = (value: Choice, title: ReactNode, lines: ReactNode[], extra?: ReactNode, disabled?: boolean) => (
@@ -605,7 +625,7 @@ export function RollbackDialog(props: LayerProps) {
   const newestLines =
     estimates.newest?.n === null
       ? [copy.act.noCount(day(basis))]
-      : [copy.act.rollback.aboutDevices(formatInt(estimates.newest?.n ?? 0))]
+      : [copy.act.rollback.aboutDevices(estimates.newest?.n ?? 0)]
   return (
     <ActionLayer
       open={props.open}
@@ -618,12 +638,13 @@ export function RollbackDialog(props: LayerProps) {
       busy={busy}
       typed={typed !== ''}
       failure={failure}
+      described={false}
       confirm={{
         label: confirmLabel(failure, label),
         busyLabel: copy.act.rollback.busy,
         variant: 'danger-solid',
         disabled: !ready,
-        tooltip: !complete ? copy.act.rollback.choose1 : ready ? undefined : copy.act.typeFirst(snap.name),
+        tooltip: !complete ? copy.act.rollback.chooseFirst : ready ? undefined : copy.act.typeFirst(snap.name),
         onClick: go,
       }}
       onCloseAutoFocus={props.onCloseAutoFocus}
@@ -633,6 +654,7 @@ export function RollbackDialog(props: LayerProps) {
         onValueChange={(next) => {
           setChoice(next as Choice)
           setTyped('')
+          clear()
         }}
         aria-label={copy.act.rollback.group}
         className="gap-2"
@@ -653,7 +675,7 @@ export function RollbackDialog(props: LayerProps) {
             picked
               ? estimates.specific?.n === null
                 ? copy.act.noCountMany(day(basis))
-                : copy.act.rollback.aboutDevicesTo(formatInt(estimates.specific?.n ?? 0))
+                : copy.act.rollback.aboutDevicesTo(estimates.specific?.n ?? 0)
               : copy.act.rollback.specificLine,
           ],
           choice === 'specific' ? (
@@ -664,6 +686,7 @@ export function RollbackDialog(props: LayerProps) {
               onChange={(event) => {
                 setPick(event.target.value)
                 setTyped('')
+                clear()
               }}
               className="mt-2"
             >
@@ -681,7 +704,7 @@ export function RollbackDialog(props: LayerProps) {
         {row('store', copy.act.rollback.store, [
           estimates.store.n === null
             ? copy.act.noCountMany(day(basis))
-            : copy.act.rollback.storeLine(formatInt(estimates.store.n)),
+            : copy.act.rollback.storeLine(estimates.store.n),
         ])}
       </RadioGroup>
       {unknown ? null : <p className="t-secondary mt-3">{copy.act.footnote(day(basis))}</p>}

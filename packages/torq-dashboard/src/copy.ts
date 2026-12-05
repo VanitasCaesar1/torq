@@ -1,3 +1,11 @@
+import { formatInt } from '@/lib/format'
+
+/** `1 device`, `2,300 devices`. */
+const devices = (n: number) => `${formatInt(n)} ${n === 1 ? 'device' : 'devices'}`
+
+/** Picks the verb for a count: `move` for many, `moves` for one. */
+const verb = (n: number, many: string, one: string) => (n === 1 ? one : many)
+
 /**
  * Every string the console shows, in one place, to review against the Terms table (docs/designs/dashboard.md) and to
  * translate later. Version 1 is English only. Sentence case, verbs on buttons, no exclamation marks. Labels that open
@@ -96,10 +104,16 @@ export const copy = {
       binaries: 'binaries',
       activity: 'the charts',
       audit: 'the audit log',
-      auditLog: 'the audit log',
       deployment: 'the deployment',
     },
     networkLine: 'The network is down, or the server didn’t answer.',
+    /** The server's own message as a sentence: a capital first letter and one full stop. */
+    serverSentence: (message: string) => {
+      const text = message.trim()
+      if (text === '') return text
+      const sentence = text.charAt(0).toUpperCase() + text.slice(1)
+      return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`
+    },
   },
 
   projects: {
@@ -232,6 +246,10 @@ export const copy = {
     alertOpened: (number: number | null, reopened: boolean) =>
       `Alert ${number === null ? '' : `#${number} `}${reopened ? 'reopened' : 'opened'}`,
     alertResolved: (number: number | null) => `Alert ${number === null ? '' : `#${number} `}resolved`,
+    replied: (number: number) => `Replied to #${number}`,
+    tokenCreated: (label: string | null) => (label ? `Created the token ${label}` : 'Created a token'),
+    tokenRevoked: (label: string | null) => (label ? `Revoked the token ${label}` : 'Revoked a token'),
+    joinedAs: (role: string) => `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     empty: 'Nothing has changed on this release.',
     // The rest of the sentences (Settings → Audit). Items, members, tokens and settings come with their own screens, and
     // their rows read as these until then.
@@ -378,6 +396,7 @@ export const copy = {
     actionsTitle: 'Actions',
     actionsBar: 'Release actions',
     /** Why a control is disabled: the member's role can't use it. */
+    roleSheet: 'Releasers and owners can change a release.',
     roleTip: {
       stop: 'Releasers and owners can stop a release.',
       pause: 'Releasers and owners can pause a rollout.',
@@ -387,7 +406,6 @@ export const copy = {
       rollback: 'Releasers and owners can roll back.',
     },
     offlineTip: 'You’re offline.',
-    firstFocus: 'Nothing to confirm',
 
     footnote: (day: string) =>
       `Based on active devices on ${day} (UTC). Devices send counts late, so recent days change.`,
@@ -395,7 +413,20 @@ export const copy = {
     noCountMany: (day: string) => `A release in this rollback is newer than ${day} (UTC), so there is no count yet.`,
     alertRow: (number: number, rate: string, interval: string) =>
       `Alert #${number} is open: failure rate ${rate} (${interval}).`,
-    autoPaused: (when: string) => `The failure-rate check paused this ${when}. It won’t pause it again.`,
+    /**
+     * `when` is `formatRelative`'s answer: "now", "14 min. ago", "yesterday" or, after a week, "3 Dec". The design's
+     * sentence is "paused this 14 min. ago"; a date can't follow "this", so it reads "paused this release on 3 Dec".
+     */
+    autoPaused: (when: string) => {
+      const at =
+        when === 'now'
+          ? 'this just now'
+          : when === 'yesterday' || when.endsWith('ago')
+            ? `this ${when}`
+            : `this release on ${when}`
+      return `The failure-rate check paused ${at}. It won’t pause it again.`
+    },
+    alertOpen: (number: number) => `Alert #${number} is open.`,
     typeLabel: 'Type',
     typeLabelAfter: 'to confirm',
     typeFirst: (name: string) => `Type ${name} first.`,
@@ -406,7 +437,7 @@ export const copy = {
       current: (percent: number) => `Current ${percent}%`,
       slider: 'Rollout percent',
       valueText: (percent: number, more: string | null) => (more === null ? `${percent}%` : `${percent}%, ${more}`),
-      moreDevices: (n: string) => `about ${n} more devices`,
+      moreDevices: (n: number) => `about ${formatInt(n)} more ${n === 1 ? 'device' : 'devices'}`,
       preset: (percent: number) => `${percent}%`,
       presets: 'Presets',
       paused: 'Takes effect when you unpause.',
@@ -452,33 +483,31 @@ export const copy = {
       newest: 'Stop the newest release',
       newestLine: 'Devices on it move to the next release their binary can run.',
       specific: 'A specific release',
-      specificLine: 'Choose an enabled release',
+      specificLine: 'Choose an enabled release.',
       specificPicked: 'Release to roll back to',
       choose: 'Choose a release',
       store: 'Store build',
-      storeLine: (n: string) => `About ${n} devices go back to it`,
-      aboutDevices: (n: string) => `About ${n} devices`,
-      aboutDevicesTo: (n: string) => `About ${n} devices move to it`,
+      storeLine: (n: number) => `About ${devices(n)} ${verb(n, 'go', 'goes')} back to it.`,
+      aboutDevices: (n: number) => `About ${devices(n)} ${verb(n, 'are', 'is')} on it.`,
+      aboutDevicesTo: (n: number) => `About ${devices(n)} ${verb(n, 'move', 'moves')} to it.`,
       group: 'What to roll back to',
       confirmNewest: (id: string) => `Stop ${id}`,
       confirmTo: (id: string) => `Roll back to ${id}`,
       confirmStore: 'Roll back to the store build',
-      choose1: 'Choose an option first.',
+      chooseFirst: 'Choose an option first.',
       busy: 'Rolling back…',
       failed: 'Couldn’t roll back.',
     },
     sentence: {
       stop: {
-        before: (n: string) => `About ${n} devices move off it on their next launch, to `,
+        before: (n: number) => `About ${devices(n)} ${verb(n, 'move', 'moves')} off it on their next launch, to `,
         mid: ' where they are in its rollout, otherwise to the bundle in the store build.',
-        store: ' to the bundle in the store build.',
+        store: 'the bundle in the store build.',
       },
-      raise: (n: string) => `Up to about ${n} more devices can get this release on their next launch.`,
-      pause: (n: string) => `About ${n} devices keep it. No new device gets it.`,
-      enable: (n: string) => `Up to about ${n} devices can get this release again on their next launch.`,
-      rollbackTo: (n: string) => `About ${n} devices move to`,
-      rollbackToAfter: ', or to an older release or the store build where they are outside its rollout.',
-      rollbackStore: (n: string) => `About ${n} devices go back to the bundle in the store build.`,
+      raise: (n: number) =>
+        `Up to about ${formatInt(n)} more ${n === 1 ? 'device' : 'devices'} can get this release on their next launch.`,
+      pause: (n: number) => `About ${devices(n)} ${verb(n, 'keep', 'keeps')} it. No new device gets it.`,
+      enable: (n: number) => `Up to about ${devices(n)} can get this release again on their next launch.`,
     },
   },
 } as const

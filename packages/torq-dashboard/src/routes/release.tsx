@@ -599,6 +599,9 @@ export function Release() {
           </>
         }
         actions={actions.header}
+        // The header's buttons are 32 px high (44 under a coarse pointer), taller than the title, so the row holds that
+        // height while the release loads and its buttons are not there yet.
+        className="sm:min-h-8 sm:coarse:min-h-11"
       />
       {data ? (
         <p className="t-cell -mt-6 mb-6 h-5 text-muted-foreground">

@@ -239,10 +239,6 @@
       justify-content: flex-end;
       padding-inline: max(24px, calc((100vw - 1280px) / 2 + 24px));
     }
-    .actionbar[data-scrolled] > [data-box='action'] {
-      flex: 0 0 auto;
-      min-width: 200px;
-    }
   }
   /* A sheet puts its confirm button in exactly the bar's primary box, so the bar is bare under the scrim. */
   [data-layer] .actionbar [data-bar-more] {

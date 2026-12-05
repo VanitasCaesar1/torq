@@ -62,28 +62,28 @@ From the keyboard, the first chart's marks are one tab stop: arrow keys move bet
 
 ## Change a release
 
-A release page has its actions at the top right, and on a phone a bar at the bottom. Which ones show depends on the release's state.
+A release page has its actions at the top right, and a bar at the bottom of the screen. On a phone the bar is always there. On a wider screen it appears once the page has scrolled past the buttons at the top, and holds the same buttons. Which ones show depends on the release's state.
 
 | State | Actions |
 | --- | --- |
 | Rolling out | **Stop release…**, **Pause rollout…**, **Raise rollout…** |
 | Rolling out, with an open alert | **Stop release…** and **Pause rollout…** (the primary one). **Raise rollout…** moves into the **…** menu. |
 | Live at 100% | **Stop release…** |
-| Paused | **Stop release…**, **Raise rollout…**, **Unpause rollout…** (the primary one, unless an alert is open) |
+| Paused | **Stop release…**, **Raise rollout…**, **Unpause rollout…** (the primary one, unless an alert is open). At 100% there is nothing to raise, so **Raise rollout…** is left out. |
 | Stopped | **Re-enable release…** |
 
-**Roll back…** and **Copy release id** are in the **…** menu when the channel has another enabled release. The channel page has **Roll back…** as well. Viewers can read everything and cannot change anything: the buttons are off, and hovering one says who can use it. They are off while you are offline too.
+**Copy release id** is always in the **…** menu. **Roll back…** is there too when the channel has another enabled release. The channel page has **Roll back…** as well, and hides it when the channel has no enabled release. Viewers can read everything and cannot change anything: the buttons are off, and hovering one says who can use it. On a phone the **Actions…** sheet says it in a line instead. They are off while you are offline too.
 
 Every action opens a dialog (a sheet from the bottom on a phone) that says what will happen before you confirm. Nothing changes on the page until the server has answered.
 
 | Action | What it does |
 | --- | --- |
 | Raise rollout | Moves the rollout up to a percentage you pick: 25%, 50%, 100% or anything between with the slider. The slider stops at the current value, because a rollout only goes up. On a paused release the dialog says the change takes effect when you unpause. |
-| Pause rollout | Keeps the devices that already have the release on it and gives it to no new device. A toast says **Paused at 10%.** and has **Unpause…** for eight seconds. |
+| Pause rollout | Keeps the devices that already have the release on it and gives it to no new device. A toast says **Paused at 10%.** and has **Unpause…** for eight seconds. It unpauses the release that was paused, even if you have opened another release since. |
 | Unpause rollout | Lets new devices get the release again. The dialog opens on **Cancel**. When an alert is open it says so, and when the failure-rate check paused the release it says that the check won't pause it again. |
 | Stop release | Turns the release off. Devices move off it on their next launch, to the next release they qualify for or to the bundle in the store build. |
 | Re-enable release | Turns a stopped release back on at its stored percentage. Re-enabling a paused release also unpauses it. |
-| Roll back | Stops the newest release, or makes a specific release live, or sends every device back to the store build. Nothing is chosen at first and the button stays off until you choose. |
+| Roll back | Stops the newest release, or makes a specific release live, or sends every device back to the store build. Nothing is chosen at first and the button stays off until you choose. Stopping the newest release stops the one the button names, even if a newer release is published while the dialog is open. |
 
 ### The estimates
 
@@ -96,6 +96,8 @@ When a change touches more than 1,000 devices, or more than half of the channel'
 ### Safeguards on the phone
 
 The bar's button changes with the release's state, for instance from **Actions…** to **Unpause rollout…** after a pause. For 400 ms after any change, taps on it do nothing and show no press, so a tap meant for the old button can't land on the new one. **Stop release…** is never the bar's own button: it is in the **Actions…** sheet.
+
+A sheet's buttons stay above the on-screen keyboard while you type.
 
 If another member changed the release while your dialog was open, the server answers with a conflict. The console reloads the release, tells you what happened and closes the dialog. A rollout can't go down: a raise that is lower than the stored value is refused the same way.
 

@@ -1,21 +1,16 @@
 import { TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from '@/components/icon'
-import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { AlertDialog, AlertDialogContent, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTarget,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHandle, SheetTitle } from '@/components/ui/sheet'
+import { Dialog, DialogContent, DialogFooter, DialogTarget, DialogTitle } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetFooter, SheetHandle, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
 import { useIsPhone } from '@/lib/platform'
-import { cn } from '@/lib/utils'
+
+/** The estimate sentence's id: what a layer's `aria-describedby` points at. */
+const ESTIMATE_ID = 'action-estimate'
 
 export interface Confirm {
   label: string
@@ -39,6 +34,7 @@ export interface Confirm {
  *    `Cancel`.
  *  - In flight nothing can dismiss the layer. On a phone, once the sheet's input has text (`typed`), only Cancel closes
  *    it: dragging, Escape and a click outside do nothing.
+ *  - A screen reader reads the estimate sentence as the layer's description (`described`), not the controls around it.
  *  - A sheet stacks its buttons full width, 12 px apart, with the button that sat in the ActionBar's box at the bottom:
  *    the confirm for Pause, Unpause, Raise and Re-enable, and `Cancel` for Stop and Roll back.
  */
@@ -56,6 +52,7 @@ export function ActionLayer({
   failure,
   confirm,
   cancelLabel = copy.actions.cancel,
+  described = true,
   onCloseAutoFocus,
   children,
 }: {
@@ -73,6 +70,8 @@ export function ActionLayer({
   failure?: string | null
   confirm: Confirm
   cancelLabel?: string
+  /** False when the layer holds no `<Estimate>` to describe it. */
+  described?: boolean
   onCloseAutoFocus?: (event: Event) => void
   children: ReactNode
 }) {
@@ -94,6 +93,7 @@ export function ActionLayer({
     ;(focus === 'confirm' ? confirmRef : cancel).current?.focus({ preventScroll: true })
   }
   const content = {
+    'aria-describedby': described ? ESTIMATE_ID : undefined,
     onOpenAutoFocus: focusFirst,
     onCloseAutoFocus,
     onEscapeKeyDown: keep,
@@ -157,16 +157,13 @@ export function ActionLayer({
           side="bottom"
           draggable={!locked}
           onOpenChange={change}
-          aria-describedby="action-layer-text"
           className="pb-[max(8px,env(safe-area-inset-bottom))]"
           {...content}
         >
           <SheetHandle />
           <SheetTitle>{title}</SheetTitle>
           <DialogTarget parts={target} />
-          <SheetDescription id="action-layer-text" asChild>
-            <div className="t-body">{children}</div>
-          </SheetDescription>
+          <div className="mt-4 t-body">{children}</div>
           {failureRow}
           <SheetFooter className="sticky bottom-0 mt-4 gap-3 bg-popover shadow-[0_max(8px,env(safe-area-inset-bottom))_0_0_var(--popover)]">
             {cancelBottom ? (
@@ -196,12 +193,10 @@ export function ActionLayer({
   if (kind === 'dialog') {
     return (
       <Dialog open={open} onOpenChange={change}>
-        <DialogContent size={size} closeButton={!busy} aria-describedby="action-layer-text" {...content}>
+        <DialogContent size={size} closeButton={!busy} {...content}>
           <DialogTitle>{title}</DialogTitle>
           <DialogTarget parts={target} />
-          <DialogDescription id="action-layer-text" asChild>
-            <div className="t-body">{children}</div>
-          </DialogDescription>
+          <div className="mt-4 t-body">{children}</div>
           {failureRow}
           {footer}
         </DialogContent>
@@ -210,12 +205,10 @@ export function ActionLayer({
   }
   return (
     <AlertDialog open={open} onOpenChange={change}>
-      <AlertDialogContent size={size} closeButton={!busy} aria-describedby="action-layer-text" {...content}>
+      <AlertDialogContent size={size} closeButton={!busy} {...content}>
         <AlertDialogTitle className="pr-8">{title}</AlertDialogTitle>
         <DialogTarget parts={target} />
-        <AlertDialogDescription id="action-layer-text" asChild>
-          <div className="t-body">{children}</div>
-        </AlertDialogDescription>
+        <div className="mt-4 t-body">{children}</div>
         {failureRow}
         {footer}
       </AlertDialogContent>
@@ -223,14 +216,14 @@ export function ActionLayer({
   )
 }
 
-/** The estimate and its footnote: the sentence in 14/20, the footnote 4 px under it in 12/16 muted. */
+/** The estimate and its footnote: the sentence in 14/20, the footnote 8 px under it in 12/16 muted. */
 export function Estimate({ children, footnote }: { children: ReactNode; footnote?: ReactNode }) {
   return (
     <div data-slot="estimate">
-      <p className="t-body">{children}</p>
-      {footnote ? <p className={cn('t-secondary mt-2')}>{footnote}</p> : null}
+      <p id={ESTIMATE_ID} className="t-body">
+        {children}
+      </p>
+      {footnote ? <p className="t-secondary mt-2">{footnote}</p> : null}
     </div>
   )
 }
-
-export const strong = (text: string) => <strong className="num font-semibold">{text}</strong>

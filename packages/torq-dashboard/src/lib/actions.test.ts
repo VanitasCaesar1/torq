@@ -30,6 +30,12 @@ describe('Release actions by state', () => {
     expect(actionsFor(paused, alert)).toMatchObject({ row: ['stop', 'raise', 'unpause'], primary: null })
   })
 
+  test('paused at 100%: no Raise, because there is nothing above it', () => {
+    const full = { state: 'paused', rolloutPercent: 100 } as const
+    expect(actionsFor(full, on)).toMatchObject({ row: ['stop', 'unpause'], primary: 'unpause' })
+    expect(actionsFor(full, alert)).toMatchObject({ row: ['stop', 'unpause'], primary: null })
+  })
+
   test('stopped: Re-enable only', () => {
     expect(actionsFor(stopped, on)).toMatchObject({ row: ['enable'], primary: null })
   })

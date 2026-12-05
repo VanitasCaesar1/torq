@@ -4,7 +4,11 @@ import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { cn } from '@/lib/utils'
 
-/** The title on the left, the actions on the right. The page puts it 24 px below the top bar, and content 24 px below it. */
+/**
+ * The title on the left, the actions on the right. The page puts it 24 px below the top bar, and content 24 px below it.
+ * Under 640 px the actions' box takes no part in the row (`contents`), so a page whose buttons are hidden there doesn't
+ * lose a 16 px gap's width from the title.
+ */
 export function PageHeader({
   title,
   actions,
@@ -23,7 +27,7 @@ export function PageHeader({
       >
         {title}
       </h1>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex items-center gap-2 max-sm:contents">{actions}</div> : null}
     </div>
   )
 }
