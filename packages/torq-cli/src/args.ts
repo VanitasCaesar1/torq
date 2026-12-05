@@ -155,6 +155,50 @@ export const COMMANDS = {
       },
     },
   },
+  feedback: {
+    usage: "torq feedback <list|show|export|erase>",
+    summary: "Read what app users sent, export one report, or erase an install's reports",
+    options: {},
+    positionals: 0,
+    notes: [
+      "A report's number counts up per app. The app is the appId in torq.json; --app names another.",
+      "The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token.",
+    ],
+    subcommands: {
+      list: {
+        usage: "torq feedback list [--app <id>] [--state open|acknowledged|resolved] [--json]",
+        summary: "List the reports, newest first",
+        options: { app: { type: "string" }, state: { type: "string" }, json: { type: "boolean" } },
+        positionals: 0,
+      },
+      show: {
+        usage: "torq feedback show <n> [--app <id>] [--json]",
+        summary: "Show one report: the message, the device and the thread",
+        options: { app: { type: "string" }, json: { type: "boolean" } },
+        positionals: 1,
+      },
+      export: {
+        usage: "torq feedback export <n> [--app <id>]",
+        summary: "Print one report, its thread and its tags as JSON",
+        notes: [
+          "For an app user who asks what you hold about them. The JSON names where the screenshot can be fetched.",
+          "Needs the owner's session or the admin token: a personal token of a member who is not the owner is refused.",
+        ],
+        options: { app: { type: "string" } },
+        positionals: 1,
+      },
+      erase: {
+        usage: "torq feedback erase --install <id> [--app <id>]",
+        summary: "Erase every report one install sent, with its thread, tags and screenshots",
+        notes: [
+          "This can not be undone. Find the install id with `torq feedback export <n>`.",
+          "Needs the owner's session or the admin token.",
+        ],
+        options: { install: { type: "string" }, app: { type: "string" } },
+        positionals: 0,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof COMMANDS;

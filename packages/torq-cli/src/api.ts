@@ -3,7 +3,11 @@ import type {
   BinariesResponse,
   ChecksDryRunResponse,
   CreateReleaseResponse,
+  EraseFeedbackResponse,
+  FeedbackExport,
   InsightsResponse,
+  ItemResponse,
+  ItemsResponse,
   LinkResponse,
   ListReleasesResponse,
   PatchReleaseRequest,
@@ -56,6 +60,38 @@ export class ConsoleApi {
   /** Asks what the next run of the checks would do. Nothing is changed on the server. */
   checksDryRun(): Promise<ChecksDryRunResponse> {
     return callServer<ChecksDryRunResponse>(this.console, this.token, this.doFetch, "/v1/dash/checks/run?dryRun=1", { method: "POST" });
+  }
+}
+
+/** The feedback routes, on the same console. Each takes the app id, which the CLI reads from torq.json or `--app`. */
+export class FeedbackApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  private call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return callServer<T>(this.console, this.token, this.doFetch, path, init);
+  }
+
+  async list(query: { appId: string; state?: string }): Promise<ItemsResponse["items"]> {
+    const params = new URLSearchParams({ kind: "feedback", appId: query.appId, limit: "100" });
+    if (query.state !== undefined) params.set("state", query.state);
+    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items;
+  }
+
+  show(appId: string, number: number): Promise<ItemResponse> {
+    return this.call<ItemResponse>(`/v1/dash/items/${encodeURIComponent(appId)}/${number}`);
+  }
+
+  export(appId: string, number: number): Promise<FeedbackExport> {
+    return this.call<FeedbackExport>(`/v1/dash/feedback/${encodeURIComponent(appId)}/${number}/export`);
+  }
+
+  erase(appId: string, installId: string): Promise<EraseFeedbackResponse> {
+    const params = new URLSearchParams({ appId, installId });
+    return this.call<EraseFeedbackResponse>(`/v1/dash/feedback?${params}`, { method: "DELETE" });
   }
 }
 
