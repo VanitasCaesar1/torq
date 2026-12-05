@@ -475,6 +475,18 @@ export const copy = {
       behind: 'Behind the console. Run',
       never: 'Never',
       unreachable: 'Not reachable',
+      rename: {
+        button: 'Rename…',
+        title: 'Rename deployment',
+        label: 'Name',
+        help: 'Shown in the console and in notifications.',
+        confirm: 'Save name',
+        busy: 'Saving…',
+        required: 'Enter a name.',
+        tooLong: (max: number) => `Use ${max} characters or fewer.`,
+        failed: 'Couldn’t save the name.',
+        renamed: (name: string) => `Renamed to ${name}.`,
+      },
     },
   },
 
