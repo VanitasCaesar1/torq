@@ -1137,7 +1137,7 @@ out(
 // Notifications (owner)
 const targets = [
   { name: '#releases', kind: 'Slack', sends: 'Alerts and reports', on: true },
-  { name: 'Pager hook', kind: 'Webhook', sends: 'Alerts', on: true, err: 'Failed 4 times. Last error 10:42: HTTP 502 from the endpoint' },
+  { name: 'Pager hook', kind: 'Webhook', sends: 'Alerts', on: true, err: 'Failing. Last error 10:42: HTTP 502 from the endpoint' },
   { name: 'Team email', kind: 'Email', sends: 'Alerts', on: false },
 ]
 const failIcon = `<span class="sev-crit" style="display:inline-flex">${ic('triangle-alert', 12, 1.75)}</span>`
@@ -1160,7 +1160,7 @@ out(
       </table>
       <div class="cards">${targets
         .map(
-          (t) => `<div class="mcard${t.on ? '' : ' off'}"><div class="mcard-top"><span class="t-cell" style="font-weight:500;flex:1">${t.name}</span>${sw(t.on, `Send to ${t.name}`)}</div><div class="t-secondary">${t.kind} · ${t.sends}</div>${t.err ? `<div class="t-secondary fail" style="color:var(--foreground);margin-top:4px">${failIcon}<span>Failed 4 times. Last error 10:42: HTTP 502</span></div>` : ''}<div class="mcard-top" style="margin-top:8px">${btn('Send test', { cls: 'btn-sm', attrs: ' style="height:44px;font-size:13px"' })}<span style="margin-left:auto">${menuBtn(`Actions for ${t.name}`)}</span></div></div>`,
+          (t) => `<div class="mcard${t.on ? '' : ' off'}"><div class="mcard-top"><span class="t-cell" style="font-weight:500;flex:1">${t.name}</span>${sw(t.on, `Send to ${t.name}`)}</div><div class="t-secondary">${t.kind} · ${t.sends}</div>${t.err ? `<div class="t-secondary fail" style="color:var(--foreground);margin-top:4px">${failIcon}<span>Failing. Last error 10:42: HTTP 502</span></div>` : ''}<div class="mcard-top" style="margin-top:8px">${btn('Send test', { cls: 'btn-sm', attrs: ' style="height:44px;font-size:13px"' })}<span style="margin-left:auto">${menuBtn(`Actions for ${t.name}`)}</span></div></div>`,
         )
         .join('')}</div>
     </section>

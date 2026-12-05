@@ -2012,7 +2012,9 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         (secondary, 28 px) and a `…` menu ("Change what it sends…", "Delete target"). A target that is off shows its
         name, kind and what it sends in muted.
     *   **Last delivery.** Empty when nothing has failed. When `last_error` is set: a 12 px critical triangle and
-        "Failed 4 times. Last error 10:42: <last_error>" in 13/20, one line, ellipsis, full text in a tooltip.
+        "Failing. Last error 10:42: <last_error>" in 13/20, one line, ellipsis, full text in a tooltip. The time is
+        `last_error_at`. There is no count: the server sets `last_error` when one message fails its 4th try, again on
+        its 5th and last, and clears it at the next send that works, so "Failing" is true while it is shown.
     *   **No URL is shown anywhere.** URLs are write-only.
     *   **The On switch** applies at once and saves in the background. If saving fails, the switch goes back and an
         error toast reads "Couldn't update #releases. <API message>". It has no success toast: the switch is the
