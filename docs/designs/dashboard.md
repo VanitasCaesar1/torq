@@ -1937,9 +1937,9 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
             only the preview.
         *   Below, a 288 × 180 stage with the strip fill and the hatch at 50% (it stands for the app, which is "not
             final"), radius 6. The banner sits at its top, inset 8 px.
-        *   The banner is the SDK's default banner, drawn from the same values PR 23 ships. PR 23 defines its look
-            (see Announcements under Device SDK changes). Until then the preview draws a plain card in the system
-            font (`system-ui`): the title in 600, the body, the link's host, and a close button.
+        *   The banner is the SDK's default banner, drawn from the values PR 23 ships in `nitro-ui-torq/banner-style`
+            (see Announcements under Device SDK changes), in the system font (`system-ui`) and the console's current
+            theme.
         *   Caption, 8 px below, 12/16 muted: "The SDK's default banner. An app can draw its own."
         *   Empty fields show their placeholders in subtle: "Title", "Body".
 *   **Publish** (a dialog, 480 px; a sheet on a phone), because the change reaches devices.
@@ -3120,9 +3120,19 @@ Each of these is checked in review:
 *   Items come from the last launch response and are stored with the update state.
 *   Dismissed ids are stored on the device and dropped once their announcement is no longer sent.
 *   The SDK shows nothing by itself. `<TorqAnnouncementBanner />` is optional.
-*   **The default banner's look** is open until PR 23, which specifies it here and exports its values. The console's
-    preview is drawn from them. Until then, the preview (PR 22) is a plain card in the system font: the title in
-    600, the body, the link's host and a close button. PR 23 replaces that card in the preview.
+*   **The default banner's look** is set by PR 23 as plain values in `packages/nitro-ui-torq/src/banner-style.ts`,
+    exported as `nitro-ui-torq/banner-style`. That file is the source of truth, and the console's preview imports it,
+    so the two can't drift. In short:
+    *   A card that fills the width the app gives it: radius 14 with continuous corners, a 1 pt border, no shadow, no
+        motion and no safe-area handling. 14 pt padding on the left and 12 pt above and below the text.
+    *   The title is 15/20 semibold (2 lines), the body 13/18 (4 lines) and the link's host 13/18 medium (1 line). Text
+        past those lines ends in an ellipsis.
+    *   A 44 × 44 close button at the top right, with a 22 pt "×".
+    *   Light and dark colours. Every text colour reaches 4.5:1 on the card.
+    *   It shows the newest announcement only. Dismissing it reveals the next.
+
+    Until the console's Announcements screens import these values, the preview is a plain card in the system font:
+    the title in 600, the body, the link's host and a close button.
 
 #### Feedback (PR 24)
 
