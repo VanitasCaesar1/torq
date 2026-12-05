@@ -15,6 +15,14 @@ export type TorqNative = Pick<
   | 'getAnnouncements'
   | 'setAnnouncements'
   | 'dismissAnnouncement'
+  | 'getDeviceInfo'
+  | 'captureScreenshot'
+  | 'queueFeedback'
+  | 'getQueuedFeedback'
+  | 'dropQueuedFeedback'
+  | 'readQueuedScreenshot'
+  | 'getSentFeedback'
+  | 'recordFeedbackReplies'
 >
 
 export type EventType = 'downloaded' | 'applied' | 'active' | 'failed' | 'js_error' | 'hook_not_run'

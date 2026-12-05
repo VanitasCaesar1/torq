@@ -64,6 +64,14 @@ export function fakeNative(state: TorqState = makeState()): FakeNative {
     getAnnouncements: () => '[]',
     setAnnouncements: record('setAnnouncements'),
     dismissAnnouncement: record('dismissAnnouncement'),
+    getDeviceInfo: () => '{}',
+    captureScreenshot: () => '',
+    queueFeedback: () => '',
+    getQueuedFeedback: () => '[]',
+    dropQueuedFeedback: record('dropQueuedFeedback'),
+    readQueuedScreenshot: () => new ArrayBuffer(0),
+    getSentFeedback: () => '[]',
+    recordFeedbackReplies: record('recordFeedbackReplies'),
   } as FakeNative
 }
 
