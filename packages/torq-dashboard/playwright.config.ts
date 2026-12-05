@@ -1,6 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { SCREENS_WORK } from './tests/work'
 
 /**
  * Two kinds of test, both in WebKit at the two widths that matter, in both themes. Baselines are made in the pinned
@@ -10,7 +9,7 @@ import { join } from 'node:path'
  *  - The screens and their behaviour are read from the built console on a local Torq server with the fixture in its
  *    database (tests/screens-server.ts). Chromium runs the passkey tests last: WebKit has no virtual authenticator.
  */
-const KIT_PORT = 5273
+const KIT_PORT = Number(process.env.TORQ_KIT_PORT ?? 5273)
 const SCREENS_PORT = Number(process.env.TORQ_SCREENS_PORT ?? 5373)
 const phone = { ...devices['iPhone 14'], viewport: { width: 375, height: 812 }, defaultBrowserType: 'webkit' as const }
 const desktop = { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } }
@@ -30,8 +29,8 @@ export default defineConfig({
   projects: [
     { name: 'phone', testMatch: 'kit.spec.ts', use: { ...phone, baseURL: `http://localhost:${KIT_PORT}` } },
     { name: 'desktop', testMatch: 'kit.spec.ts', use: { ...desktop, baseURL: `http://localhost:${KIT_PORT}` } },
-    { name: 'screens-phone', testMatch: ['screens.spec.ts', 'behaviour.spec.ts'], use: phone },
-    { name: 'screens-desktop', testMatch: ['screens.spec.ts', 'behaviour.spec.ts'], use: desktop },
+    { name: 'screens-phone', testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts'], use: phone },
+    { name: 'screens-desktop', testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts'], use: desktop },
     {
       name: 'passkeys',
       testMatch: 'passkeys.spec.ts',
@@ -51,7 +50,7 @@ export default defineConfig({
       command: 'bun tests/screens-server.ts',
       url: `http://localhost:${SCREENS_PORT}/v1/health`,
       reuseExistingServer: !process.env.CI,
-      env: { TORQ_E2E_WORK: join(tmpdir(), 'torq-screens'), TORQ_SCREENS_PORT: String(SCREENS_PORT) },
+      env: { TORQ_E2E_WORK: SCREENS_WORK, TORQ_SCREENS_PORT: String(SCREENS_PORT) },
       timeout: 300_000,
     },
   ],

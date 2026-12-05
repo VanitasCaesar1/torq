@@ -49,8 +49,20 @@ export function sentence(entry: AuditEntry): string {
       return copy.audit.alertOpened(num(d.number), d.reopened === true)
     case 'item.resolved':
       return copy.audit.alertResolved(num(d.number))
+    case 'item.reply':
+      return num(d.number) === null ? copy.audit.other['item.reply']! : `Replied to #${num(d.number)}`
+    case 'token.created':
+    case 'token.revoked': {
+      const label = text(d.label) ?? text(d.name)
+      const verb = entry.action === 'token.created' ? 'Created' : 'Revoked'
+      return label ? `${verb} the token ${label}` : `${verb} a token`
+    }
+    case 'member.joined': {
+      const role = text(d.role)
+      return role ? `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}` : copy.audit.other['member.joined']!
+    }
     default:
-      return entry.action
+      return copy.audit.other[entry.action] ?? entry.action
   }
 }
 
@@ -72,7 +84,9 @@ export function whoOf(entry: AuditEntry): Who {
     return { kind: 'check', name: CHECKS[kind] ?? `${kind} check` }
   }
   if (entry.actor.startsWith('user:')) {
-    return entry.actorName ? { kind: 'member', name: entry.actorName } : { kind: 'machine', label: 'removed member' }
+    return entry.actorName
+      ? { kind: 'member', name: entry.actorName }
+      : { kind: 'machine', label: copy.auditLog.removedMember }
   }
   return { kind: 'machine', label: entry.actor }
 }

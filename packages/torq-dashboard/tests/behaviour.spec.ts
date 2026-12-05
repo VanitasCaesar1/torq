@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { summarize, type InsightsRow, type ReleaseResponse } from 'torq-protocol'
 import { failureAxis } from '../src/lib/chart-math'
 import { dayRate, lastDays } from '../src/lib/series'
+import { SCREENS_WORK } from './work'
 import { IDS, NOW, ORIGIN, fixClock, open, settle, signIn, SCREENS } from './screens'
 
 const screen = (name: string) => SCREENS.find((s) => s.name === name)!
@@ -35,7 +35,7 @@ test('a new release reads "No count yet"', async ({ page }) => {
 test('the release page shows the numbers `torq insights --days 14 --json` computes', async ({ page }) => {
   // The same rows the admin API selects for `torq insights`, read from the fixture's database, through the same
   // `summarize` the CLI uses, with the clock fixed to the tests' clock.
-  const work = join(tmpdir(), 'torq-screens', 'server')
+  const work = join(SCREENS_WORK, 'server')
   const wrangler = fileURLToPath(new URL('../../torq-server/node_modules/.bin/wrangler', import.meta.url))
   const since = new Date(Date.parse(NOW) - 13 * 86_400_000).toISOString().slice(0, 10)
   const sql =
@@ -147,19 +147,22 @@ test('the failure-rate chart reaches the previous release and its y maximum foll
   expect((await labels()).length).toBeGreaterThanOrEqual(2)
 })
 
-test('a viewer sees Deployment only', async ({ page, context }) => {
+test('a viewer sees Audit and Deployment, and Settings opens on the first', async ({ page, context }) => {
   await fixClock(context)
   await signIn(context, 'viewer')
   await page.goto(`${ORIGIN}/settings`)
   await settle(page)
-  await expect(page).toHaveURL(/\/settings\/deployment$/)
+  await expect(page).toHaveURL(/\/settings\/audit$/)
   if (await page.getByRole('navigation', { name: 'Settings sections' }).isVisible()) {
     await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText([
+      'Audit',
       'Deployment',
     ])
   } else {
-    await expect(page.getByLabel('Settings sections').locator('option')).toHaveText(['Deployment'])
+    await expect(page.getByLabel('Settings sections').locator('option')).toHaveText(['Audit', 'Deployment'])
   }
+  await page.goto(`${ORIGIN}/settings/deployment`)
+  await settle(page)
   await expect(page.getByText('Console version')).toBeVisible()
 })
 
