@@ -19,4 +19,6 @@ export const motion = {
   tooltipDelay: 400, // ms
   copiedLife: 1200, // ms
   relativeRefresh: 60000, // ms
+  inboxRefresh: 300000, // ms
+  chordWindow: 1000, // ms
 } as const

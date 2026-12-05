@@ -44,9 +44,16 @@ export function TopBar({
   host,
   preview,
   accountItems,
+  shortcuts,
+  onShortcutsChange,
+  onOpenShortcuts,
   onSignOut,
   offline,
 }: {
+  /** The account menu's shortcut rows: whether single-key shortcuts are on, turning them off, and opening the list. */
+  shortcuts?: boolean
+  onShortcutsChange?: (on: boolean) => void
+  onOpenShortcuts?: () => void
   /** The account menu's optional items. The kit shows them all; the console passes the ones that exist. */
   accountItems?: AccountItems
   onSignOut?: () => void
@@ -121,7 +128,15 @@ export function TopBar({
         ) : null}
         {member ? (
           <div className={cn('flex items-center', links.length === 0 ? 'ml-auto' : 'ml-5', 'max-sm:hidden')}>
-            <AccountMenu member={member} items={accountItems} onSignOut={onSignOut} offline={offline} />
+            <AccountMenu
+              member={member}
+              items={accountItems}
+              shortcuts={shortcuts}
+              onShortcutsChange={onShortcutsChange}
+              onOpenShortcuts={onOpenShortcuts}
+              onSignOut={onSignOut}
+              offline={offline}
+            />
           </div>
         ) : null}
         {links.length > 0 || member ? (
