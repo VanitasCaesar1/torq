@@ -70,7 +70,7 @@ Owners change the checks in Settings → Checks, or with `PUT /v1/dash/check-set
 - change the sample the check needs. It is a whole number, and **never under 20**: the console refuses less.
 - turn on auto-pause (`failure_rate` only).
 
-The console's screens for the inbox and for these settings arrive later. Until then the console API has the routes: `GET /v1/dash/items`, `GET` and `POST /v1/dash/items/<app id>/<number>`, `GET`/`PUT /v1/dash/check-settings`, and the notification routes below.
+The console has screens for both: [the inbox](/docs/console#inbox) and [Settings → Checks](/docs/console#settings--checks). The console API has the routes: `GET /v1/dash/items`, `GET` and `POST /v1/dash/items/<app id>/<number>`, `GET`/`PUT /v1/dash/check-settings`, and the notification routes below.
 
 ## See what the next run would do
 
