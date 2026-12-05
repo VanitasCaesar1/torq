@@ -114,7 +114,7 @@ it, how many run it, and how many went back because it failed.
 *   Shipping images, fonts or SVGs that are not already in the binary. The
     device rejects an update that needs one.
 *   Stack traces, source maps or symbolication. Torq counts errors; it does not
-    collect them.
+    collect crash reports or stack traces.
 *   Changes to NitroUI. Torq works with NitroUI 0.3.x as published. An upstream
     proposal is written separately and is not required.
 *   Debug builds. In Debug, NitroUI loads from its dev server and Torq does not
@@ -1059,6 +1059,18 @@ app's theme file. The pages must also say:
 *   **Limitations**: store-policy positioning for downloaded code (Apple
     guidelines 2.5.2 and 4.7).
 
+### Feedback
+
+App users can send feedback from inside the app: a message, an optional email
+address and an optional screenshot. The team reads and triages it in the Torq
+Console and can reply, and the app can show the replies. It is off for each
+project until an owner turns it on, and it is stored only on the developer's own
+server, with a retention period and an "Erase this install" control. It does not
+collect crash reports or stack traces, and it changes nothing about how updates
+are checked, run or rolled back. The routes, limits, data model and screens are
+designed in [dashboard.md](dashboard.md) (Feedback, Rate limits and Personal
+data).
+
 ## Alternatives Considered
 
 ### Alternative A: Adopt the Expo Updates protocol
@@ -1226,8 +1238,9 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 
 *   **Security**: see Native verification and Risks. The server uses the random
     install id only to compute rollout membership and does not store it. It
-    stores framework ids and daily counters. No user ids, IP addresses or
-    device models are stored.
+    stores framework ids and daily counters. Release data holds no user ids,
+    IP addresses or device models. Feedback, when the developer turns it on,
+    stores what the app user sends, including the device model (see Feedback).
 *   **Availability**: network errors, server errors and Cloudflare limits never
     block launch.
 *   **Cost**: see Cost model.
