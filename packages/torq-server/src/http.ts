@@ -25,6 +25,9 @@ export class HttpError extends Error {
   }
 }
 
+/** A 400 `invalid_request`: `throw badRequest('…')`. The device Worker has many, so it shares one short constructor. */
+export const badRequest = (message: string): HttpError => new HttpError("invalid_request", message);
+
 /** True when the Content-Type header names `application/json`, with or without parameters such as a charset. */
 function isJsonType(request: Request): boolean {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
@@ -42,6 +45,6 @@ export async function readJson(request: Request, options: { requireJsonType?: bo
   try {
     return await request.json();
   } catch {
-    throw new HttpError("invalid_request", "body is not valid JSON");
+    throw badRequest("body is not valid JSON");
   }
 }
