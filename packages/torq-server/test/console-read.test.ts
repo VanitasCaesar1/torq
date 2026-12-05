@@ -468,6 +468,16 @@ describe('GET /v1/dash/audit', () => {
     expect(body.entries[1].detail).toEqual({ from: 10, to: 20 })
   })
 
+  it('says which channel a release row was made on, and nothing for another target', async () => {
+    const id = await release({ appId: freshApp(), platform: 'android', channel: 'staging' })
+    await auditRow(id, 'release.paused', undefined, 'admin-token', { percent: 10 })
+    await auditRow(null, 'settings.changed')
+    const { body } = await get(`/v1/dash/audit?target=${id}`)
+    expect(body.entries.map((e: { channel: string | null }) => e.channel)).toEqual(['android/staging'])
+    const all = (await get('/v1/dash/audit?limit=1')).body.entries
+    expect(all[0].channel).toBeNull()
+  })
+
   it('names the actor: a member by name, the admin token, anyone else not at all', async () => {
     const member = await seedMember('releaser', { name: 'Sam' })
     const id = crypto.randomUUID()

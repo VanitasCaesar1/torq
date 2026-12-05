@@ -9,6 +9,7 @@ const entry = (action: string, detail: AuditEntry['detail'] = null, actor = 'use
   actorName: 'Sam',
   action,
   target: '01JG8Q2MXXXXXXXXXXXXXXXXXX',
+  channel: 'ios/production',
   detail,
 })
 

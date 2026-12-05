@@ -39,6 +39,8 @@ export interface AuditEntry {
   actorName: string | null
   action: string
   target: string | null
+  /** `ios/production`, when `target` is a release: where the change was made. Null for any other target. */
+  channel: string | null
   detail: Record<string, unknown> | null
 }
 
@@ -114,8 +116,11 @@ export interface PreviousRelease {
 
 export interface ReleaseResponse {
   release: DashRelease
-  /** The release's newest alert that is open or acknowledged, or null. */
-  openAlert: { number: number } | null
+  /**
+   * The release's newest alert that is open or acknowledged, or null. `autoPausedAt` is when the failure-rate check
+   * paused the release for this alert, if it did; the Unpause dialog says so.
+   */
+  openAlert: { number: number; autoPausedAt?: string | null } | null
   summary: ReleaseSummary
   days: ReleaseDay[]
   events: AuditEntry[]
