@@ -76,6 +76,23 @@ describe('device counts (D18)', () => {
     expect(pauseEstimate(basis([fresh]), fresh)).toEqual({ n: null, exact: null })
   })
 
+  test('an older release nobody ran that day has a count of 0, not "no count"', () => {
+    // A June release with no active device on the day, beside one with half the channel.
+    const idle = release(2, 0, { createdAt: '2026-06-01T00:00:00.000Z' })
+    const busy = release(3, 5000)
+    const channel = basis([busy, idle])
+    expect(devicesOn(channel, idle)).toBe(0)
+    expect(stopEstimate(channel, idle)).toEqual({ n: 0, exact: 0 })
+    // The sums that include it keep their number, and so the rollback dialogs don't fall back to "no count".
+    expect(rollbackToStoreEstimate(channel)).toEqual({ n: 5000, exact: 5000 })
+    expect(rollbackToEstimate(channel, idle)).toEqual({ n: 5000, exact: 5000 })
+  })
+
+  test('a release with no adoption share, published before the day, counts as 0', () => {
+    const quiet = release(2, null, { createdAt: '2026-06-01T00:00:00.000Z' })
+    expect(devicesOn(basis([quiet]), quiet)).toBe(0)
+  })
+
   test('raise: ⌈C × (q − p) / 100⌉', () => {
     expect(raiseEstimate(basis([]), 10, 50).exact).toBe(4000)
     expect(raiseEstimate(basis([], 12_345), 10, 11).exact).toBe(124)
