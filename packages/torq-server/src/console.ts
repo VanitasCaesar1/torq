@@ -5,7 +5,7 @@ import type { ConsoleEnv } from './env'
 import { HttpError, errorResponse, json, methodNotAllowed } from './http'
 
 /** The headers every response from this Worker's code carries. Static files get theirs from `_headers`. */
-const SECURITY_HEADERS: Record<string, string> = {
+export const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy':
     "default-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'x-content-type-options': 'nosniff',

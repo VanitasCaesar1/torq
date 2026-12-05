@@ -42,6 +42,8 @@ interface Route {
 const V41_SCHEMA = 2
 
 async function deviceWorker(env: ConsoleEnv): Promise<MeResponse['deviceWorker']> {
+  // Docker has no device Worker to ask: one process serves both.
+  if (!env.DEVICE) return null
   try {
     const response = await env.DEVICE.fetch('https://device/v1/health')
     if (!response.ok) return null
