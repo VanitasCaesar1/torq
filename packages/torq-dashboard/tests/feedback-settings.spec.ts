@@ -277,11 +277,11 @@ test.describe('Settings → Feedback, with the API mocked', () => {
     await field.fill('250')
     await expect(page.getByText('Enter a whole number, 1 or more.')).toHaveCount(0)
 
-    // Save checks every field, and focus goes to the first wrong one.
-    // The message that appears as a field loses focus moves the button, so a press is made once the page is still.
+    // Save checks every field, and focus goes to the first wrong one. The press comes straight from the field: it
+    // doesn't take focus, so no message appears under the pointer and moves the button before the click lands.
     await page.getByLabel('Keep reports for').fill('0')
-    await page.getByLabel('Keep reports for').blur()
     await page.locator('[data-action="save-feedback"]').click()
+    await expect(page.getByText('Enter a whole number, 1 or more.')).toBeVisible()
     await expect(page.getByLabel('Keep reports for')).toBeFocused()
     expect(written(api)).toHaveLength(0)
   })

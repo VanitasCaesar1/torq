@@ -455,6 +455,21 @@ test.describe('Settings → Checks', () => {
     await expect(page.getByText('Enter a percentage from 0.1 to 99.9.')).toHaveCount(0)
   })
 
+  test('pressing Save straight from a wrong field checks it there, without the button moving away', async ({
+    page,
+  }) => {
+    await go(page, '/settings/checks')
+    const puts: string[] = []
+    page.on('request', (request) => request.method() === 'PUT' && puts.push(request.url()))
+    const save = page.locator('[data-action="save-checks"]')
+    await page.getByLabel('Threshold').fill('0')
+    await save.click()
+    await expect(page.getByText('Enter a percentage from 0.1 to 99.9.')).toBeVisible()
+    await expect(page.getByLabel('Threshold')).toBeFocused()
+    // Without the fix the press blurs the field, its message pushes Save down, and the click misses: focus stays put.
+    expect(puts).toEqual([])
+  })
+
   test('Save changes sends every kind, shows the toast, and the chart line moves', async ({ page }) => {
     await go(page, '/settings/checks')
     await page.getByLabel('Threshold').fill('7.5')

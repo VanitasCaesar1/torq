@@ -18,6 +18,7 @@ import { useOnline } from '@/lib/online'
 import { reason } from '@/lib/reason'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { keepFieldFocus } from '@/lib/forms'
 
 const words = copy.settings.feedback
 
@@ -230,6 +231,7 @@ export function FeedbackSettings() {
                 busy={busy}
                 busyLabel={words.saving}
                 data-action="save-feedback"
+                onMouseDown={keepFieldFocus}
                 onClick={() => void save()}
               >
                 {words.save}
