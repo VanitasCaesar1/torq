@@ -11,6 +11,7 @@ import type {
   ChannelDaysResponse,
   CheckSettingsResponse,
   DashBinariesResponse,
+  DashSettings,
   InvitesResponse,
   ItemResponse,
   ItemsResponse,
@@ -132,6 +133,7 @@ export const keys = {
   items: ['items'] as const,
   item: (appId: string, number: number) => ['item', appId, number] as const,
   checkSettings: ['check-settings'] as const,
+  settings: ['settings'] as const,
   members: ['members'] as const,
   invites: ['invites'] as const,
   passkeys: ['passkeys'] as const,
@@ -183,6 +185,10 @@ export const useTokens = (): UseQueryResult<TokensResponse, ApiError> =>
 /** Settings → Checks: one entry per kind, with the settings in force. */
 export const useCheckSettings = (): UseQueryResult<CheckSettingsResponse, ApiError> =>
   useQuery({ queryKey: keys.checkSettings, queryFn: () => api<CheckSettingsResponse>('/v1/dash/check-settings') })
+
+/** Settings → Feedback: the deployment's settings (retention and the daily caps). Only an owner can read them. */
+export const useSettings = (enabled = true): UseQueryResult<DashSettings, ApiError> =>
+  useQuery({ queryKey: keys.settings, queryFn: () => api<DashSettings>('/v1/dash/settings'), enabled })
 
 /** The members, for the Assign dialog. Only an owner can read them. */
 export const useMembers = (enabled: boolean): UseQueryResult<MembersResponse, ApiError> =>

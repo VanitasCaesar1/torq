@@ -189,6 +189,27 @@ A field is checked when you leave it. A threshold is a percentage from 0.1 to 99
 
 The console doesn't have a "run the checks now" button. [`torq checks run --dry-run`](/docs/cli-reference#torq-checks) shows what the next run would do.
 
+## Settings → Projects
+
+Owners manage each app in **Settings → Projects**. A project is an app id with at least one release. The table has the project's name (with its app id under it when it has a name), how many channels it has, a **Feedback** switch and a `…` menu. On a phone each project is a card.
+
+- **Rename…** asks for a name of 1 to 60 characters, shown in the console in place of the app id. The name is optional: leave the field empty and save to go back to the app id. It saves as "Renamed to Field app." The app id never changes, and neither does anything in `torq.json`. Saving the name you already have closes the dialog and sends nothing.
+- **Feedback** turns [feedback](/docs/feedback) on or off for that app. Both directions ask first, and the switch moves only once the server has answered. Turning it on says what app users can send and how long reports are kept, and links to [what to tell your app users](/docs/feedback#what-to-tell-your-app-users). Turning it off says that new reports are refused and that the reports you have stay until they expire.
+
+If the server refuses, the dialog stays open with the reason and **Try again**. If the project no longer has a release, the console says so and reloads the list. Both writes need a network connection: offline, the switch and **Rename…** are off. They are in [Settings → Audit](#settings--audit) as "Renamed the project to Field app", "Cleared the project's name" and "Turned feedback on" or "off".
+
+## Settings → Feedback
+
+**Settings → Feedback** has the three limits that apply to feedback for the whole deployment, which the server also reads through `GET` and `PATCH /v1/dash/settings`:
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| **Keep reports for** | 180 days | Older reports, with their threads, tags and screenshots, are deleted once a day. |
+| **Reports a day** | 500 | Past this, new reports are refused until the next day (UTC). |
+| **Screenshots a day** | 200 MB | Past this, reports with a screenshot are refused until the next day (UTC). |
+
+Each is a whole number of 1 or more, checked when you leave the field. A megabyte is 1,048,576 bytes. **Save changes** stays off until something changes, sends only the values that changed, and shows "Feedback settings saved." If the server refuses, the reason is in a row above the button and what you typed stays. The switch for each app is in [Settings → Projects](#settings--projects). Changes are in [Settings → Audit](#settings--audit) as "Changed settings".
+
 ## Settings → Tokens
 
 **Settings → Tokens** is where the console makes the credentials that [`torq login`](/docs/cli-reference#torq-login) and CI use. Every member has it. A token's rights come from its kind:
@@ -216,7 +237,7 @@ Every member can read **Settings → Deployment**. It shows the deployment's nam
 
 An owner also gets **Rename…** beside the name. It asks for a name of 1 to 60 characters, shown in the console and in notifications, and saves it as "Renamed to Acme." The rename is in [Settings → Audit](#settings--audit). Saving the name you already have closes the dialog and sends nothing.
 
-Settings lists only the sections your role can open. A viewer sees Passkeys, Tokens, Audit and Deployment. An owner also sees Members and Checks. The other sections for owners arrive with the screens that use them.
+Settings lists only the sections your role can open. A viewer sees Passkeys, Tokens, Audit and Deployment. An owner also sees Projects, Members, Checks and Feedback. The other section for owners, Notifications, arrives with the screens that use it.
 
 ## Settings → Members
 

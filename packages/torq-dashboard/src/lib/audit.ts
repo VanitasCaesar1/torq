@@ -71,6 +71,16 @@ export function sentence(entry: AuditEntry): string {
       const name = text(d.name)
       return name ? copy.audit.removedMember(name) : copy.audit.other['member.removed']!
     }
+    case 'project.updated': {
+      const parts: string[] = []
+      if (typeof d.name === 'string') parts.push(copy.audit.projectRenamed(d.name))
+      else if (d.name === null) parts.push(copy.audit.projectNameCleared)
+      if (typeof d.feedbackEnabled === 'boolean') parts.push(copy.audit.feedbackSwitched(d.feedbackEnabled))
+      // A row that changed both reads as one sentence: the second part is lower-cased and joined with "and".
+      return parts.length === 0
+        ? copy.audit.other['project.updated']!
+        : parts.map((part, index) => (index === 0 ? part : part.charAt(0).toLowerCase() + part.slice(1))).join(' and ')
+    }
     default:
       return copy.audit.other[entry.action] ?? entry.action
   }

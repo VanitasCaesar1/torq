@@ -112,6 +112,7 @@ export const copy = {
       inbox: 'the inbox',
       item: 'this item',
       checks: 'the check settings',
+      settings: 'the feedback settings',
     },
     networkLine: 'The network is down, or the server didn’t answer.',
     /** The server's own message as a sentence: a capital first letter and one full stop. */
@@ -261,6 +262,10 @@ export const copy = {
     // The row names the member by id, not by name, so the sentence says "a member".
     madeRole: (role: string) => `Made a member ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     removedMember: (name: string) => `Removed ${name}`,
+    /** A project's change (docs/designs/dashboard.md, Settings → Audit): its name, its feedback switch, or both. */
+    projectRenamed: (name: string) => `Renamed the project to ${name}`,
+    projectNameCleared: 'Cleared the project’s name',
+    feedbackSwitched: (on: boolean) => `Turned feedback ${on ? 'on' : 'off'}`,
     empty: 'Nothing has changed on this release.',
     // The rest of the sentences (Settings → Audit). Items, members, tokens and settings come with their own screens, and
     // their rows read as these until then.
@@ -465,6 +470,72 @@ export const copy = {
       tokens: 'Tokens',
       audit: 'Audit',
       deployment: 'Deployment',
+    },
+    /** Settings → Projects (docs/designs/dashboard.md, Settings → Projects). */
+    projects: {
+      table: 'Projects',
+      columns: { project: 'Project', channels: 'Channels', feedback: 'Feedback', actions: 'Actions' },
+      feedbackFor: (name: string) => `Feedback for ${name}`,
+      actionsFor: (name: string) => `Actions for ${name}`,
+      rename: 'Rename…',
+      rowLine: (appId: string, channels: string) => `${appId} · ${channels}`,
+      gone: 'That project no longer has a release.',
+      renameDialog: {
+        title: 'Rename project',
+        label: 'Name',
+        /** The help line, in three parts so the app id can be set in mono. */
+        help: ['Shown in the console only. The app id stays ', '.'] as const,
+        confirm: 'Save name',
+        busy: 'Saving…',
+        tooLong: (max: number) => `Use ${max} characters or fewer.`,
+        failed: 'Couldn’t save the name.',
+        renamed: (name: string) => `Renamed to ${name}.`,
+      },
+      on: {
+        title: (name: string) => `Turn on feedback for ${name}?`,
+        body: (days: number) =>
+          `App users can send reports, with a screenshot, from inside the app. Reports are kept for ${days} ${days === 1 ? 'day' : 'days'}.`,
+        footnote: 'Tell your app users what you collect.',
+        link: 'What to tell app users',
+        confirm: 'Turn on feedback',
+        busy: 'Turning on…',
+        failed: 'Couldn’t turn on feedback.',
+        toast: (name: string) => `Feedback on for ${name}.`,
+      },
+      off: {
+        title: (name: string) => `Turn off feedback for ${name}?`,
+        body: 'New reports are refused. The reports you have stay until they expire.',
+        confirm: 'Turn off feedback',
+        busy: 'Turning off…',
+        failed: 'Couldn’t turn off feedback.',
+        toast: (name: string) => `Feedback off for ${name}.`,
+      },
+    },
+    /** Settings → Feedback (docs/designs/dashboard.md, Settings → Feedback). */
+    feedback: {
+      lead: 'Turn feedback on or off for each project in',
+      leadLink: 'Projects',
+      fields: {
+        retention: {
+          label: 'Keep reports for',
+          unit: 'days',
+          help: 'Older reports and their screenshots are deleted once a day.',
+        },
+        reports: {
+          label: 'Reports a day',
+          help: 'For the whole deployment. Past this, new reports are refused until the next day (UTC).',
+        },
+        screenshots: {
+          label: 'Screenshots a day',
+          unit: 'MB',
+          help: 'Past this, reports with a screenshot are refused until the next day (UTC).',
+        },
+      },
+      error: 'Enter a whole number, 1 or more.',
+      save: 'Save changes',
+      saving: 'Saving…',
+      saved: 'Feedback settings saved.',
+      failed: (reason: string) => `Couldn’t save the feedback settings. ${reason}`,
     },
     deployment: {
       name: 'Name',

@@ -5,6 +5,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import type { ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
+import { mockFeedbackSettings } from './feedback-mock'
 import { mockTeam, stubPasskeyPrompt, type TeamMock } from './team-mock'
 import { mockTokens } from './tokens-mock'
 
@@ -156,6 +157,28 @@ const memberLayer =
     await layer(page).waitFor()
     await page.waitForTimeout(350)
   }
+
+/** Answers Settings → Projects and Settings → Feedback's API from tests/feedback-mock.ts. */
+const withFeedbackSettings =
+  (options?: Parameters<typeof mockFeedbackSettings>[1]) =>
+  async (page: Page): Promise<void> => {
+    await mockFeedbackSettings(page, options)
+  }
+
+/** Opens a project row's `…` menu item, and waits for its dialog and the page behind to be still. */
+const projectMenuLayer = (appId: string, item: string) => async (page: Page) => {
+  await page.locator(`[data-project-actions="${appId}"]:visible`).click()
+  await page.getByRole('menuitem', { name: item }).click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** Asks for a project's feedback switch to move, and waits for the confirmation. */
+const feedbackLayer = (appId: string) => async (page: Page) => {
+  await page.locator(`[data-project-feedback="${appId}"]:visible`).click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
 
 const PASSKEY_LAYER = async (page: Page) => {
   await page.locator('[data-passkey="pk-laptop"] [data-action="remove-passkey"]').click()
@@ -346,6 +369,103 @@ export const SCREENS: Screen[] = [
     before: withTeam(),
     after: openTeamLayer('rename'),
   },
+  { name: 'settings-projects', path: '/settings/projects', role: 'owner', before: withFeedbackSettings() },
+  {
+    name: 'settings-projects-empty',
+    path: '/settings/projects',
+    role: 'owner',
+    before: withFeedbackSettings({ projects: [] }),
+  },
+  {
+    name: 'settings-projects-error',
+    path: '/settings/projects',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/projects', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  { name: 'settings-projects-403', path: '/settings/projects', role: 'viewer' },
+  {
+    name: 'settings-projects-rename',
+    path: '/settings/projects',
+    role: 'owner',
+    before: withFeedbackSettings(),
+    after: projectMenuLayer('field-app', 'Rename…'),
+  },
+  {
+    name: 'settings-projects-rename-invalid',
+    path: '/settings/projects',
+    role: 'owner',
+    before: withFeedbackSettings(),
+    after: async (page) => {
+      await projectMenuLayer('my-app', 'Rename…')(page)
+      await layer(page).getByLabel('Name').fill('A'.repeat(61))
+      await layer(page).locator('[data-slot="confirm"]').click()
+      await layer(page).getByText('Use 60 characters or fewer.').waitFor()
+    },
+  },
+  {
+    name: 'settings-projects-feedback-on',
+    path: '/settings/projects',
+    role: 'owner',
+    before: withFeedbackSettings(),
+    after: feedbackLayer('field-app'),
+  },
+  {
+    name: 'settings-projects-feedback-off',
+    path: '/settings/projects',
+    role: 'owner',
+    before: withFeedbackSettings(),
+    after: feedbackLayer('my-app'),
+  },
+  {
+    name: 'settings-projects-feedback-failed',
+    path: '/settings/projects',
+    role: 'owner',
+    before: async (page) => {
+      const api = await mockFeedbackSettings(page)
+      api.fail.put = 503
+    },
+    after: async (page) => {
+      await feedbackLayer('field-app')(page)
+      await layer(page).locator('[data-slot="confirm"]').click()
+      await layer(page).getByRole('alert').waitFor()
+    },
+  },
+  { name: 'settings-feedback', path: '/settings/feedback', role: 'owner', before: withFeedbackSettings() },
+  {
+    name: 'settings-feedback-invalid',
+    path: '/settings/feedback',
+    role: 'owner',
+    before: withFeedbackSettings(),
+    after: async (page) => {
+      const field = page.getByLabel('Reports a day')
+      await field.fill('0')
+      await field.blur()
+      await page.getByText('Enter a whole number, 1 or more.').waitFor()
+    },
+  },
+  {
+    name: 'settings-feedback-failed',
+    path: '/settings/feedback',
+    role: 'owner',
+    before: async (page) => {
+      const api = await mockFeedbackSettings(page)
+      api.fail.patch = 503
+    },
+    after: async (page) => {
+      await page.getByLabel('Keep reports for').fill('90')
+      await page.locator('[data-action="save-feedback"]').click()
+      await page.getByRole('alert').waitFor()
+    },
+  },
+  {
+    name: 'settings-feedback-error',
+    path: '/settings/feedback',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/settings', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  { name: 'settings-feedback-403', path: '/settings/feedback', role: 'viewer' },
   { name: 'inbox', path: '/inbox', role: 'owner' },
   { name: 'inbox-alert', path: '/inbox/my-app/12', role: 'owner' },
   { name: 'inbox-reminder', path: '/inbox/my-app/11', role: 'owner' },

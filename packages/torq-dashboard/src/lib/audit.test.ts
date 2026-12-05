@@ -52,6 +52,19 @@ describe('chart events', () => {
     expect(sentence(entry('member.invite_revoked', { role: 'viewer' }))).toBe('Revoked an invite')
   })
 
+  test('a project change names what changed', () => {
+    expect(sentence(entry('project.updated', { appId: 'field-app', name: 'Field app' }))).toBe(
+      'Renamed the project to Field app',
+    )
+    expect(sentence(entry('project.updated', { appId: 'field-app', name: null }))).toBe('Cleared the project’s name')
+    expect(sentence(entry('project.updated', { appId: 'my-app', feedbackEnabled: true }))).toBe('Turned feedback on')
+    expect(sentence(entry('project.updated', { appId: 'my-app', feedbackEnabled: false }))).toBe('Turned feedback off')
+    expect(sentence(entry('project.updated', { appId: 'my-app', name: 'My app', feedbackEnabled: true }))).toBe(
+      'Renamed the project to My app and turned feedback on',
+    )
+    expect(sentence(entry('project.updated'))).toBe('Changed a project')
+  })
+
   test('who did it', () => {
     expect(whoOf(entry('release.paused'))).toEqual({ kind: 'member', name: 'Sam' })
     expect(whoOf(entry('release.paused', null, 'svc:github-actions'))).toEqual({

@@ -25,8 +25,10 @@ import { cn } from '@/lib/utils'
 import { NotFound } from '@/routes/not-found'
 import { Audit } from '@/routes/settings-audit'
 import { Checks } from '@/routes/settings-checks'
+import { FeedbackSettings } from '@/routes/settings-feedback'
 import { Members } from '@/routes/settings-members'
 import { Passkeys } from '@/routes/settings-passkeys'
+import { Projects } from '@/routes/settings-projects'
 import { Tokens } from '@/routes/settings-tokens'
 
 type SectionId = keyof typeof copy.settings.names
@@ -44,11 +46,11 @@ const OWNER: readonly Role[] = ['owner']
 
 /** The list's order (D23). Each later pull request turns its section on. */
 const SECTIONS: Section[] = [
-  { id: 'projects', roles: OWNER, built: false },
+  { id: 'projects', roles: OWNER, built: true },
   { id: 'members', roles: OWNER, built: true },
   { id: 'notifications', roles: OWNER, built: false },
   { id: 'checks', roles: OWNER, built: true },
-  { id: 'feedback', roles: OWNER, built: false },
+  { id: 'feedback', roles: OWNER, built: true },
   { id: 'passkeys', roles: EVERYONE, built: true },
   { id: 'tokens', roles: EVERYONE, built: true },
   { id: 'audit', roles: EVERYONE, built: true },
@@ -258,8 +260,12 @@ export function Settings() {
     <Forbidden />
   ) : current?.id === 'deployment' ? (
     <Deployment me={me.data} />
+  ) : current?.id === 'projects' ? (
+    <Projects />
   ) : current?.id === 'checks' ? (
     <Checks />
+  ) : current?.id === 'feedback' ? (
+    <FeedbackSettings />
   ) : current?.id === 'members' ? (
     <Members me={me.data} />
   ) : current?.id === 'passkeys' ? (
