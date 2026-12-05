@@ -53,18 +53,25 @@ describe('axes', () => {
     expect(ticksBelow(20)).toEqual([0, 5, 10, 15, 20])
   })
 
-  test('x labels: at most six, always the first and last', () => {
-    expect(labelIndexes(90)).toHaveLength(6)
-    expect(labelIndexes(90)[0]).toBe(0)
-    expect(labelIndexes(90).at(-1)).toBe(89)
+  test('x labels: short ranges label every day', () => {
     expect(labelIndexes(3)).toEqual([0, 1, 2])
     expect(labelIndexes(1)).toEqual([0])
+    expect(labelIndexes(0)).toEqual([])
   })
 
-  test('x labels: equal steps when some count of four or more divides the days', () => {
+  test('x labels: equal steps back from the newest day, at most six', () => {
     expect(labelIndexes(7)).toEqual([0, 2, 4, 6])
     expect(labelIndexes(7, 3)).toEqual([0, 3, 6])
     expect(labelIndexes(11)).toEqual([0, 2, 4, 6, 8, 10])
+    expect(labelIndexes(14)).toEqual([1, 4, 7, 10, 13])
+    expect(labelIndexes(30)).toEqual([5, 11, 17, 23, 29])
+    expect(labelIndexes(90)).toEqual([17, 35, 53, 71, 89])
+    for (const n of [7, 14, 30, 90]) {
+      const got = labelIndexes(n)
+      expect(got.length).toBeLessThanOrEqual(6)
+      expect(got.at(-1)).toBe(n - 1)
+      expect(new Set(got.slice(1).map((v, i) => v - got[i]!)).size).toBe(1)
+    }
   })
 })
 
