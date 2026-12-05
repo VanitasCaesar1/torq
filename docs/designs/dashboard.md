@@ -2066,9 +2066,10 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         3.  "Device counts aren't signed, so a forged spike can pause a rollout. It can't move a device off an
             update."
     *   **`Save changes`** (primary) sits 24 px below, left-aligned. Toast "Check settings saved."
-    *   **Validation,** on blur: "Enter a percentage from 0.1 to 100." and "Enter a whole number, 1 or more."
-        Minimum launches for Failure rate and Regression is a whole number, 20 or more ("Enter a whole number, 20 or
-        more."). `PUT /v1/dash/check-settings` refuses less with 400 `invalid_request`.
+    *   **Validation,** on blur: "Enter a percentage from 0.1 to 99.9." and "Enter a whole number, 1 or more." The
+        server keeps the threshold as a fraction below 1, and a 100% threshold could never fire. Minimum launches for
+        Failure rate and Regression is a whole number, 20 or more ("Enter a whole number, 20 or more.").
+        `PUT /v1/dash/check-settings` refuses less with 400 `invalid_request`.
     *   **Under 640 px** each row stacks: the switch and name, the line, then the inputs in a row, each `1fr`.
     *   **Not in version 1:** a "run the checks now" preview. `torq checks run --dry-run` covers it.
 *   **Feedback** (owner; PR 21). A 480 px form.
