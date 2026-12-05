@@ -120,7 +120,13 @@ describe('GET /v1/dash/me', () => {
     const { body } = await get('/v1/dash/me', await viewer())
     expect(body.deployment).toEqual({ name: 'console.test', version: 'test', schema: expect.any(Number) })
     expect(body.checks).toEqual({ lastOk: null, skipped: 0 })
-    expect(body.thresholds).toEqual([])
+    expect(body.thresholds).toEqual([
+      { kind: 'failure_rate', threshold: 0.05 },
+      { kind: 'regression', threshold: null },
+      { kind: 'no_healthy_launches', threshold: 6 },
+      { kind: 'server_outdated', threshold: null },
+      { kind: 'rollout_waiting', threshold: 24 },
+    ])
     expect(body.deviceWorker).toEqual({ version: 'test', schema: body.deployment.schema })
   })
 
@@ -305,7 +311,7 @@ describe('GET /v1/dash/channel-days', () => {
 })
 
 describe('GET /v1/dash/releases/:id', () => {
-  it('has the release, a series for each day, and no open alert yet', async () => {
+  it('has the release, a series for each day, and no open alert when no check raised one', async () => {
     const appId = freshApp()
     const id = await release({ appId })
     await stat(id, daysAgo(1), 'downloaded', 10)

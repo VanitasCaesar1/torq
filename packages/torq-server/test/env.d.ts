@@ -9,6 +9,10 @@ declare global {
       TEST_MIGRATIONS: D1Migration[];
       /** A second D1 database that only migrations.test.ts touches. */
       DB_UPGRADE: D1Database;
+      /** A device Worker that answers /v1/health as v4.1 did, with no `schema` (console project only). */
+      DEVICE_OLD: Fetcher;
+      /** The sink Worker that records the console project's outbound fetches (console project only). */
+      SINK: Fetcher;
     }
   }
 }

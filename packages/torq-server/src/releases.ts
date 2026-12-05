@@ -295,6 +295,30 @@ export async function changeRelease(
   return updated
 }
 
+/**
+ * The two statements that pause a live release for a check: the `release.paused` audit row, then the update. They share
+ * one `WHERE` (the release is enabled and not paused, and `also` holds), so a release that is already paused or stopped
+ * gets neither. The caller puts them in its own batch.
+ */
+export function pauseStatements(
+  db: D1Database,
+  actor: string,
+  at: string,
+  id: string,
+  also: { sql: string; binds: unknown[] },
+): D1PreparedStatement[] {
+  const where = `id = ? AND enabled = 1 AND paused = 0 AND ${also.sql}`
+  const binds = [id, ...also.binds]
+  return [
+    db
+      .prepare(
+        `${AUDIT_INSERT} SELECT ?, ?, 'release.paused', id, json_object('percent', rollout_percent) FROM releases WHERE ${where}`,
+      )
+      .bind(at, actor, ...binds),
+    db.prepare(`UPDATE releases SET paused = 1, updated_at = ? WHERE ${where}`).bind(at, ...binds),
+  ]
+}
+
 /** What a rollback does. */
 export type Rollback =
   /** Stop every newer release on the channel and platform, and make this one live. */

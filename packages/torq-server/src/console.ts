@@ -1,4 +1,5 @@
 import { handleAuth } from './auth-routes'
+import { checksStatus, runChecks } from './checks/run'
 import { handleDash } from './dash'
 import type { ConsoleEnv } from './env'
 import { HttpError, errorResponse, json, methodNotAllowed } from './http'
@@ -23,9 +24,11 @@ function withSecurityHeaders(response: Response): Response {
 async function route(request: Request, env: ConsoleEnv): Promise<Response> {
   const path = new URL(request.url).pathname
   if (path === '/v1/health') {
-    return request.method === 'GET'
-      ? json({ ok: true, version: __TORQ_VERSION__, schema: __TORQ_SCHEMA__ })
-      : methodNotAllowed()
+    if (request.method !== 'GET') return methodNotAllowed()
+    // `checks.lastOk` is how an outside monitor sees that the job still runs. A database that can't answer must not
+    // make the health route fail, so the field then reads as never.
+    const checks = await checksStatus(env.DB).catch(() => ({ lastOk: null, skipped: 0 }))
+    return json({ ok: true, version: __TORQ_VERSION__, schema: __TORQ_SCHEMA__, checks })
   }
   if (path.startsWith('/v1/auth/')) return handleAuth(request, env)
   if (path.startsWith('/v1/dash/')) return handleDash(request, env)
@@ -35,6 +38,10 @@ async function route(request: Request, env: ConsoleEnv): Promise<Response> {
 }
 
 export default {
+  /** The cron trigger, every 15 minutes: one pass of the checks. A failed pass is recorded in `check_runs`. */
+  async scheduled(controller: ScheduledController, env: ConsoleEnv): Promise<void> {
+    await runChecks(env, new Date(controller.scheduledTime))
+  },
   async fetch(request: Request, env: ConsoleEnv): Promise<Response> {
     if (!new URL(request.url).pathname.startsWith('/v1/')) return env.ASSETS.fetch(request)
     try {
