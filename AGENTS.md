@@ -25,7 +25,7 @@ last good bundle when an update fails in its first 5 seconds.
 ```sh
 bun install
 bun run typecheck                                            # tsc -b across the workspace
-bun run test                                                 # unit tests; the server's run in the Workers runtime
+bun run test                                                 # unit tests; the server's run in the Workers runtime, then `bun test` for the Docker entry
 bun run --cwd packages/torq-server size                      # build both Workers; hold worker.js to its size limit
 swift test --package-path packages/nitro-ui-torq/tests/swift # iOS native store and verification
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android native store and verification

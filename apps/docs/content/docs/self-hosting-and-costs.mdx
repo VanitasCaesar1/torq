@@ -14,6 +14,41 @@ A Torq server is two Workers that share one D1 database and one R2 bucket:
 
 Both Workers answer `/v1/health` with `{ ok, version, schema }`. `schema` is the number of the newest database migration the Worker was built with. Requests for the console's static files do not count toward the daily request limit.
 
+## Running under Bun
+
+`packages/torq-server` also builds a third bundle, `dist/bun.js`, for running Torq in a container instead of on Cloudflare. It is one Bun process (Bun 1.4) that serves what both Workers serve, on one port and one origin: `/v1/launch`, `/v1/feedback`, `/v1/bundles/:sha256` and `/v1/admin/*` go to the device handlers, and everything else, `/v1/health` included, goes to the console. The handlers are the Workers' own. Only the storage and limits underneath them are different:
+
+| On Cloudflare | Under Bun |
+| --- | --- |
+| D1 | SQLite in `<TORQ_DATA>/torq.db`, in WAL mode |
+| R2 | A folder, `<TORQ_DATA>/objects/`. Each object is written to a temporary file, flushed, then renamed into place. |
+| Workers Static Assets | The console's files, with the headers from its `_headers` file. A path that is no file gets `index.html`. |
+| Rate limiting bindings | Counters in memory, with the same numbers. They start again at zero when the process restarts. |
+| Cron trigger | A timer that runs the checks every 15 minutes, on the quarter hour |
+| `cf-connecting-ip` | Set by the server (see below) |
+
+Settings come from the environment, and the process lists every problem it finds before it exits:
+
+| Variable | Meaning |
+| --- | --- |
+| `TORQ_ADMIN_TOKEN` | Required. The admin token. |
+| `TORQ_AUTH_SECRET` | Required. Signs the console's session cache cookie. |
+| `TORQ_PUBLIC_URL` | Required. The console's address as people type it, such as `https://torq.example.com`, with no path. Passkeys and the `Origin` check use it. |
+| `TORQ_DATA` | Where `torq.db`, `objects/` and `backups/` live. Default `/data`. |
+| `PORT` | Default `8787`. |
+| `TORQ_TRUST_PROXY` | `1` when a proxy in front sets `X-Forwarded-For`. |
+| `TORQ_LAUNCH_LIMIT` | Launches per minute per IP on `/v1/launch`. Off when not set. |
+| `RESEND_API_KEY` | Optional. Same meaning as on Cloudflare. |
+| `TORQ_DEV` | `1` for a local server on `localhost`: the cookies drop `Secure` and `__Host-`. |
+
+**Migrations run before the server listens.** It copies the database to `backups/torq-<schema>-<time>.db` (the newest 5 are kept), then applies every pending migration in one transaction. A new database has nothing to back up. If the database holds a migration this version does not have, the process refuses to start and changes nothing, because older code could damage a database that newer code migrated.
+
+**Client addresses.** The server sets `cf-connecting-ip` itself and throws away any the client sent. By default it uses the address of the connection, and ignores `X-Forwarded-For`. With `TORQ_TRUST_PROXY=1` it uses the last entry of `X-Forwarded-For`, the one the nearest proxy added. Turn that on only when a proxy you control is the only way in; otherwise a client can pick the address the rate limits count.
+
+**Notifications.** A Cloudflare Worker cannot reach a private network, but a container can reach its host, its neighbours and the cloud metadata service. So every notification goes through a guard: `https:` only, every address the host name resolves to must be public, the request goes to the address that was checked, and a redirect is never followed.
+
+Under Bun there is no separate device Worker, so the console reports no `deviceWorker` in its status.
+
 ## What deploy creates
 
 `torq deploy` runs `bunx wrangler@4.170.0` and fails with the wrangler output on any error:
