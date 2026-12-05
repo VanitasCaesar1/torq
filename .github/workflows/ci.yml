@@ -48,8 +48,8 @@ jobs:
       - run: bun run --cwd packages/torq-dashboard test
       - run: bun run --cwd packages/torq-dashboard build
       - run: bun run --cwd packages/torq-dashboard budget
-      # Until baselines are committed (`bun run --cwd packages/torq-dashboard test:e2e:update`), the first run writes
-      # them and uploads them below. A committed baseline that differs fails the run.
+      # Baselines are committed and come from this container. A screen without one gets it written and uploaded below
+      # (commit it from the artifact); a committed baseline that differs fails the run.
       - run: bun run --cwd packages/torq-dashboard test:e2e --update-snapshots missing
         env:
           TORQ_RETOUCHE: "off"
