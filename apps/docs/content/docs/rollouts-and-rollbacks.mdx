@@ -60,7 +60,7 @@ Devices act on a rollback at their next launch. A device that already downloaded
 
 ## The audit log
 
-Your server records every release it receives, and every change to one, in an audit log, in the same write as the change: who made it, what changed, and when. Changes made with the CLI are logged as `admin-token`, because the CLI signs in with the admin token. A change made with a personal or service token is logged as `pat:` or `svc:` and the token's id. Each entry belongs to the release it changed.
+Your server records every release it receives, and every change to one, in an audit log, in the same write as the change: who made it, what changed, and when. A change is logged by what made it: `admin-token` for the admin token, or `pat:` or `svc:` and the token's id for a personal or service token. The CLI sends the token from `TORQ_TOKEN` or `.torq/token` (see [`torq login`](/docs/cli-reference#torq-login)) before the admin token, so a change made after `torq login` is logged as your personal token. Each entry belongs to the release it changed.
 
 | Change | Entry |
 | --- | --- |

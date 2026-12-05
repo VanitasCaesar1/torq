@@ -90,6 +90,37 @@ torq insights [--platform ios|android|all] [--channel <c>] [--days 14] [--json]
 
 One table per release with the columns day, downloaded, applied, active, failed, js_error and a failure-reason summary, then the derived fields (failure rate, incompatible, not yet run, adoption, active). `--json` prints the rows and derived fields per platform. See [Insights](/docs/insights).
 
+### torq login
+
+```text
+torq login [--token-stdin]
+```
+
+Signs this folder in with a personal token, so the commands that use the console act as you instead of with the admin token. It reads the console's address from `console` in `torq.json`.
+
+1. It opens the console's **Settings → Tokens** page in your browser, and prints the address when it can't open one.
+2. Make a personal token there. The console shows it once. Paste it at the prompt, which does not show what you type.
+3. The CLI asks the console who the token belongs to. A token the console refuses, a service token and the admin token are all turned away, and nothing is written.
+4. It saves the token in `.torq/token`, readable by you alone, and adds `.torq/` to `.gitignore` if the line is missing.
+
+- `--token-stdin`: read the token from standard input instead of the prompt, and open no browser. For example `pbpaste | torq login --token-stdin`.
+
+The token is never printed, and `torq login` refuses the token as an argument, because it would stay in your shell history and show in the process list. Running it again replaces the saved token; the old one keeps working until you revoke it in Settings → Tokens.
+
+The token has no role of its own: the console checks your role on every request, so a change to your role applies at once, and removing you from the console ends the token. `TORQ_TOKEN` in the environment is used before `.torq/token`; `torq login` says so when it is set.
+
+### torq logout
+
+```text
+torq logout
+```
+
+Revokes the token in `.torq/token` and deletes the file. It tells the console to revoke that one token, which records the revoke in the audit log, and it can reach no other token.
+
+- If the console says it no longer accepts the token (it was already revoked, or its member was removed), there is nothing left to revoke, and the file is deleted.
+- If the console can't be reached, or answers with an error, the token may still work, so the file is kept and the command fails. Run it again later, or revoke the token in Settings → Tokens.
+- With no `.torq/token` it does nothing. It never touches `TORQ_TOKEN`: that belongs to your environment or your CI.
+
 ### torq console
 
 ```text
@@ -143,7 +174,7 @@ They send your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) to
 | Name | Used by | Purpose |
 | --- | --- | --- |
 | `TORQ_ADMIN_TOKEN` or `.torq/admin-token` | admin calls, `torq console claim` and `recover` | Bearer token for the server. Only the admin token can make an owner link. |
-| `TORQ_TOKEN` or `.torq/token` | calls to the server | A personal or service token, tried before the admin token. Both Workers accept them now, within the token's role; the console can't make one yet. |
+| `TORQ_TOKEN` or `.torq/token` | calls to the server | A personal or service token, tried before the admin token. Both Workers accept them within the token's role. `torq login` writes `.torq/token`; a service token for CI goes in `TORQ_TOKEN`. |
 | `TORQ_PRIVATE_KEY` or `.torq/private-key.pem` | publish | The signing key. |
 | `.torq/public-key.txt` | deploy | The public key written into the config blocks. |
 | `.torq/backup-public-key.txt` | deploy | The backup public key, listed beside the primary. |
