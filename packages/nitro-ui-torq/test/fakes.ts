@@ -61,6 +61,9 @@ export function fakeNative(state: TorqState = makeState()): FakeNative {
     },
     resetToEmbedded: record('resetToEmbedded'),
     hasFont: () => true,
+    getAnnouncements: () => '[]',
+    setAnnouncements: record('setAnnouncements'),
+    dismissAnnouncement: record('dismissAnnouncement'),
   } as FakeNative
 }
 
