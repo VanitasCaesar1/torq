@@ -520,7 +520,7 @@ describe('a target that is off, or takes less', () => {
 describe('the dry run', () => {
   it('lists the alerts it would send, only when a target that is on takes alerts', async () => {
     const { id } = await failingApp()
-    const env2 = { DB: env.DB, DEVICE: env.DEVICE }
+    const env2 = { DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }
     const listed = async () => {
       const result = await runChecks(env2, new Date(), { dryRun: true })
       if (!result.ran || !result.dryRun) throw new Error('a dry run answers with its plan')

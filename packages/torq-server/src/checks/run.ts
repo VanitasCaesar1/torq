@@ -6,11 +6,14 @@ import { SUMMARY_DAYS, windowStart } from '../stats'
 import { evaluate, countsOf, outdatedFinding, type Finding, type LiveRelease, type StatRow } from './evaluate'
 import { changeStatements, planChanges, plannedItem, type Change, type ItemRow } from './lifecycle'
 import { notifyStatements, plannedSends, sendDue } from './notify'
+import { pruneFeedback } from './prune'
 import { SETTINGS_SQL, effectiveSettings, settingsByKind, type SettingsRow } from './settings'
 
 /** What a run needs of the console Worker's bindings. `DEVICE` is missing on Docker, where one process serves both. */
 export interface ChecksEnv {
   DB: D1Database
+  /** Where feedback screenshots are kept; the prune step deletes the ones that expire. */
+  BUNDLES: R2Bucket
   DEVICE?: Fetcher
   /** The Resend key; absent until `torq console email` has stored one. Docker leaves it empty. */
   RESEND_API_KEY?: string
@@ -273,6 +276,13 @@ export async function runChecks(env: ChecksEnv, now: Date, options: RunOptions =
     } catch (error) {
       result = { ...result, error: result.error ?? `notify: ${error instanceof Error ? error.message : String(error)}` }
     }
+  }
+
+  // Prune expired feedback, once a day. Like a send, a failure here is noted and never undoes the checks.
+  try {
+    await pruneFeedback(env, now)
+  } catch (error) {
+    result = { ...result, error: result.error ?? `prune: ${error instanceof Error ? error.message : String(error)}` }
   }
 
   try {

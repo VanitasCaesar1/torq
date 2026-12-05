@@ -122,7 +122,7 @@ export async function run(
   options: RunOptions = {},
   over: Partial<ChecksEnv> = {},
 ): Promise<Finished> {
-  const result = await runChecks({ DB: env.DB, DEVICE: env.DEVICE, ...over }, now, options)
+  const result = await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE, ...over }, now, options)
   if (!result.ran || result.dryRun) throw new Error('the run did not run')
   return result
 }

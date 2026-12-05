@@ -536,7 +536,7 @@ describe('the lease', () => {
     await env.DB.prepare("INSERT INTO lease (name, holder, expires_at) VALUES ('checks', 'other-run', ?)")
       .bind(new Date(now.getTime() + 5 * 60_000).toISOString())
       .run()
-    expect(await runChecks({ DB: env.DB, DEVICE: env.DEVICE }, new Date(now.getTime() + 60_000))).toEqual({
+    expect(await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(now.getTime() + 60_000))).toEqual({
       ran: false,
     })
     expect(await itemsOf(app)).toEqual([])
@@ -562,8 +562,8 @@ describe('the lease', () => {
     const id = await release({ appId: freshApp() })
     await counts(id, GOOD)
     const results = await Promise.all([
-      runChecks({ DB: env.DB, DEVICE: env.DEVICE }, new Date()),
-      runChecks({ DB: env.DB, DEVICE: env.DEVICE }, new Date()),
+      runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date()),
+      runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date()),
     ])
     expect(results.filter((r) => r.ran)).toHaveLength(1)
   })
@@ -751,7 +751,7 @@ describe('item lifecycle', () => {
     await run(later(15))
     // The second clean run has read the item as open and is about to resolve it…
     const now = later(30)
-    const plan = await decide({ DB: env.DB, DEVICE: env.DEVICE }, now)
+    const plan = await decide({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, now)
     expect(plan.changes.map((c) => c.type)).toEqual(['resolve'])
     // …but a member resolves it first.
     const member = await seedMember('releaser')
@@ -771,7 +771,7 @@ describe('item lifecycle', () => {
     const { app } = await failingApp()
     await run()
     const now = later(15)
-    const plan = await decide({ DB: env.DB, DEVICE: env.DEVICE }, now)
+    const plan = await decide({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, now)
     expect(plan.changes.map((c) => c.type)).toEqual(['touch'])
     const member = await seedMember('releaser')
     await browserCall(`/v1/dash/items/${app}/1`, { body: { state: 'acknowledged' }, cookie: member.cookie })
@@ -864,7 +864,7 @@ describe('the dry run', () => {
     const bad = await release({ appId: app, channel: 'bad', percent: 30 })
     await counts(bad, BAD)
     await setting('failure_rate', { threshold: 0.05, minSample: 50, autoPause: true })
-    const result = await runChecks({ DB: env.DB, DEVICE: env.DEVICE }, new Date(), { dryRun: true })
+    const result = await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(), { dryRun: true })
     expect(result.ran && result.dryRun).toBe(true)
     if (!result.ran || !result.dryRun) return
     expect(result.plan.changes.map((c) => c.type)).toEqual(['open'])
@@ -880,7 +880,7 @@ describe('the dry run', () => {
     await env.DB.prepare(
       "INSERT INTO lease (name, holder, expires_at) VALUES ('checks', 'other', '9999-01-01T00:00:00.000Z')",
     ).run()
-    const result = await runChecks({ DB: env.DB, DEVICE: env.DEVICE }, new Date(), { dryRun: true })
+    const result = await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(), { dryRun: true })
     expect(result.ran).toBe(true)
   })
 })
