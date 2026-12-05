@@ -152,7 +152,7 @@ describe('0004_accounts over 0003 rows', () => {
       ),
     ])
 
-    await migrateBefore()
+    await migrateBefore('0005')
 
     const after = await tables()
     for (const table of [
@@ -236,6 +236,114 @@ describe('0004_accounts over 0003 rows', () => {
       { id: 1, action: 'owner.claimed', target: null, detail: null },
       { id: 2, action: 'member.invited', target: null, detail: null },
     ])
+  })
+
+  it('keeps the v4.1 launch lookup working on the migrated database', async () => {
+    const { results } = await db
+      .prepare(
+        `SELECT id FROM releases
+         WHERE app_id = 'accounts-app' AND platform = 'android' AND channel = 'production' AND framework_id = ? AND enabled = 1
+         ORDER BY seq DESC LIMIT 20`,
+      )
+      .bind('a'.repeat(64))
+      .all<{ id: string }>()
+    expect(results.map((r) => r.id)).toEqual(['v3-paused', 'v3-live'])
+  })
+})
+
+describe('0005_checks over 0004 rows', () => {
+  const plan = async (sql: string): Promise<string> => {
+    const { results } = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all<{ detail: string }>()
+    return results.map((row) => row.detail).join(' ')
+  }
+
+  it('adds the check tables beside the old ones and keeps every release, audit and settings row', async () => {
+    const { results: before } = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all<{ name: string }>()
+    for (const table of ['lease', 'check_runs', 'check_settings', 'items', 'item_tags']) {
+      expect(before.map((r) => r.name)).not.toContain(table)
+    }
+    await db.batch([
+      db.prepare("INSERT INTO settings (key, value) VALUES ('name', 'Studio')"),
+      db.prepare(
+        "INSERT INTO audit (at, actor, action, target) VALUES ('2026-12-01T00:00:00.000Z', 'admin-token', 'release.paused', 'v3-live')",
+      ),
+    ])
+
+    await migrateBefore()
+
+    const { results: after } = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all<{ name: string }>()
+    for (const table of ['lease', 'check_runs', 'check_settings', 'items', 'item_tags']) {
+      expect(after.map((r) => r.name)).toContain(table)
+    }
+    for (const { name } of before) expect(after.map((r) => r.name)).toContain(name)
+    expect(await db.prepare("SELECT value FROM settings WHERE key = 'name'").first('value')).toBe('Studio')
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM audit WHERE target = 'v3-live'").first('n')).toBe(1)
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM releases WHERE app_id = 'accounts-app'").first('n')).toBe(2)
+  })
+
+  it('seeds nothing: a missing check_settings row means the default', async () => {
+    for (const table of ['lease', 'check_runs', 'check_settings', 'items', 'item_tags']) {
+      expect(await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first('n')).toBe(0)
+    }
+  })
+
+  it('defaults an item to open with no clean runs, and a setting to on with no auto-pause', async () => {
+    await db
+      .prepare(
+        `INSERT INTO items (app_id, number, kind, severity, fingerprint, title, first_at, last_at)
+         VALUES ('accounts-app', 1, 'failure_rate', 'alert', 'failure_rate:v3-live', 'T', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+      )
+      .run()
+    expect(
+      await db
+        .prepare(
+          'SELECT state, clean_runs, quiet_until, last_notified_at, auto_paused_at, assignee FROM items WHERE number = 1',
+        )
+        .first(),
+    ).toEqual({
+      state: 'open',
+      clean_runs: 0,
+      quiet_until: null,
+      last_notified_at: null,
+      auto_paused_at: null,
+      assignee: null,
+    })
+    await db.prepare("INSERT INTO check_settings (kind) VALUES ('failure_rate')").run()
+    expect(await db.prepare('SELECT enabled, threshold, min_sample, auto_pause FROM check_settings').first()).toEqual({
+      enabled: 1,
+      threshold: null,
+      min_sample: null,
+      auto_pause: 0,
+    })
+  })
+
+  it('refuses a second item with the same fingerprint or the same number in an app, and allows feedback with none', async () => {
+    const insert = (number: number, fingerprint: string | null, app = 'accounts-app') =>
+      db
+        .prepare(
+          `INSERT INTO items (app_id, number, kind, severity, fingerprint, title, first_at, last_at)
+           VALUES (?, ?, 'feedback', 'report', ?, 'T', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+        )
+        .bind(app, number, fingerprint)
+    await expect(insert(2, 'failure_rate:v3-live').run()).rejects.toThrow(/UNIQUE/i)
+    await expect(insert(1, null).run()).rejects.toThrow(/UNIQUE/i)
+    await insert(2, null).run()
+    await insert(3, null).run()
+    await insert(1, null, 'other-app').run()
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM items WHERE fingerprint IS NULL').first('n')).toBe(3)
+  })
+
+  it('reads the live set through releases_enabled and the open items through items_state', async () => {
+    expect(await plan('SELECT seq, id FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100')).toMatch(
+      /USING (COVERING )?INDEX releases_enabled/,
+    )
+    expect(await plan("SELECT id FROM items WHERE state IN ('open', 'acknowledged') AND kind <> 'feedback'")).toMatch(
+      /USING (COVERING )?INDEX items_state/,
+    )
   })
 
   it('keeps the v4.1 launch lookup working on the migrated database', async () => {
