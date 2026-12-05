@@ -11,7 +11,7 @@ import {
 } from 'torq-protocol'
 import { randomToken, sha256Url } from './encoding'
 import type { DeviceEnv } from './env'
-import { HttpError, json } from './http'
+import { HttpError, badRequest, json } from './http'
 
 /** One install may send this many reports a UTC day. */
 const INSTALL_DAILY_REPORTS = 50
@@ -57,7 +57,7 @@ async function parseForm(request: Request): Promise<{ report: FeedbackReport; sc
       screenshot,
     }
   } catch (error) {
-    throw new HttpError('invalid_request', error instanceof ValidationError ? error.message : 'bad body or report')
+    throw badRequest(error instanceof ValidationError ? error.message : 'bad body or report')
   }
 }
 
@@ -73,7 +73,7 @@ export async function handleFeedback(env: DeviceEnv, request: Request): Promise<
 
   const bytes = screenshot && new Uint8Array(await screenshot.arrayBuffer())
   const type = bytes && bytes.byteLength <= FEEDBACK_LIMITS.screenshotBytes ? imageType(bytes) : null
-  if (bytes && !type) throw new HttpError('invalid_request', 'screenshot must be a JPEG or PNG, 1.5 MB at most')
+  if (bytes && !type) throw badRequest('screenshot must be a JPEG or PNG, 1.5 MB at most')
   await limited(env.FEEDBACK_INSTALL_LIMIT, report.installId)
 
   const db = env.DB
@@ -165,7 +165,7 @@ interface ReplyRow {
 export async function handleReplies(env: DeviceEnv, request: Request): Promise<Response> {
   await limited(env.REPLIES_LIMIT, clientIp(request))
   const token = request.headers.get('x-torq-reply')
-  if (!token) throw new HttpError('invalid_request', 'send X-Torq-Reply')
+  if (!token) throw badRequest('send X-Torq-Reply')
   // Every report has its first message, written with it, so the join always has a row for a real token.
   const { results } = await env.DB.prepare(
     `SELECT i.number, i.state, m.author, m.body, m.created_at FROM feedback f JOIN items i ON i.id = f.item_id JOIN feedback_messages m ON m.item_id = f.item_id WHERE f.reply_token_hash = ? ORDER BY m.id`,

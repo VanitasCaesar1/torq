@@ -1,3 +1,4 @@
+import { HEX64, SLUG, isRecord } from "./guards";
 import type { Platform } from "./manifest";
 
 export const EVENT_TYPES = ["downloaded", "applied", "active", "failed", "js_error", "hook_not_run"] as const;
@@ -149,20 +150,11 @@ export const LIMITS = {
 } as const;
 
 export class ValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ValidationError";
-  }
+  override name = "ValidationError";
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SLUG = /^[a-z0-9-]{1,64}$/;
-const HEX64 = /^[0-9a-f]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function str(obj: Record<string, unknown>, key: string, max: number, where: string): string {
   const value = obj[key];
@@ -188,7 +180,7 @@ function validateEvent(raw: unknown, index: number): LaunchEvent {
   if (!isRecord(raw)) throw new ValidationError(`events[${index}] must be an object`);
   const id = matching(raw, "id", UUID, where);
   const type = raw.type;
-  if (typeof type !== "string" || !(EVENT_TYPES as readonly string[]).includes(type)) {
+  if (!EVENT_TYPES.includes(type as EventType)) {
     throw new ValidationError(`${where}type is not a known event type`);
   }
   const updateId = str(raw, "updateId", LIMITS.maxString, where);
@@ -232,6 +224,14 @@ function identity(
   return { appId, platform, channel, installId, binaryVersion };
 }
 
+/** The release the device runs: a UUID, or null for the store build. */
+function updateIdOrNull(value: unknown): string | null {
+  if (value !== null && (typeof value !== "string" || !UUID.test(value))) {
+    throw new ValidationError("currentUpdateId must be a UUID or null");
+  }
+  return value;
+}
+
 /**
  * Validates a `POST /v1/launch` body. Throws `ValidationError` naming the first bad top-level field.
  * Each event is checked on its own: an invalid one is dropped, and only the first `LIMITS.maxEvents`
@@ -242,14 +242,7 @@ export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
   const { appId, platform, channel, installId, binaryVersion } = identity(body);
   const frameworkId = matching(body, "frameworkId", HEX64, "");
 
-  const current = body.currentUpdateId;
-  let currentUpdateId: string | null = null;
-  if (current !== null) {
-    if (typeof current !== "string" || !UUID.test(current)) {
-      throw new ValidationError("currentUpdateId must be a UUID or null");
-    }
-    currentUpdateId = current;
-  }
+  const currentUpdateId = updateIdOrNull(body.currentUpdateId);
 
   const failed = body.failedUpdateIds;
   if (!Array.isArray(failed) || failed.length > LIMITS.maxFailedUpdateIds) {
@@ -342,10 +335,7 @@ function text(obj: Record<string, unknown>, key: string, max: number): string | 
 export function parseFeedbackReport(body: unknown): FeedbackReport {
   if (!isRecord(body)) throw new ValidationError("report must be an object");
   const id = identity(body);
-  const current = body.currentUpdateId ?? null;
-  if (current !== null && (typeof current !== "string" || !UUID.test(current))) {
-    throw new ValidationError("currentUpdateId must be a UUID or null");
-  }
+  const currentUpdateId = updateIdOrNull(body.currentUpdateId ?? null);
   const message = text(body, "message", FEEDBACK_LIMITS.message);
   if (!message?.trim()) {
     throw new ValidationError(`message must be 1 to ${FEEDBACK_LIMITS.message} characters`);
@@ -353,7 +343,7 @@ export function parseFeedbackReport(body: unknown): FeedbackReport {
   const optional = (key: "email" | "screen" | "locale" | "os" | "model") => text(body, key, FEEDBACK_LIMITS[key]);
   return {
     ...id,
-    currentUpdateId: current,
+    currentUpdateId,
     message,
     email: optional("email"),
     screen: optional("screen"),

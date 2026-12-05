@@ -1,8 +1,8 @@
 // Release rules shared by the console's routes and the device Worker's admin routes: what state a release is in, which
 // release is the previous one, and the writes (raise, pause, unpause, stop, re-enable, roll back) with their audit
 // rows. The device Worker imports this file, so it must never import sign-in code or anything from the console.
-import type { DashRelease, Platform, ReleaseState } from 'torq-protocol'
-import { HttpError } from './http'
+import { isRecord, type DashRelease, type Platform, type ReleaseState } from 'torq-protocol'
+import { HttpError, badRequest } from './http'
 
 export interface ReleaseRow {
   seq: number
@@ -127,13 +127,19 @@ export async function previousRelease(db: D1Database, release: Positioned): Prom
 // state the update is about to change, so it writes a row only when the update will change something, and it can
 // record the value that was replaced (`from`) however many requests race.
 
+/** The release with this id, or null. */
+export const releaseById = (db: D1Database, id: string): Promise<ReleaseRow | null> =>
+  db.prepare('SELECT * FROM releases WHERE id = ?').bind(id).first<ReleaseRow>()
+
 /** The percentage rule the admin API has always had. */
 export function isPercent(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A request body that must be a JSON object. */
+export function objectBody(body: unknown): Record<string, unknown> {
+  if (!isRecord(body)) throw badRequest('body must be an object')
+  return body
 }
 
 /** The fields of a release `PATCH`. */
@@ -148,27 +154,22 @@ export interface ReleaseChange {
  * one, so what a click means is never a mix.
  */
 export function parseReleaseChange(body: unknown, options: { single: boolean }): ReleaseChange {
-  if (!isRecord(body)) throw new HttpError('invalid_request', 'body must be an object')
-  const { rolloutPercent, enabled, paused } = body
+  const { rolloutPercent, enabled, paused } = objectBody(body)
   if (rolloutPercent !== undefined && !isPercent(rolloutPercent)) {
-    throw new HttpError('invalid_request', 'rolloutPercent must be an integer from 1 to 100')
+    throw badRequest('rolloutPercent must be an integer from 1 to 100')
   }
   if (enabled !== undefined && typeof enabled !== 'boolean') {
-    throw new HttpError('invalid_request', 'enabled must be a boolean')
+    throw badRequest('enabled must be a boolean')
   }
   if (paused !== undefined && typeof paused !== 'boolean') {
-    throw new HttpError('invalid_request', 'paused must be a boolean')
+    throw badRequest('paused must be a boolean')
   }
-  const given = [rolloutPercent, enabled, paused].filter((value) => value !== undefined).length
-  if (given === 0) throw new HttpError('invalid_request', 'nothing to change')
-  if (options.single && given > 1) {
-    throw new HttpError('invalid_request', 'change one of rolloutPercent, paused and enabled per request')
+  const given = Object.entries({ rolloutPercent, enabled, paused }).filter(([, value]) => value !== undefined)
+  if (given.length === 0) throw badRequest('nothing to change')
+  if (options.single && given.length > 1) {
+    throw badRequest('change one of rolloutPercent, paused and enabled per request')
   }
-  return {
-    ...(rolloutPercent === undefined ? {} : { rolloutPercent }),
-    ...(enabled === undefined ? {} : { enabled }),
-    ...(paused === undefined ? {} : { paused }),
-  }
+  return Object.fromEntries(given)
 }
 
 /** Where a rollback acts: the app, platform and channel. */
@@ -179,15 +180,37 @@ export interface ChannelKey {
 }
 
 export function parseChannelKey(body: unknown): ChannelKey {
-  if (!isRecord(body)) throw new HttpError('invalid_request', 'body must be an object')
-  const { appId, platform, channel } = body
+  const { appId, platform, channel } = objectBody(body)
   if (typeof appId !== 'string' || typeof channel !== 'string' || (platform !== 'ios' && platform !== 'android')) {
-    throw new HttpError('invalid_request', 'appId, platform and channel are required')
+    throw badRequest('appId, platform and channel are required')
   }
   return { appId, platform, channel }
 }
 
 const AUDIT_INSERT = 'INSERT INTO audit (at, actor, action, target, detail)'
+
+/** A piece of SQL and the values it binds, in order. */
+interface Sql {
+  sql: string
+  binds: unknown[]
+}
+
+/**
+ * A release write and its audit row, as two statements for a batch. They share one `WHERE`, and the audit row (`target`
+ * is the release id, `detail` an SQL expression) goes first, so it sees the state the update is about to change.
+ */
+function audited(db: D1Database, at: string, actor: string, action: string, detail: Sql, set: Sql, where: Sql) {
+  return [
+    db
+      .prepare(`${AUDIT_INSERT} SELECT ?, ?, '${action}', id, ${detail.sql} FROM releases WHERE ${where.sql}`)
+      .bind(at, actor, ...detail.binds, ...where.binds),
+    db
+      .prepare(`UPDATE releases SET ${set.sql}, updated_at = ? WHERE ${where.sql}`)
+      .bind(...set.binds, at, ...where.binds),
+  ]
+}
+
+const NONE: Sql = { sql: 'NULL', binds: [] }
 
 /**
  * Raise, pause, unpause, stop and re-enable, in the order a combined body is applied: rollout, `enabled`, `paused`.
@@ -209,7 +232,7 @@ export async function changeRelease(
   change: ReleaseChange,
 ): Promise<ReleaseRow> {
   const { rolloutPercent, enabled, paused } = change
-  const row = await db.prepare('SELECT * FROM releases WHERE id = ?').bind(id).first<ReleaseRow>()
+  const row = await releaseById(db, id)
   if (!row) throw new HttpError('not_found', 'no such release')
   // The early checks refuse an obvious decrease or a pause of a stopped release without a write. The conditional
   // statements below decide races.
@@ -227,22 +250,8 @@ export async function changeRelease(
   const guardBind = rolloutPercent === undefined ? [] : [rolloutPercent]
   const statements: D1PreparedStatement[] = []
   /** Pushes the audit row and the update, which share one `WHERE`. Returns the update's index in the batch. */
-  const write = (
-    action: string,
-    detail: { sql: string; binds: unknown[] },
-    set: { sql: string; binds: unknown[] },
-    where: { sql: string; binds: unknown[] },
-  ): number => {
-    statements.push(
-      db
-        .prepare(`${AUDIT_INSERT} SELECT ?, ?, '${action}', id, ${detail.sql} FROM releases WHERE ${where.sql}`)
-        .bind(at, actor, ...detail.binds, ...where.binds),
-      db
-        .prepare(`UPDATE releases SET ${set.sql}, updated_at = ? WHERE ${where.sql}`)
-        .bind(...set.binds, at, ...where.binds),
-    )
-    return statements.length - 1
-  }
+  const write = (action: string, detail: Sql, set: Sql, where: Sql): number =>
+    statements.push(...audited(db, at, actor, action, detail, set, where)) - 1
   const percent = { sql: "json_object('percent', rollout_percent)", binds: [] }
 
   let raise = -1
@@ -257,7 +266,7 @@ export async function changeRelease(
   if (enabled === false) {
     write(
       'release.stopped',
-      { sql: 'NULL', binds: [] },
+      NONE,
       { sql: 'enabled = 0', binds: [] },
       { sql: `id = ? AND enabled = 1${guard}`, binds: [id, ...guardBind] },
     )
@@ -281,7 +290,7 @@ export async function changeRelease(
   }
   const results = await db.batch(statements)
 
-  const updated = await db.prepare('SELECT * FROM releases WHERE id = ?').bind(id).first<ReleaseRow>()
+  const updated = await releaseById(db, id)
   if (!updated) throw new Error('release missing after update')
   // The raise wrote nothing. Rollouts only rise, so a stored value above the request means another request got there
   // first; an equal value is a no-op.
@@ -305,18 +314,17 @@ export function pauseStatements(
   actor: string,
   at: string,
   id: string,
-  also: { sql: string; binds: unknown[] },
+  also: Sql,
 ): D1PreparedStatement[] {
-  const where = `id = ? AND enabled = 1 AND paused = 0 AND ${also.sql}`
-  const binds = [id, ...also.binds]
-  return [
-    db
-      .prepare(
-        `${AUDIT_INSERT} SELECT ?, ?, 'release.paused', id, json_object('percent', rollout_percent) FROM releases WHERE ${where}`,
-      )
-      .bind(at, actor, ...binds),
-    db.prepare(`UPDATE releases SET paused = 1, updated_at = ? WHERE ${where}`).bind(at, ...binds),
-  ]
+  return audited(
+    db,
+    at,
+    actor,
+    'release.paused',
+    { sql: "json_object('percent', rollout_percent)", binds: [] },
+    { sql: 'paused = 1', binds: [] },
+    { sql: `id = ? AND enabled = 1 AND paused = 0 AND ${also.sql}`, binds: [id, ...also.binds] },
+  )
 }
 
 /** What a rollback does. */
@@ -364,12 +372,10 @@ export async function rollBack(
       .bind(...channelBinds)
       .first<{ id: string }>()
     if (!newest) throw new HttpError('conflict', 'this channel has no enabled release to stop')
-    const [, stop] = await db.batch([
-      db
-        .prepare(`${AUDIT_INSERT} SELECT ?, ?, 'release.stopped', id, NULL FROM releases WHERE id = ? AND enabled = 1`)
-        .bind(at, actor, newest.id),
-      db.prepare('UPDATE releases SET enabled = 0, updated_at = ? WHERE id = ? AND enabled = 1').bind(at, newest.id),
-    ])
+    const stopNewest = { sql: 'id = ? AND enabled = 1', binds: [newest.id] }
+    const [, stop] = await db.batch(
+      audited(db, at, actor, 'release.stopped', NONE, { sql: 'enabled = 0', binds: [] }, stopNewest),
+    )
     if (stop?.meta.changes === 0) throw new HttpError('conflict', 'the newest release changed; reload and try again')
     return { disabled: 1, enabledId: null }
   }
@@ -387,29 +393,28 @@ export async function rollBack(
     above = ' AND seq > ?'
     aboveBinds.push(target.seq)
   }
-  const stopWhere = `${onChannel}${above} AND enabled = 1`
-  const statements = [
-    db
-      .prepare(
-        `${AUDIT_INSERT} SELECT ?, ?, 'release.rollback', id, json_object('to', ?, 'effect', 'stopped')
-         FROM releases WHERE ${stopWhere}`,
-      )
-      .bind(at, actor, to, ...channelBinds, ...aboveBinds),
-    db
-      .prepare(`UPDATE releases SET enabled = 0, updated_at = ? WHERE ${stopWhere}`)
-      .bind(at, ...channelBinds, ...aboveBinds),
-  ]
+  const detail = (effect: string) => ({ sql: `json_object('to', ?, 'effect', '${effect}')`, binds: [to] })
+  const statements = audited(
+    db,
+    at,
+    actor,
+    'release.rollback',
+    detail('stopped'),
+    { sql: 'enabled = 0', binds: [] },
+    { sql: `${onChannel}${above} AND enabled = 1`, binds: [...channelBinds, ...aboveBinds] },
+  )
   if ('to' in mode) {
     // Rolling back to a release makes it live, so a paused one is unpaused too.
-    const change = 'id = ? AND (enabled = 0 OR paused = 1)'
     statements.push(
-      db
-        .prepare(
-          `${AUDIT_INSERT} SELECT ?, ?, 'release.rollback', id, json_object('to', ?, 'effect', 'enabled')
-           FROM releases WHERE ${change}`,
-        )
-        .bind(at, actor, mode.to, mode.to),
-      db.prepare(`UPDATE releases SET enabled = 1, paused = 0, updated_at = ? WHERE ${change}`).bind(at, mode.to),
+      ...audited(
+        db,
+        at,
+        actor,
+        'release.rollback',
+        detail('enabled'),
+        { sql: 'enabled = 1, paused = 0', binds: [] },
+        { sql: 'id = ? AND (enabled = 0 OR paused = 1)', binds: [mode.to] },
+      ),
     )
   }
   const results = await db.batch(statements)
