@@ -1,0 +1,5 @@
+# The image takes three things from this folder.
+*
+!dist/bun.js
+!dist/console
+!migrations
