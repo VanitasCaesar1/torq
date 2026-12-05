@@ -1,12 +1,16 @@
+import { join } from 'node:path'
 import { ConsoleApi } from '../api'
 import type { ParsedCommand } from '../args'
 import { findAppRoot, readAdminTokenOnly, readTorqConfig } from '../config'
 import type { Context } from '../context'
 import { CliError, HttpError } from '../errors'
+import type { WranglerRunner } from './deploy'
 
 export interface ConsoleDeps {
   /** Opens a URL in the default browser. */
   open: (url: string) => Promise<void>
+  /** Runs wrangler. */
+  wrangler: WranglerRunner
 }
 
 /** Opens a URL with the system's own opener. */
@@ -58,6 +62,33 @@ async function ownerLink(ctx: Context, kind: 'claim' | 'recover'): Promise<void>
   ctx.out(link)
 }
 
+const MAX_KEY_LENGTH = 512
+
+/**
+ * `torq console email`: reads the Resend key from standard input and stores it as the console Worker's secret
+ * `RESEND_API_KEY`. The key is never an argument, is passed to wrangler on its standard input, and is never printed:
+ * if wrangler fails, its text is shown with the key blanked out.
+ */
+async function storeResendKey(ctx: Context, deps: ConsoleDeps): Promise<void> {
+  const key = (await ctx.readStdin()).trim()
+  if (key === '') throw new CliError('no key on standard input. Pipe the Resend API key in: pbpaste | torq console email')
+  if (/\s/.test(key) || key.length > MAX_KEY_LENGTH) {
+    throw new CliError('standard input holds more than a key. Pipe in the Resend API key alone')
+  }
+  const root = findAppRoot(ctx.cwd)
+  const consoleDir = join(root, '.torq/console')
+  if (!(await Bun.file(join(consoleDir, 'wrangler.jsonc')).exists())) {
+    throw new CliError('the console Worker is not deployed from this folder yet. Run `torq deploy` first')
+  }
+  const result = await deps.wrangler(['secret', 'put', 'RESEND_API_KEY'], { cwd: consoleDir, stdin: key })
+  if (result.code !== 0) {
+    const text = (result.stderr || result.stdout).trim().split(key).join('[key]')
+    throw new CliError(`secret put RESEND_API_KEY failed:\n${text}`)
+  }
+  ctx.out('Stored RESEND_API_KEY on the console Worker. It is not shown again.')
+  ctx.out('Next, set the From address (one you verified in Resend) under Settings → Notifications in the console.')
+}
+
 export async function runConsole(ctx: Context, parsed: ParsedCommand, deps: ConsoleDeps): Promise<void> {
   switch (parsed.subcommand) {
     case 'claim':
@@ -69,7 +100,9 @@ export async function runConsole(ctx: Context, parsed: ParsedCommand, deps: Cons
       if (parsed.values.print !== true) await deps.open(url)
       return
     }
+    case 'email':
+      return storeResendKey(ctx, deps)
     default:
-      throw new CliError('expected a subcommand. Usage: torq console <claim|recover|open>')
+      throw new CliError('expected a subcommand. Usage: torq console <claim|recover|open|email>')
   }
 }

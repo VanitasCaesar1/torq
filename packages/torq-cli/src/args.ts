@@ -12,6 +12,11 @@ export interface CommandSpec {
   notes?: readonly string[];
   /** A command with subcommands (`torq console claim`) names the next word; each has its own options and positionals. */
   subcommands?: Record<string, CommandSpec>;
+  /**
+   * Set on a command that takes a secret on standard input. Any argument but `--help` is refused with this text, which
+   * never repeats what was typed: the parser's own message would print a key that was passed by mistake.
+   */
+  noArguments?: string;
 }
 
 const platform: OptionSpec = { type: "string" };
@@ -93,7 +98,7 @@ export const COMMANDS = {
     positionals: 0,
   },
   console: {
-    usage: "torq console <claim|recover|open>",
+    usage: "torq console <claim|recover|open|email>",
     summary: "Set up and open the console",
     options: {},
     positionals: 0,
@@ -115,6 +120,19 @@ export const COMMANDS = {
         summary: "Open the console in your browser",
         options: { print: { type: "boolean" } },
         positionals: 0,
+      },
+      email: {
+        usage: "torq console email < key-file",
+        summary: "Store the Resend API key that email notifications are sent with",
+        options: {},
+        positionals: 0,
+        notes: [
+          "The key is read from standard input and never from an argument, so it stays out of your shell history and the process list.",
+          "Examples:  pbpaste | torq console email    or    torq console email < resend-key.txt",
+          "It is stored as the console Worker's secret RESEND_API_KEY, which no screen or command shows again.",
+        ],
+        noArguments:
+          "torq console email takes no arguments. It reads the Resend key from standard input, for example: pbpaste | torq console email",
       },
     },
   },
@@ -220,6 +238,9 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
     rest = after;
   }
 
+  if (spec.noArguments !== undefined && rest.some((word) => word !== "--help" && word !== "-h")) {
+    throw new CliError(spec.noArguments);
+  }
   const parsed = parseWith(spec, rest);
   const { help, ...values } = parsed.values;
   if (!asked && !help && parsed.positionals.length !== spec.positionals) {
