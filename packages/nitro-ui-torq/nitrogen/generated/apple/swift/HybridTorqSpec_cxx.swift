@@ -248,4 +248,91 @@ public final class HybridTorqSpec_cxx {
       return bridge.Result_void.withError(error.toCpp())
     }
   }
+
+  public class func getDeviceInfo(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.getDeviceInfo()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func captureScreenshot(maxEdge: Double, quality: Double, __onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.captureScreenshot(maxEdge: maxEdge, quality: quality)
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func queueFeedback(reportJson: String, screenshotPath: String, __onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.queueFeedback(reportJson: reportJson, screenshotPath: screenshotPath)
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func getQueuedFeedback(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.getQueuedFeedback()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func dropQueuedFeedback(id: String, number: Double, replyToken: String) -> bridge.Result_void {
+    do {
+      try HybridTorq.dropQueuedFeedback(id: id, number: number, replyToken: replyToken)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func readQueuedScreenshot(id: String) -> bridge.Result_ArrayBuffer {
+    do {
+      let value = try HybridTorq.readQueuedScreenshot(id: id)
+      return bridge.Result_ArrayBuffer.withValue(value)
+    } catch {
+      return bridge.Result_ArrayBuffer.withError(error.toCpp())
+    }
+  }
+
+  public class func getSentFeedback(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.getSentFeedback()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double) -> bridge.Result_void {
+    do {
+      try HybridTorq.recordFeedbackReplies(replyToken: replyToken, state: state, seen: seen, checkedAt: checkedAt)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
 }

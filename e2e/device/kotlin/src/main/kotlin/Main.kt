@@ -63,6 +63,20 @@ private fun handle(request: JSONObject): Any? {
     "getAnnouncements" -> s.announcementsJson()
     "setAnnouncements" -> s.setAnnouncements(request.getString("json"))
     "dismissAnnouncement" -> s.dismissAnnouncement(request.getString("id"))
+    "queueFeedback" -> s.queueFeedback(request.getString("json"), request.getString("screenshotPath"))
+    "getQueuedFeedback" -> s.queuedFeedbackJson()
+    "dropQueuedFeedback" -> s.dropQueuedFeedback(request.getString("id"), request.getInt("number"), request.getString("replyToken"))
+    "readQueuedScreenshot" -> Base64.getEncoder().encodeToString(s.readQueuedScreenshot(request.getString("id")))
+    "getSentFeedback" -> s.sentFeedbackJson()
+    "recordFeedbackReplies" ->
+      s.recordFeedbackReplies(request.getString("replyToken"), request.getString("state"), request.getInt("seen"), request.getLong("checkedAt"))
+    "writeCapture" -> {
+      // What `captureScreenshot` does on a phone: write the picture where the store takes it from.
+      val capture = s.screenshotCaptureFile
+      capture.parentFile.mkdirs()
+      capture.writeBytes(Base64.getDecoder().decode(request.getString("bytesBase64")))
+      capture.path
+    }
     "getState" -> s.stateJson()
     "inspect" -> JSONObject().put("loaded", s.loaded ?: JSONObject.NULL).put("launchRan", s.launchRan)
     else -> error("unknown op $op")

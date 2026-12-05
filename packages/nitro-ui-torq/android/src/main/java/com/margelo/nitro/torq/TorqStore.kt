@@ -89,6 +89,47 @@ private class Announcement(val id: String, val title: String, val body: String, 
   }
 }
 
+/**
+ * A feedback report that has not reached the server. [report] holds the text fields the app sends (all strings), and
+ * the screenshot, when there is one, waits in `feedback/<id>.jpg`.
+ */
+private class QueuedFeedback(val id: String, val at: Long, val report: Map<String, String>, val screenshot: Boolean) {
+  fun toJson(): JSONObject =
+    JSONObject().put("id", id).put("at", at).put("report", JSONObject(report)).put("screenshot", screenshot)
+
+  companion object {
+    /** The entry in [json], or null when it is not one: no id, no time, or a report with a value that is not text. */
+    fun fromJson(json: JSONObject): QueuedFeedback? {
+      val id = json.optText("id")
+      val at = json.opt("at") as? Number
+      val report = json.optJSONObject("report")
+      if (id.isNullOrEmpty() || at == null || report == null) return null
+      val fields = mutableMapOf<String, String>()
+      // `keys()`, not `keySet()`: Android's org.json has it only from API 33.
+      for (key in report.keys()) fields[key] = report.opt(key) as? String ?: return null
+      return QueuedFeedback(id, at.toLong(), fields, json.opt("screenshot") as? Boolean ?: false)
+    }
+  }
+}
+
+/** A report the server stored. The reply token reads its thread; nothing else of the report is kept. */
+private class SentFeedback(val number: Int, val replyToken: String, var state: String, var seen: Int, var checkedAt: Long) {
+  fun toJson(): JSONObject =
+    JSONObject().put("number", number).put("replyToken", replyToken).put("state", state).put("seen", seen).put("checkedAt", checkedAt)
+
+  companion object {
+    fun fromJson(json: JSONObject): SentFeedback? {
+      val number = json.opt("number") as? Number
+      val token = json.optText("replyToken")
+      val state = json.optText("state")
+      val seen = json.opt("seen") as? Number
+      val checkedAt = json.opt("checkedAt") as? Number
+      if (number == null || token.isNullOrEmpty() || state == null || seen == null || checkedAt == null) return null
+      return SentFeedback(number.toInt(), token, state, seen.toInt(), checkedAt.toLong())
+    }
+  }
+}
+
 /** `state.json`. Nullable fields are written as explicit nulls. */
 private class State(var installId: String, var binaryKey: String) {
   var binaryFrameworkId: String? = null
@@ -107,6 +148,13 @@ private class State(var installId: String, var binaryKey: String) {
   var announcements = mutableListOf<Announcement>()
   var dismissedAnnouncements = mutableListOf<String>()
 
+  /**
+   * Feedback reports waiting to be sent (oldest first), and the ones sent. Same rules as the announcements: left out of
+   * the file while empty, and a value that cannot be read counts as empty.
+   */
+  var feedbackQueue = mutableListOf<QueuedFeedback>()
+  var sentFeedback = mutableListOf<SentFeedback>()
+
   fun toJson(): JSONObject =
     JSONObject()
       .put("v", 1)
@@ -123,6 +171,8 @@ private class State(var installId: String, var binaryKey: String) {
       .also { json ->
         if (announcements.isNotEmpty()) json.put("announcements", JSONArray().also { array -> announcements.forEach { array.put(it.toJson()) } })
         if (dismissedAnnouncements.isNotEmpty()) json.put("dismissedAnnouncements", JSONArray(dismissedAnnouncements))
+        if (feedbackQueue.isNotEmpty()) json.put("feedbackQueue", JSONArray().also { array -> feedbackQueue.forEach { array.put(it.toJson()) } })
+        if (sentFeedback.isNotEmpty()) json.put("sentFeedback", JSONArray().also { array -> sentFeedback.forEach { array.put(it.toJson()) } })
       }
 
   companion object {
@@ -159,6 +209,23 @@ private class State(var installId: String, var binaryKey: String) {
       } catch (_: Exception) {
         state.announcements = mutableListOf()
         state.dismissedAnnouncements = mutableListOf()
+      }
+      // The same for feedback. A malformed entry is skipped; the newest are kept when there are too many.
+      try {
+        json.optJSONArray("feedbackQueue")?.let { array ->
+          val list = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(QueuedFeedback::fromJson) }
+          state.feedbackQueue = list.takeLast(TorqStore.MAX_FEEDBACK_QUEUE).toMutableList()
+        }
+      } catch (_: Exception) {
+        state.feedbackQueue = mutableListOf()
+      }
+      try {
+        json.optJSONArray("sentFeedback")?.let { array ->
+          val list = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(SentFeedback::fromJson) }
+          state.sentFeedback = list.takeLast(TorqStore.MAX_SENT_FEEDBACK).toMutableList()
+        }
+      } catch (_: Exception) {
+        state.sentFeedback = mutableListOf()
       }
       return state
     }
@@ -358,7 +425,12 @@ class TorqStore(private val env: TorqEnvironment) {
   /** state.json plus the native config, as JSON. */
   fun stateJson(): String {
     val config = env.config
+    // Feedback is the app user's own text: update checks have no use for it, so it stays out of what JavaScript reads.
     return state.toJson()
+      .also {
+        it.remove("feedbackQueue")
+        it.remove("sentFeedback")
+      }
       .put(
         "config",
         JSONObject().put("server", config.server).put("appId", config.appId).put("channel", config.channel)
@@ -408,6 +480,132 @@ class TorqStore(private val env: TorqEnvironment) {
     state.dismissedAnnouncements.add(id)
     while (state.dismissedAnnouncements.size > MAX_DISMISSED_ANNOUNCEMENTS) state.dismissedAnnouncements.removeAt(0)
     save()
+  }
+
+  // Feedback
+  //
+  // Apart from the update logic, like the announcements: nothing here reads or changes an update field, nothing
+  // throws, and a bad value is ignored. What a person typed lives only in `feedbackQueue` until the server has it, and
+  // is never logged. A screenshot lives in `feedback/<queue id>.jpg` until it is uploaded.
+
+  private val feedbackDirectory get() = File(env.directory, "feedback")
+
+  /** The one file `captureScreenshot` writes, and the only path [queueFeedback] takes a screenshot from. */
+  val screenshotCaptureFile: File get() = File(feedbackDirectory, "capture.jpg")
+
+  private fun screenshotFile(id: String) = File(feedbackDirectory, "$id.jpg")
+
+  /**
+   * Queues a report. [reportJson] is an object of the fields in `FEEDBACK_FIELDS`: other keys, values that are not
+   * text, empty values and optional values over the server's limit are left out. The message must be 1 to 4,000
+   * characters (UTF-16 units, as the server counts) and not blank. [screenshotPath] is [screenshotCaptureFile]'s path or
+   * empty; the file moves to the queue. Returns the queue id, or an empty string when the report is refused.
+   * The queue keeps 5 reports: the oldest is dropped with its screenshot.
+   */
+  fun queueFeedback(reportJson: String, screenshotPath: String): String {
+    try {
+      val json = JSONObject(reportJson)
+      val report = mutableMapOf<String, String>()
+      for ((key, limit) in FEEDBACK_FIELDS) {
+        val value = json.opt(key) as? String ?: continue
+        if (value.isNotEmpty() && value.length <= limit) report[key] = value
+      }
+      if (report["message"].isNullOrBlank()) return ""
+      val id = env.newUUID()
+      var hasScreenshot = false
+      if (screenshotPath.isNotEmpty() && File(screenshotPath).canonicalFile == screenshotCaptureFile.canonicalFile) {
+        hasScreenshot =
+          try {
+            Files.move(screenshotCaptureFile.toPath(), screenshotFile(id).toPath(), StandardCopyOption.REPLACE_EXISTING)
+            true
+          } catch (_: IOException) {
+            false
+          }
+      }
+      state.feedbackQueue.add(QueuedFeedback(id, env.nowMs(), report, hasScreenshot))
+      while (state.feedbackQueue.size > MAX_FEEDBACK_QUEUE) state.feedbackQueue.removeAt(0)
+      removeUnusedFeedbackFiles()
+      save()
+      return id
+    } catch (_: Exception) {
+      return ""
+    }
+  }
+
+  /**
+   * The queued reports, oldest first, as `[{ id, report, screenshot }]`. Reports older than 30 days are dropped first,
+   * and `screenshot` is true only while the file is there.
+   */
+  fun queuedFeedbackJson(): String =
+    try {
+      val now = env.nowMs()
+      val live = state.feedbackQueue.filter { now - it.at < MAX_FEEDBACK_AGE_MS }.toMutableList()
+      if (live.size != state.feedbackQueue.size) {
+        state.feedbackQueue = live
+        save()
+      }
+      removeUnusedFeedbackFiles()
+      JSONArray().also { array ->
+        live.forEach {
+          array.put(
+            JSONObject().put("id", it.id).put("report", JSONObject(it.report))
+              .put("screenshot", it.screenshot && screenshotFile(it.id).isFile),
+          )
+        }
+      }.toString()
+    } catch (_: Exception) {
+      "[]"
+    }
+
+  /**
+   * Removes a queued report and its screenshot. A positive [number] and a reply token also record the report as sent
+   * (20 are kept, the oldest dropped); the same token is recorded once.
+   */
+  fun dropQueuedFeedback(id: String, number: Int, replyToken: String) {
+    state.feedbackQueue.removeAll { it.id == id }
+    if (number > 0 && replyToken.isNotEmpty() && state.sentFeedback.none { it.replyToken == replyToken }) {
+      state.sentFeedback.add(SentFeedback(number, replyToken, "open", 0, 0))
+      while (state.sentFeedback.size > MAX_SENT_FEEDBACK) state.sentFeedback.removeAt(0)
+    }
+    removeUnusedFeedbackFiles()
+    save()
+  }
+
+  /** The bytes of a queued report's screenshot, or empty when there is none. Only the queue's own files are read. */
+  fun readQueuedScreenshot(id: String): ByteArray {
+    val entry = state.feedbackQueue.firstOrNull { it.id == id } ?: return ByteArray(0)
+    if (!entry.screenshot) return ByteArray(0)
+    return try {
+      screenshotFile(id).readBytes()
+    } catch (_: IOException) {
+      ByteArray(0)
+    }
+  }
+
+  /** The reports the server stored, oldest first, as `[{ number, replyToken, state, seen, checkedAt }]`. */
+  fun sentFeedbackJson(): String =
+    try {
+      JSONArray().also { array -> state.sentFeedback.forEach { array.put(it.toJson()) } }.toString()
+    } catch (_: Exception) {
+      "[]"
+    }
+
+  /** What the app learned about a sent report. An unknown token or state changes nothing. */
+  fun recordFeedbackReplies(replyToken: String, newState: String, seen: Int, checkedAt: Long) {
+    if (newState !in FEEDBACK_STATES || seen < 0) return
+    val sent = state.sentFeedback.firstOrNull { it.replyToken == replyToken } ?: return
+    sent.state = newState
+    sent.seen = seen
+    sent.checkedAt = checkedAt
+    save()
+  }
+
+  /** Deletes files in `feedback/` that no queued report owns: an unused capture, and a screenshot whose report is gone. */
+  private fun removeUnusedFeedbackFiles() {
+    val keep = state.feedbackQueue.filter { it.screenshot }.map { "${it.id}.jpg" }.toSet()
+    for (file in feedbackDirectory.listFiles().orEmpty()) {
+      if (file.name !in keep) file.deleteRecursively()
+    }
   }
 
   // Staging
@@ -508,6 +706,18 @@ class TorqStore(private val env: TorqEnvironment) {
     const val MAX_REJECTED = 10
     const val MAX_ANNOUNCEMENTS = 3
     const val MAX_DISMISSED_ANNOUNCEMENTS = 50
+    const val MAX_FEEDBACK_QUEUE = 5
+    const val MAX_SENT_FEEDBACK = 20
+    /** A report that has waited this long is dropped with its screenshot: 30 days. */
+    const val MAX_FEEDBACK_AGE_MS = 30L * 24 * 60 * 60 * 1000
+    const val MAX_FEEDBACK_MESSAGE = 4000
+    /** The text fields of a report, with the longest value the server takes. Anything else in a report is left out. */
+    private val FEEDBACK_FIELDS =
+      mapOf(
+        "appId" to 64, "platform" to 7, "channel" to 64, "installId" to 64, "binaryVersion" to 64, "currentUpdateId" to 64,
+        "message" to MAX_FEEDBACK_MESSAGE, "email" to 254, "screen" to 128, "locale" to 35, "os" to 64, "model" to 64,
+      )
+    private val FEEDBACK_STATES = setOf("open", "acknowledged", "resolved", "gone")
     private val EVENT_TYPES = setOf("downloaded", "applied", "active", "failed", "js_error", "hook_not_run")
     private val UUID_PATTERN = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
   }

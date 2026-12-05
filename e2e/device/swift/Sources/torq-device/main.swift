@@ -81,6 +81,27 @@ func handle(_ request: [String: Any]) throws -> Any {
   case "getAnnouncements": return store.announcementsJson()
   case "setAnnouncements": store.setAnnouncements(request["json"] as! String); return NSNull()
   case "dismissAnnouncement": store.dismissAnnouncement(request["id"] as! String); return NSNull()
+  case "queueFeedback":
+    return store.queueFeedback(request["json"] as! String, screenshotPath: request["screenshotPath"] as! String)
+  case "getQueuedFeedback": return store.queuedFeedbackJson()
+  case "dropQueuedFeedback":
+    store.dropQueuedFeedback(
+      id: request["id"] as! String, number: (request["number"] as! NSNumber).intValue,
+      replyToken: request["replyToken"] as! String)
+    return NSNull()
+  case "readQueuedScreenshot": return store.readQueuedScreenshot(request["id"] as! String).base64EncodedString()
+  case "getSentFeedback": return store.sentFeedbackJson()
+  case "recordFeedbackReplies":
+    store.recordFeedbackReplies(
+      replyToken: request["replyToken"] as! String, state: request["state"] as! String,
+      seen: (request["seen"] as! NSNumber).intValue, checkedAt: (request["checkedAt"] as! NSNumber).int64Value)
+    return NSNull()
+  case "writeCapture":
+    // What `captureScreenshot` does on a phone: write the picture where the store takes it from.
+    let url = store.screenshotCaptureURL
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try (Data(base64Encoded: request["bytesBase64"] as! String) ?? Data()).write(to: url)
+    return url.path
   case "getState": return store.stateJson()
   case "inspect": return ["loaded": store.loaded as Any? ?? NSNull(), "launchRan": store.launchRan] as [String: Any]
   default: throw NSError(domain: "torq-device", code: 2, userInfo: [NSLocalizedDescriptionKey: "unknown op"])

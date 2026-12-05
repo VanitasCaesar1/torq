@@ -16,11 +16,11 @@
 #include <NitroModules/JSIConverter+JString.hpp>
 #include <NitroModules/JNIConverter+Primitives.hpp>
 #include <NitroModules/JSIConverter+JNIPrimitives.hpp>
-#include <NitroModules/JNIConverter+Optional.hpp>
-#include <NitroModules/JSIConverter+JOptional.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
+#include <NitroModules/JNIConverter+Optional.hpp>
+#include <NitroModules/JSIConverter+JOptional.hpp>
 #include <Torq/private/JHybridTorqSpec.hpp>
 
 namespace margelo::nitro::torq {
@@ -87,6 +87,14 @@ namespace margelo::nitro::torq {
     static jni::local_ref<jni::JString> getAnnouncements();
     static void setAnnouncements(const jni::local_ref<jni::JString>& json);
     static void dismissAnnouncement(const jni::local_ref<jni::JString>& id);
+    static jni::local_ref<jni::JString> getDeviceInfo();
+    static jni::local_ref<jni::JString> captureScreenshot(jdouble maxEdge, jdouble quality);
+    static jni::local_ref<jni::JString> queueFeedback(const jni::local_ref<jni::JString>& reportJson, const jni::local_ref<jni::JString>& screenshotPath);
+    static jni::local_ref<jni::JString> getQueuedFeedback();
+    static void dropQueuedFeedback(const jni::local_ref<jni::JString>& id, jdouble number, const jni::local_ref<jni::JString>& replyToken);
+    static jni::local_ref<JArrayBuffer::JavaPart> readQueuedScreenshot(const jni::local_ref<jni::JString>& id);
+    static jni::local_ref<jni::JString> getSentFeedback();
+    static void recordFeedbackReplies(const jni::local_ref<jni::JString>& replyToken, const jni::local_ref<jni::JString>& state, jdouble seen, jdouble checkedAt);
 
   protected:
     const std::shared_ptr<const HybridClass>& getHybridClass() override {

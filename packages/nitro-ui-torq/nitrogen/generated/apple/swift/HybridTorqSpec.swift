@@ -34,6 +34,14 @@ public protocol HybridTorqSpec_protocol: HybridTorqSpec_base, HybridObject {
   static func getAnnouncements() throws -> String
   static func setAnnouncements(json: String) throws -> Void
   static func dismissAnnouncement(id: String) throws -> Void
+  static func getDeviceInfo() throws -> String
+  static func captureScreenshot(maxEdge: Double, quality: Double) throws -> String
+  static func queueFeedback(reportJson: String, screenshotPath: String) throws -> String
+  static func getQueuedFeedback() throws -> String
+  static func dropQueuedFeedback(id: String, number: Double, replyToken: String) throws -> Void
+  static func readQueuedScreenshot(id: String) throws -> ArrayBuffer
+  static func getSentFeedback() throws -> String
+  static func recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double) throws -> Void
 }
 
 public extension HybridTorqSpec_protocol {

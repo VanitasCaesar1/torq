@@ -25,6 +25,7 @@ final class VectorTests: XCTestCase {
   func testOperationVectors() throws { try run("operations") }
   func testStageUpdateVectors() throws { try run("stage-update") }
   func testAnnouncementVectors() throws { try run("announcements") }
+  func testFeedbackVectors() throws { try run("feedback") }
 
   private func run(_ name: String) throws {
     let file = try XCTUnwrap(readJSON(vectorsDirectory.appendingPathComponent("\(name).json")) as? [String: Any])
@@ -46,6 +47,11 @@ final class VectorTests: XCTestCase {
       let url = directory.appendingPathComponent("updates/\(id)/main.hbc")
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data("x".utf8).write(to: url)
+    }
+    for (path, text) in vector["feedbackFiles"] as? [String: String] ?? [:] {
+      let url = directory.appendingPathComponent(path)
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(text.utf8).write(to: url)
     }
     let stateURL = directory.appendingPathComponent("state.json")
     if let stateFile = vector["stateFile"] as? [String: Any] {
@@ -111,6 +117,14 @@ final class VectorTests: XCTestCase {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent("updates/\(id)").path),
         "\(name): update \(id) should be gone")
     }
+    if let names = expected["feedbackDir"] as? [String] {
+      let listing = (try? FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("feedback").path)) ?? []
+      XCTAssertEqual(listing.sorted(), names.sorted(), "\(name): feedback directory")
+    }
+    for (path, text) in expected["files2"] as? [String: String] ?? [:] {
+      let data = try? Data(contentsOf: directory.appendingPathComponent(path))
+      XCTAssertEqual(data.map { String(decoding: $0, as: UTF8.self) }, text, "\(name): \(path)")
+    }
     // Staging writes through a temp file and a rename: nothing is left behind.
     let leftovers = FileManager.default.enumerator(atPath: directory.path)?.allObjects as? [String] ?? []
     XCTAssertEqual(leftovers.filter { $0.hasSuffix(".tmp") }, [], "\(name): temp files left behind")
@@ -150,6 +164,34 @@ final class VectorTests: XCTestCase {
       store.dismissAnnouncement(step["id"] as! String)
     case "getAnnouncements":
       return store.announcementsJson()
+    case "writeCapture":
+      let url = store.screenshotCaptureURL
+      try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try! Data((step["text"] as! String).utf8).write(to: url)
+    case "queueFeedback":
+      let text: String
+      if let raw = step["json"] as? String {
+        text = raw
+      } else {
+        text = String(decoding: try! JSONSerialization.data(withJSONObject: step["report"]!), as: UTF8.self)
+      }
+      var path = ""
+      if step["screenshot"] as? Bool == true { path = store.screenshotCaptureURL.path }
+      if let file = step["screenshotFile"] as? String { path = store.env.directory.path + "/" + file }
+      return store.queueFeedback(text, screenshotPath: path)
+    case "getQueuedFeedback":
+      return store.queuedFeedbackJson()
+    case "dropQueuedFeedback":
+      store.dropQueuedFeedback(
+        id: step["id"] as! String, number: (step["number"] as! NSNumber).intValue, replyToken: step["replyToken"] as! String)
+    case "readQueuedScreenshot":
+      return String(decoding: store.readQueuedScreenshot(step["id"] as! String), as: UTF8.self)
+    case "getSentFeedback":
+      return store.sentFeedbackJson()
+    case "recordFeedbackReplies":
+      store.recordFeedbackReplies(
+        replyToken: step["replyToken"] as! String, state: step["state"] as! String,
+        seen: (step["seen"] as! NSNumber).intValue, checkedAt: (step["checkedAt"] as! NSNumber).int64Value)
     case "stageUpdate":
       let bundle = Data(base64Encoded: step["bundleBase64"] as! String) ?? Data()
       return store.stageUpdate(
@@ -189,5 +231,129 @@ final class SigningVectorTests: XCTestCase {
 
   func testPublicKeyEntriesAreParsed() {
     XCTAssertEqual(TorqVerify.parsePublicKeys(["a1b2c3d4:AAA=", "bad", "e5f6a7b8: BBB="]), ["a1b2c3d4": "AAA=", "e5f6a7b8": "BBB="])
+  }
+}
+
+final class ScreenshotMathTests: XCTestCase {
+  func testFittedScalesTheLongEdgeAndKeepsTheRatio() {
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 3000, height: 2000, maxEdge: 1600) == (1600, 1067))
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 1170, height: 2532, maxEdge: 1600) == (739, 1600))
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 2000, height: 2000, maxEdge: 1600) == (1600, 1600))
+  }
+
+  func testFittedNeverScalesUpAndNeverReturnsAnEmptySide() {
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 1200, height: 800, maxEdge: 1600) == (1200, 800))
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 1600, height: 900, maxEdge: 1600) == (1600, 900))
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 10000, height: 1, maxEdge: 1600) == (1600, 1))
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 0, height: 0, maxEdge: 1600) == (1, 1))
+    XCTAssertTrue(TorqScreenshotMath.fitted(width: 100, height: 50, maxEdge: 0) == (100, 50))
+  }
+
+  func testTheByteLimitIsUnderWhatTheServerTakes() {
+    XCTAssertEqual(TorqScreenshotMath.maxBytes, 1_500_000)
+    XCTAssertLessThan(TorqScreenshotMath.maxBytes, 1_572_864)
+  }
+
+  /// A picture is its size; its JPEG is `width * height * quality` bytes.
+  private func run(width: Int, height: Int, quality: Double, maxBytes: Int) -> (data: Data?, sizes: [[Int]], levels: [Double]) {
+    var sizes: [[Int]] = []
+    var levels: [Double] = []
+    let data = TorqScreenshotMath.encode(
+      width: width, height: height, maxEdge: 1600, quality: quality, maxBytes: maxBytes,
+      render: { w, h -> [Int]? in sizes.append([w, h]); return [w, h] },
+      jpeg: { picture, level in levels.append(level); return Data(count: Int(Double(picture[0] * picture[1]) * level)) })
+    return (data, sizes, levels)
+  }
+
+  func testAPictureThatFitsIsEncodedOnceAtTheAskedQuality() {
+    let result = run(width: 3000, height: 2000, quality: 0.8, maxBytes: 10_000_000)
+    XCTAssertEqual(result.sizes, [[1600, 1067]])
+    XCTAssertEqual(result.levels, [0.8])
+    XCTAssertEqual(result.data?.count, Int(Double(1600 * 1067) * 0.8))
+  }
+
+  func testAPictureThatIsTooBigTriesLowerQualitiesBeforeSmallerSizes() {
+    let result = run(width: 3000, height: 2000, quality: 1, maxBytes: 1_200_000)
+    XCTAssertEqual(result.sizes, [[1600, 1067]])
+    XCTAssertEqual(result.levels.count, 3)
+    for (level, want) in zip(result.levels, [1.0, 0.8, 0.6]) { XCTAssertEqual(level, want, accuracy: 1e-9) }
+    XCTAssertLessThanOrEqual(result.data?.count ?? .max, 1_200_000)
+  }
+
+  func testThenItShrinksBySteps() {
+    let result = run(width: 3000, height: 2000, quality: 1, maxBytes: 300_000)
+    XCTAssertEqual(result.sizes, [[1600, 1067], [1200, 800], [900, 600]])
+    XCTAssertLessThanOrEqual(result.data?.count ?? .max, 300_000)
+  }
+
+  func testNothingThatFitsIsNil() {
+    let result = run(width: 3000, height: 2000, quality: 1, maxBytes: 10)
+    XCTAssertNil(result.data)
+    XCTAssertEqual(result.sizes.count, TorqScreenshotMath.shrinkSteps + 1)
+  }
+
+  func testTheQualityStaysBetweenTheFloorAndOne() {
+    // At the floor every share gives the same level, so each size is tried once.
+    XCTAssertEqual(run(width: 100, height: 100, quality: 0.01, maxBytes: 0).levels, Array(repeating: TorqScreenshotMath.qualityFloor, count: TorqScreenshotMath.shrinkSteps + 1))
+    XCTAssertEqual(run(width: 100, height: 100, quality: 7, maxBytes: 1_000_000).levels, [1.0])
+  }
+
+  func testAFailedStepIsNil() {
+    XCTAssertNil(TorqScreenshotMath.encode(width: 10, height: 10, maxEdge: 1600, quality: 0.8, render: { _, _ -> Int? in nil }, jpeg: { _, _ in Data() }))
+    XCTAssertNil(TorqScreenshotMath.encode(width: 10, height: 10, maxEdge: 1600, quality: 0.8, render: { _, _ in 1 }, jpeg: { _, _ in nil }))
+  }
+}
+
+final class FeedbackStoreTests: XCTestCase {
+  private func makeStore(_ directory: URL) -> TorqStore {
+    var counter = 0
+    return TorqStore(
+      environment: TorqEnvironment(
+        directory: directory,
+        config: TorqConfig(
+          server: "https://torq.example.workers.dev", appId: "my-app", channel: "production", platform: "ios",
+          binaryVersion: "1.0.0", publicKeys: []),
+        binaryKey: "1.0.0/1/100", embeddedBytecodeVersion: { 96 }, hasFont: { _ in false }, today: { "2026-12-03" },
+        newUUID: {
+          counter += 1
+          return "00000000-0000-4000-8000-" + String(format: "%012d", counter)
+        },
+        nowMs: { 1_796_292_000_000 }))
+  }
+
+  func testWhatJavaScriptReadsHasNoFeedbackInIt() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = makeStore(directory)
+    XCTAssertFalse(store.queueFeedback(#"{"message":"private words"}"#, screenshotPath: "").isEmpty)
+    store.dropQueuedFeedback(id: "x", number: 3, replyToken: "secret-token")
+    XCTAssertFalse(store.queueFeedback(#"{"message":"more private words"}"#, screenshotPath: "").isEmpty)
+
+    let state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(store.stateJson().utf8)) as? [String: Any])
+    XCTAssertNil(state["feedbackQueue"])
+    XCTAssertNil(state["sentFeedback"])
+    XCTAssertNotNil(state["config"])
+    XCTAssertFalse(store.stateJson().contains("private words"))
+    XCTAssertFalse(store.stateJson().contains("secret-token"))
+    // They are on disk, apart from the update fields.
+    let onDisk = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("state.json"))) as? [String: Any])
+    XCTAssertNotNil(onDisk["feedbackQueue"])
+    XCTAssertNotNil(onDisk["sentFeedback"])
+  }
+
+  func testAReportSurvivesARestart() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let first = makeStore(directory)
+    let capture = first.screenshotCaptureURL
+    try FileManager.default.createDirectory(at: capture.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("jpeg".utf8).write(to: capture)
+    let id = first.queueFeedback(#"{"message":"hello"}"#, screenshotPath: capture.path)
+    XCTAssertFalse(id.isEmpty)
+
+    let second = makeStore(directory)
+    XCTAssertEqual(String(decoding: second.readQueuedScreenshot(id), as: UTF8.self), "jpeg")
+    XCTAssertTrue(second.queuedFeedbackJson().contains("hello"))
   }
 }

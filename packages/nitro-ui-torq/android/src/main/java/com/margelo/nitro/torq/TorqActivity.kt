@@ -29,6 +29,16 @@ open class TorqActivity : NitroActivity() {
     super.onCreate(savedInstanceState)
   }
 
+  override fun onResume() {
+    super.onResume()
+    TorqScreen.resumed(this)
+  }
+
+  override fun onPause() {
+    TorqScreen.paused(this)
+    super.onPause()
+  }
+
   override fun getApplicationContext(): Context {
     // Capturing a stack trace is costly, and apps call this often: only do it while the hook is armed.
     if (hook.armed && hook.shouldInstall(Thread.currentThread().stackTrace)) installUpdate()
