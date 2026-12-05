@@ -106,6 +106,7 @@ export const copy = {
       audit: 'the audit log',
       tokens: 'tokens',
       members: 'members',
+      passkeys: 'your passkeys',
       invites: 'invites',
       deployment: 'the deployment',
       inbox: 'the inbox',
@@ -425,6 +426,28 @@ export const copy = {
     },
   },
 
+  /** Settings → Passkeys (docs/designs/dashboard.md, Settings). */
+  passkeys: {
+    add: 'Add a passkey',
+    max: (n: number) => `A member can have up to ${n} passkeys.`,
+    only: 'You can’t remove your only passkey.',
+    added: 'Passkey added',
+    lastUsed: 'Last used',
+    remove: 'Remove',
+    removeFor: (when: string) => `Remove the passkey added ${when}`,
+    addCancelled: 'Adding the passkey was cancelled. Try again.',
+    addFailed: 'Couldn’t add the passkey.',
+    list: 'Your passkeys',
+    removeDialog: {
+      title: 'Remove this passkey?',
+      body: 'You can’t sign in with it afterwards.',
+      confirm: 'Remove passkey',
+      busy: 'Removing…',
+      failed: 'Couldn’t remove the passkey.',
+      gone: 'That passkey was already removed.',
+    },
+  },
+
   settings: {
     title: 'Settings',
     sections: 'Settings sections',
@@ -525,6 +548,8 @@ export const copy = {
     rolledBackTo: (id: string) => `Rolled back to ${id}.`,
     rolledBackToStore: 'Rolled back to the store build.',
     tokenRevoked: 'Token revoked.',
+    passkeyAdded: 'Passkey added.',
+    passkeyRemoved: 'Passkey removed.',
     removedMember: (name: string) => `Removed ${name}.`,
     roleChanged: (name: string, role: string) => `${name} is now ${role}.`,
   },

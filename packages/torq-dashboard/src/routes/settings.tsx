@@ -21,6 +21,7 @@ import { NotFound } from '@/routes/not-found'
 import { Audit } from '@/routes/settings-audit'
 import { Checks } from '@/routes/settings-checks'
 import { Members } from '@/routes/settings-members'
+import { Passkeys } from '@/routes/settings-passkeys'
 import { Tokens } from '@/routes/settings-tokens'
 
 type SectionId = keyof typeof copy.settings.names
@@ -43,7 +44,7 @@ const SECTIONS: Section[] = [
   { id: 'notifications', roles: OWNER, built: false },
   { id: 'checks', roles: OWNER, built: true },
   { id: 'feedback', roles: OWNER, built: false },
-  { id: 'passkeys', roles: EVERYONE, built: false },
+  { id: 'passkeys', roles: EVERYONE, built: true },
   { id: 'tokens', roles: EVERYONE, built: true },
   { id: 'audit', roles: EVERYONE, built: true },
   { id: 'deployment', roles: EVERYONE, built: true },
@@ -221,6 +222,8 @@ export function Settings() {
     <Checks />
   ) : current?.id === 'members' ? (
     <Members me={me.data} />
+  ) : current?.id === 'passkeys' ? (
+    <Passkeys />
   ) : current?.id === 'tokens' ? (
     <Tokens me={me.data} />
   ) : current?.id === 'audit' ? (
