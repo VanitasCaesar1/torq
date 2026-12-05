@@ -24,9 +24,14 @@ const channel: OptionSpec = { type: "string" };
 
 export const COMMANDS = {
   init: {
-    usage: "torq init [--no-pin]",
+    usage: "torq init [--no-pin] [--target cloudflare|docker --server-url <url>]",
     summary: "Write torq.json and a signing key, and pin the framework",
-    options: { "no-pin": { type: "boolean" } },
+    notes: [
+      "--no-pin               do not write the framework pin",
+      "--target <t>           where the server runs: cloudflare (the default) or docker",
+      "--server-url <url>     for --target docker: the address the server will have, such as https://torq.example.com",
+    ],
+    options: { "no-pin": { type: "boolean" }, target: { type: "string" }, "server-url": { type: "string" } },
     positionals: 0,
   },
   pin: {
@@ -37,7 +42,11 @@ export const COMMANDS = {
   },
   deploy: {
     usage: "torq deploy [--domain <host>] [--force]",
-    summary: "Deploy the device and console Workers to your Cloudflare account",
+    summary: "Deploy the Workers to your Cloudflare account, or write the Docker folder",
+    notes: [
+      "On Cloudflare (the default) it deploys the device and console Workers.",
+      'With "target": "docker" in torq.json it writes .torq/docker/ for `docker compose up -d` and deploys nothing.',
+    ],
     options: { domain: { type: "string" }, force: { type: "boolean" } },
     positionals: 0,
   },

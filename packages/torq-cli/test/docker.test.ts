@@ -1,0 +1,302 @@
+import { expect, test } from 'bun:test'
+import { statSync } from 'node:fs'
+import { join } from 'node:path'
+import { realCliDeps, runCli, type CliDeps } from '../src/cli'
+import { readTorqConfig, writeTorqConfig } from '../src/config'
+import { runInit } from '../src/commands/init'
+import { runDeploy } from '../src/commands/deploy'
+import { runDockerDeploy } from '../src/commands/deploy-docker'
+import { DOCKER_DIR, caddyfile, composeYaml, parseEnvFile, parseServerUrl } from '../src/docker'
+import { makeApp, makeContext } from './helpers'
+
+const SERVER = 'https://torq.example.com'
+const DOCKERFILE = join(import.meta.dir, '../../torq-server/Dockerfile')
+
+/** An app after `torq init --target docker`. */
+async function dockerApp(serverUrl = SERVER) {
+  const root = await makeApp({ name: 'MyApp' })
+  const { ctx, lines } = makeContext(root)
+  await runInit(ctx, { noPin: true, target: 'docker', serverUrl })
+  return { root, ctx, lines }
+}
+
+const envOf = async (root: string) => parseEnvFile(await Bun.file(join(root, DOCKER_DIR, '.env')).text())
+
+test('parseServerUrl takes an https origin and gives Caddy its host name', () => {
+  expect(parseServerUrl('https://torq.example.com')).toEqual({
+    origin: 'https://torq.example.com',
+    domain: 'torq.example.com',
+  })
+  expect(parseServerUrl('https://Torq.Example.com/')).toEqual({
+    origin: 'https://torq.example.com',
+    domain: 'torq.example.com',
+  })
+  expect(parseServerUrl('https://localhost').domain).toBe('localhost')
+})
+
+test('parseServerUrl refuses plain http, a port, a path and anything that is not an address', () => {
+  for (const bad of [
+    'http://torq.example.com',
+    'https://torq.example.com:8443',
+    'https://torq.example.com/torq',
+    'https://torq.example.com/?a=1',
+    'https://user@torq.example.com',
+    'torq.example.com',
+    '',
+  ]) {
+    expect(() => parseServerUrl(bad)).toThrow(/not a server address for Docker/)
+  }
+})
+
+test('the compose file has the services, volumes, env file and ports the design names', () => {
+  const compose = Bun.YAML.parse(composeYaml()) as {
+    services: Record<string, Record<string, unknown>>
+    volumes: Record<string, unknown>
+  }
+  expect(Object.keys(compose.services).sort()).toEqual(['caddy', 'torq'])
+  const { torq, caddy } = compose.services as { torq: Record<string, unknown>; caddy: Record<string, unknown> }
+  expect(torq.image).toBe('ghcr.io/vanitascaesar1/torq-server:${TORQ_VERSION}')
+  expect(torq.env_file).toBe('.env')
+  expect(torq.volumes).toEqual(['torq-data:/data'])
+  expect(torq.restart).toBe('unless-stopped')
+  // Caddy is the only service the outside world, or the proxy's X-Forwarded-For, can come through.
+  expect(torq.ports).toBeUndefined()
+  expect(caddy.image).toBe('caddy:2')
+  expect(caddy.ports).toEqual(['80:80', '443:443'])
+  // Caddy gets the domain and nothing else from `.env`: never the admin token or the auth secret.
+  expect(caddy.env_file).toBeUndefined()
+  expect(caddy.environment).toEqual({ TORQ_DOMAIN: '${TORQ_DOMAIN}' })
+  expect(caddy.volumes).toEqual(['./Caddyfile:/etc/caddy/Caddyfile:ro', 'caddy-data:/data'])
+  expect(caddy.restart).toBe('unless-stopped')
+  expect(Object.keys(compose.volumes).sort()).toEqual(['caddy-data', 'torq-data'])
+})
+
+test('the Caddyfile proxies to the port the image listens on, and the image runs what the e2e harness runs', async () => {
+  const dockerfile = await Bun.file(DOCKERFILE).text()
+  const port = /^ENV .*\bPORT=(\d+)/m.exec(dockerfile)?.[1]
+  expect(port).toBe('8787')
+  expect(dockerfile).toContain(`EXPOSE ${port}`)
+  expect(dockerfile).toContain('HEALTHCHECK')
+  expect(dockerfile).toContain(`127.0.0.1:${port}/v1/health`)
+  expect(caddyfile()).toContain(`reverse_proxy torq:${port}`)
+  expect(caddyfile()).toContain('{$TORQ_DOMAIN} {')
+  expect(caddyfile()).toContain('header Strict-Transport-Security "max-age=31536000"')
+  // The image drops root, keeps its data in a volume, and starts the bundle the Bun target builds.
+  expect(dockerfile).toMatch(/^FROM oven\/bun:1\.4-slim$/m)
+  expect(dockerfile).toMatch(/^USER bun$/m)
+  expect(dockerfile).toMatch(/^ENV TORQ_DATA=\/data /m)
+  expect(dockerfile).toMatch(/^VOLUME \/data$/m)
+  expect(dockerfile).toMatch(/^CMD \["bun", "bun\.js"\]$/m)
+  expect(dockerfile).toMatch(/^COPY dist\/bun\.js \.\/bun\.js$/m)
+})
+
+test('deploy writes the folder, and every variable the compose file and Caddyfile read is in .env', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const dir = join(root, DOCKER_DIR)
+  expect(await Bun.file(join(dir, 'compose.yaml')).text()).toBe(composeYaml())
+  expect(await Bun.file(join(dir, 'Caddyfile')).text()).toBe(caddyfile())
+
+  const env = await envOf(root)
+  const token = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
+  expect(token).toMatch(/^[0-9a-f]{64}$/)
+  expect(env.get('TORQ_VERSION')).toBe('0.1.0')
+  expect(env.get('TORQ_DOMAIN')).toBe('torq.example.com')
+  expect(env.get('TORQ_PUBLIC_URL')).toBe(SERVER)
+  expect(env.get('TORQ_ADMIN_TOKEN')).toBe(token)
+  expect(env.get('TORQ_AUTH_SECRET')).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(env.get('TORQ_TRUST_PROXY')).toBe('1')
+  expect(env.get('RESEND_API_KEY')).toBe('')
+  expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600)
+
+  const used = [
+    ...[...composeYaml().matchAll(/\$\{(\w+)\}/g)].map((m) => m[1]),
+    ...[...caddyfile().matchAll(/\{\$(\w+)\}/g)].map((m) => m[1]),
+  ]
+  expect([...new Set(used)].sort()).toEqual(['TORQ_DOMAIN', 'TORQ_VERSION'])
+  for (const name of used) expect(env.get(name as string)).toBeTruthy()
+})
+
+test('deploy keeps target in torq.json and sets console to the server address', async () => {
+  const { root, ctx } = await dockerApp()
+  expect(await Bun.file(join(root, 'torq.json')).json()).toEqual({
+    appId: 'myapp',
+    channel: 'production',
+    server: SERVER,
+    workerName: 'torq',
+    console: SERVER,
+    target: 'docker',
+  })
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  expect(await Bun.file(join(root, 'torq.json')).json()).toEqual({
+    appId: 'myapp',
+    channel: 'production',
+    server: SERVER,
+    workerName: 'torq',
+    console: SERVER,
+    target: 'docker',
+  })
+})
+
+test('a second deploy keeps the session secret, the Resend key and settings added by hand, and follows the admin token', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const first = await envOf(root)
+  const envPath = join(root, DOCKER_DIR, '.env')
+  await Bun.write(
+    envPath,
+    `${await Bun.file(envPath).text()}`.replace('RESEND_API_KEY=', 'RESEND_API_KEY=re_abc') + 'TORQ_LAUNCH_LIMIT=60\n',
+  )
+  await Bun.write(join(root, '.torq/admin-token'), 'rotated-token\n')
+
+  await runDockerDeploy(ctx, {}, '0.2.0')
+  const second = await envOf(root)
+  expect(second.get('TORQ_AUTH_SECRET')).toBe(first.get('TORQ_AUTH_SECRET') as string)
+  expect(second.get('RESEND_API_KEY')).toBe('re_abc')
+  expect(second.get('TORQ_LAUNCH_LIMIT')).toBe('60')
+  expect(second.get('TORQ_VERSION')).toBe('0.2.0')
+  expect(second.get('TORQ_ADMIN_TOKEN')).toBe('rotated-token')
+  expect(statSync(envPath).mode & 0o777).toBe(0o600)
+})
+
+test('deploy tightens a .env that was left readable', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const { chmodSync } = await import('node:fs')
+  chmodSync(join(root, DOCKER_DIR, '.env'), 0o644)
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  expect(statSync(join(root, DOCKER_DIR, '.env')).mode & 0o777).toBe(0o600)
+})
+
+test('deploy prints the copy and start commands and the native config blocks, and never the secrets', async () => {
+  const { root, ctx, lines } = await dockerApp()
+  lines.length = 0
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const text = lines.join('\n')
+  expect(text).toContain('scp -r .torq/docker')
+  expect(text).toContain('docker compose up -d')
+  expect(text).toContain(`<string>${SERVER}</string>`)
+  expect(text).toContain(`android:value="${SERVER}"`)
+  const env = await envOf(root)
+  expect(text).not.toContain(env.get('TORQ_ADMIN_TOKEN') as string)
+  expect(text).not.toContain(env.get('TORQ_AUTH_SECRET') as string)
+})
+
+test('run from source, deploy warns that no image has the tag dev', async () => {
+  const { ctx, lines } = await dockerApp()
+  await runDockerDeploy(ctx, {})
+  expect(lines.join('\n')).toMatch(/runs from source.*TORQ_VERSION is `dev`/)
+})
+
+test('deploy refuses --domain, a missing server and a server that is not an https origin', async () => {
+  const { root, ctx } = await dockerApp()
+  await expect(runDockerDeploy(ctx, { domain: 'torq.example.com' }, '0.1.0')).rejects.toThrow(
+    /--domain is for Cloudflare/,
+  )
+
+  const config = await readTorqConfig(root)
+  await writeTorqConfig(root, { ...config, server: null })
+  await expect(runDockerDeploy(ctx, {}, '0.1.0')).rejects.toThrow(/no server/)
+  await writeTorqConfig(root, { ...config, server: 'http://torq.example.com' })
+  await expect(runDockerDeploy(ctx, {}, '0.1.0')).rejects.toThrow(/not a server address for Docker/)
+  expect(await Bun.file(join(root, DOCKER_DIR, '.env')).exists()).toBe(false)
+})
+
+test('runDeploy on a Docker app writes the folder and never asks for the bundled Workers or runs wrangler', async () => {
+  const { root, ctx } = await dockerApp()
+  const load = () => {
+    throw new Error('the bundled server must not be looked up for Docker')
+  }
+  await runDeploy(ctx, load)
+  expect(await Bun.file(join(root, DOCKER_DIR, 'compose.yaml')).exists()).toBe(true)
+  expect(await Bun.file(join(root, '.torq/server/wrangler.jsonc')).exists()).toBe(false)
+})
+
+test('torq init --target docker, then torq deploy, through the command line', async () => {
+  const root = await makeApp({ name: 'MyApp' })
+  const { ctx } = makeContext(root)
+  const deps: CliDeps = {
+    ...realCliDeps,
+    deploy: () => {
+      throw new Error('the bundled server must not be looked up for Docker')
+    },
+    wrangler: async () => {
+      throw new Error('wrangler must not run for Docker')
+    },
+  }
+  expect(await runCli(['init', '--no-pin', '--target', 'docker', '--server-url', SERVER], ctx, deps)).toBe(0)
+  expect(await runCli(['deploy'], ctx, deps)).toBe(0)
+  expect((await readTorqConfig(root)).target).toBe('docker')
+  expect((await envOf(root)).get('TORQ_PUBLIC_URL')).toBe(SERVER)
+  expect(await runCli(['init', '--help'], ctx, deps)).toBe(0)
+})
+
+test('init: Docker needs a server address, and a server address needs Docker', async () => {
+  const a = await makeApp()
+  await expect(runInit(makeContext(a).ctx, { noPin: true, target: 'docker' })).rejects.toThrow(/needs --server-url/)
+  await expect(
+    runInit(makeContext(a).ctx, { noPin: true, target: 'docker', serverUrl: 'http://x.test' }),
+  ).rejects.toThrow(/not a server address for Docker/)
+  // Nothing was written by the refusals.
+  expect(await Bun.file(join(a, 'torq.json')).exists()).toBe(false)
+  expect(await Bun.file(join(a, '.torq/private-key.pem')).exists()).toBe(false)
+
+  await expect(runInit(makeContext(a).ctx, { noPin: true, serverUrl: SERVER })).rejects.toThrow(
+    /only for --target docker/,
+  )
+  await expect(runInit(makeContext(a).ctx, { noPin: true, target: 'cloudflare', serverUrl: SERVER })).rejects.toThrow(
+    /only for --target docker/,
+  )
+})
+
+test('init --target cloudflare is the default and writes no target', async () => {
+  const root = await makeApp()
+  await runInit(makeContext(root).ctx, { noPin: true, target: 'cloudflare' })
+  expect(await Bun.file(join(root, 'torq.json')).json()).toEqual({
+    appId: 'myapp',
+    channel: 'production',
+    server: null,
+    workerName: 'torq',
+  })
+})
+
+test('torq init --target refuses a name that is not a target', async () => {
+  const root = await makeApp()
+  const { ctx } = makeContext(root)
+  expect(await runCli(['init', '--target', 'k8s'], ctx, realCliDeps)).toBe(1)
+  expect(await Bun.file(join(root, 'torq.json')).exists()).toBe(false)
+})
+
+test('torq.json: target is read, kept and checked', async () => {
+  const { root } = await dockerApp()
+  expect((await readTorqConfig(root)).target).toBe('docker')
+  const raw = (await Bun.file(join(root, 'torq.json')).json()) as Record<string, unknown>
+  await Bun.write(join(root, 'torq.json'), JSON.stringify({ ...raw, target: 'cloudflare' }))
+  expect((await readTorqConfig(root)).target).toBe('cloudflare')
+  await Bun.write(join(root, 'torq.json'), JSON.stringify({ ...raw, target: 'nomad' }))
+  await expect(readTorqConfig(root)).rejects.toThrow(/target must be/)
+  const { target: _target, ...without } = raw
+  await Bun.write(join(root, 'torq.json'), JSON.stringify(without))
+  expect((await readTorqConfig(root)).target).toBeUndefined()
+})
+
+test('torq console email on Docker points at the .env file instead of wrangler', async () => {
+  const { ctx } = await dockerApp()
+  const deps: CliDeps = {
+    ...realCliDeps,
+    wrangler: async () => {
+      throw new Error('wrangler must not run for Docker')
+    },
+  }
+  const withKey = { ...ctx, readStdin: async () => 're_secretkey' }
+  const errors: string[] = []
+  const original = console.error
+  console.error = (line: string) => void errors.push(line)
+  try {
+    expect(await runCli(['console', 'email'], withKey, deps)).toBe(1)
+  } finally {
+    console.error = original
+  }
+  expect(errors.join('\n')).toMatch(/\.torq\/docker\/\.env/)
+  expect(errors.join('\n')).not.toContain('re_secretkey')
+})

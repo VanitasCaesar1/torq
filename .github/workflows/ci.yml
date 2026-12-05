@@ -49,6 +49,83 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run --cwd packages/torq-server test:bun-target
       - run: bun run e2e --target docker
+  docker:
+    # Builds the server image, then runs the folder `torq init --target docker` and `torq deploy` write, the way an
+    # operator would: `docker compose up -d`. Two things differ from a real host, both in a CI override: the image is
+    # built from this checkout instead of pulled (`build:` instead of the published tag), and Caddy serves `localhost`
+    # with its own certificate authority (`tls internal`) instead of asking Let's Encrypt. The job then trusts that
+    # authority and requests /v1/health over HTTPS.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - run: bun install --frozen-lockfile
+      - name: Build the server bundle
+        run: bun run --cwd packages/torq-server build
+      - name: Build the image
+        run: docker build --tag torq-server:ci packages/torq-server
+      - name: Write the compose folder with the CLI
+        run: |
+          set -eu
+          app="$RUNNER_TEMP/app"
+          mkdir -p "$app"
+          echo '{"name":"ci"}' > "$app/app.json"
+          cd "$app"
+          torq() { bun "$GITHUB_WORKSPACE/packages/torq-cli/src/bin.ts" "$@"; }
+          torq init --no-pin --target docker --server-url https://localhost
+          torq deploy
+          cd .torq/docker
+          cat > ci.Caddyfile <<'CADDY'
+          localhost {
+            tls internal
+            encode zstd gzip
+            reverse_proxy torq:8787
+            header Strict-Transport-Security "max-age=31536000"
+          }
+          CADDY
+          cat > compose.ci.yaml <<COMPOSE
+          services:
+            torq:
+              build:
+                context: $GITHUB_WORKSPACE/packages/torq-server
+              image: torq-server:ci
+            caddy:
+              volumes: [./ci.Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
+          COMPOSE
+      - name: Compose accepts the generated folder
+        working-directory: ${{ runner.temp }}/app/.torq/docker
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.ci.yaml config --quiet
+      - name: Start it
+        working-directory: ${{ runner.temp }}/app/.torq/docker
+        run: docker compose -f compose.yaml -f compose.ci.yaml up --detach --build --wait --wait-timeout 180
+      - name: Request /v1/health over HTTPS
+        working-directory: ${{ runner.temp }}/app/.torq/docker
+        run: |
+          set -eu
+          compose() { docker compose -f compose.yaml -f compose.ci.yaml "$@"; }
+          # Caddy writes its root certificate when it loads the config.
+          for attempt in $(seq 1 30); do
+            compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/caddy-root.crt" 2>/dev/null && break
+            sleep 2
+          done
+          test -s "$RUNNER_TEMP/caddy-root.crt"
+          curl="curl --silent --show-error --fail --cacert $RUNNER_TEMP/caddy-root.crt --retry 10 --retry-delay 2 --retry-all-errors"
+          $curl --dump-header "$RUNNER_TEMP/health.headers" https://localhost/v1/health | tee "$RUNNER_TEMP/health.json"
+          grep -q '"ok":true' "$RUNNER_TEMP/health.json"
+          grep -qi '^strict-transport-security: max-age=31536000' "$RUNNER_TEMP/health.headers"
+          # The admin token reached the container from `.env`: no token is refused, the token is not.
+          token="$(sed -n 's/^TORQ_ADMIN_TOKEN=//p' .env)"
+          url='https://localhost/v1/admin/releases?appId=ci&platform=ios&channel=production'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$RUNNER_TEMP/caddy-root.crt" "$url")" = 401
+          $curl --header "Authorization: Bearer $token" "$url" | grep -q '"releases"'
+      - name: Logs
+        if: failure()
+        working-directory: ${{ runner.temp }}/app/.torq/docker
+        run: docker compose -f compose.yaml -f compose.ci.yaml logs --no-color
   pack-smoke:
     # Packs torq-cli and nitro-ui-torq, installs the tarballs into a fresh create-nitro-ui@0.3.0 app and runs
     # typecheck, `torq init|doctor|publish --dry-run` against a local wrangler dev server and `nitro-ui prepare`.

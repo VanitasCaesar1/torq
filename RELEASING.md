@@ -56,11 +56,39 @@ git push origin HEAD v0.1.0
 For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`), then promote both packages with
 `npm dist-tag add nitro-ui-torq@0.2.0-rc.1 latest` and `npm dist-tag add torq-cli@0.2.0-rc.1 latest`.
 
+## Docker image
+
+`torq deploy` for a Docker app writes a compose file that pulls `ghcr.io/vanitascaesar1/torq-server:<version>`, where
+`<version>` is the version of the `torq-cli` that wrote it. So every npm release needs an image with the same tag, and
+the image must exist before the CLI is published. The owner builds and pushes it; CI only builds it, and publishes
+nothing.
+
+```sh
+# 1. On the release commit, after the full checks in "Every release". Needs Docker, and a GitHub token with
+#    write:packages: echo "$GHCR_TOKEN" | docker login ghcr.io -u <owner> --password-stdin
+bun run --cwd packages/torq-server build        # writes dist/bun.js and dist/console/, which the image copies in
+
+# 2. Build, tag with the release version (the same number as torq-cli's), and start it on its own.
+docker build --tag ghcr.io/vanitascaesar1/torq-server:0.1.0 packages/torq-server
+docker run --detach --name torq-check --publish 8787:8787 --env TORQ_ADMIN_TOKEN=x --env TORQ_AUTH_SECRET=x \
+  --env TORQ_PUBLIC_URL=https://localhost ghcr.io/vanitascaesar1/torq-server:0.1.0
+curl --retry 10 --retry-connrefused http://localhost:8787/v1/health      # {"ok":true,"version":"0.1.0",...}
+docker rm --force torq-check
+
+# 3. Push. Do this before step 6 of "Every release", so a CLI that names the tag never exists without it.
+docker push ghcr.io/vanitascaesar1/torq-server:0.1.0
+
+# 4. In the package's settings on GitHub, make `torq-server` public the first time, so a host can pull it without a login.
+```
+
+Do not tag the image `latest`: the compose file always names a version, and an upgrade is a change of that number.
+
 ## After publishing
 
 ```sh
 npm view nitro-ui-torq version peerDependencies
 npm view torq-cli version bin engines
+docker pull ghcr.io/vanitascaesar1/torq-server:0.1.0
 cd "$(mktemp -d)" && bunx create-nitro-ui@0.3.0 app && cd app && bun add nitro-ui-torq && bun add -d torq-cli \
   && bunx torq --help
 ```

@@ -1,0 +1,115 @@
+import { CliError } from './errors'
+
+declare const __TORQ_CLI_VERSION__: string | undefined
+
+/** The CLI's version, which is also the tag of the server image it deploys. `dev` when run from source. */
+export function cliVersion(): string {
+  return typeof __TORQ_CLI_VERSION__ === 'string' ? __TORQ_CLI_VERSION__ : 'dev'
+}
+
+export const DOCKER_IMAGE = 'ghcr.io/vanitascaesar1/torq-server'
+
+/** The files `torq deploy` writes for the Docker target, in `.torq/docker/`. */
+export const DOCKER_DIR = '.torq/docker'
+
+/**
+ * The address people and apps use for a Docker server. It must be an `https:` origin, because Caddy serves HTTPS only and
+ * iOS blocks plain HTTP. The host name is Caddy's site address, so it takes no port and no path.
+ */
+export function parseServerUrl(text: string): { origin: string; domain: string } {
+  const bad = () =>
+    new CliError(
+      `"${text}" is not a server address for Docker. Use https:// and a host name, for example https://torq.example.com`,
+    )
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    throw bad()
+  }
+  if (url.protocol !== 'https:' || url.port || url.username || url.search || url.hash || url.pathname !== '/')
+    throw bad()
+  return { origin: url.origin, domain: url.hostname }
+}
+
+/** The Caddyfile. Caddy gets the domain from `TORQ_DOMAIN`, the one value compose passes it from `.env`. */
+export function caddyfile(): string {
+  return `{$TORQ_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy torq:8787
+  header Strict-Transport-Security "max-age=31536000"
+}
+`
+}
+
+/**
+ * The compose file. `torq` publishes no port, so Caddy is the only one that can reach it. Caddy gets only the domain,
+ * not the whole `.env` with the admin token and the auth secret: compose reads `.env` to fill in `${TORQ_DOMAIN}`.
+ */
+export function composeYaml(): string {
+  return `services:
+  torq:
+    image: ${DOCKER_IMAGE}:\${TORQ_VERSION}
+    env_file: .env
+    volumes: [torq-data:/data]
+    restart: unless-stopped
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    environment: { TORQ_DOMAIN: "\${TORQ_DOMAIN}" }
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
+    restart: unless-stopped
+volumes: { torq-data: {}, caddy-data: {} }
+`
+}
+
+/** The keys `torq deploy` sets in `.env`, in the order it writes them. */
+const MANAGED = [
+  'TORQ_VERSION',
+  'TORQ_DOMAIN',
+  'TORQ_PUBLIC_URL',
+  'TORQ_ADMIN_TOKEN',
+  'TORQ_AUTH_SECRET',
+  'TORQ_TRUST_PROXY',
+  'RESEND_API_KEY',
+] as const
+
+/** `KEY=value` lines, ignoring blanks and comments. Values are taken as written, as `docker compose` reads them. */
+export function parseEnvFile(text: string): Map<string, string> {
+  const values = new Map<string, string>()
+  for (const line of text.split('\n')) {
+    const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line)
+    if (match) values.set(match[1] as string, (match[2] as string).trim())
+  }
+  return values
+}
+
+export interface EnvInput {
+  version: string
+  domain: string
+  publicUrl: string
+  adminToken: string
+  /** Kept from the last deploy: replacing it would end every member's session. */
+  authSecret: string
+  /** What the previous `.env` held, so a redeploy keeps the Resend key and any setting added by hand. */
+  previous: Map<string, string>
+}
+
+/** The `.env` text: the managed keys, then whatever else the previous file held. */
+export function envFile(input: EnvInput): string {
+  const managed: Record<(typeof MANAGED)[number], string> = {
+    TORQ_VERSION: input.version,
+    TORQ_DOMAIN: input.domain,
+    TORQ_PUBLIC_URL: input.publicUrl,
+    TORQ_ADMIN_TOKEN: input.adminToken,
+    TORQ_AUTH_SECRET: input.authSecret,
+    TORQ_TRUST_PROXY: '1',
+    RESEND_API_KEY: input.previous.get('RESEND_API_KEY') ?? '',
+  }
+  const lines = ['# Written by `torq deploy`. It holds secrets, so keep it private.']
+  for (const key of MANAGED) lines.push(`${key}=${managed[key]}`)
+  const kept = [...input.previous].filter(([key]) => !(MANAGED as readonly string[]).includes(key))
+  if (kept.length > 0) lines.push('', '# Added by hand')
+  for (const [key, value] of kept) lines.push(`${key}=${value}`)
+  return `${lines.join('\n')}\n`
+}

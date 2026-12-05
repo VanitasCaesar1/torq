@@ -4,7 +4,7 @@ import { runChecks } from "./commands/checks";
 import { runFeedback } from "./commands/feedback";
 import { openInBrowser, runConsole } from "./commands/console";
 import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps, type WranglerRunner } from "./commands/deploy";
-import { runInit } from "./commands/init";
+import { initOptions, runInit } from "./commands/init";
 import { runPin } from "./commands/pin";
 import { runInsights } from "./commands/insights";
 import { publishOptions, runPublish } from "./commands/publish";
@@ -49,13 +49,13 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
     }
     switch (parsed.command) {
       case "init":
-        await runInit(ctx, parsed.values["no-pin"] === true);
+        await runInit(ctx, initOptions(parsed));
         break;
       case "pin":
         await runPin(ctx);
         break;
       case "deploy":
-        await runDeploy(ctx, deps.deploy(), deployOptions(parsed));
+        await runDeploy(ctx, deps.deploy, deployOptions(parsed));
         break;
       case "publish":
       case "doctor":
