@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/types-bun",
+    "tsBuildInfoFile": "dist/types-bun/.tsbuildinfo",
+    "lib": ["es2022"],
+    // The handlers are checked once, in `tsconfig.json`, with the Workers' types. This project reads their declarations.
+    "types": ["bun-types", "@cloudflare/workers-types"]
+  },
+  "include": ["src/adapters", "src/bun.ts", "test-bun", "build.ts"],
+  "references": [{ "path": "./tsconfig.json" }, { "path": "../torq-protocol" }]
+}
