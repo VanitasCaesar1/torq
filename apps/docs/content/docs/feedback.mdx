@@ -44,13 +44,17 @@ The per-minute limits are Cloudflare's `ratelimits` bindings, which count per lo
 
 ## Replies
 
-Your team replies in the console. The app keeps the reply token that `POST /v1/feedback` returned, and reads the thread with `GET /v1/feedback/replies` and that token in the `X-Torq-Reply` header. The token is 32 random bytes and only its hash is stored, so a lost token can not be recovered, and a report's thread can be read by whoever holds it and no one else. Replies are shown to the app, never emailed.
+Your team replies in the console, in the report's reply box. The app keeps the reply token that `POST /v1/feedback` returned, and reads the thread with `GET /v1/feedback/replies` and that token in the `X-Torq-Reply` header. The token is 32 random bytes and only its hash is stored, so a lost token can not be recovered, and a report's thread can be read by whoever holds it and no one else. Replies are shown to the app, never emailed.
+
+## Read and reply in the console
+
+Reports are in **Feedback** in the console's top bar, and in the inbox with the alerts. A report shows the thread, the screenshot, and the device fields, and has a reply box for releasers and owners. See [Feedback](/docs/console#feedback) in the console guide for the screens.
 
 ## Retention, export and erase
 
 - **Retention.** Reports older than the retention (180 days unless you change it) are deleted once a day by the background checks, with their threads, tags and screenshots.
-- **Export.** `torq feedback export <n>` prints one report, its thread and its tags as JSON, and where its screenshot can be fetched. For when someone asks what you hold about them.
-- **Erase.** `torq feedback erase --install <id>` deletes every report an install sent, with their threads, tags and screenshots, and writes a `feedback.erased` row to the audit log. The install id is in the export.
+- **Export.** `torq feedback export <n>` prints one report, its thread and its tags as JSON, and where its screenshot can be fetched. For when someone asks what you hold about them. In the console it is **Export report** in the report's `…` menu, which saves `torq-report-<app id>-<number>.json`.
+- **Erase.** `torq feedback erase --install <id>` deletes every report an install sent, with their threads, tags and screenshots, and writes a `feedback.erased` row to the audit log. The install id is in the export. In the console it is **Erase this install…** in the same menu, which asks first.
 
 Only the owner and the admin token can export or erase. A releaser can reply, and a viewer can read.
 
