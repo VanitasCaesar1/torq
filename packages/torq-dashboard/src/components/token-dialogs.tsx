@@ -1,7 +1,6 @@
-import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DashToken } from 'torq-protocol'
-import { Icon } from '@/components/icon'
+import { CopyField } from '@/components/copy-field'
 import { RolePicker } from '@/components/role-picker'
 import { ActionLayer, Estimate } from '@/components/release-actions/layer'
 import { Button } from '@/components/ui/button'
@@ -10,9 +9,9 @@ import { Input } from '@/components/ui/input'
 import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 import { useIsPhone } from '@/lib/platform'
+import { reason } from '@/lib/reason'
 import { MAX_LABEL, cleanLabel, tokenName, useTokenWrites } from '@/lib/tokens'
 import { toast } from '@/lib/toast'
-import { cn } from '@/lib/utils'
 import { motion } from '@/motion.generated'
 
 type Kind = DashToken['kind']
@@ -30,12 +29,6 @@ export interface TokenLayerProps {
   onCloseAutoFocus: (event: Event) => void
 }
 
-/** The sentence a failed request ends with: the server's own words, or the network's. */
-const reason = (error: unknown): string =>
-  error instanceof ApiError && error.code !== 'offline'
-    ? copy.errors.serverSentence(error.message)
-    : copy.errors.networkLine
-
 /** A short code chip inside a sentence. */
 const Code = ({ children }: { children: ReactNode }) => (
   <code className="mono rounded-4 bg-muted px-[5px] py-px text-[0.86em] text-foreground">{children}</code>
@@ -49,48 +42,6 @@ function Line({ parts }: { parts: readonly string[] }) {
         index % 2 === 1 ? <Code key={index}>{part}</Code> : <span key={index}>{part}</span>,
       )}
     </>
-  )
-}
-
-/** The token in a read-only mono field with `Copy token`: a row from 640 px, stacked on a phone. */
-function TokenField({ token }: { token: string }) {
-  const phone = useIsPhone()
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<number | undefined>(undefined)
-  const button = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  // The form's field has just gone: focus goes to the one thing to do here.
-  useEffect(() => button.current?.focus({ preventScroll: true }), [])
-  const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(token)
-    } catch {
-      return toast.error(copy.errors.copyFailed)
-    }
-    setCopied(true)
-    toast.show(copy.toast.copied)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setCopied(false), motion.copiedLife)
-  }
-  return (
-    <div className={cn('flex gap-2', phone && 'flex-col')}>
-      <Input
-        readOnly
-        value={token}
-        aria-label={copy.tokens.created.field}
-        onFocus={(event) => event.currentTarget.select()}
-        autoCapitalize="off"
-        autoCorrect="off"
-        autoComplete="off"
-        spellCheck={false}
-        data-slot="token-value"
-        className="mono text-[13px] leading-5"
-      />
-      <Button ref={button} variant="secondary" size={phone ? 'lg' : 'default'} onClick={() => void onCopy()}>
-        <Icon icon={copied ? Check : Copy} />
-        {copy.tokens.created.copy}
-      </Button>
-    </div>
   )
 }
 
@@ -169,7 +120,7 @@ export function CreateTokenDialog({ kind, ...props }: TokenLayerProps & { kind: 
         }}
         onCloseAutoFocus={props.onCloseAutoFocus}
       >
-        <TokenField token={created.token} />
+        <CopyField value={created.token} label={copy.tokens.created.field} copyLabel={copy.tokens.created.copy} />
         <p className="t-secondary mt-3">
           <Line parts={copy.tokens.created.line[kind]} />
         </p>

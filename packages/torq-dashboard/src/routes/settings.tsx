@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { NotFound } from '@/routes/not-found'
 import { Audit } from '@/routes/settings-audit'
 import { Checks } from '@/routes/settings-checks'
+import { Members } from '@/routes/settings-members'
 import { Tokens } from '@/routes/settings-tokens'
 
 type SectionId = keyof typeof copy.settings.names
@@ -38,7 +39,7 @@ const OWNER: readonly Role[] = ['owner']
 /** The list's order (D23). Each later pull request turns its section on. */
 const SECTIONS: Section[] = [
   { id: 'projects', roles: OWNER, built: false },
-  { id: 'members', roles: OWNER, built: false },
+  { id: 'members', roles: OWNER, built: true },
   { id: 'notifications', roles: OWNER, built: false },
   { id: 'checks', roles: OWNER, built: true },
   { id: 'feedback', roles: OWNER, built: false },
@@ -218,6 +219,8 @@ export function Settings() {
     <Deployment me={me.data} />
   ) : current?.id === 'checks' ? (
     <Checks />
+  ) : current?.id === 'members' ? (
+    <Members me={me.data} />
   ) : current?.id === 'tokens' ? (
     <Tokens me={me.data} />
   ) : current?.id === 'audit' ? (

@@ -105,6 +105,8 @@ export const copy = {
       activity: 'the charts',
       audit: 'the audit log',
       tokens: 'tokens',
+      members: 'members',
+      invites: 'invites',
       deployment: 'the deployment',
       inbox: 'the inbox',
       item: 'this item',
@@ -354,6 +356,75 @@ export const copy = {
     },
   },
 
+  /** Settings → Members (docs/designs/dashboard.md, Settings). */
+  members: {
+    invite: 'Invite member…',
+    columns: { member: 'Member', role: 'Role', passkeys: 'Passkeys', lastSeen: 'Last seen', actions: 'Actions' },
+    you: '(you)',
+    now: 'Now',
+    never: 'Never',
+    passkeyCount: (n: number) => `${n} ${n === 1 ? 'passkey' : 'passkeys'}`,
+    lastSeen: 'last seen',
+    roles: { viewer: 'Viewer', releaser: 'Releaser', owner: 'Owner' },
+    /** The role with its article, for a sentence: "Sam is now a releaser." */
+    roleSentence: { viewer: 'a viewer', releaser: 'a releaser', owner: 'an owner' },
+    roleFor: (name: string) => `Role for ${name}`,
+    actionsFor: (name: string) => `Actions for ${name}`,
+    removeItem: (name: string) => `Remove ${name}…`,
+    lastOwner: 'A deployment needs at least one owner.',
+    removeSelf: 'Ask another owner to remove you.',
+    invites: {
+      title: 'Invites',
+      empty: 'No pending invites',
+      createdBy: (name: string) => `Created by ${name}`,
+      removedMember: 'a removed member',
+      expiresIn: (when: string) => `Expires in ${when}`,
+      revoke: 'Revoke',
+      revokeFor: (role: string, by: string) => `Revoke the ${role.toLowerCase()} invite by ${by}`,
+      revokeFailed: 'Couldn’t revoke the invite.',
+    },
+    form: {
+      title: 'Invite a member',
+      role: 'Role',
+      roles: {
+        viewer: { name: 'Viewer', line: 'Can read everything.' },
+        releaser: { name: 'Releaser', line: 'Can publish, raise, pause, stop and roll back.' },
+        owner: { name: 'Owner', line: 'Can do all of that, and manage members, tokens and settings.' },
+      },
+      confirm: 'Create invite link',
+      busy: 'Creating…',
+      failed: 'Couldn’t create the invite.',
+    },
+    created: {
+      title: 'Invite link',
+      field: 'Invite link',
+      copy: 'Copy link',
+      done: 'Done',
+      line: (when: string) => `Works once. Expires in ${when}.`,
+    },
+    change: {
+      title: (name: string) => `Change ${name}’s role?`,
+      body: (name: string, from: string, to: string) => `${name} goes from ${from} to ${to}.`,
+      effect: {
+        viewer: 'They can read everything and change nothing.',
+        releaser: 'They can publish, raise, pause, stop and roll back.',
+        owner: 'They can also manage members, tokens and settings.',
+      },
+      confirm: { viewer: 'Make viewer', releaser: 'Make releaser', owner: 'Make owner' },
+      busy: 'Changing…',
+      failed: 'Couldn’t change the role.',
+      gone: 'That member was already removed.',
+    },
+    remove: {
+      title: (name: string) => `Remove ${name}?`,
+      body: 'They can’t sign in any more, and their personal tokens stop working. Invites they made that no one used are revoked. This can’t be undone.',
+      confirm: (name: string) => `Remove ${name}`,
+      busy: 'Removing…',
+      failed: 'Couldn’t remove the member.',
+      gone: 'That member was already removed.',
+    },
+  },
+
   settings: {
     title: 'Settings',
     sections: 'Settings sections',
@@ -443,6 +514,8 @@ export const copy = {
     rolledBackTo: (id: string) => `Rolled back to ${id}.`,
     rolledBackToStore: 'Rolled back to the store build.',
     tokenRevoked: 'Token revoked.',
+    removedMember: (name: string) => `Removed ${name}.`,
+    roleChanged: (name: string, role: string) => `${name} is now ${role}.`,
   },
 
   /** The inbox (docs/designs/dashboard.md, Screens → Inbox). */
