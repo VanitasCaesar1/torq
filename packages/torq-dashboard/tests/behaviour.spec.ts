@@ -176,7 +176,8 @@ test('the skeleton holds the boxes the content fills, and nothing moves at the s
     if (!route.request().url().includes('/v1/dash/me')) await new Promise((resolve) => setTimeout(resolve, 900))
     await route.continue()
   })
-  await page.goto(`${ORIGIN}/r/${IDS.NEW}`)
+  // A release without an alert: the alert's strip is a line that arrives with the data, above the tiles.
+  await page.goto(`${ORIGIN}/r/${IDS.PREVIOUS}`)
   await page.waitForSelector('[data-stable="tiles"] [aria-hidden="true"]', { timeout: 10_000 })
   const boxes = async () => {
     const out: Record<string, { y: number; h: number }> = {}
