@@ -79,6 +79,7 @@ async function run(argv: string[], rowsFor: Record<string, InsightsRow[]>): Prom
     out: (line: string) => lines.push(line),
     fetch: fetchRows as unknown as typeof fetch,
     readStdin: () => Promise.reject(new Error('no stdin expected')),
+    readSecret: () => Promise.reject(new Error('no prompt expected')),
   }
   await runInsights(ctx, parseCommand(['insights', ...argv]) as ParsedCommand, NOW)
   return lines.join('\n')

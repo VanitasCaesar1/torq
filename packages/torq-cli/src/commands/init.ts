@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { generateKeyPair } from "torq-protocol";
-import { findAppRoot, readAppJson, torqJsonPath, writeTorqConfig } from "../config";
+import { ensureGitignored, findAppRoot, readAppJson, torqJsonPath, writeTorqConfig } from "../config";
 import type { Context } from "../context";
 import { CliError } from "../errors";
 import { writePin } from "./pin";
@@ -28,12 +28,7 @@ export async function runInit(ctx: Context, noPin = false): Promise<void> {
   await writeFile(backupPath, backup.privatePem, { mode: 0o600 });
   await Bun.write(join(root, ".torq/backup-public-key.txt"), `${backup.keyId}:${backup.publicSpkiBase64}\n`);
 
-  const gitignore = Bun.file(join(root, ".gitignore"));
-  const existing = (await gitignore.exists()) ? await gitignore.text() : "";
-  if (!existing.split("\n").some((line) => line.trim() === ".torq/" || line.trim() === ".torq")) {
-    const prefix = existing === "" || existing.endsWith("\n") ? existing : `${existing}\n`;
-    await Bun.write(gitignore, `${prefix}.torq/\n`);
-  }
+  await ensureGitignored(root);
 
   ctx.out(`Wrote torq.json (appId "${appId}", channel "production").`);
   ctx.out(`Wrote .torq/private-key.pem and .torq/public-key.txt. Key id: ${keys.keyId}.`);

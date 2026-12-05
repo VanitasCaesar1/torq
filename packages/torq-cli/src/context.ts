@@ -8,12 +8,60 @@ export interface Context {
   fetch: typeof fetch;
   /** Everything piped to the command's standard input. Refuses when standard input is a terminal. */
   readStdin: () => Promise<string>;
+  /** Asks a person at the keyboard for a secret, without showing what they type. Refuses when standard input is a pipe. */
+  readSecret: (prompt: string) => Promise<string>;
 }
 
 /** What a command that takes a secret reads it with. A person at a keyboard is told to pipe it, not left waiting. */
 async function readPipedStdin(): Promise<string> {
   if (process.stdin.isTTY) throw new CliError("standard input is a terminal. Pipe the value in, for example: pbpaste | torq console email");
   return Bun.stdin.text();
+}
+
+/**
+ * Reads one line from the terminal with echo off. The prompt goes to standard error, so a command whose output is piped
+ * still shows it. Enter ends the line, Backspace edits it, Ctrl-C and Ctrl-D (on an empty line) cancel, and escape
+ * sequences such as the arrow keys are skipped.
+ */
+async function promptHidden(prompt: string): Promise<string> {
+  const stdin = process.stdin;
+  if (!stdin.isTTY || typeof stdin.setRawMode !== "function") {
+    throw new CliError("standard input is not a terminal. Pipe the token in instead, for example: pbpaste | torq login --token-stdin");
+  }
+  return new Promise((resolve, reject) => {
+    let value = "";
+    let escape = false;
+    process.stderr.write(prompt);
+    stdin.setEncoding("utf8");
+    stdin.setRawMode(true);
+    stdin.resume();
+    const finish = (settle: () => void): void => {
+      stdin.off("data", onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      process.stderr.write("\n");
+      settle();
+    };
+    const onData = (chunk: string): void => {
+      for (const char of chunk) {
+        if (escape) {
+          // An escape sequence ends at its first letter or `~`.
+          if (/[A-Za-z~]/.test(char)) escape = false;
+        } else if (char === "\u001b") {
+          escape = true;
+        } else if (char === "\r" || char === "\n") {
+          return finish(() => resolve(value));
+        } else if (char === "\u0003" || (char === "\u0004" && value === "")) {
+          return finish(() => reject(new CliError("cancelled")));
+        } else if (char === "\u007f" || char === "\b") {
+          value = value.slice(0, -1);
+        } else if (char >= " ") {
+          value += char;
+        }
+      }
+    };
+    stdin.on("data", onData);
+  });
 }
 
 export function defaultContext(): Context {
@@ -23,5 +71,6 @@ export function defaultContext(): Context {
     out: (line) => console.log(line),
     fetch: globalThis.fetch,
     readStdin: readPipedStdin,
+    readSecret: promptHidden,
   };
 }
