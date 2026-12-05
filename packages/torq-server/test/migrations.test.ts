@@ -271,7 +271,7 @@ describe('0005_checks over 0004 rows', () => {
       ),
     ])
 
-    await migrateBefore()
+    await migrateBefore('0006')
 
     const { results: after } = await db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -356,5 +356,81 @@ describe('0005_checks over 0004 rows', () => {
       .bind('a'.repeat(64))
       .all<{ id: string }>()
     expect(results.map((r) => r.id)).toEqual(['v3-paused', 'v3-live'])
+  })
+})
+
+describe('0006_notifications over 0005 rows', () => {
+  const plan = async (sql: string): Promise<string> => {
+    const { results } = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all<{ detail: string }>()
+    return results.map((row) => row.detail).join(' ')
+  }
+
+  it('adds the target and outbox tables beside the old ones and keeps every item, audit and setting row', async () => {
+    const tables = async () =>
+      (
+        await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all<{ name: string }>()
+      ).results.map((r) => r.name)
+    const before = await tables()
+    for (const table of ['alert_targets', 'outbox']) expect(before).not.toContain(table)
+    await db.batch([
+      db.prepare("INSERT INTO settings (key, value) VALUES ('retention_days', '90')"),
+      db.prepare(
+        `INSERT INTO items (app_id, number, kind, severity, fingerprint, title, first_at, last_at)
+         VALUES ('notify-app', 1, 'failure_rate', 'alert', 'failure_rate:n1', 'T', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+      ),
+    ])
+
+    await migrateBefore()
+
+    const after = await tables()
+    for (const table of ['alert_targets', 'outbox']) expect(after).toContain(table)
+    for (const table of before) expect(after).toContain(table)
+    expect(await db.prepare("SELECT value FROM settings WHERE key = 'retention_days'").first('value')).toBe('90')
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM items WHERE app_id = 'notify-app'").first('n')).toBe(1)
+  })
+
+  it('seeds nothing, and alert_targets has created_by, last_error and last_error_at', async () => {
+    for (const table of ['alert_targets', 'outbox']) {
+      expect(await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first('n')).toBe(0)
+    }
+    const names = (await columns('alert_targets')).map((c) => c.name)
+    for (const name of ['created_by', 'last_error', 'last_error_at', 'secret', 'addresses']) {
+      expect(names).toContain(name)
+    }
+    expect((await columns('alert_targets')).find((c) => c.name === 'created_by')?.notnull).toBe(1)
+  })
+
+  it('defaults a target to on, taking alerts, and an outbox row to no attempts and not sent', async () => {
+    await db
+      .prepare(
+        "INSERT INTO alert_targets (id, kind, name, url, created_by) VALUES ('t1', 'slack', 'releases', 'https://hooks.example/x', 'user:1')",
+      )
+      .run()
+    expect(
+      await db.prepare('SELECT severities, enabled, last_error, last_error_at, secret FROM alert_targets').first(),
+    ).toEqual({ severities: 'alert', enabled: 1, last_error: null, last_error_at: null, secret: null })
+    await db
+      .prepare("INSERT INTO outbox (item_id, target_id, next_at) VALUES (1, 't1', '2026-12-01T00:00:00.000Z')")
+      .run()
+    expect(await db.prepare('SELECT attempts, sent_at, error FROM outbox').first()).toEqual({
+      attempts: 0,
+      sent_at: null,
+      error: null,
+    })
+  })
+
+  it('refuses a target kind outside slack, discord, webhook and email', async () => {
+    const insert = (kind: string) =>
+      db
+        .prepare("INSERT INTO alert_targets (id, kind, name, created_by) VALUES (?, ?, 'n', 'user:1')")
+        .bind(`k-${kind}`, kind)
+    await expect(insert('sms').run()).rejects.toThrow(/CHECK/i)
+    for (const kind of ['slack', 'discord', 'webhook', 'email']) await insert(kind).run()
+  })
+
+  it('reads the due rows through outbox_due', async () => {
+    expect(await plan("SELECT id FROM outbox WHERE sent_at IS NULL AND next_at <= 'x' ORDER BY id LIMIT 20")).toMatch(
+      /USING (COVERING )?INDEX outbox_due/,
+    )
   })
 })

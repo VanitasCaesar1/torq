@@ -99,9 +99,18 @@ export async function setting(
 /** Empties every table the checks read or write, so a test starts from nothing. */
 export async function clearChecks(): Promise<void> {
   await env.DB.batch(
-    ['items', 'item_tags', 'check_runs', 'check_settings', 'lease', 'stats', 'releases', 'audit'].map((table) =>
-      env.DB.prepare(`DELETE FROM ${table}`),
-    ),
+    [
+      'items',
+      'item_tags',
+      'check_runs',
+      'check_settings',
+      'lease',
+      'stats',
+      'releases',
+      'audit',
+      'alert_targets',
+      'outbox',
+    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   )
 }
 
