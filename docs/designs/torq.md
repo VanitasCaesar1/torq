@@ -23,6 +23,10 @@ and per-update health counts. It targets apps built with NitroUI 0.3.x
 (Margelo's native React framework, `nitro-ui-*` packages on npm). It does not
 build or submit native binaries.
 
+The Torq Console (a web dashboard, team access, health checks, feedback, and a
+Docker deploy target beside Cloudflare) is designed in
+[dashboard.md](dashboard.md).
+
 Torq is open source under the MIT license and hosts nothing. Each developer
 deploys the Torq server to their own Cloudflare account with one CLI command.
 The Cloudflare free tier covers an app with up to about 25,000 daily active
@@ -104,13 +108,13 @@ it, how many run it, and how many went back because it failed.
 ## Non-Goals
 
 *   Native builds, store submission, or signing-credential management.
-*   A hosted Torq service, accounts, billing, or multiple tenants on one
-    deployment. One deployment serves the developer's own apps.
+*   A hosted Torq service, billing, or several teams on one deployment; member
+    accounts live only on the developer's own server. One deployment serves the
+    developer's own apps.
 *   Shipping images, fonts or SVGs that are not already in the binary. The
     device rejects an update that needs one.
 *   Stack traces, source maps or symbolication. Torq counts errors; it does not
     collect them.
-*   Deploy targets other than Cloudflare.
 *   Changes to NitroUI. Torq works with NitroUI 0.3.x as published. An upstream
     proposal is written separately and is not required.
 *   Debug builds. In Debug, NitroUI loads from its dev server and Torq does not
@@ -1247,8 +1251,7 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
     of the split.
 *   Source maps and symbolicated errors.
 *   Automatic server-side rollback when a release's failure rate passes a
-    threshold.
-*   Docker deploy target.
+    threshold; an opt-in automatic pause is in [dashboard.md](dashboard.md).
 *   `pendingUpdateId` in `useTorq()` (v1.1): set from `TorqProvider`'s own React
     state right after `stageUpdate` succeeds, not read once from `getState()` on
     subscribe, and backed by a CUJ ("app shows restart to update and calls
@@ -1292,7 +1295,8 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 ## Detailed Implementation Plan
 
 Bun workspace monorepo. All TypeScript packages use `strict: true`.
-`torq-protocol` and `torq-server` have no runtime dependencies. `torq-cli`
+`torq-protocol` and the device Worker have no runtime dependencies; the console
+Worker may depend on the auth library. `torq-cli`
 bundles `torq-protocol` at build time, finds `nitro-ui-bundler` and
 `nitro-hermes` in the app's install (see Publish pipeline step 2), and runs
 `wrangler@4.170.0` with `bunx`. The work is split into phases; each phase ends

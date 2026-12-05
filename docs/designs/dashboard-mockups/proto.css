@@ -1,0 +1,393 @@
+/*
+  prototype.html: keyframes and states. Tokens only: every duration, curve and amount below is a custom property from
+  tokens.css ("Motion tokens" in docs/designs/dashboard.md). Only transform and opacity animate.
+*/
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- One state object, drawn by attributes on <body> ---------- */
+body[data-paused='false'] [data-when='paused'],
+body[data-paused='true'] [data-when='rolling'] {
+  display: none;
+}
+.proto [tabindex='-1']:focus {
+  outline: none;
+}
+.proto a[data-inert],
+.proto .tg span {
+  cursor: default;
+}
+.stub-note {
+  margin-top: 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+.btn[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+/* The inbox title is visible from 1,024 px and still there for a screen reader (and for focus) below it. */
+@media (max-width: 1023px) {
+  .p-ph-inbox {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.irow:active {
+  background: var(--accent);
+}
+
+/* ---------- The ActionBar ---------- */
+/* Whenever the bar's button changes its label or action, taps are ignored for --tap-guard. They show no press. */
+.p-bar .btn[data-guard] {
+  pointer-events: none;
+}
+/* A sheet puts its confirm in exactly the bar's box, so the bar's `…` steps aside once the sheet is up (the scrim hides the swap). */
+body.p-seated .p-bar .btn-icon {
+  display: none;
+}
+body.p-seated .p-bar > .btn {
+  flex: 1;
+}
+
+/* ---------- Layers: dialogs and sheets ---------- */
+html.p-open,
+html.p-open body {
+  overflow: hidden;
+}
+/* The page behind doesn't scroll, and doesn't shift when the scrollbar goes. */
+html:has(body.proto) {
+  scrollbar-gutter: stable;
+}
+.proto .scrim {
+  background: none;
+}
+.scrim-bg {
+  position: absolute;
+  inset: 0;
+  background: var(--tq-scrim);
+  animation: p-scrim-in var(--dur-slow) var(--ease-fade) backwards;
+}
+.proto .scrim .dialog {
+  animation: p-dialog-in var(--dur-slow) var(--ease-enter) backwards;
+}
+.proto .scrim[data-state='closed'],
+.proto .scrim[data-state='dragged-out'] {
+  pointer-events: none;
+}
+.proto .scrim[data-state='closed'] .scrim-bg {
+  animation: p-scrim-out var(--dur-slow-exit) var(--ease-fade) forwards;
+}
+.proto .scrim[data-state='closed'] .dialog {
+  animation: p-dialog-out var(--dur-slow-exit) var(--ease-exit) forwards;
+}
+.p-fail {
+  margin-top: 16px;
+}
+@media (max-width: 639px) {
+  .proto .scrim .dialog,
+  .proto .scrim .dialog.w560 {
+    animation: p-sheet-in var(--dur-slow) var(--ease-enter) backwards;
+    /* The fill runs 16 px below the screen, so an upward drag shows no gap. */
+    box-shadow: 0 var(--sheet-overdrag) 0 0 var(--popover), var(--tq-shadow-dialog);
+  }
+  .proto .scrim[data-state='closed'] .dialog {
+    animation: p-sheet-out var(--dur-slow-exit) var(--ease-exit) forwards;
+  }
+  /* Only a vertical drag that starts on the handle moves the sheet: a 24 px hit area that takes no scrolling. */
+  .proto .dialog .handle {
+    touch-action: none;
+  }
+  /* While a request is in flight, or once the input has text, the handle is drawn in the track colour. */
+  .proto .dialog[data-locked] .handle i {
+    background: var(--tq-track);
+  }
+}
+
+/* ---------- Menus ---------- */
+.p-menu-root .menu {
+  position: fixed;
+  z-index: 70;
+  animation: p-menu-in var(--dur-base) var(--ease-enter) backwards;
+}
+.p-menu-root .menu[data-state='closed'] {
+  pointer-events: none;
+  animation: p-menu-out var(--dur-base-exit) var(--ease-exit) forwards;
+}
+.p-menu .menu-item {
+  width: 100%;
+  text-align: left;
+}
+@media (max-width: 639px) {
+  .p-menu {
+    min-width: 240px;
+  }
+  .p-menu .menu-item {
+    height: 44px;
+    font-size: 15px;
+    line-height: 20px;
+    letter-spacing: -0.009em;
+  }
+}
+
+/* ---------- Toasts ---------- */
+.toasts {
+  position: fixed;
+  z-index: 80;
+  left: 24px;
+  bottom: 24px;
+  width: 356px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toasts .toast {
+  position: relative;
+  touch-action: pan-y;
+  left: auto;
+  bottom: auto;
+  width: auto;
+  transform: none;
+  pointer-events: auto;
+  animation: p-toast-in var(--dur-base) var(--ease-enter) backwards;
+}
+.toasts .toast[data-state='closed'] {
+  pointer-events: none;
+  animation: p-toast-out var(--dur-base-exit) var(--ease-exit) forwards;
+}
+/* A swiped toast has already left on the finger's own animation, so the usual exit doesn't play again. */
+.toasts .toast[data-swiped][data-state='closed'] {
+  animation: none;
+}
+.toasts .t-action {
+  cursor: pointer;
+}
+@media (max-width: 639px) {
+  .toasts {
+    left: 16px;
+    right: 16px;
+    width: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  body.p-has-bar .toasts {
+    bottom: calc(12px + 64px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---------- Loading to loaded: one grid cell, two layers ---------- */
+.p-region {
+  display: grid;
+}
+.p-region > .p-skel,
+.p-region > .p-content {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.p-region[data-phase='wait'] .p-skel {
+  visibility: hidden;
+}
+.p-region[data-phase='wait'] .p-content,
+.p-region[data-phase='skeleton'] .p-content {
+  opacity: 0;
+}
+.p-region[data-phase='swap'] .p-skel {
+  animation: p-xfade-out var(--dur-base) var(--ease-fade) forwards;
+}
+.p-region[data-phase='swap'] .p-content {
+  animation: p-xfade-in var(--dur-base) var(--ease-fade) backwards;
+}
+.p-region[data-phase='done'] .p-skel {
+  display: none;
+}
+
+/* ---------- Tooltips on disabled buttons ---------- */
+.p-tip {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* ---------- Page changes (View Transitions API, where the browser has it) ---------- */
+/* The top bar and the ActionBar are layers of their own and don't fade. */
+.topbar {
+  view-transition-name: p-topbar;
+}
+.p-bar,
+.p-bar-skel {
+  view-transition-name: p-bar;
+}
+::view-transition-group(root),
+::view-transition-group(p-topbar),
+::view-transition-group(p-bar) {
+  animation: none;
+}
+::view-transition-old(p-topbar),
+::view-transition-old(p-bar) {
+  display: none;
+}
+::view-transition-new(p-topbar),
+::view-transition-new(p-bar) {
+  animation: none;
+}
+::view-transition-old(root) {
+  animation: p-xfade-out var(--dur-base-exit) var(--ease-fade) both;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: p-xfade-in var(--dur-base) var(--ease-fade) both;
+  mix-blend-mode: normal;
+}
+/* Drill-in under 1,024 px: the new page also moves in 16 px from the right, and going back from the left. */
+html[data-vt='forward']::view-transition-new(root) {
+  animation: p-xfade-in var(--dur-base) var(--ease-fade) both, p-shift-in var(--dur-base) var(--ease-enter) both;
+}
+html[data-vt='back']::view-transition-new(root) {
+  animation: p-xfade-in var(--dur-base) var(--ease-fade) both, p-shift-back var(--dur-base) var(--ease-enter) both;
+}
+
+/* ---------- Keyframes (the only animations; transform and opacity only) ---------- */
+@keyframes p-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes p-scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes p-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--dialog-from));
+  }
+}
+@keyframes p-dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(var(--dialog-from));
+  }
+}
+@keyframes p-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes p-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes p-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--menu-from));
+  }
+}
+@keyframes p-menu-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes p-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--toast-rise));
+  }
+}
+@keyframes p-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--toast-rise));
+  }
+}
+@keyframes p-xfade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes p-xfade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes p-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes p-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes p-shift-in {
+  from {
+    transform: translateX(var(--page-shift));
+  }
+}
+@keyframes p-shift-back {
+  from {
+    transform: translateX(calc(-1 * var(--page-shift)));
+  }
+}
+
+/* ---------- Reduced motion: everything that travels or scales becomes a fade ---------- */
+@media (prefers-reduced-motion: reduce) {
+  /* Press feedback becomes a tint: the pressed token on primary buttons, the hover token elsewhere. */
+  .btn,
+  .btn:active,
+  .btn.is-pressed {
+    transition: none;
+  }
+  .btn:active,
+  .btn.is-pressed {
+    transform: none;
+  }
+  .btn-secondary:active {
+    background: var(--accent);
+  }
+  .btn-ghost:active {
+    background: var(--accent);
+  }
+  .scrim-bg {
+    animation: p-fade-in var(--dur-base) var(--ease-fade) backwards;
+  }
+  .proto .scrim .dialog,
+  .proto .scrim .dialog.w560 {
+    animation: p-fade-in var(--dur-base) var(--ease-fade) backwards;
+  }
+  .proto .scrim[data-state='closed'] .scrim-bg,
+  .proto .scrim[data-state='closed'] .dialog {
+    animation: p-fade-out var(--dur-base-exit) var(--ease-fade) forwards;
+  }
+  .p-menu-root .menu {
+    animation: p-fade-in var(--dur-base) var(--ease-fade) backwards;
+  }
+  .p-menu-root .menu[data-state='closed'] {
+    animation: p-fade-out var(--dur-base-exit) var(--ease-fade) forwards;
+  }
+  .toasts .toast {
+    animation: p-fade-in var(--dur-base) var(--ease-fade) backwards;
+  }
+  .toasts .toast[data-state='closed'] {
+    animation: p-fade-out var(--dur-base-exit) var(--ease-fade) forwards;
+  }
+  html[data-vt='forward']::view-transition-new(root),
+  html[data-vt='back']::view-transition-new(root) {
+    animation: p-xfade-in var(--dur-base) var(--ease-fade) both;
+  }
+}

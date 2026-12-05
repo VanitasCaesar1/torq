@@ -1,0 +1,537 @@
+/*
+  Torq Console: design tokens and base styles, as written in docs/designs/dashboard.md ("Tokens").
+  Light is :root, dark is [data-theme="dark"]. This is the only file with colour, duration or curve literals.
+*/
+
+/* ---------- Fonts (self-hosted, Latin subset, SIL OFL) ---------- */
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('fonts/inter-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url('fonts/inter-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url('fonts/inter-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Hedvig Letters Serif';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('fonts/hedvig-letters-serif-latin-400-normal.woff2') format('woff2');
+}
+/* Metric-matched fallback, so the swap moves nothing. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  size-adjust: 107.4%;
+  ascent-override: 90.2%;
+  descent-override: 22.5%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light;
+
+  --font-sans: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-display: 'Hedvig Letters Serif', Georgia, 'Times New Roman', serif;
+
+  /* Surfaces */
+  --background: #f5f7fb;
+  --card: #fbfcfe;
+  --popover: #ffffff;
+  --muted: #eaeef6;
+  --secondary: #eaeef6;
+  --accent: #f2f5fa;
+  --tq-hover-raised: #f2f5fa;
+  --tq-selected: #eef2fe;
+  --border: #dce2ec;
+  --tq-rule-strong: #c5cddb;
+  --input: #808a9f;
+  --tq-input-hover: color-mix(in srgb, #0b1020 40%, transparent);
+
+  /* Text */
+  --foreground: #0b1020;
+  --muted-foreground: #5d6679;
+  --tq-subtle: #6b7489;
+  --tq-disabled: #a3abbb;
+
+  /* Accent */
+  --primary: #1d5cff;
+  --ring: #1d5cff;
+  --chart-1: #1d5cff;
+  --tq-primary-hover: #174fe6;
+  --tq-primary-pressed: #1443c9;
+  --primary-foreground: #ffffff;
+  --tq-link: #1d5cff;
+  --tq-track: #e3e8f1;
+  --destructive: #c9302c;
+  --destructive-foreground: #ffffff;
+  --tq-destructive-hover: #b82a27;
+  --tq-destructive-pressed: #a02320;
+  --tq-selection: rgb(29 92 255 / 0.22);
+  --tq-scrim: rgb(11 16 32 / 0.32);
+  --tq-topbar: color-mix(in srgb, #f5f7fb 82%, transparent);
+
+  /* Charts */
+  --tq-chart-grid: #e6ebf3;
+  --tq-chart-axis: #6b7489;
+  --tq-hatch: rgb(29 92 255 / 0.24);
+  --tq-hatch-soft: rgb(29 92 255 / 0.12);
+  --tq-threshold: #dc3c3d;
+  --tq-series-1: #1d5cff;
+  --tq-series-2: #0d9298;
+  --tq-series-3: #763584;
+  --tq-series-older: #5d6679;
+  --tq-series-store: #8a93a6;
+  --tq-spark: #1d5cff;
+  --tq-print: #ffffff;
+
+  /* State colours: fill, tint, border, text, icon */
+  --tq-good-fill: #1f9d55;
+  --tq-good-tint: #e1f1ea;
+  --tq-good-border: #b5dec8;
+  --tq-good-text: #0d6e33;
+  --tq-good-icon: #178a48;
+  --tq-warn-fill: #f5a70a;
+  --tq-warn-tint: #faeed7;
+  --tq-warn-border: #f8d690;
+  --tq-warn-text: #8a5200;
+  --tq-warn-icon: #b86e00;
+  --tq-crit-fill: #dc3c3d;
+  --tq-crit-tint: #f8e9eb;
+  --tq-crit-border: #f2c2c4;
+  --tq-crit-text: #b42318;
+  --tq-crit-icon: #dc3c3d;
+  --tq-info-fill: #1d5cff;
+  --tq-info-tint: #e5ecfe;
+  --tq-info-border: #bdcffe;
+  --tq-info-text: #1846c4;
+  --tq-info-icon: #1d5cff;
+  --tq-neutral-fill: #5d6679;
+  --tq-neutral-tint: #ebedf1;
+  --tq-neutral-border: #dce2ec;
+  --tq-neutral-text: #5d6679;
+  --tq-neutral-icon: #5d6679;
+
+  /* Tooltip is dark in both themes */
+  --tq-tip-bg: #0b1020;
+  --tq-tip-fg: #eef2fa;
+
+  /* Initials: five navy-to-blue tints, never a state hue */
+  --tq-ini-1: #e2e7f3;
+  --tq-ini-2: #d5def2;
+  --tq-ini-3: #c7d5f4;
+  --tq-ini-4: #b8cbf5;
+  --tq-ini-5: #aac1f6;
+  --tq-ini-fg: #12224d;
+
+  /* Elevation */
+  --tq-shadow-menu: 0 0 0 1px rgb(11 16 32 / 0.06), 0 2px 4px -1px rgb(11 16 32 / 0.06),
+    0 8px 24px -4px rgb(11 16 32 / 0.12);
+  --tq-shadow-dialog: 0 0 0 1px rgb(11 16 32 / 0.06), 0 8px 16px -4px rgb(11 16 32 / 0.08),
+    0 24px 56px -8px rgb(11 16 32 / 0.2);
+  --tq-shadow-header: 0 1px 0 #dce2ec, 0 4px 8px -4px rgb(11 16 32 / 0.08);
+
+  /* Dither strip for the quiet screens (pre-rendered, under 3 KB) */
+  --tq-dither: url('assets/dither-light.png');
+
+  /* Brand */
+  --tq-lean: 12deg;
+  --tq-hatch-angle: 102deg;
+
+  /* Shape */
+  --radius: 10px;
+  --r-4: 4px;
+  --r-6: 6px;
+  --r-8: 8px;
+  --r-10: 10px;
+  --r-14: 14px;
+
+  /* Motion: crisp. Exits take 70, 126 and 182 ms. */
+  --dur-fast: 100ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+  --dur-spin: 700ms;
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Motion tokens the prototype needs (docs/designs/dashboard.md, "Motion tokens"). */
+  --dur-fast-exit: 70ms;
+  --dur-base-exit: 126ms;
+  --dur-slow-exit: 182ms;
+  --ease-fade: cubic-bezier(0, 0, 0.58, 1);
+  --press-scale: 0.97;
+  --dialog-from: 0.96;
+  --menu-from: 0.95;
+  --toast-rise: 8px;
+  --page-shift: 16px;
+  /* Sheet drag (read by JS) */
+  --sheet-dismiss-distance: 0.3;
+  --sheet-dismiss-speed: 0.5;
+  --sheet-overdrag: 16px;
+  /* Timers (read by JS) */
+  --skeleton-delay: 200ms;
+  --toast-life: 4000ms;
+  --toast-life-action: 8000ms;
+  --tap-guard: 400ms;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --background: #0b1020;
+  --card: #111829;
+  --popover: #161f35;
+  --muted: #141c30;
+  --secondary: #141c30;
+  --accent: #18213a;
+  --tq-hover-raised: #212b47;
+  --tq-selected: #18243e;
+  --border: #1f2840;
+  --tq-rule-strong: #2b3654;
+  --input: #66718f;
+  --tq-input-hover: color-mix(in srgb, #eef2fa 40%, transparent);
+
+  --foreground: #eef2fa;
+  --muted-foreground: #9aa3b8;
+  --tq-subtle: #7f89a1;
+  --tq-disabled: #56617f;
+
+  --primary: #5b8cff;
+  --ring: #5b8cff;
+  --chart-1: #5b8cff;
+  --tq-primary-hover: #7aa2ff;
+  --tq-primary-pressed: #4f7ff0;
+  --primary-foreground: #0b1020;
+  --tq-link: #6f9bff;
+  --destructive: #d13438;
+  --destructive-foreground: #ffffff;
+  --tq-destructive-hover: #c02b2f;
+  --tq-destructive-pressed: #a82427;
+  --tq-track: #222c46;
+  --tq-selection: rgb(91 140 255 / 0.32);
+  --tq-scrim: rgb(4 6 12 / 0.6);
+  --tq-topbar: color-mix(in srgb, #0b1020 82%, transparent);
+
+  --tq-chart-grid: #1a2238;
+  --tq-chart-axis: #7f89a1;
+  --tq-hatch: rgb(91 140 255 / 0.3);
+  --tq-hatch-soft: rgb(91 140 255 / 0.15);
+  --tq-threshold: #e5484d;
+  --tq-series-1: #5b8cff;
+  --tq-series-2: #40b1b7;
+  --tq-series-3: #8b5d96;
+  --tq-series-older: #9aa3b8;
+  --tq-series-store: #737d93;
+  --tq-spark: #5b8cff;
+
+  --tq-good-tint: #143031;
+  --tq-good-border: #174d3b;
+  --tq-good-text: #4cc38a;
+  --tq-good-icon: #4cc38a;
+  --tq-warn-tint: #352f24;
+  --tq-warn-border: #634b1e;
+  --tq-warn-text: #f0b44c;
+  --tq-warn-icon: #f0b44c;
+  --tq-crit-tint: #361e2d;
+  --tq-crit-border: #662731;
+  --tq-crit-text: #ff6b6b;
+  --tq-crit-icon: #ff6b6b;
+  --tq-info-tint: #1d2b4b;
+  --tq-info-border: #2c4276;
+  --tq-info-text: #6f9bff;
+  --tq-info-icon: #6f9bff;
+  --tq-neutral-fill: #9aa3b8;
+  --tq-neutral-tint: #242b3d;
+  --tq-neutral-border: #373f51;
+  --tq-neutral-text: #9aa3b8;
+  --tq-neutral-icon: #9aa3b8;
+
+  --tq-tip-bg: #eef2fa;
+  --tq-tip-fg: #0b1020;
+
+  --tq-ini-1: #1c2641;
+  --tq-ini-2: #1f2c52;
+  --tq-ini-3: #223463;
+  --tq-ini-4: #263d75;
+  --tq-ini-5: #2b4688;
+  --tq-ini-fg: #cfdcff;
+
+  --tq-shadow-menu: 0 0 0 1px #2b3654, inset 0 1px 0 rgb(238 242 250 / 0.04), 0 8px 24px -4px rgb(0 0 0 / 0.5);
+  --tq-shadow-dialog: 0 0 0 1px #2b3654, inset 0 1px 0 rgb(238 242 250 / 0.05), 0 24px 56px -8px rgb(0 0 0 / 0.6);
+  --tq-shadow-header: 0 1px 0 #1f2840, 0 4px 8px -4px rgb(0 0 0 / 0.4);
+
+  --tq-dither: url('assets/dither-dark.png');
+}
+
+/* prefers-contrast: more: rules use the control border, subtle text becomes muted, badge borders take the text colour */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme='dark'] {
+    --border: var(--input);
+    --tq-subtle: var(--muted-foreground);
+    --tq-good-border: var(--tq-good-text);
+    --tq-warn-border: var(--tq-warn-text);
+    --tq-crit-border: var(--tq-crit-text);
+    --tq-info-border: var(--tq-info-text);
+    --tq-neutral-border: var(--tq-neutral-text);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-theme='dark'] {
+    --tq-topbar: var(--background);
+  }
+}
+
+/* ---------- Base ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tq-rule-strong) transparent;
+  scrollbar-gutter: stable;
+  font-synthesis: none;
+}
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: -0.006em;
+  font-feature-settings: 'calt' 1, 'cv05' 1;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd,
+ul,
+ol,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1,
+h2,
+h3 {
+  text-rendering: optimizeLegibility;
+  font-weight: 600;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+svg {
+  flex: none;
+}
+::selection {
+  background: var(--tq-selection);
+}
+:focus-visible,
+.is-focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--tq-rule-strong);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Tabular figures with case-sensitive punctuation, for anything that stacks */
+.num {
+  font-feature-settings: 'calt' 1, 'cv05' 1, 'tnum' 1, 'case' 1;
+}
+.mono,
+code,
+kbd {
+  font-family: var(--font-mono);
+  font-feature-settings: 'zero' 1;
+  font-variant-ligatures: none;
+}
+.mono {
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+}
+.mono-12 {
+  font-family: var(--font-mono);
+  font-feature-settings: 'zero' 1;
+  font-variant-ligatures: none;
+  font-size: 12px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+}
+
+/* ---------- Type scale ---------- */
+.t-display {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+.t-title {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.017em;
+}
+.t-section {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.011em;
+}
+.t-body {
+  font-size: 14px;
+  line-height: 20px;
+}
+.t-cell {
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: 0;
+}
+.t-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.t-secondary {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted-foreground);
+}
+.t-micro {
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.005em;
+}
+.t-stat {
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 500;
+  letter-spacing: -0.022em;
+}
+.muted {
+  color: var(--muted-foreground);
+}
+.subtle {
+  color: var(--tq-subtle);
+}
+
+/* ---------- Keyframes (the only animations; transform and opacity only) ---------- */
+@keyframes tq-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--dialog-from));
+  }
+}
+@keyframes tq-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes tq-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--menu-from));
+  }
+}
+@keyframes tq-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--toast-rise));
+  }
+}
+@keyframes tq-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes tq-dialog-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes tq-sheet-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
