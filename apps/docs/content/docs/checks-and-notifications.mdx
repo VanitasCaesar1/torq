@@ -82,7 +82,7 @@ Asks the console what the next run would open, update, resolve and pause, from t
 
 ## Notifications
 
-A **target** is a place to send messages: a Slack incoming webhook, a Discord webhook, or any URL of your own that accepts a signed JSON `POST`. Email targets come later. Until you add a target, items show in the inbox only.
+A **target** is a place to send messages: a Slack incoming webhook, a Discord webhook, any URL of your own that accepts a signed JSON `POST`, or up to 5 email addresses. Until you add a target, items show in the inbox only.
 
 Targets belong to owners. They are added and changed with the console API for now (the Settings screen arrives with the console): `GET` and `POST /v1/dash/alert-targets`, `PATCH` and `DELETE /v1/dash/alert-targets/<id>`, and `POST /v1/dash/alert-targets/<id>/test`. These routes take an owner's browser session. A token, including the admin token, is refused.
 
@@ -90,10 +90,12 @@ Targets belong to owners. They are added and changed with the console API for no
 { "kind": "webhook", "name": "pager", "url": "https://example.com/torq", "severities": ["alert"] }
 ```
 
-- **The address** must be an `https:` link to a public host, with no user name or password in it. Addresses such as `https://10.0.0.5/` and names such as `localhost` and `*.internal` are refused.
+- **The link** (Slack, Discord and webhook targets) must be an `https:` link to a public host, with no user name or password in it. Addresses such as `https://10.0.0.5/` and names such as `localhost` and `*.internal` are refused.
 - **`severities`** is what the target takes: `alert`, `report` or both. It defaults to `["alert"]`. Reminders are never sent. They show in the inbox only.
-- **Addresses and secrets are write-only.** No route returns a target's URL. A webhook target gets a signing secret when you add it, and the answer to the `POST` is the only time you see it.
+- **Links, addresses and secrets are write-only.** No route returns a target's URL or email addresses. A webhook target gets a signing secret when you add it, and the answer to the `POST` is the only time you see it.
 - **Name, URL and addresses cannot be edited.** Delete the target and add it again.
+
+An email target has `addresses` instead of a `url`. See [Email](#email).
 
 ### When a message is sent
 
@@ -129,6 +131,32 @@ my-app · ios · production
 The Pause link is only on an alert about a release that is rolling out. It opens the Pause confirmation in the console and changes nothing by itself.
 
 Text that an app or a device can influence is escaped, so it can't ping anyone or make a link. Slack gets `&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;`, which makes `<!channel>` and `<http://x|y>` plain text. Discord gets backticks escaped and is sent with `allowed_mentions` set to `{ "parse": [] }`, so `@everyone` and `<@123>` mention no one.
+
+### Email
+
+```json
+{ "kind": "email", "name": "on call", "addresses": ["ops@example.com", "lead@example.org"], "severities": ["alert", "report"] }
+```
+
+Email goes through [Resend](https://resend.com)'s HTTP API. It needs two things, and both are optional until you add an email target:
+
+1. **A Resend API key**, stored as the console Worker's secret `RESEND_API_KEY`. Pipe it to `torq console email`: `pbpaste | torq console email`. The key is never an argument. No route, screen or log shows it, and the database never holds it. See [CLI reference](/docs/cli-reference#torq-console).
+2. **A sender address** that you verified in Resend, in the setting `emailFrom`: `PATCH /v1/dash/settings` with `{ "emailFrom": "Torq <torq@example.com>" }`. It is an address, or a name and an address. `{ "emailFrom": null }` clears it, which turns email off. The Settings screen for it arrives with the console.
+
+A target has 1 to 5 addresses. An address is plain, like `ops@example.com`: a name, quotes, commas and spaces are refused, and the same address twice (in any letter case) counts once. All of a target's addresses are in one message, which is one request to Resend, so a target counts as one of the 20 messages a run sends.
+
+The subject is `[Torq] <title>`, cut to 200 characters. The body is plain text with the same lines as the chats, and each link is written out in full:
+
+```text
+[Torq] Failure rate is above 5%
+my-app · ios · production
+20 of 100 (20%) launches failed. Lower bound 13.4%, threshold 5%. Device counts are not authenticated.
+Open alert: https://console.example/inbox/my-app/12 · Pause rollout: https://console.example/inbox/my-app/12?confirm=pause
+```
+
+There is no HTML part, so a title or an app id can't act as markup. A line break or another control character in a title becomes a space, so it can't add a header or a line.
+
+Email follows the same rules as every target: the outbox, the retries, `last_error`, switching off and `severities`. A message that can't be sent because there is no key or no sender fails with the short reason `no_resend_key` or `no_email_from`, and is tried again on later runs, so it goes out once you set them up.
 
 ### Webhooks
 
@@ -167,4 +195,4 @@ function verify(header, rawBody, secret, toleranceSeconds = 300) {
 
 ### Send test
 
-`POST /v1/dash/alert-targets/<id>/test` sends a test message now, to a target that is on or off. A webhook gets `"type": "torq.test"`. It answers `{ "ok": true }`, or `502` with a short reason if the other side did not take it. A test creates no item, no outbox row and no audit row.
+`POST /v1/dash/alert-targets/<id>/test` sends a test message now, to a target that is on or off. A webhook gets `"type": "torq.test"`, and an email gets the subject `[Torq] Test message`. It answers `{ "ok": true }`, or `502` with a short reason if the other side did not take it. A test creates no item, no outbox row and no audit row.
