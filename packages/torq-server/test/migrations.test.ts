@@ -374,7 +374,7 @@ describe('0006_notifications over 0005 rows', () => {
     const before = await tables()
     for (const table of ['alert_targets', 'outbox']) expect(before).not.toContain(table)
     await db.batch([
-      db.prepare("INSERT INTO settings (key, value) VALUES ('retention_days', '90')"),
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('retention_days', '90')"),
       db.prepare(
         `INSERT INTO items (app_id, number, kind, severity, fingerprint, title, first_at, last_at)
          VALUES ('notify-app', 1, 'failure_rate', 'alert', 'failure_rate:n1', 'T', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
@@ -499,5 +499,89 @@ describe('0007_tokens over the earlier migrations', () => {
     await expect(insert('x1', 'h7', 'other', 'tok-user', null).run()).rejects.toThrow(/CHECK/i)
     const row = await db.prepare("SELECT last_used_at, revoked_at FROM tokens WHERE id = 'p1'").first()
     expect(row).toEqual({ last_used_at: null, revoked_at: null })
+  })
+})
+
+describe('0008_feedback over the earlier migrations', () => {
+  it('adds the feedback tables beside every earlier table and keeps their rows', async () => {
+    await migrateBefore('0008')
+    const before = await tables()
+    expect(before).not.toContain('feedback')
+    await db.batch([
+      db.prepare("INSERT INTO users (id, name, created_at) VALUES ('fb-user', 'Sam', '2026-12-01T00:00:00.000Z')"),
+      db.prepare(
+        `INSERT INTO items (app_id, number, kind, severity, title, first_at, last_at)
+         VALUES ('fb-app', 1, 'failure_rate', 'alert', 'Old alert', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+      ),
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('retention_days', '90')"),
+    ])
+
+    await migrateBefore('0009')
+
+    const after = await tables()
+    for (const table of ['feedback', 'feedback_messages', 'usage']) expect(after).toContain(table)
+    for (const table of before) expect(after).toContain(table)
+    expect((await columns('feedback')).map((c) => c.name)).toEqual([
+      'item_id',
+      'install_id',
+      'reply_token_hash',
+      'platform',
+      'channel',
+      'binary_version',
+      'update_id',
+      'message',
+      'email',
+      'screen',
+      'locale',
+      'os',
+      'model',
+      'screenshot_key',
+      'screenshot_bytes',
+      'created_at',
+    ])
+    expect(await db.prepare("SELECT title FROM items WHERE app_id = 'fb-app'").first('title')).toBe('Old alert')
+    expect(await db.prepare("SELECT value FROM settings WHERE key = 'retention_days'").first('value')).toBe('90')
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM feedback').first('n')).toBe(0)
+  })
+
+  it('applies again with no effect', async () => {
+    await migrateBefore('0009')
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM feedback').first('n')).toBe(0)
+  })
+
+  it('keeps one row per item, a unique reply token hash and a screenshot size that defaults to 0', async () => {
+    const insert = (item: number, hash: string) =>
+      db
+        .prepare(
+          `INSERT INTO feedback (item_id, install_id, reply_token_hash, platform, channel, binary_version, message, created_at)
+           VALUES (?, 'install', ?, 'ios', 'production', '1.0.0', 'hi', '2026-12-01T00:00:00.000Z')`,
+        )
+        .bind(item, hash)
+    await insert(1, 'h1').run()
+    await expect(insert(1, 'h2').run()).rejects.toThrow(/UNIQUE|PRIMARY/i)
+    await expect(insert(2, 'h1').run()).rejects.toThrow(/UNIQUE/i)
+    expect(await db.prepare('SELECT screenshot_bytes FROM feedback WHERE item_id = 1').first('screenshot_bytes')).toBe(
+      0,
+    )
+    await db.prepare("INSERT INTO usage (day, key, value) VALUES ('2026-12-01', 'reports', 1)").run()
+    await expect(
+      db.prepare("INSERT INTO usage (day, key, value) VALUES ('2026-12-01', 'reports', 2)").run(),
+    ).rejects.toThrow(/UNIQUE|PRIMARY/i)
+  })
+
+  it("reads a report's thread and the expired reports through their indexes", async () => {
+    const plan = async (sql: string) => {
+      const { results } = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all<{ detail: string }>()
+      return results.map((r) => r.detail).join('\n')
+    }
+    expect(await plan('SELECT body FROM feedback_messages WHERE item_id = 1 ORDER BY id')).toMatch(
+      /USING (COVERING )?INDEX feedback_messages_item/,
+    )
+    expect(await plan("SELECT item_id FROM feedback WHERE created_at < 'x' ORDER BY created_at LIMIT 200")).toMatch(
+      /USING (COVERING )?INDEX feedback_created/,
+    )
+    expect(await plan("SELECT COUNT(*) FROM feedback WHERE install_id = 'i' AND created_at >= 'x'")).toMatch(
+      /USING (COVERING )?INDEX feedback_install/,
+    )
   })
 })
