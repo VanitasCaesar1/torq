@@ -6,6 +6,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import type { ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 import { mockFeedbackSettings } from './feedback-mock'
+import { interceptWrite, mockScreenshot } from './report-mock'
 import { mockTeam, stubPasskeyPrompt, type TeamMock } from './team-mock'
 import { mockTokens } from './tokens-mock'
 
@@ -179,6 +180,40 @@ const feedbackLayer = (appId: string) => async (page: Page) => {
   await layer(page).waitFor()
   await page.waitForTimeout(350)
 }
+
+/** The words a long reply is made of: 3,812 characters, past the point where the count shows. */
+export const LONG_REPLY = 'We could reproduce the freeze on the staging build and are looking into the cause. '
+  .repeat(48)
+  .slice(0, 3812)
+
+/** Types into the report's reply box. */
+const typeReply = (text: string) => async (page: Page) => {
+  await page.getByLabel('Reply', { exact: true }).fill(text)
+}
+
+/** Opens the report's `…` menu and chooses a row owners have, and waits for its dialog and the page behind to be still. */
+const reportMenuLayer = (item: string) => async (page: Page) => {
+  await openItemMenu(page, item)
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** No reports at all, whatever the lists would say: the inbox's empty answer, as `inbox-empty` makes it. */
+const noReports = (page: Page) => mock(page, '**/v1/dash/items?*', json({ items: [] }))
+
+/** The report's detail, a made-up screenshot for it, and a stand-in in front of one write. */
+const withReport =
+  (write?: { pattern: RegExp; method: string; fail?: boolean }) =>
+  async (page: Page): Promise<void> => {
+    await mockScreenshot(page)
+    if (write) {
+      const control = await interceptWrite(page, write.pattern, write.method)
+      if (write.fail) control.fail()
+    }
+  }
+
+const REPLY_WRITE = /\/v1\/dash\/items\/my-app\/9\/messages$/
+const ERASE_WRITE = /\/v1\/dash\/feedback\?/
 
 const PASSKEY_LAYER = async (page: Page) => {
   await page.locator('[data-passkey="pk-laptop"] [data-action="remove-passkey"]').click()
@@ -469,11 +504,101 @@ export const SCREENS: Screen[] = [
   { name: 'inbox', path: '/inbox', role: 'owner' },
   { name: 'inbox-alert', path: '/inbox/my-app/12', role: 'owner' },
   { name: 'inbox-reminder', path: '/inbox/my-app/11', role: 'owner' },
-  { name: 'inbox-report', path: '/inbox/my-app/9', role: 'owner' },
+  { name: 'inbox-report', path: '/inbox/my-app/9', role: 'owner', before: withReport() },
   { name: 'inbox-deployment', path: '/inbox/*/1', role: 'owner' },
   { name: 'inbox-mine', path: '/inbox?filter=mine', role: 'owner' },
   { name: 'inbox-project', path: '/inbox?appId=other-app', role: 'owner' },
   { name: 'inbox-viewer', path: '/inbox/my-app/12', role: 'viewer' },
+  { name: 'feedback', path: '/feedback', role: 'owner', before: withReport() },
+  { name: 'feedback-report', path: '/feedback/my-app/9', role: 'owner', before: withReport() },
+  { name: 'feedback-report-viewer', path: '/feedback/my-app/9', role: 'viewer', before: withReport() },
+  {
+    name: 'feedback-menu',
+    path: '/feedback/my-app/9',
+    role: 'owner',
+    before: withReport(),
+    // An open Radix menu hides the page behind it with aria-hidden while its items hold focus: axe reports the page,
+    // not the menu. The page and the menu's items are checked in the screens around it.
+    noAxe: true,
+    after: async (page) => {
+      await page.getByRole('button', { name: 'More', exact: true }).click()
+      await page.getByRole('menu').waitFor()
+      await page.waitForTimeout(250)
+    },
+  },
+  {
+    name: 'feedback-lightbox',
+    path: '/feedback/my-app/9',
+    role: 'owner',
+    before: withReport(),
+    after: async (page) => {
+      await page.getByRole('button', { name: 'Open screenshot' }).click()
+      await page.locator('[data-slot="lightbox"] img').waitFor()
+      await page.waitForFunction(() => {
+        const image = document.querySelector<HTMLImageElement>('[data-slot="lightbox"] img')
+        return image !== null && image.complete && image.naturalWidth > 0
+      })
+      await page.waitForTimeout(350)
+    },
+  },
+  {
+    name: 'feedback-reply-long',
+    path: '/feedback/my-app/9',
+    role: 'owner',
+    before: withReport(),
+    after: typeReply(LONG_REPLY),
+  },
+  {
+    name: 'feedback-reply-failed',
+    path: '/feedback/my-app/9',
+    role: 'owner',
+    before: withReport({ pattern: REPLY_WRITE, method: 'POST', fail: true }),
+    after: async (page) => {
+      await typeReply('Thanks. We are looking into it.')(page)
+      await page.locator('[data-action="send-reply"]').click()
+      await page.locator('[data-slot="reply"] [role="alert"]').waitFor()
+    },
+  },
+  {
+    name: 'feedback-erase',
+    path: '/feedback/my-app/9',
+    role: 'owner',
+    before: withReport(),
+    after: reportMenuLayer('Erase this install…'),
+  },
+  {
+    name: 'feedback-erase-failed',
+    path: '/feedback/my-app/9',
+    role: 'owner',
+    before: withReport({ pattern: ERASE_WRITE, method: 'DELETE', fail: true }),
+    after: async (page) => {
+      await reportMenuLayer('Erase this install…')(page)
+      await layer(page).locator('[data-slot="confirm"]').click()
+      await layer(page).locator('[role="alert"]').waitFor()
+      await page.waitForTimeout(250)
+    },
+  },
+  { name: 'feedback-mine', path: '/feedback?show=mine', role: 'owner', before: withReport() },
+  { name: 'feedback-resolved', path: '/feedback?show=resolved', role: 'owner', before: withReport() },
+  { name: 'feedback-off', path: '/feedback', role: 'owner', before: noReports },
+  { name: 'feedback-off-viewer', path: '/feedback', role: 'viewer', before: noReports },
+  {
+    name: 'feedback-none',
+    path: '/feedback',
+    role: 'owner',
+    before: async (page) => {
+      await mockFeedbackSettings(page)
+      await noReports(page)
+    },
+  },
+  {
+    name: 'feedback-error',
+    path: '/feedback',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/items?*', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  { name: 'feedback-not-found', path: '/feedback/my-app/999', role: 'owner' },
   {
     name: 'inbox-empty',
     path: '/inbox',
