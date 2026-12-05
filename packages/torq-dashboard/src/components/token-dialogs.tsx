@@ -2,11 +2,11 @@ import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DashToken } from 'torq-protocol'
 import { Icon } from '@/components/icon'
+import { RolePicker } from '@/components/role-picker'
 import { ActionLayer, Estimate } from '@/components/release-actions/layer'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 import { useIsPhone } from '@/lib/platform'
@@ -17,6 +17,9 @@ import { motion } from '@/motion.generated'
 
 type Kind = DashToken['kind']
 type Role = NonNullable<DashToken['role']>
+
+/** A service token is never an owner's. */
+const ROLES: readonly Role[] = ['viewer', 'releaser']
 
 export interface TokenLayerProps {
   open: boolean
@@ -46,37 +49,6 @@ function Line({ parts }: { parts: readonly string[] }) {
         index % 2 === 1 ? <Code key={index}>{part}</Code> : <span key={index}>{part}</span>,
       )}
     </>
-  )
-}
-
-/** The role choice, in the rows of the Roll back dialog: a radio, the role in 500, and one line on what it can do. */
-function RolePicker({ value, onChange, disabled }: { value: Role; onChange: (role: Role) => void; disabled: boolean }) {
-  const words = copy.tokens.form
-  return (
-    <div role="group" aria-labelledby="token-role-label">
-      <p id="token-role-label" className="t-label mb-1.5">
-        {words.role}
-      </p>
-      <RadioGroup value={value} onValueChange={(next) => onChange(next as Role)} className="gap-2">
-        {(['viewer', 'releaser'] as const).map((role) => (
-          <label
-            key={role}
-            htmlFor={`token-role-${role}`}
-            data-state={value === role ? 'checked' : 'unchecked'}
-            className={cn(
-              'flex min-h-14 cursor-default items-start gap-3 rounded-6 border px-3 py-2.5',
-              value === role ? 'border-primary bg-selected' : 'border-border hover:bg-hover-raised',
-            )}
-          >
-            <RadioGroupItem id={`token-role-${role}`} value={role} disabled={disabled} className="mt-0.5" />
-            <span className="min-w-0 flex-1">
-              <span className="t-body block font-medium">{words.roles[role].name}</span>
-              <span className="t-secondary block">{words.roles[role].line}</span>
-            </span>
-          </label>
-        ))}
-      </RadioGroup>
-    </div>
   )
 }
 
@@ -251,6 +223,10 @@ export function CreateTokenDialog({ kind, ...props }: TokenLayerProps & { kind: 
         </Field>
         {kind === 'svc' ? (
           <RolePicker
+            id="token-role"
+            label={words.role}
+            roles={ROLES}
+            words={words.roles}
             value={role}
             onChange={(next) => {
               setRole(next)
