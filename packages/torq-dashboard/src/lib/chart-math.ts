@@ -65,20 +65,16 @@ export function failureAxis(input: Parameters<typeof failureYMax>[0]): {
 }
 
 /**
- * The x labels: at most `most` (six), always the first and last. When some count of four or more divides the days into
- * equal steps (7 days: 0, 2, 4, 6) those are the labels, so the gaps match; otherwise they are spread and rounded.
+ * The x labels: at most `most` (six), in equal steps counted back from the newest day, which is always labelled
+ * (7 days: 0, 2, 4, 6; 14 days: 1, 4, 7, 10, 13). Equal gaps matter more than labelling the oldest day.
  */
 export function labelIndexes(length: number, most = 6): number[] {
-  if (length <= 1) return length === 1 ? [0] : []
-  const limit = Math.min(most, length)
-  for (let count = limit; count >= Math.min(4, limit); count--) {
-    if ((length - 1) % (count - 1) === 0) {
-      return Array.from({ length: count }, (_, i) => (i * (length - 1)) / (count - 1))
-    }
-  }
-  const picked = new Set<number>()
-  for (let i = 0; i < limit; i++) picked.add(Math.round((i * (length - 1)) / (limit - 1)))
-  return [...picked]
+  if (length <= 0) return []
+  const last = length - 1
+  const step = Math.max(1, Math.ceil(last / Math.max(1, most - 1)))
+  const out: number[] = []
+  for (let i = last; i >= 0; i -= step) out.unshift(i)
+  return out
 }
 
 export interface Placed<T> {

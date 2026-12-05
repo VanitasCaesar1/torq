@@ -2,10 +2,11 @@ import { describe, expect, test } from 'bun:test'
 import { dayRate, eventsIn, lastDays, parseRange, reasonShares } from './series'
 
 describe('series', () => {
-  test('a range is one of 7, 14, 30 and 90, and 7 by default', () => {
+  test('a range is one of 7, 14, 30 and 90, and 14 by default', () => {
     expect(parseRange('30')).toBe(30)
-    expect(parseRange('45')).toBe(7)
-    expect(parseRange(undefined)).toBe(7)
+    expect(parseRange('7')).toBe(7)
+    expect(parseRange('45')).toBe(14)
+    expect(parseRange(undefined)).toBe(14)
   })
 
   test('the last days of a longer list', () => {

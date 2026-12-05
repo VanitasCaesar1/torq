@@ -1,9 +1,9 @@
 import { wilson, type AuditEntry, type ReleaseDay } from 'torq-protocol'
 
-/** The ranges the toggle offers. The URL keeps the choice, and 7 is the default: the spec's wireframe and mockups open on it. */
+/** The ranges the toggle offers. The URL keeps the choice, and 14 is the default, to match `torq insights`. */
 export const RANGES = [7, 14, 30, 90] as const
 export type Range = (typeof RANGES)[number]
-export const DEFAULT_RANGE: Range = 7
+export const DEFAULT_RANGE: Range = 14
 
 export function parseRange(value: unknown): Range {
   const n = Number(value)
