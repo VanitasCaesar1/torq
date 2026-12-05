@@ -385,3 +385,101 @@ describe('update check', () => {
     expect((call?.args[2] as ArrayBuffer).byteLength).toBe(0)
   })
 })
+
+describe('announcements in the launch response', () => {
+  const list = [
+    {
+      id: 'a1',
+      title: 'Maintenance',
+      body: 'Tonight.',
+      url: 'https://example.com/m',
+      endsAt: '2026-12-24T02:00:00.000Z',
+    },
+    { id: 'a2', title: 'Hello', body: 'World.' },
+  ]
+  const setCalls = (native: FakeNative) => native.calls.filter((c) => c.name === 'setAnnouncements')
+
+  test('are handed to native as JSON, and the app is told', async () => {
+    const native = fakeNative()
+    let told = 0
+    const { options } = launchHarness(native, [json({ action: 'none', eventsAccepted: true, announcements: list })], {
+      onAnnouncements: () => told++,
+    })
+    await checkForUpdate(options)
+    expect(setCalls(native).map((c) => JSON.parse(c.args[0] as string))).toEqual([list])
+    expect(told).toBe(1)
+  })
+
+  test('a response without the field stores an empty list, so ended announcements go', async () => {
+    const native = fakeNative()
+    await checkForUpdate(launchHarness(native, [json({ action: 'none', eventsAccepted: true })]).options)
+    expect(setCalls(native).map((c) => c.args)).toEqual([['[]']])
+  })
+
+  test('a failed launch leaves the stored announcements alone', async () => {
+    const offline = fakeNative()
+    await checkForUpdate(launchHarness(offline, [async () => Promise.reject(new Error('offline'))]).options)
+    const refused = fakeNative()
+    await checkForUpdate(launchHarness(refused, [async () => ({ ok: false, status: 500 })]).options)
+    expect(setCalls(offline)).toEqual([])
+    expect(setCalls(refused)).toEqual([])
+  })
+
+  test('a field that is not a list changes nothing', async () => {
+    const native = fakeNative()
+    await checkForUpdate(
+      launchHarness(native, [json({ action: 'none', eventsAccepted: true, announcements: 'x' })]).options,
+    )
+    expect(setCalls(native)).toEqual([])
+  })
+
+  test('are stored before the update is applied, and kept when its download fails', async () => {
+    const native = fakeNative()
+    const { options } = launchHarness(native, [
+      json({ ...update(manifestText()), announcements: list }),
+      async () => ({ ok: false, status: 500 }),
+    ])
+    await checkForUpdate(options)
+    expect(names(native).indexOf('setAnnouncements')).toBeGreaterThan(-1)
+    expect(names(native)).not.toContain('stageUpdate')
+  })
+
+  test('an error in native or in the app never stops the update from being staged', async () => {
+    const native = fakeNative()
+    native.setAnnouncements = () => {
+      throw new Error('disk full')
+    }
+    const bytes = new ArrayBuffer(4)
+    const manifest = manifestText()
+    const { options } = launchHarness(
+      native,
+      [json({ ...update(manifest), announcements: list }), async () => ({ ok: true, arrayBuffer: async () => bytes })],
+      {
+        onAnnouncements: () => {
+          throw new Error('listener')
+        },
+      },
+    )
+    await checkForUpdate(options)
+    expect(native.calls.find((c) => c.name === 'stageUpdate')?.args).toEqual([manifest, 'sig', bytes, FRAMEWORK_ID])
+  })
+
+  test('an error in the app, after native stored them, never stops a rollback', async () => {
+    const native = fakeNative()
+    const { options } = launchHarness(
+      native,
+      [json({ action: 'rollBackToEmbedded', eventsAccepted: true, announcements: list })],
+      {
+        onAnnouncements: () => {
+          throw new Error('listener')
+        },
+      },
+    )
+    await checkForUpdate(options)
+    expect(names(native)).toContain('resetToEmbedded')
+  })
+})
+
+function update(manifest: string) {
+  return { action: 'update', manifest, signature: 'sig', bundleUrl: '/v1/bundles/abc', eventsAccepted: true }
+}

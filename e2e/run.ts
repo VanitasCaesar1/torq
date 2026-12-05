@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { generateKeyPair, inRollout, type Release } from "torq-protocol";
+import type { Announcement } from "../packages/nitro-ui-torq/src/types";
 import { buildDevices, NativeBridge, type DeviceKind } from "./lib/bridge";
 import { Device, type DeviceOptions } from "./lib/device";
 import { CLI_BIN, LOGS, WORK } from "./lib/paths";
@@ -299,6 +300,100 @@ async function platformFlow(platform: Platform): Promise<void> {
   await mismatchScenario(platform);
   await insightsScenario(platform, d, { r1, r2, r3, r3b });
   await v4Scenario(platform, d, r2);
+  await announcementScenario(platform);
+}
+
+/**
+ * Announcements: the real server matches and sends them with the launch, the real launch code hands them to the real
+ * store, and the store keeps them and their dismissals across restarts.
+ */
+async function announcementScenario(platform: Platform): Promise<void> {
+  section(`${platform} announcements`);
+  const other: Platform = platform === "ios" ? "android" : "ios";
+  const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+  const publish = async (fields: Record<string, unknown>) =>
+    (
+      await adminJson<{ announcement: { id: string } }>(server, "/v1/dash/announcements", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appId: world.appId, ...fields }),
+      })
+    ).announcement.id;
+  const end = (id: string) => adminJson(server, `/v1/dash/announcements/${id}/end`, { method: "POST" });
+  const stored = (device: Device) => device.state() as unknown as { announcements?: unknown[]; dismissedAnnouncements?: string[] };
+  const d = newDevice(platform, "announce");
+  const ids: string[] = [];
+
+  await check("an announcement for this platform is sent with the launch and stored; one for the other platform is not", async () => {
+    await d.coldLaunch();
+    assertEqual(d.announcements(), [], "nothing before anything is published");
+    const endsAt = minutes(60);
+    const mine = await publish({ title: "Maintenance tonight", body: "Read-only from 01:00.", url: "https://example.com/news", platform, endsAt });
+    const theirs = await publish({ title: "Not for this platform", body: "Other platform.", platform: other });
+    ids.push(mine, theirs);
+    await d.foreground();
+    const shown = d.announcements();
+    assertEqual(shown.map((a) => a.id), [mine], "ids");
+    // The stores write keys in their own order, so compare the entries sorted.
+    const sorted = (a: object) => Object.entries(a).sort(([x], [y]) => x.localeCompare(y));
+    assertEqual(
+      sorted(shown[0] as Announcement),
+      sorted({ id: mine, title: "Maintenance tonight", body: "Read-only from 01:00.", url: "https://example.com/news", endsAt }),
+      "fields",
+    );
+    assertEqual(stored(d).announcements?.length, 1, "state.json holds one");
+    assertEqual(await d.foreground(), ["none"], "the update check is unaffected");
+  });
+
+  await check("a dismissed announcement stays hidden while the server sends it, and across a restart", async () => {
+    const [mine] = ids as [string];
+    d.dismissAnnouncement(mine);
+    assertEqual(d.announcements(), [], "hidden at once");
+    await d.foreground();
+    assertEqual(d.announcements(), [], "hidden after another launch response that still carries it");
+    await d.coldLaunch();
+    assertEqual(d.announcements(), [], "hidden after a restart");
+    assertEqual(stored(d).dismissedAnnouncements, [mine], "the dismissal is on disk");
+  });
+
+  await check("ending an announcement removes it and its dismissal from the device on the next launch", async () => {
+    const [mine] = ids as [string];
+    await end(mine);
+    await d.foreground();
+    assertEqual(d.announcements(), [], "none");
+    assertEqual([stored(d).announcements, stored(d).dismissedAnnouncements], [undefined, undefined], "state.json keeps neither");
+    const again = await publish({ title: "Another one", body: "Shows.", platform });
+    ids.push(again);
+    await d.foreground();
+    assertEqual(d.announcements().map((a) => a.id), [again], "a later announcement shows");
+    await end(again);
+  });
+
+  await check("a device is sent the newest 3, newest first, and the 4th shows once a newer one ends", async () => {
+    const made: string[] = [];
+    for (const [n, start] of [[1, -40], [2, -30], [3, -20], [4, -10]] as const) {
+      made.push(await publish({ title: `Number ${n}`, body: `Body ${n}`, platform, startsAt: minutes(start) }));
+    }
+    await d.foreground();
+    assertEqual(d.announcements().map((a) => a.title), ["Number 4", "Number 3", "Number 2"], "newest 3");
+    await end(made[3] as string);
+    await d.foreground();
+    assertEqual(d.announcements().map((a) => a.title), ["Number 3", "Number 2", "Number 1"], "after the newest ended");
+    for (const id of made.slice(0, 3)) await end(id);
+    await d.foreground();
+    assertEqual(d.announcements(), [], "all ended");
+  });
+
+  await check("an announcement ended while the device was offline stays until a launch response says otherwise", async () => {
+    const id = await publish({ title: "Offline", body: "Stays.", platform });
+    await d.foreground();
+    await end(id);
+    // No launch response reaches the device: it keeps what it has. The app hides it once its endsAt passes.
+    assertEqual(d.announcements().map((a) => a.id), [id], "kept without a launch response");
+    await d.foreground();
+    assertEqual(d.announcements(), [], "gone with the next response");
+    await end(ids[1] as string);
+  });
 }
 
 /** v4 behaviours: per-event validation, binary version guard, Torq.reportError, 24 h hash window, insights rates. */

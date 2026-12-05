@@ -739,9 +739,14 @@ state.json
                                       // oldest dropped; JS counts an entry for
                                       // 24 h, see "Native verification"
   "events":   [ <event>, ... ],       // at most 200, oldest dropped
-  "lastActiveDay": "YYYY-MM-DD" | null   // set when native queues `active`
+  "lastActiveDay": "YYYY-MM-DD" | null,  // set when native queues `active`
+  "announcements": [ <announcement>, ... ],      // left out while empty; at most 3
+  "dismissedAnnouncements": [ "<id>", ... ]      // left out while empty; at most 50, oldest dropped
 }
 ```
+
+An `<announcement>` is `{ id, title, body, url?, endsAt? }`, as in the launch response. The two announcement fields are
+kept apart from the update fields: see "Announcements on the device".
 
 Two values live in process memory only and are never written to `state.json`:
 
@@ -762,7 +767,8 @@ state with a new `installId`, and the embedded bundle loads.
 
 1.  If `binaryKey` differs from the running binary: delete `updates/`, set
     `current`, `previous`, `pending`, `binaryFrameworkId` to null and `failed`
-    and `rejected` to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`.
+    and `rejected` to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`, `announcements` and
+    `dismissedAnnouncements`.
 2.  If `pending` is set: if `current` is confirmed, `previous = current`. Then
     `current = pending` with `confirmed = false`, `attempts = 0`; clear
     `pending`.
@@ -920,6 +926,8 @@ not break compilation. It does depend on the private call order above.
 ```text
 <TorqProvider><App/></TorqProvider>
 useTorq(): { currentUpdateId: string | null, isEmbedded: boolean }
+useTorqAnnouncements(): { items: Announcement[], dismiss(id: string): void }
+<TorqAnnouncementBanner scheme?="light" | "dark" />   // optional
 Torq.reload(): void      // NitroModulesProxy.getHybridClass('renderer.Application').reloadRuntime()
 Torq.reportError(error: unknown): void   // for the app's own error boundaries
 ```
@@ -981,6 +989,46 @@ does this once per JavaScript runtime:
     On `rollBackToEmbedded`: calls `resetToEmbedded()`.
 6.  Ignores network errors.
 
+Before step 5, on any answer, JavaScript calls `setAnnouncements` with the
+response's `announcements` as JSON, or `[]` when the field is left out (so
+announcements that ended, and answers from a server older than announcements,
+clear the stored ones). A field that is present and not a list is ignored. A
+request that fails stores nothing, so the last announcements stay. This call has
+its own try/catch: an error in it cannot change step 5.
+
+#### Announcements on the device
+
+Native keeps the announcements of the last launch response in `state.json`, and
+the ids the user dismissed. This code does not read or write any update field,
+nothing in it throws, and an error in it never changes an update check, a
+verification or a rollback.
+
+*   `setAnnouncements(json)` parses a JSON array. An item is kept when `id`,
+    `title` and `body` are non-empty strings (`url` and `endsAt` are kept when
+    they are strings); other items are skipped, a repeated id keeps its first,
+    and at most 3 are kept. Text that is not a JSON array changes nothing. The
+    list is replaced, and a dismissed id whose announcement is not in the new
+    list is dropped, so an announcement that stops being sent and comes back
+    shows again.
+*   `dismissAnnouncement(id)` adds the id (ignored when empty or already there),
+    keeping at most 50, oldest dropped.
+*   `getAnnouncements()` is the stored list minus dismissed ids, as JSON, in the
+    order the server sent (newest first). It reads nothing from the network.
+*   A `state.json` whose announcement fields cannot be read, or that has more
+    than 3 announcements, is read as empty (or its first 3) instead of being
+    replaced: the update fields still load. The fields are left out of the file
+    while empty, so a file that never had announcements is unchanged.
+*   `useTorqAnnouncements()` reads `getAnnouncements()` and hides the ones whose
+    `endsAt` has passed (the device clock, read when the list is read: when the
+    hook mounts, after a launch response and after a dismissal). `dismiss(id)`
+    calls `dismissAnnouncement`. `TorqProvider` refreshes the hook's list after
+    storing a launch response's announcements.
+*   `<TorqAnnouncementBanner />` shows the first item. Its look is the values in
+    `src/banner-style.ts`, which the console's preview imports as
+    `nitro-ui-torq/banner-style`. It is built from NitroUI's host elements by name
+    and reaches its native classes through `NitroModulesProxy`, as the rest of
+    Torq does, so it adds no NitroUI import.
+
 Native `reportEvent(eventJson)`: JavaScript sends `{ "event": <type>,
 "updateId"?: string, "reason"?: string }`. Native fills `id` (a new UUID) and
 `day` (today, UTC), and writes `event` as the queued event's `type`. If
@@ -1027,6 +1075,9 @@ static stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer,
                    frameworkId: string): string
 static resetToEmbedded(): void
 static hasFont(name: string): boolean
+static getAnnouncements(): string               // stored, not dismissed: a JSON array
+static setAnnouncements(json: string): void     // the launch response's list; at most 3 kept
+static dismissAnnouncement(id: string): void
 ```
 
 All methods run on the main thread. `stageUpdate` hashes and verifies the

@@ -169,7 +169,41 @@ The server sends the announcements that match a device in the `announcements` fi
 
 Each announcement in the response is `{ id, title, body, url?, endsAt? }`: `url` is an `https:` link and is left out when there is none, and `endsAt` is left out when the announcement has no end. The field is left out when nothing matches, and an error while the server reads announcements never fails a launch.
 
-This version of `nitro-ui-torq` does not read the field yet, so nothing appears in an app until a release that does, and older SDKs will keep ignoring it. Publishing an announcement before then changes nothing on a device.
+Announcements need an app built with an SDK that reads them. Older SDKs ignore the field, so publishing one changes nothing in an app until it ships a build with this version of `nitro-ui-torq`.
+
+### Show them in the app
+
+`nitro-ui-torq` shows nothing by itself. Add the banner where you want it, or draw your own from the hook.
+
+```tsx
+import { TorqAnnouncementBanner, useTorqAnnouncements } from 'nitro-ui-torq'
+
+// The default look: one card with the newest announcement. It renders nothing when there is none.
+<TorqAnnouncementBanner />
+
+// Or your own:
+function Notices() {
+  const { items, dismiss } = useTorqAnnouncements()
+  return items.map((item) => (
+    <Notice key={item.id} title={item.title} body={item.body} url={item.url} onClose={() => dismiss(item.id)} />
+  ))
+}
+```
+
+`useTorqAnnouncements()` returns `{ items: Announcement[], dismiss(id: string): void }`. `items` is newest first, at most 3, and holds only announcements that have not been dismissed and have not ended. It updates when a launch response brings new ones.
+
+- **Storage.** The device keeps the announcements of its last launch response, and the ids it dismissed, in the same file as the update state. A launch that fails (offline, a server error) changes nothing, so the last announcements stay available offline. The next launch response replaces them, so an announcement you ended is gone after the device's next launch, not at once.
+- **`endsAt`.** The hook hides an announcement once its `endsAt` has passed on the device's clock, even if the device has not launched since. It checks when the hook mounts and after each launch response or dismissal.
+- **Dismissing.** `dismiss(id)` hides the announcement now and on later launches. The device forgets a dismissal once the server stops sending that announcement, so one that comes back later shows again. A device remembers at most 50 dismissals.
+- **Failures.** Announcements never affect updates. If the device cannot read or store them, it shows none, and checking for updates, verification and rollback behave as usual.
+
+### The default banner
+
+`<TorqAnnouncementBanner />` shows the first item as a rounded card with a 1 pt border, in the system font and in the system's light or dark colours (pass `scheme="light"` or `scheme="dark"` to choose). The title is 15/20 at weight 600 and the body is 13/18, up to 2 and 4 lines. When the announcement has a link, the card also shows the link's host in 13/18 at weight 500, and tapping the card opens the link in the browser. A 44 pt close button at the right dismisses the announcement, and the next one, if any, takes its place. The banner fills the width you give it and has no shadow, no animation and no safe-area handling: place it inside your layout.
+
+The exact values (radius 14 with continuous corners, 14 pt left padding, 12 pt vertical padding, the colours of both schemes) are in `nitro-ui-torq/banner-style`, which the console's announcement preview draws from.
+
+The banner is built from NitroUI's own `View` and `Text` host elements by name, with no NitroUI import, so it adds nothing to your app's [framework chunk](/docs/framework-pin), as the rest of Torq does. NitroUI 0.3.0 has no accessibility props yet, so the banner has no screen reader label: if that matters for your app, draw your own from `useTorqAnnouncements()`.
 
 ## Framework ids
 

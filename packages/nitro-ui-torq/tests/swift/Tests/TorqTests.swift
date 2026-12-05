@@ -24,6 +24,7 @@ final class VectorTests: XCTestCase {
   func testBeginLaunchVectors() throws { try run("begin-launch") }
   func testOperationVectors() throws { try run("operations") }
   func testStageUpdateVectors() throws { try run("stage-update") }
+  func testAnnouncementVectors() throws { try run("announcements") }
 
   private func run(_ name: String) throws {
     let file = try XCTUnwrap(readJSON(vectorsDirectory.appendingPathComponent("\(name).json")) as? [String: Any])
@@ -79,6 +80,11 @@ final class VectorTests: XCTestCase {
 
     for step in vector["steps"] as! [[String: Any]] {
       let result: Any? = perform(step, on: store)
+      if let expected = step["returnsJson"] {
+        let text = try XCTUnwrap(result as? String, "\(name): \(step["op"]!) should return text")
+        let actual = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        XCTAssertEqual(actual as? NSArray, expected as? NSArray, "\(name): \(step["op"]!) return value")
+      }
       if let expected = step["returns"] {
         if expected is NSNull {
           XCTAssertNil(result, "\(name): \(step["op"]!) should return nil")
@@ -133,6 +139,17 @@ final class VectorTests: XCTestCase {
       store.dropEvents(String(decoding: data, as: UTF8.self))
     case "resetToEmbedded":
       store.resetToEmbedded()
+    case "setAnnouncements":
+      if let text = step["json"] as? String {
+        store.setAnnouncements(text)
+      } else {
+        let data = try! JSONSerialization.data(withJSONObject: step["items"]!, options: [.fragmentsAllowed])
+        store.setAnnouncements(String(decoding: data, as: UTF8.self))
+      }
+    case "dismissAnnouncement":
+      store.dismissAnnouncement(step["id"] as! String)
+    case "getAnnouncements":
+      return store.announcementsJson()
     case "stageUpdate":
       let bundle = Data(base64Encoded: step["bundleBase64"] as! String) ?? Data()
       return store.stageUpdate(

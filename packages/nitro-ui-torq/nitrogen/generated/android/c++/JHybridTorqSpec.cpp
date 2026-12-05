@@ -68,6 +68,22 @@ namespace margelo::nitro::torq {
     return __result;
   }
 
+  jni::local_ref<jni::JString> JHybridTorqSpec::getAnnouncements() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getAnnouncements_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  void JHybridTorqSpec::setAnnouncements(const jni::local_ref<jni::JString>& json) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<jni::JString> /* json */)>("setAnnouncements_cxx");
+    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), json);
+  }
+
+  void JHybridTorqSpec::dismissAnnouncement(const jni::local_ref<jni::JString>& id) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<jni::JString> /* id */)>("dismissAnnouncement_cxx");
+    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), id);
+  }
+
   const std::shared_ptr<const HybridClass>& JHybridTorqSpec::Class::get() {
     static const auto hybridClass = HybridClass::create<Class>([](HybridClass& clazz) {
       clazz.registerStaticHybridMethod("getState", &JHybridTorqSpec::getState);
@@ -79,6 +95,9 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("stageUpdate", &JHybridTorqSpec::stageUpdate);
       clazz.registerStaticHybridMethod("resetToEmbedded", &JHybridTorqSpec::resetToEmbedded);
       clazz.registerStaticHybridMethod("hasFont", &JHybridTorqSpec::hasFont);
+      clazz.registerStaticHybridMethod("getAnnouncements", &JHybridTorqSpec::getAnnouncements);
+      clazz.registerStaticHybridMethod("setAnnouncements", &JHybridTorqSpec::setAnnouncements);
+      clazz.registerStaticHybridMethod("dismissAnnouncement", &JHybridTorqSpec::dismissAnnouncement);
     });
     return hybridClass;
   }

@@ -26,6 +26,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./banner-style": "./src/banner-style.ts",
     "./package.json": "./package.json"
   },
   "imports": {

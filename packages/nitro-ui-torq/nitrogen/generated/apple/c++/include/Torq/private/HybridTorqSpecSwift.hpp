@@ -67,6 +67,9 @@ namespace margelo::nitro::torq {
     static swift::String stageUpdate(const swift::String& manifest, const swift::String& signature, const ArrayBuffer& bundle, const swift::String& frameworkId);
     static void resetToEmbedded();
     static bool hasFont(const swift::String& name);
+    static swift::String getAnnouncements();
+    static void setAnnouncements(const swift::String& json);
+    static void dismissAnnouncement(const swift::String& id);
 
   protected:
     const std::shared_ptr<const HybridClass>& getHybridClass() override {
