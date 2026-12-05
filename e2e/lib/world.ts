@@ -16,6 +16,16 @@ export interface InsightRow {
 }
 
 /** What the harness does to the server as a developer: publish, roll out, roll back, read insights. */
+/** What `torq rollout` can do: raise the percentage, or one of its flags. */
+export type RolloutChange = { percent: number } | "pause" | "unpause" | "stop" | "resume";
+
+const PATCH_FOR = {
+  pause: { paused: true },
+  unpause: { paused: false },
+  stop: { enabled: false },
+  resume: { enabled: true },
+} as const;
+
 export interface World {
   readonly mode: "cli" | "synthetic";
   readonly appId: string;
@@ -28,7 +38,7 @@ export interface World {
   rollbackPlain(platform: Platform): Promise<void>;
   rollbackTo(platform: Platform, id: string): Promise<void>;
   rollbackEmbedded(platform: Platform): Promise<void>;
-  rollout(id: string, change: { percent: number } | "stop" | "resume"): Promise<void>;
+  rollout(id: string, change: RolloutChange): Promise<void>;
   releases(platform: Platform): Promise<Release[]>;
   insights(platform: Platform): Promise<InsightRow[]>;
 }
@@ -149,8 +159,8 @@ export class CliWorld extends HttpWorld implements World {
   async rollbackEmbedded(platform: Platform): Promise<void> {
     await this.mustTorq(["rollback", "--platform", platform, "--embedded"]);
   }
-  async rollout(id: string, change: { percent: number } | "stop" | "resume"): Promise<void> {
-    const flag = change === "stop" ? ["--stop"] : change === "resume" ? ["--resume"] : ["--percent", String(change.percent)];
+  async rollout(id: string, change: RolloutChange): Promise<void> {
+    const flag = typeof change === "string" ? [`--${change}`] : ["--percent", String(change.percent)];
     await this.mustTorq(["rollout", id, ...flag]);
   }
 }
@@ -234,7 +244,8 @@ export class SyntheticWorld extends HttpWorld implements World {
   private patch(id: string, body: object): Promise<unknown> {
     return adminJson(this.server, `/v1/admin/releases/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   }
-  async rollout(id: string, change: { percent: number } | "stop" | "resume"): Promise<void> {
-    await this.patch(id, change === "stop" ? { enabled: false } : change === "resume" ? { enabled: true } : { rolloutPercent: change.percent });
+  async rollout(id: string, change: RolloutChange): Promise<void> {
+    const body = typeof change === "object" ? { rolloutPercent: change.percent } : PATCH_FOR[change];
+    await this.patch(id, body);
   }
 }

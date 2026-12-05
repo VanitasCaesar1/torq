@@ -1,6 +1,6 @@
 ---
 title: Rollouts and rollbacks
-description: "Roll an update out to a percentage of devices, stop it, and go back."
+description: "Roll an update out to a percentage of devices, pause it, stop it, and go back."
 ---
 
 ## Staged rollout
@@ -16,8 +16,27 @@ A device is in a release's rollout when a stable hash of its install id and the 
 | Command | Effect |
 | --- | --- |
 | `torq rollout <id> --percent <n>` | Raise the rollout. It can only increase. A lower value is refused (`rollout_decrease`), even if another request raises it at the same moment. The same value changes nothing. |
-| `torq rollout <id> --stop` | Disable the release. |
-| `torq rollout <id> --resume` | Enable it again. |
+| `torq rollout <id> --pause` | Pause the release. See [Pause or stop](#pause-or-stop). |
+| `torq rollout <id> --unpause` | Offer a paused release to its rollout again. |
+| `torq rollout <id> --stop` | Stop the release. |
+| `torq rollout <id> --resume` | Re-enable a stopped release. |
+
+## Pause or stop
+
+A release is live, paused or stopped. `torq releases` shows the state.
+
+| State | Who gets the release |
+| --- | --- |
+| Live | The devices in its rollout. |
+| Paused | Only devices that already run it or have it staged. No new device is offered it. |
+| Stopped | No one. Devices on it move to the next eligible release, or to the embedded bundle, at their next launch. |
+
+Pause is for holding a rollout while you look at the numbers. Nothing is taken away from the devices that already have the update. A newer live release still reaches every device in its rollout, including the ones on the paused release. Stop is for a release that should not run at all.
+
+- A rollout raise works in every state. It does not unpause: while the release is paused, the new percentage applies once you unpause.
+- `--pause` on a paused release and `--unpause` on a live one change nothing. `--pause` on a stopped release is refused (`conflict`); re-enable it first.
+- `--resume` makes a stopped or paused release live.
+- A stopped release that was paused stays marked as paused, but the mark has no effect.
 
 ## Roll back
 
@@ -30,18 +49,18 @@ bunx torq rollback --platform ios --embedded
 | Command | Result |
 | --- | --- |
 | `torq rollback` | Disables the newest enabled release. Devices go to the next eligible release, or to the embedded bundle if there is none. |
-| `torq rollback --to <id>` | Disables every release newer than `<id>` and enables `<id>`. |
+| `torq rollback --to <id>` | Disables every release newer than `<id>`, paused or not, and makes `<id>` live (enabled and not paused). |
 | `torq rollback --embedded` | Disables every release on the channel and platform. Every device goes to the embedded bundle. |
 
 `--platform` is required. `--channel` defaults to the one in `torq.json`.
 
-Each release records when its rollout or enabled flag last changed. A request that changes nothing, such as stopping a release that is already stopped, leaves that time alone.
+Each release records when its rollout, enabled or paused state last changed. A request that changes nothing, such as stopping a release that is already stopped, leaves that time alone.
 
 Devices act on a rollback at their next launch. A device that already downloaded the rolled-back release but has not run it yet drops it too.
 
 ## How the server chooses
 
-On each launch the server picks the target: the first eligible release among the 20 newest enabled releases for the app, platform, channel and framework id. A release is eligible when the device has not failed it and its rollout includes the device. It compares the target with the bundle the device will run next.
+On each launch the server picks the target: the first eligible release among the 20 newest live releases (enabled and not paused) for the app, platform, channel and framework id. A release is eligible when the device has not failed it and its rollout includes the device. It compares the target with the bundle the device will run next. A paused release is the answer only for a device that already runs it or has it staged.
 
 | Target | Device runs next | Answer |
 | --- | --- | --- |
@@ -50,7 +69,7 @@ On each launch the server picks the target: the first eligible release among the
 | release X | X | nothing to do |
 | release X | anything else | update to X |
 
-Only the 20 newest enabled releases are ever served. Disable old releases, or use `torq rollback --to <id>` to make an older release the newest enabled one.
+Only the 20 newest live releases are ever served. Stop old releases, or use `torq rollback --to <id>` to make an older release the newest live one.
 
 ## Rollbacks and your data
 

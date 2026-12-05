@@ -8,6 +8,8 @@ export interface CommandSpec {
   summary: string;
   options: Record<string, OptionSpec>;
   positionals: number;
+  /** Extra lines for `torq <command> --help`. */
+  notes?: readonly string[];
 }
 
 const platform: OptionSpec = { type: "string" };
@@ -58,9 +60,22 @@ export const COMMANDS = {
     positionals: 0,
   },
   rollout: {
-    usage: "torq rollout <releaseId> (--percent <n> | --stop | --resume)",
-    summary: "Raise, stop or resume a rollout",
-    options: { percent: { type: "string" }, stop: { type: "boolean" }, resume: { type: "boolean" } },
+    usage: "torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop | --resume)",
+    summary: "Raise a rollout, pause or unpause it, or stop or re-enable a release",
+    notes: [
+      "--percent <n>   raise the rollout (it can only go up)",
+      "--pause         offer the release to no new device; devices that run or staged it keep it",
+      "--unpause       offer a paused release to its rollout again",
+      "--stop          offer it to no one; devices on it move on at their next launch",
+      "--resume        re-enable a stopped release",
+    ],
+    options: {
+      percent: { type: "string" },
+      pause: { type: "boolean" },
+      unpause: { type: "boolean" },
+      stop: { type: "boolean" },
+      resume: { type: "boolean" },
+    },
     positionals: 1,
   },
   rollback: {
@@ -92,7 +107,7 @@ export function topLevelHelp(): string {
 
 export function commandHelp(name: CommandName): string {
   const spec: CommandSpec = COMMANDS[name];
-  return `${spec.summary}\n\nUsage: ${spec.usage}`;
+  return `${spec.summary}\n\nUsage: ${spec.usage}${spec.notes ? `\n\n${spec.notes.join("\n")}` : ""}`;
 }
 
 export interface ParsedCommand {

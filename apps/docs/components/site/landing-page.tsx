@@ -37,7 +37,7 @@ function Why() {
       icon: 'rollout',
       title: 'Rollouts you control',
       detail:
-        'Start at 10%, raise it, pause it, resume it. Raising only adds devices, so nobody flips between versions.',
+        'Start at 10%, raise it, pause it, stop it. Raising only adds devices, so nobody flips between versions.',
     },
     {
       icon: 'signed',

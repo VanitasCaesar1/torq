@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { queryCandidates } from "../src/launch";
+import { NEWER_CANDIDATES_SQL, queryCandidates } from "../src/launch";
 import { admin, call, daysAgo, event, freshApp, insightRows, launch, launchBody, publish, uuidv4 } from "./helpers";
 
 describe("decision table", () => {
@@ -117,6 +117,77 @@ describe("target selection", () => {
       if (body.bundleUrl === `/v1/bundles/${full.sha256}`) served++;
     }
     expect(served).toBeGreaterThan(40);
+  });
+});
+
+function patchRelease(id: string, body: unknown): Promise<Response> {
+  return admin(`/v1/admin/releases/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+describe("a paused release", () => {
+  it("is offered to no new device, and devices that run or staged it keep it", async () => {
+    const app = freshApp();
+    const x = await publish({ appId: app });
+    expect((await patchRelease(x.id, { paused: true })).status).toBe(200);
+    // A new device (embedded, or on some other id) is not offered it.
+    expect((await launch({ appId: app })).body.action).toBe("none");
+    expect((await launch({ appId: app }, { currentUpdateId: uuidv4() })).body.action).toBe("rollBackToEmbedded");
+    // A device that runs it, or downloaded it before the pause (the device reports both as its current update).
+    expect((await launch({ appId: app }, { currentUpdateId: x.id })).body.action).toBe("none");
+    // Unpausing offers it again.
+    await patchRelease(x.id, { paused: false });
+    const { body } = await launch({ appId: app });
+    expect(body.action).toBe("update");
+    expect(body.bundleUrl).toBe(`/v1/bundles/${x.sha256}`);
+  });
+
+  it("keeps a device on an older live release there while a newer release is paused", async () => {
+    const app = freshApp();
+    const older = await publish({ appId: app });
+    const paused = await publish({ appId: app });
+    await patchRelease(paused.id, { paused: true });
+    expect((await launch({ appId: app }, { currentUpdateId: older.id })).body.action).toBe("none");
+    // A new device gets the newest live release, which is the older one.
+    const { body } = await launch({ appId: app });
+    expect(body.action).toBe("update");
+    expect(body.bundleUrl).toBe(`/v1/bundles/${older.sha256}`);
+  });
+
+  it("is replaced by a newer live release for everyone in its rollout, including devices on it", async () => {
+    const app = freshApp();
+    const paused = await publish({ appId: app });
+    await patchRelease(paused.id, { paused: true });
+    const newer = await publish({ appId: app });
+    for (const current of [null, paused.id]) {
+      const { body } = await launch({ appId: app }, { currentUpdateId: current });
+      expect(body.action).toBe("update");
+      expect(body.bundleUrl).toBe(`/v1/bundles/${newer.sha256}`);
+    }
+    // The newer release's rollout still decides: a device outside it stays on the paused release.
+    await patchRelease(newer.id, { enabled: false });
+    expect((await launch({ appId: app }, { currentUpdateId: paused.id })).body.action).toBe("none");
+  });
+
+  it("does not let a newer paused release hide the live one under it from a device in a 10% rollout", async () => {
+    const app = freshApp();
+    const live = await publish({ appId: app });
+    const paused = await publish({ appId: app, rolloutPercent: 10 });
+    await patchRelease(paused.id, { paused: true });
+    for (let i = 0; i < 20; i++) {
+      const { body } = await launch({ appId: app });
+      expect(body.bundleUrl).toBe(`/v1/bundles/${live.sha256}`);
+    }
+  });
+
+  it("moves devices off a stopped release even if it was paused first, and back on re-enable", async () => {
+    const app = freshApp();
+    const x = await publish({ appId: app });
+    await patchRelease(x.id, { paused: true });
+    await patchRelease(x.id, { enabled: false });
+    expect((await launch({ appId: app }, { currentUpdateId: x.id })).body.action).toBe("rollBackToEmbedded");
+    expect((await launch({ appId: app })).body.action).toBe("none");
+    await patchRelease(x.id, { enabled: true });
+    expect((await launch({ appId: app })).body.action).toBe("update");
   });
 });
 
@@ -368,5 +439,30 @@ describe("launch query cost (A7)", () => {
     const unknownResult = await queryCandidates(env as never, unknown);
     expect(unknownResult.results).toHaveLength(0);
     expect(unknownResult.meta.rows_read).toBeLessThanOrEqual(4);
+  });
+
+  it("still reads at most 23 rows with the 5 newest releases paused, and offers none of them", async () => {
+    const app = freshApp();
+    for (let i = 0; i < 25; i++) await publish({ appId: app });
+    const pausedIds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const { id } = await publish({ appId: app });
+      expect((await patchRelease(id, { paused: true })).status).toBe(200);
+      pausedIds.push(id);
+    }
+    const result = await queryCandidates(env as never, launchBody({ appId: app }));
+    expect(result.results).toHaveLength(20);
+    expect(result.results.filter((r) => pausedIds.includes(r.id))).toEqual([]);
+    expect(result.meta.rows_read).toBeLessThanOrEqual(23);
+  });
+
+  it("answers the first read from releases_target_v2", async () => {
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${NEWER_CANDIDATES_SQL}`)
+      .bind("app", "ios", "production", "f", "app", "ios", "f", "1.0.0")
+      .all<{ detail: string }>();
+    const details = plan.results.map((r) => r.detail);
+    // The index covers the whole filter and the order, so there is no scan of `releases` and no sort step.
+    expect(details.some((d) => /SEARCH releases USING (COVERING )?INDEX releases_target_v2 \(app_id=\? AND platform=\? AND channel=\? AND framework_id=\? AND enabled=\? AND paused=\? AND seq>\?\)/.test(d))).toBe(true);
+    expect(details.some((d) => /USE TEMP B-TREE/.test(d))).toBe(false);
   });
 });

@@ -410,8 +410,8 @@ dependencies and none of the console's code.
 
 #### Choosing the response
 
-The **target** is the first eligible release among the 20 newest enabled
-releases (highest `seq` first) for (appId, platform, channel, frameworkId). A
+The **target** is the first eligible release among the 20 newest live releases
+(enabled and not paused, highest `seq` first) for (appId, platform, channel, frameworkId). A
 release is eligible when it is not in `failedUpdateIds`, it is newer than this
 binary version (`seq` greater than the `binaries` row's `min_seq`, the newest
 release `seq` when the binary version was first seen; a binary version never
@@ -424,6 +424,16 @@ device is in a release's rollout when
 `parseInt(sha256Hex(installId + ":" + releaseId).slice(0, 8), 16) % 100 <
 rolloutPercent`. Hashing with the release id picks an independent subset of
 devices for each release, and raising the percentage only adds devices.
+
+A release is in one of three states. **Live** (`enabled = 1`, `paused = 0`) is
+offered to the devices in its rollout. **Paused** (`enabled = 1`, `paused = 1`)
+is offered to no new device, but a device whose `currentUpdateId` is that
+release (running it, or having it staged) keeps it, because the second read
+below does not look at `paused`. A newer live release still reaches every
+device in its rollout, including the ones on the paused release. **Stopped**
+(`enabled = 0`, with `paused` kept but without effect) is offered to no one, and
+devices on it move on at their next launch. The decision table below is the same
+for all three.
 
 The device's `currentUpdateId` is the bundle it runs next: `pending?.id ??
 current?.id`, or null for the embedded bundle. The server compares the target
@@ -464,15 +474,25 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
 *   `GET /v1/admin/releases?appId&platform&channel&limit` (limit default 20,
     max 100), newest first.
 *   `PATCH /v1/admin/releases/:id` with `{ "rolloutPercent"?: int, "enabled"?:
-    bool }`. `rolloutPercent` may only increase: a raise is one conditional
+    bool, "paused"?: bool }`. `rolloutPercent` may only increase: a raise is one conditional
     `UPDATE ... WHERE rollout_percent < ?`, so overlapping requests leave the
     largest value, and a lower value is refused with `rollout_decrease` even
     when it loses a race. An equal value is a no-op. `enabled: true` is allowed
-    and re-enables a release. A change sets `releases.updated_at`; a request that
-    changes nothing leaves it alone.
+    and re-enables a release: it sets `enabled = 1` and `paused = 0`, and does
+    nothing to a release that is live. `enabled: false` stops it and keeps
+    `paused`. `paused: true` pauses a live or paused release (on a paused one it
+    does nothing and answers 200) and is refused with 409 `conflict` on a
+    stopped one; `paused: false` unpauses any release and leaves `enabled`
+    alone. A rollout raise never unpauses, and works in every state. A body with
+    several fields is checked as a whole before anything is written (a lower
+    `rolloutPercent`, or `paused: true` on a release that would be stopped, writes
+    nothing), then its statements run in one batch: rollout, `enabled`, `paused`.
+    A change sets `releases.updated_at`; a request that changes nothing leaves it
+    alone.
 *   `POST /v1/admin/rollback` with `{ appId, platform, channel, to?: releaseId
     }`. With `to`: disables every release on that channel and platform with a
-    higher `seq` than `to`, and enables `to`. Without `to`: disables every
+    higher `seq` than `to` (paused or not), and makes `to` live (`enabled = 1`,
+    `paused = 0`). Without `to`: disables every
     release on that channel and platform, so devices go back to the embedded
     bundle. Both forms set `updated_at` on each release they change. The CLI's
     `torq rollback --to <id>` sends `to`, and
@@ -504,7 +524,7 @@ afterwards reach it as usual.
 
 `0003` adds `releases.updated_at` (TEXT, NULL until the release's rollout or
 `enabled` flag first changes), `releases.paused` (INTEGER NOT NULL DEFAULT 0;
-nothing reads or writes it yet) and the index `releases_target_v2` on
+the launch query and the admin `PATCH` use it) and the index `releases_target_v2` on
 `(app_id, platform, channel, framework_id, enabled, paused, seq)`. It only adds,
 so a running Worker keeps working while it is applied.
 
@@ -559,21 +579,24 @@ platform and channel.
     most 128 characters. Drop the events that fail and keep only the first 40 of
     a longer array; neither case is a 400. The update answer is always computed
     from the valid top-level fields.
-2.  Compute the answer with two reads on `releases`, run in parallel. The first: rows for (app_id,
-    platform, channel, framework_id) with `enabled = 1`, `ORDER BY seq DESC
+2.  Compute the answer with two reads on `releases`, run in parallel. The first
+    is `FROM releases INDEXED BY releases_target_v2`: rows for (app_id,
+    platform, channel, framework_id) with `enabled = 1 AND paused = 0`, `ORDER BY seq DESC
     LIMIT 20`, and the extra condition `AND seq > COALESCE((SELECT min_seq
     FROM binaries WHERE app_id=? AND platform=? AND framework_id=? AND
     binary_version=?), (SELECT COALESCE(MAX(seq), 0) FROM releases))`, in the
     same statement. A binary version not seen before compares against the
     newest `seq`, so it reads about nothing and gets no update on its first
     launch. The Worker picks the first row that is not in `failedUpdateIds` and
-    whose rollout includes the device. A release more than 20 enabled releases
+    whose rollout includes the device. A release more than 20 live releases
     back is never served. The `seq` bound sits last in the index
-    `releases_target`, so the query reads at most 20 release rows plus the one
+    `releases_target_v2`, which the query names, so a paused release costs
+    nothing extra, so the query reads at most 20 release rows plus the one
     `binaries` row, for a known and an unknown binary version alike, and the
     read cost of a launch does not grow as releases pile up. The second reads the device's `currentUpdateId` by primary key (with the
-    same app, platform, channel, framework id and `enabled = 1`), so a running
-    update below the floor stays a candidate. Together they read at most about
+    same app, platform, channel, framework id and `enabled = 1`, and no check of
+    `paused`), so a running update below the floor, or a paused one, stays a
+    candidate. Together they read at most about
     22 rows.
 3.  In one `DB.batch`: `INSERT OR IGNORE INTO binaries ... SELECT ..., now,
     COALESCE(MAX(seq), 0) FROM releases` (`first_seen` = now, `min_seq` = the
@@ -1034,8 +1057,10 @@ string }`.
     `framework pin:` current, missing, not imported by the entry, or stale (the
     `// pinned:` header names other versions than the installed ones).
 *   `torq releases [--platform] [--channel] [--limit 20]`: a table of id,
-    platform, created, rollout, enabled, message.
-*   `torq rollout <releaseId> (--percent <n> | --stop | --resume)`.
+    platform, created, rollout, state (live, paused or stopped), message.
+*   `torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop |
+    --resume)`: `--pause` and `--unpause` send `paused`; `--stop` and
+    `--resume` keep their meaning, and `--resume` re-enables a stopped release.
 *   `torq rollback --platform <p> [--channel <c>] [--to <releaseId> | --embedded]`:
     *   With no flag, disables the newest enabled release for the channel and
         platform (`PATCH` with `enabled: false`), so devices fall to the next
@@ -1488,7 +1513,14 @@ unknown release are dropped; embedded events go to the synthetic id.
     published after is. `min_seq` is the global newest `seq` at first sight.
 *   With 25 enabled releases for one framework id and a known binary version, the
     launch target query's `meta.rows_read` is at most about 21 (the workerd test
-    measures 21), and for an unknown binary version it is small.
+    measures 21), and for an unknown binary version it is small. The bound holds
+    with the 5 newest releases paused, and `EXPLAIN QUERY PLAN` shows the first
+    read searching `releases_target_v2` with no temporary sort.
+*   A paused release is not offered to a new device, and a device whose
+    `currentUpdateId` is that release keeps it (`none`); a newer live release
+    reaches both. Each row of the state and action tables (raise, pause,
+    unpause, stop, re-enable, roll back to a release) is a test, including the
+    409 for pausing a stopped release and a combined body that is refused whole.
 
 ### Phase 3: CLI
 

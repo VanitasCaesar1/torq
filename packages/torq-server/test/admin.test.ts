@@ -349,6 +349,291 @@ describe("updated_at and paused", () => {
   });
 });
 
+/** [enabled, paused] of a release, as the API shows it. */
+async function state(id: string): Promise<[number, number]> {
+  const row = await stored(id);
+  return [row.enabled, row.paused];
+}
+
+describe("release states and actions", () => {
+  const LIVE: [number, number] = [1, 0];
+  const PAUSED: [number, number] = [1, 1];
+  const STOPPED: [number, number] = [0, 0];
+  const STOPPED_PAUSED: [number, number] = [0, 1];
+
+  /** A release put into one of the four stored states (a stopped release may or may not keep `paused`). */
+  async function releaseIn(target: [number, number], rolloutPercent = 40): Promise<{ app: string; id: string }> {
+    const app = freshApp();
+    const { id } = await publish({ appId: app, rolloutPercent });
+    if (target[1] === 1) await patch(id, { paused: true });
+    if (target[0] === 0) await patch(id, { enabled: false });
+    expect(await state(id)).toEqual(target);
+    await tick();
+    return { app, id };
+  }
+
+  const statesTable: { name: string; from: [number, number] }[] = [
+    { name: "live", from: LIVE },
+    { name: "paused", from: PAUSED },
+    { name: "stopped", from: STOPPED },
+    { name: "stopped with paused kept", from: STOPPED_PAUSED },
+  ];
+
+  describe("raise rollout: any state, never unpauses, never lowers", () => {
+    for (const { name, from } of statesTable) {
+      it(`on a ${name} release sets the percentage and keeps enabled and paused`, async () => {
+        const { id } = await releaseIn(from);
+        const before = (await stored(id)).updated_at;
+        const response = await patch(id, { rolloutPercent: 70 });
+        expect(response.status).toBe(200);
+        expect(await state(id)).toEqual(from);
+        expect((await stored(id)).rollout_percent).toBe(70);
+        expect((await stored(id)).updated_at).not.toBe(before);
+        const lower = await patch(id, { rolloutPercent: 60 });
+        expect(lower.status).toBe(409);
+        expect(await errorCode(lower)).toBe("rollout_decrease");
+      });
+    }
+
+    it("takes effect after unpause: a paused release's new percentage applies once it is live again", async () => {
+      const { app, id } = await releaseIn(PAUSED, 1);
+      await patch(id, { rolloutPercent: 100 });
+      expect((await launch({ appId: app })).body.action).toBe("none");
+      await patch(id, { paused: false });
+      expect((await launch({ appId: app })).body.action).toBe("update");
+    });
+  });
+
+  describe("pause: live or paused; a stopped release is refused", () => {
+    it("on a live release sets paused, stamps updated_at and returns the state", async () => {
+      const { id } = await releaseIn(LIVE);
+      const response = await patch(id, { paused: true });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { release: { enabled: boolean; paused: boolean; updatedAt: string | null } };
+      expect(body.release).toMatchObject({ enabled: true, paused: true });
+      expect(body.release.updatedAt).toBe((await stored(id)).updated_at);
+      expect(body.release.updatedAt).not.toBeNull();
+      expect(await state(id)).toEqual(PAUSED);
+    });
+
+    it("on a paused release does nothing and returns 200", async () => {
+      const { id } = await releaseIn(PAUSED);
+      const before = await stored(id);
+      const response = await patch(id, { paused: true });
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as { release: { paused: boolean } }).release.paused).toBe(true);
+      expect(await stored(id)).toEqual(before);
+    });
+
+    for (const { name, from } of [
+      { name: "stopped", from: STOPPED },
+      { name: "stopped with paused kept", from: STOPPED_PAUSED },
+    ]) {
+      it(`on a ${name} release gets 409 conflict and writes nothing`, async () => {
+        const { id } = await releaseIn(from);
+        const before = await stored(id);
+        const response = await patch(id, { paused: true });
+        expect(response.status).toBe(409);
+        expect(await errorCode(response)).toBe("conflict");
+        expect(await stored(id)).toEqual(before);
+      });
+    }
+  });
+
+  describe("unpause: any state", () => {
+    it("on a paused release makes it live", async () => {
+      const { id } = await releaseIn(PAUSED);
+      expect((await patch(id, { paused: false })).status).toBe(200);
+      expect(await state(id)).toEqual(LIVE);
+      expect((await stored(id)).updated_at).not.toBeNull();
+    });
+
+    it("on a live or stopped release does nothing and returns 200", async () => {
+      for (const from of [LIVE, STOPPED]) {
+        const { id } = await releaseIn(from);
+        const before = await stored(id);
+        expect((await patch(id, { paused: false })).status).toBe(200);
+        expect(await stored(id)).toEqual(before);
+      }
+    });
+
+    it("on a stopped release that kept paused clears paused and leaves it stopped", async () => {
+      const { id } = await releaseIn(STOPPED_PAUSED);
+      expect((await patch(id, { paused: false })).status).toBe(200);
+      expect(await state(id)).toEqual(STOPPED);
+    });
+  });
+
+  describe("stop: any state", () => {
+    it("on a live release stops it", async () => {
+      const { id } = await releaseIn(LIVE);
+      expect((await patch(id, { enabled: false })).status).toBe(200);
+      expect(await state(id)).toEqual(STOPPED);
+    });
+
+    it("on a paused release keeps paused, which has no effect while stopped", async () => {
+      const { app, id } = await releaseIn(PAUSED);
+      expect((await patch(id, { enabled: false })).status).toBe(200);
+      expect(await state(id)).toEqual(STOPPED_PAUSED);
+      expect((await launch({ appId: app }, { currentUpdateId: id })).body.action).toBe("rollBackToEmbedded");
+    });
+
+    it("on a stopped release does nothing and returns 200", async () => {
+      for (const from of [STOPPED, STOPPED_PAUSED]) {
+        const { id } = await releaseIn(from);
+        const before = await stored(id);
+        expect((await patch(id, { enabled: false })).status).toBe(200);
+        expect(await stored(id)).toEqual(before);
+      }
+    });
+  });
+
+  describe("re-enable: any state", () => {
+    it("on a stopped release makes it live, and clears a kept paused", async () => {
+      for (const from of [STOPPED, STOPPED_PAUSED]) {
+        const { id } = await releaseIn(from);
+        expect((await patch(id, { enabled: true })).status).toBe(200);
+        expect(await state(id)).toEqual(LIVE);
+      }
+    });
+
+    it("on a live release does nothing and returns 200", async () => {
+      const { id } = await releaseIn(LIVE);
+      const before = await stored(id);
+      expect((await patch(id, { enabled: true })).status).toBe(200);
+      expect(await stored(id)).toEqual(before);
+    });
+
+    it("on a paused release makes it live (it is not live yet)", async () => {
+      const { id } = await releaseIn(PAUSED);
+      expect((await patch(id, { enabled: true })).status).toBe(200);
+      expect(await state(id)).toEqual(LIVE);
+    });
+  });
+
+  describe("roll back to t: any state of t", () => {
+    it("stops every newer enabled release, paused or not, and makes t live", async () => {
+      for (const from of [LIVE, PAUSED, STOPPED, STOPPED_PAUSED]) {
+        const app = freshApp();
+        const scope = { appId: app, platform: "ios", channel: "production" };
+        const t = await publish({ appId: app });
+        const newerLive = await publish({ appId: app });
+        const newerPaused = await publish({ appId: app });
+        const newerStopped = await publish({ appId: app });
+        await patch(newerPaused.id, { paused: true });
+        await patch(newerStopped.id, { enabled: false });
+        if (from[1] === 1) await patch(t.id, { paused: true });
+        if (from[0] === 0) await patch(t.id, { enabled: false });
+
+        const response = await rollbackCall({ ...scope, to: t.id });
+        expect(response.status).toBe(200);
+        expect(await state(t.id)).toEqual(LIVE);
+        expect(await state(newerLive.id)).toEqual(STOPPED);
+        expect(await state(newerPaused.id)).toEqual(STOPPED_PAUSED);
+        expect(await state(newerStopped.id)).toEqual(STOPPED);
+        // The whole channel now serves t.
+        expect((await launch({ appId: app })).body.bundleUrl).toBe(`/v1/bundles/${t.sha256}`);
+      }
+    });
+
+    it("stamps updated_at on a release it unpauses, and not on one already live", async () => {
+      const app = freshApp();
+      const live = await publish({ appId: app });
+      const paused = await publish({ appId: app });
+      await patch(paused.id, { paused: true });
+      await tick();
+      const scope = { appId: app, platform: "ios", channel: "production" };
+      await rollbackCall({ ...scope, to: live.id });
+      expect((await stored(live.id)).updated_at).toBeNull();
+      await rollbackCall({ ...scope, to: paused.id });
+      expect(await state(paused.id)).toEqual(LIVE);
+      expect(await state(live.id)).toEqual(LIVE);
+    });
+
+    it("without `to` stops every enabled release and keeps `paused` on the ones that had it", async () => {
+      const app = freshApp();
+      const a = await publish({ appId: app });
+      const b = await publish({ appId: app });
+      await patch(b.id, { paused: true });
+      await rollbackCall({ appId: app, platform: "ios", channel: "production" });
+      expect(await state(a.id)).toEqual(STOPPED);
+      expect(await state(b.id)).toEqual(STOPPED_PAUSED);
+    });
+  });
+
+  describe("combined bodies and validation", () => {
+    it("shows paused and updatedAt in create, list and patch answers", async () => {
+      const app = freshApp();
+      const { id } = await publish({ appId: app });
+      await patch(id, { paused: true });
+      const [release] = await listIdsFull(app);
+      expect(release).toMatchObject({ id, paused: true, enabled: true });
+      expect(release?.updatedAt).toBe((await stored(id)).updated_at);
+    });
+
+    it("stop and pause together is refused whole, and writes nothing", async () => {
+      const { id } = await releaseIn(LIVE);
+      const before = await stored(id);
+      const response = await patch(id, { enabled: false, paused: true });
+      expect(response.status).toBe(409);
+      expect(await errorCode(response)).toBe("conflict");
+      expect(await stored(id)).toEqual(before);
+    });
+
+    it("a refused decrease writes nothing, even when the same body pauses", async () => {
+      const { id } = await releaseIn(LIVE, 50);
+      const before = await stored(id);
+      const response = await patch(id, { rolloutPercent: 20, paused: true });
+      expect(response.status).toBe(409);
+      expect(await errorCode(response)).toBe("rollout_decrease");
+      expect(await stored(id)).toEqual(before);
+    });
+
+    it("a raise and a pause together are both applied", async () => {
+      const { id } = await releaseIn(LIVE, 10);
+      expect((await patch(id, { rolloutPercent: 60, paused: true })).status).toBe(200);
+      expect(await stored(id)).toMatchObject({ rollout_percent: 60, enabled: 1, paused: 1 });
+    });
+
+    it("re-enable and pause together on a stopped release leaves it paused, not stopped", async () => {
+      const { id } = await releaseIn(STOPPED);
+      expect((await patch(id, { enabled: true, paused: true })).status).toBe(200);
+      expect(await state(id)).toEqual(PAUSED);
+    });
+
+    it("re-enable and pause together on a paused release changes nothing", async () => {
+      const { id } = await releaseIn(PAUSED);
+      const before = await stored(id);
+      expect((await patch(id, { enabled: true, paused: true })).status).toBe(200);
+      expect(await stored(id)).toEqual(before);
+    });
+
+    it("rejects a `paused` that is not a boolean, and still rejects an empty body", async () => {
+      const { id } = await releaseIn(LIVE);
+      expect((await patch(id, { paused: "yes" })).status).toBe(400);
+      expect((await patch(id, { paused: 1 })).status).toBe(400);
+      expect((await patch(id, {})).status).toBe(400);
+      expect(await state(id)).toEqual(LIVE);
+    });
+
+    it("answers 404 for a release that does not exist", async () => {
+      expect((await patch(uuidv4(), { paused: true })).status).toBe(404);
+    });
+
+    it("pausing twice at once ends paused, with both answering 200", async () => {
+      const { id } = await releaseIn(LIVE);
+      const answers = await Promise.all([patch(id, { paused: true }), patch(id, { paused: true })]);
+      expect(answers.map((r) => r.status)).toEqual([200, 200]);
+      expect(await state(id)).toEqual(PAUSED);
+    });
+  });
+});
+
+async function listIdsFull(app: string): Promise<{ id: string; enabled: boolean; paused: boolean; updatedAt: string | null }[]> {
+  const response = await admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production`);
+  return ((await response.json()) as { releases: { id: string; enabled: boolean; paused: boolean; updatedAt: string | null }[] }).releases;
+}
+
 describe("admin content type", () => {
   it("PATCH and rollback with a body that is not JSON-typed get 415 and change nothing", async () => {
     const app = freshApp();
