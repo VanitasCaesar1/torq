@@ -19,7 +19,7 @@ type Kind = 'claim' | 'recover'
 /**
  * Claim and recover are one card with two sets of words: both ask the server for registration options on load (which
  * also tells a dead link from a live one), then for a name, then for a passkey. A dead link keeps the heading and the
- * host and replaces the field and the button with one sentence and `Go to sign-in`.
+ * host and replaces the field and the button with one sentence and `Go to sign in`.
  */
 export function Claim({ kind }: { kind: Kind }) {
   const words = copy.quiet[kind]
@@ -131,7 +131,7 @@ export function Claim({ kind }: { kind: Kind }) {
           >
             {words.button}
           </Button>
-          <p className="t-secondary mt-4">{words.foot}</p>
+          <p className="t-secondary mt-4 text-balance">{words.foot}</p>
         </form>
       ) : (
         <>
@@ -139,12 +139,14 @@ export function Claim({ kind }: { kind: Kind }) {
             <CritRow>
               {dead === 'owner' ? (
                 <>
-                  {copy.quiet.claim.exists} <CommandChip command={copy.quiet.claim.existsCommand} />{' '}
+                  {copy.quiet.claim.exists}{' '}
+                  <CommandChip command={copy.quiet.claim.existsCommand} className="align-baseline leading-4" />{' '}
                   {copy.quiet.claim.existsAfter}
                 </>
               ) : (
                 <>
-                  {words.dead} <CommandChip command={words.command} /> {words.deadAfter}
+                  {words.dead} <CommandChip command={words.command} className="align-baseline leading-4" />{' '}
+                  {words.deadAfter}
                 </>
               )}
             </CritRow>

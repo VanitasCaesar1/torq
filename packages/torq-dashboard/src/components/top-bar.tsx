@@ -82,11 +82,11 @@ export function TopBar({
         {trail.length > 0 ? (
           <nav
             aria-label="Breadcrumb"
-            className="t-button ml-1 hidden min-w-0 items-center whitespace-nowrap text-muted-foreground sm:flex"
+            className="t-button hidden min-w-0 items-center whitespace-nowrap text-muted-foreground sm:flex"
           >
             {trail.map((part, index) => (
               <Fragment key={part.href}>
-                <span className="sep-lean !mx-2" aria-hidden="true" />
+                <span className={cn('sep-lean !mx-2', index === 0 && '!ml-0')} aria-hidden="true" />
                 <Link
                   href={part.href}
                   aria-current={index === trail.length - 1 ? 'page' : undefined}

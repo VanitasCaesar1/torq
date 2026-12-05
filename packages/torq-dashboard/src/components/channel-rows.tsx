@@ -13,19 +13,32 @@ import type { ProjectChannel, ProjectsResponse } from 'torq-protocol'
 /** The Projects page's grid: channel, release, state, adoption, failure rate, alert. A 16 px gap between columns. */
 const GRID = 'grid grid-cols-[minmax(180px,1.4fr)_minmax(104px,1fr)_minmax(168px,1fr)_96px_168px_96px] gap-x-4'
 
-/** Column headers: 32 px high, no fill, a 1 px bottom rule, once above the first panel. Hidden on a phone, where rows are cards. */
+/**
+ * The failures part of a phone card's data line: `0.4% failures`, `3 of 12 failures`, or nothing when no launch has
+ * been counted, so the line never ends in a bare dash.
+ */
+export function failuresPhrase(f: number, n: number): string | null {
+  if (n === 0) return null
+  const value = n < 20 ? `${f}${NBSP}of${NBSP}${n}` : formatRate((f / n) * 100)
+  return `${value}${NBSP}${copy.projects.failuresWord}`
+}
+
+/**
+ * Column headers: 32 px high, no fill, a 1 px bottom rule and 8 px above the panel, once above the first panel. The
+ * text starts 1 px in from the panel's edge, where the rows' text starts. Hidden on a phone, where rows are cards.
+ */
 export function ColumnHeader() {
   const c = copy.projects.columns
   return (
     <div
       aria-hidden="true"
-      className={`${GRID} t-label mb-0 hidden h-8 items-center border-b border-border px-4 text-muted-foreground sm:grid`}
+      className={`${GRID} t-label mb-2 hidden h-8 items-center border-b border-border px-[17px] text-muted-foreground sm:grid`}
     >
       <span>{c.channel}</span>
       <span>{c.release}</span>
       <span>{c.state}</span>
       <span className="text-right">{c.adoption}</span>
-      <span>{c.failureRate}</span>
+      <span className="pl-3">{c.failureRate}</span>
       <span>{c.alert}</span>
     </div>
   )
@@ -45,17 +58,18 @@ export function ChannelRow({ appId, channel }: { appId: string; channel: Project
     return (
       <Link
         href={href}
-        className={`${GRID} relative hidden h-11 items-center px-4 hover:bg-accent hover:no-underline sm:grid`}
+        className="relative block px-4 py-2.5 hover:bg-accent hover:no-underline sm:grid sm:h-11 sm:items-center sm:py-0"
       >
-        <span className="mono font-medium">{name}</span>
-        <span className="t-cell col-span-5 text-muted-foreground">{copy.projects.noEnabled}</span>
+        <span className={`${GRID} items-center max-sm:block`}>
+          <span className="mono font-medium">{name}</span>
+          <span className="t-secondary mt-0.5 block sm:t-cell sm:col-span-5 sm:mt-0">{copy.projects.noEnabled}</span>
+        </span>
       </Link>
     )
   }
   const { f, n } = counts(live)
   const none = noCount(live)
   const adoption = none ? copy.release.noCount : formatRate(live.adoptionPercent ?? 0)
-  const failures = n === 0 ? '—' : n < 20 ? `${f}${NBSP}of${NBSP}${n}` : formatRate((f / n) * 100)
   return (
     <Link
       href={href}
@@ -88,9 +102,13 @@ export function ChannelRow({ appId, channel }: { appId: string; channel: Project
         </span>
       </span>
       <span className="t-secondary num mt-0.5 block sm:hidden">
-        {shortId(live.releaseId)} · {none ? adoption : `${adoption}${NBSP}${copy.projects.adoptionWord}`} · {failures}
-        {NBSP}
-        {copy.projects.failuresWord}
+        {[
+          shortId(live.releaseId),
+          none ? adoption : `${adoption}${NBSP}${copy.projects.adoptionWord}`,
+          failuresPhrase(f, n),
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </span>
     </Link>
   )

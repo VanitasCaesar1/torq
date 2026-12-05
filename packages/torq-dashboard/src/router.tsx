@@ -6,26 +6,22 @@ import {
   lazyRouteComponent,
   Outlet,
 } from '@tanstack/react-router'
-import { AppShell } from '@/components/app-shell'
-import { TopBar } from '@/components/top-bar'
 import { safeNext, setUnauthorizedHandler } from '@/lib/api'
 import { Layout } from '@/routes/layout'
 import { NotFound } from '@/routes/not-found'
 import { Project } from '@/routes/project'
 import { Projects } from '@/routes/projects'
 
-/** The 404 sits in the same frame as every other page, with a bare top bar: it cannot know who is signed in. */
-function Plain({ children }: { children: React.ReactNode }) {
-  return <AppShell topBar={<TopBar />}>{children}</AppShell>
-}
+/** The 404 sits in the same frame as every other page: the layout asks for the session, so a member sees the full bar. */
+const notFound = () => (
+  <Layout>
+    <NotFound />
+  </Layout>
+)
 
 const rootRoute = createRootRoute({
   component: Outlet,
-  notFoundComponent: () => (
-    <Plain>
-      <NotFound />
-    </Plain>
-  ),
+  notFoundComponent: notFound,
 })
 
 // The quiet screens (sign-in, claim, recover) are not in the first screen's closure of the signed-in console, and the
@@ -114,11 +110,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_KIT === '1') {
 export const router = createRouter({
   routeTree: rootRoute.addChildren(routes),
   defaultPreload: 'intent',
-  defaultNotFoundComponent: () => (
-    <Plain>
-      <NotFound />
-    </Plain>
-  ),
+  defaultNotFoundComponent: notFound,
 })
 
 // A lost session goes to sign-in, and comes back to the same place afterwards.

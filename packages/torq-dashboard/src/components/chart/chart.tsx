@@ -77,6 +77,8 @@ export interface ChartProps {
   summary: string
   /** Where an alert mark goes. Without it, an alert mark does nothing on Enter. */
   alertHref?: (entry: AuditEntry) => string | null
+  /** A narrow band's "Still arriving" line under the plot. False when the page's own legend carries that row. */
+  stillRow?: boolean
 }
 
 const PATTERNS: (number[] | undefined)[] = [undefined, [4, 3], [1, 3], [8, 3, 2, 3]]
@@ -162,7 +164,19 @@ export function Chart(props: ChartProps) {
   const empty = lines.every((line) => line.values.every((v) => v === null))
 
   // The canvas is drawn again when the data, the size, the theme or the density changes, never on a pointer move.
-  const signature = JSON.stringify([days, lines, band, yMax, ticks, references, pw, ph, theme, forced])
+  const signature = JSON.stringify([
+    days,
+    lines,
+    band,
+    yMax,
+    ticks,
+    references,
+    pw,
+    ph,
+    theme,
+    forced,
+    window.devicePixelRatio,
+  ])
   const latest = useRef(props)
   latest.current = props
   useEffect(() => {
@@ -172,19 +186,21 @@ export function Chart(props: ChartProps) {
     const colors = {
       grid: token('--tq-chart-grid'),
       base: token('--tq-rule-strong'),
-      hatch: token('--tq-hatch'),
+      hatch: token('--tq-chart-hatch'),
       card: token('--card'),
       threshold: token('--tq-threshold'),
       older: token('--tq-series-older'),
     }
     const text = forced ? 'CanvasText' : null
+    // uPlot scales line widths by the pixel ratio but not dashes: a 4-3 dash is 4 CSS px on and 3 off at any density.
+    const scaled = (pattern: number[] | undefined) => pattern?.map((v) => v * ratio)
     const xs = Array.from({ length: n }, (_, i) => i)
     const data: (number | null)[][] = [xs]
     const series: uPlot.Series[] = [{}]
     const single = lines.filter((l) => !l.hidden).length === 1
     lines.forEach((line, index) => {
       const color = text ?? token(line.token)
-      const dash = forced ? PATTERNS[index % PATTERNS.length] : line.dash ? [4, 3] : undefined
+      const dash = scaled(forced ? PATTERNS[index % PATTERNS.length] : line.dash ? [4, 3] : undefined)
       const fill = single && !forced ? withAlpha(token(line.token), 0.08) : undefined
       const common = {
         stroke: color,
@@ -203,7 +219,7 @@ export function Chart(props: ChartProps) {
       }
       series.push(common)
       data.push(line.values.map((v, i) => (i <= stillStart ? v : null)))
-      series.push({ ...common, dash: [4, 3], cap: 'butt' })
+      series.push({ ...common, dash: scaled([4, 3]), cap: 'butt' })
       data.push(line.values.map((v, i) => (i >= stillStart ? v : null)))
     })
     const bands: uPlot.Band[] = []
@@ -250,6 +266,14 @@ export function Chart(props: ChartProps) {
           ctx.stroke()
         }
         ctx.restore()
+        // The band's left edge: one crisp vertical line, so the slanted lines don't end in a sawtooth.
+        const edge = crisp(x0, ratio)
+        ctx.strokeStyle = forced ? 'CanvasText' : colors.hatch
+        ctx.lineWidth = ratio
+        ctx.beginPath()
+        ctx.moveTo(edge, top)
+        ctx.lineTo(edge, top + h)
+        ctx.stroke()
       }
       // The baseline, then the previous release's level across its 14 days, under the series.
       ctx.strokeStyle = colors.base
@@ -453,7 +477,7 @@ export function Chart(props: ChartProps) {
             })
           : null}
         {!empty && bandWide ? (
-          <span className="chart-still" style={{ left: GUTTER + px(stillStart) + 8, top: LANE + 4 }}>
+          <span className="chart-still" style={{ left: GUTTER + px(stillStart) + 4, top: LANE + 4 }}>
             {copy.chart.stillArriving}
           </span>
         ) : null}
@@ -654,7 +678,7 @@ export function Chart(props: ChartProps) {
         ) : null}
       </div>
       {/* A band too narrow for its label moves the label to a line under the plot, with the days it covers. */}
-      {!empty && !bandWide && n > 1 ? (
+      {!empty && !bandWide && n > 1 && props.stillRow !== false ? (
         <p className="chart-still-row">
           <span className="swatch-hatch" aria-hidden="true" />
           {copy.chart.stillArriving}

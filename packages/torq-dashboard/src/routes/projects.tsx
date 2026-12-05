@@ -18,12 +18,14 @@ export function Projects() {
   const query = useProjects()
   const status = usePageStatus([query])
   const projects = query.data?.projects
+  // Column names sit over rows only: not over an empty or failed Panel, but they are there while loading.
+  const showColumns = projects ? projects.length > 0 : !query.isError
 
   return (
     <>
       <PageHeader title={copy.projects.title} />
       {status.stale ? <StaleRow since={status.since} onRetry={status.retry} retrying={status.retrying} /> : null}
-      <ColumnHeader />
+      {showColumns ? <ColumnHeader /> : null}
       <Region
         ready={projects !== undefined || query.isError}
         skeleton={

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useNavigate, useParams, useRouterState } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { AppShell } from '@/components/app-shell'
 import { OfflineBanner, PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
@@ -14,9 +14,10 @@ const LINKS: TopBarLink[] = [{ id: 'settings', href: '/settings' }]
 
 /**
  * The frame every signed-in screen sits in: the top bar (switcher, trail, links and account menu, from the session and
- * the projects), the offline banner, and the page. A lost session goes to sign-in and comes back afterwards.
+ * the projects), the offline banner, and the page. A lost session goes to sign-in and comes back afterwards. The 404
+ * passes itself as `children`, so it sits in the same frame.
  */
-export function Layout() {
+export function Layout({ children }: { children?: ReactNode }) {
   const me = useMe()
   const projects = useProjects()
   const online = useOnline()
@@ -113,7 +114,7 @@ export function Layout() {
           />
         </Panel>
       ) : me.data ? (
-        <Outlet />
+        (children ?? <Outlet />)
       ) : null}
     </AppShell>
   )

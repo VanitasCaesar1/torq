@@ -1,10 +1,12 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Package, Smartphone } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { ChannelDaysResponse, DashBinary, ReleaseListItem } from 'torq-protocol'
 import { Chart, ChartSkeleton, useChartGroup, type ChartLine } from '@/components/chart/chart'
 import { dayLabel } from '@/components/chart/events'
 import { ChartPanel, ChartTable } from '@/components/chart/panel'
+import { failuresPhrase } from '@/components/channel-rows'
+import { CommandChip } from '@/components/command-chip'
 import { FailureRate } from '@/components/failure-rate'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
@@ -28,6 +30,7 @@ import { usePage } from '@/lib/page'
 import { useIsPhone } from '@/lib/platform'
 import { RANGES, eventsIn, lastDays, parseRange } from '@/lib/series'
 import { usePageStatus } from '@/lib/status'
+import { cn } from '@/lib/utils'
 import { NotFound } from '@/routes/not-found'
 
 type SortKey = 'published' | 'adoption'
@@ -50,7 +53,7 @@ function SortHead({
   return (
     <TableHead
       align={align}
-      className={className}
+      className={cn(className, active && 'text-foreground')}
       aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
     >
       <button
@@ -141,11 +144,11 @@ function ReleaseTable({
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell>
-                  <Link href={`/r/${r.id}`} className="mono font-medium" title={r.id}>
+                  <Link href={`/r/${r.id}`} className="mono" title={r.id}>
                     {shortId(r.id)}
                   </Link>
                 </TableCell>
-                <TableCell className="text-muted-foreground">
+                <TableCell>
                   <RelTime at={r.createdAt} />
                 </TableCell>
                 <TableCell>
@@ -188,38 +191,42 @@ function ReleaseTable({
           </TableBody>
         </Table>
       </div>
-      <div className="flex flex-col divide-y divide-border sm:hidden">
-        {rows.map((r) => {
-          const { f, n } = counts(r.summary)
-          const none = noCount(r.summary, r.createdAt)
-          return (
-            <Link key={r.id} href={`/r/${r.id}`} className="block px-4 py-2.5 hover:bg-accent hover:no-underline">
+      <Panel className="overflow-clip sm:hidden">
+        <div className="flex flex-col divide-y divide-border">
+          {rows.map((r) => {
+            const { f, n } = counts(r.summary)
+            const none = noCount(r.summary, r.createdAt)
+            return (
+              <Link key={r.id} href={`/r/${r.id}`} className="block px-4 py-2.5 hover:bg-accent hover:no-underline">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="mono font-medium">{shortId(r.id)}</span>
+                  <StateBadge state={badgeOf(r.state)} percent={r.rolloutPercent} />
+                </span>
+                <span className="t-secondary num mt-0.5 block">
+                  <RelTime at={r.createdAt} /> ·{' '}
+                  {[
+                    none
+                      ? copy.release.noCount
+                      : `${formatRate(r.summary.adoptionPercent ?? 0)}${NBSP}${copy.projects.adoptionWord}`,
+                    failuresPhrase(f, n),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </Link>
+            )
+          })}
+          {embedded || storeVersion ? (
+            <div className="px-4 py-2.5">
               <span className="flex items-center justify-between gap-2">
-                <span className="mono font-medium">{shortId(r.id)}</span>
-                <StateBadge state={badgeOf(r.state)} percent={r.rolloutPercent} />
+                <span className="font-medium">{copy.channel.storeBuildOf}</span>
+                <StateBadge state="embedded" />
               </span>
-              <span className="t-secondary num mt-0.5 block">
-                <RelTime at={r.createdAt} /> ·{' '}
-                {none
-                  ? copy.release.noCount
-                  : `${formatRate(r.summary.adoptionPercent ?? 0)}${NBSP}${copy.projects.adoptionWord}`}{' '}
-                · {n === 0 ? EMPTY : n < 20 ? `${f}${NBSP}of${NBSP}${n}` : formatRate((f / n) * 100)}
-                {NBSP}
-                {copy.projects.failuresWord}
-              </span>
-            </Link>
-          )
-        })}
-        {embedded || storeVersion ? (
-          <div className="px-4 py-2.5">
-            <span className="flex items-center justify-between gap-2">
-              <span className="font-medium">{copy.channel.storeBuildOf}</span>
-              <StateBadge state="embedded" />
-            </span>
-            <span className="t-secondary num mt-0.5 block">{storeVersion ?? copy.channel.embeddedLine}</span>
-          </div>
-        ) : null}
-      </div>
+              <span className="t-secondary num mt-0.5 block">{storeVersion ?? copy.channel.embeddedLine}</span>
+            </div>
+          ) : null}
+        </div>
+      </Panel>
     </>
   )
 }
@@ -230,8 +237,14 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
       {shortId(id)}
     </Link>
   )
-  const gets = (b: DashBinary): ReactNode => {
-    if (!b.getsNow) return <span className="text-muted-foreground">{copy.channel.getsStore}</span>
+  const gets = (b: DashBinary, inline = false): ReactNode => {
+    if (!b.getsNow) {
+      return (
+        <span className="text-muted-foreground">
+          {inline ? copy.channel.getsStore.toLowerCase() : copy.channel.getsStore}
+        </span>
+      )
+    }
     const release = releases.find((r) => r.id === b.getsNow)
     const percent = release && release.rolloutPercent < 100 ? release.rolloutPercent : null
     const older = releases.find((r) => r.seq < (release?.seq ?? 0) && r.enabled && !r.paused && !r.summary.embedded)
@@ -250,40 +263,62 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
   if (binaries.length === 0) {
     return (
       <Panel>
-        <Empty title={copy.channel.emptyBinaries}>{copy.channel.emptyBinariesLine}</Empty>
+        <Empty icon={Smartphone} title={copy.channel.emptyBinaries}>
+          {copy.channel.emptyBinariesLine}
+        </Empty>
       </Panel>
     )
   }
   const c = copy.channel.binaryColumns
   return (
-    <Table>
-      <TableHeader>
-        <TableRow className="h-8 hover:bg-transparent">
-          <TableHead>{c.framework}</TableHead>
-          <TableHead>{c.version}</TableHead>
-          <TableHead className="max-sm:hidden">{c.firstSeen}</TableHead>
-          <TableHead>{c.gets}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {binaries.map((b) => (
-          <TableRow key={`${b.frameworkId}/${b.binaryVersion}`}>
-            <TableCell>
-              <span className="mono-12" title={b.frameworkId}>
-                {shortId(b.frameworkId)}
+    <>
+      <div className="max-sm:hidden">
+        <Table className="table-fixed">
+          <TableHeader>
+            <TableRow className="h-8 hover:bg-transparent">
+              <TableHead className="w-[148px]">{c.framework}</TableHead>
+              <TableHead className="w-[112px]">{c.version}</TableHead>
+              <TableHead className="w-[120px]">{c.firstSeen}</TableHead>
+              <TableHead>{c.gets}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {binaries.map((b) => (
+              <TableRow key={`${b.frameworkId}/${b.binaryVersion}`}>
+                <TableCell>
+                  <span className="mono-12" title={b.frameworkId}>
+                    {shortId(b.frameworkId)}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="mono-12">{b.binaryVersion}</span>
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  <RelTime at={b.firstSeen} />
+                </TableCell>
+                <TableCell>{gets(b)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {/* Under 640 px a table is a list of cards: the version, when it was first seen, then what it gets. */}
+      <Panel className="overflow-clip sm:hidden">
+        <ul className="flex flex-col divide-y divide-border">
+          {binaries.map((b) => (
+            <li key={`${b.frameworkId}/${b.binaryVersion}`} className="px-4 py-2.5">
+              <span className="mono-12 block">{b.binaryVersion}</span>
+              <span className="t-secondary mt-0.5 block">
+                {c.firstSeen} <RelTime at={b.firstSeen} />
               </span>
-            </TableCell>
-            <TableCell>
-              <span className="mono-12">{b.binaryVersion}</span>
-            </TableCell>
-            <TableCell className="text-muted-foreground max-sm:hidden">
-              <RelTime at={b.firstSeen} />
-            </TableCell>
-            <TableCell>{gets(b)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+              <span className="t-cell mt-1 block">
+                {c.gets} {gets(b, true)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </>
   )
 }
 
@@ -376,31 +411,44 @@ function AdoptionChart({
         laneTabbable
         plotHeight={phone ? 200 : 280}
         endLabels={model.labels}
+        stillRow={!phone}
         eventPrefix
         summary={`${copy.channel.adoptionTitle}, ${model.names.length} days`}
       />
       {phone ? (
         <ul className="chart-legend">
-          {model.labels.map((label) => {
-            const line = model.lines.find((l) => l.id === label.line)!
-            return (
-              <li key={label.line}>
-                <svg width="16" height="4" aria-hidden="true">
-                  <line
-                    x1="0"
-                    y1="2"
-                    x2="16"
-                    y2="2"
-                    stroke={`var(${line.token})`}
-                    strokeWidth="1.5"
-                    strokeDasharray={line.dash ? '4 3' : undefined}
-                  />
-                </svg>
-                <span>{line.label}</span>
-                <b className="num font-medium">{formatRate(label.value)}</b>
-              </li>
-            )
-          })}
+          {[...model.labels]
+            .sort((a, b) => b.value - a.value)
+            .map((label) => {
+              const line = model.lines.find((l) => l.id === label.line)!
+              return (
+                <li key={label.line}>
+                  <svg width="16" height="4" aria-hidden="true">
+                    <line
+                      x1="0"
+                      y1="2"
+                      x2="16"
+                      y2="2"
+                      stroke={`var(${line.token})`}
+                      strokeWidth="1.5"
+                      strokeDasharray={line.dash ? '4 3' : undefined}
+                    />
+                  </svg>
+                  <span>{line.label.replace('…', '')}</span>
+                  <b className="num font-medium">{formatRate(label.value)}</b>
+                </li>
+              )
+            })}
+          {model.names.length > 1 ? (
+            <li>
+              <span className="swatch-hatch" aria-hidden="true" />
+              <span>{copy.chart.stillArriving}</span>
+              <span className="num text-subtle">
+                {dayLabel(model.names[Math.max(0, model.names.length - 2)]!)}–
+                {dayLabel(model.names[model.names.length - 1]!)}
+              </span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </>
@@ -500,7 +548,12 @@ export function Channel() {
           </Panel>
         ) : list.length === 0 ? (
           <Panel>
-            <Empty level={2} title={copy.empty.channel.title}>
+            <Empty
+              level={2}
+              icon={Package}
+              title={copy.empty.channel.title}
+              action={<CommandChip command={copy.commands.publish} />}
+            >
               {copy.empty.channel.line}
             </Empty>
           </Panel>

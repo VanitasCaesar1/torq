@@ -28,10 +28,13 @@ export function PageHeader({
   )
 }
 
-/** Under 640 px the trail is hidden and the page starts with a back link, 44 px high, 16 px below the top bar. */
+/**
+ * Under 640 px the trail is hidden and the page starts with a back link, 44 px high, 16 px below the top bar and 8 px
+ * above the title.
+ */
 export function BackLink({ href, label }: { href: string; label: string }) {
   return (
-    <Link href={href} className="t-cell mt-4 -mb-2 flex h-11 items-center gap-1 text-muted-foreground sm:hidden">
+    <Link href={href} className="t-cell -mt-2 mb-2 flex h-11 items-center gap-1 text-muted-foreground sm:hidden">
       <Icon icon={ChevronLeft} />
       {label}
     </Link>
