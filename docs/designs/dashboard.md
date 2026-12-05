@@ -1460,7 +1460,8 @@ that opens a dialog ends in "…".
 | Rolling out, no open alert | Stop release…, Pause rollout…, Raise rollout… | none |
 | Rolling out, with an open alert | Stop release…, Pause rollout… (Raise rollout… moves into the `…` menu: raising beside an alert is the wrong invitation) | Pause rollout… |
 | Live at 100% | Stop release… | none |
-| Paused | Stop release…, Raise rollout…, Unpause rollout… | Unpause rollout…, unless an alert is open; then none |
+| Paused under 100% | Stop release…, Raise rollout…, Unpause rollout… | Unpause rollout…, unless an alert is open; then none |
+| Paused at 100% | Stop release…, Unpause rollout… (there is nothing to raise to) | Unpause rollout…, unless an alert is open; then none |
 | Stopped | Re-enable release… | none |
 
 A `…` icon button after them holds "Roll back…" (when the channel has another enabled release) and "Copy release id".
@@ -2576,7 +2577,9 @@ estimate, and a primary button naming the action. Both are alert dialogs, 480 px
     *   **An open alert** adds the Raise dialog's critical-tinted row above the estimate: "Alert #12 is open: failure
         rate 6.1% (4.3–8.5)."
     *   **Auto-paused** (the open item has `auto_paused_at`) adds one line under that row, 12/16 muted: "The
-        failure-rate check paused this 14 min. ago. It won't pause it again."
+        failure-rate check paused this 14 min. ago. It won't pause it again." The time is the relative one the console
+        uses elsewhere: "just now", "14 min. ago" or "yesterday". After a week it is a date, and a date can't follow
+        "this", so the line reads "paused this release on 3 Dec".
     *   **Body** (14/20): "Up to about **169** more devices can get this release on their next launch." Then the
         D18 footnote.
     *   **When N is 0:** "Every device in its rollout already has it. New devices can get it again."
