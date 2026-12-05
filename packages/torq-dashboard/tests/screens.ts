@@ -5,6 +5,7 @@
 import type { BrowserContext, Page, Route } from '@playwright/test'
 import type { ProjectsResponse, ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
+import { mockTokens } from './tokens-mock'
 
 export { IDS, LINKS, NOW }
 export const PORT = Number(process.env.TORQ_SCREENS_PORT ?? 5373)
@@ -119,6 +120,29 @@ export const openLayer = (id: string) => async (page: Page) => {
   await page.waitForTimeout(350)
 }
 
+/** Answers Settings → Tokens' API from tests/tokens-mock.ts, so the screens need no tokens in the fixture's database. */
+const withTokens =
+  (options?: Parameters<typeof mockTokens>[1]) =>
+  async (page: Page): Promise<void> => {
+    await mockTokens(page, options)
+  }
+
+/** Opens one of Settings → Tokens' dialogs by its button, and waits for it and the page behind to be still. */
+const openTokenLayer = (button: string) => async (page: Page) => {
+  await page.locator(`[data-action="${button}"]:visible`).first().click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** Creates a personal token through the dialog, so the screen shows the dialog that holds it. */
+const createdToken = async (page: Page) => {
+  await openTokenLayer('create-token')(page)
+  await layer(page).getByLabel('Label').fill('laptop')
+  await layer(page).locator('[data-slot="confirm"]').click()
+  await layer(page).getByRole('heading', { name: 'Token created' }).waitFor()
+  await page.waitForTimeout(350)
+}
+
 export const SCREENS: Screen[] = [
   { name: 'sign-in', path: '/sign-in' },
   { name: 'claim', path: `/claim/${LINKS.claim}` },
@@ -143,6 +167,70 @@ export const SCREENS: Screen[] = [
   { name: 'settings-deployment-viewer', path: '/settings/deployment', role: 'viewer' },
   { name: 'settings-audit', path: '/settings/audit', role: 'owner' },
   { name: 'settings-audit-release', path: `/settings/audit?target=${IDS.NEW}`, role: 'owner' },
+  { name: 'settings-tokens', path: '/settings/tokens', role: 'owner', before: withTokens() },
+  {
+    name: 'settings-tokens-viewer',
+    path: '/settings/tokens',
+    role: 'viewer',
+    before: withTokens({ role: 'viewer' }),
+  },
+  {
+    name: 'settings-tokens-empty',
+    path: '/settings/tokens',
+    role: 'owner',
+    before: withTokens({ personal: [], service: [] }),
+  },
+  {
+    name: 'settings-tokens-error',
+    path: '/settings/tokens',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/tokens', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  {
+    name: 'settings-tokens-create',
+    path: '/settings/tokens',
+    role: 'owner',
+    before: withTokens(),
+    after: openTokenLayer('create-token'),
+  },
+  {
+    name: 'settings-tokens-create-invalid',
+    path: '/settings/tokens',
+    role: 'owner',
+    before: withTokens(),
+    after: async (page) => {
+      await openTokenLayer('create-token')(page)
+      await layer(page).locator('[data-slot="confirm"]').click()
+      await layer(page).getByText('Enter a label.').waitFor()
+    },
+  },
+  {
+    name: 'settings-tokens-create-service',
+    path: '/settings/tokens',
+    role: 'owner',
+    before: withTokens(),
+    after: openTokenLayer('create-service-token'),
+  },
+  {
+    name: 'settings-token-created',
+    path: '/settings/tokens',
+    role: 'owner',
+    before: withTokens(),
+    after: createdToken,
+  },
+  {
+    name: 'settings-tokens-revoke',
+    path: '/settings/tokens',
+    role: 'owner',
+    before: withTokens(),
+    after: async (page) => {
+      await page.getByRole('button', { name: 'Actions for laptop' }).click()
+      await page.getByRole('menuitem', { name: 'Revoke token…' }).click()
+      await layer(page).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
   { name: 'not-found', path: '/nothing/here', role: 'owner' },
   // Every dialog and sheet that a release action opens.
   { name: 'raise', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('raise') },
