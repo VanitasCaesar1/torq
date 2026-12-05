@@ -3,13 +3,55 @@ import type {
   BinariesResponse,
   CreateReleaseResponse,
   InsightsResponse,
+  LinkResponse,
   ListReleasesResponse,
   PatchReleaseRequest,
   Platform,
   Release,
   RollbackRequest,
 } from "torq-protocol";
-import { CliError } from "./errors";
+import { CliError, HttpError } from "./errors";
+
+/** Sends one bearer-authenticated request and returns the parsed JSON. Failures are `CliError`s (`HttpError` for a non-2xx answer). */
+async function callServer<T>(base: string, token: string, doFetch: typeof fetch, path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", `Bearer ${token}`);
+  let response: Response;
+  try {
+    response = await doFetch(`${base}${path}`, { ...init, headers });
+  } catch (error) {
+    throw new CliError(`could not reach ${base}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const text = await response.text();
+  if (!response.ok) {
+    let detail = text.slice(0, 200);
+    let code: string | null = null;
+    try {
+      const body = JSON.parse(text) as ApiError;
+      detail = `${body.error}: ${body.message}`;
+      code = body.error;
+    } catch {
+      // Not JSON; keep the raw text.
+    }
+    throw new HttpError(response.status, code, `server answered ${response.status} (${detail})`);
+  }
+  return JSON.parse(text) as T;
+}
+
+/** The console Worker's routes that the CLI calls. */
+export class ConsoleApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  /** Asks for a single-use owner link. `claim` is for the first owner; `recover` replaces one who lost their passkey. */
+  async ownerLink(kind: "claim" | "recover"): Promise<string> {
+    const result = await callServer<LinkResponse>(this.console, this.token, this.doFetch, `/v1/dash/${kind}`, { method: "POST" });
+    return result.url;
+  }
+}
 
 /** A thin wrapper over the admin endpoints. */
 export class AdminApi {
@@ -19,27 +61,8 @@ export class AdminApi {
     private readonly doFetch: typeof fetch,
   ) {}
 
-  private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const headers = new Headers(init.headers);
-    headers.set("authorization", `Bearer ${this.token}`);
-    let response: Response;
-    try {
-      response = await this.doFetch(`${this.server}${path}`, { ...init, headers });
-    } catch (error) {
-      throw new CliError(`could not reach ${this.server}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    const text = await response.text();
-    if (!response.ok) {
-      let detail = text.slice(0, 200);
-      try {
-        const body = JSON.parse(text) as ApiError;
-        detail = `${body.error}: ${body.message}`;
-      } catch {
-        // Not JSON; keep the raw text.
-      }
-      throw new CliError(`server answered ${response.status} (${detail})`);
-    }
-    return JSON.parse(text) as T;
+  private call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return callServer<T>(this.server, this.token, this.doFetch, path, init);
   }
 
   private json(method: string, body: unknown): RequestInit {

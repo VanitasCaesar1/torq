@@ -1,0 +1,123 @@
+// The console API under /v1/dash/ (dashboard.md, "Console API"). Each route names its row in the permission table.
+import type { LinkResponse, MeResponse } from 'torq-protocol'
+import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
+import type { ConsoleEnv } from './env'
+import { randomToken, sha256Url } from './encoding'
+import { HttpError, errorResponse, json, methodNotAllowed } from './http'
+import { requestNow } from './clock'
+import { withCookies } from './cookies'
+import { can, type Action, type Principal } from './permissions'
+import { requireBrowserRules } from './request-rules'
+import { authenticate } from './session'
+
+export interface DashContext {
+  env: ConsoleEnv
+  request: Request
+  url: URL
+  principal: Principal
+}
+
+interface Route {
+  method: 'GET' | 'POST'
+  pattern: RegExp
+  /** The row of the permission table that decides who may call it. */
+  action: Action
+  handler: (context: DashContext, match: RegExpExecArray) => Promise<Response>
+}
+
+/** What a v4.1 server, which has no `schema` in /v1/health, counts as. */
+const V41_SCHEMA = 2
+
+async function deviceWorker(env: ConsoleEnv): Promise<MeResponse['deviceWorker']> {
+  try {
+    const response = await env.DEVICE.fetch('https://device/v1/health')
+    if (!response.ok) return null
+    const body = (await response.json()) as { version?: unknown; schema?: unknown }
+    if (typeof body.version !== 'string') return null
+    return { version: body.version, schema: typeof body.schema === 'number' ? body.schema : V41_SCHEMA }
+  } catch {
+    return null
+  }
+}
+
+async function me({ env, url, principal }: DashContext): Promise<Response> {
+  // The admin token and service tokens belong to no member.
+  const account = principal.kind === 'session' || principal.kind === 'personal' ? principal : null
+  const [name, deployment] = await env.DB.batch<{ name?: string; value?: string }>([
+    env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(account?.userId ?? ''),
+    env.DB.prepare("SELECT value FROM settings WHERE key = 'name'"),
+  ])
+  const memberName = name?.results[0]?.name
+  const body: MeResponse = {
+    member: account && memberName !== undefined ? { id: account.userId, name: memberName, role: account.role } : null,
+    deployment: {
+      // A deployment nobody has named is known by its console's host.
+      name: deployment?.results[0]?.value ?? url.hostname,
+      version: __TORQ_VERSION__,
+      schema: __TORQ_SCHEMA__,
+    },
+    checks: { lastOk: null, skipped: 0 },
+    deviceWorker: await deviceWorker(env),
+    thresholds: [],
+  }
+  return json(body)
+}
+
+const LINK_MINUTES = 15
+
+/**
+ * Makes a single-use link that is good for 15 minutes: 32 random bytes in the link, and only their SHA-256 stored. A
+ * claim is refused once an owner with a passkey exists; a recovery is not, because it is for an owner who lost theirs.
+ */
+async function makeLink({ env, request, url }: DashContext, purpose: 'owner' | 'recover'): Promise<Response> {
+  if (purpose === 'owner') {
+    const owner = await env.DB.prepare(
+      "SELECT 1 AS found FROM members m JOIN passkeys p ON p.user_id = m.user_id WHERE m.role = 'owner' LIMIT 1",
+    ).first()
+    if (owner) {
+      throw new HttpError('conflict', 'this deployment already has an owner; run `torq console recover` to replace one')
+    }
+  }
+  const now = requestNow(env, request)
+  const token = randomToken(32)
+  await env.DB.batch([
+    // Links that expired unused are of no use to anyone.
+    env.DB.prepare('DELETE FROM claims WHERE used_at IS NULL AND expires_at < ?').bind(now.toISOString()),
+    env.DB.prepare('INSERT INTO claims (token_hash, purpose, expires_at) VALUES (?, ?, ?)').bind(
+      await sha256Url(token),
+      purpose,
+      new Date(now.getTime() + LINK_MINUTES * 60_000).toISOString(),
+    ),
+  ])
+  const body: LinkResponse = { url: `${url.origin}/${purpose === 'owner' ? 'claim' : 'recover'}/${token}` }
+  return json(body)
+}
+
+export const ROUTES: Route[] = [
+  { method: 'GET', pattern: /^\/v1\/dash\/me$/, action: 'read', handler: me },
+  { method: 'GET', pattern: /^\/v1\/dash\/projects$/, action: 'read', handler: projects },
+  { method: 'GET', pattern: /^\/v1\/dash\/releases$/, action: 'read', handler: releases },
+  { method: 'GET', pattern: /^\/v1\/dash\/channel-days$/, action: 'read', handler: channelDays },
+  { method: 'GET', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'read', handler: release },
+  { method: 'GET', pattern: /^\/v1\/dash\/binaries$/, action: 'read', handler: binaries },
+  { method: 'GET', pattern: /^\/v1\/dash\/audit$/, action: 'read', handler: audit },
+  { method: 'POST', pattern: /^\/v1\/dash\/claim$/, action: 'owner.claim', handler: (c) => makeLink(c, 'owner') },
+  { method: 'POST', pattern: /^\/v1\/dash\/recover$/, action: 'owner.claim', handler: (c) => makeLink(c, 'recover') },
+]
+
+export async function handleDash(request: Request, env: ConsoleEnv): Promise<Response> {
+  const url = new URL(request.url)
+  const matches = ROUTES.map((route) => ({ route, match: route.pattern.exec(url.pathname) })).filter((m) => m.match)
+  if (matches.length === 0) return errorResponse('not_found', 'no such route')
+  const found = matches.find((m) => m.route.method === request.method)
+  if (!found?.match) return methodNotAllowed()
+
+  // A cookie request that changes something is a browser's: it must prove it, before anything else is looked at. A
+  // bearer request (an `Authorization` header) never reads a cookie, so there is nothing to forge.
+  if (request.method !== 'GET' && !request.headers.has('authorization')) requireBrowserRules(request)
+  const authenticated = await authenticate(env, request)
+  if (!authenticated) throw new HttpError('unauthorized', 'sign in, or send a valid token')
+  if (!can(found.route.action, authenticated.principal)) throw new HttpError('forbidden', 'your role can not do this')
+  const response = await found.route.handler({ env, request, url, principal: authenticated.principal }, found.match)
+  return withCookies(response, authenticated.cookies)
+}

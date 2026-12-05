@@ -75,15 +75,39 @@ export async function writeTorqConfig(root: string, config: TorqConfig): Promise
   await Bun.write(torqJsonPath(root), `${JSON.stringify(config, null, 2)}\n`);
 }
 
-export async function readAdminToken(root: string, ctx: Pick<Context, "env">): Promise<string> {
-  const fromEnv = ctx.env.TORQ_ADMIN_TOKEN?.trim();
-  if (fromEnv) return fromEnv;
-  const file = Bun.file(join(root, ".torq/admin-token"));
-  if (await file.exists()) {
-    const text = (await file.text()).trim();
-    if (text) return text;
+/** The first non-empty value of the variables, then the first non-empty file. Nothing found gives null. */
+async function readSecret(root: string, ctx: Pick<Context, "env">, vars: string[], files: string[]): Promise<string | null> {
+  for (const name of vars) {
+    const value = ctx.env[name]?.trim();
+    if (value) return value;
   }
+  for (const name of files) {
+    const file = Bun.file(join(root, name));
+    if (await file.exists()) {
+      const text = (await file.text()).trim();
+      if (text) return text;
+    }
+  }
+  return null;
+}
+
+/**
+ * The admin token alone: `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`. `torq console claim` and `recover` use it,
+ * because only the admin token can make an owner link.
+ */
+export async function readAdminTokenOnly(root: string, ctx: Pick<Context, "env">): Promise<string> {
+  const token = await readSecret(root, ctx, ["TORQ_ADMIN_TOKEN"], [".torq/admin-token"]);
+  if (token) return token;
   throw new CliError("no admin token: set TORQ_ADMIN_TOKEN or run `torq deploy` to create .torq/admin-token");
+}
+
+/**
+ * What the CLI sends to the server: `TORQ_TOKEN`, then `.torq/token`, then the admin token (`TORQ_ADMIN_TOKEN`, then
+ * `.torq/admin-token`). A personal or service token, when there is one, wins over the admin token.
+ */
+export async function readCredential(root: string, ctx: Pick<Context, "env">): Promise<string> {
+  const token = await readSecret(root, ctx, ["TORQ_TOKEN"], [".torq/token"]);
+  return token ?? readAdminTokenOnly(root, ctx);
 }
 
 export async function readPrivateKey(root: string, ctx: Pick<Context, "env">): Promise<string> {
@@ -119,5 +143,5 @@ export async function readPublicKeys(root: string): Promise<string[]> {
 /** Server URL and token, or an error that says what is missing. */
 export async function requireServer(root: string, config: TorqConfig, ctx: Context): Promise<{ server: string; token: string }> {
   if (!config.server) throw new CliError("torq.json has no server yet. Run `torq deploy` first");
-  return { server: config.server, token: await readAdminToken(root, ctx) };
+  return { server: config.server, token: await readCredential(root, ctx) };
 }

@@ -11,6 +11,8 @@
   ],
   "r2_buckets": [{ "binding": "BUNDLES", "bucket_name": "torq-test-bundles" }],
   "services": [{ "binding": "DEVICE", "service": "torq-device-test" }],
+  // The same limit and namespace id as wrangler-config.ts: 30 requests per 60 seconds per key.
+  "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
   "assets": {
     "directory": "./assets",
     "binding": "ASSETS",

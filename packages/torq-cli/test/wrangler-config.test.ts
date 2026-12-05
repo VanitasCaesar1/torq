@@ -27,6 +27,7 @@ test('the console Worker shares the database and bucket, binds the device Worker
     d1_databases: [{ binding: 'DB', database_name: 'torq', database_id: 'db-1' }],
     r2_buckets: [{ binding: 'BUNDLES', bucket_name: 'torq-bundles' }],
     services: [{ binding: 'DEVICE', service: 'torq' }],
+    ratelimits: [{ name: 'AUTH_LIMIT', namespace_id: '1001', simple: { limit: 30, period: 60 } }],
     assets: {
       directory: 'assets',
       binding: 'ASSETS',
@@ -44,6 +45,13 @@ test('both Workers use the same database and bucket, and only the console asks f
   expect(device.compatibility_date).toBe(console_.compatibility_date)
   expect(device).not.toHaveProperty('compatibility_flags')
   expect(console_.compatibility_flags).toEqual(['nodejs_compat'])
+})
+
+test('only the console Worker rate-limits sign-in, 30 a minute, in namespace 1001', () => {
+  expect(deviceConfig(input)).not.toHaveProperty('ratelimits')
+  expect((consoleConfig(input) as { ratelimits: unknown }).ratelimits).toEqual([
+    { name: 'AUTH_LIMIT', namespace_id: '1001', simple: { limit: 30, period: 60 } },
+  ])
 })
 
 test('the console Worker is named after the device Worker', () => {

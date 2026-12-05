@@ -14,5 +14,8 @@
     "torq-protocol": "workspace:*",
     "vitest": "4.1.12",
     "wrangler": "4.170.0"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "13.3.2"
   }
 }

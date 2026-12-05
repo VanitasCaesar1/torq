@@ -1,0 +1,383 @@
+// The console's read routes (dashboard.md, "Console API"). A GET handler changes no release, member, item or setting.
+import {
+  EVENT_ACTIONS,
+  type AuditEntry,
+  type AuditResponse,
+  type ChannelDaysResponse,
+  type ChannelRelease,
+  type DashBinariesResponse,
+  type InsightsRow,
+  type Platform,
+  type PreviousRelease,
+  type ProjectChannel,
+  type ProjectsResponse,
+  type ReleaseDay,
+  type ReleaseResponse,
+  type ReleaseSummary,
+  type ReleasesResponse,
+} from 'torq-protocol'
+import { requestNow } from './clock'
+import type { DashContext } from './dash'
+import { HttpError, json } from './http'
+import { previousRelease, releaseState, toDashRelease, type ReleaseRow } from './releases'
+import {
+  SUMMARY_DAYS,
+  activeTotals,
+  channelRows,
+  embeddedId,
+  releaseSummaries,
+  summariesOf,
+  windowDays,
+  windowStart,
+  type Channel,
+} from './stats'
+
+const DEFAULT_LIMIT = 50
+const MAX_LIMIT = 100
+/** How many events a chart gets. One more is read, to know whether older ones were left out. */
+const EVENT_LIMIT = 200
+
+function requireQuery(url: URL, key: string): string {
+  const value = url.searchParams.get(key)
+  if (!value) throw new HttpError('invalid_request', `${key} is required`)
+  return value
+}
+
+function platformQuery(url: URL): Platform {
+  const platform = requireQuery(url, 'platform')
+  if (platform !== 'ios' && platform !== 'android') {
+    throw new HttpError('invalid_request', 'platform must be ios or android')
+  }
+  return platform
+}
+
+function channelQuery(url: URL): Channel {
+  return { appId: requireQuery(url, 'appId'), platform: platformQuery(url), channel: requireQuery(url, 'channel') }
+}
+
+function intQuery(url: URL, key: string, fallback: number, max: number): number {
+  const raw = url.searchParams.get(key)
+  if (raw === null) return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new HttpError('invalid_request', `${key} must be an integer from 1 to ${max}`)
+  }
+  return value
+}
+
+/** `?before=<cursor>&limit=<n>`: the cursor is a number (a `seq` or an audit `id`), the limit 1 to 100, default 50. */
+function pageQuery(url: URL): { before: number | null; limit: number } {
+  const raw = url.searchParams.get('before')
+  const before = raw === null ? null : Number(raw)
+  if (before !== null && (!Number.isInteger(before) || before < 1)) {
+    throw new HttpError('invalid_request', 'before must be a positive integer')
+  }
+  return { before, limit: intQuery(url, 'limit', DEFAULT_LIMIT, MAX_LIMIT) }
+}
+
+// ---- Audit rows ---------------------------------------------------------------------------------------------------
+
+interface AuditRow {
+  id: number
+  at: string
+  actor: string
+  action: string
+  target: string | null
+  detail: string | null
+  actor_name: string | null
+}
+
+const AUDIT_SELECT = `SELECT a.id, a.at, a.actor, a.action, a.target, a.detail, u.name AS actor_name FROM audit a
+  LEFT JOIN users u ON u.id = substr(a.actor, 6) AND a.actor LIKE 'user:%'`
+
+function toEntry(row: AuditRow): AuditEntry {
+  let detail: AuditEntry['detail'] = null
+  try {
+    const parsed: unknown = row.detail === null ? null : JSON.parse(row.detail)
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) detail = parsed as AuditEntry['detail']
+  } catch {
+    // A detail that is not JSON is shown as none.
+  }
+  return {
+    id: row.id,
+    at: row.at,
+    actor: row.actor,
+    actorName: row.actor === 'admin-token' ? 'Admin token' : row.actor_name,
+    action: row.action,
+    target: row.target,
+    detail,
+  }
+}
+
+/** A release's audit rows, newest first, or every row. Exported so a test can show the plan uses `audit_target`. */
+export const AUDIT_SQL = (filtered: { target: boolean; before: boolean }): string =>
+  `${AUDIT_SELECT} WHERE ${[filtered.target ? 'a.target = ?' : '1 = 1', filtered.before ? 'a.id < ?' : '1 = 1'].join(' AND ')}
+   ORDER BY a.id DESC LIMIT ?`
+
+export async function audit({ env, url }: DashContext): Promise<Response> {
+  const target = url.searchParams.get('target')
+  const { before, limit } = pageQuery(url)
+  const binds: (string | number)[] = []
+  if (target !== null) binds.push(target)
+  if (before !== null) binds.push(before)
+  const { results } = await env.DB.prepare(AUDIT_SQL({ target: target !== null, before: before !== null }))
+    .bind(...binds, limit)
+    .all<AuditRow>()
+  const body: AuditResponse = { entries: results.map(toEntry) }
+  return json(body)
+}
+
+const EVENT_MARKS = EVENT_ACTIONS.map(() => '?').join(',')
+
+/**
+ * The audit rows that mark a chart: the eight event actions inside the window, the newest 200, oldest first. A release's
+ * are the rows whose `target` is its id; a channel's are the rows of its releases.
+ */
+export const EVENTS_SQL = (scope: 'release' | 'channel'): string =>
+  `${AUDIT_SELECT} WHERE ${
+    scope === 'release'
+      ? 'a.target = ?'
+      : 'a.target IN (SELECT id FROM releases WHERE app_id = ? AND platform = ? AND channel = ?)'
+  } AND a.at >= ? AND a.action IN (${EVENT_MARKS}) ORDER BY a.id DESC LIMIT ${EVENT_LIMIT + 1}`
+
+async function events(
+  db: D1Database,
+  scope: { release: string } | { channel: Channel },
+  since: string,
+): Promise<{ events: AuditEntry[]; eventsTruncated: boolean }> {
+  const where =
+    'release' in scope ? [scope.release] : [scope.channel.appId, scope.channel.platform, scope.channel.channel]
+  const { results } = await db
+    .prepare(EVENTS_SQL('release' in scope ? 'release' : 'channel'))
+    .bind(...where, `${since}T00:00:00.000Z`, ...EVENT_ACTIONS)
+    .all<AuditRow>()
+  const newest = results.slice(0, EVENT_LIMIT)
+  return { events: newest.reverse().map(toEntry), eventsTruncated: results.length > EVENT_LIMIT }
+}
+
+// ---- Projects, releases, charts -----------------------------------------------------------------------------------
+
+function channelRelease(row: ReleaseRow, summary: ReleaseSummary): ChannelRelease {
+  return { ...summary, state: releaseState(row), rolloutPercent: row.rollout_percent }
+}
+
+/**
+ * Every project, with its channels. A channel's `live` is its newest enabled release, paused or not (null when all
+ * are stopped), and `rollingOut` lists its enabled, unpaused releases under 100%, newest first.
+ */
+export async function projects({ env, request }: DashContext): Promise<Response> {
+  const now = requestNow(env, request)
+  const [releases, names, stats] = await env.DB.batch<unknown>([
+    env.DB.prepare(
+      'SELECT seq, id, app_id, platform, channel, enabled, paused, rollout_percent FROM releases ORDER BY seq DESC',
+    ),
+    env.DB.prepare('SELECT app_id, name, feedback_enabled FROM project_settings'),
+    env.DB.prepare('SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?').bind(
+      windowStart(now, SUMMARY_DAYS),
+    ),
+  ])
+
+  const releaseRows = (releases?.results ?? []) as unknown as ReleaseRow[]
+  const channelOf = new Map<string, Channel>()
+  const byChannel = new Map<string, { channel: Channel; releases: ReleaseRow[] }>()
+  for (const row of releaseRows) {
+    const channel: Channel = { appId: row.app_id, platform: row.platform, channel: row.channel }
+    const key = embeddedId(channel)
+    channelOf.set(row.id, channel)
+    const entry = byChannel.get(key) ?? { channel, releases: [] }
+    entry.releases.push(row)
+    byChannel.set(key, entry)
+  }
+
+  const rowsByChannel = new Map<string, InsightsRow[]>()
+  for (const stat of (stats?.results ?? []) as {
+    release_id: string
+    day: string
+    event: string
+    reason: string
+    count: number
+  }[]) {
+    const channel = channelOf.get(stat.release_id)
+    const key = channel ? embeddedId(channel) : stat.release_id.startsWith('embedded:') ? stat.release_id : null
+    if (key === null || !byChannel.has(key)) continue
+    const list = rowsByChannel.get(key) ?? []
+    list.push({ releaseId: stat.release_id, day: stat.day, event: stat.event, reason: stat.reason, count: stat.count })
+    rowsByChannel.set(key, list)
+  }
+
+  const settings = new Map(
+    ((names?.results ?? []) as { app_id: string; name: string | null; feedback_enabled: number }[]).map((r) => [
+      r.app_id,
+      r,
+    ]),
+  )
+  const apps = new Map<string, ProjectChannel[]>()
+  for (const [key, { channel, releases: list }] of byChannel) {
+    const enabled = list.filter((r) => r.enabled === 1)
+    const summaries = summariesOf(
+      rowsByChannel.get(key) ?? [],
+      enabled.map((r) => r.id),
+      now,
+    )
+    const withSummary = (row: ReleaseRow): ChannelRelease =>
+      channelRelease(row, summaries.get(row.id) as ReleaseSummary)
+    const live = enabled[0]
+    const entry: ProjectChannel = {
+      platform: channel.platform,
+      channel: channel.channel,
+      live: live ? withSummary(live) : null,
+      rollingOut: enabled.filter((r) => r.paused === 0 && r.rollout_percent < 100).map(withSummary),
+      // The inbox arrives in PR 14.
+      openItems: 0,
+    }
+    apps.set(channel.appId, [...(apps.get(channel.appId) ?? []), entry])
+  }
+  const body: ProjectsResponse = {
+    projects: [...apps]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([appId, channels]) => ({
+        appId,
+        name: settings.get(appId)?.name ?? null,
+        feedbackEnabled: settings.get(appId)?.feedback_enabled === 1,
+        channels: channels.sort((a, b) => a.platform.localeCompare(b.platform) || a.channel.localeCompare(b.channel)),
+      })),
+  }
+  return json(body)
+}
+
+export async function releases({ env, request, url }: DashContext): Promise<Response> {
+  const channel = channelQuery(url)
+  const { before, limit } = pageQuery(url)
+  const now = requestNow(env, request)
+  const [listed, rows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT * FROM releases WHERE app_id = ? AND platform = ? AND channel = ?${before === null ? '' : ' AND seq < ?'}
+       ORDER BY seq DESC LIMIT ?`,
+    )
+      .bind(channel.appId, channel.platform, channel.channel, ...(before === null ? [] : [before]), limit)
+      .all<ReleaseRow>(),
+    channelRows(env.DB, channel, windowStart(now, SUMMARY_DAYS)),
+  ])
+  const summaries = summariesOf(
+    rows,
+    listed.results.map((r) => r.id),
+    now,
+  )
+  const body: ReleasesResponse = {
+    releases: listed.results.map((row) => ({
+      ...toDashRelease(row),
+      summary: summaries.get(row.id) as ReleaseSummary,
+    })),
+    activeOnDay: activeTotals(rows, channel, now),
+  }
+  return json(body)
+}
+
+export async function channelDays({ env, request, url }: DashContext): Promise<Response> {
+  const channel = channelQuery(url)
+  const days = intQuery(url, 'days', 14, 90)
+  const now = requestNow(env, request)
+  const since = windowStart(now, days)
+  const [rows, marked] = await Promise.all([
+    env.DB.prepare(
+      `SELECT release_id, day, count FROM stats
+       WHERE event = 'active' AND day >= ? AND (release_id = ? OR release_id IN
+         (SELECT id FROM releases WHERE app_id = ? AND platform = ? AND channel = ?))`,
+    )
+      .bind(since, embeddedId(channel), channel.appId, channel.platform, channel.channel)
+      .all<{ release_id: string; day: string; count: number }>(),
+    events(env.DB, { channel }, since),
+  ])
+  const active = new Map<string, Record<string, number>>(windowDays(now, days).map((day) => [day, {}]))
+  for (const row of rows.results) {
+    const key = row.release_id === embeddedId(channel) ? 'embedded' : row.release_id
+    const day = active.get(row.day)
+    if (day) day[key] = (day[key] ?? 0) + row.count
+  }
+  const body: ChannelDaysResponse = {
+    days: [...active].map(([day, counts]) => ({ day, active: counts })),
+    ...marked,
+  }
+  return json(body)
+}
+
+function releaseDays(rows: { day: string; event: string; reason: string; count: number }[], now: Date, days: number) {
+  const byDay = new Map<string, ReleaseDay>(
+    windowDays(now, days).map((day) => [
+      day,
+      { day, downloaded: 0, applied: 0, active: 0, failed: 0, jsError: 0, reasons: {} },
+    ]),
+  )
+  for (const row of rows) {
+    const entry = byDay.get(row.day)
+    if (!entry) continue
+    if (row.event === 'downloaded') entry.downloaded += row.count
+    else if (row.event === 'applied') entry.applied += row.count
+    else if (row.event === 'active') entry.active += row.count
+    else if (row.event === 'js_error') entry.jsError += row.count
+    else if (row.event === 'failed') {
+      entry.failed += row.count
+      if (row.reason !== '') entry.reasons[row.reason] = (entry.reasons[row.reason] ?? 0) + row.count
+    }
+  }
+  return [...byDay.values()]
+}
+
+export async function release({ env, request, url }: DashContext, match: RegExpExecArray): Promise<Response> {
+  const id = decodeURIComponent(match[1] ?? '')
+  const days = intQuery(url, 'days', 30, 90)
+  const now = requestNow(env, request)
+  const row = await env.DB.prepare('SELECT * FROM releases WHERE id = ?').bind(id).first<ReleaseRow>()
+  if (!row) throw new HttpError('not_found', 'no such release')
+  const channel: Channel = { appId: row.app_id, platform: row.platform, channel: row.channel }
+
+  const before = await previousRelease(env.DB, row)
+  const ids = before ? [row.id, before.id] : [row.id]
+  const [summaries, series, marked] = await Promise.all([
+    releaseSummaries(env.DB, channel, ids, now),
+    env.DB.prepare('SELECT day, event, reason, count FROM stats WHERE release_id = ? AND day >= ?')
+      .bind(row.id, windowStart(now, days))
+      .all<{ day: string; event: string; reason: string; count: number }>(),
+    events(env.DB, { release: row.id }, windowStart(now, days)),
+  ])
+  const previous: PreviousRelease | null = before
+    ? { id: before.id, state: releaseState(before), summary: summaries.get(before.id) as ReleaseSummary }
+    : null
+  const body: ReleaseResponse = {
+    release: toDashRelease(row),
+    // Alerts arrive in PR 14, so no release has an open one yet.
+    openAlert: null,
+    summary: summaries.get(row.id) as ReleaseSummary,
+    days: releaseDays(series.results, now, days),
+    ...marked,
+    previous,
+  }
+  return json(body)
+}
+
+export async function binaries({ env, url }: DashContext): Promise<Response> {
+  const appId = requireQuery(url, 'appId')
+  const platform = platformQuery(url)
+  // A binary is known by its framework id and version, which no channel owns. With a channel, `getsNow` says which
+  // release a new install of that binary gets there: the newest enabled, unpaused one above its `min_seq`.
+  const channel = url.searchParams.get('channel')
+  const { results } = await env.DB.prepare(
+    `SELECT b.framework_id, b.binary_version, b.first_seen,
+       (SELECT r.id FROM releases r WHERE r.app_id = b.app_id AND r.platform = b.platform AND r.channel = ?
+          AND r.framework_id = b.framework_id AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
+        ORDER BY r.seq DESC LIMIT 1) AS gets_now
+     FROM binaries b WHERE b.app_id = ? AND b.platform = ?
+     ORDER BY b.first_seen DESC, b.framework_id, b.binary_version LIMIT ${MAX_LIMIT}`,
+  )
+    .bind(channel ?? '', appId, platform)
+    .all<{ framework_id: string; binary_version: string; first_seen: string; gets_now: string | null }>()
+  const body: DashBinariesResponse = {
+    binaries: results.map((r) => ({
+      frameworkId: r.framework_id,
+      binaryVersion: r.binary_version,
+      firstSeen: r.first_seen,
+      getsNow: r.gets_now,
+    })),
+  }
+  return json(body)
+}

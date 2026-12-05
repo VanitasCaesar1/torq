@@ -57,6 +57,7 @@ export const ERROR_CODES = {
   size_mismatch: 400,
   unauthorized: 401,
   forbidden: 403,
+  reauth_required: 403,
   not_found: 404,
   method_not_allowed: 405,
   duplicate_release: 409,

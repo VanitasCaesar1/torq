@@ -1,0 +1,395 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`text output for one platform 1`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+r1
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-03  0           0        16      0       0
+2026-12-01  10          10       0       2       0         hook_miss:1 js_error:1
+failure rate: 16.7% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 0
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 16.0%
+active: 16 device-days
+
+embedded:myapp:ios:production
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-03  0           0        40      0       0
+2026-12-02  0           0        70      0       0
+adoption on 2026-12-03 (latest complete UTC day): 40.0%
+active: 110 device-days"
+`;
+
+exports[`text output for both platforms, with an empty one skipped 1`] = `
+"== ios ==
+r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+r1
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-03  0           0        16      0       0
+2026-12-01  10          10       0       2       0         hook_miss:1 js_error:1
+failure rate: 16.7% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 0
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 16.0%
+active: 16 device-days
+
+embedded:myapp:ios:production
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-03  0           0        40      0       0
+2026-12-02  0           0        70      0       0
+adoption on 2026-12-03 (latest complete UTC day): 40.0%
+active: 110 device-days
+
+== android ==
+a1
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-02  4           0        3       0       0
+failure rate: n/a (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 0
+not yet run (approx., upper bound): 4
+adoption on 2026-12-03 (latest complete UTC day): n/a
+active: 3 device-days
+
+embedded:myapp:android:production
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-02  0           0        12      0       0
+adoption on 2026-12-03 (latest complete UTC day): n/a
+active: 12 device-days"
+`;
+
+exports[`text output for both platforms, with an empty one skipped 2`] = `
+"a1
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-02  4           0        3       0       0
+failure rate: n/a (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 0
+not yet run (approx., upper bound): 4
+adoption on 2026-12-03 (latest complete UTC day): n/a
+active: 3 device-days
+
+embedded:myapp:android:production
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-02  0           0        12      0       0
+adoption on 2026-12-03 (latest complete UTC day): n/a
+active: 12 device-days"
+`;
+
+exports[`text output for both platforms, with an empty one skipped 3`] = `"No events in the last 14 days on channel production."`;
+
+exports[`--days 1 adds its note 1`] = `
+"a1
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-02  4           0        3       0       0
+failure rate: n/a (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 0
+not yet run (approx., upper bound): 4
+adoption on 2026-12-03 (latest complete UTC day): n/a
+active: 3 device-days
+
+embedded:myapp:android:production
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-02  0           0        12      0       0
+adoption on 2026-12-03 (latest complete UTC day): n/a
+active: 12 device-days
+
+Note: --days 1 covers only today, so adoption (measured on yesterday, the latest complete UTC day) is n/a. Use --days 2 or more."
+`;
+
+exports[`--json output for both platforms 1`] = `
+"{
+  "appId": "myapp",
+  "platforms": [
+    {
+      "platform": "ios",
+      "channel": "production",
+      "days": 14,
+      "rows": [
+        {
+          "releaseId": "r2",
+          "day": "2026-12-01",
+          "event": "downloaded",
+          "reason": "",
+          "count": 40
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-02",
+          "event": "downloaded",
+          "reason": "",
+          "count": 25
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-02",
+          "event": "applied",
+          "reason": "",
+          "count": 50
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-02",
+          "event": "failed",
+          "reason": "load_error",
+          "count": 3
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-02",
+          "event": "failed",
+          "reason": "not_marked",
+          "count": 6
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-02",
+          "event": "failed",
+          "reason": "incompatible",
+          "count": 12
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-02",
+          "event": "active",
+          "reason": "",
+          "count": 31
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-03",
+          "event": "active",
+          "reason": "",
+          "count": 44
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-03",
+          "event": "applied",
+          "reason": "",
+          "count": 20
+        },
+        {
+          "releaseId": "r2",
+          "day": "2026-12-04",
+          "event": "active",
+          "reason": "",
+          "count": 9
+        },
+        {
+          "releaseId": "r1",
+          "day": "2026-12-01",
+          "event": "downloaded",
+          "reason": "",
+          "count": 10
+        },
+        {
+          "releaseId": "r1",
+          "day": "2026-12-01",
+          "event": "applied",
+          "reason": "",
+          "count": 10
+        },
+        {
+          "releaseId": "r1",
+          "day": "2026-12-01",
+          "event": "failed",
+          "reason": "hook_miss",
+          "count": 1
+        },
+        {
+          "releaseId": "r1",
+          "day": "2026-12-01",
+          "event": "failed",
+          "reason": "js_error",
+          "count": 1
+        },
+        {
+          "releaseId": "r1",
+          "day": "2026-12-03",
+          "event": "active",
+          "reason": "",
+          "count": 16
+        },
+        {
+          "releaseId": "embedded:myapp:ios:production",
+          "day": "2026-12-02",
+          "event": "active",
+          "reason": "",
+          "count": 70
+        },
+        {
+          "releaseId": "embedded:myapp:ios:production",
+          "day": "2026-12-03",
+          "event": "active",
+          "reason": "",
+          "count": 40
+        },
+        {
+          "releaseId": "embedded:myapp:ios:production",
+          "day": "2026-12-03",
+          "event": "hook_not_run",
+          "reason": "",
+          "count": 7
+        }
+      ],
+      "releases": [
+        {
+          "releaseId": "r2",
+          "embedded": false,
+          "downloaded": 65,
+          "applied": 70,
+          "activeDeviceDays": 84,
+          "failed": 21,
+          "incompatible": 12,
+          "failureRate": 0.11392405063291139,
+          "notYetRun": 0,
+          "adoptionPercent": 44,
+          "adoptionDay": "2026-12-03",
+          "notMarked": 6,
+          "failedJsError": 0,
+          "hookNotRun": 0,
+          "warnings": [
+            "Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7."
+          ]
+        },
+        {
+          "releaseId": "r1",
+          "embedded": false,
+          "downloaded": 10,
+          "applied": 10,
+          "activeDeviceDays": 16,
+          "failed": 2,
+          "incompatible": 0,
+          "failureRate": 0.16666666666666666,
+          "notYetRun": 0,
+          "adoptionPercent": 16,
+          "adoptionDay": "2026-12-03",
+          "notMarked": 0,
+          "failedJsError": 1,
+          "hookNotRun": 0,
+          "warnings": []
+        },
+        {
+          "releaseId": "embedded:myapp:ios:production",
+          "embedded": true,
+          "downloaded": 0,
+          "applied": 0,
+          "activeDeviceDays": 110,
+          "failed": 0,
+          "incompatible": 0,
+          "failureRate": null,
+          "notYetRun": null,
+          "adoptionPercent": 40,
+          "adoptionDay": "2026-12-03",
+          "notMarked": 0,
+          "failedJsError": 0,
+          "hookNotRun": 7,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "platform": "android",
+      "channel": "production",
+      "days": 14,
+      "rows": [
+        {
+          "releaseId": "a1",
+          "day": "2026-12-02",
+          "event": "downloaded",
+          "reason": "",
+          "count": 4
+        },
+        {
+          "releaseId": "a1",
+          "day": "2026-12-02",
+          "event": "active",
+          "reason": "",
+          "count": 3
+        },
+        {
+          "releaseId": "embedded:myapp:android:production",
+          "day": "2026-12-02",
+          "event": "active",
+          "reason": "",
+          "count": 12
+        }
+      ],
+      "releases": [
+        {
+          "releaseId": "a1",
+          "embedded": false,
+          "downloaded": 4,
+          "applied": 0,
+          "activeDeviceDays": 3,
+          "failed": 0,
+          "incompatible": 0,
+          "failureRate": null,
+          "notYetRun": 4,
+          "adoptionPercent": null,
+          "adoptionDay": "2026-12-03",
+          "notMarked": 0,
+          "failedJsError": 0,
+          "hookNotRun": 0,
+          "warnings": []
+        },
+        {
+          "releaseId": "embedded:myapp:android:production",
+          "embedded": true,
+          "downloaded": 0,
+          "applied": 0,
+          "activeDeviceDays": 12,
+          "failed": 0,
+          "incompatible": 0,
+          "failureRate": null,
+          "notYetRun": null,
+          "adoptionPercent": null,
+          "adoptionDay": "2026-12-03",
+          "notMarked": 0,
+          "failedJsError": 0,
+          "hookNotRun": 0,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}"
+`;
+
+exports[`--json output with no rows 1`] = `
+"{
+  "appId": "myapp",
+  "platforms": [
+    {
+      "platform": "ios",
+      "channel": "beta",
+      "days": 14,
+      "rows": [],
+      "releases": []
+    }
+  ]
+}"
+`;

@@ -130,6 +130,7 @@ test("deploy creates resources, deploys both Workers in order and prints both bl
     d1_databases: [{ binding: "DB", database_id: "uuid-1" }],
     r2_buckets: [{ binding: "BUNDLES", bucket_name: "torq-bundles" }],
     services: [{ binding: "DEVICE", service: "torq" }],
+    ratelimits: [{ name: "AUTH_LIMIT", namespace_id: "1001", simple: { limit: 30, period: 60 } }],
     assets: { directory: "assets", binding: "ASSETS", not_found_handling: "single-page-application", run_worker_first: ["/v1/*"] },
   });
   expect(await Bun.file(join(root, ".torq/server/worker.js")).text()).toBe("// worker");

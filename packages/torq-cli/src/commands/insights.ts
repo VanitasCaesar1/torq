@@ -1,105 +1,10 @@
-import type { InsightsRow, Platform } from "torq-protocol";
+import { groupByRelease, summarize, type InsightsRow, type Platform, type ReleaseSummary } from "torq-protocol";
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from "../args";
 import type { Context } from "../context";
 import { openSession } from "../session";
 import { formatTable } from "../table";
 
 const COUNTED = ["downloaded", "applied", "active", "failed", "js_error"] as const;
-/** Failure reasons after a successful download that never became a healthy run. */
-const NOT_RUN_REASONS = new Set(["not_marked", "hook_miss", "js_error"]);
-
-export interface ReleaseSummary {
-  releaseId: string;
-  embedded: boolean;
-  downloaded: number;
-  applied: number;
-  /** Summed over the window: device-days, not users. */
-  activeDeviceDays: number;
-  failed: number;
-  /** Failed events with reason `incompatible`. */
-  incompatible: number;
-  /** failed excluding `incompatible` / (applied + that). Null when the denominator is 0. */
-  failureRate: number | null;
-  /** Upper bound; null for the embedded bundle. */
-  notYetRun: number | null;
-  /** active(release) / sum of active over every release id on `adoptionDay`; null with no active events that day. */
-  adoptionPercent: number | null;
-  adoptionDay: string;
-  notMarked: number;
-  failedJsError: number;
-  /** `hook_not_run` events on this release id (meaningful on the embedded id). */
-  hookNotRun: number;
-  warnings: string[];
-}
-
-export const NOT_MARKED_WARNING =
-  "Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early " +
-  "(a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and " +
-  "test the release on a device before raising the rollout.";
-
-/** The latest complete UTC day: yesterday. */
-export function latestCompleteDay(now: Date): string {
-  return new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
-}
-
-function groupByRelease(rows: InsightsRow[]): Map<string, InsightsRow[]> {
-  const byRelease = new Map<string, InsightsRow[]>();
-  for (const row of rows) {
-    const list = byRelease.get(row.releaseId) ?? [];
-    list.push(row);
-    byRelease.set(row.releaseId, list);
-  }
-  return byRelease;
-}
-
-function sum(rows: InsightsRow[], event: string, reason?: (r: string) => boolean): number {
-  return rows.filter((r) => r.event === event && (!reason || reason(r.reason))).reduce((n, r) => n + r.count, 0);
-}
-
-/** Derived fields for one platform's and channel's rows (the embedded id is the synthetic one in the rows). */
-export function summarize(rows: InsightsRow[], now: Date = new Date()): ReleaseSummary[] {
-  const byRelease = groupByRelease(rows);
-  const adoptionDay = latestCompleteDay(now);
-  const activeOnDay = (list: InsightsRow[]): number => sum(list.filter((r) => r.day === adoptionDay), "active");
-  let totalActive = 0;
-  for (const list of byRelease.values()) totalActive += activeOnDay(list);
-  const hookNotRunEmbedded = [...byRelease].filter(([id]) => id.startsWith("embedded:")).reduce((n, [, list]) => n + sum(list, "hook_not_run"), 0);
-
-  return [...byRelease].map(([releaseId, list]) => {
-    const embedded = releaseId.startsWith("embedded:");
-    const downloaded = sum(list, "downloaded");
-    const applied = sum(list, "applied");
-    const failed = sum(list, "failed");
-    const incompatible = sum(list, "failed", (r) => r === "incompatible");
-    const failedCounted = failed - incompatible;
-    const notMarked = sum(list, "failed", (r) => r === "not_marked");
-    const failedJsError = sum(list, "failed", (r) => r === "js_error");
-    const denominator = applied + failedCounted;
-    const notRunFailures = sum(list, "failed", (r) => NOT_RUN_REASONS.has(r));
-    const active = activeOnDay(list);
-    const warnings: string[] = [];
-    if (notMarked >= 5 && failedJsError === 0) {
-      warnings.push(`${NOT_MARKED_WARNING} hook_not_run on embedded: ${hookNotRunEmbedded}.`);
-    }
-    return {
-      releaseId,
-      embedded,
-      downloaded,
-      applied,
-      activeDeviceDays: sum(list, "active"),
-      failed,
-      incompatible,
-      failureRate: denominator === 0 ? null : failedCounted / denominator,
-      notYetRun: embedded ? null : Math.max(0, downloaded - applied - notRunFailures),
-      adoptionPercent: totalActive === 0 ? null : (active / totalActive) * 100,
-      adoptionDay,
-      notMarked,
-      failedJsError,
-      hookNotRun: sum(list, "hook_not_run"),
-      warnings,
-    };
-  });
-}
 
 const percent = (value: number | null, digits = 1): string => (value === null ? "n/a" : `${value.toFixed(digits)}%`);
 
