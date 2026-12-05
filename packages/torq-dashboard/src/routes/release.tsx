@@ -16,6 +16,7 @@ import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
 import { RolloutMeter } from '@/components/rollout-meter'
 import { Bar } from '@/components/skeletons'
+import { Skeleton } from '@/components/ui/skeleton'
 import { StateBadge, badgeOf } from '@/components/state-badge'
 import { Tile } from '@/components/tile'
 import { Badge } from '@/components/ui/badge'
@@ -26,6 +27,7 @@ import { eventKind, sentence, whoText } from '@/lib/audit'
 import { compare, counts, noCount, rateOf, MIN_SAMPLE } from '@/lib/compare'
 import { DEFAULT_THRESHOLD, failureAxis, niceAxis } from '@/lib/chart-math'
 import { EMPTY, formatInt, formatInterval, formatRate, shortId } from '@/lib/format'
+import { eventItemHref, useInboxItems } from '@/lib/items'
 import { usePage } from '@/lib/page'
 import { RANGES, dayRate, eventsIn, lastDays, parseRange, reasonShares } from '@/lib/series'
 import { usePageStatus } from '@/lib/status'
@@ -188,13 +190,8 @@ const series = (data: ReleaseResponse, range: number) => {
   return { days, names: days.map((d) => d.day) }
 }
 
-/** Off until PR 15 (inbox and check settings), which draws the threshold line, as dashboard.md orders it. */
-const SHOW_THRESHOLD_LINE = false
-
 function Activity({ data, range, threshold }: { data: ReleaseResponse; range: number; threshold: number | null }) {
   const group = useChartGroup()
-  // The threshold sets the y axis now; its dashed line and key come with the inbox and check settings (PR 15).
-  const shownThreshold = SHOW_THRESHOLD_LINE ? threshold : null
   const { days, names } = useMemo(() => series(data, range), [data, range])
   const rates = useMemo(() => days.map(dayRate), [days])
   const events = useMemo(() => eventsIn(data.events, names).filter((e) => eventKind(e) !== null), [data.events, names])
@@ -242,7 +239,16 @@ function Activity({ data, range, threshold }: { data: ReleaseResponse; range: nu
   const mk = (
     extra: Pick<ChartProps, 'id' | 'title' | 'lines' | 'yMax' | 'ticks' | 'format' | 'summary'> & Partial<ChartProps>,
     first: boolean,
-  ) => <Chart days={names} events={events} group={group} laneTabbable={first} {...extra} />
+  ) => (
+    <Chart
+      days={names}
+      events={events}
+      group={group}
+      laneTabbable={first}
+      alertHref={eventItemHref(data.release.appId)}
+      {...extra}
+    />
+  )
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -304,7 +310,7 @@ function Activity({ data, range, threshold }: { data: ReleaseResponse; range: nu
                 {copy.chart.previousKey(shortId(line.id).replace('…', ''), formatRate(line.rate))}
               </Link>
             ) : null}
-            {shownThreshold !== null ? (
+            {threshold !== null ? (
               <span className="chart-key" data-kind="threshold">
                 <svg width="12" height="2" aria-hidden="true">
                   <line
@@ -317,7 +323,7 @@ function Activity({ data, range, threshold }: { data: ReleaseResponse; range: nu
                     strokeDasharray="2 3"
                   />
                 </svg>
-                {copy.chart.thresholdKey(String(shownThreshold))}
+                {copy.chart.thresholdKey(String(threshold))}
               </span>
             ) : null}
           </>
@@ -340,7 +346,7 @@ function Activity({ data, range, threshold }: { data: ReleaseResponse; range: nu
             format: (v) => (v === 0 ? '0' : `${formatInt(v)}%`),
             references: [
               ...(line ? [{ kind: 'previous' as const, value: line.rate }] : []),
-              ...(shownThreshold !== null ? [{ kind: 'threshold' as const, value: shownThreshold }] : []),
+              ...(threshold !== null ? [{ kind: 'threshold' as const, value: threshold }] : []),
             ],
             sampleSizes: rates.map((r) => r.n),
             summary: copy.chart.summary(
@@ -550,15 +556,20 @@ export function Release() {
   const status = usePageStatus([query])
   const data = query.data
   const channel = data ? `${data.release.platform}/${data.release.channel}` : ''
-  usePage(data ? `${shortId(releaseId)} · ${channel}` : shortId(releaseId), data?.openAlert ? 1 : 0)
+  usePage(data ? `${shortId(releaseId)} · ${channel}` : shortId(releaseId))
 
   if (query.isError && query.error.status === 404) return <NotFound />
 
   // `release.created` is the oldest row, so it is only here while the release has five rows or fewer.
   const created = audit.data?.entries.find((e) => e.action === 'release.created')
-  // `/v1/dash/me` gives the failure-rate threshold as a fraction (0.05); the chart works in percent (5).
+  // `/v1/dash/me` gives the failure-rate threshold as a fraction (0.05); the chart works in percent (5). While the
+  // list is empty the line is at 5%. Until the session has answered there is no line to draw.
   const fraction = me.data?.thresholds.find((t) => t.kind === 'failure_rate')?.threshold ?? null
-  const threshold = fraction === null ? null : Math.round(fraction * 10000) / 100
+  const threshold = !me.data ? null : fraction === null ? DEFAULT_THRESHOLD : Math.round(fraction * 10000) / 100
+  // While the release loads, the inbox lists the top bar already holds may know of its open alert. Then the strip's
+  // place is kept, so the tiles don't move when it arrives (dashboard.md: reserved "when the cache knows of an alert").
+  // `enabled: false` reads the cache and sends nothing.
+  const alertKnown = useInboxItems('alerts', undefined, false).items.some((i) => i.releaseId === releaseId)
   const [r0, r1, r2] = revealOrder([data !== undefined, data !== undefined, data !== undefined]) as [
     boolean,
     boolean,
@@ -631,6 +642,8 @@ export function Release() {
           <span className="flex-none text-muted-foreground max-sm:hidden">{copy.release.alertOpen}</span>
           <Icon icon={ChevronRight} className="flex-none text-muted-foreground" />
         </Link>
+      ) : !data && alertKnown ? (
+        <Skeleton data-slot="alert-strip-skeleton" className="mb-4 block h-11 rounded-10" />
       ) : null}
 
       <Region ready={query.isError || r0} skeleton={<TilesSkeleton />} data-stable="tiles">

@@ -2,6 +2,7 @@ import { commandHelp, parseCommand, topLevelHelp } from "./args";
 import { realBuildDeps, type BuildDeps } from "./bundle/build";
 import { runChecks } from "./commands/checks";
 import { runFeedback } from "./commands/feedback";
+import { runInbox } from "./commands/inbox";
 import { openInBrowser, runConsole } from "./commands/console";
 import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps, type WranglerRunner } from "./commands/deploy";
 import { runInit } from "./commands/init";
@@ -81,6 +82,9 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break;
       case "feedback":
         await runFeedback(ctx, parsed);
+        break;
+      case "inbox":
+        await runInbox(ctx, parsed);
         break;
     }
     return 0;
