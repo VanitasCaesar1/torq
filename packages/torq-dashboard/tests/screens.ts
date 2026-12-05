@@ -37,6 +37,8 @@ export interface Screen {
   after?: (page: Page) => Promise<void>
   /** Skip the axe run (a state that is meant to look broken). */
   noAxe?: boolean
+  /** Only exists under 640 px (the phone's Actions… sheet). */
+  phoneOnly?: boolean
 }
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -63,12 +65,58 @@ export const withOpenAlert = async (page: Page): Promise<void> => {
     }
     await route.fulfill({ response, json: body })
   })
-  await page.route(`**/v1/dash/releases/${IDS.NEW}?*`, async (route) => {
-    const response = await route.fetch({ headers: headers(route) })
-    const body = (await response.json()) as ReleaseResponse
+  await patchRelease(page, IDS.NEW, (body) => {
     body.openAlert = { number: 12 }
+  })
+}
+
+/** Answers the release request with the real answer, changed by `change`. */
+export async function patchRelease(page: Page, id: string, change: (body: ReleaseResponse) => void): Promise<void> {
+  await page.route(`**/v1/dash/releases/${id}?*`, async (route) => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), 'x-torq-now': NOW } })
+    const body = (await response.json()) as ReleaseResponse
+    change(body)
     await route.fulfill({ response, json: body })
   })
+}
+
+/** The release page as a paused release, with the open alert and the check's auto-pause the server can't make yet. */
+export const pausedRelease =
+  (options: { alert?: boolean; autoPaused?: boolean } = {}) =>
+  (body: ReleaseResponse) => {
+    body.release.state = 'paused'
+    body.release.paused = true
+    body.openAlert = options.alert
+      ? { number: 12, autoPausedAt: options.autoPaused ? '2026-12-05T11:46:00.000Z' : null }
+      : null
+  }
+
+const IN_SHEET = new Set(['stop', 'pause', 'raise', 'unpause', 'enable'])
+
+/**
+ * Opens an action the way a member does at this width: the page's own button, else the phone's `Actions…` sheet, else the
+ * `…` menu.
+ */
+export async function trigger(page: Page, id: string): Promise<void> {
+  const direct = page.locator(`[data-action="${id}"]:visible`)
+  if ((await direct.count()) > 0) return direct.first().click()
+  const actions = page.locator('[data-action="actions"]:visible')
+  if (IN_SHEET.has(id) && (await actions.count()) > 0) {
+    await actions.click()
+    return page.locator(`[data-action-item="${id}"]`).click()
+  }
+  await page.locator('[data-action="more"]:visible').first().click()
+  await page.locator(`[data-action-item="${id}"]`).click()
+}
+
+/** The open dialog or sheet. */
+export const layer = (page: Page) => page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible').first()
+
+/** Opens an action and waits for its layer to have arrived and the page behind to be still. */
+export const openLayer = (id: string) => async (page: Page) => {
+  await trigger(page, id)
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
 }
 
 export const SCREENS: Screen[] = [
@@ -93,7 +141,66 @@ export const SCREENS: Screen[] = [
   { name: 'release-no-count', path: `/r/${IDS.OTHER_NEW}`, role: 'owner' },
   { name: 'settings-deployment', path: '/settings/deployment', role: 'owner' },
   { name: 'settings-deployment-viewer', path: '/settings/deployment', role: 'viewer' },
+  { name: 'settings-audit', path: '/settings/audit', role: 'owner' },
+  { name: 'settings-audit-release', path: `/settings/audit?target=${IDS.NEW}`, role: 'owner' },
   { name: 'not-found', path: '/nothing/here', role: 'owner' },
+  // Every dialog and sheet that a release action opens.
+  { name: 'raise', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('raise') },
+  { name: 'pause', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('pause') },
+  { name: 'stop', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('stop') },
+  {
+    name: 'stop-typed',
+    path: `/r/${IDS.PREVIOUS}`,
+    role: 'owner',
+    after: async (page) => {
+      await openLayer('stop')(page)
+      await layer(page).getByRole('textbox').fill('ios/production')
+    },
+  },
+  { name: 'enable', path: `/r/${IDS.STOPPED}`, role: 'owner', after: openLayer('enable') },
+  {
+    name: 'unpause',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: (page) => patchRelease(page, IDS.NEW, pausedRelease()),
+    after: openLayer('unpause'),
+  },
+  {
+    name: 'unpause-alert',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: (page) => patchRelease(page, IDS.NEW, pausedRelease({ alert: true, autoPaused: true })),
+    after: openLayer('unpause'),
+  },
+  {
+    name: 'raise-paused',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: (page) => patchRelease(page, IDS.NEW, pausedRelease()),
+    after: openLayer('raise'),
+  },
+  { name: 'rollback', path: '/p/my-app/ios/production', role: 'owner', after: openLayer('rollback') },
+  {
+    name: 'rollback-chosen',
+    path: '/p/my-app/ios/production',
+    role: 'owner',
+    after: async (page) => {
+      await openLayer('rollback')(page)
+      await layer(page)
+        .getByRole('radio', { name: /A specific release/ })
+        .check()
+    },
+  },
+  {
+    name: 'actions',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    phoneOnly: true,
+    after: async (page) => {
+      await page.locator('[data-action="actions"]:visible').click()
+      await page.waitForTimeout(350)
+    },
+  },
   // Empty and error states.
   {
     name: 'projects-empty',

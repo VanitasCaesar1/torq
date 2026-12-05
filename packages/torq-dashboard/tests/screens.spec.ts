@@ -6,15 +6,20 @@ const themes = ['light', 'dark'] as const
 
 // The mockups' pictures, in WebKit at 375 and 1,280 px, in both themes: every screen and its empty and error states.
 for (const screen of SCREENS) {
+  const phoneOnly = (info: { project: { name: string } }) =>
+    test.skip(screen.phoneOnly === true && !info.project.name.includes('phone'), 'a phone screen')
+
   for (const theme of themes) {
-    test(`${screen.name}, ${theme}`, async ({ page }) => {
+    test(`${screen.name}, ${theme}`, async ({ page }, info) => {
+      phoneOnly(info)
       await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
       await open(page, screen)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true })
     })
 
-    test(`${screen.name} has no axe violations, ${theme}`, async ({ page }) => {
+    test(`${screen.name} has no axe violations, ${theme}`, async ({ page }, info) => {
+      phoneOnly(info)
       test.skip(screen.noAxe === true)
       await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
       await open(page, screen)
@@ -25,7 +30,8 @@ for (const screen of SCREENS) {
     })
   }
 
-  test(`${screen.name} does not scroll sideways at 320 px`, async ({ page }) => {
+  test(`${screen.name} does not scroll sideways at 320 px`, async ({ page }, info) => {
+    phoneOnly(info)
     await page.setViewportSize({ width: 320, height: 700 })
     await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
     await open(page, screen)
