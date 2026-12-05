@@ -11,7 +11,7 @@ Torq counts errors. It does not collect crash reports or stack traces, and feedb
 
 Feedback is a switch per app, the app id in `torq.json`. Until it is on, `POST /v1/feedback` answers 404 for that app and nothing is stored. An app id is a project once it has a release, so publish first.
 
-The switch is `feedbackEnabled` on `PUT /v1/dash/projects/<appId>`, which only the owner and the admin token may call. The Settings screens for it arrive with the console's feedback screens.
+The switch is `feedbackEnabled` on `PUT /v1/dash/projects/<appId>`, which only the owner and the admin token may call. In the console, an owner turns it on in **Settings → Projects**, and sets the retention and the daily limits in **Settings → Feedback**: see [Settings → Projects](/docs/console#settings--projects) and [Settings → Feedback](/docs/console#settings--feedback).
 
 ## What is stored
 
