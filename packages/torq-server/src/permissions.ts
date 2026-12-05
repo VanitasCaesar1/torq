@@ -53,7 +53,7 @@ export const PERMISSIONS: Record<Action, Row> = {
   'owner.claim': { roles: [], admin: true, service: null, sessionOnly: false },
 }
 
-/** Who made a request. Only `admin` and `session` exist until personal and service tokens arrive (PR 18). */
+/** Who made a request. */
 export type Principal =
   | { kind: 'admin' }
   | { kind: 'session'; userId: string; role: Role }
