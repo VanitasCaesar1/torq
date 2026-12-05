@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ChevronDown, TriangleAlert } from 'lucide-react'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { MeResponse, Role } from 'torq-protocol'
 import { CommandChip } from '@/components/command-chip'
 import { Icon } from '@/components/icon'
@@ -9,6 +9,7 @@ import { PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
 import { RelTime } from '@/components/rel-time'
 import { Region } from '@/components/region'
+import { SectionActionSlot } from '@/components/section-action'
 import { Bar } from '@/components/skeletons'
 import { Empty } from '@/components/ui/empty'
 import { copy } from '@/copy'
@@ -18,6 +19,7 @@ import { formatClock } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { NotFound } from '@/routes/not-found'
 import { Audit } from '@/routes/settings-audit'
+import { Tokens } from '@/routes/settings-tokens'
 
 type SectionId = keyof typeof copy.settings.names
 
@@ -40,7 +42,7 @@ const SECTIONS: Section[] = [
   { id: 'checks', roles: OWNER, built: false },
   { id: 'feedback', roles: OWNER, built: false },
   { id: 'passkeys', roles: EVERYONE, built: false },
-  { id: 'tokens', roles: EVERYONE, built: false },
+  { id: 'tokens', roles: EVERYONE, built: true },
   { id: 'audit', roles: EVERYONE, built: true },
   { id: 'deployment', roles: EVERYONE, built: true },
 ]
@@ -174,6 +176,7 @@ export function Settings() {
   const { target } = useSearch({ strict: false }) as { target?: string }
   const navigate = useNavigate()
   const me = useMe()
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null)
   const role = me.data?.member?.role
   const list = sectionsFor(role)
   const known = SECTIONS.find((s) => s.id === section)
@@ -212,6 +215,8 @@ export function Settings() {
     <Forbidden />
   ) : current?.id === 'deployment' ? (
     <Deployment me={me.data} />
+  ) : current?.id === 'tokens' ? (
+    <Tokens me={me.data} />
   ) : current?.id === 'audit' ? (
     <Audit target={target} onClear={() => void navigate({ to: href('audit') as never, search: {} as never })} />
   ) : null
@@ -240,29 +245,35 @@ export function Settings() {
         </ul>
       </nav>
       <div className="min-w-0 max-w-[720px] flex-1">
-        {/* Under 640 px the list is a select that is also the title; the section's own title is then hidden. */}
-        <label className="relative mb-4 block sm:hidden">
-          <span className="sr-only">{copy.settings.sections}</span>
-          <select
-            value={current?.id ?? ''}
-            onChange={(event) => void navigate({ to: href(event.target.value as SectionId) as never })}
-            className="t-title w-full appearance-none rounded-6 border border-transparent bg-transparent py-1 pr-7 outline-none hover:border-rule-strong focus-visible:border-rule-strong"
-          >
-            {list.map((s) => (
-              <option key={s.id} value={s.id}>
-                {copy.settings.names[s.id]}
-              </option>
-            ))}
-            {!allowed && current ? <option value={current.id}>{copy.settings.names[current.id]}</option> : null}
-          </select>
-          <span className="pointer-events-none absolute top-0 right-1 flex h-9 items-center text-muted-foreground">
-            <Icon icon={ChevronDown} size={14} />
-          </span>
-        </label>
-        <h1 id="page-title" tabIndex={-1} className="t-title mb-6 outline-none max-sm:sr-only">
-          {title}
-        </h1>
-        {body}
+        <SectionActionSlot.Provider value={actionSlot}>
+          {/* The title row: the title (a select under 640 px, where the section's own title is hidden) and, at the
+              right, the section's one action. */}
+          <div className="mb-6 flex items-center justify-between gap-3 max-sm:mb-4">
+            <label className="relative block min-w-0 flex-1 sm:hidden">
+              <span className="sr-only">{copy.settings.sections}</span>
+              <select
+                value={current?.id ?? ''}
+                onChange={(event) => void navigate({ to: href(event.target.value as SectionId) as never })}
+                className="t-title w-full appearance-none rounded-6 border border-transparent bg-transparent py-1 pr-7 outline-none hover:border-rule-strong focus-visible:border-rule-strong"
+              >
+                {list.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {copy.settings.names[s.id]}
+                  </option>
+                ))}
+                {!allowed && current ? <option value={current.id}>{copy.settings.names[current.id]}</option> : null}
+              </select>
+              <span className="pointer-events-none absolute top-0 right-1 flex h-9 items-center text-muted-foreground">
+                <Icon icon={ChevronDown} size={14} />
+              </span>
+            </label>
+            <h1 id="page-title" tabIndex={-1} className="t-title min-w-0 flex-1 outline-none max-sm:sr-only">
+              {title}
+            </h1>
+            <div ref={setActionSlot} className="flex flex-none items-center gap-2" />
+          </div>
+          {body}
+        </SectionActionSlot.Provider>
       </div>
     </div>
   )

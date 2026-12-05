@@ -117,6 +117,21 @@ The points are the difference of the two unrounded rates, shown with one decimal
 
 The failure rate chart draws the previous release as a thin grey line across the same 14 days. It is a level, not a daily series, because the previous release's daily counts are too small to draw. Its label above the chart gives its rate and links to it.
 
+## Settings → Tokens
+
+**Settings → Tokens** is where the console makes the credentials that [`torq login`](/docs/cli-reference#torq-login) and CI use. Every member has it. A token's rights come from its kind:
+
+- A **personal token** acts as you, with your role at the time of each request. Make one for each machine you publish from, and paste it into `torq login`. Every member sees only their own personal tokens, and a member who is removed from the console loses theirs at once.
+- A **service token** belongs to the deployment and has a role of its own, **Viewer** (can read everything) or **Releaser** (can publish, raise, pause, stop and roll back), never Owner. It is for CI: set it as `TORQ_TOKEN`. Only owners see, make and revoke service tokens. For anyone else the section isn't on the page.
+
+**Create token…** asks for a label, such as the machine it lives on. For a service token it also asks for the role, and starts on Viewer. A label is 1 to 80 characters on one line.
+
+The console then shows the token, once, in a read-only field with **Copy token**. It keeps no copy, and neither does the server: only a SHA-256 of it is stored, so a lost token can't be shown again, only revoked and made again. Escape and a click outside don't close this dialog, so a stray key can't throw the token away. Press **Done** when you have copied it.
+
+The list shows each token's label (a service token as `svc:` and its label, in monospace), when it was made, and when it was last used, or **Never**. A service token also shows its role and who made it. The `…` on a row has **Revoke token…**, which asks first: anything that uses the token gets a 401 on its next request, and this can't be undone. Making and revoking a token are both in [Settings → Audit](#settings--audit), as `pat:` or `svc:` and the token's id. On a phone each row is a card.
+
+Making and revoking need a network connection: offline, the buttons are off.
+
 ## Settings → Audit
 
 Every change is in **Settings → Audit**, newest first, 50 rows at a time. Each row says when, who, what, and what it was on: a release (its id, linking to its page, and its channel) or the name of a token. Who is a member (with their initials), a token or the admin token in monospace, or the check that made the change, such as **Failure-rate check**. **Load older** fetches the next 50. Every member can read it. On a phone each row is a card.
@@ -127,4 +142,4 @@ The release page's **Audit** panel shows that release's five newest rows, and **
 
 Every member can read **Settings → Deployment**. It shows the deployment's name, the console's address, the versions and schema of the console Worker and the device Worker, and when checks last ran. A device Worker that is behind the console says so, with the command to run: `torq deploy`.
 
-Settings lists only the sections your role can open. A viewer sees Audit and Deployment. Sections for owners arrive with the screens that use them.
+Settings lists only the sections your role can open. A viewer sees Tokens, Audit and Deployment. Sections for owners arrive with the screens that use them.

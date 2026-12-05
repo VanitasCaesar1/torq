@@ -104,6 +104,7 @@ export const copy = {
       binaries: 'binaries',
       activity: 'the charts',
       audit: 'the audit log',
+      tokens: 'tokens',
       deployment: 'the deployment',
     },
     networkLine: 'The network is down, or the server didn’t answer.',
@@ -290,6 +291,66 @@ export const copy = {
     table: 'Audit log',
   },
 
+  /** Settings → Tokens (docs/designs/dashboard.md, Settings). */
+  tokens: {
+    personal: 'Personal tokens',
+    service: 'Service tokens',
+    create: 'Create token…',
+    createService: 'Create service token…',
+    columns: {
+      label: 'Label',
+      created: 'Created',
+      lastUsed: 'Last used',
+      role: 'Role',
+      createdBy: 'Created by',
+      actions: 'Actions',
+    },
+    never: 'Never',
+    lastUsedNever: 'last used never',
+    roles: { viewer: 'Viewer', releaser: 'Releaser' },
+    removedMember: 'Removed member',
+    actionsFor: (name: string) => `Actions for ${name}`,
+    revokeItem: 'Revoke token…',
+    kindName: { pat: 'personal token', svc: 'service token' },
+    empty: { title: 'No tokens yet' },
+    emptyService: { title: 'No service tokens yet' },
+    form: {
+      title: { pat: 'Create personal token', svc: 'Create service token' },
+      label: 'Label',
+      help: { pat: 'For example, the machine it lives on.', svc: 'For example, the pipeline that uses it.' },
+      required: 'Enter a label.',
+      tooLong: (max: number) => `Use ${max} characters or fewer.`,
+      oneLine: 'Keep the label on one line.',
+      role: 'Role',
+      roles: {
+        viewer: { name: 'Viewer', line: 'Can read everything.' },
+        releaser: { name: 'Releaser', line: 'Can publish, raise, pause, stop and roll back.' },
+      },
+      confirm: 'Create token',
+      busy: 'Creating…',
+      failed: 'Couldn’t create the token.',
+    },
+    created: {
+      title: 'Token created',
+      field: 'Token',
+      copy: 'Copy token',
+      done: 'Done',
+      // Each line is its words and its code, so the code can be set in mono.
+      line: {
+        pat: ['Shown once. Paste it into ', 'torq login', ', or set it as ', 'TORQ_TOKEN', '.'],
+        svc: ['Shown once. Set it as ', 'TORQ_TOKEN', ' in CI.'],
+      },
+    },
+    revoke: {
+      title: 'Revoke token?',
+      body: 'Anything that uses it gets a 401 on its next request. This can’t be undone.',
+      confirm: 'Revoke token',
+      busy: 'Revoking…',
+      failed: 'Couldn’t revoke the token.',
+      gone: 'That token was already revoked.',
+    },
+  },
+
   settings: {
     title: 'Settings',
     sections: 'Settings sections',
@@ -378,6 +439,7 @@ export const copy = {
     stoppedId: (id: string) => `Stopped ${id}.`,
     rolledBackTo: (id: string) => `Rolled back to ${id}.`,
     rolledBackToStore: 'Rolled back to the store build.',
+    tokenRevoked: 'Token revoked.',
   },
 
   /** Release actions, their dialogs and sheets (docs/designs/dashboard.md, Dialogs and changes). */
