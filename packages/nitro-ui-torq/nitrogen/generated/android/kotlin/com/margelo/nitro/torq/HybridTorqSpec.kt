@@ -85,6 +85,22 @@ abstract class HybridTorqSpec: HybridObject() {
     fun setAnnouncements(json: String): Unit
 
     fun dismissAnnouncement(id: String): Unit
+
+    fun getDeviceInfo(): String
+
+    fun captureScreenshot(maxEdge: Double, quality: Double): String
+
+    fun queueFeedback(reportJson: String, screenshotPath: String): String
+
+    fun getQueuedFeedback(): String
+
+    fun dropQueuedFeedback(id: String, number: Double, replyToken: String): Unit
+
+    fun readQueuedScreenshot(id: String): ArrayBuffer
+
+    fun getSentFeedback(): String
+
+    fun recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double): Unit
   }
 
   protected companion object Bridge {
@@ -176,6 +192,62 @@ abstract class HybridTorqSpec: HybridObject() {
     @Keep
     private fun dismissAnnouncement_cxx(id: String): Unit {
       HybridTorq.dismissAnnouncement(id)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun getDeviceInfo_cxx(): String {
+      return HybridTorq.getDeviceInfo()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun captureScreenshot_cxx(maxEdge: Double, quality: Double): String {
+      return HybridTorq.captureScreenshot(maxEdge, quality)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun queueFeedback_cxx(reportJson: String, screenshotPath: String): String {
+      return HybridTorq.queueFeedback(reportJson, screenshotPath)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun getQueuedFeedback_cxx(): String {
+      return HybridTorq.getQueuedFeedback()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun dropQueuedFeedback_cxx(id: String, number: Double, replyToken: String): Unit {
+      HybridTorq.dropQueuedFeedback(id, number, replyToken)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun readQueuedScreenshot_cxx(id: String): ArrayBuffer {
+      return HybridTorq.readQueuedScreenshot(id)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun getSentFeedback_cxx(): String {
+      return HybridTorq.getSentFeedback()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun recordFeedbackReplies_cxx(replyToken: String, state: String, seen: Double, checkedAt: Double): Unit {
+      HybridTorq.recordFeedbackReplies(replyToken, state, seen, checkedAt)
     }
   }
 }

@@ -19,7 +19,7 @@ sourceSets {
   main {
     kotlin {
       srcDir(androidSources)
-      include("TorqStore.kt", "TorqVerify.kt", "TorqLoadHook.kt")
+      include("TorqStore.kt", "TorqVerify.kt", "TorqLoadHook.kt", "TorqScreenshotMath.kt")
     }
   }
 }

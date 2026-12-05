@@ -1,0 +1,3440 @@
+{
+  "defaults": {
+    "config": {
+      "server": "https://torq.example.workers.dev",
+      "appId": "my-app",
+      "channel": "production",
+      "platform": "ios",
+      "binaryVersion": "1.0.0",
+      "publicKeys": [
+        "804876e1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE63lwCPxC3pjn3piNgstPfevk36fk9QEFjTlNp0HEbwhCoPMBcvtThkb6wmFz1VLOW0DA65IQJmiWtt3CK6jQTA=="
+      ]
+    },
+    "binaryKey": "1.0.0/1/100",
+    "today": "2026-12-03",
+    "nowMs": 1796292000000,
+    "embeddedBytecodeVersion": 96,
+    "fonts": [
+      "nitro_font_present"
+    ]
+  },
+  "cases": [
+    {
+      "name": "a report is queued with its text fields; other keys, non-text values and over-long optional fields are left out",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Crash on the cart",
+            "email": "a@example.com",
+            "screen": "Cart",
+            "locale": "en-US",
+            "os": "iOS 18.2",
+            "model": "iPhone17,1",
+            "currentUpdateId": "0193a5c0-0000-7000-8000-000000000005",
+            "extraKey": "not a report field",
+            "screenshot": "true"
+          },
+          "returns": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Second",
+            "email": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "screen": 7,
+            "locale": "",
+            "os": null,
+            "model": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+          },
+          "returns": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Crash on the cart",
+                "email": "a@example.com",
+                "screen": "Cart",
+                "locale": "en-US",
+                "os": "iOS 18.2",
+                "model": "iPhone17,1",
+                "currentUpdateId": "0193a5c0-0000-7000-8000-000000000005"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Second"
+              },
+              "screenshot": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Crash on the cart",
+                "email": "a@example.com",
+                "screen": "Cart",
+                "locale": "en-US",
+                "os": "iOS 18.2",
+                "model": "iPhone17,1",
+                "currentUpdateId": "0193a5c0-0000-7000-8000-000000000005"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Second"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a message of 4,000 characters is queued, and 4,001 is refused",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          "returns": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a report with no usable message, and text that is not a JSON object, are refused and store nothing",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": ""
+          },
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "   \n\t"
+          },
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app"
+          },
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": 5
+          },
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": null
+          },
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "json": "garbage",
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "json": "[]",
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "json": "\"text\"",
+          "returns": ""
+        },
+        {
+          "op": "queueFeedback",
+          "json": "",
+          "returns": ""
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a capture is moved into the queue under the report's id, and its bytes can be read back",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "writeCapture",
+          "text": "jpeg bytes one"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "With a picture"
+          },
+          "returns": "00000000-0000-4000-8000-000000000001",
+          "screenshot": true
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "With a picture"
+              },
+              "screenshot": true
+            }
+          ]
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": "jpeg bytes one"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "With a picture"
+              },
+              "screenshot": true
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": [
+          "00000000-0000-4000-8000-000000000001.jpg"
+        ]
+      }
+    },
+    {
+      "name": "only the capture file is taken: another path is ignored and its file is left alone",
+      "feedbackFiles": {
+        "other.jpg": "someone else's file"
+      },
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "writeCapture",
+          "text": "the capture"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Elsewhere"
+          },
+          "returns": "00000000-0000-4000-8000-000000000001",
+          "screenshotFile": "other.jpg"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Traversal"
+          },
+          "returns": "00000000-0000-4000-8000-000000000002",
+          "screenshotFile": "feedback/../other.jpg"
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Elsewhere"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Traversal"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Elsewhere"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Traversal"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": [],
+        "files2": {
+          "other.jpg": "someone else's file"
+        }
+      }
+    },
+    {
+      "name": "a report queued without a screenshot never gets one, even when an old capture is lying there",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "writeCapture",
+          "text": "stale capture"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "No picture"
+          },
+          "returns": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "No picture"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "No picture"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": []
+      }
+    },
+    {
+      "name": "a refused report keeps nothing, and its capture is cleared out when the queue is read",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "writeCapture",
+          "text": "kept for nothing"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": ""
+          },
+          "returns": "",
+          "screenshot": true
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": []
+      }
+    },
+    {
+      "name": "the queue keeps 5 reports: the 6th drops the oldest with its screenshot",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "writeCapture",
+          "text": "shot 1"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Report 1"
+          },
+          "returns": "00000000-0000-4000-8000-000000000001",
+          "screenshot": true
+        },
+        {
+          "op": "writeCapture",
+          "text": "shot 2"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Report 2"
+          },
+          "returns": "00000000-0000-4000-8000-000000000002",
+          "screenshot": true
+        },
+        {
+          "op": "writeCapture",
+          "text": "shot 3"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Report 3"
+          },
+          "returns": "00000000-0000-4000-8000-000000000003",
+          "screenshot": true
+        },
+        {
+          "op": "writeCapture",
+          "text": "shot 4"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Report 4"
+          },
+          "returns": "00000000-0000-4000-8000-000000000004",
+          "screenshot": true
+        },
+        {
+          "op": "writeCapture",
+          "text": "shot 5"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Report 5"
+          },
+          "returns": "00000000-0000-4000-8000-000000000005",
+          "screenshot": true
+        },
+        {
+          "op": "writeCapture",
+          "text": "shot 6"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "Report 6"
+          },
+          "returns": "00000000-0000-4000-8000-000000000006",
+          "screenshot": true
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": ""
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000002",
+          "returns": "shot 2"
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000006",
+          "returns": "shot 6"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 2"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 3"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 4"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000005",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 5"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 6"
+              },
+              "screenshot": true
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": [
+          "00000000-0000-4000-8000-000000000002.jpg",
+          "00000000-0000-4000-8000-000000000003.jpg",
+          "00000000-0000-4000-8000-000000000004.jpg",
+          "00000000-0000-4000-8000-000000000005.jpg",
+          "00000000-0000-4000-8000-000000000006.jpg"
+        ]
+      }
+    },
+    {
+      "name": "readQueuedScreenshot answers empty for an unknown id, a report without a screenshot, and a file the queue does not own",
+      "feedbackFiles": {
+        "feedback/00000000-0000-4000-8000-000000000002.jpg": "owned",
+        "feedback/stray.jpg": "not in the queue"
+      },
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "No picture"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Has one"
+              },
+              "screenshot": true
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "readQueuedScreenshot",
+          "id": "nope",
+          "returns": ""
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": ""
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "stray",
+          "returns": ""
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000002",
+          "returns": "owned"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "No picture"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Has one"
+              },
+              "screenshot": true
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a screenshot whose file is gone reads as none, and the queue says so",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Lost it"
+              },
+              "screenshot": true
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Lost it"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Lost it"
+              },
+              "screenshot": true
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a report that was sent leaves the queue with its screenshot and is recorded with its reply token",
+      "feedbackFiles": {
+        "feedback/00000000-0000-4000-8000-000000000001.jpg": "pixels"
+      },
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "First"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Second"
+              },
+              "screenshot": false
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "dropQueuedFeedback",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "number": 7,
+          "replyToken": "token-7"
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Second"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        {
+          "op": "getSentFeedback",
+          "returnsJson": [
+            {
+              "number": 7,
+              "replyToken": "token-7",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Second"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 7,
+              "replyToken": "token-7",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": []
+      }
+    },
+    {
+      "name": "a report the server refused leaves the queue and is not recorded",
+      "feedbackFiles": {
+        "feedback/00000000-0000-4000-8000-000000000001.jpg": "pixels"
+      },
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Refused"
+              },
+              "screenshot": true
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "dropQueuedFeedback",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "number": 0,
+          "replyToken": ""
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "number": 5,
+          "replyToken": ""
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "number": 0,
+          "replyToken": "token"
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": []
+        },
+        {
+          "op": "getSentFeedback",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": []
+      }
+    },
+    {
+      "name": "a reply token is recorded once, even when the report is no longer queued",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 3,
+          "replyToken": "token-3"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 3,
+          "replyToken": "token-3"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 4,
+          "replyToken": "token-4"
+        },
+        {
+          "op": "getSentFeedback",
+          "returnsJson": [
+            {
+              "number": 3,
+              "replyToken": "token-3",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 4,
+              "replyToken": "token-4",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "sentFeedback": [
+            {
+              "number": 3,
+              "replyToken": "token-3",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 4,
+              "replyToken": "token-4",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "20 sent reports are kept, the oldest dropped",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 1,
+          "replyToken": "token-1"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 2,
+          "replyToken": "token-2"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 3,
+          "replyToken": "token-3"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 4,
+          "replyToken": "token-4"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 5,
+          "replyToken": "token-5"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 6,
+          "replyToken": "token-6"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 7,
+          "replyToken": "token-7"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 8,
+          "replyToken": "token-8"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 9,
+          "replyToken": "token-9"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 10,
+          "replyToken": "token-10"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 11,
+          "replyToken": "token-11"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 12,
+          "replyToken": "token-12"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 13,
+          "replyToken": "token-13"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 14,
+          "replyToken": "token-14"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 15,
+          "replyToken": "token-15"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 16,
+          "replyToken": "token-16"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 17,
+          "replyToken": "token-17"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 18,
+          "replyToken": "token-18"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 19,
+          "replyToken": "token-19"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 20,
+          "replyToken": "token-20"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 21,
+          "replyToken": "token-21"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "gone",
+          "number": 22,
+          "replyToken": "token-22"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "sentFeedback": [
+            {
+              "number": 3,
+              "replyToken": "token-3",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 4,
+              "replyToken": "token-4",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 5,
+              "replyToken": "token-5",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 6,
+              "replyToken": "token-6",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 7,
+              "replyToken": "token-7",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 8,
+              "replyToken": "token-8",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 9,
+              "replyToken": "token-9",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 10,
+              "replyToken": "token-10",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 11,
+              "replyToken": "token-11",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 12,
+              "replyToken": "token-12",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 13,
+              "replyToken": "token-13",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 14,
+              "replyToken": "token-14",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 15,
+              "replyToken": "token-15",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 16,
+              "replyToken": "token-16",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 17,
+              "replyToken": "token-17",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 18,
+              "replyToken": "token-18",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 19,
+              "replyToken": "token-19",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 20,
+              "replyToken": "token-20",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 21,
+              "replyToken": "token-21",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 22,
+              "replyToken": "token-22",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "what the app learned about a sent report is stored; an unknown token, state or count changes nothing",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "recordFeedbackReplies",
+          "replyToken": "token-2",
+          "state": "acknowledged",
+          "seen": 1,
+          "checkedAt": 1796292000000
+        },
+        {
+          "op": "recordFeedbackReplies",
+          "replyToken": "nobody",
+          "state": "resolved",
+          "seen": 1,
+          "checkedAt": 1796292000000
+        },
+        {
+          "op": "recordFeedbackReplies",
+          "replyToken": "token-1",
+          "state": "closed",
+          "seen": 1,
+          "checkedAt": 1796292000000
+        },
+        {
+          "op": "recordFeedbackReplies",
+          "replyToken": "token-1",
+          "state": "resolved",
+          "seen": -1,
+          "checkedAt": 1796292000000
+        },
+        {
+          "op": "getSentFeedback",
+          "returnsJson": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "acknowledged",
+              "seen": 1,
+              "checkedAt": 1796292000000
+            }
+          ]
+        },
+        {
+          "op": "recordFeedbackReplies",
+          "replyToken": "token-1",
+          "state": "gone",
+          "seen": 0,
+          "checkedAt": 1796292000000
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "gone",
+              "seen": 0,
+              "checkedAt": 1796292000000
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "acknowledged",
+              "seen": 1,
+              "checkedAt": 1796292000000
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a report waits at most 30 days: older ones are dropped when the queue is read, with their screenshots",
+      "feedbackFiles": {
+        "feedback/00000000-0000-4000-8000-000000000001.jpg": "old",
+        "feedback/00000000-0000-4000-8000-000000000002.jpg": "kept"
+      },
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1793613600000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Too old"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1793700001000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Just inside"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796724000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "From the future"
+              },
+              "screenshot": false
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Just inside"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "From the future"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "returns": ""
+        },
+        {
+          "op": "readQueuedScreenshot",
+          "id": "00000000-0000-4000-8000-000000000002",
+          "returns": "kept"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1793700001000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Just inside"
+              },
+              "screenshot": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796724000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "From the future"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false,
+        "feedbackDir": [
+          "00000000-0000-4000-8000-000000000002.jpg"
+        ]
+      }
+    },
+    {
+      "name": "a stored queue of more than 5, and a sent list of more than 20, are read as the newest of each",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 1"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 2"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 3"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 4"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000005",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 5"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 6"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000007",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 7"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 3,
+              "replyToken": "token-3",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 4,
+              "replyToken": "token-4",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 5,
+              "replyToken": "token-5",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 6,
+              "replyToken": "token-6",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 7,
+              "replyToken": "token-7",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 8,
+              "replyToken": "token-8",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 9,
+              "replyToken": "token-9",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 10,
+              "replyToken": "token-10",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 11,
+              "replyToken": "token-11",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 12,
+              "replyToken": "token-12",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 13,
+              "replyToken": "token-13",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 14,
+              "replyToken": "token-14",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 15,
+              "replyToken": "token-15",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 16,
+              "replyToken": "token-16",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 17,
+              "replyToken": "token-17",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 18,
+              "replyToken": "token-18",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 19,
+              "replyToken": "token-19",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 20,
+              "replyToken": "token-20",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 21,
+              "replyToken": "token-21",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 22,
+              "replyToken": "token-22",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 23,
+              "replyToken": "token-23",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 3"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 4"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000005",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 5"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 6"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000007",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 7"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        {
+          "op": "getSentFeedback",
+          "returnsJson": [
+            {
+              "number": 4,
+              "replyToken": "token-4",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 5,
+              "replyToken": "token-5",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 6,
+              "replyToken": "token-6",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 7,
+              "replyToken": "token-7",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 8,
+              "replyToken": "token-8",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 9,
+              "replyToken": "token-9",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 10,
+              "replyToken": "token-10",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 11,
+              "replyToken": "token-11",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 12,
+              "replyToken": "token-12",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 13,
+              "replyToken": "token-13",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 14,
+              "replyToken": "token-14",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 15,
+              "replyToken": "token-15",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 16,
+              "replyToken": "token-16",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 17,
+              "replyToken": "token-17",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 18,
+              "replyToken": "token-18",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 19,
+              "replyToken": "token-19",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 20,
+              "replyToken": "token-20",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 21,
+              "replyToken": "token-21",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 22,
+              "replyToken": "token-22",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 23,
+              "replyToken": "token-23",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 1"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 2"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 3"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 4"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000005",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 5"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 6"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000007",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Report 7"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 3,
+              "replyToken": "token-3",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 4,
+              "replyToken": "token-4",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 5,
+              "replyToken": "token-5",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 6,
+              "replyToken": "token-6",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 7,
+              "replyToken": "token-7",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 8,
+              "replyToken": "token-8",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 9,
+              "replyToken": "token-9",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 10,
+              "replyToken": "token-10",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 11,
+              "replyToken": "token-11",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 12,
+              "replyToken": "token-12",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 13,
+              "replyToken": "token-13",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 14,
+              "replyToken": "token-14",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 15,
+              "replyToken": "token-15",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 16,
+              "replyToken": "token-16",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 17,
+              "replyToken": "token-17",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 18,
+              "replyToken": "token-18",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 19,
+              "replyToken": "token-19",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 20,
+              "replyToken": "token-20",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 21,
+              "replyToken": "token-21",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 22,
+              "replyToken": "token-22",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 23,
+              "replyToken": "token-23",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "an entry that cannot be read is skipped and the others are kept",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Good"
+              },
+              "screenshot": false
+            },
+            {
+              "id": 5
+            },
+            "text",
+            null,
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796292000000,
+              "report": {
+                "message": 7
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Also good"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": "x"
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Good"
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Also good"
+              },
+              "screenshot": false
+            }
+          ]
+        },
+        {
+          "op": "getSentFeedback",
+          "returnsJson": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Good"
+              },
+              "screenshot": false
+            },
+            {
+              "id": 5
+            },
+            "text",
+            null,
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796292000000,
+              "report": {
+                "message": 7
+              },
+              "screenshot": false
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Also good"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            },
+            {
+              "number": "x"
+            },
+            {
+              "number": 2,
+              "replyToken": "token-2",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "feedback fields that cannot be read do not reset the update state",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": "nope",
+          "sentFeedback": {
+            "a": 1
+          },
+          "announcements": []
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": []
+        },
+        {
+          "op": "getSentFeedback",
+          "returnsJson": []
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "feedback does not change the launch, health and rollback bookkeeping around it",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "During the launch"
+          },
+          "returns": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "op": "reportFailure",
+          "reason": "js_error"
+        },
+        {
+          "op": "dropQueuedFeedback",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "number": 9,
+          "replyToken": "token-9"
+        },
+        {
+          "op": "queueFeedback",
+          "report": {
+            "appId": "my-app",
+            "platform": "ios",
+            "channel": "production",
+            "installId": "11111111-1111-4111-8111-111111111111",
+            "binaryVersion": "1.0.0",
+            "message": "After the rollback"
+          },
+          "returns": "00000000-0000-4000-8000-000000000003"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "js_error",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "After the rollback"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 9,
+              "replyToken": "token-9",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000002",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "a new binary clears the updates and keeps the feedback",
+      "feedbackFiles": {
+        "feedback/00000000-0000-4000-8000-000000000001.jpg": "pixels"
+      },
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "0.9.0/1/1",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Waiting"
+              },
+              "screenshot": true
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": null
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Waiting"
+              },
+              "screenshot": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Waiting"
+              },
+              "screenshot": true
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": true,
+        "feedbackDir": [
+          "00000000-0000-4000-8000-000000000001.jpg"
+        ]
+      }
+    },
+    {
+      "name": "resetToEmbedded keeps the feedback",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Waiting"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "resetToEmbedded"
+        },
+        {
+          "op": "getQueuedFeedback",
+          "returnsJson": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Waiting"
+              },
+              "screenshot": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "feedbackQueue": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "at": 1796292000000,
+              "report": {
+                "appId": "my-app",
+                "platform": "ios",
+                "channel": "production",
+                "installId": "11111111-1111-4111-8111-111111111111",
+                "binaryVersion": "1.0.0",
+                "message": "Waiting"
+              },
+              "screenshot": false
+            }
+          ],
+          "sentFeedback": [
+            {
+              "number": 1,
+              "replyToken": "token-1",
+              "state": "open",
+              "seen": 0,
+              "checkedAt": 0
+            }
+          ]
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    }
+  ]
+}
