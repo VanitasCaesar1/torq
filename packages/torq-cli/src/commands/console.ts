@@ -28,7 +28,7 @@ export async function openInBrowser(url: string): Promise<void> {
 }
 
 /** The console's address from torq.json, which `torq deploy` writes. */
-async function consoleUrl(ctx: Context): Promise<{ root: string; url: string }> {
+export async function consoleUrl(ctx: Context): Promise<{ root: string; url: string }> {
   const root = findAppRoot(ctx.cwd)
   const config = await readTorqConfig(root)
   if (!config.console) throw new CliError('torq.json has no console yet. Run `torq deploy` first')

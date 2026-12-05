@@ -118,6 +118,25 @@ export const COMMANDS = {
       },
     },
   },
+  checks: {
+    usage: "torq checks run --dry-run [--json]",
+    summary: "See what the background checks would do",
+    options: {},
+    positionals: 0,
+    subcommands: {
+      run: {
+        usage: "torq checks run --dry-run [--json]",
+        summary: "Show what the next run of the checks would open, update, resolve and pause. Nothing is changed",
+        notes: [
+          "The checks themselves run on the console Worker every 15 minutes. A run you start by hand is always a dry run.",
+          "--dry-run   required",
+          "--json      print the answer as JSON",
+        ],
+        options: { "dry-run": { type: "boolean" }, json: { type: "boolean" } },
+        positionals: 0,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof COMMANDS;
