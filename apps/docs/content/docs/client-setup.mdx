@@ -205,6 +205,52 @@ The exact values (radius 14 with continuous corners, 14 pt left padding, 12 pt v
 
 The banner is built from NitroUI's own `View` and `Text` host elements by name, with no NitroUI import, so it adds nothing to your app's [framework chunk](/docs/framework-pin), as the rest of Torq does. NitroUI 0.3.0 has no accessibility props yet, so the banner has no screen reader label: if that matters for your app, draw your own from `useTorqAnnouncements()`.
 
+## Feedback
+
+Feedback lets an app user send a message, and a screenshot if they choose, from inside your app. It is off for every app until an owner turns it on, and what is stored and what to tell your users are on the [Feedback](/docs/feedback) page.
+
+```tsx
+import { Torq } from 'nitro-ui-torq'
+
+try {
+  const { number } = await Torq.sendFeedback({ message, email, screen: 'Cart', screenshot: true })
+  // number is the report's number in the console, or null when it is saved to be sent later.
+} catch (error) {
+  // A TorqFeedbackError: the message is empty or over 4,000 characters, or Torq is not set up in this app.
+}
+```
+
+`Torq.sendFeedback({ message, email?, screen?, screenshot? })` saves the report on the device and tries to send it. It resolves with `{ number }` once the server has it. When it cannot send now (no network, a server error, feedback turned off for the app, a limit reached), it resolves with `{ number: null }` and the report waits in a queue that is tried again at each launch, after the update check. It rejects with a `TorqFeedbackError` (`code` is `invalid_message` or `unavailable`) only when nothing was saved.
+
+- **The report** has the message (1 to 4,000 characters, not blank), the `email` if you pass one (an email over 254 characters is not sent), the `screen` you name (cut to 128 characters), and the app id, platform, channel, binary version, the update the app is running, the install id, the language, the operating system and the device model.
+- **The screenshot** is taken when you call `sendFeedback` with `screenshot: true`: iOS draws the key window and Android copies the activity's window. It is scaled to at most 1,600 pixels on its long edge and saved as a JPEG under 1.5 MB. A window that sets `FLAG_SECURE` is never captured. If a screenshot cannot be taken, the report is sent without it. A screenshot shows whatever was on the screen, so ask for one only when the person chose to send it.
+- **The queue.** The device keeps at most 5 reports waiting, and drops the oldest, with its screenshot, for a new one. A report that has waited 30 days is dropped. A report the server refuses as invalid is dropped; one it refuses because of a bad screenshot is sent again without it. The queue is in the same file as the update state, which the platform leaves out of backups, and a screenshot waits in a file next to it until it is uploaded and is then deleted. The device keeps nothing of a sent report except its number and reply token.
+- **Failures.** Feedback never affects updates. Nothing in it throws into your app except `sendFeedback`'s rejection, and checking for updates, verification and rollback behave as usual if feedback cannot read or store anything.
+- **Nothing is logged.** The SDK never writes a message, an email address or a screenshot to a log.
+
+### Show replies
+
+```tsx
+import { useTorqFeedbackReplies } from 'nitro-ui-torq'
+
+function Replies() {
+  const { threads, unread, markSeen } = useTorqFeedbackReplies()
+  // threads[i] is { number, state, messages: [{ from: 'you' | 'team', body, at }], unread }
+}
+```
+
+`useTorqFeedbackReplies()` returns `{ threads, unread, refresh(), markSeen(number) }`. Use it on your feedback screen: mounting the hook reads the team's replies to this install's reports from the server (not more than once in 30 seconds between mounts). `threads` is newest report first and is empty until the first read finishes. `unread` counts team replies the person has not seen, and `markSeen(number)` records that they read that thread, also after a restart. The device stores only each report's number, reply token, state, how many replies were seen and when it last asked. The replies are held in memory and read again from the server. At launch the SDK reads the replies of reports that are not resolved, at most once an hour for each, so `unread` is ready when you ask for it. A report the server no longer has (erased, or past its retention) is forgotten.
+
+### The optional sheet
+
+```tsx
+import { TorqFeedbackSheet } from 'nitro-ui-torq'
+
+{open && <TorqFeedbackSheet screen="Settings" onClose={() => setOpen(false)} onSent={({ number }) => {}} />}
+```
+
+`<TorqFeedbackSheet />` is a card with a text field, a switch for a screenshot (off until the person turns it on) and Send. Place it where you want it in your layout, like the banner, and remove it in `onClose`, which runs for Cancel and Done. `onSent` receives the same result as `sendFeedback`. `scheme` is `light` or `dark` and defaults to the system's setting. `labels` replaces any of its texts (`title`, `placeholder`, `screenshot`, `send`, `cancel`, `done`, `sending`, `sent`, `queued`, `failed`) for another language. With the screenshot on, the sheet disappears for a moment while the window is captured, so the picture shows your app and not the sheet. It uses the colours and the corner radius of the announcement banner, is built from NitroUI's host elements by name as the banner is, and has no screen reader labels, because NitroUI 0.3.0 has no accessibility props: draw your own from `Torq.sendFeedback` if that matters for your app.
+
 ## Framework ids
 
 Torq's own JavaScript reaches NitroUI classes only through `globalThis.NitroModulesProxy.getHybridClass(...)`. Adding or upgrading Torq does not change your app's framework id.

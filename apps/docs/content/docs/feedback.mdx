@@ -71,13 +71,20 @@ Tell them not to put passwords or health details in a message or a screenshot, b
 
 ## Sending a report
 
-The native helper for sending a report and reading its replies is not part of `nitro-ui-torq` yet. Until it is, a report is a multipart `POST` to `/v1/feedback` on the device Worker, with a `report` part that holds JSON and an optional `screenshot` file part. The `report` JSON has `appId`, `platform`, `channel`, `installId`, `binaryVersion`, `currentUpdateId` and `message`, and any of `email`, `screen`, `locale`, `os` and `model`. The answer is `{ "number": 7, "replyToken": "…" }`.
+`nitro-ui-torq` sends reports for you: `Torq.sendFeedback()`, the replies hook and the optional sheet are described in [Client setup](/docs/client-setup#feedback). What the SDK does with a report on the device:
 
-| Status | Meaning |
-| --- | --- |
-| 400 `invalid_request` | A field is missing or too long, or the screenshot is not a PNG or a JPEG. |
-| 404 `not_found` | Feedback is off for this app. |
-| 413 | The body is over 1.6 MiB. |
-| 429 `rate_limited` | A limit above is full. |
+- A report is saved on the device first and waits in a queue of at most 5 until the server has it. The SDK tries again at each launch, and drops a report after 30 days. It is stored in the app's private files, which the platform leaves out of backups.
+- A screenshot is a JPEG of at most 1,600 pixels on its long edge and under 1.5 MB, taken only when the app asks for one. It is deleted from the device once it is uploaded. A window that sets `FLAG_SECURE` is never captured on Android.
+- After it is sent the device keeps the report's number and reply token, so the app can show your team's replies, and nothing else of it. The replies are read from the server when the app shows its feedback screen and, for reports not yet resolved, at most once an hour at launch.
+- The SDK never writes a message, an email address or a screenshot to a log.
+
+An app that does not use the SDK can post the report itself: a multipart `POST` to `/v1/feedback` on the device Worker, with a `report` part that holds JSON and an optional `screenshot` file part. The `report` JSON has `appId`, `platform`, `channel`, `installId`, `binaryVersion`, `currentUpdateId` and `message`, and any of `email`, `screen`, `locale`, `os` and `model`. The answer is `{ "number": 7, "replyToken": "…" }`.
+
+| Status | Meaning | What the SDK does |
+| --- | --- | --- |
+| 400 `invalid_request` | A field is missing or too long, or the screenshot is not a PNG or a JPEG. | Sends the words again without the screenshot; with none, drops the report. |
+| 404 `not_found` | Feedback is off for this app. | Keeps the report and tries at the next launch. |
+| 413 | The body is over 1.6 MiB. | As for 400. |
+| 429 `rate_limited` | A limit above is full. | Keeps the report and tries at the next launch. |
 
 See [`torq feedback`](/docs/cli-reference#torq-feedback) for reading reports from the terminal.
