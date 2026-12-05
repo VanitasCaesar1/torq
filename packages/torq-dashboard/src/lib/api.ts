@@ -1,4 +1,11 @@
-import { MutationCache, QueryCache, QueryClient, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import {
+  MutationCache,
+  QueryCache,
+  QueryClient,
+  useInfiniteQuery,
+  useQuery,
+  type UseQueryResult,
+} from '@tanstack/react-query'
 import type {
   AuditResponse,
   ChannelDaysResponse,
@@ -22,17 +29,22 @@ export class ApiError extends Error {
 
 /**
  * Reads and writes the console API. The session cookie rides along on its own (same origin, `SameSite=Strict`), and
- * so does the signed cache cookie the server sets to save a database read. A POST carries the headers the request
+ * so does the signed cache cookie the server sets to save a database read. A POST or PATCH carries the headers the request
  * rules ask of a browser: a JSON content type and `X-Torq: 1`. The browser adds the origin.
  */
-export async function api<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown } = {},
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(path, {
       method: init.method ?? 'GET',
       credentials: 'same-origin',
       headers:
-        init.method === 'POST' ? { 'content-type': 'application/json', 'x-torq': '1' } : { accept: 'application/json' },
+        init.method === 'POST' || init.method === 'PATCH'
+          ? { 'content-type': 'application/json', 'x-torq': '1' }
+          : { accept: 'application/json' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     })
   } catch {
@@ -114,10 +126,11 @@ export const useMe = (): UseQueryResult<MeResponse, ApiError> => useQuery(meQuer
 export const useProjects = (): UseQueryResult<ProjectsResponse, ApiError> =>
   useQuery({ queryKey: keys.projects, queryFn: () => api<ProjectsResponse>('/v1/dash/projects') })
 
-export const useReleases = (c: ChannelKey): UseQueryResult<ReleasesResponse, ApiError> =>
+export const useReleases = (c: ChannelKey, enabled = true): UseQueryResult<ReleasesResponse, ApiError> =>
   useQuery({
     queryKey: keys.releases(c),
     queryFn: () => api<ReleasesResponse>(`/v1/dash/releases?${qs({ ...c, limit: 100 })}`),
+    enabled,
   })
 
 export const useChannelDays = (c: ChannelKey): UseQueryResult<ChannelDaysResponse, ApiError> =>
@@ -143,6 +156,18 @@ export const useAudit = (target: string): UseQueryResult<AuditResponse, ApiError
   useQuery({
     queryKey: keys.audit(target),
     queryFn: () => api<AuditResponse>(`/v1/dash/audit?${qs({ target, limit: 5 })}`),
+  })
+
+/** Settings → Audit: pages of 50, newest first, optionally one release's rows. `Load older` fetches the next page. */
+export const AUDIT_PAGE = 50
+export const useAuditLog = (target: string | undefined) =>
+  useInfiniteQuery({
+    queryKey: ['audit-log', target ?? ''] as const,
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) =>
+      api<AuditResponse>(`/v1/dash/audit?${qs({ target, before: pageParam, limit: AUDIT_PAGE })}`),
+    getNextPageParam: (last) =>
+      last.entries.length < AUDIT_PAGE ? undefined : last.entries[last.entries.length - 1]?.id,
   })
 
 /**

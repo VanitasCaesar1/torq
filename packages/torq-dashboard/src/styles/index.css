@@ -4,6 +4,8 @@
   here. The shadcn variables (--background, --card, --primary, ...) are the Torq tokens themselves.
 */
 @import 'tailwindcss';
+/* Sonner's own rules (position, stacking), as a file: the CSP refuses the <style> it would inject. See plugins/sonner-css.ts. */
+@import 'sonner/dist/styles.css' layer(components);
 @import './fonts.css';
 @import './tokens.css';
 @import './typography.css';

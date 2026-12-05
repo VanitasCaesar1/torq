@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ChevronDown, TriangleAlert } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import type { MeResponse, Role } from 'torq-protocol'
@@ -17,6 +17,7 @@ import { usePage } from '@/lib/page'
 import { formatClock } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { NotFound } from '@/routes/not-found'
+import { Audit } from '@/routes/settings-audit'
 
 type SectionId = keyof typeof copy.settings.names
 
@@ -40,7 +41,7 @@ const SECTIONS: Section[] = [
   { id: 'feedback', roles: OWNER, built: false },
   { id: 'passkeys', roles: EVERYONE, built: false },
   { id: 'tokens', roles: EVERYONE, built: false },
-  { id: 'audit', roles: EVERYONE, built: false },
+  { id: 'audit', roles: EVERYONE, built: true },
   { id: 'deployment', roles: EVERYONE, built: true },
 ]
 
@@ -170,6 +171,7 @@ function Forbidden() {
  */
 export function Settings() {
   const { section } = useParams({ strict: false }) as { section?: string }
+  const { target } = useSearch({ strict: false }) as { target?: string }
   const navigate = useNavigate()
   const me = useMe()
   const role = me.data?.member?.role
@@ -206,7 +208,13 @@ export function Settings() {
   if (section && !current) return <NotFound />
   if (!section) return null
 
-  const body = !allowed ? <Forbidden /> : current?.id === 'deployment' ? <Deployment me={me.data} /> : null
+  const body = !allowed ? (
+    <Forbidden />
+  ) : current?.id === 'deployment' ? (
+    <Deployment me={me.data} />
+  ) : current?.id === 'audit' ? (
+    <Audit target={target} onClear={() => void navigate({ to: href('audit') as never, search: {} as never })} />
+  ) : null
 
   return (
     <div className="flex gap-12 max-sm:flex-col max-sm:gap-4">
