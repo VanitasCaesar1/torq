@@ -16,7 +16,7 @@ Both Workers answer `/v1/health` with `{ ok, version, schema }`. `schema` is the
 
 ## Running under Bun
 
-`packages/torq-server` also builds a third bundle, `dist/bun.js`, for running Torq in a container instead of on Cloudflare. It is one Bun process (Bun 1.4) that serves what both Workers serve, on one port and one origin: `/v1/launch`, `/v1/feedback`, `/v1/bundles/:sha256` and `/v1/admin/*` go to the device handlers, and everything else, `/v1/health` included, goes to the console. The handlers are the Workers' own. Only the storage and limits underneath them are different:
+`packages/torq-server` also builds a third bundle, `dist/bun.js`, for running Torq in a container instead of on Cloudflare. [Self-hosting on Docker](/docs/self-hosting-docker) is the guide to using it. It is one Bun process (Bun 1.4) that serves what both Workers serve, on one port and one origin: `/v1/launch`, `/v1/feedback`, `/v1/bundles/:sha256` and `/v1/admin/*` go to the device handlers, and everything else, `/v1/health` included, goes to the console. The handlers are the Workers' own. Only the storage and limits underneath them are different:
 
 | On Cloudflare | Under Bun |
 | --- | --- |

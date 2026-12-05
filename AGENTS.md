@@ -12,8 +12,9 @@ last good bundle when an update fails in its first 5 seconds.
 ## Map
 
 - `packages/torq-protocol`: manifest format, signing, shared types. Private; bundled into the CLI.
-- `packages/torq-server`: the device Worker and the console Worker (both on one D1 + R2) and the migrations. Private;
-  bundled into the CLI.
+- `packages/torq-server`: the device Worker and the console Worker (both on one D1 + R2), the migrations, and the Docker
+  entry (`src/bun.ts` and the `Dockerfile`). Private; the Workers are bundled into the CLI, and the image is built from
+  this folder and pushed by the owner.
 - `packages/torq-cli`: the `torq` command. Published to npm as `torq-cli`.
 - `packages/nitro-ui-torq`: the Swift and Kotlin native module and `<TorqProvider>`. Published as `nitro-ui-torq`.
 - `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
@@ -33,6 +34,7 @@ swift test --package-path packages/nitro-ui-torq/tests/swift # iOS native store 
 bun run smoke:pack                                           # pack both packages and install them into a fresh app
 bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
 bun run e2e --target docker                                  # the same harness against `bun dist/bun.js`, no container
+docker build --tag torq-server:ci packages/torq-server       # the image, after `bun run --cwd packages/torq-server build`; needs Docker (CI's `docker` job runs it)
 bun run --cwd apps/docs dev                                  # docs site at http://localhost:3000/torq/
 ```
 

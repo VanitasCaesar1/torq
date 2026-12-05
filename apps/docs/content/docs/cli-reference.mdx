@@ -13,6 +13,8 @@ The `torq` command runs on Bun. Run `torq <command> --help` for a command's opti
 
 `server` and `console` are set by `torq deploy`: the device Worker's URL and the console Worker's URL. `workerName` names the device Worker, the D1 database and the bucket (`<workerName>-bundles`). The console Worker is `<workerName>-console`.
 
+`target` is `"cloudflare"` or `"docker"`. A missing `target` means Cloudflare. It tells `torq deploy` where the server runs. With `"docker"`, `server` and `console` are the same address, which you give to `torq init --target docker --server-url`.
+
 ## Commands
 
 ### torq init
@@ -20,6 +22,13 @@ The `torq` command runs on Bun. Run `torq <command> --help` for a command's opti
 Writes `torq.json` (the `appId` is the lowercase `name` from `app.json`, the channel is `production`) and generates a P-256 signing key pair in `.torq/private-key.pem` and `.torq/public-key.txt`, plus a backup pair in `.torq/backup-private-key.pem` and `.torq/backup-public-key.txt`. Move the backup private key offline and delete the local copy; `torq deploy` lists both public keys so the app trusts either. It refuses to run if keys already exist. Adds `.torq/` to `.gitignore`. It asks no questions.
 
 It then runs [`torq pin`](#torq-pin) so the app entry imports the framework pin. `torq init --no-pin` skips that. If the dependencies are not installed yet, it prints a note and you run `torq pin` later.
+
+```text
+torq init [--no-pin] [--target cloudflare|docker --server-url <url>]
+```
+
+- `--target <t>`: where the server runs. `cloudflare` is the default and writes no `target`. `docker` writes `"target": "docker"`, and `torq deploy` then writes the Docker folder.
+- `--server-url <url>`: with `--target docker`, required: the address the server will have, such as `https://torq.example.com`. It must be `https://` and a host name, with no port and no path. It is saved as `server` and `console`. `torq init` refuses it without `--target docker`.
 
 ### torq pin
 
@@ -35,6 +44,8 @@ Creates the D1 database and R2 bucket, applies migrations, deploys the device Wo
 
 - `--domain <host>`: serve the device Worker at `<host>` and the console Worker at `console.<host>`, as Cloudflare custom domains, and save those URLs. `<host>` is a bare host name such as `torq.example.com`. Pass it on every deploy.
 - `--force`: skip the check that stops a deploy when the deployed server is newer than this `torq-cli` (its `/v1/health` `schema` is higher than the newest migration the CLI carries), or cannot be read. Without it, deploy never puts older code on a newer server.
+
+When `torq.json` has `"target": "docker"`, `torq deploy` deploys nothing and needs no Cloudflare login. It writes `.torq/docker/compose.yaml`, `Caddyfile` and `.env` (mode `0600`) from `server`, keeps the `TORQ_AUTH_SECRET` and `RESEND_API_KEY` that an earlier `.env` held, sets `console` to the same address as `server`, and prints the commands to copy the folder to your host and run `docker compose up -d`, then the config blocks. `--domain` is refused: the domain is the host of `server`. See [Self-hosting on Docker](/docs/self-hosting-docker).
 
 ### torq publish
 
@@ -106,7 +117,7 @@ Sets up and opens the console. `claim`, `recover` and `open` read the console's 
 - `open`: prints the console's address and opens it in your browser. `--print` only prints it.
 - `email`: stores the Resend API key that email notifications are sent with, as the console Worker's secret `RESEND_API_KEY`. It reads the key from standard input, for example `pbpaste | torq console email` or `torq console email < resend-key.txt`, and refuses an argument: a key on the command line would stay in your shell history and show in the process list. Standard input must hold the key alone. The command runs `wrangler secret put` in `.torq/console/`, so run `torq deploy` first, and it hands wrangler the key on its standard input. It prints that the key is stored, never the key, and blanks the key out of a wrangler error. Set the sender address next: see [Email](/docs/checks-and-notifications#email).
 
-`email` uses your Cloudflare login, not a Torq token. `claim` and `recover` send the admin token, and only the admin token can ask for these links: a personal or service token is not used for them. The link is the only thing they print.
+`email` uses your Cloudflare login, not a Torq token. On a Docker app it is refused, and points at `RESEND_API_KEY` in `.torq/docker/.env` instead. `claim` and `recover` send the admin token, and only the admin token can ask for these links: a personal or service token is not used for them. The link is the only thing they print.
 
 ### torq checks
 

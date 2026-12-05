@@ -19,7 +19,7 @@ bun run test
 | Path                     | What it is                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------ |
 | `packages/torq-protocol` | The manifest format, signing and shared types. Private; bundled into the CLI.  |
-| `packages/torq-server`   | The device and console Workers, with the D1 migrations. Private; in the CLI.   |
+| `packages/torq-server`   | The Workers, the Docker entry and its `Dockerfile`, and the D1 migrations. Private. |
 | `packages/torq-cli`      | The `torq` command, published to npm as `torq-cli`.                            |
 | `packages/nitro-ui-torq` | The NitroUI native module and `<TorqProvider>`, published as `nitro-ui-torq`.  |
 | `apps/docs`              | The documentation site (Next.js and Fumadocs).                                 |
@@ -29,7 +29,7 @@ bun run test
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs five jobs on every push and pull request. Run the ones your change touches
+CI (`.github/workflows/ci.yml`) runs six jobs on every push and pull request. Run the ones your change touches
 before you open it:
 
 ```sh
@@ -43,6 +43,11 @@ bun run --cwd packages/torq-server size
 # end-to-end harness against `bun dist/bun.js`, with no container
 bun run --cwd packages/torq-server test:bun-target
 bun run e2e --target docker
+
+# docker: builds the server image, runs the compose folder `torq deploy` writes and requests /v1/health over HTTPS.
+# It needs Docker; the steps are in the job, so run them by hand or leave this one to CI
+bun run --cwd packages/torq-server build
+docker build --tag torq-server:ci packages/torq-server
 
 # macos: the native store and verification code
 swift test --package-path packages/nitro-ui-torq/tests/swift
