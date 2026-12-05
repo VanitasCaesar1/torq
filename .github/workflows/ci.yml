@@ -39,6 +39,8 @@ jobs:
     container: mcr.microsoft.com/playwright:v1.65.2-noble
     steps:
       - uses: actions/checkout@v4
+      # setup-bun unpacks Bun with unzip, which the Playwright image doesn't include.
+      - run: apt-get update && apt-get install -y --no-install-recommends unzip
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.0"
