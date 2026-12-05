@@ -1180,7 +1180,7 @@ A rough map of the main screens. The exact design is in the subsections below an
  Published 6 days ago by svc:github-actions
  ⚠ Alert #12: failure rate above threshold                                   Open · 14 min. ›
  Rollout 10% ▬▭▭▭   Adoption 7.1%   Failure rate 6.1% (4.3–8.5)   Active devices 412
- Activity                                                    [7 days] 14 days  30 days  90 days
+ Activity                                                     7 days [14 days] 30 days  90 days
  Downloads ▁▂▅█   Healthy first launches ▁▂▄▇   Active devices ▁▃▆█   Failure rate ▁▂▅▇ ┄ 5%
  Failure reasons  js_error ██████████ 22 · 71%  │ Audit  Rollout 5% → 10%  Sam  1 hr. ago
                   not_marked ████     9 · 29%   │        Rollout 1% → 5%   Sam  2 days ago
@@ -2357,8 +2357,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         forced-colours mode every series is drawn in `CanvasText`, each with its own dash pattern.
 *   **Axes and time.**
     *   One y-axis per chart, starting at 0. Two measures go in two charts that share the x-axis and the crosshair.
-    *   Days are UTC. Ranges are 7, 14, 30 and 90 days, kept in the URL. The server accepts `days` up to 90, and the
-        default is 14, to match `torq insights`.
+    *   Days are UTC. Ranges are 7, 14, 30 and 90 days, kept in the URL. A page opens on 14, to match
+        `torq insights`, and so does the server when `days` is missing; it accepts up to 90.
 *   **Marks.**
     *   Lines are 1.5 px with round joins. A single series has an 8% area fill; several series have none.
     *   The last point has a 3 px dot with a 2 px surface ring.
