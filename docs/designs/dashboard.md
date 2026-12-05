@@ -1518,7 +1518,7 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
 | Button: disabled | Strip fill (the track token inside dialogs and sheets), disabled text, no border, `cursor: not-allowed`. It stays focusable with `aria-disabled` and keeps its tooltip. |
 | Button: in flight | Keeps its width. A 14 px spinner replaces the icon. The label becomes the -ing form ("Pausing…"), with `aria-busy`. |
 | Input, textarea, native select | 32 px high (44 coarse), padding 0 10, radius 6, raised fill, 1 px control border. Hover: the border is `--foreground` at 40%. Focus: an accent border plus the outline. Invalid: a critical border, and a 12/16 critical message 6 px below with a 12 px icon. Disabled: strip fill. Placeholder in subtle. `caret-color: var(--primary)`. The native select has a 12 px `chevron-down` in muted, 8 px from the right, with `appearance: none`. |
-| Field and label | The label is 12/16 500, 6 px above the control. Help text is 12/16 muted, 6 px below. Fields are 20 px apart. There are no asterisks: optional fields say "(optional)" in muted. |
+| Field and label | The label is 12/16 500, 6 px above the control. Help text is 12/16 muted, 6 px below. Fields are 20 px apart. There are no asterisks: optional fields say "(optional)" in muted. A form whose fields are checked on blur keeps focus in the field when its Save button is pressed with a mouse, so the field's message can't push the button from under the pointer; Save checks every field and focuses the first wrong one. |
 | Dialog, alert dialog | 480 px wide, or 560 for Raise, Stop and Roll back. Radius 14, padding 24, raised fill, the dialog shadow. The title is 16/24 600. The target line sits 4 px below it in mono 13/20 muted: `01JG8Q2M… · ios/production`. The dot is set in Inter with 6 px on each side. The body starts 16 px below. The footer is 24 px below, right-aligned, gap 8, confirm on the right. The close button is a 28 × 28 ghost at 12/12 from the top right. |
 | Sheet (bottom, under 640 px) | Top radius 14. The handle is 36 × 4, radius 2, rule-strong, inside a 24 px hit area. Padding 20 16, and the bottom is `max(16px, env(safe-area-inset-bottom))`. Buttons are full width, 48 px high and stacked, with the confirm button at the bottom, where the action bar's button was. Stop and Roll back are the exception (see Stop release): there `Cancel` takes the bottom place. Max height 85dvh. |
 | Dropdown menu, popover | Radius 8, padding 4, the menu shadow, min width 200. Items are 32 px high (44 coarse), padding 0 8, radius 4, 13/20. Highlight uses the hover token. Destructive items use critical text. Shortcut hints are `kbd` on the right. A separator is a 1 px rule with a 4 px margin. There are no group labels in capitals. They grow from their trigger (`transform-origin` from Radix). |
@@ -1774,7 +1774,9 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
 *   **From 1,024 px:** a split inside one Panel, `calc(100dvh - 188px)` high (48 top bar, 24, 28 title,
     24, and 64 at the end), so the page itself never scrolls. The list is 400 px wide, with a 1 px
     rule on its right, and the detail takes the rest. Each side scrolls on its own, with
-    `overscroll-behavior: contain` and `scrollbar-gutter: stable`.
+    `overscroll-behavior: contain` and `scrollbar-gutter: stable`. While the detail has more below the fold, a
+    32 px fade from the card colour sits at its bottom edge, so a report whose device fields run under the fold says
+    that it goes on. It takes no room and goes once the end is reached.
 *   **List header:** 44 px high, with a filter toggle group: `Open`, `Mine`, `Alerts`, `Reports`, `Reminders`.
     `Open` shows every item not yet resolved, acknowledged ones included.
 *   **Rows** are 64 px high, with 10 16 padding.
