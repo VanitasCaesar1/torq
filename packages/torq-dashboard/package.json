@@ -1,0 +1,39 @@
+{
+  "name": "torq-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "bun scripts/tokens-ts.ts && vite build",
+    "preview": "vite preview",
+    "budget": "bun scripts/budget.ts",
+    "tokens": "bun scripts/tokens-ts.ts",
+    "test": "bun scripts/tokens-ts.ts --check && bun scripts/logo.ts --check && bun scripts/check-tokens.ts && bun scripts/contrast.ts && bun scripts/palette.ts && bun scripts/lint-css.ts && bun test scripts",
+    "test:e2e": "playwright test",
+    "test:e2e:update": "bun scripts/e2e-update.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "1.170.46",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.87.0",
+    "radix-ui": "1.8.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sonner": "2.0.8",
+    "tailwind-merge": "3.7.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "postcss": "8.5.34",
+    "retouche-dev": "0.1.4",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.1"
+  }
+}

@@ -1,0 +1,250 @@
+/*
+  The shell and the brand's signature details (docs/designs/dashboard.md, Art direction). These need pseudo-elements,
+  gradients or media queries that utilities state badly. Colours, lengths of time and curves come from tokens only.
+*/
+@layer components {
+  /* ---------- The top bar ---------- */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    height: 48px;
+    padding-top: env(safe-area-inset-top);
+    box-sizing: content-box;
+    background: var(--tq-topbar);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-in {
+    max-width: 1280px;
+    height: 47px;
+    margin: 0 auto;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+  }
+  @media (min-width: 640px) {
+    .topbar-in {
+      padding: 0 24px;
+    }
+  }
+  /* The mark is the real wordmark, 20 px high, in the text colour with its blue details. */
+  .mark {
+    display: block;
+    height: 20px;
+    width: auto;
+    aspect-ratio: 241.6 / 64.4;
+    color: var(--foreground);
+  }
+  .mark-link {
+    display: flex;
+    align-items: center;
+    height: 44px;
+    margin-left: -2px;
+    flex: none;
+  }
+  /* The 12° lean: a 1 × 14 px rule rotated by --tq-lean. It separates the parts of the trail. */
+  .sep-lean {
+    display: inline-block;
+    flex: none;
+    width: 1px;
+    height: 14px;
+    margin: 0 8px;
+    background: var(--tq-rule-strong);
+    transform: rotate(var(--tq-lean));
+  }
+  .topbar .sep-lean {
+    margin: 0 10px 0 12px;
+  }
+
+  /* The top bar's links: 48 px hit areas, the active one underlined by the accent on the bar's rule. */
+  .toplinks {
+    margin-left: auto;
+    display: none;
+    align-items: center;
+    gap: 20px;
+  }
+  .toplink {
+    position: relative;
+    height: 47px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.003em;
+    color: var(--muted-foreground);
+  }
+  .toplink:hover {
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  .toplink[aria-current='page'] {
+    color: var(--foreground);
+  }
+  .toplink[aria-current='page']::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--primary);
+  }
+  .topbar-phone {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+  }
+  @media (min-width: 640px) {
+    .toplinks {
+      display: flex;
+    }
+    .topbar-phone {
+      display: none;
+    }
+  }
+
+  /*
+    The ruled column. From 1,328 px, the 1,280 px column has a hairline rule down both sides, and a 3 px blue spark
+    sits where each crosses the top bar's bottom rule, with the landing page's 9 px gap. Nowhere else.
+  */
+  .frame {
+    max-width: 1280px;
+    margin: 0 auto;
+    min-height: calc(100dvh - 48px);
+  }
+  @media (min-width: 1328px) {
+    .frame {
+      box-sizing: content-box;
+      border-inline: 1px solid var(--border);
+    }
+    .topbar::before,
+    .topbar::after {
+      content: '';
+      position: absolute;
+      top: calc(43px + env(safe-area-inset-top));
+      width: 9px;
+      height: 9px;
+      z-index: 5;
+      pointer-events: none;
+      background:
+        linear-gradient(var(--tq-spark), var(--tq-spark)) center / 3px 3px no-repeat,
+        linear-gradient(var(--background), var(--background)) center / 9px 1px no-repeat,
+        linear-gradient(var(--background), var(--background)) center / 1px 9px no-repeat;
+    }
+    .topbar::before {
+      left: calc(50% - 645px);
+    }
+    .topbar::after {
+      left: calc(50% + 636px);
+    }
+  }
+
+  /* ---------- Page ---------- */
+  .page {
+    padding: 24px 16px 64px;
+  }
+  @media (min-width: 640px) {
+    .page {
+      padding: 24px 24px 64px;
+    }
+  }
+
+  /* ---------- The hatch: "fixed, or not final yet" ---------- */
+  .hatch {
+    background-image: repeating-linear-gradient(var(--tq-hatch-angle), transparent 0 5px, var(--tq-hatch) 5px 6px);
+  }
+  /* A skeleton: the strip fill with the hatch at half strength, no shimmer. */
+  .skel {
+    display: block;
+    background-color: var(--tq-skeleton);
+    background-image: repeating-linear-gradient(var(--tq-hatch-angle), transparent 0 5px, var(--tq-hatch-soft) 5px 6px);
+    border-radius: 4px;
+  }
+
+  /* ---------- The rollout meter: a track, a fill and quarter ticks ---------- */
+  .meter {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--tq-track);
+    overflow: hidden;
+  }
+  .meter-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--primary);
+  }
+  .meter[data-tone='warn'] .meter-fill {
+    background: var(--tq-warn-icon);
+  }
+  .meter[data-tone='stopped'] .meter-fill {
+    background: var(--tq-neutral-fill);
+  }
+  .meter::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(var(--card), var(--card)) calc(25% - 0.5px) 0 / 1px 100% no-repeat,
+      linear-gradient(var(--card), var(--card)) calc(50% - 0.5px) 0 / 1px 100% no-repeat,
+      linear-gradient(var(--card), var(--card)) calc(75% - 0.5px) 0 / 1px 100% no-repeat;
+  }
+
+  /* ---------- The skip link: first in the tab order, a primary button on focus ---------- */
+  .skip-link {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    z-index: 100;
+    transform: translateY(-300%);
+  }
+  .skip-link:focus {
+    transform: none;
+  }
+
+  /* ---------- The action bar (phones) ---------- */
+  .actionbar {
+    position: fixed;
+    z-index: 40;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    gap: 8px;
+    padding: 8px 16px max(8px, env(safe-area-inset-bottom));
+    background: var(--popover);
+    border-top: 1px solid var(--border);
+  }
+  @media (min-width: 640px) {
+    .actionbar {
+      display: none;
+    }
+  }
+}
+
+/* ---------- Colour modes ---------- */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  .hatch,
+  .skel {
+    background-image: none;
+    border: 1px dashed CanvasText;
+  }
+  .meter {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+  .meter-fill {
+    background: Highlight;
+  }
+  .meter::after {
+    display: none;
+  }
+}

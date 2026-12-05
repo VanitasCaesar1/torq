@@ -21,7 +21,8 @@
     { "name": "REPLIES_LIMIT", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } }
   ],
   "assets": {
-    "directory": "./assets",
+    // A fixed page, so the console Worker's tests do not depend on the dashboard build.
+    "directory": "./test/assets",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/v1/*"]

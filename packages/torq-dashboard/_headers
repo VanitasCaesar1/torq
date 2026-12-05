@@ -1,0 +1,12 @@
+# Cloudflare applies this file to the console's static files. Responses from Worker code (/v1/*) set their own
+# headers. plugins/torq-html.ts replaces the hash with the hash of the inline theme script (theme-init.js), and the
+# Docker server sends the same header. Every source is the console's own origin.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' '__THEME_SCRIPT_HASH__'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Built files have a hash in their name.
+/static/*
+  Cache-Control: public, max-age=31536000, immutable

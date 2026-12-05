@@ -32,6 +32,34 @@ jobs:
           java-version: "17"
       - run: bun install --frozen-lockfile
       - run: bun run e2e
+  console:
+    # The console's checks, in the pinned Playwright container so fonts match the baselines: the scripts, the size
+    # budget, and the WebKit screenshots and axe run of /_kit. Retouche is a development tool and never runs here.
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.65.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      # setup-bun unpacks Bun with unzip, which the Playwright image doesn't include.
+      - run: apt-get update && apt-get install -y --no-install-recommends unzip
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd packages/torq-dashboard test
+      - run: bun run --cwd packages/torq-dashboard build
+      - run: bun run --cwd packages/torq-dashboard budget
+      # Baselines are committed and come from this container. A screen without one gets it written and uploaded below
+      # (commit it from the artifact); a committed baseline that differs fails the run.
+      - run: bun run --cwd packages/torq-dashboard test:e2e --update-snapshots missing
+        env:
+          TORQ_RETOUCHE: "off"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: console-screenshots
+          path: |
+            packages/torq-dashboard/tests/__screenshots__
+            packages/torq-dashboard/test-results
   pack-smoke:
     # Packs torq-cli and nitro-ui-torq, installs the tarballs into a fresh create-nitro-ui@0.3.0 app and runs
     # typecheck, `torq init|doctor|publish --dry-run` against a local wrangler dev server and `nitro-ui prepare`.

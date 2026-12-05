@@ -44,6 +44,7 @@ const MUST_HAVE: Record<string, string[]> = {
     "package/dist/server/worker.js",
     "package/dist/server/console.js",
     "package/dist/server/assets/index.html",
+    "package/dist/server/assets/_headers",
     "package/dist/server/migrations/0001_init.sql",
     "package/dist/server/migrations/0004_accounts.sql",
   ],

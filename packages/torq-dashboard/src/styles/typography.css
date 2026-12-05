@@ -1,0 +1,107 @@
+/* The type scale: these are the only sizes and weights. Nothing is uppercase. */
+@layer components {
+  /* Tabular figures with case-sensitive punctuation, for anything that stacks: tables, stats, axes, badges, counts. */
+  .num {
+    font-feature-settings:
+      'calt' 1,
+      'cv05' 1,
+      'tnum' 1,
+      'case' 1;
+  }
+  .mono {
+    font-family: var(--font-mono);
+    font-feature-settings: 'zero' 1;
+    font-variant-ligatures: none;
+    font-size: 13px;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+  }
+  .mono-12 {
+    font-family: var(--font-mono);
+    font-feature-settings: 'zero' 1;
+    font-variant-ligatures: none;
+    font-size: 12px;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+  }
+  .t-display {
+    font-family: var(--font-display);
+    font-size: 28px;
+    line-height: 32px;
+    font-weight: 400;
+    letter-spacing: -0.02em;
+  }
+  .t-title {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.017em;
+  }
+  .t-section {
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 600;
+    letter-spacing: -0.011em;
+  }
+  .t-body {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+    letter-spacing: -0.006em;
+  }
+  .t-button {
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.003em;
+  }
+  .t-button-touch {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.009em;
+  }
+  .t-cell {
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .t-label {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+  .t-secondary {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--muted-foreground);
+  }
+  .t-micro {
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 400;
+    letter-spacing: 0.005em;
+  }
+  .t-stat {
+    font-size: 28px;
+    line-height: 32px;
+    font-weight: 500;
+    letter-spacing: -0.022em;
+  }
+  .t-input {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+    letter-spacing: -0.006em;
+  }
+  /* Inputs are 16 px under a coarse pointer, so iOS never zooms in. */
+  @media (pointer: coarse) {
+    .t-input {
+      font-size: 16px;
+    }
+  }
+}

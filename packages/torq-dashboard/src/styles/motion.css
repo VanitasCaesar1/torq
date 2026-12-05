@@ -1,0 +1,82 @@
+/*
+  Motion: crisp. The keyframes are in tokens.css; the durations and curves are tokens too. Only transform and
+  opacity animate, as keyframe animations, because Radix keeps an element mounted for its exit only when the exit is
+  an animation. Whatever answers a tap uses --ease-enter. --ease-exit is only for the thing that leaves.
+  Under reduced motion everything that travels or scales becomes a fade.
+*/
+@layer components {
+  /* Dialogs and alert dialogs grow from 0.96 while fading in. */
+  .motion-dialog[data-state='open'] {
+    animation: tq-dialog-in var(--dur-slow) var(--ease-enter);
+  }
+  .motion-dialog[data-state='closed'] {
+    animation: tq-dialog-out var(--dur-slow-exit) var(--ease-exit) forwards;
+  }
+  /* The scrim fades with its dialog or sheet. */
+  .motion-scrim[data-state='open'] {
+    animation: tq-scrim-in var(--dur-slow) var(--ease-fade);
+  }
+  .motion-scrim[data-state='closed'] {
+    animation: tq-scrim-out var(--dur-slow-exit) var(--ease-fade) forwards;
+  }
+  /* A bottom sheet is a solid thing arriving: no fade. */
+  .motion-sheet-bottom[data-state='open'] {
+    animation: tq-sheet-in var(--dur-slow) var(--ease-enter);
+  }
+  .motion-sheet-bottom[data-state='closed'] {
+    animation: tq-sheet-out var(--dur-slow-exit) var(--ease-exit) forwards;
+  }
+  .motion-sheet-right[data-state='open'] {
+    animation: tq-sheet-right-in var(--dur-slow) var(--ease-enter);
+  }
+  .motion-sheet-right[data-state='closed'] {
+    animation: tq-sheet-right-out var(--dur-slow-exit) var(--ease-exit) forwards;
+  }
+  /* Menus and popovers grow from their trigger, and leave by fading only. */
+  .motion-menu[data-state='open'] {
+    animation: tq-menu-in var(--dur-base) var(--ease-enter);
+    transform-origin: var(--radix-popper-transform-origin);
+  }
+  .motion-menu[data-state='closed'] {
+    animation: tq-menu-out var(--dur-base-exit) var(--ease-exit) forwards;
+  }
+  .motion-fade[data-state='open'] {
+    animation: tq-fade-in var(--dur-base) var(--ease-fade);
+  }
+  .motion-fade[data-state='closed'] {
+    animation: tq-fade-out var(--dur-base-exit) var(--ease-fade) forwards;
+  }
+  /* The skeleton and its content cross-fade in one grid cell. */
+  .motion-crossfade-in {
+    animation: tq-fade-in var(--dur-base) var(--ease-fade);
+  }
+  .motion-crossfade-out {
+    animation: tq-fade-out var(--dur-base) var(--ease-fade) forwards;
+  }
+  /* sonner's own enter and leave are replaced by ours. */
+  [data-sonner-toast][data-mounted='true'] {
+    animation: tq-toast-in var(--dur-base) var(--ease-enter);
+  }
+  [data-sonner-toast][data-removed='true'] {
+    animation: tq-toast-out var(--dur-base-exit) var(--ease-exit) forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @layer components {
+    .motion-dialog[data-state='open'],
+    .motion-sheet-bottom[data-state='open'],
+    .motion-sheet-right[data-state='open'],
+    .motion-menu[data-state='open'],
+    [data-sonner-toast][data-mounted='true'] {
+      animation: tq-fade-in var(--dur-base) var(--ease-fade);
+    }
+    .motion-dialog[data-state='closed'],
+    .motion-sheet-bottom[data-state='closed'],
+    .motion-sheet-right[data-state='closed'],
+    .motion-menu[data-state='closed'],
+    [data-sonner-toast][data-removed='true'] {
+      animation: tq-fade-out var(--dur-base-exit) var(--ease-fade) forwards;
+    }
+  }
+}

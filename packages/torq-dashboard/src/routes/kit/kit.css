@@ -1,0 +1,14 @@
+/* The kit forces states the pointer and keyboard would otherwise have to hold. Only the dev build loads this file. */
+@layer components {
+  .force-focus {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .kit-grid {
+    display: grid;
+    grid-template-columns: 96px repeat(6, minmax(120px, 1fr));
+    gap: 12px 16px;
+    align-items: center;
+    min-width: 860px;
+  }
+}
