@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { retouche } from 'retouche-dev/vite'
 import { defineConfig } from 'vite'
+import { sonnerCss } from './plugins/sonner-css'
 import { torqHtml } from './plugins/torq-html'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -12,7 +13,13 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 const withRetouche = process.env.TORQ_RETOUCHE !== 'off'
 
 export default defineConfig(({ command }) => ({
-  plugins: [react(), tailwindcss(), torqHtml(root), ...(command === 'serve' && withRetouche ? [retouche()] : [])],
+  plugins: [
+    react(),
+    tailwindcss(),
+    torqHtml(root),
+    sonnerCss(),
+    ...(command === 'serve' && withRetouche ? [retouche()] : []),
+  ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: 'dist',

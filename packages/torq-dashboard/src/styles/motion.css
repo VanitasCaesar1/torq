@@ -67,16 +67,21 @@
     .motion-dialog[data-state='open'],
     .motion-sheet-bottom[data-state='open'],
     .motion-sheet-right[data-state='open'],
-    .motion-menu[data-state='open'],
-    [data-sonner-toast][data-mounted='true'] {
+    .motion-menu[data-state='open'] {
       animation: tq-fade-in var(--dur-base) var(--ease-fade);
     }
     .motion-dialog[data-state='closed'],
     .motion-sheet-bottom[data-state='closed'],
     .motion-sheet-right[data-state='closed'],
-    .motion-menu[data-state='closed'],
-    [data-sonner-toast][data-removed='true'] {
+    .motion-menu[data-state='closed'] {
       animation: tq-fade-out var(--dur-base-exit) var(--ease-fade) forwards;
+    }
+    /* Sonner's own reduced-motion rule says `animation: none !important`; a toast still fades, as everything else does. */
+    [data-sonner-toast][data-mounted='true'] {
+      animation: tq-fade-in var(--dur-base) var(--ease-fade) !important;
+    }
+    [data-sonner-toast][data-removed='true'] {
+      animation: tq-fade-out var(--dur-base-exit) var(--ease-fade) forwards !important;
     }
   }
 }
