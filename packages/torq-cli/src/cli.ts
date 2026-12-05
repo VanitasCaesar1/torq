@@ -7,6 +7,7 @@ import { runInbox } from "./commands/inbox";
 import { openInBrowser, runConsole } from "./commands/console";
 import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps, type WranglerRunner } from "./commands/deploy";
 import { runInit } from "./commands/init";
+import { runLogin, runLogout } from "./commands/login";
 import { runPin } from "./commands/pin";
 import { runInsights } from "./commands/insights";
 import { publishOptions, runPublish } from "./commands/publish";
@@ -74,6 +75,12 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break;
       case "insights":
         await runInsights(ctx, parsed);
+        break;
+      case "login":
+        await runLogin(ctx, parsed, { open: deps.open });
+        break;
+      case "logout":
+        await runLogout(ctx);
         break;
       case "console":
         await runConsole(ctx, parsed, { open: deps.open, wrangler: deps.wrangler });

@@ -28,8 +28,11 @@ export function makeContext(
   cwd: string,
   env: Record<string, string | undefined> = {},
   stdin?: string,
+  /** What a person types at a hidden prompt. Without it, a command that prompts fails. */
+  secret?: string,
 ): { ctx: Context; lines: string[] } {
   const lines: string[] = [];
   const readStdin = () => (stdin === undefined ? Promise.reject(new Error("no stdin expected")) : Promise.resolve(stdin));
-  return { ctx: { cwd, env, out: (line) => lines.push(line), fetch: globalThis.fetch, readStdin }, lines };
+  const readSecret = () => (secret === undefined ? Promise.reject(new Error("no prompt expected")) : Promise.resolve(secret));
+  return { ctx: { cwd, env, out: (line) => lines.push(line), fetch: globalThis.fetch, readStdin, readSecret }, lines };
 }

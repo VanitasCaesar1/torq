@@ -145,3 +145,16 @@ export async function requireServer(root: string, config: TorqConfig, ctx: Conte
   if (!config.server) throw new CliError("torq.json has no server yet. Run `torq deploy` first");
   return { server: config.server, token: await readCredential(root, ctx) };
 }
+
+/**
+ * Makes sure the app's `.gitignore` lists `.torq/`, which holds the signing keys and the tokens. Returns true when it
+ * had to add the line.
+ */
+export async function ensureGitignored(root: string): Promise<boolean> {
+  const gitignore = Bun.file(join(root, ".gitignore"));
+  const existing = (await gitignore.exists()) ? await gitignore.text() : "";
+  if (existing.split("\n").some((line) => line.trim() === ".torq/" || line.trim() === ".torq")) return false;
+  const prefix = existing === "" || existing.endsWith("\n") ? existing : `${existing}\n`;
+  await Bun.write(gitignore, `${prefix}.torq/\n`);
+  return true;
+}
