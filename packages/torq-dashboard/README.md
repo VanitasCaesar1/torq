@@ -43,11 +43,23 @@ bun run --cwd packages/torq-dashboard test:e2e  # WebKit screenshots and axe on 
 | `scripts/contrast.ts` | A text or UI pair is under 4.5:1 or 3:1 in either theme. |
 | `scripts/palette.ts` | Two state hues are too close, or a series is not told apart in both themes. |
 | `scripts/lint-css.ts` | A colour, duration or curve literal is outside `tokens.css`; something other than transform and opacity animates; a font weight is not 400, 500 or 600; a Tailwind class breaks the rules (`uppercase`, `rounded-full`, `transition-all`, …). |
-| `scripts/budget.ts` | The first screen is over 250 KB of gzipped JavaScript, or the fonts are over 124 KB (72 KB preloaded). |
+| `scripts/budget.ts` | The first load of any screen (the entry and that route's chunk) is over 250 KB of gzipped JavaScript, or the fonts are over 124 KB (72 KB preloaded). |
 
-## Screenshots
+## Screenshots and browser tests
 
 `tests/kit.spec.ts` takes WebKit screenshots of `/_kit` at 375 and 1,280 px in both themes, and runs axe on it.
+
+The screens are tested against a built console and device Worker on one local origin (`tests/screens-server.ts`, which
+Playwright starts) with a fixed story in its database (`tests/fixtures/seed.ts`) and a fixed clock (5 Dec 2026).
+`tests/screens.ts` lists every screen once:
+
+- `tests/screens.spec.ts`: a WebKit screenshot of each screen, with its empty and error states, at 375 and 1,280 px in
+  both themes; axe on each; no sideways scroll at 320 px.
+- `tests/behaviour.spec.ts`: "No count yet", numbers equal to `torq insights`, the comparison table, the failure-rate
+  y maximum, a viewer's Settings, the skeleton, offline, the crosshair, reduced motion.
+- `tests/passkeys.spec.ts`: claim and sign in with a virtual authenticator. Chromium only (WebAuthn is not scriptable
+  in WebKit), so it runs in CI.
+
 Baselines are made in the pinned Playwright container so fonts match CI: `bun run test:e2e:update` (needs Docker).
 
 ## Retouche

@@ -7,6 +7,9 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
+/** Months are three letters, so "6 Sep" stands level with "16 Oct". British English writes "Sept". */
+export const threeLetterMonth = (text: string): string => text.replace(/\bSept\b/, 'Sep')
+
 export function formatRelative(then: Date, now: Date, locale?: string): string {
   const age = now.getTime() - then.getTime()
   if (age < 7 * DAY) {
@@ -17,17 +20,23 @@ export function formatRelative(then: Date, now: Date, locale?: string): string {
     return rtf.format(-Math.floor(age / DAY), 'day')
   }
   const sameYear = then.getFullYear() === now.getFullYear()
-  return new Intl.DateTimeFormat(locale, {
-    day: 'numeric',
-    month: 'short',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  }).format(then)
+  return threeLetterMonth(
+    new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    }).format(then),
+  )
 }
 
 /** "3 Dec 2026, 14:05 (UTC 14:05)": the local time and the UTC time, for a tooltip. */
 export function formatFull(then: Date, locale?: string): string {
-  const local = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(then)
-  const utc = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(then)
+  const local = threeLetterMonth(
+    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(then),
+  )
+  const utc = threeLetterMonth(
+    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(then),
+  )
   return local === utc ? `${local} UTC` : `${local} (${utc} UTC)`
 }
 

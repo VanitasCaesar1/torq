@@ -1,0 +1,96 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { TriangleAlert, WifiOff } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
+import { Icon } from '@/components/icon'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Empty } from '@/components/ui/empty'
+import { copy } from '@/copy'
+import { ApiError } from '@/lib/api'
+import { formatClock } from '@/lib/time'
+import { useIsPhone } from '@/lib/platform'
+
+/** The neutral banner under the top bar while the browser is offline: no link, `role="status"`. */
+export function OfflineBanner({ since }: { since: Date }) {
+  return (
+    <Alert tone="neutral" role="status" icon={<Icon icon={WifiOff} />} data-slot="offline-banner">
+      {copy.errors.offline(formatClock(since))}
+    </Alert>
+  )
+}
+
+/** An error inside a Panel: the empty layout with a critical triangle, the API's own message, and `Try again`. */
+export function PanelError({
+  what,
+  error,
+  onRetry,
+  retrying,
+}: {
+  what: string
+  error: unknown
+  onRetry: () => void
+  retrying?: boolean
+}) {
+  const message = error instanceof ApiError && error.code !== 'offline' ? error.message : copy.errors.networkLine
+  return (
+    <Empty
+      level={2}
+      icon={TriangleAlert}
+      tone="crit"
+      title={copy.errors.loadFailed(what)}
+      action={
+        <Button onClick={onRetry} busy={retrying} busyLabel={copy.actions.retrying}>
+          {copy.actions.tryAgain}
+        </Button>
+      }
+    >
+      {message}
+    </Empty>
+  )
+}
+
+/**
+ * A failed refresh keeps the data and adds one row per page: 40 px high, padding 0 8 0 16, "Couldn't refresh. Showing
+ * data from 10:42." and `Retry`. No icon, no tint: the data on screen is still good. It is announced once through the
+ * live region. If the member has scrolled past where the row sits, the scroll moves by the row's height plus the 16 px
+ * after it, so nothing under their pointer moves. A phone's row wraps to two lines (56 px) with a 44 px button.
+ */
+export function StaleRow({ since, onRetry, retrying }: { since: Date; onRetry: () => void; retrying: boolean }) {
+  const phone = useIsPhone()
+  const row = useRef<HTMLDivElement | null>(null)
+  // The row arrives above the content: if the page is scrolled, the content is pushed down by its box, so scroll by it.
+  useLayoutEffect(() => {
+    const box = row.current
+    if (!box || window.scrollY === 0) return
+    const height = box.offsetHeight + 16
+    window.scrollBy(0, height)
+    return () => window.scrollBy(0, -height)
+  }, [])
+  return (
+    <div
+      ref={row}
+      data-slot="stale-row"
+      className="t-cell mb-4 flex min-h-10 items-center justify-between gap-3 rounded-10 border border-border bg-card py-1 pr-2 pl-4"
+    >
+      <span role="status" className="min-w-0">
+        {copy.errors.refreshFailed(formatClock(since))}
+      </span>
+      <Button
+        variant="secondary"
+        size={phone ? 'default' : 'sm'}
+        onClick={onRetry}
+        busy={retrying}
+        busyLabel={copy.actions.retrying}
+        className="flex-none"
+      >
+        {copy.actions.retry}
+      </Button>
+    </div>
+  )
+}
+
+/** Cancels every active query: the one Retry for a page. */
+export function useRefetchActive() {
+  const client = useQueryClient()
+  return () => client.refetchQueries({ type: 'active' })
+}

@@ -78,7 +78,7 @@ export function Button({
     busyLabel === undefined || asChild ? (
       children
     ) : (
-      <span className="inline-grid justify-items-start">
+      <span className="inline-grid justify-items-center">
         <span className={cn('col-start-1 row-start-1', busy && 'invisible')}>{children}</span>
         <span className={cn('col-start-1 row-start-1', !busy && 'invisible')} aria-hidden={!busy}>
           {busyLabel}

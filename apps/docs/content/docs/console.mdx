@@ -1,0 +1,79 @@
+---
+title: Console
+description: "Sign in with a passkey, read a release's numbers, and what the failure rate comparison says."
+---
+
+The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can read in it today: sign-in, projects, channels, releases and Settings → Deployment. It changes nothing yet. Rollouts, pauses and rollbacks still go through the CLI.
+
+Run `torq console open` to open it. The address is the `console` value in `torq.json`.
+
+## Sign in
+
+The console has no passwords. You sign in with a passkey: a key your phone, laptop or password manager keeps for this one address. Choose **Sign in with a passkey**, confirm with your fingerprint, face or device PIN, and you are in. The card does not ask for a name, because the passkey already says who you are.
+
+A session lasts 30 days. If it ends, the console takes you to the sign-in card and brings you back to the page you were on.
+
+## Claim the console
+
+The first person to open a claim link becomes the owner.
+
+```sh
+bunx torq console claim
+```
+
+The command prints a link. It works once and expires after 15 minutes. Open it, type your name, and choose **Create a passkey**. After that you are signed in and on the Projects page. Once an owner with a passkey exists, `claim` is refused: use a recovery link, or an invite from an owner.
+
+## Recover access
+
+If the owner lost their passkey, any machine that can run `torq` can make a recovery link.
+
+```sh
+bunx torq console recover
+```
+
+The link asks for a name and a new passkey, and makes you an owner. Owners that have no passkey are removed. Owners that have one keep their access.
+
+An expired or used link shows one sentence and the command to run again. It does not say which of the two happened.
+
+## Read a release
+
+Open a project, then a channel such as `ios/production`, then a release. The channel page lists its releases, newest first, with the store build last, then the binaries it has seen and the adoption chart.
+
+A release page has four numbers at the top and four charts under them.
+
+| Tile | What it shows |
+| --- | --- |
+| Rollout | The stored rollout percentage. |
+| Adoption | The release's share of active devices on the latest complete UTC day, which is yesterday. |
+| Failure rate | Failures divided by first launches over the last 14 days, with its 95% interval. |
+| Active devices | Devices that launched the release on that same day. |
+
+These are the numbers `torq insights --days 14` prints, not a second estimate.
+
+A release published today has no count yet: no device has reported it on a complete day. Its tiles read **No count yet** instead of a zero. With fewer than 20 first launches the failure rate reads as counts, such as `3 of 11`, and says **Small sample**. A rate from so few launches would look exact and mean little.
+
+The charts show downloads, healthy first launches, active devices and the failure rate. Pick 7, 14, 30 or 90 days; the page opens on 7, and the address keeps your choice. Days are UTC. The last two days are drawn dashed on a hatched band labelled **Still arriving**: devices report late, so those counts keep growing. Hover or tap a day to see its numbers, and press **Show as table** to read them as text.
+
+Changes to the release appear above the charts as small marks on the day they happened: a rollout raised, a pause, a stop, a rollback, an alert opened or resolved. Marks that sit close together merge into a count. Hover one to see what changed, who did it and when.
+
+## The comparison
+
+Under the failure rate, the tile can say how the release compares with the one before it.
+
+| It reads | When |
+| --- | --- |
+| **5.7** points higher than `01JF8K3P…` | The two 95% intervals do not overlap, and this release's rate is higher. |
+| **1.2** points lower than `01JF8K3P…` | The same, and this release's rate is lower. |
+| No clear difference from `01JF8K3P…` | The intervals overlap. |
+| Too few launches on `01JF8K3P…` to compare | The previous release has fewer than 20 first launches. |
+| nothing | There is no previous release, or this release has fewer than 20 first launches. |
+
+The points are the difference of the two unrounded rates, shown with one decimal. The line never changes colour: it states a difference and leaves the judgement to you.
+
+The failure rate chart draws the previous release as a thin grey line across the same 14 days. It is a level, not a daily series, because the previous release's daily counts are too small to draw. Its label above the chart gives its rate and links to it.
+
+## Settings → Deployment
+
+Every member can read **Settings → Deployment**. It shows the deployment's name, the console's address, the versions and schema of the console Worker and the device Worker, and when checks last ran. A device Worker that is behind the console says so, with the command to run: `torq deploy`.
+
+Settings lists only the sections your role can open. A viewer sees Deployment. Sections for owners arrive with the screens that use them.

@@ -29,13 +29,17 @@ export function gzipSize(path: string): number {
 }
 
 /**
- * The manifest key that loads for each first screen. One entry serves them all until the screens are split by route;
- * each screen then names its own key here.
+ * The manifest keys that load for each first screen: the entry, and the route's own chunk where the route is split off
+ * (`lazyRouteComponent`). The closure of every key is counted once.
  */
-export const SCREENS: Record<string, string> = {
-  '/sign-in': 'index.html',
-  '/': 'index.html',
-  '/r/:releaseId': 'index.html',
+export const SCREENS: Record<string, string[]> = {
+  '/sign-in': ['index.html', 'src/routes/sign-in.tsx'],
+  '/claim/:link': ['index.html', 'src/routes/claim.tsx'],
+  '/': ['index.html'],
+  '/p/:appId': ['index.html'],
+  '/p/:appId/:platform/:channel': ['index.html', 'src/routes/channel.tsx'],
+  '/r/:releaseId': ['index.html', 'src/routes/release.tsx'],
+  '/settings/deployment': ['index.html', 'src/routes/settings.tsx'],
 }
 
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
@@ -45,13 +49,16 @@ export function measure(dist: string): { problems: string[]; lines: string[] } {
   const lines: string[] = []
   const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8')) as Manifest
 
-  for (const [screen, key] of Object.entries(SCREENS)) {
-    if (!manifest[key]) {
-      problems.push(`${screen}: no ${key} in the manifest`)
+  for (const [screen, keys] of Object.entries(SCREENS)) {
+    const missing = keys.find((key) => !manifest[key])
+    if (missing) {
+      problems.push(`${screen}: no ${missing} in the manifest`)
       continue
     }
-    const total = [...staticClosure(manifest, key)].reduce((sum, k) => sum + gzipSize(join(dist, manifest[k]!.file)), 0)
-    lines.push(`${screen.padEnd(16)} ${kb(total)} of ${kb(JS_LIMIT)} gzipped JavaScript`)
+    const needed = new Set<string>()
+    for (const key of keys) staticClosure(manifest, key, needed)
+    const total = [...needed].reduce((sum, k) => sum + gzipSize(join(dist, manifest[k]!.file)), 0)
+    lines.push(`${screen.padEnd(30)} ${kb(total)} of ${kb(JS_LIMIT)} gzipped JavaScript`)
     if (total > JS_LIMIT) problems.push(`${screen}: ${kb(total)} of JavaScript is over ${kb(JS_LIMIT)}`)
   }
 

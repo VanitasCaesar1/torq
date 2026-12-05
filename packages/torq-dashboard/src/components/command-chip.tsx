@@ -7,7 +7,16 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
 /** Inline code with a copy button: strip fill, radius 4, padding 1 5, 0.86em mono. The button shows a check for 1.2 s, as well as the toast. */
-export function CommandChip({ command, className }: { command: string; className?: string }) {
+export function CommandChip({
+  command,
+  className,
+  plain,
+}: {
+  command: string
+  className?: string
+  /** The text and its copy button with no fill, for a value in a list (Settings → Deployment's host). */
+  plain?: boolean
+}) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -26,7 +35,8 @@ export function CommandChip({ command, className }: { command: string; className
     <span
       data-slot="command-chip"
       className={cn(
-        'mono inline-flex items-center gap-1 rounded-4 bg-muted px-[5px] py-px text-[0.86em] text-foreground',
+        'mono inline-flex items-center gap-1 text-foreground',
+        plain ? 'gap-2' : 'rounded-4 bg-muted px-[5px] py-px text-[0.86em]',
         className,
       )}
     >

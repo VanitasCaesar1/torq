@@ -13,7 +13,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { copy } from '@/copy'
 
-export type ProjectOption = { name: string; alerts: number }
+/** `id` is what choosing it returns (the app id); it defaults to the name. */
+export type ProjectOption = { name: string; alerts: number; id?: string }
 
 const ALL = '\u0000all'
 
@@ -29,15 +30,15 @@ export function ProjectSwitcher({
   onSelect,
   defaultOpen,
 }: {
-  /** The project's name, or null for "All projects". */
+  /** The current project's id (its name, when options carry no ids), or null for "All projects". */
   current: string | null
   projects: ProjectOption[]
-  onSelect?: (name: string | null) => void
+  onSelect?: (id: string | null) => void
   defaultOpen?: boolean
 }) {
   const [query, setQuery] = useState('')
   const shown = projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
-  const label = current ?? copy.nav.allProjects
+  const label = projects.find((p) => (p.id ?? p.name) === current)?.name ?? current ?? copy.nav.allProjects
   return (
     <DropdownMenu defaultOpen={defaultOpen} onOpenChange={() => setQuery('')}>
       <DropdownMenuTrigger asChild>
@@ -71,8 +72,8 @@ export function ProjectSwitcher({
             <DropdownMenuRadioItem value={ALL}>{copy.nav.allProjects}</DropdownMenuRadioItem>
             {shown.map((project) => (
               <DropdownMenuRadioItem
-                key={project.name}
-                value={project.name}
+                key={project.id ?? project.name}
+                value={project.id ?? project.name}
                 title={project.name}
                 badge={<CountBadge count={project.alerts} tone="crit" label={`${project.alerts} open alerts`} />}
               >

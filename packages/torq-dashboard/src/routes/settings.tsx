@@ -1,0 +1,261 @@
+import { useNavigate, useParams } from '@tanstack/react-router'
+import { ChevronDown, TriangleAlert } from 'lucide-react'
+import { useEffect, type ReactNode } from 'react'
+import type { MeResponse, Role } from 'torq-protocol'
+import { CommandChip } from '@/components/command-chip'
+import { Icon } from '@/components/icon'
+import { Link } from '@/components/link'
+import { PanelError } from '@/components/notices'
+import { Panel } from '@/components/panel'
+import { RelTime } from '@/components/rel-time'
+import { Region } from '@/components/region'
+import { Bar } from '@/components/skeletons'
+import { Empty } from '@/components/ui/empty'
+import { copy } from '@/copy'
+import { useMe } from '@/lib/api'
+import { usePage } from '@/lib/page'
+import { formatClock } from '@/lib/time'
+import { cn } from '@/lib/utils'
+import { NotFound } from '@/routes/not-found'
+
+type SectionId = keyof typeof copy.settings.names
+
+interface Section {
+  id: SectionId
+  /** The roles that can open it. */
+  roles: readonly Role[]
+  /** Built in this version. A section that isn't built is not listed, and its address is a 404. */
+  built: boolean
+}
+
+const EVERYONE: readonly Role[] = ['viewer', 'releaser', 'owner']
+const OWNER: readonly Role[] = ['owner']
+
+/** The list's order (D23). Each later pull request turns its section on. */
+const SECTIONS: Section[] = [
+  { id: 'projects', roles: OWNER, built: false },
+  { id: 'members', roles: OWNER, built: false },
+  { id: 'notifications', roles: OWNER, built: false },
+  { id: 'checks', roles: OWNER, built: false },
+  { id: 'feedback', roles: OWNER, built: false },
+  { id: 'passkeys', roles: EVERYONE, built: false },
+  { id: 'tokens', roles: EVERYONE, built: false },
+  { id: 'audit', roles: EVERYONE, built: false },
+  { id: 'deployment', roles: EVERYONE, built: true },
+]
+
+/** The sections a role can open, and that exist. The admin token (no member) has the owner's. */
+export const sectionsFor = (role: Role | undefined): Section[] =>
+  SECTIONS.filter((s) => s.built && s.roles.includes(role ?? 'owner'))
+
+const href = (id: SectionId) => `/settings/${id}`
+
+/** Compare dotted versions: negative when `a` is older than `b`. */
+function compareVersions(a: string, b: string): number {
+  const x = a.split(/[.-]/).map((p) => Number.parseInt(p, 10) || 0)
+  const y = b.split(/[.-]/).map((p) => Number.parseInt(p, 10) || 0)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+function Row({ term, children, last }: { term: string; children: ReactNode; last?: boolean }) {
+  return (
+    <div
+      className={cn(
+        'grid items-center gap-x-4 gap-y-1 px-4 py-3 max-sm:grid-cols-1 sm:min-h-9 sm:grid-cols-[168px_minmax(0,1fr)] sm:py-1.5',
+        !last && 'border-b border-border',
+      )}
+    >
+      <dt className="t-secondary sm:t-cell max-sm:mb-0 sm:text-muted-foreground">{term}</dt>
+      <dd className="t-cell min-w-0">{children}</dd>
+    </div>
+  )
+}
+
+const Version = ({ version, schema }: { version: string; schema: number }) => (
+  <span className="inline-flex items-baseline gap-2">
+    <span className="mono">{version}</span>
+    <span className="text-muted-foreground">{copy.settings.deployment.schema(schema)}</span>
+  </span>
+)
+
+/** Settings → Deployment: versions and schema of both Workers, the console URL, and the last successful check run. */
+function Deployment({ me }: { me: MeResponse }) {
+  const words = copy.settings.deployment
+  const behind =
+    me.deviceWorker !== null &&
+    (compareVersions(me.deviceWorker.version, me.deployment.version) < 0 ||
+      me.deviceWorker.schema < me.deployment.schema)
+  const lastOk = me.checks.lastOk ? new Date(me.checks.lastOk) : null
+  const late = lastOk !== null && Date.now() - lastOk.getTime() > 60 * 60_000
+  return (
+    <Panel className="overflow-clip">
+      <dl>
+        <Row term={words.name}>{me.deployment.name}</Row>
+        <Row term={words.console}>
+          <CommandChip command={window.location.host} plain />
+        </Row>
+        <Row term={words.consoleVersion}>
+          <Version version={me.deployment.version} schema={me.deployment.schema} />
+        </Row>
+        <Row term={words.deviceVersion}>
+          {me.deviceWorker === null ? (
+            <span className="inline-flex items-center gap-2">
+              <span className="text-crit-icon">
+                <Icon icon={TriangleAlert} size={12} />
+              </span>
+              {words.unreachable}
+            </span>
+          ) : (
+            <span className="flex flex-col gap-1">
+              <span className="inline-flex items-center gap-2">
+                {behind ? (
+                  <span className="text-crit-icon">
+                    <Icon icon={TriangleAlert} size={12} />
+                  </span>
+                ) : null}
+                <Version version={me.deviceWorker.version} schema={me.deviceWorker.schema} />
+              </span>
+              {behind ? (
+                <span className="t-secondary">
+                  {words.behind} <CommandChip command="torq deploy" />
+                </span>
+              ) : null}
+            </span>
+          )}
+        </Row>
+        <Row term={words.lastCheck} last={me.checks.skipped === 0}>
+          {lastOk === null ? (
+            words.never
+          ) : (
+            <span className="inline-flex items-center gap-2">
+              {late ? (
+                <span className="text-warn-icon">
+                  <Icon icon={TriangleAlert} size={12} />
+                </span>
+              ) : null}
+              <span className="num">
+                {formatClock(lastOk)} (<RelTime at={lastOk} />)
+              </span>
+            </span>
+          )}
+        </Row>
+        {me.checks.skipped > 0 ? (
+          <Row term={words.skipped} last>
+            <span className="num">{me.checks.skipped}.</span> {words.skippedLine}
+          </Row>
+        ) : null}
+      </dl>
+    </Panel>
+  )
+}
+
+/** A section that this role can't open, reached by a pasted address: the 403 panel. */
+function Forbidden() {
+  return (
+    <Panel>
+      <Empty level={2} icon={TriangleAlert} title={copy.empty.forbidden.title}>
+        {copy.empty.forbidden.line}
+      </Empty>
+    </Panel>
+  )
+}
+
+/**
+ * The Settings layout: a 200 px list of the sections the role can open (a native select that is the page title under
+ * 640 px), and the section at most 720 px wide, 48 px to the right of the list.
+ */
+export function Settings() {
+  const { section } = useParams({ strict: false }) as { section?: string }
+  const navigate = useNavigate()
+  const me = useMe()
+  const role = me.data?.member?.role
+  const list = sectionsFor(role)
+  const known = SECTIONS.find((s) => s.id === section)
+  const current = known && known.built ? known : undefined
+  const allowed = current && current.roles.includes(role ?? 'owner')
+  const title = current ? copy.settings.names[current.id] : copy.settings.title
+  usePage(title)
+
+  // `/settings` goes to the first section in the member's list.
+  useEffect(() => {
+    if (!section && me.data && list[0]) void navigate({ to: href(list[0].id) as never, replace: true })
+  }, [section, me.data, list, navigate])
+
+  if (me.isError && !me.data) {
+    return (
+      <Panel>
+        <PanelError
+          what={copy.errors.what.deployment}
+          error={me.error}
+          onRetry={() => void me.refetch()}
+          retrying={me.isFetching}
+        />
+      </Panel>
+    )
+  }
+  if (!me.data)
+    return (
+      <Region ready={false} skeleton={<Bar width={160} className="h-7" />}>
+        {null}
+      </Region>
+    )
+  if (section && !current) return <NotFound />
+  if (!section) return null
+
+  const body = !allowed ? <Forbidden /> : current?.id === 'deployment' ? <Deployment me={me.data} /> : null
+
+  return (
+    <div className="flex gap-12 max-sm:flex-col max-sm:gap-4">
+      <nav
+        aria-label={copy.settings.sections}
+        className="sticky top-16 hidden h-fit w-[200px] flex-none self-start sm:block"
+      >
+        <ul className="flex flex-col gap-0.5">
+          {list.map((s) => (
+            <li key={s.id}>
+              <Link
+                href={href(s.id)}
+                aria-current={s.id === current?.id ? 'page' : undefined}
+                className={cn(
+                  't-cell flex h-8 items-center rounded-6 px-3 text-muted-foreground hover:bg-accent hover:text-foreground hover:no-underline',
+                  s.id === current?.id && 'bg-muted font-medium text-foreground',
+                )}
+              >
+                {copy.settings.names[s.id]}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="min-w-0 max-w-[720px] flex-1">
+        {/* Under 640 px the list is a select that is also the title; the section's own title is then hidden. */}
+        <label className="relative mb-4 block sm:hidden">
+          <span className="sr-only">{copy.settings.sections}</span>
+          <select
+            value={current?.id ?? ''}
+            onChange={(event) => void navigate({ to: href(event.target.value as SectionId) as never })}
+            className="t-title w-full appearance-none rounded-6 border border-transparent bg-transparent py-1 pr-7 outline-none hover:border-rule-strong focus-visible:border-rule-strong"
+          >
+            {list.map((s) => (
+              <option key={s.id} value={s.id}>
+                {copy.settings.names[s.id]}
+              </option>
+            ))}
+            {!allowed && current ? <option value={current.id}>{copy.settings.names[current.id]}</option> : null}
+          </select>
+          <span className="pointer-events-none absolute top-0 right-1 flex h-9 items-center text-muted-foreground">
+            <Icon icon={ChevronDown} size={14} />
+          </span>
+        </label>
+        <h1 id="page-title" tabIndex={-1} className="t-title mb-6 outline-none max-sm:sr-only">
+          {title}
+        </h1>
+        {body}
+      </div>
+    </div>
+  )
+}

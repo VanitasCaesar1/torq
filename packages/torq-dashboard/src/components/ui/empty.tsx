@@ -14,6 +14,7 @@ export function Empty({
   title,
   children,
   action,
+  level = 3,
   className,
 }: {
   icon?: LucideIcon
@@ -21,8 +22,11 @@ export function Empty({
   title: ReactNode
   children?: ReactNode
   action?: ReactNode
+  /** The heading level: 2 where the Empty is a page's first content under its h1, 3 inside a section with its own h2. */
+  level?: 2 | 3
   className?: string
 }) {
+  const Heading = level === 2 ? 'h2' : 'h3'
   return (
     <div data-slot="empty" className={cn('flex flex-col items-center px-6 py-12 text-center', className)}>
       {icon ? (
@@ -30,8 +34,8 @@ export function Empty({
           <Icon icon={icon} size={20} />
         </span>
       ) : null}
-      <h3 className={cn('t-body font-semibold', icon && 'mt-3')}>{title}</h3>
-      {children ? <p className="t-cell mt-1 max-w-[44ch] text-muted-foreground">{children}</p> : null}
+      <Heading className={cn('t-body font-semibold', icon && 'mt-3')}>{title}</Heading>
+      {children ? <p className="t-cell mt-1 max-w-[44ch] text-balance text-muted-foreground">{children}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   )
