@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { describe, expect, it } from 'vitest'
 import { seedChecks } from './checks-seed'
 import { STATS_SQL } from '../src/checks/run'

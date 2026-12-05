@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { FeedbackExport, ItemResponse } from 'torq-protocol'
 import { ADMIN_TOKEN, browserCall, consoleCall, seedMember, type SeededMember } from './console-helpers'

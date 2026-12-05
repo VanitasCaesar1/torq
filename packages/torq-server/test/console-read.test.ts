@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { summarize, type InsightsRow } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
 import { AUDIT_SQL, EVENTS_SQL } from '../src/dash-reads'

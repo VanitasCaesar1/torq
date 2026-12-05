@@ -1,5 +1,4 @@
-import { env } from 'cloudflare:workers'
-import worker from '../src/console'
+import { consoleCall as send, env } from './target'
 import type { ConsoleEnv } from '../src/env'
 import { randomToken, sha256Url } from '../src/encoding'
 import { SoftwareAuthenticator } from './webauthn'
@@ -24,7 +23,7 @@ export function consoleCall(
 ): Promise<Response> {
   const headers = new Headers(init.headers)
   if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', freshIp())
-  return worker.fetch(new Request(`${base}${path}`, { ...init, headers }), { ...env, ...overrides } as ConsoleEnv)
+  return send(path, { ...init, headers }, overrides, base)
 }
 
 export interface BrowserInit {
