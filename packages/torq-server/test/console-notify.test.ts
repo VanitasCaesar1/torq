@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { DUE_SQL, SEND_LIMIT } from '../src/checks/notify'
 import { dryRunResponse, runChecks } from '../src/checks/run'
 import { browserCall, seedMember } from './console-helpers'
-import { auditRows, clearChecks, counting, counts, itemOf, itemsOf, release, run } from './checks-helpers'
+import { auditRows, clearChecks, counting, counts, itemOf, itemsOf, markPruned, release, run } from './checks-helpers'
 import { freshApp } from './helpers'
 import { outbox, report, sunk, target, targetState, verifies } from './notify-helpers'
 
@@ -558,6 +558,7 @@ describe('what a run costs with notifications', () => {
     }) as typeof fetch
 
     const t0 = base()
+    await markPruned(t0)
     const first = await run(t0, { fetch: counted }, { DB: metered.db, DEVICE: device })
     expect(first.opened).toBe(4)
     expect(SEND_LIMIT).toBe(20)
@@ -569,6 +570,7 @@ describe('what a run costs with notifications', () => {
     const again = counting(env.DB)
     fetches = 0
     services = 0
+    await markPruned(at(t0, 15))
     await run(at(t0, 15), { fetch: counted }, { DB: again.db, DEVICE: device })
     expect(fetches).toBe(8)
     expect(again.queries()).toBeLessThanOrEqual(13)
@@ -582,6 +584,7 @@ describe('what a run costs with notifications', () => {
     const t0 = base()
     await run(t0)
     const metered = counting(env.DB)
+    await markPruned(at(t0, 15))
     await run(at(t0, 15), {}, { DB: metered.db })
     expect(metered.queries()).toBeLessThanOrEqual(10)
   })

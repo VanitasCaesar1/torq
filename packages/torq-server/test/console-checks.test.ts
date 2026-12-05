@@ -14,6 +14,7 @@ import {
   counts,
   itemOf,
   itemsOf,
+  markPruned,
   release,
   run,
   setting,
@@ -804,13 +805,17 @@ describe('what a run costs', () => {
         return env.DEVICE_OLD.fetch(...args)
       },
     } as unknown as Fetcher
-    const result = await run(new Date(), {}, { DB: metered.db, DEVICE: device })
+    const t0 = new Date()
+    await markPruned(t0)
+    const result = await run(t0, {}, { DB: metered.db, DEVICE: device })
     expect(result.opened).toBe(4)
     expect(metered.queries()).toBeLessThanOrEqual(10)
     expect(calls).toBe(1)
     // And a second run, which only updates: the same bound.
     const again = counting(env.DB)
-    await run(new Date(Date.now() + 15 * 60_000), {}, { DB: again.db, DEVICE: device })
+    const t1 = new Date(t0.getTime() + 15 * 60_000)
+    await markPruned(t1)
+    await run(t1, {}, { DB: again.db, DEVICE: device })
     expect(again.queries()).toBeLessThanOrEqual(10)
   })
 
@@ -864,7 +869,9 @@ describe('the dry run', () => {
     const bad = await release({ appId: app, channel: 'bad', percent: 30 })
     await counts(bad, BAD)
     await setting('failure_rate', { threshold: 0.05, minSample: 50, autoPause: true })
-    const result = await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(), { dryRun: true })
+    const result = await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(), {
+      dryRun: true,
+    })
     expect(result.ran && result.dryRun).toBe(true)
     if (!result.ran || !result.dryRun) return
     expect(result.plan.changes.map((c) => c.type)).toEqual(['open'])
@@ -880,7 +887,9 @@ describe('the dry run', () => {
     await env.DB.prepare(
       "INSERT INTO lease (name, holder, expires_at) VALUES ('checks', 'other', '9999-01-01T00:00:00.000Z')",
     ).run()
-    const result = await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(), { dryRun: true })
+    const result = await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(), {
+      dryRun: true,
+    })
     expect(result.ran).toBe(true)
   })
 })
