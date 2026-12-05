@@ -220,7 +220,9 @@ describe('the launch read', () => {
     const without = await queryAnnouncements(env as never, quiet, new Date())
     const withEnded = await queryAnnouncements(env as never, busy, new Date())
     expect(withEnded.results.map((r) => r.title)).toEqual(['two', 'one'])
-    expect(withEnded.meta.rows_read).toBe(without.meta.rows_read)
+    // The scan reads one index entry past the app's range to see it has ended, and what sits there depends on the random
+    // app ids, so the two can differ by one. 100 ended announcements would add 100 or more.
+    expect(withEnded.meta.rows_read).toBeLessThanOrEqual(without.meta.rows_read + 1)
     // An index entry and a row for each of the two, and nothing else.
     expect(withEnded.meta.rows_read).toBeLessThanOrEqual(6)
     // An app with only ended announcements reads next to nothing.
