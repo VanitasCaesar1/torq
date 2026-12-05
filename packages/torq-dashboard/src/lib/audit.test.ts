@@ -1,0 +1,54 @@
+import { describe, expect, test } from 'bun:test'
+import { EVENT_ACTIONS, type AuditEntry } from 'torq-protocol'
+import { EVENT_KIND, eventKind, sentence, whoOf } from './audit'
+
+const entry = (action: string, detail: AuditEntry['detail'] = null, actor = 'user:u1'): AuditEntry => ({
+  id: 1,
+  at: '2026-12-05T10:42:00.000Z',
+  actor,
+  actorName: 'Sam',
+  action,
+  target: '01JG8Q2MXXXXXXXXXXXXXXXXXX',
+  detail,
+})
+
+describe('chart events', () => {
+  test('every event action has a glyph kind and a sentence', () => {
+    for (const action of EVENT_ACTIONS) {
+      expect(EVENT_KIND[action]).toBeDefined()
+      expect(sentence(entry(action, { from: 5, to: 10, percent: 10, number: 12 })).length).toBeGreaterThan(0)
+    }
+    expect(eventKind(entry('release.created'))).toBeNull()
+  })
+
+  test('the audit log sentences', () => {
+    expect(sentence(entry('release.rollout', { from: 5, to: 10 }))).toBe('Rollout 5% → 10%')
+    expect(sentence(entry('release.paused', { percent: 10 }))).toBe('Paused at 10%')
+    expect(sentence(entry('release.unpaused', { percent: 10 }))).toBe('Unpaused at 10%')
+    expect(sentence(entry('release.enabled', { percent: 25 }))).toBe('Re-enabled at 25%')
+    expect(sentence(entry('release.stopped'))).toBe('Stopped')
+    expect(sentence(entry('release.created'))).toBe('Release published')
+    expect(sentence(entry('release.rollback', { to: '01JF8K3PXXXXXXXXXXXXXXXXXX', effect: 'stopped' }))).toBe(
+      'Rolled back to 01JF8K3P…',
+    )
+    expect(sentence(entry('release.rollback', { to: 'embedded', effect: 'stopped' }))).toBe(
+      'Rolled back to the store build',
+    )
+    expect(sentence(entry('release.rollback', { to: 'x', effect: 'enabled' }))).toBe('Made live by a rollback')
+    expect(sentence(entry('item.opened', { number: 12 }))).toBe('Alert #12 opened')
+    expect(sentence(entry('item.opened', { number: 12, reopened: true }))).toBe('Alert #12 reopened')
+    expect(sentence(entry('item.resolved', { number: 12 }))).toBe('Alert #12 resolved')
+  })
+
+  test('who did it', () => {
+    expect(whoOf(entry('release.paused'))).toEqual({ kind: 'member', name: 'Sam' })
+    expect(whoOf(entry('release.paused', null, 'svc:github-actions'))).toEqual({
+      kind: 'machine',
+      label: 'svc:github-actions',
+    })
+    expect(whoOf(entry('item.opened', null, 'check:failure_rate'))).toEqual({
+      kind: 'check',
+      name: 'Failure-rate check',
+    })
+  })
+})

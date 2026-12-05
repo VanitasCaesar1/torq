@@ -32,7 +32,13 @@ export function PhoneMenu({
   inboxCount,
   host,
   defaultOpen,
+  items = { passkeys: true, tokens: true },
+  onSignOut,
+  offline,
 }: {
+  items?: { passkeys?: boolean; tokens?: boolean }
+  onSignOut?: () => void
+  offline?: boolean
   member?: Member
   active?: NavId
   links: { id: NavId; label: string; href: string }[]
@@ -119,17 +125,29 @@ export function PhoneMenu({
         <Separator className="my-1" />
         {member ? (
           <>
-            <SheetClose asChild>
-              <Link href="/settings/passkeys" className={row}>
-                {copy.account.passkeys}
-              </Link>
-            </SheetClose>
-            <SheetClose asChild>
-              <Link href="/settings/tokens" className={row}>
-                {copy.account.tokens}
-              </Link>
-            </SheetClose>
-            <button type="button" className={cn(row, 'w-full text-left')}>
+            {items.passkeys ? (
+              <SheetClose asChild>
+                <Link href="/settings/passkeys" className={row}>
+                  {copy.account.passkeys}
+                </Link>
+              </SheetClose>
+            ) : null}
+            {items.tokens ? (
+              <SheetClose asChild>
+                <Link href="/settings/tokens" className={row}>
+                  {copy.account.tokens}
+                </Link>
+              </SheetClose>
+            ) : null}
+            <button
+              type="button"
+              aria-disabled={offline || undefined}
+              title={offline ? copy.errors.offlineTooltip : undefined}
+              className={cn(row, 'w-full text-left', offline && 'text-disabled')}
+              onClick={() => {
+                if (!offline) onSignOut?.()
+              }}
+            >
               {copy.actions.signOut}
             </button>
           </>

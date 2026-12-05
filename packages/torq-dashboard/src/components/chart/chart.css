@@ -1,0 +1,407 @@
+/*
+  Charts (docs/designs/dashboard.md, Components → Charts). uPlot draws the lines, the band and the hatch on a canvas. The
+  rest is DOM over it: the y labels, the x labels, the event lane, the crosshair, the tooltip. uPlot's own stylesheet is
+  not imported (it has its own colours), so these are the few rules its elements need.
+*/
+@layer components {
+  .uplot,
+  .uplot *,
+  .uplot *::before,
+  .uplot *::after {
+    box-sizing: border-box;
+  }
+  .uplot {
+    position: relative;
+    line-height: 1;
+    width: min-content;
+  }
+  .uplot canvas {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .u-wrap {
+    position: relative;
+    user-select: none;
+  }
+  .u-over,
+  .u-under {
+    position: absolute;
+  }
+  .chart-canvas {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .chart-frame {
+    position: relative;
+    width: 100%;
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .chart-lane {
+    position: absolute;
+    top: 0;
+    height: 16px;
+  }
+  .chart-plot {
+    position: absolute;
+    touch-action: pan-y;
+  }
+  .chart-guide {
+    position: absolute;
+    width: 1px;
+    background: var(--tq-chart-grid);
+    pointer-events: none;
+  }
+  .chart-guide[data-on] {
+    background: var(--tq-rule-strong);
+  }
+  .chart-cross {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--tq-rule-strong);
+    pointer-events: none;
+  }
+  .chart-dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--card);
+    pointer-events: none;
+  }
+  .chart-axis {
+    position: absolute;
+    color: var(--tq-chart-axis);
+    white-space: nowrap;
+    font-feature-settings: 'tnum' 1;
+    pointer-events: none;
+  }
+  .chart-ylabel {
+    left: 0;
+    width: 32px;
+    text-align: right;
+    transform: translateY(-50%);
+  }
+  .chart-xlabel {
+    transform: translateX(-50%);
+  }
+  .chart-xlabel[data-end] {
+    transform: translateX(-100%);
+  }
+  .chart-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: absolute;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    white-space: nowrap;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .chart-leader {
+    position: absolute;
+    height: 1px;
+    background: var(--tq-rule-strong);
+    pointer-events: none;
+  }
+  .chart-still {
+    position: absolute;
+    padding: 0 4px;
+    border-radius: 2px;
+    background: var(--card);
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+  .chart-still-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 0;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .chart-empty {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .chart-mark {
+    position: absolute;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 16px;
+    margin-left: -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    cursor: pointer;
+    color: inherit;
+  }
+  .chart-mark:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  .chart-chip {
+    position: absolute;
+    top: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 16px;
+    min-width: 16px;
+    padding: 0 4px;
+    transform: translateX(-50%);
+    border: 1px solid var(--tq-rule-strong);
+    border-radius: 4px;
+    background: var(--muted);
+    color: var(--foreground);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .chart-chip:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  .ev-info {
+    color: var(--tq-info-icon);
+  }
+  .ev-warn {
+    color: var(--tq-warn-icon);
+  }
+  .ev-crit {
+    color: var(--tq-crit-icon);
+  }
+  .ev-neutral {
+    color: var(--tq-neutral-icon);
+  }
+  .chart-mark svg,
+  .chart-chip svg {
+    flex: none;
+  }
+
+  .chart-tip {
+    position: absolute;
+    z-index: 3;
+    min-width: 160px;
+    max-width: min(280px, calc(100vw - 64px));
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--popover);
+    box-shadow: var(--tq-shadow-menu);
+    font-size: 12px;
+    line-height: 16px;
+    pointer-events: none;
+  }
+  .chart-tip[data-events] {
+    width: 280px;
+  }
+  .chart-tip .d {
+    margin-bottom: 4px;
+    color: var(--muted-foreground);
+  }
+  .chart-tip .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .chart-tip .sw {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+  .chart-tip .v {
+    margin-left: auto;
+    padding-left: 16px;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 500;
+  }
+  .chart-tip .n {
+    margin-top: 4px;
+    color: var(--tq-subtle);
+  }
+  .chart-tip .sep {
+    height: 1px;
+    margin: 6px 0;
+    background: var(--border);
+  }
+  .chart-tip .ev {
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: start;
+  }
+  .chart-tip .ev + .ev {
+    margin-top: 6px;
+  }
+  .chart-tip .ev > svg {
+    margin-top: 2px;
+  }
+  .chart-tip .ev-s {
+    color: var(--foreground);
+  }
+  .chart-tip .ev-w {
+    color: var(--muted-foreground);
+  }
+  .chart-tip .ev-t {
+    color: var(--tq-subtle);
+  }
+  .chart-tip .more {
+    margin-top: 6px;
+    color: var(--muted-foreground);
+  }
+
+  .chart-keys {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0 16px;
+    margin-left: auto;
+  }
+  .chart-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .chart-key[data-kind='threshold'] {
+    color: var(--tq-crit-text);
+  }
+  .chart-key[data-kind='previous'] {
+    color: var(--muted-foreground);
+  }
+  a.chart-key[data-kind='previous']:hover {
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  .chart-legend {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chart-legend li {
+    display: grid;
+    grid-template-columns: 16px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .swatch-hatch {
+    display: block;
+    width: 16px;
+    height: 8px;
+    border: 1px solid var(--tq-hatch);
+    border-radius: 2px;
+    background-image: repeating-linear-gradient(var(--tq-hatch-angle), transparent 0 3px, var(--tq-hatch) 3px 4px);
+  }
+
+  .chart-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    min-height: 28px;
+    margin-bottom: 8px;
+  }
+  .chart-head .chart-keys {
+    order: 3;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-left: 0;
+    width: 100%;
+  }
+  .chart-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 8px;
+    order: 2;
+    margin-left: auto;
+  }
+  .chart-keys + .chart-actions {
+    margin-left: 12px;
+  }
+  .chart-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .chart-table caption {
+    caption-side: bottom;
+    padding-top: 8px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: left;
+  }
+  .chart-table th,
+  .chart-table td {
+    padding: 4px 12px 4px 0;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    font-weight: 400;
+  }
+  .chart-table thead th {
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+  .chart-table td.num,
+  .chart-table th.num {
+    text-align: right;
+  }
+
+  @media (min-width: 640px) {
+    .chart-head .chart-keys {
+      order: 1;
+      flex-direction: row;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0 16px;
+      margin-left: auto;
+      width: auto;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .chart-guide {
+      background: none;
+      border-left: 1px dotted CanvasText;
+    }
+    .chart-mark,
+    .chart-mark svg {
+      color: CanvasText;
+    }
+  }
+}

@@ -96,3 +96,8 @@ export function releaseState(release: { enabled: boolean; paused: boolean; perce
 export function ItemState({ state }: { state: 'open' | 'acknowledged' | 'resolved' }) {
   return <span className={state === 'open' ? 't-secondary text-foreground' : 't-secondary'}>{copy.state[state]}</span>
 }
+
+/** The server's state names the badge's: `rolling_out` is `rolling`. */
+export function badgeOf(state: 'stopped' | 'paused' | 'rolling_out' | 'live'): BadgeState {
+  return state === 'rolling_out' ? 'rolling' : state
+}
