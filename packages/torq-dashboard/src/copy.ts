@@ -601,7 +601,7 @@ export const copy = {
       ],
     },
     errors: {
-      percent: 'Enter a percentage from 0.1 to 100.',
+      percent: 'Enter a percentage from 0.1 to 99.9.',
       whole: 'Enter a whole number, 1 or more.',
       sample: 'Enter a whole number, 20 or more.',
     },

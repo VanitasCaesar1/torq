@@ -3,10 +3,10 @@ import { CHECK_DEFAULTS, CHECK_KINDS, type CheckSetting } from 'torq-protocol'
 import { bodyOf, problemOf } from '@/routes/settings-checks'
 
 describe('the field rules', () => {
-  test('a percentage is 0.1 to 100', () => {
-    for (const ok of ['0.1', '5', '7.5', '100']) expect(problemOf('percent', ok)).toBeNull()
-    for (const bad of ['', '0', '0.09', '100.1', '-5', 'five', '5%']) {
-      expect(problemOf('percent', bad)).toBe('Enter a percentage from 0.1 to 100.')
+  test('a percentage is 0.1 to 99.9', () => {
+    for (const ok of ['0.1', '5', '7.5', '99.9']) expect(problemOf('percent', ok)).toBeNull()
+    for (const bad of ['', '0', '0.09', '99.95', '100', '100.1', '-5', 'five', '5%']) {
+      expect(problemOf('percent', bad)).toBe('Enter a percentage from 0.1 to 99.9.')
     }
   })
 

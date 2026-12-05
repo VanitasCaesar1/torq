@@ -445,14 +445,14 @@ test.describe('Settings → Checks', () => {
     const threshold = page.getByLabel('Threshold')
     await threshold.fill('0')
     await threshold.blur()
-    await expect(page.getByText('Enter a percentage from 0.1 to 100.')).toBeVisible()
+    await expect(page.getByText('Enter a percentage from 0.1 to 99.9.')).toBeVisible()
     const after = page.getByLabel('After').first()
     await after.fill('1.5')
     await after.blur()
     await expect(page.getByText('Enter a whole number, 1 or more.')).toBeVisible()
     await threshold.fill('7.5')
     await threshold.blur()
-    await expect(page.getByText('Enter a percentage from 0.1 to 100.')).toHaveCount(0)
+    await expect(page.getByText('Enter a percentage from 0.1 to 99.9.')).toHaveCount(0)
   })
 
   test('Save changes sends every kind, shows the toast, and the chart line moves', async ({ page }) => {

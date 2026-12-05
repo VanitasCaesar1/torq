@@ -185,7 +185,7 @@ Owners change the [background checks](/docs/checks-and-notifications) in **Setti
 
 A switched-off check keeps its settings, with the fields disabled. **Auto-pause** is a second switch: it pauses a rollout when its failure-rate alert opens, once per alert. It keeps the devices that already have the update on it. It only keeps new devices from getting it. Device counts aren't signed, so a forged spike can pause a rollout, but it can't move a device off an update.
 
-A field is checked when you leave it. A threshold is a percentage from 0.1 to 100, and hours are a whole number of 1 or more. Every minimum is a whole number of 20 or more: the server refuses less, with `invalid_request`. **Save changes** sends every check at once and shows "Check settings saved." If the server refuses, the reason is in a row above the button.
+A field is checked when you leave it. A threshold is a percentage from 0.1 to 99.9, and hours are a whole number of 1 or more. Every minimum is a whole number of 20 or more: the server refuses less, with `invalid_request`. **Save changes** sends every check at once and shows "Check settings saved." If the server refuses, the reason is in a row above the button.
 
 The console doesn't have a "run the checks now" button. [`torq checks run --dry-run`](/docs/cli-reference#torq-checks) shows what the next run would do.
 

@@ -23,7 +23,7 @@ interface Input_ {
   id: FieldId
   label: string
   unit?: string
-  /** `percent` is 0.1 to 100; `hours` and `count` are whole numbers. */
+  /** `percent` is 0.1 to 99.9 (the server takes a fraction below 1); `hours` and `count` are whole numbers. */
   rule: 'percent' | 'hours' | 'count'
 }
 
@@ -57,7 +57,7 @@ export function problemOf(rule: Input_['rule'], text: string): string | null {
   if (value === '' || !/^\d+(\.\d+)?$/.test(value))
     return rule === 'percent' ? words.errors.percent : words.errors.whole
   const n = Number(value)
-  if (rule === 'percent') return n >= 0.1 && n <= 100 ? null : words.errors.percent
+  if (rule === 'percent') return n >= 0.1 && n <= 99.9 ? null : words.errors.percent
   if (!Number.isInteger(n)) return words.errors.whole
   if (rule === 'hours') return n >= 1 ? null : words.errors.whole
   return n >= MIN_SAMPLE_FLOOR ? null : words.errors.sample
