@@ -4,8 +4,20 @@ import { checkForUpdate, createHealthGate, type HealthGate } from './launch'
 import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
 import { reload } from './reload'
+import { flushFeedbackAtLaunch } from './feedbackRuntime'
 import { announcementStore } from './useTorqAnnouncements'
+import { feedbackRepliesStore } from './useTorqFeedbackReplies'
 import { setReportSink } from './report'
+
+/** After the update check: reports that were waiting go out, and replies to open reports are read. Apart from updates. */
+async function feedbackAtLaunch(): Promise<void> {
+  try {
+    await flushFeedbackAtLaunch()
+    await feedbackRepliesStore().refreshDue()
+  } catch {
+    // Feedback is optional.
+  }
+}
 
 let started = false
 let checked = false
@@ -68,7 +80,7 @@ export function TorqProvider({ children }: { children: ReactNode }) {
       hasHybridClass: (key) => nitroProxy().hasHybridClass(key),
       hasImage: (name) => nitroProxy().getHybridClass('renderer.ImageFactory').hasResource(name),
       onAnnouncements: () => announcementStore().refresh(),
-    })
+    }).then(feedbackAtLaunch)
   }, [release])
 
   if (!release) return <>{children}</>
