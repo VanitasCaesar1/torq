@@ -20,6 +20,7 @@ export interface ItemRow {
   title: string
   quiet_until: string | null
   clean_runs: number
+  last_notified_at: string | null
   auto_paused_at: string | null
   first_at: string
 }

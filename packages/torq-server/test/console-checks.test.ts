@@ -657,7 +657,8 @@ describe('item lifecycle', () => {
       number: 1,
       state: 'open',
       first_at: at.toISOString(),
-      last_notified_at: null,
+      // Cleared by the reopen, then set by the same run's notify step: the stale 2026-12-01 value is gone.
+      last_notified_at: at.toISOString(),
       clean_runs: 0,
     })
     const rows = await auditRows('item.opened')
@@ -707,7 +708,8 @@ describe('item lifecycle', () => {
       state: 'open',
       first_at: at.toISOString(),
       quiet_until: null,
-      last_notified_at: null,
+      // The check cleared it, and the same run's notify step marked the reopened alert as sent.
+      last_notified_at: at.toISOString(),
     })
     expect(await auditRows()).toHaveLength(before)
   })

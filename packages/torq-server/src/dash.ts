@@ -4,6 +4,7 @@ import { checksStatus } from './checks/run'
 import { SETTINGS_SQL, effectiveSettings, type SettingsRow } from './checks/settings'
 import { getCheckSettings, putCheckSettings, runChecksNow } from './dash-checks'
 import { getItem, listItems, updateItem } from './dash-items'
+import { createTarget, deleteTarget, listTargets, patchTarget, testTarget } from './dash-targets'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
 import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
@@ -122,6 +123,21 @@ export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/check-settings$/, action: 'owner.settings', handler: getCheckSettings },
   { method: 'PUT', pattern: /^\/v1\/dash\/check-settings$/, action: 'owner.settings', handler: putCheckSettings },
   { method: 'POST', pattern: /^\/v1\/dash\/checks\/run$/, action: 'item.update', handler: runChecksNow },
+  { method: 'GET', pattern: /^\/v1\/dash\/alert-targets$/, action: 'owner.settings', handler: listTargets },
+  { method: 'POST', pattern: /^\/v1\/dash\/alert-targets$/, action: 'owner.settings', handler: createTarget },
+  { method: 'PATCH', pattern: /^\/v1\/dash\/alert-targets\/([^/]+)$/, action: 'owner.settings', handler: patchTarget },
+  {
+    method: 'DELETE',
+    pattern: /^\/v1\/dash\/alert-targets\/([^/]+)$/,
+    action: 'owner.settings',
+    handler: deleteTarget,
+  },
+  {
+    method: 'POST',
+    pattern: /^\/v1\/dash\/alert-targets\/([^/]+)\/test$/,
+    action: 'owner.settings',
+    handler: testTarget,
+  },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },
   { method: 'GET', pattern: /^\/v1\/dash\/settings$/, action: 'owner.settings', handler: getSettings },
