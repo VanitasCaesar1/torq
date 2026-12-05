@@ -1,8 +1,9 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_TOKEN, browserCall, consoleCall, seedMember, type SeededMember } from './console-helpers'
 import { auditRows, clearChecks, counts, itemOf, itemsOf, release, run, setting } from './checks-helpers'
 import { freshApp } from './helpers'
+import type { ConsoleEnv } from '../src/env'
 
 beforeEach(async () => {
   await clearChecks()
@@ -12,19 +13,61 @@ beforeEach(async () => {
 /** A credential: a member's session cookie, or the admin token as a bearer header. */
 type Who = SeededMember | 'admin'
 
-async function send(who: Who, method: string, path: string, body?: unknown) {
+async function send(who: Who, method: string, path: string, body?: unknown, overrides: Partial<ConsoleEnv> = {}) {
   const response =
     who === 'admin'
-      ? await consoleCall(path, {
-          method,
-          headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        })
-      : await browserCall(path, { method, body, cookie: who.cookie })
+      ? await consoleCall(
+          path,
+          {
+            method,
+            headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          },
+          overrides,
+        )
+      : await browserCall(path, { method, body, cookie: who.cookie }, overrides)
   return { status: response.status, body: (await response.json()) as any }
 }
 
 const get = (who: Who, path: string) => send(who, 'GET', path)
+
+/** The database with `batch` held back: `before` runs first, and `after` once the batch has run. */
+function holdBatch(before: () => Promise<unknown>, after: () => void = () => undefined): Partial<ConsoleEnv> {
+  const DB = new Proxy(env.DB, {
+    get(db, name) {
+      const value = Reflect.get(db, name) as unknown
+      if (name !== 'batch') return typeof value === 'function' ? value.bind(db) : value
+      return async (statements: D1PreparedStatement[]) => {
+        await before()
+        try {
+          return await db.batch(statements)
+        } finally {
+          after()
+        }
+      }
+    },
+  })
+  return { DB }
+}
+
+/**
+ * Two requests that both read an item before either writes it, and then write in order: the first one's batch waits until
+ * the second has reached its own, and the second's waits until the first has finished. That is the race a client sees
+ * when two members act within the database's round trip, made certain instead of left to timing.
+ */
+function raceOf(): [first: Partial<ConsoleEnv>, second: Partial<ConsoleEnv>] {
+  let secondReady!: () => void
+  const secondIsReady = new Promise<void>((resolve) => (secondReady = resolve))
+  let firstDone!: () => void
+  const firstIsDone = new Promise<void>((resolve) => (firstDone = resolve))
+  return [
+    holdBatch(() => secondIsReady, firstDone),
+    holdBatch(() => {
+      secondReady()
+      return firstIsDone
+    }),
+  ]
+}
 
 interface SeedItem {
   appId: string
@@ -381,11 +424,12 @@ describe('POST /v1/dash/items/:appId/:number: state', () => {
     const app = freshApp()
     const n = await item({ appId: app, releaseId: await release({ appId: app }) })
     const [first, second] = [await seedMember('releaser'), await seedMember('releaser')]
+    const [early, late] = raceOf()
     const answers = await Promise.all([
-      send(first, 'POST', path(app, n), { state: 'resolved' }),
-      send(second, 'POST', path(app, n), { state: 'resolved' }),
+      send(first, 'POST', path(app, n), { state: 'resolved' }, early),
+      send(second, 'POST', path(app, n), { state: 'resolved' }, late),
     ])
-    expect(answers.map((a) => a.status).sort()).toEqual([200, 409])
+    expect(answers.map((a) => a.status)).toEqual([200, 409])
     expect(await auditRows('item.resolved')).toHaveLength(1)
     expect(await auditRows()).toHaveLength(1)
   })
@@ -395,18 +439,14 @@ describe('POST /v1/dash/items/:appId/:number: state', () => {
     const n = await item({ appId: app })
     const winner = await seedMember('releaser')
     const loser = await seedMember('releaser')
-    const answers = await Promise.all([
-      send(winner, 'POST', path(app, n), { state: 'resolved' }),
-      send(loser, 'POST', path(app, n), { state: 'resolved', addTags: ['late'], assignee: loser.userId }),
+    const [early, late] = raceOf()
+    const [won, lost] = await Promise.all([
+      send(winner, 'POST', path(app, n), { state: 'resolved' }, early),
+      send(loser, 'POST', path(app, n), { state: 'resolved', addTags: ['late'], assignee: loser.userId }, late),
     ])
-    const [won, lost] = answers
-    if (won?.status === 200 && lost?.status === 409) {
-      expect((await get('admin', path(app, n))).body.tags).toEqual([])
-      expect((await itemsOf(app))[0]?.acted_by).toBe(`user:${winner.userId}`)
-    } else {
-      // The other request got there first: the same holds the other way round.
-      expect(answers.map((a) => a.status).sort()).toEqual([200, 409])
-    }
+    expect([won.status, lost.status]).toEqual([200, 409])
+    expect((await get('admin', path(app, n))).body.tags).toEqual([])
+    expect((await itemsOf(app))[0]?.acted_by).toBe(`user:${winner.userId}`)
     expect(await auditRows('item.resolved')).toHaveLength(1)
   })
 })

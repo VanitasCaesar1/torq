@@ -6,7 +6,12 @@ A headless, repeatable end-to-end test of Torq. It needs no phone and no Cloudfl
 bun run --cwd e2e test          # or: bun e2e/run.ts, or: bun run e2e (from the repo root)
 bun e2e/run.ts --only=stability # only the framework-id measurement
 bun e2e/run.ts --update-results # also rewrite the tracked RESULTS.md
+bun e2e/run.ts --target docker  # against `bun dist/bun.js` instead of the Workers
 ```
+
+## Targets
+
+`--target cloudflare` is the default and is what the rest of this page describes. `--target docker` runs the same checks against the Docker entry, started directly with bun and not in a container: `dist/bun.js` on a free port, with a SQLite file and an objects folder under `docker/` in the work directory, a generated admin token and auth secret, and `TORQ_PUBLIC_URL` set to its own address. The real migrations apply when it starts. One process serves the device and console routes, so the check that compares the two Workers is replaced by one that reads the console's health from `/v1/health` and a device route from the same address. It is stopped with SIGTERM, as `docker stop` does, and killed only if it has not exited after 10 seconds. `--update-results` is refused with `--target docker`: `RESULTS.md` records the Workers' run.
 
 ## What runs
 

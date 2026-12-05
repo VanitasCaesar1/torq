@@ -22,7 +22,7 @@ export default defineConfig(async () => {
               miniflare: { bindings: { TEST_MIGRATIONS: migrations, TORQ_ADMIN_TOKEN: "test-token" } },
             }),
           ],
-          test: { ...test, name: "device", include: ["test/**/*.test.ts"], exclude: ["test/console*.test.ts", "test-bun/**"] },
+          test: { ...test, name: "device", include: ["test/**/*.test.ts"], exclude: ["test/**/console*.test.ts", "test-bun/**"] },
         },
         {
           define: { ...define },
@@ -55,7 +55,7 @@ export default defineConfig(async () => {
               },
             }),
           ],
-          test: { ...test, name: "console", include: ["test/console*.test.ts"], exclude: ["test-bun/**"] },
+          test: { ...test, name: "console", include: ["test/**/console*.test.ts"], exclude: ["test-bun/**"] },
         },
       ],
     },

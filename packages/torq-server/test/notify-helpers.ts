@@ -1,5 +1,5 @@
 // Helpers for the notification tests: targets written directly, what the sink Worker recorded, and the outbox.
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 
 export interface Recorded {
   url: string

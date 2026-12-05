@@ -8,15 +8,28 @@ import {
   deviceConfig,
 } from "../../packages/torq-cli/src/wrangler-config";
 import { LOGS, REPO, WORK, WRANGLER } from "./paths";
-import { freePort, killTree, must, run, waitFor } from "./util";
+import { freePort, killTree, must, run, sleep, waitFor } from "./util";
+
+/** What the harness runs against: the Workers under `wrangler dev` (the default), or the Docker entry run directly with bun. */
+export type Target = "cloudflare" | "docker";
+
+/** Reads `--target <name>` or `--target=<name>` from the arguments. */
+export function parseTarget(args: string[]): Target {
+  const at = args.findIndex((arg) => arg === "--target" || arg.startsWith("--target="));
+  if (at < 0) return "cloudflare";
+  const value = args[at]!.includes("=") ? args[at]!.slice("--target=".length) : args[at + 1];
+  if (value !== "cloudflare" && value !== "docker") throw new Error(`--target must be cloudflare or docker, not ${value ?? "missing"}`);
+  return value;
+}
 
 export interface LocalServer {
+  target: Target;
   /** The one origin that reaches both Workers (see router-worker.ts). */
   url: string;
   /** The console Worker's URL. The harness's router serves both Workers from `url`, so this is the same origin. */
   consoleUrl: string;
   token: string;
-  stop(): void;
+  stop(): Promise<void>;
 }
 
 /** Builds torq-server and torq-cli, so the test runs the artifacts that ship. */
@@ -25,12 +38,60 @@ export async function buildPackages(): Promise<void> {
   await must(["bun", "run", "build"], { cwd: join(REPO, "packages/torq-cli"), log: join(LOGS, "build-cli.log") });
 }
 
+/** Starts the server of the given target. Nothing is deployed and no container is used. */
+export function startServer(target: Target = "cloudflare"): Promise<LocalServer> {
+  return target === "docker" ? startDocker() : startWorkers();
+}
+
+/**
+ * Starts the Docker entry, `dist/bun.js`, directly with bun (no container): one process serves both handlers over a
+ * SQLite file and a folder under the work directory, with the real migrations applied at start. It is stopped with
+ * SIGTERM, as `docker stop` does, so it closes the database before it exits.
+ */
+async function startDocker(): Promise<LocalServer> {
+  const dir = join(WORK, "docker");
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  const token = randomBytes(24).toString("hex");
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const logFile = join(LOGS, "docker-server.log");
+  await Bun.write(logFile, "");
+  const child = Bun.spawn(["bun", join(REPO, "packages/torq-server/dist/bun.js")], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      TORQ_DATA: join(dir, "data"),
+      TORQ_ADMIN_TOKEN: token,
+      TORQ_AUTH_SECRET: randomBytes(32).toString("base64url"),
+      TORQ_PUBLIC_URL: url,
+    } as Record<string, string>,
+    stdin: "ignore",
+    stdout: Bun.file(logFile),
+    stderr: Bun.file(join(LOGS, "docker-server.err.log")),
+  });
+  const stop = async () => {
+    child.kill("SIGTERM");
+    // The server exits 0 on SIGTERM. A hung process is killed, so the harness never waits on it for long.
+    if ((await Promise.race([child.exited, sleep(10_000).then(() => "late")])) === "late") killTree(child.pid);
+  };
+  const server: LocalServer = { target: "docker", url, consoleUrl: url, token, stop };
+  try {
+    await waitFor("the Docker entry to answer /v1/health", async () => (await fetch(`${url}/v1/health`)).ok, 30_000, 200);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return server;
+}
+
 /**
  * Starts both built Workers with one `wrangler dev --local`: the same D1 database (with the real migrations applied)
  * and R2 bucket, persisted under the work directory, the console Worker's assets, and the DEVICE service binding.
  * Only the first config is served over HTTP, so that is a test-only router (`router-worker.ts`). Nothing is deployed.
  */
-export async function startServer(): Promise<LocalServer> {
+async function startWorkers(): Promise<LocalServer> {
   const dir = join(WORK, "server");
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
@@ -87,12 +148,12 @@ export async function startServer(): Promise<LocalServer> {
     { cwd: dir, env: { ...process.env, ...env } as Record<string, string>, stdin: "ignore", stdout: Bun.file(join(LOGS, "wrangler-dev.log")), stderr: Bun.file(join(LOGS, "wrangler-dev.err.log")) },
   );
   const url = `http://127.0.0.1:${port}`;
-  const server: LocalServer = { url, consoleUrl: url, token, stop: () => killTree(child.pid) };
+  const server: LocalServer = { target: "cloudflare", url, consoleUrl: url, token, stop: async () => killTree(child.pid) };
   try {
     await waitFor("wrangler dev to answer /v1/health", async () => (await fetch(`${url}/v1/health`)).ok, 120_000, 500);
     await waitFor("the console Worker to answer", async () => (await fetch(`${url}/v1/health`, { headers: { "x-torq-worker": "console" } })).ok, 60_000, 500);
   } catch (error) {
-    server.stop();
+    await server.stop();
     throw error;
   }
   return server;

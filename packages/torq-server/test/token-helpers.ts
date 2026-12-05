@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import type { Role } from 'torq-protocol'
 import { randomToken, sha256Url } from '../src/encoding'
 import { newToken, type TokenKind } from '../src/tokens'

@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "./target";
 import { canonicalManifest, sha256Hex, type Manifest } from "torq-protocol";
 import { describe, expect, it } from "vitest";
 import { admin, call, freshApp, launch, postRelease, publish, uuidv4, uuidv7 } from "./helpers";

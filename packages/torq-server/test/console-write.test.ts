@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { describe, expect, it } from 'vitest'
 import type { ReleaseRow } from '../src/releases'
 import { ADMIN_TOKEN, ORIGIN, browserCall, consoleCall, seedMember, type SeededMember } from './console-helpers'

@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { describe, expect, it } from 'vitest'
 import { ROUTES } from '../src/dash'
 import { can, PERMISSIONS, type Action, type Principal } from '../src/permissions'

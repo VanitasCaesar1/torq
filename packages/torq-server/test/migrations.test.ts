@@ -1,5 +1,4 @@
-import { applyD1Migrations } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
+import { applyMigrations, env } from './target'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -12,10 +11,7 @@ const db = env.DB_UPGRADE
 
 /** Applies the migrations whose name sorts before `end`, or all of them when `end` is omitted. */
 function migrateBefore(end?: string): Promise<void> {
-  return applyD1Migrations(
-    db,
-    end === undefined ? env.TEST_MIGRATIONS : env.TEST_MIGRATIONS.filter((m) => m.name < end),
-  )
+  return applyMigrations(db, end === undefined ? env.TEST_MIGRATIONS : env.TEST_MIGRATIONS.filter((m) => m.name < end))
 }
 
 interface Columns {

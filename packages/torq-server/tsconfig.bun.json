@@ -8,6 +8,6 @@
     // The handlers are checked once, in `tsconfig.json`, with the Workers' types. This project reads their declarations.
     "types": ["bun-types", "@cloudflare/workers-types"]
   },
-  "include": ["src/adapters", "src/bun.ts", "test-bun", "build.ts"],
+  "include": ["src/adapters", "src/bun.ts", "test-bun", "test/target.bun.ts", "test/bun-preload.ts", "build.ts"],
   "references": [{ "path": "./tsconfig.json" }, { "path": "../torq-protocol" }]
 }

@@ -1,6 +1,6 @@
 // Helpers for the checks tests: seeded releases and stats, a run that returns its result, and a database wrapper that
 // counts queries. They write rows directly, so a test controls every number the checks read.
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { runChecks, type RunOptions, type RunResult } from '../src/checks/run'
 import type { ChecksEnv } from '../src/checks/run'
 import { FRAMEWORK, daysAgo } from './helpers'

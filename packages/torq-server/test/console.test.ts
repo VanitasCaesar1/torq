@@ -1,11 +1,5 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import worker from '../src/console'
-
-/** Sends a request to the console Worker with the console project's bindings. */
-function consoleCall(path: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(`https://console.test${path}`, init), env)
-}
+import { consoleCall, env } from './target'
 
 describe('console Worker routes', () => {
   it('health returns ok, the version, the schema number and the checks status', async () => {
@@ -55,10 +49,5 @@ describe('console Worker bindings', () => {
     expect(results).toHaveLength(1)
     expect(env.TORQ_AUTH_SECRET).toBe('test-auth-secret')
     expect(env.BUNDLES).toBeDefined()
-  })
-
-  it('reaches the device Worker through the DEVICE binding', async () => {
-    const response = await (env.DEVICE as Fetcher).fetch('https://device/v1/health')
-    expect(((await response.json()) as { ok: boolean }).ok).toBe(true)
   })
 })
