@@ -580,7 +580,7 @@ test.describe('the ActionBar', () => {
     // A refetch: the next release answer has an open alert, so Pause becomes the primary action.
     let alert = false
     await patchRelease(page, IDS.NEW, (body) => {
-      if (alert) body.openAlert = { number: 12 }
+      if (alert) body.openAlert = { number: 12, autoPausedAt: null }
     })
     await go(page, `/r/${IDS.NEW}`)
     const button = page.locator('[data-slot="action-bar"] [data-box="action"]')
