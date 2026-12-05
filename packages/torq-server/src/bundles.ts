@@ -1,11 +1,9 @@
+import { HEX64 } from "torq-protocol";
 import type { Env } from "./env";
 import { errorResponse } from "./http";
 
-const HEX64 = /^[0-9a-f]{64}$/;
-
 export async function handleBundle(env: Env, sha256: string): Promise<Response> {
-  if (!HEX64.test(sha256)) return errorResponse("not_found", "no such bundle");
-  const object = await env.BUNDLES.get(sha256);
+  const object = HEX64.test(sha256) ? await env.BUNDLES.get(sha256) : null;
   if (!object) return errorResponse("not_found", "no such bundle");
   return new Response(object.body, {
     headers: {

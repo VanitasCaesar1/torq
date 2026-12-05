@@ -29,13 +29,27 @@ const ALL: readonly Role[] = ['viewer', 'releaser', 'owner']
 const RELEASER_UP: readonly Role[] = ['releaser', 'owner']
 const OWNER: readonly Role[] = ['owner']
 
+// The three rows the device Worker's `/v1/admin/*` routes use. They are named constants, and `PERMISSIONS` lists them
+// without a spread, so the minifier drops the whole table from the device Worker, which imports only `TOKEN_ROWS`.
+const READ: Row = { roles: ALL, admin: true, service: 'viewer', sessionOnly: false }
+const RELEASE_ACT: Row = { roles: RELEASER_UP, admin: true, service: 'releaser', sessionOnly: false }
+const RELEASE_UPLOAD: Row = { roles: RELEASER_UP, admin: true, service: 'releaser', sessionOnly: false }
+
+export type TokenAction = 'read' | 'release.act' | 'release.upload'
+
+export const TOKEN_ROWS: Record<TokenAction, Row> = {
+  read: READ,
+  'release.act': RELEASE_ACT,
+  'release.upload': RELEASE_UPLOAD,
+}
+
 export const PERMISSIONS: Record<Action, Row> = {
   // Projects, releases, charts, binaries, inbox, feedback, announcements, audit and deployment details.
-  read: { roles: ALL, admin: true, service: 'viewer', sessionOnly: false },
+  read: READ,
   // Raise, pause, unpause, stop, re-enable and roll back.
-  'release.act': { roles: RELEASER_UP, admin: true, service: 'releaser', sessionOnly: false },
+  'release.act': RELEASE_ACT,
   // `torq publish`. Uploading isn't signing: devices still reject anything not signed with the app's key.
-  'release.upload': { roles: RELEASER_UP, admin: true, service: 'releaser', sessionOnly: false },
+  'release.upload': RELEASE_UPLOAD,
   // Item state, tags and assignee, and replies to feedback.
   'item.update': { roles: RELEASER_UP, admin: true, service: 'releaser', sessionOnly: false },
   'announcement.publish': { roles: RELEASER_UP, admin: true, service: 'releaser', sessionOnly: false },
@@ -74,8 +88,8 @@ export function actorOf(principal: Principal): string {
   }
 }
 
-export function can(action: Action, principal: Principal): boolean {
-  const row = PERMISSIONS[action]
+/** Whether a principal may do what a row of the table says. */
+export function allows(row: Row, principal: Principal): boolean {
   switch (principal.kind) {
     case 'admin':
       return row.admin
@@ -87,4 +101,8 @@ export function can(action: Action, principal: Principal): boolean {
       // A service token has the role viewer or releaser, never owner.
       return !row.sessionOnly && row.service !== null && (row.service === 'viewer' || principal.role === 'releaser')
   }
+}
+
+export function can(action: Action, principal: Principal): boolean {
+  return allows(PERMISSIONS[action], principal)
 }

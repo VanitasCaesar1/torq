@@ -5,7 +5,7 @@ import {
   type LaunchRequest,
 } from "torq-protocol";
 import type { Env } from "./env";
-import { HttpError, json, readJson } from "./http";
+import { badRequest, json, readJson } from "./http";
 
 /** The server only looks at this many of the newest enabled releases. */
 const CANDIDATE_LIMIT = 20;
@@ -148,7 +148,7 @@ export async function handleLaunch(env: Env, request: Request): Promise<Response
   try {
     ({ request: req, eventsDropped: invalidEvents } = parseLaunchRequest(body));
   } catch (error) {
-    if (error instanceof ValidationError) throw new HttpError("invalid_request", error.message);
+    if (error instanceof ValidationError) throw badRequest(error.message);
     throw error;
   }
   const answer = decide(await findTarget(env, req), req.currentUpdateId);
