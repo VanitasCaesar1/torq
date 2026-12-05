@@ -18,8 +18,8 @@ export interface DeviceEnv extends Env {
 export interface ConsoleEnv extends Env {
   /** 32 random bytes that `torq deploy` creates once. It signs the session cache cookie. */
   TORQ_AUTH_SECRET: string;
-  /** The device Worker. A Worker cannot fetch another Worker on its own zone by URL, so the console calls this binding. */
-  DEVICE: Fetcher;
+  /** The device Worker. A Worker cannot fetch another Worker on its own zone by URL, so the console calls this binding. Missing on Docker, where one process serves both. */
+  DEVICE?: Fetcher;
   /** The console's static files (the `assets` folder). */
   ASSETS: Fetcher;
   /** 30 requests per 60 seconds per IP and route on `/v1/auth/*`. Namespace 1001 in `wrangler-config.ts`. */
@@ -28,6 +28,8 @@ export interface ConsoleEnv extends Env {
   TORQ_DEV?: string;
   /** Optional. `torq console email` stores it; without it email targets fail with `no_resend_key`. Only the send step and Send test read it, and nothing returns or logs it. */
   RESEND_API_KEY?: string;
+  /** Docker only: the `fetch` that sends notifications, which refuses private addresses. On Cloudflare it is absent and the global `fetch` is used. */
+  NOTIFY_FETCH?: typeof fetch;
 }
 
 declare global {
