@@ -4,6 +4,7 @@ import {
   parseLaunchRequest,
   type LaunchRequest,
 } from "torq-protocol";
+import { announcementsFor } from "./announcements";
 import type { Env } from "./env";
 import { badRequest, json, readJson } from "./http";
 
@@ -151,8 +152,19 @@ export async function handleLaunch(env: Env, request: Request): Promise<Response
     if (error instanceof ValidationError) throw badRequest(error.message);
     throw error;
   }
-  const answer = decide(await findTarget(env, req), req.currentUpdateId);
+  // The announcements read runs beside the release reads. It never rejects: a failed read gives none.
+  const [target, announcements] = await Promise.all([findTarget(env, req), announcementsFor(env, req)]);
+  const answer = decide(target, req.currentUpdateId);
   const { accepted: eventsAccepted, dropped } = await recordEvents(env, req);
   const eventsDropped = invalidEvents + dropped;
-  return json({ ...answer, eventsAccepted, ...(eventsDropped > 0 ? { eventsDropped } : {}) }, 200, { "cache-control": "private, max-age=0" });
+  return json(
+    {
+      ...answer,
+      eventsAccepted,
+      ...(eventsDropped > 0 ? { eventsDropped } : {}),
+      ...(announcements.length > 0 ? { announcements } : {}),
+    },
+    200,
+    { "cache-control": "private, max-age=0" },
+  );
 }
