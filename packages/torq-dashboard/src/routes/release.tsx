@@ -550,7 +550,7 @@ export function Release() {
   const status = usePageStatus([query])
   const data = query.data
   const channel = data ? `${data.release.platform}/${data.release.channel}` : ''
-  usePage(data ? `${shortId(releaseId)} · ${channel}` : shortId(releaseId), data?.openAlert ? 1 : 0)
+  usePage(data ? `${shortId(releaseId)} · ${channel}` : shortId(releaseId))
 
   if (query.isError && query.error.status === 404) return <NotFound />
 

@@ -9,13 +9,18 @@ import {
 import type {
   AuditResponse,
   ChannelDaysResponse,
+  CheckSettingsResponse,
   DashBinariesResponse,
+  ItemResponse,
+  ItemsResponse,
   MeResponse,
+  MembersResponse,
   ProjectsResponse,
   ReleaseResponse,
   ReleasesResponse,
   TokensResponse,
 } from 'torq-protocol'
+import { motion } from '@/motion.generated'
 
 /** An answer that wasn't a 2xx: the API's own `{ error, message }`, or a stand-in when the network failed. */
 export class ApiError extends Error {
@@ -30,12 +35,12 @@ export class ApiError extends Error {
 
 /**
  * Reads and writes the console API. The session cookie rides along on its own (same origin, `SameSite=Strict`), and
- * so does the signed cache cookie the server sets to save a database read. A POST, PATCH or DELETE carries the headers the request
+ * so does the signed cache cookie the server sets to save a database read. A POST, PUT, PATCH or DELETE carries the headers the request
  * rules ask of a browser: a JSON content type and `X-Torq: 1`. The browser adds the origin.
  */
 export async function api<T>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   let response: Response
   try {
@@ -119,6 +124,11 @@ export const keys = {
   binaries: (c: ChannelKey) => ['binaries', c.appId, c.platform, c.channel] as const,
   audit: (target: string) => ['audit', target] as const,
   tokens: ['tokens'] as const,
+  /** Every list of items. `open` and `acknowledged` are what the Open view and the top bar's count read. */
+  items: ['items'] as const,
+  item: (appId: string, number: number) => ['item', appId, number] as const,
+  checkSettings: ['check-settings'] as const,
+  members: ['members'] as const,
 }
 
 export const meQuery = () => ({ queryKey: keys.me, queryFn: () => api<MeResponse>('/v1/dash/me') })
@@ -163,6 +173,34 @@ export const useAudit = (target: string): UseQueryResult<AuditResponse, ApiError
 /** Settings → Tokens: the member's own personal tokens, and for an owner every service token. */
 export const useTokens = (): UseQueryResult<TokensResponse, ApiError> =>
   useQuery({ queryKey: keys.tokens, queryFn: () => api<TokensResponse>('/v1/dash/tokens') })
+
+/** Settings → Checks: one entry per kind, with the settings in force. */
+export const useCheckSettings = (): UseQueryResult<CheckSettingsResponse, ApiError> =>
+  useQuery({ queryKey: keys.checkSettings, queryFn: () => api<CheckSettingsResponse>('/v1/dash/check-settings') })
+
+/** The members, for the Assign dialog. Only an owner can read them. */
+export const useMembers = (enabled: boolean): UseQueryResult<MembersResponse, ApiError> =>
+  useQuery({ queryKey: keys.members, queryFn: () => api<MembersResponse>('/v1/dash/members'), enabled })
+
+/** One item, with its tags (and a report's thread). */
+export const itemQuery = (appId: string, number: number) => ({
+  queryKey: keys.item(appId, number),
+  queryFn: () => api<ItemResponse>(`/v1/dash/items/${encodeURIComponent(appId)}/${number}`),
+})
+export const useItem = (appId: string, number: number): UseQueryResult<ItemResponse, ApiError> =>
+  useQuery(itemQuery(appId, number))
+
+/** A list of items from the server: `scope` names it in the cache, `params` is the query string. */
+export const itemsQuery = (scope: string, params: Record<string, string | number | undefined> = {}) => ({
+  queryKey: [...keys.items, scope] as const,
+  queryFn: () => api<ItemsResponse>(`/v1/dash/items?${qs({ ...params, limit: ITEMS_LIMIT })}`),
+  // The inbox is fetched again every five minutes, and only while the page is visible: the default pauses a hidden tab.
+  refetchInterval: motion.inboxRefresh,
+  refetchIntervalInBackground: false,
+})
+
+/** The server's page size. An item has no id to page by, so the inbox shows the newest this many in each list. */
+export const ITEMS_LIMIT = 100
 
 /** Settings → Audit: pages of 50, newest first, optionally one release's rows. `Load older` fetches the next page. */
 export const AUDIT_PAGE = 50

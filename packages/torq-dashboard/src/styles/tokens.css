@@ -170,6 +170,8 @@
   --tooltip-delay: 400ms;
   --copied-life: 1200ms; /* how long CommandChip shows its check */
   --relative-refresh: 60000ms; /* relative times re-render this often */
+  --inbox-refresh: 300000ms; /* the inbox is fetched again this often while the page is visible */
+  --chord-window: 1000ms; /* the second key of `g` then `i` must come within this */
 }
 
 [data-theme='dark'] {
