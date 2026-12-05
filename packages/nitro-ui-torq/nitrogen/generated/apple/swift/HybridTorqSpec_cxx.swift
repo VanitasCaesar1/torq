@@ -218,4 +218,34 @@ public final class HybridTorqSpec_cxx {
       return bridge.Result_bool.withError(error.toCpp())
     }
   }
+
+  public class func getAnnouncements(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.getAnnouncements()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func setAnnouncements(json: String) -> bridge.Result_void {
+    do {
+      try HybridTorq.setAnnouncements(json: json)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func dismissAnnouncement(id: String) -> bridge.Result_void {
+    do {
+      try HybridTorq.dismissAnnouncement(id: id)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
 }

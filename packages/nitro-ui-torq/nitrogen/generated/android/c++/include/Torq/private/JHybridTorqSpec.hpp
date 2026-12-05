@@ -84,6 +84,9 @@ namespace margelo::nitro::torq {
     static jni::local_ref<jni::JString> stageUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<JArrayBuffer::JavaPart>& bundle, const jni::local_ref<jni::JString>& frameworkId);
     static void resetToEmbedded();
     static jboolean hasFont(const jni::local_ref<jni::JString>& name);
+    static jni::local_ref<jni::JString> getAnnouncements();
+    static void setAnnouncements(const jni::local_ref<jni::JString>& json);
+    static void dismissAnnouncement(const jni::local_ref<jni::JString>& id);
 
   protected:
     const std::shared_ptr<const HybridClass>& getHybridClass() override {

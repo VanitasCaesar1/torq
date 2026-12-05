@@ -31,6 +31,8 @@ class VectorTests {
 
   @Test fun stageUpdateVectors() = run("stage-update")
 
+  @Test fun announcementVectors() = run("announcements")
+
   private fun run(name: String) {
     val file = JSONObject(File(vectors, "$name.json").readText())
     val defaults = file.getJSONObject("defaults")
@@ -87,6 +89,9 @@ class VectorTests {
       for (s in 0 until steps.length()) {
         val step = steps.getJSONObject(s)
         val result = perform(step, store)
+        if (step.has("returnsJson")) {
+          assertEquals("$name: ${step.getString("op")} return value", plain(step.getJSONArray("returnsJson")), plain(JSONArray(result!!)))
+        }
         if (step.has("returns")) {
           val expected = if (step.isNull("returns")) null else step.getString("returns")
           assertEquals("$name: ${step.getString("op")} return value", expected, result)
@@ -127,6 +132,10 @@ class VectorTests {
       "reportEvent" -> store.reportEvent(step.getJSONObject("event").toString())
       "dropEvents" -> store.dropEvents(step.getJSONArray("ids").toString())
       "resetToEmbedded" -> store.resetToEmbedded()
+      "setAnnouncements" ->
+        store.setAnnouncements(if (step.has("json")) step.getString("json") else JSONObject.wrap(step.get("items")).toString())
+      "dismissAnnouncement" -> store.dismissAnnouncement(step.getString("id"))
+      "getAnnouncements" -> return store.announcementsJson()
       "stageUpdate" ->
         return store.stageUpdate(
           step.getString("manifest"), step.getString("signature"), Base64.getDecoder().decode(step.getString("bundleBase64")),
