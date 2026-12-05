@@ -112,7 +112,7 @@ Sets up and opens the console. All three read the console's address from `consol
 torq checks run --dry-run [--json]
 ```
 
-Asks the console what the next run of the background checks would do, and prints what it would open, update, resolve and pause, and what it would send (nothing yet). It changes nothing: it takes no lease and writes no row. The checks themselves run on the console Worker every 15 minutes, so a run by hand is always a dry run, and `torq checks run` without `--dry-run` is refused.
+Asks the console what the next run of the background checks would do, and prints what it would open, update, resolve and pause, and which alerts it would send to a notification target that is switched on. It changes nothing: it takes no lease and writes no row. The checks themselves run on the console Worker every 15 minutes, so a run by hand is always a dry run, and `torq checks run` without `--dry-run` is refused.
 
 - `--json`: print the answer as JSON.
 

@@ -48,14 +48,14 @@ Turn on **auto-pause** for `failure_rate` and a failing live release is paused w
 
 ## What a run costs
 
-On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 9 queries and one service call (to the device Worker's health route), and takes a 5-minute lease first, so two runs never overlap. It writes its results in one batch.
+On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 13 queries and 22 subrequests: one service call (to the device Worker's health route) and at most 20 notifications. It takes a 5-minute lease first, so two runs never overlap, and writes its results, with the outbox rows for the messages they need, in one batch.
 
-Measured on this repository's test database with 100 enabled releases, each with 14 days of stats, and 44 open items:
+Measured on this repository's test database with 100 enabled releases, each with 14 days of stats, and 44 open items, with no target added:
 
 | | Queries | Rows read | Rows written |
 | --- | --- | --- | --- |
-| A first run, which opens every item | 8 | about 10,300 | 331 |
-| A later run, which refreshes them | 8 | about 10,000 | 94 |
+| A first run, which opens every item | 9 | about 10,300 | 367 |
+| A later run, which refreshes them | 9 | about 10,000 | 94 |
 
 A run reads each stats row once for the index and once for the table, so it reads about twice the stats rows there are for the 100 releases. At 96 runs a day that is about 1,000,000 of the free plan's 5,000,000 rows read. Each open item is rewritten on every run. The CPU a deployed Worker spends has not been measured yet.
 
@@ -70,7 +70,7 @@ Owners change the checks in Settings → Checks, or with `PUT /v1/dash/check-set
 - change the sample the check needs. It is a whole number, and **never under 20**: the console refuses less.
 - turn on auto-pause (`failure_rate` only).
 
-The console's screens for the inbox and for these settings arrive later. Until then the console API has the routes: `GET /v1/dash/items`, `GET` and `POST /v1/dash/items/<app id>/<number>`, and `GET`/`PUT /v1/dash/check-settings`.
+The console's screens for the inbox and for these settings arrive later. Until then the console API has the routes: `GET /v1/dash/items`, `GET` and `POST /v1/dash/items/<app id>/<number>`, `GET`/`PUT /v1/dash/check-settings`, and the notification routes below.
 
 ## See what the next run would do
 
@@ -82,4 +82,89 @@ Asks the console what the next run would open, update, resolve and pause, from t
 
 ## Notifications
 
-Nothing is sent yet. Items show in the inbox, and `torq checks run --dry-run` lists what would open. Slack, Discord, webhook and email targets come later.
+A **target** is a place to send messages: a Slack incoming webhook, a Discord webhook, or any URL of your own that accepts a signed JSON `POST`. Email targets come later. Until you add a target, items show in the inbox only.
+
+Targets belong to owners. They are added and changed with the console API for now (the Settings screen arrives with the console): `GET` and `POST /v1/dash/alert-targets`, `PATCH` and `DELETE /v1/dash/alert-targets/<id>`, and `POST /v1/dash/alert-targets/<id>/test`. These routes take an owner's browser session. A token, including the admin token, is refused.
+
+```json
+{ "kind": "webhook", "name": "pager", "url": "https://example.com/torq", "severities": ["alert"] }
+```
+
+- **The address** must be an `https:` link to a public host, with no user name or password in it. Addresses such as `https://10.0.0.5/` and names such as `localhost` and `*.internal` are refused.
+- **`severities`** is what the target takes: `alert`, `report` or both. It defaults to `["alert"]`. Reminders are never sent. They show in the inbox only.
+- **Addresses and secrets are write-only.** No route returns a target's URL. A webhook target gets a signing secret when you add it, and the answer to the `POST` is the only time you see it.
+- **Name, URL and addresses cannot be edited.** Delete the target and add it again.
+
+### When a message is sent
+
+- An **alert** goes out when it opens, and when a check reopens it, including a check that wakes an acknowledged alert once its quiet time is over. A member's reopen sends nothing. An alert that stays open and is not acknowledged is sent again every 24 hours.
+- A **report** (feedback) goes out once, when it arrives.
+- A **reminder** never goes out.
+
+Each run that notices something puts one message per target in an outbox, and the same run sends what is due. A target added later gets what happens after it was added, not the alerts that were already open.
+
+### Delivery and retries
+
+A run sends at most 20 messages, oldest first, so it stays inside the free plan's subrequest limit. The rest go out on the next run.
+
+A message that fails is tried again on later runs, at least 15, 30, 60 and 120 minutes after the first try, and then given up on. The runs are 15 minutes apart, so a retry can come a little later than that. After a message has failed 4 times, the target shows its `last_error` (a short reason such as `answered 500`, `timed out` or `could not connect`, never the address). The next message that is delivered clears it. Any 2xx answer is delivery. A redirect is not followed and counts as a failure.
+
+### Switching a target off
+
+`PATCH /v1/dash/alert-targets/<id>` takes `{ "enabled": false }` to silence a target without losing its settings, and `{ "severities": ["alert", "report"] }` to change what it takes. It takes nothing else, and `severities` is never empty. It writes `alert_target.updated` to the audit log. A request that changes nothing answers 200 and writes nothing.
+
+A target that is switched off gets no new messages. At the next run, its unsent messages are closed with the error `target_off`, and so are the unsent messages of a severity it no longer takes. Switching it on again resumes messages from then on.
+
+### What a message says
+
+For Slack and Discord:
+
+```text
+*[Torq] Failure rate is above 5%*
+my-app · ios · production
+20 of 100 (20%) launches failed. Lower bound 13.4%, threshold 5%. Device counts are not authenticated.
+<https://console.example/inbox/my-app/12|Open alert> · <https://console.example/inbox/my-app/12?confirm=pause|Pause rollout>
+```
+
+The Pause link is only on an alert about a release that is rolling out. It opens the Pause confirmation in the console and changes nothing by itself.
+
+Text that an app or a device can influence is escaped, so it can't ping anyone or make a link. Slack gets `&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;`, which makes `<!channel>` and `<http://x|y>` plain text. Discord gets backticks escaped and is sent with `allowed_mentions` set to `{ "parse": [] }`, so `@everyone` and `<@123>` mention no one.
+
+### Webhooks
+
+A webhook gets this body:
+
+```json
+{
+  "type": "torq.item",
+  "deployment": "Studio",
+  "sentAt": "2026-12-05T10:15:00.000Z",
+  "item": {
+    "appId": "my-app", "number": 12, "kind": "failure_rate", "severity": "alert", "state": "open",
+    "title": "Failure rate is above 5%", "platform": "ios", "channel": "production", "releaseId": "01JF8K3P…",
+    "url": "https://console.example/inbox/my-app/12",
+    "pauseUrl": "https://console.example/inbox/my-app/12?confirm=pause",
+    "firstAt": "2026-12-05T10:15:00.000Z", "lastAt": "2026-12-05T10:15:00.000Z",
+    "detail": { "failed": 20, "n": 100, "rate": 0.2 }
+  }
+}
+```
+
+`url` is `null` until an owner has added a target through the console, which is when the console's address is recorded.
+
+It also carries `X-Torq-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA256 of `<t>.<body>` with the target's secret (the whole text you were shown, including `whsec_`) as the key. To check it, rebuild the string from the header's `t` and the raw body, compute the HMAC, compare it in constant time, and refuse a `t` that is too old:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+function verify(header, rawBody, secret, toleranceSeconds = 300) {
+  const { t, v1 } = Object.fromEntries(header.split(',').map((part) => part.split('=')))
+  if (Math.abs(Date.now() / 1000 - Number(t)) > toleranceSeconds) return false
+  const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex')
+  return v1.length === expected.length && timingSafeEqual(Buffer.from(v1), Buffer.from(expected))
+}
+```
+
+### Send test
+
+`POST /v1/dash/alert-targets/<id>/test` sends a test message now, to a target that is on or off. A webhook gets `"type": "torq.test"`. It answers `{ "ok": true }`, or `502` with a short reason if the other side did not take it. A test creates no item, no outbox row and no audit row.
