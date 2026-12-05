@@ -6,7 +6,11 @@ import {
   matches,
   newest,
   parseFilter,
+  parseShow,
+  reportHref,
   sameItem,
+  showSearch,
+  validateFeedbackSearch,
   validateInboxSearch,
   viewSearch,
 } from '@/lib/items'
@@ -106,5 +110,28 @@ describe('the query string', () => {
     expect(viewSearch({})).toBe('')
     expect(viewSearch({ filter: 'alerts', appId: 'my-app', confirm: 'pause' })).toBe('?filter=alerts&appId=my-app')
     expect(viewSearch({ filter: 'open' })).toBe('')
+  })
+})
+
+describe('the Feedback page', () => {
+  test('an unknown view is Open, and Resolved is a view here', () => {
+    expect(parseShow('resolved')).toBe('resolved')
+    expect(parseShow('mine')).toBe('mine')
+    expect(parseShow('alerts')).toBe('open')
+    expect(parseShow(undefined)).toBe('open')
+  })
+
+  test('only what differs from the default is kept in its query string', () => {
+    expect(validateFeedbackSearch({ show: 'open' })).toEqual({})
+    expect(validateFeedbackSearch({ show: 'resolved', appId: 'my-app', confirm: 'pause' })).toEqual({
+      show: 'resolved',
+      appId: 'my-app',
+    })
+    expect(showSearch({})).toBe('')
+    expect(showSearch({ show: 'mine', appId: 'my-app' })).toBe('?show=mine&appId=my-app')
+  })
+
+  test('a report has its own address on the page', () => {
+    expect(reportHref({ appId: 'my-app', number: 9 })).toBe('/feedback/my-app/9')
   })
 })

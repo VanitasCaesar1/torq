@@ -52,6 +52,14 @@ describe('chart events', () => {
     expect(sentence(entry('member.invite_revoked', { role: 'viewer' }))).toBe('Revoked an invite')
   })
 
+  test('feedback sentences name the replied report and the erased count', () => {
+    expect(sentence(entry('item.reply', { number: 9 }))).toBe('Replied to #9')
+    expect(sentence(entry('feedback.erased', { appId: 'my-app', installId: 'abc', erased: 3 }))).toBe(
+      'Erased an install’s reports (3)',
+    )
+    expect(sentence(entry('feedback.erased'))).toBe('Erased an install’s reports')
+  })
+
   test('a project change names what changed', () => {
     expect(sentence(entry('project.updated', { appId: 'field-app', name: 'Field app' }))).toBe(
       'Renamed the project to Field app',

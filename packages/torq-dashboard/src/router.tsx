@@ -7,7 +7,7 @@ import {
   Outlet,
 } from '@tanstack/react-router'
 import { safeNext, setUnauthorizedHandler } from '@/lib/api'
-import { validateInboxSearch } from '@/lib/items'
+import { validateFeedbackSearch, validateInboxSearch } from '@/lib/items'
 import { Layout } from '@/routes/layout'
 import { NotFound } from '@/routes/not-found'
 import { Project } from '@/routes/project'
@@ -90,6 +90,18 @@ const inboxItemRoute = createRoute({
   validateSearch: validateInboxSearch,
   component: lazyRouteComponent(() => import('@/routes/inbox'), 'Inbox'),
 })
+const feedbackRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/feedback',
+  validateSearch: validateFeedbackSearch,
+  component: lazyRouteComponent(() => import('@/routes/inbox'), 'Feedback'),
+})
+const feedbackItemRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/feedback/$appId/$number',
+  validateSearch: validateFeedbackSearch,
+  component: lazyRouteComponent(() => import('@/routes/inbox'), 'Feedback'),
+})
 const settingsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings',
@@ -118,6 +130,8 @@ const routes: AnyRoute[] = [
     releaseRoute,
     inboxRoute,
     inboxItemRoute,
+    feedbackRoute,
+    feedbackItemRoute,
     settingsRoute,
     settingsSectionRoute,
   ]),

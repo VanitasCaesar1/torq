@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Ellipsis, Tag, UserRound } from 'lucide-react'
+import { Download, Ellipsis, Tag, Trash2, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DashRelease, Item, ItemResponse } from 'torq-protocol'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { AssignDialog, TagDialog } from '@/components/item-dialogs'
+import { EraseInstallDialog } from '@/components/report-dialogs'
+import { ReportBody } from '@/components/report'
 import { PanelError } from '@/components/notices'
 import { Region } from '@/components/region'
 import { useReleaseActions } from '@/components/release-actions'
@@ -13,7 +15,13 @@ import { RelTime } from '@/components/rel-time'
 import { Bar } from '@/components/skeletons'
 import { ItemState, StateBadge, badgeOf } from '@/components/state-badge'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Empty } from '@/components/ui/empty'
 import { Tooltip } from '@/components/ui/tooltip'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -23,6 +31,9 @@ import { formatInterval, formatRate, shortId } from '@/lib/format'
 import { type InboxSearch, type useItemWrites } from '@/lib/items'
 import { useOnline } from '@/lib/online'
 import { useIsPhone } from '@/lib/platform'
+import { reason as reasonOf } from '@/lib/reason'
+import { useReportWrites } from '@/lib/reports'
+import { toast } from '@/lib/toast'
 
 type Writes = ReturnType<typeof useItemWrites>
 
@@ -286,6 +297,7 @@ export function ItemDetail({
   appId,
   number,
   search,
+  listHref,
   wide,
   names,
   writes,
@@ -293,7 +305,9 @@ export function ItemDetail({
 }: {
   appId: string
   number: number
-  search: InboxSearch
+  search: Pick<InboxSearch, 'confirm'>
+  /** The list this item was opened from, with its view: where an erased report goes back to. */
+  listHref: string
   wide: boolean
   names?: ReadonlyMap<string, string>
   writes: Writes
@@ -307,8 +321,11 @@ export function ItemDetail({
   const navigate = useNavigate()
   const me = useMe()
   const online = useOnline()
-  const canWrite = (me.data?.member?.role ?? 'owner') !== 'viewer'
-  const [dialog, setDialog] = useState<'assign' | 'tag' | null>(null)
+  const role = me.data?.member?.role ?? 'owner'
+  const canWrite = role !== 'viewer'
+  const owner = role === 'owner'
+  const reports = useReportWrites()
+  const [dialog, setDialog] = useState<'assign' | 'tag' | 'erase' | null>(null)
   const menu = useRef<HTMLButtonElement | null>(null)
 
   const hasRelease = item?.severity === 'alert' && item.releaseId !== null
@@ -351,6 +368,12 @@ export function ItemDetail({
   const reason = !online ? copy.errors.offlineTooltip : !canWrite ? copy.inbox.roleTip : undefined
   const blocked = !online || !canWrite
   const key = { appId, number }
+
+  /** Export report: the browser's download is the feedback. A failure is an error toast. */
+  const exportReport = () =>
+    void reports.exportReport(appId, number).catch((error: unknown) => {
+      toast.error(copy.feedback.exportFailed(number, reasonOf(error)))
+    })
 
   const state = (kind: 'acknowledge' | 'resolve' | 'reopen', current: Item) => {
     if (kind === 'acknowledge') writes.acknowledge(key)
@@ -440,6 +463,38 @@ export function ItemDetail({
                   </DropdownMenuItem>
                 </Tooltip>
               ))}
+              {data?.feedback && owner ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <Tooltip content={!online ? copy.errors.offlineTooltip : undefined} side="left">
+                    <DropdownMenuItem
+                      aria-disabled={!online || undefined}
+                      className={!online ? 'text-disabled [&>svg]:text-disabled' : undefined}
+                      onSelect={(event) => {
+                        if (!online) return event.preventDefault()
+                        exportReport()
+                      }}
+                    >
+                      <Icon icon={Download} />
+                      {copy.feedback.menu.export}
+                    </DropdownMenuItem>
+                  </Tooltip>
+                  <Tooltip content={!online ? copy.errors.offlineTooltip : undefined} side="left">
+                    <DropdownMenuItem
+                      variant="destructive"
+                      aria-disabled={!online || undefined}
+                      className={!online ? 'text-disabled [&>svg]:text-disabled' : undefined}
+                      onSelect={(event) => {
+                        if (!online) return event.preventDefault()
+                        setDialog('erase')
+                      }}
+                    >
+                      <Icon icon={Trash2} />
+                      {copy.feedback.menu.erase}
+                    </DropdownMenuItem>
+                  </Tooltip>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -456,10 +511,10 @@ export function ItemDetail({
       ) : null}
 
       {data?.feedback ? (
-        <p className="t-body mt-5 max-w-[68ch] whitespace-pre-wrap [text-wrap:pretty]">{data.feedback.message}</p>
-      ) : null}
-
-      <Numbers item={item} names={names} />
+        <ReportBody appId={appId} number={number} report={data.feedback} messages={data.messages} canReply={canWrite} />
+      ) : (
+        <Numbers item={item} names={names} />
+      )}
 
       {!wide ? <div className="mt-6 grid grid-cols-2 gap-3 [&>*]:h-11">{states(item, 'h-11')}</div> : null}
     </div>
@@ -491,6 +546,21 @@ export function ItemDetail({
             onTag={(add, remove) => writes.tag(key, add, remove)}
             key={`tag-${item.number}-${(data?.tags ?? []).join(',')}`}
           />
+          {data?.feedback ? (
+            <EraseInstallDialog
+              appId={appId}
+              projectName={projectName(appId, names)}
+              installId={data.feedback.installId}
+              open={dialog === 'erase'}
+              onClose={() => setDialog(null)}
+              onErased={() => {
+                // The report is gone: back to the list it was opened from.
+                setDialog(null)
+                void navigate({ to: listHref as never })
+              }}
+              onCloseAutoFocus={() => undefined}
+            />
+          ) : null}
         </>
       ) : null}
     </>

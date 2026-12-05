@@ -64,6 +64,10 @@ const hash = (value: string) => createHash('sha256').update(value).digest('base6
 const day = (offset: number) => new Date(Date.parse(TODAY) + offset * 86_400_000).toISOString().slice(0, 10)
 const at = (offset: number, time = '09:00:00') => `${day(offset)}T${time}.000Z`
 
+/** Report #9's words, and the team's reply to it. */
+export const REPORT_MESSAGE = 'The settings screen freezes for a few seconds after the update, then works.'
+export const REPORT_REPLY = 'Thanks. We can see it on the staging build and are looking into it.'
+
 interface Rel {
   id: string
   app: string
@@ -385,6 +389,25 @@ const itemRow = (i: SeedItem): Record<string, string | number | null> => ({
   acted_at: i.actedBy ? i.first : null,
 })
 
+/** Report #9's rows besides its item: what the app user sent, the thread, and the key its screenshot would have. */
+function reportSql(): string[] {
+  // The report's own row: what the app user sent, the thread (the server writes the app user's message with the report)
+  // and the key its screenshot would have. The image itself is in R2, which a SQL seed can't fill: the screens that
+  // show
+  // it answer the screenshot route themselves.
+  return [
+    `INSERT INTO feedback (item_id, install_id, reply_token_hash, platform, channel, binary_version, update_id, message, ` +
+      `email, screen, locale, os, model, screenshot_key, screenshot_bytes, created_at) ` +
+      `SELECT id, 'install-screens-1', ${q(hash('screens-reply-token'))}, 'ios', 'staging', '2.3.0/41', '${IDS.STAGING}', ` +
+      `${q(REPORT_MESSAGE)}, 'jo@example.com', 'Settings', 'en-GB', 'iOS 19.2', 'iPhone 17', 'feedback/screens-shot', 48213, first_at ` +
+      `FROM items WHERE app_id = 'my-app' AND number = 9;`,
+    `INSERT INTO feedback_messages (item_id, author, body, created_at) ` +
+      `SELECT id, 'app-user', ${q(REPORT_MESSAGE)}, first_at FROM items WHERE app_id = 'my-app' AND number = 9;`,
+    `INSERT INTO feedback_messages (item_id, author, body, created_at) ` +
+      `SELECT id, 'user:u-sam', ${q(REPORT_REPLY)}, ${q(at(-1, '17:05:00'))} FROM items WHERE app_id = 'my-app' AND number = 9;`,
+  ]
+}
+
 /** The SQL that puts the releases and the audit log back as the fixture made them, after a test changed them. */
 export function resetSql(): string {
   const out = releases.map(
@@ -393,6 +416,16 @@ export function resetSql(): string {
       `WHERE id = ${q(r.id)};`,
   )
   out.push(`DELETE FROM audit WHERE id > ${audit.length};`)
+  // The report as it was seeded: an erase takes the item, its rows and its thread, and a reply adds to the thread.
+  const report = ITEMS.find((i) => i.kind === 'feedback')!
+  const where = `app_id = ${q(report.app)} AND number = ${q(report.number)}`
+  out.push(
+    `DELETE FROM feedback_messages WHERE item_id IN (SELECT id FROM items WHERE ${where});`,
+    `DELETE FROM feedback WHERE item_id IN (SELECT id FROM items WHERE ${where});`,
+    `DELETE FROM items WHERE ${where};`,
+    `INSERT INTO items (${Object.keys(itemRow(report)).join(', ')}) VALUES (${Object.values(itemRow(report)).map(q).join(', ')});`,
+    ...reportSql(),
+  )
   // The inbox as it was seeded: states, assignees and tags; and the run of the checks a test may have changed.
   out.push('DELETE FROM item_tags;')
   for (const i of ITEMS) {
@@ -489,13 +522,7 @@ export function seedSql(): string {
     insert('stats', { release_id: release, day: d, event, reason, count })
   }
   for (const i of ITEMS) insert('items', itemRow(i))
-  // The report's own row: what the app user sent.
-  out.push(
-    `INSERT INTO feedback (item_id, install_id, reply_token_hash, platform, channel, binary_version, message, created_at) ` +
-      `SELECT id, 'install-screens-1', ${q(hash('screens-reply-token'))}, 'ios', 'staging', '2.3.0/41', ` +
-      `'The settings screen freezes for a few seconds after the update, then works.', first_at ` +
-      `FROM items WHERE app_id = 'my-app' AND number = 9;`,
-  )
+  out.push(...reportSql())
   // Rows get their ids in the order they are written, as real ones do: oldest first.
   for (const a of [...audit].sort((x, y) => x.at.localeCompare(y.at))) {
     insert('audit', { at: a.at, actor: a.actor, action: a.action, target: a.target, detail: JSON.stringify(a.detail) })
