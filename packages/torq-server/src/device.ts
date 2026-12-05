@@ -1,9 +1,10 @@
 import { createRelease, insights, listBinaries, listReleases, patchRelease, rollback } from "./admin";
-import { isAuthorized } from "./auth";
 import { handleBundle } from "./bundles";
 import type { Env } from "./env";
 import { HttpError, errorResponse, json, methodNotAllowed } from "./http";
 import { handleLaunch } from "./launch";
+import { actorOf, can, type Action } from "./permissions";
+import { authenticateBearer } from "./tokens";
 
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
@@ -18,17 +19,28 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (bundle) return method === "GET" ? handleBundle(env, bundle[1] ?? "") : methodNotAllowed();
 
   if (path.startsWith("/v1/admin/")) {
-    if (!(await isAuthorized(request, env.TORQ_ADMIN_TOKEN))) return errorResponse("unauthorized", "missing or wrong admin token");
+    // The admin token, or a personal or service token. Cookies are never read here.
+    const principal = await authenticateBearer(env, request, new Date());
+    if (!principal) return errorResponse("unauthorized", "missing or wrong token");
+    // A token acts only within its role (dashboard.md, "Permissions"); each route names its row of the table.
+    const refused = (action: Action) =>
+      can(action, principal) ? null : errorResponse("forbidden", "your token's role can not do this");
     if (path === "/v1/admin/releases") {
-      if (method === "POST") return createRelease(env, request);
-      if (method === "GET") return listReleases(env, url);
+      if (method === "POST") return refused("release.upload") ?? createRelease(env, request, actorOf(principal));
+      if (method === "GET") return refused("read") ?? listReleases(env, url);
       return methodNotAllowed();
     }
     const release = /^\/v1\/admin\/releases\/([^/]+)$/.exec(path);
-    if (release) return method === "PATCH" ? patchRelease(env, request, release[1] ?? "") : methodNotAllowed();
-    if (path === "/v1/admin/rollback") return method === "POST" ? rollback(env, request) : methodNotAllowed();
-    if (path === "/v1/admin/binaries") return method === "GET" ? listBinaries(env, url) : methodNotAllowed();
-    if (path === "/v1/admin/insights") return method === "GET" ? insights(env, url) : methodNotAllowed();
+    if (release) {
+      if (method !== "PATCH") return methodNotAllowed();
+      return refused("release.act") ?? patchRelease(env, request, release[1] ?? "", actorOf(principal));
+    }
+    if (path === "/v1/admin/rollback") {
+      if (method !== "POST") return methodNotAllowed();
+      return refused("release.act") ?? rollback(env, request, actorOf(principal));
+    }
+    if (path === "/v1/admin/binaries") return method === "GET" ? (refused("read") ?? listBinaries(env, url)) : methodNotAllowed();
+    if (path === "/v1/admin/insights") return method === "GET" ? (refused("read") ?? insights(env, url)) : methodNotAllowed();
   }
   return errorResponse("not_found", "no such route");
 }

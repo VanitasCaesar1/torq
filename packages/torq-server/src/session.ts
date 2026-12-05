@@ -1,11 +1,11 @@
 // Sessions: the cookie, its database row, and the signed cache cookie that saves a read on most GET requests.
 import type { Role } from 'torq-protocol'
-import { isAuthorized } from './auth'
 import { requestNow, isDevRequest } from './clock'
 import { cookieNames, readCookies, setCookie } from './cookies'
 import { fromBase64Url, hmacSign, hmacVerify, randomToken, sha256Url, toBase64Url } from './encoding'
 import type { ConsoleEnv } from './env'
 import type { Principal } from './permissions'
+import { authenticateBearer } from './tokens'
 
 export const SESSION_SECONDS = 30 * 24 * 60 * 60
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -117,15 +117,16 @@ export async function readSession(
 
 /**
  * Who is calling `/v1/dash/*`. With an `Authorization` header the request is a bearer request and cookies are never
- * read: the admin token is the only bearer credential until personal and service tokens arrive (PR 18). Otherwise
- * the session cookie decides, and a write (anything but GET) reads the role fresh from the database.
+ * read: the bearer is the admin token, or a personal or service token (`tokens.ts`). Otherwise the session cookie
+ * decides, and a write (anything but GET) reads the role fresh from the database.
  */
 export async function authenticate(
   env: Pick<ConsoleEnv, 'DB' | 'TORQ_AUTH_SECRET' | 'TORQ_ADMIN_TOKEN' | 'TORQ_DEV'>,
   request: Request,
 ): Promise<Authenticated | null> {
   if (request.headers.has('authorization')) {
-    return (await isAuthorized(request, env.TORQ_ADMIN_TOKEN)) ? { principal: { kind: 'admin' }, cookies: [] } : null
+    const principal = await authenticateBearer(env, request, requestNow(env, request))
+    return principal ? { principal, cookies: [] } : null
   }
   const found = await readSession(env, request, { fresh: request.method !== 'GET' })
   if (!found) return null

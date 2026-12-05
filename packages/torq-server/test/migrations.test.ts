@@ -32,6 +32,13 @@ async function columns(table: string): Promise<Columns[]> {
   return results
 }
 
+async function tables(): Promise<string[]> {
+  const { results } = await db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    .all<{ name: string }>()
+  return results.map((r) => r.name)
+}
+
 describe('0003_release_state over v4.1 rows', () => {
   const manifest = '{}'
   const insert = (id: string, extra: { enabled?: number; rollout?: number } = {}) =>
@@ -122,13 +129,6 @@ describe('0004_accounts over 0003 rows', () => {
       )
       .bind(id, 'a'.repeat(64), 'c'.repeat(64), extra.paused ?? 0, extra.updatedAt ?? null)
 
-  const tables = async (): Promise<string[]> => {
-    const { results } = await db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-      .all<{ name: string }>()
-    return results.map((r) => r.name)
-  }
-
   it('adds the account tables beside the old ones and keeps every release, stat and binary row', async () => {
     await migrateBefore('0004')
     const before = await tables()
@@ -152,6 +152,7 @@ describe('0004_accounts over 0003 rows', () => {
       ),
     ])
 
+    // Through 0004 only: later migrations have their own cases below and need the database as 0004 left it.
     await migrateBefore('0005')
 
     const after = await tables()
@@ -380,7 +381,7 @@ describe('0006_notifications over 0005 rows', () => {
       ),
     ])
 
-    await migrateBefore()
+    await migrateBefore('0007')
 
     const after = await tables()
     for (const table of ['alert_targets', 'outbox']) expect(after).toContain(table)
@@ -432,5 +433,71 @@ describe('0006_notifications over 0005 rows', () => {
     expect(await plan("SELECT id FROM outbox WHERE sent_at IS NULL AND next_at <= 'x' ORDER BY id LIMIT 20")).toMatch(
       /USING (COVERING )?INDEX outbox_due/,
     )
+  })
+})
+
+describe('0007_tokens over the earlier migrations', () => {
+  const tokenColumns = [
+    'id',
+    'hash',
+    'kind',
+    'user_id',
+    'role',
+    'label',
+    'created_by',
+    'created_at',
+    'last_used_at',
+    'revoked_at',
+  ]
+
+  it('adds the tokens table beside every earlier table and keeps their rows', async () => {
+    // Everything before 0007 first; 0007 itself is applied with `migrateBefore('0008')`.
+    await migrateBefore('0007')
+    const before = await tables()
+    expect(before).not.toContain('tokens')
+    await db.batch([
+      db.prepare("INSERT INTO users (id, name, created_at) VALUES ('tok-user', 'Sam', '2026-12-01T00:00:00.000Z')"),
+      db.prepare(
+        "INSERT INTO members (user_id, role, created_at) VALUES ('tok-user', 'releaser', '2026-12-01T00:00:00.000Z')",
+      ),
+      db.prepare(
+        "INSERT INTO audit (at, actor, action) VALUES ('2026-12-01T00:00:00.000Z', 'user:tok-user', 'member.joined')",
+      ),
+    ])
+
+    await migrateBefore('0008')
+
+    const after = await tables()
+    expect(after).toContain('tokens')
+    for (const table of before) expect(after).toContain(table)
+    expect((await columns('tokens')).map((c) => c.name)).toEqual(tokenColumns)
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM tokens').first('n')).toBe(0)
+    expect(await db.prepare("SELECT role FROM members WHERE user_id = 'tok-user'").first('role')).toBe('releaser')
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM audit WHERE actor = 'user:tok-user'").first('n')).toBe(1)
+  })
+
+  it('applies again with no effect, as the migration runner does when a lower number lands later', async () => {
+    await migrateBefore('0008')
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM tokens').first('n')).toBe(0)
+  })
+
+  it('keeps a token only as a unique hash, and only in the two shapes the design allows', async () => {
+    const insert = (id: string, hash: string, kind: string, userId: string | null, role: string | null) =>
+      db
+        .prepare(
+          `INSERT INTO tokens (id, hash, kind, user_id, role, label, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, 'x', 'tok-user', '2026-12-01T00:00:00.000Z')`,
+        )
+        .bind(id, hash, kind, userId, role)
+    await insert('p1', 'h1', 'pat', 'tok-user', null).run()
+    await insert('s1', 'h2', 'svc', null, 'releaser').run()
+    await expect(insert('p2', 'h1', 'pat', 'tok-user', null).run()).rejects.toThrow(/UNIQUE/i)
+    await expect(insert('s2', 'h3', 'svc', null, 'owner').run()).rejects.toThrow(/CHECK/i)
+    await expect(insert('s3', 'h4', 'svc', 'tok-user', 'viewer').run()).rejects.toThrow(/CHECK/i)
+    await expect(insert('p3', 'h5', 'pat', null, null).run()).rejects.toThrow(/CHECK/i)
+    await expect(insert('p4', 'h6', 'pat', 'tok-user', 'viewer').run()).rejects.toThrow(/CHECK/i)
+    await expect(insert('x1', 'h7', 'other', 'tok-user', null).run()).rejects.toThrow(/CHECK/i)
+    const row = await db.prepare("SELECT last_used_at, revoked_at FROM tokens WHERE id = 'p1'").first()
+    expect(row).toEqual({ last_used_at: null, revoked_at: null })
   })
 })

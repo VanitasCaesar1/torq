@@ -46,7 +46,7 @@ function intParam(url: URL, key: string, fallback: number, max: number): number 
   return value;
 }
 
-export async function createRelease(env: Env, request: Request): Promise<Response> {
+export async function createRelease(env: Env, request: Request, actor: string): Promise<Response> {
   let form: FormData;
   try {
     form = await request.formData();
@@ -113,11 +113,11 @@ export async function createRelease(env: Env, request: Request): Promise<Respons
         manifest.message ?? null,
         createdAt,
       ),
-      // Every change made with the admin token is logged as `admin-token`.
+      // The actor is who made the request: `admin-token`, `pat:<id>` or `svc:<id>`.
       env.DB.prepare(
         `INSERT INTO audit (at, actor, action, target, detail)
-         SELECT ?, 'admin-token', 'release.created', id, json_object('percent', rollout_percent) FROM releases WHERE id = ?`,
-      ).bind(createdAt, manifest.id),
+         SELECT ?, ?, 'release.created', id, json_object('percent', rollout_percent) FROM releases WHERE id = ?`,
+      ).bind(createdAt, actor, manifest.id),
     ]);
   } catch (error) {
     if (error instanceof Error && /UNIQUE/i.test(error.message)) {
@@ -143,13 +143,12 @@ export async function listReleases(env: Env, url: URL): Promise<Response> {
   return json({ releases: results.map(toRelease) });
 }
 
-export async function patchRelease(env: Env, request: Request, id: string): Promise<Response> {
+export async function patchRelease(env: Env, request: Request, id: string, actor: string): Promise<Response> {
   const change = parseReleaseChange(await readJson(request, { requireJsonType: true }), { single: false });
-  // Every change made with the admin token is logged as `admin-token`.
-  return json({ release: toRelease(await changeRelease(env.DB, "admin-token", new Date(), id, change)) });
+  return json({ release: toRelease(await changeRelease(env.DB, actor, new Date(), id, change)) });
 }
 
-export async function rollback(env: Env, request: Request): Promise<Response> {
+export async function rollback(env: Env, request: Request, actor: string): Promise<Response> {
   const body = await readJson(request, { requireJsonType: true });
   const channel = parseChannelKey(body);
   const { to, newest } = body as Record<string, unknown>;
@@ -157,7 +156,7 @@ export async function rollback(env: Env, request: Request): Promise<Response> {
   // `newest` belongs to the console's route. Ignoring it here would stop every release, which is not what it asks.
   if (newest !== undefined) throw new HttpError("invalid_request", "newest is only supported by /v1/dash/rollback");
   // With no `to` this stops every enabled release, as the v4.1 CLI's `--embedded` expects.
-  const result = await rollBack(env.DB, "admin-token", new Date(), channel, to === undefined ? { embedded: true } : { to });
+  const result = await rollBack(env.DB, actor, new Date(), channel, to === undefined ? { embedded: true } : { to });
   return json(result);
 }
 

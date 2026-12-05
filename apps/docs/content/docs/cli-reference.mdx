@@ -125,7 +125,7 @@ It reads the console's address from `console` in `torq.json` and sends your cred
 | Name | Used by | Purpose |
 | --- | --- | --- |
 | `TORQ_ADMIN_TOKEN` or `.torq/admin-token` | admin calls, `torq console claim` and `recover` | Bearer token for the server. Only the admin token can make an owner link. |
-| `TORQ_TOKEN` or `.torq/token` | calls to the server | A personal or service token, tried before the admin token. The server does not issue these yet. |
+| `TORQ_TOKEN` or `.torq/token` | calls to the server | A personal or service token, tried before the admin token. Both Workers accept them now, within the token's role; the console can't make one yet. |
 | `TORQ_PRIVATE_KEY` or `.torq/private-key.pem` | publish | The signing key. |
 | `.torq/public-key.txt` | deploy | The public key written into the config blocks. |
 | `.torq/backup-public-key.txt` | deploy | The backup public key, listed beside the primary. |

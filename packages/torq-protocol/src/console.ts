@@ -241,6 +241,38 @@ export interface AddPasskeyResponse {
   passkey: DashPasskey
 }
 
+/** A token as the Tokens screen lists it. The token itself is never listed: only its SHA-256 is stored. */
+export interface DashToken {
+  id: string
+  /** `pat` is a personal token, which acts as its member; `svc` is a service token. */
+  kind: 'pat' | 'svc'
+  label: string
+  /** A service token's role. A personal token has none: it acts with its member's role at the time of the request. */
+  role: 'viewer' | 'releaser' | null
+  /** The id and name of the member who made it. The name is null when that member has been removed. */
+  createdBy: string
+  createdByName: string | null
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** `GET /v1/dash/tokens`: the caller's own personal tokens, and for an owner every service token too. Not revoked ones. */
+export interface TokensResponse {
+  tokens: DashToken[]
+}
+
+/** `POST /v1/dash/tokens`. A service token needs a `role`; a personal token must not have one. */
+export interface CreateTokenRequest {
+  kind: 'pat' | 'svc'
+  label: string
+  role?: 'viewer' | 'releaser'
+}
+
+/** The token is shown once, here, and nowhere else. */
+export interface CreateTokenResponse extends DashToken {
+  token: string
+}
+
 /** `GET /v1/dash/settings`. A missing row means the default. */
 export interface DashSettings {
   /** The deployment's name; the console's host name until an owner sets one. */
