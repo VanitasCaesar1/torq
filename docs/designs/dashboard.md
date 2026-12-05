@@ -3262,11 +3262,13 @@ services:
   caddy:
     image: caddy:2
     ports: ["80:80", "443:443"]
-    env_file: .env
+    environment: { TORQ_DOMAIN: "${TORQ_DOMAIN}" }
     volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
     restart: unless-stopped
 volumes: { torq-data: {}, caddy-data: {} }
 ```
+
+Caddy gets only `TORQ_DOMAIN`, filled in from `.env` by compose, never the admin token or the auth secret.
 
 #### Operator docs (`self-hosting-docker.mdx`)
 
