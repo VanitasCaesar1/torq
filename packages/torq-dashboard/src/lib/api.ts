@@ -1,0 +1,154 @@
+import { MutationCache, QueryCache, QueryClient, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import type {
+  AuditResponse,
+  ChannelDaysResponse,
+  DashBinariesResponse,
+  MeResponse,
+  ProjectsResponse,
+  ReleaseResponse,
+  ReleasesResponse,
+} from 'torq-protocol'
+
+/** An answer that wasn't a 2xx: the API's own `{ error, message }`, or a stand-in when the network failed. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/**
+ * Reads and writes the console API. The session cookie rides along on its own (same origin, `SameSite=Strict`), and
+ * so does the signed cache cookie the server sets to save a database read. A POST carries the headers the request
+ * rules ask of a browser: a JSON content type and `X-Torq: 1`. The browser adds the origin.
+ */
+export async function api<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method: init.method ?? 'GET',
+      credentials: 'same-origin',
+      headers:
+        init.method === 'POST' ? { 'content-type': 'application/json', 'x-torq': '1' } : { accept: 'application/json' },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    })
+  } catch {
+    throw new ApiError(0, 'offline', 'The network is down.')
+  }
+  const text = await response.text()
+  let parsed: unknown = null
+  try {
+    parsed = text ? JSON.parse(text) : null
+  } catch {
+    // A body that isn't JSON is treated as no body.
+  }
+  if (!response.ok) {
+    const body = (parsed ?? {}) as { error?: string; message?: string }
+    throw new ApiError(
+      response.status,
+      body.error ?? 'error',
+      body.message ?? `The server answered with ${response.status}.`,
+    )
+  }
+  return parsed as T
+}
+
+/** Only a path that starts with `/` and not `//` is a place to go back to after signing in. */
+export function safeNext(value: string | null | undefined): string | null {
+  return value && value.startsWith('/') && !value.startsWith('//') ? value : null
+}
+
+let onUnauthorized: (() => void) | null = null
+/** The router registers what to do when the session is gone: go to sign-in, and come back afterwards. */
+export function setUnauthorizedHandler(handler: () => void): void {
+  onUnauthorized = handler
+}
+
+const lostSession = (error: unknown) => {
+  if (error instanceof ApiError && error.status === 401) onUnauthorized?.()
+}
+
+/** Query data stays fresh for 30 s, so moving between views doesn't refetch. A 4xx is never retried. */
+export const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: lostSession }),
+  mutationCache: new MutationCache({ onError: lostSession }),
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      gcTime: 10 * 60_000,
+      refetchOnWindowFocus: true,
+      retryDelay: (attempt) => Math.min(500 * 2 ** attempt, 4000),
+      retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
+    },
+  },
+})
+
+const qs = (params: Record<string, string | number | undefined>) =>
+  Object.entries(params)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
+    .join('&')
+
+export type ChannelKey = { appId: string; platform: string; channel: string }
+
+/** The most days any chart can show. Every range (7, 14, 30, 90) is cut from one fetch, so switching never waits. */
+export const MAX_DAYS = 90
+
+export const keys = {
+  me: ['me'] as const,
+  projects: ['projects'] as const,
+  releases: (c: ChannelKey) => ['releases', c.appId, c.platform, c.channel] as const,
+  channelDays: (c: ChannelKey) => ['channel-days', c.appId, c.platform, c.channel] as const,
+  release: (id: string) => ['release', id] as const,
+  binaries: (c: ChannelKey) => ['binaries', c.appId, c.platform, c.channel] as const,
+  audit: (target: string) => ['audit', target] as const,
+}
+
+export const meQuery = () => ({ queryKey: keys.me, queryFn: () => api<MeResponse>('/v1/dash/me') })
+
+export const useMe = (): UseQueryResult<MeResponse, ApiError> => useQuery(meQuery())
+
+export const useProjects = (): UseQueryResult<ProjectsResponse, ApiError> =>
+  useQuery({ queryKey: keys.projects, queryFn: () => api<ProjectsResponse>('/v1/dash/projects') })
+
+export const useReleases = (c: ChannelKey): UseQueryResult<ReleasesResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.releases(c),
+    queryFn: () => api<ReleasesResponse>(`/v1/dash/releases?${qs({ ...c, limit: 100 })}`),
+  })
+
+export const useChannelDays = (c: ChannelKey): UseQueryResult<ChannelDaysResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.channelDays(c),
+    queryFn: () => api<ChannelDaysResponse>(`/v1/dash/channel-days?${qs({ ...c, days: MAX_DAYS })}`),
+  })
+
+export const releaseQuery = (id: string) => ({
+  queryKey: keys.release(id),
+  queryFn: () => api<ReleaseResponse>(`/v1/dash/releases/${encodeURIComponent(id)}?${qs({ days: MAX_DAYS })}`),
+})
+
+export const useRelease = (id: string): UseQueryResult<ReleaseResponse, ApiError> => useQuery(releaseQuery(id))
+
+export const useBinaries = (c: ChannelKey): UseQueryResult<DashBinariesResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.binaries(c),
+    queryFn: () => api<DashBinariesResponse>(`/v1/dash/binaries?${qs(c)}`),
+  })
+
+export const useAudit = (target: string): UseQueryResult<AuditResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.audit(target),
+    queryFn: () => api<AuditResponse>(`/v1/dash/audit?${qs({ target, limit: 5 })}`),
+  })
+
+/**
+ * The time of the oldest fetch among the queries on screen, for "Showing data from 10:42". Falls back to now.
+ */
+export function oldestFetch(results: { dataUpdatedAt: number }[]): Date {
+  const times = results.map((r) => r.dataUpdatedAt).filter((t) => t > 0)
+  return new Date(times.length > 0 ? Math.min(...times) : Date.now())
+}

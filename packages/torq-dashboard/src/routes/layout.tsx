@@ -1,0 +1,120 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Outlet, useNavigate, useParams, useRouterState } from '@tanstack/react-router'
+import { useMemo } from 'react'
+import { AppShell } from '@/components/app-shell'
+import { OfflineBanner, PanelError } from '@/components/notices'
+import { Panel } from '@/components/panel'
+import { TopBar, type TopBarLink, type TrailPart } from '@/components/top-bar'
+import { api, oldestFetch, releaseQuery, useMe, useProjects } from '@/lib/api'
+import { shortId } from '@/lib/format'
+import { useOnline } from '@/lib/online'
+import { copy } from '@/copy'
+
+const LINKS: TopBarLink[] = [{ id: 'settings', href: '/settings' }]
+
+/**
+ * The frame every signed-in screen sits in: the top bar (switcher, trail, links and account menu, from the session and
+ * the projects), the offline banner, and the page. A lost session goes to sign-in and comes back afterwards.
+ */
+export function Layout() {
+  const me = useMe()
+  const projects = useProjects()
+  const online = useOnline()
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const params = useParams({ strict: false }) as {
+    appId?: string
+    platform?: string
+    channel?: string
+    releaseId?: string
+  }
+  const path = useRouterState({ select: (state) => state.location.pathname })
+  // The release page's trail needs its project and channel, which only the release knows. Its page asks for the same
+  // query, so this shares the answer.
+  const release = useQuery({ ...releaseQuery(params.releaseId ?? ''), enabled: Boolean(params.releaseId) })
+
+  const appId = params.appId ?? release.data?.release.appId
+  const projectList = projects.data?.projects ?? []
+  const options = useMemo(
+    () =>
+      projectList.map((p) => ({
+        id: p.appId,
+        name: p.name ?? p.appId,
+        alerts: p.channels.reduce((sum, c) => sum + c.openItems, 0),
+      })),
+    [projectList],
+  )
+
+  const trail: TrailPart[] = []
+  const channelOf = params.platform
+    ? { appId: params.appId, platform: params.platform, channel: params.channel }
+    : release.data
+      ? release.data.release
+      : null
+  if (channelOf?.appId) {
+    const name = `${channelOf.platform}/${channelOf.channel}`
+    trail.push({ label: name, href: `/p/${channelOf.appId}/${channelOf.platform}/${channelOf.channel}`, mono: true })
+  }
+  if (params.releaseId) trail.push({ label: shortId(params.releaseId), href: `/r/${params.releaseId}`, mono: true })
+
+  const member = me.data?.member
+  const signOut = async () => {
+    try {
+      await api('/v1/auth/signout', { method: 'POST', body: {} })
+    } finally {
+      client.clear()
+      void navigate({ to: '/sign-in' as never })
+    }
+  }
+
+  const banner = !online ? (
+    <OfflineBanner
+      since={oldestFetch(
+        client
+          .getQueryCache()
+          .findAll({ type: 'active' })
+          .map((q) => q.state),
+      )}
+    />
+  ) : undefined
+
+  return (
+    <AppShell
+      banner={banner}
+      topBar={
+        <TopBar
+          switcher={
+            member
+              ? {
+                  current: appId ?? null,
+                  projects: options,
+                  onSelect: (id) => void navigate({ to: (id === null ? '/' : `/p/${id}`) as never }),
+                }
+              : undefined
+          }
+          trail={trail}
+          links={member ? LINKS : []}
+          active={path.startsWith('/settings') ? 'settings' : undefined}
+          member={member ? { name: member.name, role: member.role } : undefined}
+          host={window.location.host}
+          accountItems={{}}
+          onSignOut={() => void signOut()}
+          offline={!online}
+        />
+      }
+    >
+      {me.isError && me.error.status !== 401 && !me.data ? (
+        <Panel>
+          <PanelError
+            what={copy.errors.what.session}
+            error={me.error}
+            onRetry={() => void me.refetch()}
+            retrying={me.isFetching}
+          />
+        </Panel>
+      ) : me.data ? (
+        <Outlet />
+      ) : null}
+    </AppShell>
+  )
+}

@@ -16,7 +16,11 @@ export function PageHeader({
 }) {
   return (
     <div data-slot="page-header" className={cn('mb-6 flex items-start justify-between gap-4', className)}>
-      <h1 id="page-title" tabIndex={-1} className="t-title flex min-h-7 items-center gap-3 outline-none">
+      <h1
+        id="page-title"
+        tabIndex={-1}
+        className="t-title flex min-h-7 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 outline-none"
+      >
         {title}
       </h1>
       {actions ? <div className="flex items-center gap-2">{actions}</div> : null}

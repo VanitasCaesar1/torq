@@ -1,0 +1,134 @@
+/*
+  The quiet screens (docs/designs/dashboard.md, Screens → Sign-in, claim and invite): column rules 400 px apart that are
+  the card's sides, hairlines across the page at the card's top and bottom, a spark at each of the four crossings, and
+  the landing page's dither once, as a static strip at the foot. Under 640 px there are no rules and no sparks: the card
+  is a Panel.
+*/
+@layer components {
+  .quiet {
+    position: relative;
+    min-height: 100dvh;
+    overflow: hidden;
+    background: var(--background);
+  }
+  .quiet::before,
+  .quiet::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--border);
+  }
+  .quiet::before {
+    left: calc(50% - 200px);
+  }
+  .quiet::after {
+    left: calc(50% + 199px);
+  }
+  .quiet-dither {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    z-index: 1;
+    width: 1280px;
+    height: 80px;
+    margin-left: -640px;
+    background-image: url('../assets/dither-light.png');
+    background-repeat: no-repeat;
+    background-size: 1280px 80px;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+  [data-theme='dark'] .quiet-dither {
+    background-image: url('../assets/dither-dark.png');
+  }
+  .quiet-card {
+    position: relative;
+    z-index: 2;
+    width: 400px;
+    margin: 22vh auto 0;
+    padding: 32px;
+    background: var(--card);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .quiet-card::before,
+  .quiet-card::after {
+    content: '';
+    position: absolute;
+    height: 1px;
+    left: -100vw;
+    right: -100vw;
+    background: var(--border);
+    pointer-events: none;
+  }
+  .quiet-card::before {
+    top: -1px;
+  }
+  .quiet-card::after {
+    bottom: -1px;
+  }
+  .quiet-spark {
+    position: absolute;
+    z-index: 1;
+    width: 9px;
+    height: 9px;
+    pointer-events: none;
+    background:
+      linear-gradient(var(--tq-spark), var(--tq-spark)) center / 3px 3px no-repeat,
+      linear-gradient(var(--background), var(--background)) center / 9px 1px no-repeat,
+      linear-gradient(var(--background), var(--background)) center / 1px 9px no-repeat;
+  }
+  .quiet-spark[data-at='tl'] {
+    left: -5px;
+    top: -5px;
+  }
+  .quiet-spark[data-at='tr'] {
+    right: -5px;
+    top: -5px;
+  }
+  .quiet-spark[data-at='bl'] {
+    left: -5px;
+    bottom: -5px;
+  }
+  .quiet-spark[data-at='br'] {
+    right: -5px;
+    bottom: -5px;
+  }
+  .quiet-logo {
+    display: block;
+    height: 24px;
+    width: auto;
+    aspect-ratio: 241.6 / 64.4;
+    margin-left: -3px;
+    color: var(--foreground);
+  }
+  .quiet-card[data-form] {
+    margin-top: 22vh;
+  }
+  @media (max-width: 639.98px) {
+    .quiet::before,
+    .quiet::after,
+    .quiet-card::before,
+    .quiet-card::after,
+    .quiet-spark {
+      display: none;
+    }
+    .quiet-card {
+      width: auto;
+      margin: 48px 16px 0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .quiet-card[data-form] {
+      margin-top: 48px;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .quiet-dither {
+    display: none;
+  }
+}

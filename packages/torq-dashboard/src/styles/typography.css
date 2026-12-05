@@ -16,6 +16,16 @@
     line-height: 20px;
     letter-spacing: -0.01em;
   }
+  /* A machine id as a page title: the page title's size, in the mono. */
+  .mono-title {
+    font-family: var(--font-mono);
+    font-feature-settings: 'zero' 1;
+    font-variant-ligatures: none;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
   .mono-12 {
     font-family: var(--font-mono);
     font-feature-settings: 'zero' 1;
