@@ -4,7 +4,7 @@ import type { DeviceEnv } from "./env";
 import { HttpError, errorResponse, json, methodNotAllowed } from "./http";
 import { handleFeedback, handleReplies } from "./feedback";
 import { handleLaunch } from "./launch";
-import { actorOf, can, type Action } from "./permissions";
+import { actorOf, allows, TOKEN_ROWS, type TokenAction } from "./permissions";
 import { authenticateBearer } from "./tokens";
 
 async function route(request: Request, env: DeviceEnv): Promise<Response> {
@@ -26,8 +26,8 @@ async function route(request: Request, env: DeviceEnv): Promise<Response> {
     const principal = await authenticateBearer(env, request, new Date());
     if (!principal) return errorResponse("unauthorized", "missing or wrong token");
     // A token acts only within its role (dashboard.md, "Permissions"); each route names its row of the table.
-    const refused = (action: Action) =>
-      can(action, principal) ? null : errorResponse("forbidden", "your token's role can not do this");
+    const refused = (action: TokenAction) =>
+      allows(TOKEN_ROWS[action], principal) ? null : errorResponse("forbidden", "your token's role can not do this");
     if (path === "/v1/admin/releases") {
       if (method === "POST") return refused("release.upload") ?? createRelease(env, request, actorOf(principal));
       if (method === "GET") return refused("read") ?? listReleases(env, url);
