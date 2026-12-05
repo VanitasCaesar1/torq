@@ -5,6 +5,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import type { ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
+import { mockTeam, stubPasskeyPrompt, type TeamMock } from './team-mock'
 import { mockTokens } from './tokens-mock'
 
 export { IDS, LINKS, NOW }
@@ -128,6 +129,40 @@ const createdToken = async (page: Page) => {
   await page.waitForTimeout(350)
 }
 
+/** Answers the team routes (members, invites, passkeys, rename) from tests/team-mock.ts. */
+const withTeam =
+  (options?: Parameters<typeof mockTeam>[1], also?: (page: Page, api: TeamMock) => Promise<void>) =>
+  async (page: Page): Promise<void> => {
+    const api = await mockTeam(page, options)
+    await also?.(page, api)
+  }
+
+/** Opens a dialog by a button of the section's own, and waits for it and the page behind to be still. */
+const openTeamLayer = (button: string) => async (page: Page) => {
+  await page.locator(`[data-action="${button}"]:visible`).first().click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** Opens a members row's dialog: the role select (a `to` role) or the `…` menu's Remove. */
+const memberLayer =
+  (id: string, change: { role: 'viewer' | 'releaser' | 'owner' } | { remove: string }) => async (page: Page) => {
+    if ('role' in change) {
+      await page.locator(`[data-member="${id}"]:visible select`).selectOption(change.role)
+    } else {
+      await page.locator(`[data-member="${id}"]:visible [data-member-actions]`).click()
+      await page.getByRole('menuitem', { name: change.remove }).click()
+    }
+    await layer(page).waitFor()
+    await page.waitForTimeout(350)
+  }
+
+const PASSKEY_LAYER = async (page: Page) => {
+  await page.locator('[data-passkey="pk-laptop"] [data-action="remove-passkey"]').click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
 export const SCREENS: Screen[] = [
   { name: 'sign-in', path: '/sign-in' },
   { name: 'claim', path: `/claim/${LINKS.claim}` },
@@ -143,6 +178,10 @@ export const SCREENS: Screen[] = [
       ),
   },
   { name: 'recover', path: `/recover/${LINKS.recover}` },
+  { name: 'invite', path: `/invite/${LINKS.invite}` },
+  { name: 'invite-expired', path: `/invite/${LINKS.inviteExpired}` },
+  { name: 'invite-used', path: `/invite/${LINKS.inviteUsed}` },
+  { name: 'invite-signed-in', path: `/invite/${LINKS.invite}`, role: 'owner' },
   { name: 'projects', path: '/', role: 'owner' },
   { name: 'project', path: '/p/my-app', role: 'owner' },
   { name: 'channel', path: '/p/my-app/ios/production', role: 'owner' },
@@ -215,6 +254,97 @@ export const SCREENS: Screen[] = [
       await layer(page).waitFor()
       await page.waitForTimeout(350)
     },
+  },
+  { name: 'settings-members', path: '/settings/members', role: 'owner', before: withTeam() },
+  {
+    name: 'settings-members-no-invites',
+    path: '/settings/members',
+    role: 'owner',
+    before: withTeam({ invites: [] }),
+  },
+  {
+    name: 'settings-members-error',
+    path: '/settings/members',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/members', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  { name: 'settings-members-403', path: '/settings/members', role: 'viewer' },
+  {
+    name: 'settings-members-invite',
+    path: '/settings/members',
+    role: 'owner',
+    before: withTeam(),
+    after: openTeamLayer('invite-member'),
+  },
+  {
+    name: 'settings-members-invite-created',
+    path: '/settings/members',
+    role: 'owner',
+    before: withTeam(),
+    after: async (page) => {
+      await openTeamLayer('invite-member')(page)
+      await layer(page)
+        .getByRole('radio', { name: /Releaser/ })
+        .check()
+      await layer(page).locator('[data-slot="confirm"]').click()
+      await layer(page).getByRole('heading', { name: 'Invite link' }).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
+  {
+    name: 'settings-members-role',
+    path: '/settings/members',
+    role: 'owner',
+    before: withTeam(),
+    after: memberLayer('u-priya', { role: 'releaser' }),
+  },
+  {
+    name: 'settings-members-remove',
+    path: '/settings/members',
+    role: 'owner',
+    before: withTeam(),
+    after: memberLayer('u-alex', { remove: 'Remove Alex Chen…' }),
+  },
+  { name: 'settings-passkeys', path: '/settings/passkeys', role: 'owner', before: withTeam() },
+  {
+    name: 'settings-passkeys-viewer',
+    path: '/settings/passkeys',
+    role: 'viewer',
+    before: withTeam({ passkeys: [{ id: 'pk-one', createdAt: '2026-11-12T09:00:00.000Z', lastUsedAt: null }] }),
+  },
+  {
+    name: 'settings-passkeys-error',
+    path: '/settings/passkeys',
+    role: 'owner',
+    before: withTeam({ checked: true }, async (page) => {
+      await stubPasskeyPrompt(page, { cancel: 'create' })
+    }),
+    after: async (page) => {
+      await page.locator('[data-action="add-passkey"]:visible').click()
+      await page.getByRole('alert').waitFor()
+    },
+  },
+  {
+    name: 'settings-passkeys-load-error',
+    path: '/settings/passkeys',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/passkeys', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  {
+    name: 'settings-passkeys-remove',
+    path: '/settings/passkeys',
+    role: 'owner',
+    before: withTeam(),
+    after: PASSKEY_LAYER,
+  },
+  {
+    name: 'settings-deployment-rename',
+    path: '/settings/deployment',
+    role: 'owner',
+    before: withTeam(),
+    after: openTeamLayer('rename'),
   },
   { name: 'inbox', path: '/inbox', role: 'owner' },
   { name: 'inbox-alert', path: '/inbox/my-app/12', role: 'owner' },

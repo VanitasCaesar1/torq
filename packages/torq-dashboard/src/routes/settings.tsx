@@ -9,17 +9,24 @@ import { PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
 import { RelTime } from '@/components/rel-time'
 import { Region } from '@/components/region'
+import { RenameDialog } from '@/components/rename-dialog'
 import { SectionActionSlot } from '@/components/section-action'
 import { Bar } from '@/components/skeletons'
+import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
+import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
 import { useMe } from '@/lib/api'
+import { useLayers } from '@/lib/layers'
+import { useOnline } from '@/lib/online'
 import { usePage } from '@/lib/page'
 import { formatClock } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { NotFound } from '@/routes/not-found'
 import { Audit } from '@/routes/settings-audit'
 import { Checks } from '@/routes/settings-checks'
+import { Members } from '@/routes/settings-members'
+import { Passkeys } from '@/routes/settings-passkeys'
 import { Tokens } from '@/routes/settings-tokens'
 
 type SectionId = keyof typeof copy.settings.names
@@ -38,11 +45,11 @@ const OWNER: readonly Role[] = ['owner']
 /** The list's order (D23). Each later pull request turns its section on. */
 const SECTIONS: Section[] = [
   { id: 'projects', roles: OWNER, built: false },
-  { id: 'members', roles: OWNER, built: false },
+  { id: 'members', roles: OWNER, built: true },
   { id: 'notifications', roles: OWNER, built: false },
   { id: 'checks', roles: OWNER, built: true },
   { id: 'feedback', roles: OWNER, built: false },
-  { id: 'passkeys', roles: EVERYONE, built: false },
+  { id: 'passkeys', roles: EVERYONE, built: true },
   { id: 'tokens', roles: EVERYONE, built: true },
   { id: 'audit', roles: EVERYONE, built: true },
   { id: 'deployment', roles: EVERYONE, built: true },
@@ -89,6 +96,9 @@ const Version = ({ version, schema }: { version: string; schema: number }) => (
 /** Settings → Deployment: versions and schema of both Workers, the console URL, and the last successful check run. */
 function Deployment({ me }: { me: MeResponse }) {
   const words = copy.settings.deployment
+  const owner = me.member?.role === 'owner'
+  const online = useOnline()
+  const layers = useLayers<{ kind: 'rename' }>()
   const behind =
     me.deviceWorker !== null &&
     (compareVersions(me.deviceWorker.version, me.deployment.version) < 0 ||
@@ -98,7 +108,28 @@ function Deployment({ me }: { me: MeResponse }) {
   return (
     <Panel className="overflow-clip">
       <dl>
-        <Row term={words.name}>{me.deployment.name}</Row>
+        <Row term={words.name}>
+          {owner ? (
+            <span className="flex items-center justify-between gap-3">
+              <span className="min-w-0 truncate" data-slot="deployment-name">
+                {me.deployment.name}
+              </span>
+              <Tooltip content={online ? null : copy.errors.offlineTooltip} side="left">
+                <Button
+                  variant="ghost"
+                  data-action="rename"
+                  aria-disabled={!online || undefined}
+                  className="-my-1 -mr-2 flex-none text-muted-foreground coarse:min-h-11"
+                  onClick={(event) => online && layers.show({ kind: 'rename' }, event.currentTarget)}
+                >
+                  {words.rename.button}
+                </Button>
+              </Tooltip>
+            </span>
+          ) : (
+            me.deployment.name
+          )}
+        </Row>
         <Row term={words.console}>
           <CommandChip command={window.location.host} plain />
         </Row>
@@ -153,6 +184,17 @@ function Deployment({ me }: { me: MeResponse }) {
           </Row>
         ) : null}
       </dl>
+      {layers.layer ? (
+        <div key={layers.layer.id}>
+          <RenameDialog
+            current={me.deployment.name}
+            open={layers.open}
+            onClose={layers.close}
+            onDone={layers.done}
+            onCloseAutoFocus={layers.restoreFocus}
+          />
+        </div>
+      ) : null}
     </Panel>
   )
 }
@@ -218,6 +260,10 @@ export function Settings() {
     <Deployment me={me.data} />
   ) : current?.id === 'checks' ? (
     <Checks />
+  ) : current?.id === 'members' ? (
+    <Members me={me.data} />
+  ) : current?.id === 'passkeys' ? (
+    <Passkeys />
   ) : current?.id === 'tokens' ? (
     <Tokens me={me.data} />
   ) : current?.id === 'audit' ? (

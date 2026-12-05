@@ -173,20 +173,29 @@ test('a release whose open alert the inbox already knows keeps the strip’s pla
   expect(await page.locator('[data-stable="tiles"]').boundingBox()).toEqual(before)
 })
 
-test('a viewer sees Tokens, Audit and Deployment, and Settings opens on the first', async ({ page, context }) => {
+test('a viewer sees Passkeys, Tokens, Audit and Deployment, and Settings opens on the first', async ({
+  page,
+  context,
+}) => {
   await fixClock(context)
   await signIn(context, 'viewer')
   await page.goto(`${ORIGIN}/settings`)
   await settle(page)
-  await expect(page).toHaveURL(/\/settings\/tokens$/)
+  await expect(page).toHaveURL(/\/settings\/passkeys$/)
   if (await page.getByRole('navigation', { name: 'Settings sections' }).isVisible()) {
     await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText([
+      'Passkeys',
       'Tokens',
       'Audit',
       'Deployment',
     ])
   } else {
-    await expect(page.getByLabel('Settings sections').locator('option')).toHaveText(['Tokens', 'Audit', 'Deployment'])
+    await expect(page.getByLabel('Settings sections').locator('option')).toHaveText([
+      'Passkeys',
+      'Tokens',
+      'Audit',
+      'Deployment',
+    ])
   }
   await page.goto(`${ORIGIN}/settings/deployment`)
   await settle(page)

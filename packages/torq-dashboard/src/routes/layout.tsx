@@ -130,7 +130,7 @@ export function Layout({ children }: { children?: ReactNode }) {
           inboxHasAlert={inbox.alert}
           member={member ? { name: member.name, role: member.role } : undefined}
           host={window.location.host}
-          accountItems={{ tokens: true, shortcuts: true }}
+          accountItems={{ passkeys: true, tokens: true, shortcuts: true }}
           shortcuts={shortcutsOn}
           onShortcutsChange={setShortcutsOn}
           onOpenShortcuts={() => setHelp(true)}

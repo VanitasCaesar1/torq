@@ -11,10 +11,12 @@ import type {
   ChannelDaysResponse,
   CheckSettingsResponse,
   DashBinariesResponse,
+  InvitesResponse,
   ItemResponse,
   ItemsResponse,
   MeResponse,
   MembersResponse,
+  PasskeysResponse,
   ProjectsResponse,
   ReleaseResponse,
   ReleasesResponse,
@@ -40,7 +42,8 @@ export class ApiError extends Error {
  */
 export async function api<T>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
+  /** `keepalive`: the request still goes out if the page closes while it is on its way (a deferred revoke). */
+  init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; keepalive?: boolean } = {},
 ): Promise<T> {
   let response: Response
   try {
@@ -52,6 +55,7 @@ export async function api<T>(
           ? { accept: 'application/json' }
           : { 'content-type': 'application/json', 'x-torq': '1' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      keepalive: init.keepalive,
     })
   } catch {
     throw new ApiError(0, 'offline', 'The network is down.')
@@ -129,6 +133,8 @@ export const keys = {
   item: (appId: string, number: number) => ['item', appId, number] as const,
   checkSettings: ['check-settings'] as const,
   members: ['members'] as const,
+  invites: ['invites'] as const,
+  passkeys: ['passkeys'] as const,
 }
 
 export const meQuery = () => ({ queryKey: keys.me, queryFn: () => api<MeResponse>('/v1/dash/me') })
@@ -181,6 +187,14 @@ export const useCheckSettings = (): UseQueryResult<CheckSettingsResponse, ApiErr
 /** The members, for the Assign dialog. Only an owner can read them. */
 export const useMembers = (enabled: boolean): UseQueryResult<MembersResponse, ApiError> =>
   useQuery({ queryKey: keys.members, queryFn: () => api<MembersResponse>('/v1/dash/members'), enabled })
+
+/** Settings → Members' pending invites: unused and not expired. */
+export const useInvites = (): UseQueryResult<InvitesResponse, ApiError> =>
+  useQuery({ queryKey: keys.invites, queryFn: () => api<InvitesResponse>('/v1/dash/invites') })
+
+/** Settings → Passkeys: the signed-in member's own, oldest first. */
+export const usePasskeys = (): UseQueryResult<PasskeysResponse, ApiError> =>
+  useQuery({ queryKey: keys.passkeys, queryFn: () => api<PasskeysResponse>('/v1/dash/passkeys') })
 
 /** One item, with its tags (and a report's thread). */
 export const itemQuery = (appId: string, number: number) => ({

@@ -1,5 +1,5 @@
 import { Ellipsis } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 import type { DashToken, MeResponse } from 'torq-protocol'
 import { Icon } from '@/components/icon'
 import { PanelError } from '@/components/notices'
@@ -15,57 +15,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
 import { useTokens } from '@/lib/api'
+import { useLayers } from '@/lib/layers'
 import { useOnline } from '@/lib/online'
 import { tokenName } from '@/lib/tokens'
-import { motion } from '@/motion.generated'
 
-type What = { kind: 'create'; tokenKind: DashToken['kind'] } | { kind: 'revoke'; token: DashToken }
-type Layer = What & { id: number }
-
-/** What the section opens: a layer, and where focus goes back to when it has left. */
-function useLayers() {
-  const [layer, setLayer] = useState<Layer | null>(null)
-  const [open, setOpen] = useState(false)
-  const count = useRef(0)
-  const opener = useRef<HTMLElement | null>(null)
-  const fallback = useRef<string | null>(null)
-  const timers = useRef<number[]>([])
-  useEffect(() => () => timers.current.forEach((timer) => window.clearTimeout(timer)), [])
-
-  const show = (next: What, from: HTMLElement | null, instead: string | null = null) => {
-    timers.current.forEach((timer) => window.clearTimeout(timer))
-    timers.current = []
-    opener.current = from
-    fallback.current = instead
-    count.current += 1
-    setLayer({ ...next, id: count.current })
-    setOpen(true)
-  }
-  /** The layer leaves, and is dropped once it has: a token it showed goes with it. */
-  const close = () => {
-    setOpen(false)
-    timers.current.push(window.setTimeout(() => setLayer(null), motion.durSlowExit + 60))
-  }
-  const done = (after: () => void) => {
-    close()
-    timers.current.push(window.setTimeout(after, motion.durSlowExit))
-  }
-  /**
-   * Focus goes back to the control that opened the layer. If that control is gone (an empty state's button once there is a
-   * row), it goes to `instead`, else to the page's heading.
-   */
-  const restoreFocus = (event: Event) => {
-    event.preventDefault()
-    const from = opener.current
-    const next = from?.isConnected
-      ? from
-      : fallback.current
-        ? document.querySelector<HTMLElement>(fallback.current)
-        : null
-    ;(next ?? document.getElementById('page-title'))?.focus({ preventScroll: true })
-  }
-  return { layer, open, show, close, done, restoreFocus }
-}
+type Layer = { kind: 'create'; tokenKind: DashToken['kind'] } | { kind: 'revoke'; token: DashToken }
 
 function Skeleton() {
   return (
@@ -246,7 +200,7 @@ function TokenTable({
 export function Tokens({ me }: { me: MeResponse }) {
   const tokens = useTokens()
   const online = useOnline()
-  const layers = useLayers()
+  const layers = useLayers<Layer>()
   const owner = (me.member?.role ?? 'owner') === 'owner'
   const words = copy.tokens
   const personal = tokens.data?.tokens.filter((t) => t.kind === 'pat') ?? []

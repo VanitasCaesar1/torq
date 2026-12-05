@@ -35,6 +35,7 @@ export function gzipSize(path: string): number {
 export const SCREENS: Record<string, string[]> = {
   '/sign-in': ['index.html', 'src/routes/sign-in.tsx'],
   '/claim/:link': ['index.html', 'src/routes/claim.tsx'],
+  '/invite/:link': ['index.html', 'src/routes/claim.tsx'],
   '/': ['index.html'],
   '/p/:appId': ['index.html'],
   '/p/:appId/:platform/:channel': ['index.html', 'src/routes/channel.tsx'],

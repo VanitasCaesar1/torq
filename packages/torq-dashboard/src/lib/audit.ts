@@ -59,6 +59,18 @@ export function sentence(entry: AuditEntry): string {
       const role = text(d.role)
       return role ? copy.audit.joinedAs(role) : copy.audit.other['member.joined']!
     }
+    case 'member.invited': {
+      const role = text(d.role)
+      return role ? copy.audit.invitedAs(role) : copy.audit.other['member.invited']!
+    }
+    case 'member.role': {
+      const role = text(d.to)
+      return role ? copy.audit.madeRole(role) : copy.audit.other['member.role']!
+    }
+    case 'member.removed': {
+      const name = text(d.name)
+      return name ? copy.audit.removedMember(name) : copy.audit.other['member.removed']!
+    }
     default:
       return copy.audit.other[entry.action] ?? entry.action
   }

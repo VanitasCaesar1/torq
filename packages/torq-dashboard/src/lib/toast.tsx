@@ -69,9 +69,14 @@ function View({
   )
 }
 
-function show(message: string, options: { action?: Action; error?: boolean }) {
+function show(message: string, options: { action?: Action; error?: boolean; onClose?: () => void }) {
   const duration = options.error ? Infinity : options.action ? motion.toastLifeAction : motion.toastLife
-  const id = sonner.custom((toastId) => <View id={toastId} message={message} {...options} />, { duration })
+  const { onClose, ...view } = options
+  const id = sonner.custom((toastId) => <View id={toastId} message={message} {...view} />, {
+    duration,
+    onDismiss: onClose,
+    onAutoClose: onClose,
+  })
   if (options.action) {
     const entry = { id, run: options.action.onAction }
     undoStack.push(entry)
@@ -86,8 +91,11 @@ function show(message: string, options: { action?: Action; error?: boolean }) {
 export const toast = {
   /** "Copied". A plain status toast. */
   show: (message: string) => show(message, {}),
-  /** "Paused at 10%." with `Unpause…`, or "Resolved #12." with `Undo`. */
-  withAction: (message: string, action: Action) => show(message, { action }),
+  /**
+   * "Paused at 10%." with `Unpause…`, or "Resolved #12." with `Undo`. `onClose` runs when the toast has gone, by its own
+   * timer or because someone closed it (also after its action ran): a change that waits for the Undo is sent there.
+   */
+  withAction: (message: string, action: Action, onClose?: () => void) => show(message, { action, onClose }),
   /** A failure. It stays until it is dismissed. */
   error: (message: string) => show(message, { error: true }),
   dismiss: (id?: string | number) => sonner.dismiss(id),

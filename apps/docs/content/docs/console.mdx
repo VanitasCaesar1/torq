@@ -1,9 +1,9 @@
 ---
 title: Console
-description: "Sign in with a passkey, read a release's numbers, change a release from the console, work the inbox, and read the audit log."
+description: "Sign in with a passkey, read a release's numbers, change a release from the console, work the inbox, manage members and passkeys, and read the audit log."
 ---
 
-The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can do in it today: sign in, read projects, channels and releases, raise, pause, stop and roll back a release, work the inbox of alerts, and read the audit log. Publishing still goes through the CLI.
+The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can do in it today: sign in, read projects, channels and releases, raise, pause, stop and roll back a release, work the inbox of alerts, invite members, manage passkeys, and read the audit log. Publishing still goes through the CLI.
 
 Run `torq console open` to open it. The address is the `console` value in `torq.json`.
 
@@ -21,7 +21,7 @@ The first person to open a claim link becomes the owner.
 bunx torq console claim
 ```
 
-The command prints a link. It works once and expires after 15 minutes. Open it, type your name, and choose **Create a passkey**. After that you are signed in and on the Projects page. Once an owner with a passkey exists, `claim` is refused: use a recovery link, or an invite from an owner.
+The command prints a link. It works once and expires after 15 minutes. Open it, type your name, and choose **Create a passkey**. After that you are signed in and on the Projects page. Once an owner with a passkey exists, `claim` is refused: use a recovery link, or an invite from an owner (see [Settings → Members](#settings--members)).
 
 ## Recover access
 
@@ -214,4 +214,42 @@ The release page's **Audit** panel shows that release's five newest rows, and **
 
 Every member can read **Settings → Deployment**. It shows the deployment's name, the console's address, the versions and schema of the console Worker and the device Worker, and when checks last ran. A device Worker that is behind the console says so, with the command to run: `torq deploy`.
 
-Settings lists only the sections your role can open. A viewer sees Tokens, Audit and Deployment. An owner also sees Checks. The other sections for owners arrive with the screens that use them.
+An owner also gets **Rename…** beside the name. It asks for a name of 1 to 60 characters, shown in the console and in notifications, and saves it as "Renamed to Acme." The rename is in [Settings → Audit](#settings--audit). Saving the name you already have closes the dialog and sends nothing.
+
+Settings lists only the sections your role can open. A viewer sees Passkeys, Tokens, Audit and Deployment. An owner also sees Members and Checks. The other sections for owners arrive with the screens that use them.
+
+## Settings → Members
+
+Owners manage who can sign in in **Settings → Members**. It lists each member with their role, how many passkeys they have and when they were last seen, and below that the invites that haven't been used. On a phone each row is a card.
+
+A role is one of three:
+
+| Role | Can |
+| --- | --- |
+| Viewer | Read everything. |
+| Releaser | Publish, raise, pause, stop and roll back. |
+| Owner | Do all of that, and manage members, tokens and settings. |
+
+**Invite member…** asks for a role, which starts on Viewer, and makes an invite link. The console shows the link once, in a read-only field with **Copy link**, and says "Works once. Expires in 7 days." It keeps no copy: the server stores only a hash of it, so a lost link can't be shown again, only revoked and made again. Escape and a click outside don't close this dialog, so a stray key can't throw the link away. Press **Done** when you have copied it. Send the link to the person yourself.
+
+The pending invites show their role, who made them and when they expire. **Revoke** removes the row at once and shows a toast with **Undo**. The request is sent when the toast closes, when you revoke another invite, or when you leave the page. If it fails, the row comes back with an error.
+
+Changing a member's role is the **Role** control on their row. It opens a dialog that says what the new role can do, and the role changes only when you confirm. **Remove {name}…** is in the row's **…** menu. A removed member can't sign in, loses their personal tokens, and their unused invites are revoked. This can't be undone.
+
+A deployment always has at least one owner. The last owner's role and **Remove** are off, with the reason in their tooltip, and the server refuses the change with a conflict if two owners race. You can't remove yourself: ask another owner. If a member was already removed when you confirm, the console reloads the list and says so.
+
+Members and invites are in [Settings → Audit](#settings--audit) as "Invited a releaser", "Made a member an owner" and "Removed {name}". The row for a role change names no member, because the audit log keeps only the member's id.
+
+### The invite page
+
+An invite link opens a page that says who invited you and as what: "Sam invited you as a releaser." Choose **Create a passkey**, name yourself, confirm with your fingerprint, face or device PIN, and you are signed in with that role. The link is spent. If you open the link while you are already signed in, the page says who you are signed in as and does not spend the invite. An expired, used or unknown link shows one sentence, and does not say which of the three it was.
+
+## Settings → Passkeys
+
+Every member has **Settings → Passkeys**. It lists your passkeys, each with when it was added and when it was last used. A member can have up to 10.
+
+**Add a passkey** asks your device for a new one. Cancelling the prompt changes nothing. **Remove** asks first, and the passkey stops working for sign-in. You can't remove your only passkey: the button is off, with the reason in its tooltip.
+
+Adding and removing a passkey need a recent passkey check, so a stolen session can't lock you out or add a key of its own. If the last check was more than five minutes ago, the console asks for one: confirm with a passkey you already have, and the change goes through. The check lasts five minutes, so a second change within that time doesn't ask again. Cancelling the check changes nothing.
+
+The account menu has a **Passkeys** item that opens this page, on a phone as well.
