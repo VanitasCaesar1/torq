@@ -1,18 +1,23 @@
 import { AlertDialog as AlertDialogPrimitive } from 'radix-ui'
 import type { ComponentProps } from 'react'
+import { X } from 'lucide-react'
+import { Icon } from '@/components/icon'
+import { copy } from '@/copy'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { dialogContentClass, scrimClass } from './dialog'
 
-/** For changes that reach devices: it has no close button, and a click outside doesn't dismiss it. */
+/** For changes that reach devices: a click outside doesn't dismiss it. It has no close button unless asked (`closeButton`). */
 export const AlertDialog = AlertDialogPrimitive.Root
 export const AlertDialogTrigger = AlertDialogPrimitive.Trigger
 
 export function AlertDialogContent({
   className,
+  children,
   size = 'md',
+  closeButton = false,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Content> & { size?: 'md' | 'lg' }) {
+}: ComponentProps<typeof AlertDialogPrimitive.Content> & { size?: 'md' | 'lg'; closeButton?: boolean }) {
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Overlay data-slot="alert-dialog-overlay" className={scrimClass} />
@@ -21,7 +26,21 @@ export function AlertDialogContent({
         data-raised=""
         className={cn(dialogContentClass, size === 'lg' && 'w-[560px]', className)}
         {...props}
-      />
+      >
+        {children}
+        {closeButton ? (
+          <AlertDialogPrimitive.Cancel asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={copy.actions.close}
+              className="absolute top-3 right-3 size-7 coarse:size-11"
+            >
+              <Icon icon={X} />
+            </Button>
+          </AlertDialogPrimitive.Cancel>
+        ) : null}
+      </AlertDialogPrimitive.Content>
     </AlertDialogPrimitive.Portal>
   )
 }

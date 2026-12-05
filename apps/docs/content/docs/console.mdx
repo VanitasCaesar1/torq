@@ -1,9 +1,9 @@
 ---
 title: Console
-description: "Sign in with a passkey, read a release's numbers, and what the failure rate comparison says."
+description: "Sign in with a passkey, read a release's numbers, change a release from the console, and read the audit log."
 ---
 
-The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can read in it today: sign-in, projects, channels, releases and Settings → Deployment. It changes nothing yet. Rollouts, pauses and rollbacks still go through the CLI.
+The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can do in it today: sign in, read projects, channels and releases, raise, pause, stop and roll back a release, and read the audit log. Publishing still goes through the CLI.
 
 Run `torq console open` to open it. The address is the `console` value in `torq.json`.
 
@@ -54,7 +54,52 @@ A release published today has no count yet: no device has reported it on a compl
 
 The charts show downloads, healthy first launches, active devices and the failure rate. Pick 7, 14, 30 or 90 days; the page opens on 7, and the address keeps your choice. Days are UTC. The last two days are drawn dashed on a hatched band labelled **Still arriving**: devices report late, so those counts keep growing. Hover or tap a day to see its numbers, and press **Show as table** to read them as text.
 
-Changes to the release appear above the charts as small marks on the day they happened: a rollout raised, a pause, a stop, a rollback, an alert opened or resolved. Marks that sit close together merge into a count. Hover one to see what changed, who did it and when.
+## Chart events
+
+Changes to the release appear above the charts as small marks on the day they happened: a rollout raised, a pause, an unpause, a stop, a re-enable, a rollback, an alert opened or resolved. The marks come from the audit log, so a change made from the console, the CLI or a check shows the same way. Marks that sit close together merge into a count. Hover one to see what changed, who did it and when. The tooltip lists up to five events and says how many more there are.
+
+From the keyboard, the first chart's marks are one tab stop: arrow keys move between them, `Home` and `End` jump to the first and last, and each mark's label reads the sentence, who and when. The other charts show the same marks and follow the cursor. **Show as table** adds an Events column with each day's changes. Only the newest 200 events in the range are drawn, and the chart says when older ones are left out.
+
+## Change a release
+
+A release page has its actions at the top right, and a bar at the bottom of the screen. On a phone the bar is always there. On a wider screen it appears once the page has scrolled past the buttons at the top, and holds the same buttons. Which ones show depends on the release's state.
+
+| State | Actions |
+| --- | --- |
+| Rolling out | **Stop release…**, **Pause rollout…**, **Raise rollout…** |
+| Rolling out, with an open alert | **Stop release…** and **Pause rollout…** (the primary one). **Raise rollout…** moves into the **…** menu. |
+| Live at 100% | **Stop release…** |
+| Paused | **Stop release…**, **Raise rollout…**, **Unpause rollout…** (the primary one, unless an alert is open). At 100% there is nothing to raise, so **Raise rollout…** is left out. |
+| Stopped | **Re-enable release…** |
+
+**Copy release id** is always in the **…** menu. **Roll back…** is there too when the channel has another enabled release. The channel page has **Roll back…** as well, and hides it when the channel has no enabled release. Viewers can read everything and cannot change anything: the buttons are off, and hovering one says who can use it. On a phone the **Actions…** sheet says it in a line instead. They are off while you are offline too.
+
+Every action opens a dialog (a sheet from the bottom on a phone) that says what will happen before you confirm. Nothing changes on the page until the server has answered.
+
+| Action | What it does |
+| --- | --- |
+| Raise rollout | Moves the rollout up to a percentage you pick: 25%, 50%, 100% or anything between with the slider. The slider stops at the current value, because a rollout only goes up. On a paused release the dialog says the change takes effect when you unpause. |
+| Pause rollout | Keeps the devices that already have the release on it and gives it to no new device. A toast says **Paused at 10%.** and has **Unpause…** for eight seconds. It unpauses the release that was paused, even if you have opened another release since. |
+| Unpause rollout | Lets new devices get the release again. The dialog opens on **Cancel**. When an alert is open it says so, and when the failure-rate check paused the release it says that the check won't pause it again. |
+| Stop release | Turns the release off. Devices move off it on their next launch, to the next release they qualify for or to the bundle in the store build. |
+| Re-enable release | Turns a stopped release back on at its stored percentage. Re-enabling a paused release also unpauses it. |
+| Roll back | Stops the newest release, or makes a specific release live, or sends every device back to the store build. Nothing is chosen at first and the button stays off until you choose. Stopping the newest release stops the one the button names, even if a newer release is published while the dialog is open. |
+
+### The estimates
+
+Each dialog says how many devices the change touches, for example "Up to about 1,200 more devices can get this release on their next launch." The number comes from active devices on the latest complete UTC day, and the dialog says which day. Above 1,000 it is rounded to two significant figures. It is an estimate: devices send counts late, so recent days change. A release that is newer than that day has no count yet, and its dialog says **There is no count yet** instead of a number.
+
+### Type to confirm
+
+When a change touches more than 1,000 devices, or more than half of the channel's active devices, or when the number is unknown, Stop and Roll back ask you to type the channel, for example `ios/production`, before the red button turns on. On a phone, once you have typed anything, the sheet stays open until you choose **Cancel**: Escape, a tap outside and dragging it down do nothing, so a stray gesture can't lose what you typed.
+
+### Safeguards on the phone
+
+The bar's button changes with the release's state, for instance from **Actions…** to **Unpause rollout…** after a pause. For 400 ms after any change, taps on it do nothing and show no press, so a tap meant for the old button can't land on the new one. **Stop release…** is never the bar's own button: it is in the **Actions…** sheet.
+
+A sheet's buttons stay above the on-screen keyboard while you type.
+
+If another member changed the release while your dialog was open, the server answers with a conflict. The console reloads the release, tells you what happened and closes the dialog. A rollout can't go down: a raise that is lower than the stored value is refused the same way.
 
 ## The comparison
 
@@ -72,8 +117,14 @@ The points are the difference of the two unrounded rates, shown with one decimal
 
 The failure rate chart draws the previous release as a thin grey line across the same 14 days. It is a level, not a daily series, because the previous release's daily counts are too small to draw. Its label above the chart gives its rate and links to it.
 
+## Settings → Audit
+
+Every change is in **Settings → Audit**, newest first, 50 rows at a time. Each row says when, who, what, and what it was on: a release (its id, linking to its page, and its channel) or the name of a token. Who is a member (with their initials), a token or the admin token in monospace, or the check that made the change, such as **Failure-rate check**. **Load older** fetches the next 50. Every member can read it. On a phone each row is a card.
+
+The release page's **Audit** panel shows that release's five newest rows, and **View all** opens Settings → Audit with a **Release** chip above the table. Press its **x** to clear the filter. Only changes are logged, not reads.
+
 ## Settings → Deployment
 
 Every member can read **Settings → Deployment**. It shows the deployment's name, the console's address, the versions and schema of the console Worker and the device Worker, and when checks last ran. A device Worker that is behind the console says so, with the command to run: `torq deploy`.
 
-Settings lists only the sections your role can open. A viewer sees Deployment. Sections for owners arrive with the screens that use them.
+Settings lists only the sections your role can open. A viewer sees Audit and Deployment. Sections for owners arrive with the screens that use them.

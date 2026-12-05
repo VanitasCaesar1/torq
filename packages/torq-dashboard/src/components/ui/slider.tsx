@@ -15,11 +15,14 @@ export function Slider({
   value,
   onValueChange,
   'aria-label': ariaLabel,
+  valueText,
   ...props
 }: Omit<ComponentProps<typeof SliderPrimitive.Root>, 'value' | 'onValueChange'> & {
   floor?: number
   value: number
   onValueChange: (value: number) => void
+  /** What a screen reader says for the value, such as "50%, about 2,300 more devices". */
+  valueText?: string
 }) {
   const share = ((floor - min) / (max - min)) * 100
   return (
@@ -42,6 +45,8 @@ export function Slider({
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         aria-label={ariaLabel}
+        aria-valuemin={floor}
+        aria-valuetext={valueText}
         className={cn(
           'block size-5 rounded-[10px] border border-rule-strong bg-popover shadow-menu',
           'transition-transform duration-(--dur-base) ease-(--ease-enter) active:scale-(--press-scale) active:duration-(--dur-fast) motion-reduce:active:scale-100',

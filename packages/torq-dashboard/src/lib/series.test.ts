@@ -47,6 +47,7 @@ describe('series', () => {
       actorName: null,
       action: 'release.paused',
       target: 'r',
+      channel: null,
       detail: null,
     })
     expect(

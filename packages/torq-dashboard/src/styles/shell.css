@@ -156,6 +156,12 @@
       padding: 24px 24px 64px;
     }
   }
+  /* A page with the action bar keeps its last content clear of it: 64 px for the bar, then the usual 64. */
+  @media (max-width: 639.98px) {
+    .page:has([data-slot='action-bar']) {
+      padding-bottom: calc(128px + env(safe-area-inset-bottom));
+    }
+  }
 
   /* ---------- The hatch: "fixed, or not final yet" ---------- */
   .hatch {
@@ -227,6 +233,16 @@
     .actionbar {
       display: none;
     }
+    /* From 640 px the bar shows once the page's own actions have scrolled out of view. */
+    .actionbar[data-scrolled] {
+      display: flex;
+      justify-content: flex-end;
+      padding-inline: max(24px, calc((100vw - 1280px) / 2 + 24px));
+    }
+  }
+  /* A sheet puts its confirm button in exactly the bar's primary box, so the bar is bare under the scrim. */
+  [data-layer] .actionbar [data-bar-more] {
+    display: none !important;
   }
 }
 

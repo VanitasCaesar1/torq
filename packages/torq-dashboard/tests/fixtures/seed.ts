@@ -253,6 +253,17 @@ const audit: Audit[] = [
   },
 ]
 
+/** The SQL that puts the releases and the audit log back as the fixture made them, after a test changed them. */
+export function resetSql(): string {
+  const out = releases.map(
+    (r) =>
+      `UPDATE releases SET rollout_percent = ${r.percent}, enabled = ${r.enabled ? 1 : 0}, paused = 0, updated_at = NULL ` +
+      `WHERE id = ${q(r.id)};`,
+  )
+  out.push(`DELETE FROM audit WHERE id > ${audit.length};`)
+  return out.join('\n')
+}
+
 /** The SQL for the whole fixture. */
 export function seedSql(): string {
   const out: string[] = []
@@ -319,7 +330,8 @@ export function seedSql(): string {
   for (const [release, d, event, reason, count] of stats) {
     insert('stats', { release_id: release, day: d, event, reason, count })
   }
-  for (const a of audit) {
+  // Rows get their ids in the order they are written, as real ones do: oldest first.
+  for (const a of [...audit].sort((x, y) => x.at.localeCompare(y.at))) {
     insert('audit', { at: a.at, actor: a.actor, action: a.action, target: a.target, detail: JSON.stringify(a.detail) })
   }
   return `${out.join('\n')}\n`

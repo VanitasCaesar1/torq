@@ -1,3 +1,11 @@
+import { formatInt } from '@/lib/format'
+
+/** `1 device`, `2,300 devices`. */
+const devices = (n: number) => `${formatInt(n)} ${n === 1 ? 'device' : 'devices'}`
+
+/** Picks the verb for a count: `move` for many, `moves` for one. */
+const verb = (n: number, many: string, one: string) => (n === 1 ? one : many)
+
 /**
  * Every string the console shows, in one place, to review against the Terms table (docs/designs/dashboard.md) and to
  * translate later. Version 1 is English only. Sentence case, verbs on buttons, no exclamation marks. Labels that open
@@ -99,6 +107,13 @@ export const copy = {
       deployment: 'the deployment',
     },
     networkLine: 'The network is down, or the server didn’t answer.',
+    /** The server's own message as a sentence: a capital first letter and one full stop. */
+    serverSentence: (message: string) => {
+      const text = message.trim()
+      if (text === '') return text
+      const sentence = text.charAt(0).toUpperCase() + text.slice(1)
+      return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`
+    },
   },
 
   projects: {
@@ -231,7 +246,48 @@ export const copy = {
     alertOpened: (number: number | null, reopened: boolean) =>
       `Alert ${number === null ? '' : `#${number} `}${reopened ? 'reopened' : 'opened'}`,
     alertResolved: (number: number | null) => `Alert ${number === null ? '' : `#${number} `}resolved`,
+    replied: (number: number) => `Replied to #${number}`,
+    tokenCreated: (label: string | null) => (label ? `Created the token ${label}` : 'Created a token'),
+    tokenRevoked: (label: string | null) => (label ? `Revoked the token ${label}` : 'Revoked a token'),
+    joinedAs: (role: string) => `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     empty: 'Nothing has changed on this release.',
+    // The rest of the sentences (Settings → Audit). Items, members, tokens and settings come with their own screens, and
+    // their rows read as these until then.
+    other: {
+      'item.updated': 'Changed an item',
+      'item.reply': 'Replied to an item',
+      'feedback.erased': 'Erased an install’s reports',
+      'project.updated': 'Changed a project',
+      'announcement.created': 'Published an announcement',
+      'announcement.ended': 'Ended an announcement',
+      'member.invited': 'Invited a member',
+      'member.invite_revoked': 'Revoked an invite',
+      'member.joined': 'Joined',
+      'member.role': 'Changed a role',
+      'member.removed': 'Removed a member',
+      'owner.claimed': 'Claimed the deployment',
+      'owner.recovered': 'Recovered the deployment',
+      'passkey.added': 'Added a passkey',
+      'passkey.removed': 'Removed a passkey',
+      'token.created': 'Created a token',
+      'token.revoked': 'Revoked a token',
+      'settings.changed': 'Changed settings',
+      'check_settings.changed': 'Changed check settings',
+      'alert_target.changed': 'Changed a notification target',
+      'alert_target.updated': 'Changed a notification target',
+    } as Record<string, string>,
+  },
+
+  auditLog: {
+    columns: { when: 'When', who: 'Who', what: 'What', on: 'On' },
+    chip: 'Release',
+    clearFilter: 'Clear filter',
+    loadOlder: 'Load older',
+    loadingOlder: 'Loading…',
+    empty: { title: 'Nothing logged yet', line: 'Changes to releases, members and settings appear here.' },
+    emptyFiltered: { title: 'Nothing logged for this release', line: 'Changes to it appear here.' },
+    removedMember: 'removed member',
+    table: 'Audit log',
   },
 
   settings: {
@@ -316,5 +372,142 @@ export const copy = {
     resolved: (number: number) => `Resolved #${number}.`,
     inviteRevoked: 'Invite revoked.',
     unpause: 'Unpause…',
+    unpausedAt: (percent: number) => `Unpaused at ${percent}%.`,
+    reenabledAt: (percent: number) => `Re-enabled at ${percent}%.`,
+    stopped: 'Stopped.',
+    stoppedId: (id: string) => `Stopped ${id}.`,
+    rolledBackTo: (id: string) => `Rolled back to ${id}.`,
+    rolledBackToStore: 'Rolled back to the store build.',
+  },
+
+  /** Release actions, their dialogs and sheets (docs/designs/dashboard.md, Dialogs and changes). */
+  act: {
+    labels: {
+      stop: 'Stop release…',
+      pause: 'Pause rollout…',
+      raise: 'Raise rollout…',
+      unpause: 'Unpause rollout…',
+      enable: 'Re-enable release…',
+      rollback: 'Roll back…',
+      copy: 'Copy release id',
+    },
+    more: 'More actions',
+    actions: 'Actions…',
+    actionsTitle: 'Actions',
+    actionsBar: 'Release actions',
+    /** Why a control is disabled: the member's role can't use it. */
+    roleSheet: 'Releasers and owners can change a release.',
+    roleTip: {
+      stop: 'Releasers and owners can stop a release.',
+      pause: 'Releasers and owners can pause a rollout.',
+      raise: 'Releasers and owners can raise a rollout.',
+      unpause: 'Releasers and owners can unpause a rollout.',
+      enable: 'Releasers and owners can re-enable a release.',
+      rollback: 'Releasers and owners can roll back.',
+    },
+    offlineTip: 'You’re offline.',
+
+    footnote: (day: string) =>
+      `Based on active devices on ${day} (UTC). Devices send counts late, so recent days change.`,
+    noCount: (day: string) => `This release is newer than ${day} (UTC), so there is no count yet.`,
+    noCountMany: (day: string) => `A release in this rollback is newer than ${day} (UTC), so there is no count yet.`,
+    alertRow: (number: number, rate: string, interval: string) =>
+      `Alert #${number} is open: failure rate ${rate} (${interval}).`,
+    /**
+     * `when` is `formatRelative`'s answer: "now", "14 min. ago", "yesterday" or, after a week, "3 Dec". The design's
+     * sentence is "paused this 14 min. ago"; a date can't follow "this", so it reads "paused this release on 3 Dec".
+     */
+    autoPaused: (when: string) => {
+      const at =
+        when === 'now'
+          ? 'this just now'
+          : when === 'yesterday' || when.endsWith('ago')
+            ? `this ${when}`
+            : `this release on ${when}`
+      return `The failure-rate check paused ${at}. It won’t pause it again.`
+    },
+    alertOpen: (number: number) => `Alert #${number} is open.`,
+    typeLabel: 'Type',
+    typeLabelAfter: 'to confirm',
+    typeFirst: (name: string) => `Type ${name} first.`,
+    typeMatches: 'Matches',
+
+    raise: {
+      title: 'Raise rollout',
+      current: (percent: number) => `Current ${percent}%`,
+      slider: 'Rollout percent',
+      valueText: (percent: number, more: string | null) => (more === null ? `${percent}%` : `${percent}%, ${more}`),
+      moreDevices: (n: number) => `about ${formatInt(n)} more ${n === 1 ? 'device' : 'devices'}`,
+      preset: (percent: number) => `${percent}%`,
+      presets: 'Presets',
+      paused: 'Takes effect when you unpause.',
+      confirm: (percent: number) => `Raise to ${percent}%`,
+      busy: 'Raising…',
+      failed: 'Couldn’t raise.',
+      stale: 'The rollout is already higher than that. A rollout only goes up.',
+    },
+    pause: {
+      title: (percent: number) => `Pause rollout at ${percent}%?`,
+      confirm: 'Pause rollout',
+      busy: 'Pausing…',
+      failed: 'Couldn’t pause.',
+      noNew: ' No new device gets it.',
+    },
+    unpause: {
+      title: (percent: number) => `Unpause rollout at ${percent}%?`,
+      confirm: 'Unpause rollout',
+      busy: 'Unpausing…',
+      failed: 'Couldn’t unpause.',
+      none: 'Every device in its rollout already has it. New devices can get it again.',
+      noCountTail: ' New devices can get it again.',
+    },
+    enable: {
+      title: 'Re-enable release?',
+      confirm: 'Re-enable release',
+      busy: 'Re-enabling…',
+      failed: 'Couldn’t re-enable.',
+      goesLive: (percent: number, alsoUnpauses: boolean) =>
+        `It goes live at ${percent}%.${alsoUnpauses ? ' Re-enabling also unpauses it.' : ''}`,
+      instead: 'Devices in',
+      insteadAfter: '’s rollout get that one instead.',
+    },
+    stop: {
+      title: 'Stop release?',
+      confirm: 'Stop release',
+      busy: 'Stopping…',
+      failed: 'Couldn’t stop.',
+    },
+    rollback: {
+      title: 'Roll back',
+      nowLabel: 'now',
+      newest: 'Stop the newest release',
+      newestLine: 'Devices on it move to the next release their binary can run.',
+      specific: 'A specific release',
+      specificLine: 'Choose an enabled release.',
+      specificPicked: 'Release to roll back to',
+      choose: 'Choose a release',
+      store: 'Store build',
+      storeLine: (n: number) => `About ${devices(n)} ${verb(n, 'go', 'goes')} back to it.`,
+      aboutDevices: (n: number) => `About ${devices(n)} ${verb(n, 'are', 'is')} on it.`,
+      aboutDevicesTo: (n: number) => `About ${devices(n)} ${verb(n, 'move', 'moves')} to it.`,
+      group: 'What to roll back to',
+      confirmNewest: (id: string) => `Stop ${id}`,
+      confirmTo: (id: string) => `Roll back to ${id}`,
+      confirmStore: 'Roll back to the store build',
+      chooseFirst: 'Choose an option first.',
+      busy: 'Rolling back…',
+      failed: 'Couldn’t roll back.',
+    },
+    sentence: {
+      stop: {
+        before: (n: number) => `About ${devices(n)} ${verb(n, 'move', 'moves')} off it on their next launch, to `,
+        mid: ' where they are in its rollout, otherwise to the bundle in the store build.',
+        store: 'the bundle in the store build.',
+      },
+      raise: (n: number) =>
+        `Up to about ${formatInt(n)} more ${n === 1 ? 'device' : 'devices'} can get this release on their next launch.`,
+      pause: (n: number) => `About ${devices(n)} ${verb(n, 'keep', 'keeps')} it. No new device gets it.`,
+      enable: (n: number) => `Up to about ${devices(n)} can get this release again on their next launch.`,
+    },
   },
 } as const
