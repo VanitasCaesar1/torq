@@ -1,5 +1,6 @@
 import { commandHelp, parseCommand, topLevelHelp } from "./args";
 import { realBuildDeps, type BuildDeps } from "./bundle/build";
+import { runAnnounce } from "./commands/announce";
 import { runChecks } from "./commands/checks";
 import { runFeedback } from "./commands/feedback";
 import { openInBrowser, runConsole } from "./commands/console";
@@ -81,6 +82,9 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break;
       case "feedback":
         await runFeedback(ctx, parsed);
+        break;
+      case "announce":
+        await runAnnounce(ctx, parsed);
         break;
     }
     return 0;
