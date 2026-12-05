@@ -63,6 +63,33 @@ export class ConsoleApi {
   }
 }
 
+/** The inbox routes, on the same console: list items, and change one's state. */
+export class InboxApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  private call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return callServer<T>(this.console, this.token, this.doFetch, path, init);
+  }
+
+  /** Items in one state (or any), newest first. */
+  async list(query: { state?: string; appId?: string }): Promise<ItemsResponse["items"]> {
+    const params = new URLSearchParams({ limit: "100" });
+    if (query.state !== undefined) params.set("state", query.state);
+    if (query.appId !== undefined) params.set("appId", query.appId);
+    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items;
+  }
+
+  /** `POST /v1/dash/items/:appId/:number` with a new state. */
+  async setState(appId: string, number: number, state: "acknowledged" | "resolved"): Promise<ItemResponse["item"]> {
+    const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state }) };
+    return (await this.call<ItemResponse>(`/v1/dash/items/${encodeURIComponent(appId)}/${number}`, init)).item;
+  }
+}
+
 /** The feedback routes, on the same console. Each takes the app id, which the CLI reads from torq.json or `--app`. */
 export class FeedbackApi {
   constructor(

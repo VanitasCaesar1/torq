@@ -12,6 +12,8 @@ export interface CommandSpec {
   notes?: readonly string[];
   /** A command with subcommands (`torq console claim`) names the next word; each has its own options and positionals. */
   subcommands?: Record<string, CommandSpec>;
+  /** The subcommand that runs when none is named (`torq inbox` lists). It also takes the options of its own. */
+  defaultSubcommand?: string;
   /**
    * Set on a command that takes a secret on standard input. Any argument but `--help` is refused with this text, which
    * never repeats what was typed: the parser's own message would print a key that was passed by mistake.
@@ -155,6 +157,42 @@ export const COMMANDS = {
       },
     },
   },
+  inbox: {
+    usage: "torq inbox [--state <s>] [--app <id>] [--json]",
+    summary: "List the console's inbox, or acknowledge or resolve an item",
+    options: {},
+    positionals: 0,
+    defaultSubcommand: "list",
+    notes: [
+      "An item's number counts up per app, so ack and resolve take the app from --app, or else from torq.json.",
+      "The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token.",
+    ],
+    subcommands: {
+      list: {
+        usage: "torq inbox [--state open|acknowledged|resolved|all] [--app <id>] [--json]",
+        summary: "List alerts, reminders and feedback reports, newest first",
+        notes: [
+          "--state   one state, or all of them. Without it the list holds what the console's Open view holds: open and acknowledged items.",
+          "--app     only this app's items. An item about the deployment itself has the app id *.",
+          "--json    print the items as JSON",
+        ],
+        options: { state: { type: "string" }, app: { type: "string" }, json: { type: "boolean" } },
+        positionals: 0,
+      },
+      ack: {
+        usage: "torq inbox ack <n> [--app <id>]",
+        summary: "Acknowledge an item: it stays quiet for 24 hours",
+        options: { app: { type: "string" } },
+        positionals: 1,
+      },
+      resolve: {
+        usage: "torq inbox resolve <n> [--app <id>]",
+        summary: "Resolve an item. A check that still finds the condition reopens it after 24 hours",
+        options: { app: { type: "string" } },
+        positionals: 1,
+      },
+    },
+  },
   feedback: {
     usage: "torq feedback <list|show|export|erase>",
     summary: "Read what app users sent, export one report, or erase an install's reports",
@@ -273,13 +311,21 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
   let spec = top;
   if (top.subcommands) {
     const [word, ...after] = rest;
-    if (word === undefined || word === "--help" || word === "-h") return { command: name, subcommand: null, help: true, values: {}, positionals: [] };
-    if (!Object.hasOwn(top.subcommands, word)) {
-      throw new CliError(`unknown subcommand "${word}". Usage: ${top.usage}`);
+    const asksHelp = word === "--help" || word === "-h";
+    const fallback = top.defaultSubcommand;
+    if (fallback !== undefined && !asksHelp && !(asked && word === undefined) && (word === undefined || word.startsWith("-"))) {
+      // `torq inbox --state open`: the default subcommand, with every word still to parse.
+      subcommand = fallback;
+      spec = top.subcommands[fallback] as CommandSpec;
+    } else {
+      if (word === undefined || asksHelp) return { command: name, subcommand: null, help: true, values: {}, positionals: [] };
+      if (!Object.hasOwn(top.subcommands, word)) {
+        throw new CliError(`unknown subcommand "${word}". Usage: ${top.usage}`);
+      }
+      subcommand = word;
+      spec = top.subcommands[word] as CommandSpec;
+      rest = after;
     }
-    subcommand = word;
-    spec = top.subcommands[word] as CommandSpec;
-    rest = after;
   }
 
   if (spec.noArguments !== undefined && rest.some((word) => word !== "--help" && word !== "-h")) {
