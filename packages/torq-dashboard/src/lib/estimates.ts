@@ -1,5 +1,4 @@
 import type { ReleaseListItem, ReleasesResponse } from 'torq-protocol'
-import { noCount } from '@/lib/compare'
 
 /**
  * Device-count estimates in confirmations (docs/designs/dashboard.md, D18). Everything here is computed in the browser
@@ -24,10 +23,13 @@ export function basisOf(data: ReleasesResponse | undefined): Basis | null {
   }
 }
 
-/** `A(r)`: about the number of devices running r, or null while there is no count (the release is newer than the day). */
+/**
+ * `A(r)`: about the number of devices running r. It is null only while there is no count because the release was
+ * published after the day (D18). An older release nobody ran that day has a count of 0.
+ */
 export function devicesOn(basis: Basis, release: ReleaseListItem): number | null {
-  if (noCount(release.summary, release.createdAt) || release.summary.adoptionPercent === null) return null
-  return Math.round((release.summary.adoptionPercent / 100) * basis.total)
+  if (release.createdAt.slice(0, 10) > basis.day) return null
+  return Math.round(((release.summary.adoptionPercent ?? 0) / 100) * basis.total)
 }
 
 /** Two significant figures above 1,000 ("about 2,300"). Smaller numbers are shown as they are. */
