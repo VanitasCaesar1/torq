@@ -26,3 +26,6 @@ export function Link({ href, onClick, ...props }: ComponentProps<'a'> & { href: 
   }
   return <a href={href} onClick={go} {...props} />
 }
+
+/** A link inside a sentence: underlined, so it doesn't rely on its colour alone (WCAG 1.4.1). */
+export const inlineLink = 'text-link underline decoration-1 underline-offset-[3px]'
