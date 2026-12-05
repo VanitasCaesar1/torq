@@ -121,6 +121,11 @@ test("deploy creates resources, deploys both Workers in order and prints both bl
     compatibility_date: "2026-11-01",
     d1_databases: [{ binding: "DB", database_name: "torq", database_id: "uuid-1", migrations_dir: "migrations" }],
     r2_buckets: [{ binding: "BUNDLES", bucket_name: "torq-bundles" }],
+    ratelimits: [
+      { name: "FEEDBACK_INSTALL_LIMIT", namespace_id: "1002", simple: { limit: 5, period: 60 } },
+      { name: "FEEDBACK_IP_LIMIT", namespace_id: "1003", simple: { limit: 10, period: 60 } },
+      { name: "REPLIES_LIMIT", namespace_id: "1004", simple: { limit: 30, period: 60 } },
+    ],
   });
   const consoleConfig = JSON.parse(await Bun.file(join(root, ".torq/console/wrangler.jsonc")).text());
   expect(consoleConfig).toMatchObject({

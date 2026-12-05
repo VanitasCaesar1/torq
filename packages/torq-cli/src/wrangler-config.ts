@@ -35,9 +35,21 @@ export function parseDomain(value: string): string {
 
 /**
  * 30 requests per 60 seconds per IP and route on `/v1/auth/*`. The namespace ids are fixed numbers: 1001 is this one,
- * and the device Worker's feedback limits take the next ones (PR 21).
+ * and the device Worker's feedback limits take the next three.
  */
 export const AUTH_LIMIT = { name: 'AUTH_LIMIT', namespace_id: '1001', simple: { limit: 30, period: 60 } }
+
+/**
+ * The device Worker's limits on the feedback routes: 5 reports per 60 seconds per install id, 10 per 60 seconds per IP,
+ * and 30 reads of replies per 60 seconds per IP. The per-day limits live in the database, not here.
+ */
+export const FEEDBACK_INSTALL_LIMIT = {
+  name: 'FEEDBACK_INSTALL_LIMIT',
+  namespace_id: '1002',
+  simple: { limit: 5, period: 60 },
+}
+export const FEEDBACK_IP_LIMIT = { name: 'FEEDBACK_IP_LIMIT', namespace_id: '1003', simple: { limit: 10, period: 60 } }
+export const REPLIES_LIMIT = { name: 'REPLIES_LIMIT', namespace_id: '1004', simple: { limit: 30, period: 60 } }
 
 /**
  * The checks' cron trigger: every 15 minutes, 96 runs a day, one of the account's five free cron triggers. Only the
@@ -49,7 +61,10 @@ function routes(domain: string | undefined, host: (domain: string) => string): o
   return domain === undefined ? {} : { routes: [{ pattern: host(domain), custom_domain: true }] }
 }
 
-/** The device Worker: the code every app launch runs. It serves the launch, bundle and admin routes. */
+/**
+ * The device Worker: the code every app launch runs. It serves the launch, bundle, admin and feedback routes, and its
+ * three `ratelimits` bindings limit the feedback ones.
+ */
 export function deviceConfig(input: WranglerConfigInput): Record<string, unknown> {
   return {
     name: input.workerName,
@@ -64,6 +79,7 @@ export function deviceConfig(input: WranglerConfigInput): Record<string, unknown
       },
     ],
     r2_buckets: [{ binding: 'BUNDLES', bucket_name: input.bucketName }],
+    ratelimits: [FEEDBACK_INSTALL_LIMIT, FEEDBACK_IP_LIMIT, REPLIES_LIMIT],
     ...routes(input.domain, (domain) => domain),
   }
 }

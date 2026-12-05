@@ -8,13 +8,18 @@ const input = {
   bucketName: 'torq-bundles',
 }
 
-test('the device Worker has the database, the bucket and no Node compatibility, assets or service binding', () => {
+test('the device Worker has the database, the bucket, its three feedback limits and no Node compatibility, assets or service binding', () => {
   expect(deviceConfig(input)).toEqual({
     name: 'torq',
     main: 'worker.js',
     compatibility_date: '2026-11-01',
     d1_databases: [{ binding: 'DB', database_name: 'torq', database_id: 'db-1', migrations_dir: 'migrations' }],
     r2_buckets: [{ binding: 'BUNDLES', bucket_name: 'torq-bundles' }],
+    ratelimits: [
+      { name: 'FEEDBACK_INSTALL_LIMIT', namespace_id: '1002', simple: { limit: 5, period: 60 } },
+      { name: 'FEEDBACK_IP_LIMIT', namespace_id: '1003', simple: { limit: 10, period: 60 } },
+      { name: 'REPLIES_LIMIT', namespace_id: '1004', simple: { limit: 30, period: 60 } },
+    ],
   })
 })
 
@@ -49,10 +54,19 @@ test('both Workers use the same database and bucket, and only the console asks f
 })
 
 test('only the console Worker rate-limits sign-in, 30 a minute, in namespace 1001', () => {
-  expect(deviceConfig(input)).not.toHaveProperty('ratelimits')
   expect((consoleConfig(input) as { ratelimits: unknown }).ratelimits).toEqual([
     { name: 'AUTH_LIMIT', namespace_id: '1001', simple: { limit: 30, period: 60 } },
   ])
+  const device = (deviceConfig(input) as { ratelimits: { name: string }[] }).ratelimits
+  expect(device.map((limit) => limit.name)).not.toContain('AUTH_LIMIT')
+})
+
+test('the four limits have their own namespace ids', () => {
+  const all = [
+    ...(consoleConfig(input) as { ratelimits: { namespace_id: string }[] }).ratelimits,
+    ...(deviceConfig(input) as { ratelimits: { namespace_id: string }[] }).ratelimits,
+  ]
+  expect(all.map((limit) => limit.namespace_id)).toEqual(['1001', '1002', '1003', '1004'])
 })
 
 test('the console Worker is named after the device Worker', () => {
