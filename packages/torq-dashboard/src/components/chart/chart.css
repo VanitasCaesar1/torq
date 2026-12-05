@@ -392,8 +392,12 @@
   }
 
   @media (min-width: 640px) {
+    /* The keys take the room between the title and the actions and wrap inside it, so two keys stack on the right
+       instead of pushing "Show as table" onto a line of its own. */
     .chart-head .chart-keys {
       order: 1;
+      flex: 1 1 0;
+      min-width: 0;
       flex-direction: row;
       align-items: center;
       justify-content: flex-end;

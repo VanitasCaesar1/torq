@@ -27,6 +27,7 @@ import { sentence } from '@/lib/audit'
 import { niceAxis } from '@/lib/chart-math'
 import { counts, noCount } from '@/lib/compare'
 import { EMPTY, NBSP, formatRate, shortId } from '@/lib/format'
+import { eventItemHref } from '@/lib/items'
 import { usePage } from '@/lib/page'
 import { useIsPhone } from '@/lib/platform'
 import { RANGES, eventsIn, lastDays, parseRange } from '@/lib/series'
@@ -327,6 +328,7 @@ const SLOTS = ['--tq-series-1', '--tq-series-2', '--tq-series-3']
 
 /** Adoption by release: the three newest releases are coloured, older ones add up, the store build is dashed. */
 function AdoptionChart({
+  appId,
   data,
   releases,
   complete,
@@ -334,6 +336,7 @@ function AdoptionChart({
   toggle,
 }: {
   toggle: ReactNode
+  appId: string
   data: ChannelDaysResponse
   releases: ReleaseListItem[]
   complete: string
@@ -410,6 +413,7 @@ function AdoptionChart({
         events={events}
         group={group}
         laneTabbable
+        alertHref={eventItemHref(appId)}
         plotHeight={phone ? 200 : 280}
         endLabels={model.labels}
         stillRow={!phone}
@@ -618,6 +622,7 @@ export function Channel() {
             </Panel>
           ) : days.data ? (
             <AdoptionChart
+              appId={appId}
               data={days.data}
               releases={list}
               complete={releases.data?.activeOnDay.day ?? ''}
