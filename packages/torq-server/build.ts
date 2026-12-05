@@ -44,3 +44,25 @@ await rm("assets", { recursive: true, force: true });
 // The Vite manifest is for the budget script, not for visitors.
 await cp("../torq-dashboard/dist", "assets", { recursive: true, filter: (source) => !source.includes("/.vite") });
 console.log("copied the dashboard build to assets/");
+
+// The Docker entry runs under Bun, so it is built for Bun and keeps `bun:sqlite` as an import. It shares the handlers with
+// the Workers but is a separate bundle: nothing in `worker.js` or `console.js` imports it, which `size` checks.
+const bun = await Bun.build({
+  entrypoints: ["src/bun.ts"],
+  outdir: "dist",
+  naming: "bun.js",
+  target: "bun",
+  format: "esm",
+  minify: true,
+  define,
+});
+if (!bun.success) {
+  for (const log of bun.logs) console.error(log);
+  process.exit(1);
+}
+console.log("built dist/bun.js");
+
+// The console's files for the Docker image: the dashboard's build output, as the console Worker's `assets/` has it.
+await rm("dist/console", { recursive: true, force: true });
+await cp("../torq-dashboard/dist", "dist/console", { recursive: true, filter: (source) => !source.includes("/.vite") });
+console.log("copied the dashboard build to dist/console/");

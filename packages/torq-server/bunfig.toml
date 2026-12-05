@@ -1,0 +1,4 @@
+# `bun test` runs the Docker entry's tests in `test-bun/`. The Workers' tests are in `test/` and run in vitest.
+[test]
+root = "test-bun"
+preload = ["./test-bun/preload.ts"]

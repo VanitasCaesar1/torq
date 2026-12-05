@@ -1,0 +1,271 @@
+// The Docker entry (dashboard.md, "Docker"): one Bun process that serves what the device Worker and the console Worker
+// serve on Cloudflare, on one origin, over SQLite and a folder. The handlers are the Workers' own; this file only gives
+// them the bindings they expect:
+//
+//   DB, BUNDLES        `adapters/d1-sqlite.ts` over `<data>/torq.db`, and `adapters/r2-disk.ts` over `<data>/objects`
+//   ASSETS             the console's files, with the headers from its `_headers`
+//   *_LIMIT            in-memory limits with the same numbers as `wrangler-config.ts`
+//   cf-connecting-ip   set here, by the client IP rule
+//
+// It also runs the checks from a 15-minute timer (the Worker's cron), applies the migrations before it listens, and
+// sends notifications through the webhook guard.
+//
+// Nothing here is imported by `device.ts`, `console.ts` or `index.ts`, so the Worker bundles don't grow.
+import { Database } from 'bun:sqlite'
+import { existsSync, mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createGuardedFetch } from './adapters/guard'
+import { clientIp, withClientIp } from './adapters/client-ip'
+import { createD1 } from './adapters/d1-sqlite'
+import { migrate, type MigrateResult } from './adapters/migrate'
+import { createRateLimit } from './adapters/rate-limit-memory'
+import { createR2 } from './adapters/r2-disk'
+import { createStaticFiles } from './adapters/static-files'
+import { runChecks } from './checks/run'
+import consoleWorker, { SECURITY_HEADERS } from './console'
+import deviceWorker from './device'
+import type { ConsoleEnv, DeviceEnv } from './env'
+
+/** The checks run every 15 minutes, on the quarter hour, as the Worker's cron does. */
+export const CHECK_INTERVAL_MS = 15 * 60_000
+
+/** The routes the device Worker serves. Everything else, `/v1/health` included, is the console's. */
+const DEVICE_ROUTES = /^\/v1\/(launch|feedback|feedback\/replies|bundles\/[^/]+|admin\/.*)$/
+
+/** Cloudflare's request body limit on the free plan. */
+const MAX_BODY_BYTES = 100 * 1024 * 1024
+
+export interface ServerConfig {
+  /** The console's address as people type it, such as `https://torq.example.com`. The passkey relying party and the `Origin` check. */
+  publicUrl: string
+  adminToken: string
+  authSecret: string
+  /** Holds `torq.db`, `objects/` and `backups/`. */
+  dataDir: string
+  /** 0 picks a free port (the tests). */
+  port: number
+  trustProxy: boolean
+  /** `TORQ_DEV=1`: with a `localhost` public URL the cookies drop `Secure` and `__Host-`, as on a local Worker. */
+  dev: boolean
+  resendKey?: string
+  /** Launches per minute per IP; off when absent. */
+  launchLimit?: number
+  migrationsDir: string
+  consoleDir: string
+  /** False in the tests, which call `tick()` themselves. */
+  timer: boolean
+  log: (line: string) => void
+}
+
+export class ConfigError extends Error {}
+
+const first = (...folders: string[]) => folders.find((folder) => existsSync(folder))
+
+/** Reads the settings from the environment. `bundleDir` is where `bun.js` is: `/app` in the image, `dist/` in a build. */
+export function readConfig(env: Record<string, string | undefined>, bundleDir: string): ServerConfig {
+  const problems: string[] = []
+  const need = (name: string) => {
+    const value = env[name]?.trim()
+    if (!value) problems.push(`${name} is not set`)
+    return value ?? ''
+  }
+  const adminToken = need('TORQ_ADMIN_TOKEN')
+  const authSecret = need('TORQ_AUTH_SECRET')
+  let publicUrl = need('TORQ_PUBLIC_URL')
+  if (publicUrl) {
+    try {
+      const url = new URL(publicUrl)
+      if (
+        (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+        url.pathname !== '/' ||
+        url.search ||
+        url.hash ||
+        url.username
+      ) {
+        throw new Error('not an origin')
+      }
+      publicUrl = url.origin
+    } catch {
+      problems.push('TORQ_PUBLIC_URL must be an address such as https://torq.example.com, with no path')
+    }
+  }
+  const count = (name: string, fallback: number | undefined) => {
+    const text = env[name]?.trim()
+    if (!text) return fallback
+    const value = Number(text)
+    if (!Number.isInteger(value) || value < 0 || value > 65535 * 1000) problems.push(`${name} must be a whole number`)
+    return value
+  }
+  const port = count('PORT', 8787) as number
+  const launchLimit = count('TORQ_LAUNCH_LIMIT', undefined)
+  if (launchLimit !== undefined && launchLimit < 1) problems.push('TORQ_LAUNCH_LIMIT must be 1 or more')
+  const migrationsDir = first(join(bundleDir, 'migrations'), resolve(bundleDir, '../migrations'))
+  if (!migrationsDir) problems.push(`no migrations folder next to ${bundleDir}`)
+  const consoleDir = first(join(bundleDir, 'console'), resolve(bundleDir, '../assets'))
+  if (!consoleDir) problems.push(`no console folder next to ${bundleDir}`)
+  if (problems.length > 0) throw new ConfigError(problems.join('\n'))
+  return {
+    publicUrl,
+    adminToken,
+    authSecret,
+    dataDir: env.TORQ_DATA?.trim() || '/data',
+    port,
+    trustProxy: env.TORQ_TRUST_PROXY === '1',
+    dev: env.TORQ_DEV === '1',
+    // The compose file's `.env` has the key empty until `torq console email` stores one.
+    resendKey: env.RESEND_API_KEY?.trim() || undefined,
+    launchLimit,
+    migrationsDir: migrationsDir as string,
+    consoleDir: consoleDir as string,
+    timer: true,
+    log: (line) => console.log(line),
+  }
+}
+
+export interface RunningServer {
+  /** The public URL the handlers see for every request. */
+  url: string
+  port: number
+  /** The bindings both handlers get. Tests read and write through them. */
+  env: ConsoleEnv & DeviceEnv
+  migrated: MigrateResult
+  /** Handles one request as the HTTP server would, from the given socket address. */
+  handle(request: Request, socketAddress?: string | null): Promise<Response>
+  /** One pass of the checks, as the timer runs it. Skipped when a pass is still running. */
+  tick(now?: Date): Promise<void>
+  stop(): Promise<void>
+}
+
+export async function start(config: ServerConfig): Promise<RunningServer> {
+  mkdirSync(config.dataDir, { recursive: true })
+  const db = new Database(join(config.dataDir, 'torq.db'), { create: true, strict: false })
+  // WAL lets reads go on while a write commits. `foreign_keys` is on in D1 and the migrations rely on it.
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000')
+  let migrated: MigrateResult
+  try {
+    migrated = migrate(db, {
+      migrations: config.migrationsDir,
+      backups: join(config.dataDir, 'backups'),
+      log: config.log,
+    })
+  } catch (error) {
+    db.close()
+    throw error
+  }
+
+  const files = await createStaticFiles({ root: config.consoleDir, fallbackHeaders: SECURITY_HEADERS })
+  const guarded = createGuardedFetch({ log: config.log })
+  const limit = (count: number) => createRateLimit(count, 60)
+  const env = {
+    DB: createD1(db),
+    BUNDLES: createR2(join(config.dataDir, 'objects')),
+    TORQ_ADMIN_TOKEN: config.adminToken,
+    TORQ_AUTH_SECRET: config.authSecret,
+    // The same numbers as `wrangler-config.ts`: feedback 5 per install and 10 per IP, replies 30 per IP, sign-in 30.
+    FEEDBACK_INSTALL_LIMIT: limit(5),
+    FEEDBACK_IP_LIMIT: limit(10),
+    REPLIES_LIMIT: limit(30),
+    AUTH_LIMIT: limit(30),
+    ASSETS: { fetch: (request: Request) => files.fetch(request) } as unknown as Fetcher,
+    TORQ_DEV: config.dev ? '1' : undefined,
+    RESEND_API_KEY: config.resendKey,
+    NOTIFY_FETCH: guarded,
+  } satisfies ConsoleEnv & DeviceEnv
+  const launchLimit = config.launchLimit === undefined ? null : limit(config.launchLimit)
+
+  async function handle(request: Request, socketAddress: string | null = null): Promise<Response> {
+    const incoming = new URL(request.url)
+    const ip = clientIp(request.headers, socketAddress, config.trustProxy)
+    // Every request is handled as one for the public origin, whatever Host it arrived with: the relying party and the
+    // `Origin` check use it. It is joined as text, so a path such as `//host/x` can't name another host.
+    const headers = withClientIp(request.headers, ip)
+    headers.delete('host')
+    const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
+    const inner = new Request(`${config.publicUrl}${incoming.pathname}${incoming.search}`, {
+      method: request.method,
+      headers,
+      body: hasBody ? request.body : undefined,
+      // A streamed body needs `duplex`.
+      duplex: 'half',
+    })
+    if (DEVICE_ROUTES.test(incoming.pathname)) {
+      if (launchLimit && incoming.pathname === '/v1/launch' && !(await launchLimit.limit({ key: ip })).success) {
+        return Response.json(
+          { error: 'rate_limited', message: 'too many requests; wait a minute and try again' },
+          { status: 429 },
+        )
+      }
+      return deviceWorker.fetch(inner as never, env)
+    }
+    return consoleWorker.fetch(inner as never, env) as Promise<Response>
+  }
+
+  let running = false
+  async function tick(now: Date = new Date()): Promise<void> {
+    // The lease already keeps two processes apart; this keeps a slow pass from starting a second one in this process.
+    if (running) return
+    running = true
+    try {
+      await runChecks(env, now, { fetch: guarded })
+    } catch (error) {
+      config.log(`checks failed: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      running = false
+    }
+  }
+
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let stopped = false
+  const schedule = () => {
+    if (stopped) return
+    const at = Date.now()
+    const next = (Math.floor(at / CHECK_INTERVAL_MS) + 1) * CHECK_INTERVAL_MS
+    timer = setTimeout(async () => {
+      await tick()
+      schedule()
+    }, next - at)
+  }
+  if (config.timer) schedule()
+
+  const server = Bun.serve({
+    port: config.port,
+    maxRequestBodySize: MAX_BODY_BYTES,
+    idleTimeout: 30,
+    fetch: (request, bunServer) => handle(request, bunServer.requestIP(request)?.address ?? null),
+    error: () => Response.json({ error: 'internal', message: 'internal error' }, { status: 500 }),
+  })
+  config.log(
+    `torq ${__TORQ_VERSION__} (schema ${migrated.schema}) is listening on port ${server.port} for ${config.publicUrl}`,
+  )
+
+  return {
+    url: config.publicUrl,
+    port: server.port as number,
+    env,
+    migrated,
+    handle,
+    tick,
+    async stop() {
+      stopped = true
+      if (timer) clearTimeout(timer)
+      await server.stop(true)
+      // Folds the write-ahead log into the database file.
+      db.close()
+    },
+  }
+}
+
+async function main(): Promise<void> {
+  let server: RunningServer
+  try {
+    server = await start(readConfig(process.env, import.meta.dir))
+  } catch (error) {
+    console.error(`torq could not start:\n${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
+  }
+  const shutdown = () => void server.stop().then(() => process.exit(0))
+  process.on('SIGTERM', shutdown)
+  process.on('SIGINT', shutdown)
+}
+
+if (import.meta.main) await main()
