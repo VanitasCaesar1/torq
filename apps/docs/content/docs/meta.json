@@ -7,6 +7,7 @@
     "framework-pin",
     "rollouts-and-rollbacks",
     "insights",
+    "console",
     "checks-and-notifications",
     "feedback",
     "self-hosting-and-costs",
