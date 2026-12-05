@@ -351,6 +351,13 @@ describe('the permission table', () => {
     'feedback.admin': { session: ['owner'], admin: true, service: [], sessionOnly: false },
     members: { session: ['owner'], admin: false, service: [], sessionOnly: true },
     'tokens.own': { session: ['viewer', 'releaser', 'owner'], admin: false, service: [], sessionOnly: true },
+    // A token revokes itself. A session passes the row, and its handler refuses it.
+    'token.self': {
+      session: ['viewer', 'releaser', 'owner'],
+      admin: false,
+      service: ['viewer', 'releaser'],
+      sessionOnly: false,
+    },
     'passkeys.own': { session: ['viewer', 'releaser', 'owner'], admin: false, service: [], sessionOnly: true },
     'owner.settings': { session: ['owner'], admin: false, service: [], sessionOnly: true },
     'owner.claim': { session: [], admin: true, service: [], sessionOnly: false },
