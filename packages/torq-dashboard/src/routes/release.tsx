@@ -16,6 +16,7 @@ import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
 import { RolloutMeter } from '@/components/rollout-meter'
 import { Bar } from '@/components/skeletons'
+import { Skeleton } from '@/components/ui/skeleton'
 import { StateBadge, badgeOf } from '@/components/state-badge'
 import { Tile } from '@/components/tile'
 import { Badge } from '@/components/ui/badge'
@@ -26,7 +27,7 @@ import { eventKind, sentence, whoText } from '@/lib/audit'
 import { compare, counts, noCount, rateOf, MIN_SAMPLE } from '@/lib/compare'
 import { DEFAULT_THRESHOLD, failureAxis, niceAxis } from '@/lib/chart-math'
 import { EMPTY, formatInt, formatInterval, formatRate, shortId } from '@/lib/format'
-import { eventItemHref } from '@/lib/items'
+import { eventItemHref, useInboxItems } from '@/lib/items'
 import { usePage } from '@/lib/page'
 import { RANGES, dayRate, eventsIn, lastDays, parseRange, reasonShares } from '@/lib/series'
 import { usePageStatus } from '@/lib/status'
@@ -565,6 +566,10 @@ export function Release() {
   // list is empty the line is at 5%. Until the session has answered there is no line to draw.
   const fraction = me.data?.thresholds.find((t) => t.kind === 'failure_rate')?.threshold ?? null
   const threshold = !me.data ? null : fraction === null ? DEFAULT_THRESHOLD : Math.round(fraction * 10000) / 100
+  // While the release loads, the inbox lists the top bar already holds may know of its open alert. Then the strip's
+  // place is kept, so the tiles don't move when it arrives (dashboard.md: reserved "when the cache knows of an alert").
+  // `enabled: false` reads the cache and sends nothing.
+  const alertKnown = useInboxItems('alerts', undefined, false).items.some((i) => i.releaseId === releaseId)
   const [r0, r1, r2] = revealOrder([data !== undefined, data !== undefined, data !== undefined]) as [
     boolean,
     boolean,
@@ -637,6 +642,8 @@ export function Release() {
           <span className="flex-none text-muted-foreground max-sm:hidden">{copy.release.alertOpen}</span>
           <Icon icon={ChevronRight} className="flex-none text-muted-foreground" />
         </Link>
+      ) : !data && alertKnown ? (
+        <Skeleton data-slot="alert-strip-skeleton" className="mb-4 block h-11 rounded-10" />
       ) : null}
 
       <Region ready={query.isError || r0} skeleton={<TilesSkeleton />} data-stable="tiles">

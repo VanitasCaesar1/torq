@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { summarize, type InsightsRow, type ReleaseResponse } from 'torq-protocol'
 import { failureAxis } from '../src/lib/chart-math'
 import { dayRate, lastDays } from '../src/lib/series'
+import { resetDb } from './fixtures/reset'
 import { SCREENS_WORK } from './work'
 import { IDS, NOW, ORIGIN, fixClock, open, settle, signIn, SCREENS } from './screens'
 
@@ -145,6 +146,31 @@ test('the failure-rate chart reaches the previous release and its y maximum foll
   await settle(page)
   expect(await labels()).toEqual(expected(12))
   expect((await labels()).length).toBeGreaterThanOrEqual(2)
+})
+
+test('a release whose open alert the inbox already knows keeps the strip’s place while it loads', async ({
+  page,
+  context,
+}, info) => {
+  test.skip(info.project.name.includes('phone'), 'the release link sits in the split view, from 1,024 px')
+  resetDb()
+  await fixClock(context)
+  await signIn(context, 'owner')
+  // The inbox's lists arrive at once and know of alert #12 on the newest release. The release itself is slow, so the
+  // release page opens before its own answer (the split view asked for it too, and that answer isn't back either).
+  await page.route('**/v1/dash/releases/**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    await route.continue()
+  })
+  await page.goto(`${ORIGIN}/inbox`)
+  await page.locator(`a[href="/r/${IDS.NEW}"]`).first().click()
+  await page.waitForSelector('[data-slot="alert-strip-skeleton"]', { timeout: 10_000 })
+  await page.waitForSelector('[data-stable="tiles"] [aria-hidden="true"]', { timeout: 10_000 })
+  const before = await page.locator('[data-stable="tiles"]').boundingBox()
+  await settle(page)
+  await expect(page.getByRole('link', { name: /Alert #12/ })).toBeVisible()
+  await expect(page.locator('[data-slot="alert-strip-skeleton"]')).toHaveCount(0)
+  expect(await page.locator('[data-stable="tiles"]').boundingBox()).toEqual(before)
 })
 
 test('a viewer sees Tokens, Audit and Deployment, and Settings opens on the first', async ({ page, context }) => {
