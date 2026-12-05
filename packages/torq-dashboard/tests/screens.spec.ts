@@ -1,0 +1,37 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from '@playwright/test'
+import { SCREENS, open } from './screens'
+
+const themes = ['light', 'dark'] as const
+
+// The mockups' pictures, in WebKit at 375 and 1,280 px, in both themes: every screen and its empty and error states.
+for (const screen of SCREENS) {
+  for (const theme of themes) {
+    test(`${screen.name}, ${theme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+      await open(page, screen)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true })
+    })
+
+    test(`${screen.name} has no axe violations, ${theme}`, async ({ page }) => {
+      test.skip(screen.noAxe === true)
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+      await open(page, screen)
+      // label-content-name-mismatch is off: the account button shows initials in an aria-hidden circle and is named
+      // "Account". The initials are decoration, not a visible label, but axe counts them as one.
+      const result = await new AxeBuilder({ page }).disableRules(['label-content-name-mismatch']).analyze()
+      expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+    })
+  }
+
+  test(`${screen.name} does not scroll sideways at 320 px`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+    await open(page, screen)
+    const sideways = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    )
+    expect(sideways).toBe(false)
+  })
+}
