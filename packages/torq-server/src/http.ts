@@ -21,7 +21,20 @@ export class HttpError extends Error {
   }
 }
 
-export async function readJson(request: Request): Promise<unknown> {
+/** True when the Content-Type header names `application/json`, with or without parameters such as a charset. */
+function isJsonType(request: Request): boolean {
+  const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  return type === "application/json";
+}
+
+/**
+ * Reads a JSON body. With `requireJsonType`, a body sent under any other content type gets 415 before it is parsed,
+ * so a browser form or `text/plain` request can never reach an admin route. `/v1/launch` leaves the option off.
+ */
+export async function readJson(request: Request, options: { requireJsonType?: boolean } = {}): Promise<unknown> {
+  if (options.requireJsonType && !isJsonType(request)) {
+    throw new HttpError("unsupported_media_type", "content-type must be application/json");
+  }
   try {
     return await request.json();
   } catch {

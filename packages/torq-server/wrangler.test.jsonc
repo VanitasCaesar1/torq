@@ -2,6 +2,10 @@
   "name": "torq-server-test",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
-  "d1_databases": [{ "binding": "DB", "database_name": "torq-test", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "torq-test", "database_id": "00000000-0000-0000-0000-000000000000" },
+    // Starts empty and is never migrated by the setup file: migrations.test.ts upgrades it step by step.
+    { "binding": "DB_UPGRADE", "database_name": "torq-test-upgrade", "database_id": "00000000-0000-0000-0000-000000000001" }
+  ],
   "r2_buckets": [{ "binding": "BUNDLES", "bucket_name": "torq-test-bundles" }]
 }

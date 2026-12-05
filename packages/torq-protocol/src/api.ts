@@ -56,10 +56,15 @@ export const ERROR_CODES = {
   hash_mismatch: 400,
   size_mismatch: 400,
   unauthorized: 401,
+  forbidden: 403,
   not_found: 404,
   method_not_allowed: 405,
   duplicate_release: 409,
   rollout_decrease: 409,
+  conflict: 409,
+  payload_too_large: 413,
+  unsupported_media_type: 415,
+  rate_limited: 429,
   internal: 500,
 } as const;
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { canonicalManifest, sha256Hex, type Manifest } from "torq-protocol";
 import { describe, expect, it } from "vitest";
 import { admin, call, freshApp, launch, postRelease, publish, uuidv4, uuidv7 } from "./helpers";
@@ -8,6 +9,31 @@ function patch(id: string, body: unknown): Promise<Response> {
 
 function rollbackCall(body: unknown): Promise<Response> {
   return admin("/v1/admin/rollback", { method: "POST", body: JSON.stringify(body) });
+}
+
+interface StoredRelease {
+  rollout_percent: number;
+  enabled: number;
+  paused: number;
+  updated_at: string | null;
+}
+
+/** The raw row, for columns the API does not return. */
+async function stored(id: string): Promise<StoredRelease> {
+  const row = await env.DB.prepare("SELECT rollout_percent, enabled, paused, updated_at FROM releases WHERE id = ?")
+    .bind(id)
+    .first<StoredRelease>();
+  if (!row) throw new Error(`no release ${id}`);
+  return row;
+}
+
+async function errorCode(response: Response): Promise<string> {
+  return ((await response.json()) as { error: string }).error;
+}
+
+/** `updated_at` has millisecond resolution, so tests that compare two stamps wait a few milliseconds between writes. */
+function tick(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 5));
 }
 
 async function listIds(app: string): Promise<{ id: string; enabled: boolean; rolloutPercent: number }[]> {
@@ -75,6 +101,15 @@ describe("POST /v1/admin/releases", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("serves a bundle as a download that a browser cannot sniff or run", async () => {
+    const { sha256 } = await publish({ appId: freshApp() });
+    const response = await call(`/v1/bundles/${sha256}`);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-disposition")).toBe(`attachment; filename="${sha256}.hbc"`);
+    expect(response.headers.get("content-security-policy")).toBe("sandbox");
   });
 
   it("returns 404 for an unknown or malformed bundle hash", async () => {
@@ -195,11 +230,175 @@ describe("PATCH /v1/admin/releases/:id", () => {
 
   it("returns 404 for an unknown release and 400 for a bad body", async () => {
     expect((await patch(uuidv4(), { enabled: false })).status).toBe(404);
+    expect((await patch(uuidv4(), { rolloutPercent: 50 })).status).toBe(404);
     const app = freshApp();
     const { id } = await publish({ appId: app });
     expect((await patch(id, {})).status).toBe(400);
     expect((await patch(id, { rolloutPercent: 1.5 })).status).toBe(400);
     expect((await patch(id, { enabled: "yes" })).status).toBe(400);
+  });
+});
+
+describe("rollout raises", () => {
+  it("20 raises sent at once leave the largest value, and every refused one gets rollout_decrease", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app, rolloutPercent: 1 });
+    const values = Array.from({ length: 20 }, () => 2 + Math.floor(Math.random() * 99));
+    const responses = await Promise.all(values.map((rolloutPercent) => patch(id, { rolloutPercent })));
+    for (const response of responses) {
+      if (response.status === 200) continue;
+      expect(response.status).toBe(409);
+      expect(await errorCode(response)).toBe("rollout_decrease");
+    }
+    expect((await stored(id)).rollout_percent).toBe(Math.max(...values));
+  });
+
+  it("in sequence: 50 is raised, 30 is refused, 50 again is a no-op", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app, rolloutPercent: 10 });
+    expect((await patch(id, { rolloutPercent: 50 })).status).toBe(200);
+    const raisedAt = (await stored(id)).updated_at;
+    expect(raisedAt).not.toBeNull();
+
+    const down = await patch(id, { rolloutPercent: 30 });
+    expect(down.status).toBe(409);
+    expect(await errorCode(down)).toBe("rollout_decrease");
+
+    await tick();
+    const same = await patch(id, { rolloutPercent: 50 });
+    expect(same.status).toBe(200);
+    expect(((await same.json()) as { release: { rolloutPercent: number } }).release.rolloutPercent).toBe(50);
+    const after = await stored(id);
+    expect(after.rollout_percent).toBe(50);
+    expect(after.updated_at).toBe(raisedAt); // a no-op writes nothing
+  });
+
+  it("a refused decrease writes nothing, even when the same body also changes `enabled`", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app, rolloutPercent: 60 });
+    const response = await patch(id, { rolloutPercent: 20, enabled: false });
+    expect(response.status).toBe(409);
+    expect(await stored(id)).toMatchObject({ rollout_percent: 60, enabled: 1, updated_at: null });
+  });
+
+  it("a combined raise and stop that races a higher raise is applied whole or refused whole", async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const app = freshApp();
+      const { id } = await publish({ appId: app, rolloutPercent: 10 });
+      const [combined] = await Promise.all([
+        patch(id, { rolloutPercent: 40, enabled: false }),
+        patch(id, { rolloutPercent: 80 }),
+      ]);
+      const row = await stored(id);
+      expect(row.rollout_percent).toBe(80);
+      expect(row.enabled).toBe(combined.status === 200 ? 0 : 1);
+      if (combined.status !== 200) expect(await errorCode(combined)).toBe("rollout_decrease");
+    }
+  });
+});
+
+describe("updated_at and paused", () => {
+  it("a new release has no updated_at and is not paused", async () => {
+    const { id } = await publish({ appId: freshApp() });
+    expect(await stored(id)).toMatchObject({ updated_at: null, paused: 0 });
+  });
+
+  it("PATCH sets updated_at for a raise and for a stop or re-enable, and not for a no-op", async () => {
+    const { id } = await publish({ appId: freshApp(), rolloutPercent: 10 });
+    await patch(id, { rolloutPercent: 20 });
+    const raised = (await stored(id)).updated_at;
+    expect(raised).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+
+    await tick();
+    await patch(id, { enabled: true }); // already enabled
+    expect((await stored(id)).updated_at).toBe(raised);
+
+    await tick();
+    expect((await patch(id, { enabled: false })).status).toBe(200);
+    const stopped = (await stored(id)).updated_at;
+    expect(stopped).not.toBe(raised);
+
+    await tick();
+    await patch(id, { enabled: true });
+    expect((await stored(id)).updated_at).not.toBe(stopped);
+  });
+
+  it("rollback stamps each release it stops or re-enables, and leaves the others alone", async () => {
+    const app = freshApp();
+    const scope = { appId: app, platform: "ios", channel: "production" };
+    const a = await publish({ appId: app });
+    const b = await publish({ appId: app });
+    const c = await publish({ appId: app });
+
+    await rollbackCall({ ...scope, to: b.id });
+    expect((await stored(a.id)).updated_at).toBeNull();
+    expect((await stored(b.id)).updated_at).toBeNull(); // already enabled: not changed
+    expect((await stored(c.id)).updated_at).not.toBeNull();
+
+    await rollbackCall(scope); // no `to`: stops every enabled release
+    expect((await stored(a.id)).updated_at).not.toBeNull();
+    expect((await stored(b.id)).updated_at).not.toBeNull();
+
+    const before = (await stored(c.id)).updated_at;
+    await tick();
+    await rollbackCall({ ...scope, to: c.id }); // re-enables c
+    expect((await stored(c.id)).enabled).toBe(1);
+    expect((await stored(c.id)).updated_at).not.toBe(before);
+  });
+});
+
+describe("admin content type", () => {
+  it("PATCH and rollback with a body that is not JSON-typed get 415 and change nothing", async () => {
+    const app = freshApp();
+    const { id } = await publish({ appId: app });
+    const text = JSON.stringify({ enabled: false });
+
+    for (const type of ["text/plain", "application/x-www-form-urlencoded"]) {
+      const response = await admin(`/v1/admin/releases/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": type },
+        body: text,
+      });
+      expect(response.status).toBe(415);
+      expect(await errorCode(response)).toBe("unsupported_media_type");
+    }
+    // A binary body carries no content type at all.
+    const bare = await admin(`/v1/admin/releases/${id}`, { method: "PATCH", body: new TextEncoder().encode(text) });
+    expect(bare.status).toBe(415);
+
+    const rolled = await admin("/v1/admin/rollback", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify({ appId: app, platform: "ios", channel: "production" }),
+    });
+    expect(rolled.status).toBe(415);
+    expect(await errorCode(rolled)).toBe("unsupported_media_type");
+    expect(await stored(id)).toMatchObject({ enabled: 1, updated_at: null });
+  });
+
+  it("accepts application/json in any case and with parameters", async () => {
+    const { id } = await publish({ appId: freshApp(), rolloutPercent: 10 });
+    const response = await admin(`/v1/admin/releases/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "Application/JSON; charset=utf-8" },
+      body: JSON.stringify({ rolloutPercent: 30 }),
+    });
+    expect(response.status).toBe(200);
+  });
+
+  it("checks the token before the content type", async () => {
+    const response = await call(`/v1/admin/releases/${uuidv4()}`, {
+      method: "PATCH",
+      headers: { "content-type": "text/plain" },
+      body: "{}",
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it("a malformed JSON body with the right type is still 400", async () => {
+    const response = await admin(`/v1/admin/releases/${uuidv4()}`, { method: "PATCH", body: "nope" });
+    expect(response.status).toBe(400);
+    expect(await errorCode(response)).toBe("invalid_request");
   });
 });
 

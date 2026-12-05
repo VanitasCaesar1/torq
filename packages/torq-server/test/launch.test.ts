@@ -129,6 +129,28 @@ describe("validation", () => {
     expect(notJson.status).toBe(400);
   });
 
+  it("does not look at the content type: a launch without a JSON type behaves as before", async () => {
+    const app = freshApp();
+    await publish({ appId: app });
+    // A valid launch under text/plain, and one in a binary body with no type at all, are both answered.
+    const text = await call("/v1/launch", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify(launchBody({ appId: app })),
+    });
+    expect(text.status).toBe(200);
+    expect(((await text.json()) as { action: string }).action).toBe("update");
+    const bare = await call("/v1/launch", {
+      method: "POST",
+      body: new TextEncoder().encode(JSON.stringify(launchBody({ appId: app }))),
+    });
+    expect(bare.status).toBe(200);
+    // An invalid body is a 400 invalid_request, never a 415.
+    const invalid = await call("/v1/launch", { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" });
+    expect(invalid.status).toBe(400);
+    expect(((await invalid.json()) as { error: string }).error).toBe("invalid_request");
+  });
+
   it("records the binary once", async () => {
     const app = freshApp();
     await launch({ appId: app });

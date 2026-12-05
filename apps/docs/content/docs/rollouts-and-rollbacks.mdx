@@ -15,7 +15,7 @@ A device is in a release's rollout when a stable hash of its install id and the 
 
 | Command | Effect |
 | --- | --- |
-| `torq rollout <id> --percent <n>` | Raise the rollout. It can only increase. |
+| `torq rollout <id> --percent <n>` | Raise the rollout. It can only increase. A lower value is refused (`rollout_decrease`), even if another request raises it at the same moment. The same value changes nothing. |
 | `torq rollout <id> --stop` | Disable the release. |
 | `torq rollout <id> --resume` | Enable it again. |
 
@@ -34,6 +34,8 @@ bunx torq rollback --platform ios --embedded
 | `torq rollback --embedded` | Disables every release on the channel and platform. Every device goes to the embedded bundle. |
 
 `--platform` is required. `--channel` defaults to the one in `torq.json`.
+
+Each release records when its rollout or enabled flag last changed. A request that changes nothing, such as stopping a release that is already stopped, leaves that time alone.
 
 Devices act on a rollback at their next launch. A device that already downloaded the rolled-back release but has not run it yet drops it too.
 
