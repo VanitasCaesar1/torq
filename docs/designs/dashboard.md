@@ -2366,8 +2366,10 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         rule-strong. There is no frame and no tick marks.
 *   **Labels.** Axis labels are 11/16 Inter `.num` in the axis colour.
     *   The y labels are right-aligned in a 40 px gutter.
-    *   The x labels read "28 Nov", at most six of them, always including the first and last. "UTC" appears once, at
-        the right end of the x-axis.
+    *   The x labels read "28 Nov", at most six of them, in equal steps counted back from the newest day, which is
+        always labelled (14 days: every third day; 7 days: every other day, which also labels the first). Equal gaps
+        matter more than labelling the oldest day: 14, 30 and 90 days have 13, 29 and 89 gaps, which no count splits
+        evenly. "UTC" appears once, at the right end of the x-axis.
 *   **Crosshair and tooltip.**
     *   The crosshair is a 1 px vertical line in rule-strong, with a 3.5 px dot on each series and a 2 px surface ring.
         It is synced across the four release charts. The nearest point within 24 px is picked, and on touch a tap
