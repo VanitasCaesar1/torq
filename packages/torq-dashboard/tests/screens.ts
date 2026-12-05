@@ -2,8 +2,8 @@
  * The screens the browser tests walk: each has an address, a role to sign in as (or none), and what to wait for. The
  * screenshot, axe and reflow tests all read this one list, so a new screen is added once.
  */
-import type { BrowserContext, Page, Route } from '@playwright/test'
-import type { ProjectsResponse, ReleaseResponse } from 'torq-protocol'
+import type { BrowserContext, Page } from '@playwright/test'
+import type { ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 import { mockTokens } from './tokens-mock'
 
@@ -40,35 +40,14 @@ export interface Screen {
   noAxe?: boolean
   /** Only exists under 640 px (the phone's Actions… sheet). */
   phoneOnly?: boolean
+  /** Not offered under 640 px (the shortcuts overlay: touch has no keyboard). */
+  desktopOnly?: boolean
 }
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
 export const mock = async (page: Page, pattern: string, answer: ReturnType<typeof json>): Promise<void> => {
   await page.route(pattern, (route) => route.fulfill(answer))
-}
-
-/**
- * The story's open alert, #12 on ios/production's new release, the one the audit says opened at 11:46. The server has
- * no items yet (alerts arrive with the inbox), so its answers are changed here: the projects list carries the open
- * item, and the release carries `openAlert`. The screenshots then show the strip, the tile badge, the row's critical
- * edge and the Alert badge, which is what the fixture's audit row and chart mark already promise.
- */
-export const withOpenAlert = async (page: Page): Promise<void> => {
-  const headers = (route: Route) => ({ ...route.request().headers(), 'x-torq-now': NOW })
-  await page.route('**/v1/dash/projects', async (route) => {
-    const response = await route.fetch({ headers: headers(route) })
-    const body = (await response.json()) as ProjectsResponse
-    for (const project of body.projects) {
-      for (const channel of project.channels) {
-        if (channel.live?.releaseId === IDS.NEW) channel.openItems = 1
-      }
-    }
-    await route.fulfill({ response, json: body })
-  })
-  await patchRelease(page, IDS.NEW, (body) => {
-    body.openAlert = { number: 12, autoPausedAt: null }
-  })
 }
 
 /** Answers the release request with the real answer, changed by `change`. */
@@ -120,6 +99,12 @@ export const openLayer = (id: string) => async (page: Page) => {
   await page.waitForTimeout(350)
 }
 
+/** Opens the item's `…` menu and chooses a row, at whatever width: the pane's own `More` button. */
+export async function openItemMenu(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name }).click()
+}
+
 /** Answers Settings → Tokens' API from tests/tokens-mock.ts, so the screens need no tokens in the fixture's database. */
 const withTokens =
   (options?: Parameters<typeof mockTokens>[1]) =>
@@ -158,10 +143,10 @@ export const SCREENS: Screen[] = [
       ),
   },
   { name: 'recover', path: `/recover/${LINKS.recover}` },
-  { name: 'projects', path: '/', role: 'owner', before: withOpenAlert },
-  { name: 'project', path: '/p/my-app', role: 'owner', before: withOpenAlert },
+  { name: 'projects', path: '/', role: 'owner' },
+  { name: 'project', path: '/p/my-app', role: 'owner' },
   { name: 'channel', path: '/p/my-app/ios/production', role: 'owner' },
-  { name: 'release', path: `/r/${IDS.NEW}`, role: 'owner', before: withOpenAlert },
+  { name: 'release', path: `/r/${IDS.NEW}`, role: 'owner' },
   { name: 'release-no-count', path: `/r/${IDS.OTHER_NEW}`, role: 'owner' },
   { name: 'settings-deployment', path: '/settings/deployment', role: 'owner' },
   { name: 'settings-deployment-viewer', path: '/settings/deployment', role: 'viewer' },
@@ -231,6 +216,84 @@ export const SCREENS: Screen[] = [
       await page.waitForTimeout(350)
     },
   },
+  { name: 'inbox', path: '/inbox', role: 'owner' },
+  { name: 'inbox-alert', path: '/inbox/my-app/12', role: 'owner' },
+  { name: 'inbox-reminder', path: '/inbox/my-app/11', role: 'owner' },
+  { name: 'inbox-report', path: '/inbox/my-app/9', role: 'owner' },
+  { name: 'inbox-deployment', path: '/inbox/*/1', role: 'owner' },
+  { name: 'inbox-mine', path: '/inbox?filter=mine', role: 'owner' },
+  { name: 'inbox-project', path: '/inbox?appId=other-app', role: 'owner' },
+  { name: 'inbox-viewer', path: '/inbox/my-app/12', role: 'viewer' },
+  {
+    name: 'inbox-empty',
+    path: '/inbox',
+    role: 'owner',
+    before: (page) => mock(page, '**/v1/dash/items?*', json({ items: [] })),
+  },
+  { name: 'inbox-no-match', path: '/inbox?filter=mine&appId=other-app', role: 'owner' },
+  {
+    name: 'inbox-error',
+    path: '/inbox',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/items?*', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  { name: 'inbox-not-found', path: '/inbox/my-app/999', role: 'owner' },
+  {
+    name: 'inbox-pause',
+    path: '/inbox/my-app/12?confirm=pause',
+    role: 'owner',
+    after: async (page) => {
+      await layer(page).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
+  {
+    name: 'inbox-assign',
+    path: '/inbox/my-app/12',
+    role: 'owner',
+    after: async (page) => {
+      await openItemMenu(page, 'Assign…')
+      await layer(page).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
+  {
+    name: 'inbox-tag',
+    path: '/inbox/my-app/12',
+    role: 'owner',
+    after: async (page) => {
+      await openItemMenu(page, 'Tag…')
+      await layer(page).getByLabel('Tags').fill('billing')
+      await layer(page).getByLabel('Tags').press('Enter')
+      await layer(page).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
+  {
+    name: 'shortcuts',
+    path: '/inbox',
+    role: 'owner',
+    desktopOnly: true,
+    after: async (page) => {
+      await page.keyboard.press('?')
+      await layer(page).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
+  { name: 'settings-checks', path: '/settings/checks', role: 'owner' },
+  { name: 'settings-checks-viewer', path: '/settings/checks', role: 'viewer' },
+  {
+    name: 'settings-checks-invalid',
+    path: '/settings/checks',
+    role: 'owner',
+    after: async (page) => {
+      const field = page.getByLabel('Minimum launches').first()
+      await field.fill('10')
+      await field.blur()
+      await page.getByText('Enter a whole number, 20 or more.').first().waitFor()
+    },
+  },
   { name: 'not-found', path: '/nothing/here', role: 'owner' },
   // Every dialog and sheet that a release action opens.
   { name: 'raise', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('raise') },
@@ -286,6 +349,11 @@ export const SCREENS: Screen[] = [
     path: `/r/${IDS.NEW}`,
     role: 'owner',
     phoneOnly: true,
+    // Without the alert, the bar's button is Actions…: the alert makes Pause the primary action.
+    before: (page) =>
+      patchRelease(page, IDS.NEW, (body) => {
+        body.openAlert = null
+      }),
     after: async (page) => {
       await page.locator('[data-action="actions"]:visible').click()
       await page.waitForTimeout(350)

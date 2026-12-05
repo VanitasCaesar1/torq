@@ -6,8 +6,9 @@
  *    before it (`PREVIOUS`, 22 failures in 5,512 launches: 0.4%), an older one, a stopped one, and the store build.
  *  - `my-app` android/production has one live release, and ios/staging only a stopped one.
  *  - The two iOS binaries were built with different frameworks, so 2.2.1/38 gets the store build.
- *  - The new release has an open alert, #12. The server has no items yet, so `withOpenAlert` (tests/screens.ts) puts it
- *    on the answers of the screens that show it; the audit row and the chart mark are here.
+ *  - The new release has an open alert, #12, with its audit row and chart mark. The inbox holds five more items: a
+ *    reminder assigned to Sam, an acknowledged alert and a feedback report on ios/staging, an alert on `other-app`, and
+ *    the deployment's own `server_outdated` alert.
  *  - `other-app` is named "Other App". Its newest release was published today, so it has no count yet.
  *
  * Time is fixed: tests send `x-torq-now`, so "today" is 5 Dec 2026 and the latest complete day is 4 Dec.
@@ -253,6 +254,130 @@ const audit: Audit[] = [
   },
 ]
 
+interface SeedItem {
+  app: string
+  number: number
+  kind: string
+  severity: 'alert' | 'reminder' | 'report'
+  platform: string | null
+  channel: string | null
+  release: string | null
+  state: 'open' | 'acknowledged' | 'resolved'
+  title: string
+  detail: Record<string, unknown>
+  first: string
+  assignee: string | null
+  actedBy?: string
+}
+
+/** The inbox, oldest first, so a row's id counts up as a real one's does. `#12` is the story's alert. */
+export const ITEMS: SeedItem[] = [
+  {
+    app: '*',
+    number: 1,
+    kind: 'server_outdated',
+    severity: 'alert',
+    platform: null,
+    channel: null,
+    release: null,
+    state: 'open',
+    title: 'The device Worker is out of date',
+    detail: { deviceSchema: 7, consoleSchema: 8 },
+    first: at(-5, '06:00:00'),
+    assignee: null,
+  },
+  {
+    app: 'my-app',
+    number: 10,
+    kind: 'no_healthy_launches',
+    severity: 'alert',
+    platform: 'ios',
+    channel: 'staging',
+    release: IDS.STAGING,
+    state: 'acknowledged',
+    title: 'No healthy launches after 6 hours live',
+    detail: { downloaded: 40, applied: 0, hoursLive: 19, thresholdHours: 6 },
+    first: at(-2, '13:00:00'),
+    assignee: null,
+    actedBy: 'user:u-sam',
+  },
+  {
+    app: 'my-app',
+    number: 11,
+    kind: 'rollout_waiting',
+    severity: 'reminder',
+    platform: 'android',
+    channel: 'production',
+    release: IDS.ANDROID,
+    state: 'open',
+    title: 'Rollout at 50% for over 24 hours',
+    detail: { rolloutPercent: 50, hoursWaiting: 31, thresholdHours: 24, failed: 4, n: 1650 },
+    first: at(-1, '08:00:00'),
+    assignee: 'u-sam',
+  },
+  {
+    app: 'my-app',
+    number: 9,
+    kind: 'feedback',
+    severity: 'report',
+    platform: 'ios',
+    channel: 'staging',
+    release: null,
+    state: 'open',
+    title: 'The settings screen freezes after the update',
+    detail: {},
+    first: at(-1, '16:20:00'),
+    assignee: null,
+  },
+  {
+    app: 'other-app',
+    number: 2,
+    kind: 'no_healthy_launches',
+    severity: 'alert',
+    platform: 'ios',
+    channel: 'production',
+    release: IDS.OTHER_NEW,
+    state: 'open',
+    title: 'No healthy launches after 6 hours live',
+    detail: { downloaded: 25, applied: 0, hoursLive: 6.5, thresholdHours: 6 },
+    first: at(0, '05:30:00'),
+    assignee: null,
+  },
+  {
+    app: 'my-app',
+    number: 12,
+    kind: 'failure_rate',
+    severity: 'alert',
+    platform: 'ios',
+    channel: 'production',
+    release: IDS.NEW,
+    state: 'open',
+    title: 'Failure rate is above 5%',
+    detail: { failed: 31, n: 508, rate: 0.061, lower: 0.043, upper: 0.085, threshold: 0.05, minSample: 50 },
+    first: at(0, '11:46:00'),
+    assignee: null,
+  },
+]
+
+const itemRow = (i: SeedItem): Record<string, string | number | null> => ({
+  app_id: i.app,
+  number: i.number,
+  kind: i.kind,
+  severity: i.severity,
+  fingerprint: i.kind === 'feedback' ? null : `${i.kind}:${i.release ?? '*'}`,
+  platform: i.platform,
+  channel: i.channel,
+  release_id: i.release,
+  state: i.state,
+  title: i.title,
+  detail: JSON.stringify(i.detail),
+  first_at: i.first,
+  last_at: i.first,
+  assignee: i.assignee,
+  acted_by: i.actedBy ?? null,
+  acted_at: i.actedBy ? i.first : null,
+})
+
 /** The SQL that puts the releases and the audit log back as the fixture made them, after a test changed them. */
 export function resetSql(): string {
   const out = releases.map(
@@ -261,6 +386,16 @@ export function resetSql(): string {
       `WHERE id = ${q(r.id)};`,
   )
   out.push(`DELETE FROM audit WHERE id > ${audit.length};`)
+  // The inbox as it was seeded: states, assignees and tags; and the run of the checks a test may have changed.
+  out.push('DELETE FROM item_tags;')
+  for (const i of ITEMS) {
+    out.push(
+      `UPDATE items SET state = ${q(i.state)}, assignee = ${q(i.assignee)}, quiet_until = NULL, clean_runs = 0, ` +
+        `acted_by = ${q(i.actedBy ?? null)}, acted_at = ${q(i.actedBy ? i.first : null)} ` +
+        `WHERE app_id = ${q(i.app)} AND number = ${q(i.number)};`,
+    )
+  }
+  out.push('DELETE FROM check_settings;')
   return out.join('\n')
 }
 
@@ -330,6 +465,14 @@ export function seedSql(): string {
   for (const [release, d, event, reason, count] of stats) {
     insert('stats', { release_id: release, day: d, event, reason, count })
   }
+  for (const i of ITEMS) insert('items', itemRow(i))
+  // The report's own row: what the app user sent.
+  out.push(
+    `INSERT INTO feedback (item_id, install_id, reply_token_hash, platform, channel, binary_version, message, created_at) ` +
+      `SELECT id, 'install-screens-1', ${q(hash('screens-reply-token'))}, 'ios', 'staging', '2.3.0/41', ` +
+      `'The settings screen freezes for a few seconds after the update, then works.', first_at ` +
+      `FROM items WHERE app_id = 'my-app' AND number = 9;`,
+  )
   // Rows get their ids in the order they are written, as real ones do: oldest first.
   for (const a of [...audit].sort((x, y) => x.at.localeCompare(y.at))) {
     insert('audit', { at: a.at, actor: a.actor, action: a.action, target: a.target, detail: JSON.stringify(a.detail) })

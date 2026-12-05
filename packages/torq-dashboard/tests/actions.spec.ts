@@ -42,7 +42,9 @@ async function pausedElsewhere(page: Page): Promise<void> {
 const confirmButton = (page: Page) => layer(page).locator('[data-slot="confirm"]')
 const toastText = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text })
 
-test.beforeEach(() => resetDb())
+// The fixture's new release has an open alert (#12), which makes Pause its primary action. These tests are about the
+// states without one, and the alert's own actions are covered in inbox.spec.ts: resolve it before each test.
+test.beforeEach(() => resetDb(`UPDATE items SET state = 'resolved' WHERE app_id = 'my-app' AND number = 12;`))
 test.afterAll(() => resetDb())
 
 test.describe('each action', () => {
