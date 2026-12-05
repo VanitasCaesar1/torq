@@ -12,6 +12,7 @@ import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { PanelError, StaleRow } from '@/components/notices'
 import { BackLink, PageHeader } from '@/components/page-header'
+import { ChannelRollback } from '@/components/release-actions'
 import { Panel } from '@/components/panel'
 import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
@@ -525,7 +526,7 @@ export function Channel() {
   return (
     <>
       <BackLink href={`/p/${appId}`} label={project?.name ?? appId} />
-      <PageHeader title={<span className="mono-title">{name}</span>} />
+      <PageHeader title={<span className="mono-title">{name}</span>} actions={<ChannelRollback channel={key} />} />
       {status.stale ? <StaleRow since={status.since} onRetry={status.retry} retrying={status.retrying} /> : null}
 
       <Region

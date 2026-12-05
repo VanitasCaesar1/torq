@@ -38,7 +38,7 @@ export const buttonVariants = cva(
         default: '',
         sm: 'h-7 coarse:h-11 px-2.5 text-[12px] leading-4',
         icon: 'w-8 coarse:w-11 px-0 has-[>svg:first-child]:pl-0',
-        lg: 'h-12 t-button-touch px-4',
+        lg: 'h-12 coarse:h-12 t-button-touch px-4',
       },
     },
     defaultVariants: { variant: 'secondary', size: 'default' },
