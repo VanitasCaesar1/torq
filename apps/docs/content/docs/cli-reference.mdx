@@ -120,6 +120,24 @@ Asks the console what the next run of the background checks would do, and prints
 
 It reads the console's address from `console` in `torq.json` and sends your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token). The credential needs the releaser role or more. See [Checks and notifications](/docs/checks-and-notifications).
 
+### torq feedback
+
+```text
+torq feedback list [--app <id>] [--state open|acknowledged|resolved] [--json]
+torq feedback show <n> [--app <id>] [--json]
+torq feedback export <n> [--app <id>]
+torq feedback erase --install <id> [--app <id>]
+```
+
+Reads what app users sent, through the console. A report's number counts up per app. The app is the `appId` in `torq.json`, and `--app` names another.
+
+- `list`: the reports, newest first, up to 100, with their state, day and first line. `--state` keeps one state. `--json` prints the answer as JSON.
+- `show <n>`: the message, the install and device fields, the tags and the thread. `--json` prints it as JSON.
+- `export <n>`: the report, its thread and its tags as JSON, and the address of its screenshot. For an app user who asks what you hold about them. It needs the owner's session or the admin token.
+- `erase --install <id>`: deletes every report that install sent to the app, with their threads, tags and screenshots, and says how many. It can not be undone, and it needs the owner's session or the admin token. An install with thousands of reports takes a few requests, which the command repeats for you.
+
+They send your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) to the console address in `torq.json`. See [Feedback](/docs/feedback).
+
 ## Files and variables
 
 | Name | Used by | Purpose |
