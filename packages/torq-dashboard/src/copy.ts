@@ -257,6 +257,10 @@ export const copy = {
     tokenCreated: (label: string | null) => (label ? `Created the token ${label}` : 'Created a token'),
     tokenRevoked: (label: string | null) => (label ? `Revoked the token ${label}` : 'Revoked a token'),
     joinedAs: (role: string) => `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
+    invitedAs: (role: string) => `Invited ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
+    // The row names the member by id, not by name, so the sentence says "a member".
+    madeRole: (role: string) => `Made a member ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
+    removedMember: (name: string) => `Removed ${name}`,
     empty: 'Nothing has changed on this release.',
     // The rest of the sentences (Settings → Audit). Items, members, tokens and settings come with their own screens, and
     // their rows read as these until then.

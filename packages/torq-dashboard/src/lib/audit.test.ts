@@ -41,6 +41,17 @@ describe('chart events', () => {
     expect(sentence(entry('item.resolved', { number: 12 }))).toBe('Alert #12 resolved')
   })
 
+  test('the team sentences name the role and the removed member', () => {
+    expect(sentence(entry('member.invited', { role: 'releaser' }))).toBe('Invited a releaser')
+    expect(sentence(entry('member.invited', { role: 'owner' }))).toBe('Invited an owner')
+    expect(sentence(entry('member.invited'))).toBe('Invited a member')
+    expect(sentence(entry('member.joined', { role: 'releaser' }))).toBe('Joined as a releaser')
+    expect(sentence(entry('member.role', { from: 'viewer', to: 'owner' }))).toBe('Made a member an owner')
+    expect(sentence(entry('member.removed', { name: 'Sam', role: 'viewer' }))).toBe('Removed Sam')
+    expect(sentence(entry('member.removed'))).toBe('Removed a member')
+    expect(sentence(entry('member.invite_revoked', { role: 'viewer' }))).toBe('Revoked an invite')
+  })
+
   test('who did it', () => {
     expect(whoOf(entry('release.paused'))).toEqual({ kind: 'member', name: 'Sam' })
     expect(whoOf(entry('release.paused', null, 'svc:github-actions'))).toEqual({
