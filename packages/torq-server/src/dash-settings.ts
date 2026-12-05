@@ -5,6 +5,7 @@ import { requestNow } from './clock'
 import type { DashContext } from './dash'
 import { readObject } from './dash-team'
 import { HttpError, json } from './http'
+import { isSender } from './notify/email'
 import { actorOf } from './permissions'
 
 const MAX_NAME_LENGTH = 60
@@ -66,8 +67,8 @@ function checked(key: Key, value: unknown): string | number | null {
     case 'emailFrom': {
       if (value === null) return null
       const from = typeof value === 'string' ? value.trim() : ''
-      // An address, or `Name <address>`: one line, with an @ in it.
-      if (from.length > MAX_EMAIL_LENGTH || !/^[^\r\n\x00-\x1f]*@[^\r\n\x00-\x1f]+$/.test(from)) {
+      // An address, or `Name <address>`: it goes into a request to Resend as the `from`.
+      if (from.length > MAX_EMAIL_LENGTH || !isSender(from)) {
         throw new HttpError('invalid_request', 'emailFrom must be an email address, or null to clear it')
       }
       return from

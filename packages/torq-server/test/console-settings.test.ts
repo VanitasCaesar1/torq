@@ -191,6 +191,13 @@ describe('PATCH /v1/dash/settings', () => {
       { emailFrom: '' },
       { emailFrom: 'nobody' },
       { emailFrom: 'a@b\nBcc: x@y' },
+      // It is the `from` of a request to Resend, so it is one address, or one name and one address.
+      { emailFrom: 'torq@localhost' },
+      { emailFrom: 'a@b.co, c@d.co' },
+      { emailFrom: 'Torq <a@b.co>, c@d.co' },
+      { emailFrom: 'Torq <a@b.co> <c@d.co>' },
+      { emailFrom: '<a@b.co>' },
+      { emailFrom: 'Torq\n<a@b.co>' },
       { emailFrom: 7 },
       { colour: 'blue' },
       { name: 'Fine', colour: 'blue' },

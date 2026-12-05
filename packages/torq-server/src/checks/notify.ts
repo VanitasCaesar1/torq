@@ -88,6 +88,7 @@ export interface DueRow {
   target_kind: string
   url: string | null
   secret: string | null
+  addresses: string | null
   app_id: string
   number: number
   item_kind: string
@@ -104,17 +105,19 @@ export interface DueRow {
   live: number
   deployment: string | null
   console_url: string | null
+  email_from: string | null
 }
 
 /**
  * Due rows of targets that are on and take the item's severity, oldest first. Rows of a target that is off, of a severity
  * it no longer takes, or of an item that is gone, are not read: the finishing batch closes them.
  */
-export const DUE_SQL = `SELECT o.id, o.target_id, o.attempts, t.kind AS target_kind, t.url, t.secret, i.app_id, i.number,
+export const DUE_SQL = `SELECT o.id, o.target_id, o.attempts, t.kind AS target_kind, t.url, t.secret, t.addresses, i.app_id, i.number,
     i.kind AS item_kind, i.severity, i.state, i.title, i.platform, i.channel, i.release_id, i.detail, i.first_at, i.last_at,
     CASE WHEN r.enabled = 1 AND r.paused = 0 AND r.rollout_percent < 100 THEN 1 ELSE 0 END AS live,
     (SELECT value FROM settings WHERE key = 'name') AS deployment,
-    (SELECT value FROM settings WHERE key = 'console_url') AS console_url
+    (SELECT value FROM settings WHERE key = 'console_url') AS console_url,
+    (SELECT value FROM settings WHERE key = 'email_from') AS email_from
   FROM outbox o
   JOIN alert_targets t ON t.id = o.target_id AND t.enabled = 1
   JOIN items i ON i.id = o.item_id AND ${TAKES}
@@ -232,21 +235,25 @@ export function closeStatements(db: D1Database, now: Date): D1PreparedStatement[
 
 /**
  * The send step: reads the due rows (one query), sends them side by side, and returns the statements that record the
- * outcomes and close what can't be sent. The run adds them to its finishing batch.
+ * outcomes and close what can't be sent. The run adds them to its finishing batch. `resendKey` is the console Worker's
+ * `RESEND_API_KEY`; without it an email row fails with `no_resend_key` and is tried again later like any other failure.
  */
 export async function sendDue(
   db: D1Database,
   now: Date,
   send: typeof fetch,
+  resendKey?: string,
 ): Promise<{ statements: D1PreparedStatement[]; sent: number; failed: number }> {
   const { results } = await db.prepare(DUE_SQL).bind(now.toISOString(), SEND_LIMIT).all<DueRow>()
   const outcomes = await Promise.all(
     results.map(async (row) => {
       const delivery = await deliver(
-        { kind: row.target_kind, url: row.url, secret: row.secret },
+        { kind: row.target_kind, url: row.url, secret: row.secret, addresses: row.addresses },
         noticeOf(row, now),
         send,
         now,
+        // The target id is random, so the key is unique even when two deployments share a Resend account.
+        { apiKey: resendKey, from: row.email_from, idempotencyKey: `torq-${row.target_id}-${row.id}` },
       )
       return { row, error: delivery.ok ? null : delivery.error }
     }),

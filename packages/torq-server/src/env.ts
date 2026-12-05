@@ -16,6 +16,8 @@ export interface ConsoleEnv extends Env {
   AUTH_LIMIT: RateLimit;
   /** "1" only on a local test server. With the host `localhost` it drops the cookies' `Secure` flag and `__Host-` prefix. */
   TORQ_DEV?: string;
+  /** Optional. `torq console email` stores it; without it email targets fail with `no_resend_key`. Only the send step and Send test read it, and nothing returns or logs it. */
+  RESEND_API_KEY?: string;
 }
 
 declare global {

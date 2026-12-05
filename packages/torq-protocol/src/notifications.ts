@@ -1,6 +1,6 @@
 // The notification targets' types (dashboard.md, "Console API"): where alerts and reports are sent.
 
-/** What a target can be. Email arrives with its own pull request; the table already allows it. */
+/** What a target can be. */
 export type AlertTargetKind = 'slack' | 'discord' | 'webhook' | 'email'
 
 /** What a target takes. A reminder shows in the inbox only, so it is never one of these. */
@@ -28,13 +28,21 @@ export interface AlertTargetsResponse {
 }
 
 /** `POST /v1/dash/alert-targets`. `severities` defaults to `['alert']`. */
-export interface CreateAlertTargetRequest {
-  kind: Exclude<AlertTargetKind, 'email'>
-  name: string
-  /** An `https:` link. Slack and Discord give one when you add an incoming webhook. */
-  url: string
-  severities?: TargetSeverity[]
-}
+export type CreateAlertTargetRequest =
+  | {
+      kind: Exclude<AlertTargetKind, 'email'>
+      name: string
+      /** An `https:` link. Slack and Discord give one when you add an incoming webhook. */
+      url: string
+      severities?: TargetSeverity[]
+    }
+  | {
+      kind: 'email'
+      name: string
+      /** 1 to 5 addresses. Like a URL, they are write-only: no route returns them. */
+      addresses: string[]
+      severities?: TargetSeverity[]
+    }
 
 /** `secret` is there only for a webhook, and only in this answer: it signs the body. */
 export interface CreateAlertTargetResponse {
