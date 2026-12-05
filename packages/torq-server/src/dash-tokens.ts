@@ -1,6 +1,6 @@
 // Personal and service tokens under /v1/dash/tokens (dashboard.md, "Tokens and `torq login`"). Every route is session
-// only: a token can never make, list or revoke a token. Personal tokens are the caller's own; service tokens need an
-// owner. Each change writes its audit row in the same batch.
+// only, except that a token can revoke itself: a token can never make or list a token, or revoke another one. Personal
+// tokens are the caller's own; service tokens need an owner. Each change writes its audit row in the same batch.
 import type { CreateTokenResponse, DashToken, TokensResponse } from 'torq-protocol'
 import { requestNow } from './clock'
 import type { DashContext } from './dash'
@@ -140,5 +140,31 @@ export async function revokeToken({ env, request, principal }: DashContext, matc
     if (row?.kind === 'svc') throw new HttpError('forbidden', 'only an owner can revoke a service token')
     throw new HttpError('not_found', 'no such token')
   }
+  return json({ ok: true })
+}
+
+/**
+ * `DELETE /v1/dash/tokens/self`: a personal or service token revokes itself, which is what `torq logout` does. The
+ * audit row `token.revoked` names the token as its actor (`pat:<id>` or `svc:<id>`) and as its target, and is written in
+ * the same batch as the `UPDATE`. It can reach no other token: the id comes from the credential, never from the request.
+ * A browser session has no token of its own and is refused, and so is the admin token (the permission table).
+ *
+ * The token was valid when this request was authenticated, so a miss here means a racing request revoked it first: 401,
+ * the same answer every later request with this token gets.
+ */
+export async function revokeOwnToken({ env, request, principal }: DashContext): Promise<Response> {
+  if (principal.kind !== 'personal' && principal.kind !== 'service') {
+    throw new HttpError('forbidden', 'only a token can revoke itself here. Revoke a token under Settings → Tokens')
+  }
+  const at = requestNow(env, request).toISOString()
+  const [, revoked] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO audit (at, actor, action, target, detail)
+       SELECT ?, ?, 'token.revoked', id, CASE WHEN role IS NULL THEN json_object('kind', kind, 'label', label)
+         ELSE json_object('kind', kind, 'label', label, 'role', role) END FROM tokens WHERE id = ? AND revoked_at IS NULL`,
+    ).bind(at, actorOf(principal), principal.tokenId),
+    env.DB.prepare('UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(at, principal.tokenId),
+  ])
+  if (revoked?.meta.changes !== 1) throw new HttpError('unauthorized', 'this token is already revoked')
   return json({ ok: true })
 }
