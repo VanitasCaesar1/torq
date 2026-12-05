@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { cp, readdir, rm } from "node:fs/promises";
 
 const pkg = (await Bun.file(new URL("./package.json", import.meta.url)).json()) as { version: string };
 
@@ -35,3 +35,12 @@ for (const { entry, name } of workers) {
   }
   console.log(`built dist/${name}`);
 }
+
+// The console's files: the dashboard builds its own `dist/`, and the console Worker serves a copy of it from `assets/`.
+// `assets/` is generated and git ignores it. The CLI build copies it into the package.
+const dashboard = Bun.spawnSync(["bun", "run", "--cwd", "../torq-dashboard", "build"], { stdout: "inherit", stderr: "inherit" });
+if (dashboard.exitCode !== 0) process.exit(dashboard.exitCode ?? 1);
+await rm("assets", { recursive: true, force: true });
+// The Vite manifest is for the budget script, not for visitors.
+await cp("../torq-dashboard/dist", "assets", { recursive: true, filter: (source) => !source.includes("/.vite") });
+console.log("copied the dashboard build to assets/");

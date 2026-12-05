@@ -1,0 +1,267 @@
+/*
+  The console's stylesheet. Tailwind v4 reads the Torq tokens through @theme, which starts by clearing Tailwind's own
+  palette, type scale, radii, shadows and curves: `text-red-500`, `bg-zinc-100`, `text-sm` and `shadow-md` don't exist
+  here. The shadcn variables (--background, --card, --primary, ...) are the Torq tokens themselves.
+*/
+@import 'tailwindcss';
+@import './fonts.css';
+@import './tokens.css';
+@import './typography.css';
+@import './motion.css';
+@import './shell.css';
+@import './logo.css';
+
+/* Dark is an attribute on <html>, set before first paint. Hover effects need a fine pointer that can hover. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+@custom-variant coarse {
+  @media (pointer: coarse) {
+    @slot;
+  }
+}
+@custom-variant fine {
+  @media (pointer: fine) {
+    @slot;
+  }
+}
+
+@theme inline {
+  --color-*: initial;
+  --font-*: initial;
+  --font-weight-*: initial;
+  --text-*: initial;
+  --tracking-*: initial;
+  --leading-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --blur-*: initial;
+  --animate-*: initial;
+  --ease-*: initial;
+  --breakpoint-*: initial;
+
+  --breakpoint-sm: 640px;
+  --breakpoint-lg: 1024px;
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-display: var(--font-display);
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  /* Radii: 4 badges, kbd, chips and menu items; 6 buttons and inputs; 8 tooltips, toasts and menus; 10 panels,
+     tables and popovers; 14 dialogs and the top corners of sheets. */
+  --radius-4: 4px;
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-10: 10px;
+  --radius-14: 14px;
+  --radius-full: 9999px;
+
+  --shadow-menu: var(--tq-shadow-menu);
+  --shadow-dialog: var(--tq-shadow-dialog);
+  --shadow-header: var(--tq-shadow-header);
+
+  --animate-spin: tq-spin var(--dur-spin) linear infinite;
+
+  /* shadcn's variables */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* The rest of the Torq tokens */
+  --color-hover-raised: var(--tq-hover-raised);
+  --color-selected: var(--tq-selected);
+  --color-track: var(--tq-track);
+  --color-rule-strong: var(--tq-rule-strong);
+  --color-input-hover: var(--tq-input-hover);
+  --color-subtle: var(--tq-subtle);
+  --color-disabled: var(--tq-disabled);
+  --color-primary-hover: var(--tq-primary-hover);
+  --color-primary-pressed: var(--tq-primary-pressed);
+  --color-link: var(--tq-link);
+  --color-destructive-hover: var(--tq-destructive-hover);
+  --color-destructive-pressed: var(--tq-destructive-pressed);
+  --color-scrim: var(--tq-scrim);
+  --color-topbar: var(--tq-topbar);
+  --color-tip-bg: var(--tq-tip-bg);
+  --color-tip-fg: var(--tq-tip-fg);
+  --color-threshold: var(--tq-threshold);
+  --color-ini-1: var(--tq-ini-1);
+  --color-ini-2: var(--tq-ini-2);
+  --color-ini-3: var(--tq-ini-3);
+  --color-ini-4: var(--tq-ini-4);
+  --color-ini-5: var(--tq-ini-5);
+  --color-ini-fg: var(--tq-ini-fg);
+  --color-series-1: var(--tq-series-1);
+  --color-series-2: var(--tq-series-2);
+  --color-series-3: var(--tq-series-3);
+  --color-series-older: var(--tq-series-older);
+  --color-series-store: var(--tq-series-store);
+
+  --color-good-fill: var(--tq-good-fill);
+  --color-good-tint: var(--tq-good-tint);
+  --color-good-border: var(--tq-good-border);
+  --color-good-text: var(--tq-good-text);
+  --color-good-icon: var(--tq-good-icon);
+  --color-warn-fill: var(--tq-warn-fill);
+  --color-warn-tint: var(--tq-warn-tint);
+  --color-warn-border: var(--tq-warn-border);
+  --color-warn-text: var(--tq-warn-text);
+  --color-warn-icon: var(--tq-warn-icon);
+  --color-crit-fill: var(--tq-crit-fill);
+  --color-crit-tint: var(--tq-crit-tint);
+  --color-crit-border: var(--tq-crit-border);
+  --color-crit-text: var(--tq-crit-text);
+  --color-crit-icon: var(--tq-crit-icon);
+  --color-info-fill: var(--tq-info-fill);
+  --color-info-tint: var(--tq-info-tint);
+  --color-info-border: var(--tq-info-border);
+  --color-info-text: var(--tq-info-text);
+  --color-info-icon: var(--tq-info-icon);
+  --color-neutral-fill: var(--tq-neutral-fill);
+  --color-neutral-tint: var(--tq-neutral-tint);
+  --color-neutral-border: var(--tq-neutral-border);
+  --color-neutral-text: var(--tq-neutral-text);
+  --color-neutral-icon: var(--tq-neutral-icon);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--tq-rule-strong) transparent;
+    scrollbar-gutter: stable;
+    font-synthesis: none;
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+    letter-spacing: -0.006em;
+    font-feature-settings:
+      'calt' 1,
+      'cv05' 1;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
+  }
+  h1,
+  h2,
+  h3 {
+    text-rendering: optimizeLegibility;
+    font-weight: 600;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  /* Links are underlined on hover only, with a 3 px offset and a 1 px thickness. */
+  a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  button,
+  input,
+  select,
+  textarea,
+  [role='button'],
+  [role='tab'],
+  [role='switch'],
+  [role='checkbox'],
+  [role='radio'] {
+    touch-action: manipulation;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: var(--tq-selection);
+  }
+  /* Focus is a 2 px ring with a 2 px offset, only for the keyboard. Tables and menus take it inset. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--tq-rule-strong);
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  svg {
+    flex: none;
+  }
+  /* Truncated text is clipped with an ellipsis, and carries its full value in a title or a tooltip. */
+  .truncate-1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* The theme changes in one frame: no transition runs while the attribute flips (see lib/theme.ts). */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* Print: white paper, no chrome, links show their address. */
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm;
+  }
+  html,
+  body {
+    background: var(--tq-print);
+    color: var(--tq-print-ink);
+  }
+  .no-print,
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+  a[href^='http']::after {
+    content: ' (' attr(href) ')';
+  }
+}
