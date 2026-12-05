@@ -24,7 +24,12 @@ export async function makeApp(appJson: object = { name: "MyApp" }): Promise<stri
   return root;
 }
 
-export function makeContext(cwd: string, env: Record<string, string | undefined> = {}): { ctx: Context; lines: string[] } {
+export function makeContext(
+  cwd: string,
+  env: Record<string, string | undefined> = {},
+  stdin?: string,
+): { ctx: Context; lines: string[] } {
   const lines: string[] = [];
-  return { ctx: { cwd, env, out: (line) => lines.push(line), fetch: globalThis.fetch }, lines };
+  const readStdin = () => (stdin === undefined ? Promise.reject(new Error("no stdin expected")) : Promise.resolve(stdin));
+  return { ctx: { cwd, env, out: (line) => lines.push(line), fetch: globalThis.fetch, readStdin }, lines };
 }

@@ -14,11 +14,13 @@ export async function sunk(): Promise<Recorded[]> {
 }
 
 export interface SeedTarget {
-  kind?: 'slack' | 'discord' | 'webhook'
+  kind?: 'slack' | 'discord' | 'webhook' | 'email'
   name?: string
   /** Default `https://hooks.example/<random>`. A path `/status/500` makes the sink answer 500. */
   url?: string
   secret?: string | null
+  /** An email target's addresses, comma-separated. Default `ops@example.com`. */
+  addresses?: string
   severities?: string
   enabled?: boolean
 }
@@ -27,15 +29,16 @@ export interface SeedTarget {
 export async function target(options: SeedTarget = {}): Promise<string> {
   const id = crypto.randomUUID().slice(0, 12)
   await env.DB.prepare(
-    `INSERT INTO alert_targets (id, kind, name, url, secret, severities, enabled, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'user:test')`,
+    `INSERT INTO alert_targets (id, kind, name, url, secret, addresses, severities, enabled, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user:test')`,
   )
     .bind(
       id,
       options.kind ?? 'slack',
       options.name ?? `target-${id}`,
-      options.url ?? `https://hooks.example/${id}`,
+      options.kind === 'email' ? null : (options.url ?? `https://hooks.example/${id}`),
       options.secret === undefined ? (options.kind === 'webhook' ? 'whsec_test' : null) : options.secret,
+      options.kind === 'email' ? (options.addresses ?? 'ops@example.com') : null,
       options.severities ?? 'alert',
       options.enabled === false ? 0 : 1,
     )

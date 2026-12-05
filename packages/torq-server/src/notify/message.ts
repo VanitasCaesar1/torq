@@ -176,6 +176,30 @@ export function discordBody(notice: Notice): { content: string; allowed_mentions
   return { content: content.slice(0, DISCORD_LIMIT), allowed_mentions: { parse: [] } }
 }
 
+/** Control characters, which a subject line or a line of plain text can't hold. */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g
+const plain = (text: string) => text.replace(CONTROL, ' ')
+
+/** The longest subject we send. */
+const SUBJECT_LIMIT = 200
+
+/**
+ * The email: `[Torq] <title>` as the subject, and the same lines as the chats as plain text, with each link written out
+ * in full after its label. There is no HTML part, so nothing in a title or an app id can act as markup. A control
+ * character (a line break in a title) would break a line or a header, so it becomes a space.
+ */
+export function emailMessage(notice: Notice): { subject: string; text: string } {
+  const text = lines(notice, {
+    escape: plain,
+    bold: (text) => text,
+    link: (url, label) => `${label}: ${url}`,
+  }).join('\n')
+  const subject = Array.from(`[Torq] ${plain(notice.title)}`)
+    .slice(0, SUBJECT_LIMIT)
+    .join('')
+  return { subject, text }
+}
+
 /** What Send test sends, so an owner can see a message arrive before an alert needs one. */
 export function testNotice(deployment: string, consoleUrl: string | null, now: Date): Notice {
   return {

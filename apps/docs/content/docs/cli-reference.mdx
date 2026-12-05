@@ -96,15 +96,17 @@ One table per release with the columns day, downloaded, applied, active, failed,
 torq console claim
 torq console recover
 torq console open [--print]
+torq console email < key-file
 ```
 
-Sets up and opens the console. All three read the console's address from `console` in `torq.json`, which `torq deploy` writes.
+Sets up and opens the console. `claim`, `recover` and `open` read the console's address from `console` in `torq.json`, which `torq deploy` writes.
 
 - `claim`: asks the console for a link that makes you its first owner and prints it. The link works once and expires in 15 minutes. Opening it asks for your name and a new passkey. Once an owner with a passkey exists, `claim` is refused.
 - `recover`: the same, for an owner who lost their passkey. Opening the link adds you as an owner and removes any owner that has no passkey.
 - `open`: prints the console's address and opens it in your browser. `--print` only prints it.
+- `email`: stores the Resend API key that email notifications are sent with, as the console Worker's secret `RESEND_API_KEY`. It reads the key from standard input, for example `pbpaste | torq console email` or `torq console email < resend-key.txt`, and refuses an argument: a key on the command line would stay in your shell history and show in the process list. Standard input must hold the key alone. The command runs `wrangler secret put` in `.torq/console/`, so run `torq deploy` first, and it hands wrangler the key on its standard input. It prints that the key is stored, never the key, and blanks the key out of a wrangler error. Set the sender address next: see [Email](/docs/checks-and-notifications#email).
 
-`claim` and `recover` send the admin token, and only the admin token can ask for these links: a personal or service token is not used for them. The link is the only thing they print.
+`email` uses your Cloudflare login, not a Torq token. `claim` and `recover` send the admin token, and only the admin token can ask for these links: a personal or service token is not used for them. The link is the only thing they print.
 
 ### torq checks
 

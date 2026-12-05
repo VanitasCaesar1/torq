@@ -78,6 +78,7 @@ async function run(argv: string[], rowsFor: Record<string, InsightsRow[]>): Prom
     env: { TORQ_ADMIN_TOKEN: 'secret' },
     out: (line: string) => lines.push(line),
     fetch: fetchRows as unknown as typeof fetch,
+    readStdin: () => Promise.reject(new Error('no stdin expected')),
   }
   await runInsights(ctx, parseCommand(['insights', ...argv]) as ParsedCommand, NOW)
   return lines.join('\n')

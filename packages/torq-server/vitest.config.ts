@@ -35,6 +35,8 @@ export default defineConfig(async () => {
                   TEST_MIGRATIONS: migrations,
                   TORQ_ADMIN_TOKEN: "test-token",
                   TORQ_AUTH_SECRET: "test-auth-secret",
+                  // Not a real key. The email tests look for it in every answer, row and log line.
+                  RESEND_API_KEY: "re_test_0123456789abcdefghijklmnopqrstuv",
                 },
                 // DEVICE answers the device Worker's /v1/health, which is all a check asks of it. DEVICE_OLD answers as a
                 // v4.1 Worker does, with no `schema`, for the `server_outdated` test. Every other outbound fetch goes

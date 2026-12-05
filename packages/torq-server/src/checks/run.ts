@@ -12,6 +12,8 @@ import { SETTINGS_SQL, effectiveSettings, settingsByKind, type SettingsRow } fro
 export interface ChecksEnv {
   DB: D1Database
   DEVICE?: Fetcher
+  /** The Resend key; absent until `torq console email` has stored one. Docker leaves it empty. */
+  RESEND_API_KEY?: string
 }
 
 export interface RunOptions {
@@ -267,7 +269,7 @@ export async function runChecks(env: ChecksEnv, now: Date, options: RunOptions =
   let sends: D1PreparedStatement[] = []
   if (result.ok) {
     try {
-      sends = (await sendDue(db, now, options.fetch ?? fetch)).statements
+      sends = (await sendDue(db, now, options.fetch ?? fetch, env.RESEND_API_KEY)).statements
     } catch (error) {
       result = { ...result, error: result.error ?? `notify: ${error instanceof Error ? error.message : String(error)}` }
     }

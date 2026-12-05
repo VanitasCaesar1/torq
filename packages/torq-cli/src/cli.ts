@@ -2,7 +2,7 @@ import { commandHelp, parseCommand, topLevelHelp } from "./args";
 import { realBuildDeps, type BuildDeps } from "./bundle/build";
 import { runChecks } from "./commands/checks";
 import { openInBrowser, runConsole } from "./commands/console";
-import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps } from "./commands/deploy";
+import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps, type WranglerRunner } from "./commands/deploy";
 import { runInit } from "./commands/init";
 import { runPin } from "./commands/pin";
 import { runInsights } from "./commands/insights";
@@ -19,12 +19,15 @@ export interface CliDeps {
   build: BuildDeps;
   deploy: () => DeployDeps;
   open: (url: string) => Promise<void>;
+  /** Runs wrangler, for the commands that change a Worker's secrets. */
+  wrangler: WranglerRunner;
 }
 
 export const realCliDeps: CliDeps = {
   build: realBuildDeps,
   deploy: () => ({ run: runWrangler, server: findServerFiles() }),
   open: openInBrowser,
+  wrangler: runWrangler,
 };
 
 /** Runs one command. Returns the process exit code. */
@@ -70,7 +73,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         await runInsights(ctx, parsed);
         break;
       case "console":
-        await runConsole(ctx, parsed, deps);
+        await runConsole(ctx, parsed, { open: deps.open, wrangler: deps.wrangler });
         break;
       case "checks":
         await runChecks(ctx, parsed);

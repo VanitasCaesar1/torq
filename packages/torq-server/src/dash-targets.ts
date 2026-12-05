@@ -16,6 +16,7 @@ import { readObject } from './dash-team'
 import { randomToken } from './encoding'
 import { HttpError, json } from './http'
 import { deliver } from './notify/deliver'
+import { MAX_ADDRESSES, parseAddresses } from './notify/email'
 import { testNotice } from './notify/message'
 import { checkTargetUrl } from './notify/url'
 import { actorOf } from './permissions'
@@ -93,21 +94,33 @@ export async function listTargets({ env }: DashContext): Promise<Response> {
 }
 
 /**
- * `POST /v1/dash/alert-targets`: `{ kind, name, url, severities? }`. A webhook gets a signing secret, which the answer
- * shows once. Email targets arrive with their own pull request.
+ * `POST /v1/dash/alert-targets`: `{ kind, name, url, severities? }`, or `{ kind: 'email', name, addresses, severities? }`
+ * with 1 to 5 addresses. A webhook gets a signing secret, which the answer shows once. An email target stores no URL: the
+ * message goes to Resend, with the key from the Worker's secret.
  */
 export async function createTarget({ env, request, url, principal }: DashContext): Promise<Response> {
   const body = await readObject(request)
-  refuseUnknown(body, ['kind', 'name', 'url', 'severities'])
+  refuseUnknown(body, ['kind', 'name', 'url', 'addresses', 'severities'])
   const kind = body.kind
-  if (kind !== 'slack' && kind !== 'discord' && kind !== 'webhook') {
-    throw new HttpError('invalid_request', 'kind must be slack, discord or webhook')
+  if (kind !== 'slack' && kind !== 'discord' && kind !== 'webhook' && kind !== 'email') {
+    throw new HttpError('invalid_request', 'kind must be slack, discord, webhook or email')
   }
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   if (name === '' || Array.from(name).length > MAX_NAME_LENGTH) {
     throw new HttpError('invalid_request', `name must be 1 to ${MAX_NAME_LENGTH} characters`)
   }
-  const target = checkTargetUrl(body.url)
+  let target: string | null = null
+  let addresses: string[] | null = null
+  if (kind === 'email') {
+    if ('url' in body) throw new HttpError('invalid_request', 'an email target has addresses, not a url')
+    addresses = parseAddresses(body.addresses)
+    if (addresses === null) {
+      throw new HttpError('invalid_request', `addresses must be a list of 1 to ${MAX_ADDRESSES} email addresses`)
+    }
+  } else {
+    if ('addresses' in body) throw new HttpError('invalid_request', 'only an email target has addresses')
+    target = checkTargetUrl(body.url)
+  }
   const severities = body.severities === undefined ? (['alert'] as TargetSeverity[]) : parseSeverities(body.severities)
   const id = randomToken(12)
   const secret = kind === 'webhook' ? `whsec_${randomToken(32)}` : null
@@ -115,8 +128,9 @@ export async function createTarget({ env, request, url, principal }: DashContext
   const at = requestNow(env, request).toISOString()
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO alert_targets (id, kind, name, url, secret, severities, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, kind, name, target, secret, severities.join(','), actor),
+      `INSERT INTO alert_targets (id, kind, name, url, secret, addresses, severities, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, kind, name, target, secret, addresses?.join(',') ?? null, severities.join(','), actor),
     env.DB.prepare('INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)').bind(
       at,
       actor,
@@ -213,11 +227,13 @@ export async function deleteTarget(
  */
 export async function testTarget({ env, request, url }: DashContext, match: RegExpExecArray): Promise<Response> {
   const id = decodeURIComponent(match[1] ?? '')
-  const target = await env.DB.prepare('SELECT kind, url, secret FROM alert_targets WHERE id = ?')
+  const target = await env.DB.prepare('SELECT kind, url, secret, addresses FROM alert_targets WHERE id = ?')
     .bind(id)
-    .first<{ kind: string; url: string | null; secret: string | null }>()
+    .first<{ kind: string; url: string | null; secret: string | null; addresses: string | null }>()
   if (!target) throw new HttpError('not_found', 'no such target')
-  const { results } = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('name', 'console_url')").all<{
+  const { results } = await env.DB.prepare(
+    "SELECT key, value FROM settings WHERE key IN ('name', 'console_url', 'email_from')",
+  ).all<{
     key: string
     value: string
   }>()
@@ -225,7 +241,10 @@ export async function testTarget({ env, request, url }: DashContext, match: RegE
   const consoleUrl = stored.get('console_url') ?? url.origin
   const now = requestNow(env, request)
   const notice = testNotice(deploymentName(stored.get('name') ?? null, consoleUrl), consoleUrl, now)
-  const delivery = await deliver(target, notice, fetch, now)
+  const delivery = await deliver(target, notice, fetch, now, {
+    apiKey: env.RESEND_API_KEY,
+    from: stored.get('email_from') ?? null,
+  })
   if (!delivery.ok) throw new HttpError('bad_gateway', `the target did not take the message: ${delivery.error}`)
   return json({ ok: true })
 }
