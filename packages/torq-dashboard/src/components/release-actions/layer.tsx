@@ -15,8 +15,11 @@ const ESTIMATE_ID = 'action-estimate'
 export interface Confirm {
   label: string
   busyLabel: string
-  /** `danger-solid` for Stop and Roll back; `primary` (blue) for every other action. */
-  variant?: 'primary' | 'danger-solid'
+  /**
+   * `danger-solid` for Stop and Roll back; `danger` (a critical border, no fill) for removing a credential; `primary`
+   * (blue) for every other action.
+   */
+  variant?: 'primary' | 'danger' | 'danger-solid'
   onClick: () => void
   /** Disabled stays focusable, with `aria-disabled`, and keeps its tooltip. */
   disabled?: boolean
@@ -31,9 +34,11 @@ export interface Confirm {
  *  - Raise and the larger ones are 560 px wide (`size="lg"`), the others 480. Both kinds have the 28 px close button;
  *    an `alert` dialog also ignores a click outside.
  *  - `focus` is the first thing focused: Pause starts on its confirm button so Enter confirms, every other layer on
- *    `Cancel`.
+ *    `Cancel`, and a form on its first field (`first`).
  *  - In flight nothing can dismiss the layer. On a phone, once the sheet's input has text (`typed`), only Cancel closes
  *    it: dragging, Escape and a click outside do nothing.
+ *  - `hold` keeps the layer open against Escape, a click outside and a drag, so only its buttons close it: a token that
+ *    is shown once. `hideCancel` leaves the confirm button alone in the footer.
  *  - A screen reader reads the estimate sentence as the layer's description (`described`), not the controls around it.
  *  - A sheet stacks its buttons full width, 12 px apart, with the button that sat in the ActionBar's box at the bottom:
  *    the confirm for Pause, Unpause, Raise and Re-enable, and `Cancel` for Stop and Roll back.
@@ -47,6 +52,8 @@ export function ActionLayer({
   kind = 'alert',
   focus = 'cancel',
   cancelBottom = false,
+  hold = false,
+  hideCancel = false,
   busy,
   typed = false,
   failure,
@@ -59,11 +66,14 @@ export function ActionLayer({
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
-  target: ReactNode[]
+  /** The line under the title. Left out when the dialog is about nothing in particular (a new token). */
+  target?: ReactNode[]
   size?: 'md' | 'lg'
   kind?: 'dialog' | 'alert'
-  focus?: 'cancel' | 'confirm'
+  focus?: 'cancel' | 'confirm' | 'first'
   cancelBottom?: boolean
+  hold?: boolean
+  hideCancel?: boolean
   busy: boolean
   typed?: boolean
   /** "Couldn't pause. The server answered with 503." in a critical row above the buttons. */
@@ -79,7 +89,7 @@ export function ActionLayer({
   const cancel = useRef<HTMLButtonElement | null>(null)
   const confirmRef = useRef<HTMLButtonElement | null>(null)
   const sheetLocked = phone && typed
-  const locked = busy || sheetLocked
+  const locked = busy || sheetLocked || hold
 
   const change = (next: boolean) => {
     if (!next && busy) return
@@ -89,6 +99,8 @@ export function ActionLayer({
     if (locked) event.preventDefault()
   }
   const focusFirst = (event: Event) => {
+    // `first`: the dialog's own first control, which Radix focuses when nothing stops it.
+    if (focus === 'first') return
     event.preventDefault()
     ;(focus === 'confirm' ? confirmRef : cancel).current?.focus({ preventScroll: true })
   }
@@ -108,7 +120,8 @@ export function ActionLayer({
     return () => document.documentElement.removeAttribute('data-layer')
   }, [open, phone])
 
-  const cancelButton = (
+  const targetLine = target && target.length > 0 ? <DialogTarget parts={target} /> : null
+  const cancelButton = hideCancel ? null : (
     <Button
       ref={cancel}
       variant={phone ? 'ghost' : 'secondary'}
@@ -162,7 +175,7 @@ export function ActionLayer({
         >
           <SheetHandle />
           <SheetTitle>{title}</SheetTitle>
-          <DialogTarget parts={target} />
+          {targetLine}
           <div className="mt-4 t-body">{children}</div>
           {failureRow}
           <SheetFooter className="sticky bottom-0 mt-4 gap-3 bg-popover shadow-[0_max(8px,env(safe-area-inset-bottom))_0_0_var(--popover)]">
@@ -195,7 +208,7 @@ export function ActionLayer({
       <Dialog open={open} onOpenChange={change}>
         <DialogContent size={size} closeButton={!busy} {...content}>
           <DialogTitle>{title}</DialogTitle>
-          <DialogTarget parts={target} />
+          {targetLine}
           <div className="mt-4 t-body">{children}</div>
           {failureRow}
           {footer}
@@ -207,7 +220,7 @@ export function ActionLayer({
     <AlertDialog open={open} onOpenChange={change}>
       <AlertDialogContent size={size} closeButton={!busy} {...content}>
         <AlertDialogTitle className="pr-8">{title}</AlertDialogTitle>
-        <DialogTarget parts={target} />
+        {targetLine}
         <div className="mt-4 t-body">{children}</div>
         {failureRow}
         {footer}

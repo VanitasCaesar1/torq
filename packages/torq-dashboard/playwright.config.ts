@@ -29,8 +29,16 @@ export default defineConfig({
   projects: [
     { name: 'phone', testMatch: 'kit.spec.ts', use: { ...phone, baseURL: `http://localhost:${KIT_PORT}` } },
     { name: 'desktop', testMatch: 'kit.spec.ts', use: { ...desktop, baseURL: `http://localhost:${KIT_PORT}` } },
-    { name: 'screens-phone', testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts'], use: phone },
-    { name: 'screens-desktop', testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts'], use: desktop },
+    {
+      name: 'screens-phone',
+      testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts', 'tokens.spec.ts'],
+      use: phone,
+    },
+    {
+      name: 'screens-desktop',
+      testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts', 'tokens.spec.ts'],
+      use: desktop,
+    },
     {
       name: 'passkeys',
       testMatch: 'passkeys.spec.ts',

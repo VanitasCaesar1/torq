@@ -147,19 +147,20 @@ test('the failure-rate chart reaches the previous release and its y maximum foll
   expect((await labels()).length).toBeGreaterThanOrEqual(2)
 })
 
-test('a viewer sees Audit and Deployment, and Settings opens on the first', async ({ page, context }) => {
+test('a viewer sees Tokens, Audit and Deployment, and Settings opens on the first', async ({ page, context }) => {
   await fixClock(context)
   await signIn(context, 'viewer')
   await page.goto(`${ORIGIN}/settings`)
   await settle(page)
-  await expect(page).toHaveURL(/\/settings\/audit$/)
+  await expect(page).toHaveURL(/\/settings\/tokens$/)
   if (await page.getByRole('navigation', { name: 'Settings sections' }).isVisible()) {
     await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText([
+      'Tokens',
       'Audit',
       'Deployment',
     ])
   } else {
-    await expect(page.getByLabel('Settings sections').locator('option')).toHaveText(['Audit', 'Deployment'])
+    await expect(page.getByLabel('Settings sections').locator('option')).toHaveText(['Tokens', 'Audit', 'Deployment'])
   }
   await page.goto(`${ORIGIN}/settings/deployment`)
   await settle(page)
