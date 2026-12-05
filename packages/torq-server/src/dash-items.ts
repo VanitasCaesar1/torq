@@ -15,6 +15,7 @@ import { itemAudit, type Where } from './checks/lifecycle'
 import { requestNow } from './clock'
 import type { DashContext } from './dash'
 import { pageQuery } from './dash-reads'
+import { readFeedback } from './feedback-read'
 import { HttpError, json, readJson } from './http'
 import { actorOf } from './permissions'
 
@@ -24,7 +25,7 @@ const MAX_TAGS = 20
 const MAX_TAGS_PER_REQUEST = 10
 const MAX_TAG_LENGTH = 32
 
-interface ItemDbRow {
+export interface ItemDbRow {
   id: number
   app_id: string
   number: number
@@ -50,7 +51,7 @@ const ITEM_SELECT = `SELECT i.id, i.app_id, i.number, i.kind, i.severity, i.plat
   i.title, i.detail, i.first_at, i.last_at, i.quiet_until, i.auto_paused_at, i.assignee, i.acted_by, i.acted_at,
   u.name AS assignee_name FROM items i LEFT JOIN users u ON u.id = i.assignee`
 
-function toItem(row: ItemDbRow): Item {
+export function toItem(row: ItemDbRow): Item {
   let detail: Item['detail'] = null
   try {
     const parsed: unknown = row.detail === null ? null : JSON.parse(row.detail)
@@ -125,14 +126,14 @@ export async function listItems({ env, url }: DashContext): Promise<Response> {
   return json(body)
 }
 
-function itemKey(match: RegExpExecArray): { appId: string; number: number } {
+export function itemKey(match: RegExpExecArray): { appId: string; number: number } {
   const appId = decodeURIComponent(match[1] ?? '')
   const number = Number(match[2])
   if (!Number.isInteger(number) || number < 1) throw new HttpError('not_found', 'no such item')
   return { appId, number }
 }
 
-async function readItem(
+export async function readItem(
   db: D1Database,
   key: { appId: string; number: number },
 ): Promise<{ row: ItemDbRow; tags: string[] }> {
@@ -149,10 +150,11 @@ async function readItem(
   return { row, tags: (tags?.results ?? []).map((r) => (r as { tag: string }).tag) }
 }
 
-/** `GET /v1/dash/items/:appId/:number`. */
+/** `GET /v1/dash/items/:appId/:number`. A feedback report also carries its details and its thread. */
 export async function getItem({ env }: DashContext, match: RegExpExecArray): Promise<Response> {
   const { row, tags } = await readItem(env.DB, itemKey(match))
-  const body: ItemResponse = { item: toItem(row), tags }
+  const report = row.kind === 'feedback' ? await readFeedback(env.DB, row.id) : null
+  const body: ItemResponse = { item: toItem(row), ...(report ?? {}), tags }
   return json(body)
 }
 
