@@ -85,10 +85,14 @@ interface AuditRow {
   target: string | null
   detail: string | null
   actor_name: string | null
+  channel: string | null
 }
 
-const AUDIT_SELECT = `SELECT a.id, a.at, a.actor, a.action, a.target, a.detail, u.name AS actor_name FROM audit a
-  LEFT JOIN users u ON u.id = substr(a.actor, 6) AND a.actor LIKE 'user:%'`
+// `channel` is `ios/production` when the row's target is a release, so the audit log can say where a change was made.
+const AUDIT_SELECT = `SELECT a.id, a.at, a.actor, a.action, a.target, a.detail, u.name AS actor_name,
+    r.platform || '/' || r.channel AS channel FROM audit a
+  LEFT JOIN users u ON u.id = substr(a.actor, 6) AND a.actor LIKE 'user:%'
+  LEFT JOIN releases r ON r.id = a.target`
 
 function toEntry(row: AuditRow): AuditEntry {
   let detail: AuditEntry['detail'] = null
@@ -105,6 +109,7 @@ function toEntry(row: AuditRow): AuditEntry {
     actorName: row.actor === 'admin-token' ? 'Admin token' : row.actor_name,
     action: row.action,
     target: row.target,
+    channel: row.channel,
     detail,
   }
 }
