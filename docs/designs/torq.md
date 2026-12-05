@@ -741,12 +741,15 @@ state.json
   "events":   [ <event>, ... ],       // at most 200, oldest dropped
   "lastActiveDay": "YYYY-MM-DD" | null,  // set when native queues `active`
   "announcements": [ <announcement>, ... ],      // left out while empty; at most 3
-  "dismissedAnnouncements": [ "<id>", ... ]      // left out while empty; at most 50, oldest dropped
+  "dismissedAnnouncements": [ "<id>", ... ],     // left out while empty; at most 50, oldest dropped
+  "feedbackQueue": [ <queued report>, ... ],     // left out while empty; at most 5, oldest dropped
+  "sentFeedback": [ <sent report>, ... ]         // left out while empty; at most 20, oldest dropped
 }
 ```
 
 An `<announcement>` is `{ id, title, body, url?, endsAt? }`, as in the launch response. The two announcement fields are
-kept apart from the update fields: see "Announcements on the device".
+kept apart from the update fields: see "Announcements on the device". The two feedback fields are too: see
+"Feedback on the device".
 
 Two values live in process memory only and are never written to `state.json`:
 
@@ -767,8 +770,8 @@ state with a new `installId`, and the embedded bundle loads.
 
 1.  If `binaryKey` differs from the running binary: delete `updates/`, set
     `current`, `previous`, `pending`, `binaryFrameworkId` to null and `failed`
-    and `rejected` to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`, `announcements` and
-    `dismissedAnnouncements`.
+    and `rejected` to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`, `announcements`,
+    `dismissedAnnouncements`, `feedbackQueue` and `sentFeedback`.
 2.  If `pending` is set: if `current` is confirmed, `previous = current`. Then
     `current = pending` with `confirmed = false`, `attempts = 0`; clear
     `pending`.
@@ -928,6 +931,9 @@ not break compilation. It does depend on the private call order above.
 useTorq(): { currentUpdateId: string | null, isEmbedded: boolean }
 useTorqAnnouncements(): { items: Announcement[], dismiss(id: string): void }
 <TorqAnnouncementBanner scheme?="light" | "dark" />   // optional
+Torq.sendFeedback({ message, email?, screen?, screenshot? }): Promise<{ number: number | null }>
+useTorqFeedbackReplies(): { threads, unread, refresh(), markSeen(number) }
+<TorqFeedbackSheet scheme? screen? labels? onClose? onSent? />   // optional
 Torq.reload(): void      // NitroModulesProxy.getHybridClass('renderer.Application').reloadRuntime()
 Torq.reportError(error: unknown): void   // for the app's own error boundaries
 ```
@@ -1058,6 +1064,64 @@ not parse, it does nothing.
 Native `resetToEmbedded()`: sets `current`, `previous` and `pending` to null.
 The running session keeps its bytecode; the next load uses the embedded bundle.
 
+#### Feedback on the device
+
+An app user's report, with a screenshot if they choose, waits in a queue in `state.json` until the server has it. The
+server side is in the console design (`dashboard.md`, "Feedback"). Like the announcements, this code reads and writes no
+update field, nothing in it throws, `checkForUpdate` never calls it, and an error in it never changes an update check, a
+verification or a rollback. A message, an email address and a screenshot are the user's: nothing logs them.
+
+*   **`feedbackQueue`** holds `{ id, at, report, screenshot }`: `at` is epoch milliseconds, `report` is an object of
+    text fields, and `screenshot` says a file waits in `<torq dir>/feedback/<id>.jpg`. At most 5: the 6th drops the
+    oldest with its file. A report that has waited 30 days is dropped, with its file, when the queue is read (a
+    server with feedback off would otherwise keep it for ever). Nothing else of the report is kept after it is sent.
+*   **`sentFeedback`** holds `{ number, replyToken, state, seen, checkedAt }`: the report's number and reply token,
+    its state (`open`, `acknowledged`, `resolved`, or `gone` when the server no longer knows it), how many team replies
+    the user has seen, and the epoch milliseconds of the last read of its replies (0 for never). At most 20. The
+    replies themselves are not stored: JavaScript reads them from the server and holds them in memory.
+*   **Reading.** Both fields are left out of the file while empty. A value that cannot be read counts as empty, one
+    malformed entry is skipped, and when there are too many the newest are kept, so the update fields still load.
+    `getState()` leaves both out, so update code never sees them.
+*   **`queueFeedback(reportJson, screenshotPath)`** keeps only the fields `appId`, `platform`, `channel`, `installId`,
+    `binaryVersion`, `currentUpdateId`, `message`, `email`, `screen`, `locale`, `os` and `model`, and only as non-empty
+    text within the server's limits (message 4,000, email 254, screen 128, locale 35, os and model 64, in UTF-16
+    units; an optional field over its limit is left out). The message must not be blank. It returns the queue id, or
+    an empty string when the report is refused. A screenshot is taken only from `feedback/capture.jpg`, the one file
+    `captureScreenshot` writes: it moves to the queue, and any other path is ignored. Unused files in `feedback/` are
+    deleted whenever the queue changes or is read.
+*   **`captureScreenshot(maxEdge, quality)`** draws the key window (iOS: `UIGraphicsImageRenderer`) or the activity
+    window (Android: `PixelCopy`, with a view draw before API 26 or when the copy fails), scaled to at most `maxEdge`
+    pixels on its long edge, and writes a JPEG of at most 1,500,000 bytes (under the server's 1.5 MiB) to
+    `feedback/capture.jpg`. It tries the asked quality, then lower ones down to 0.3, then four smaller sizes, each 0.75
+    of the one before. It returns "" with no window, with a window that sets `FLAG_SECURE`, or when nothing fits. It runs
+    on the main thread; on Android it waits for the copy for at most 2 seconds.
+*   **`getQueuedFeedback()`** is `[{ id, report, screenshot }]`, oldest first. **`readQueuedScreenshot(id)`** is the
+    file's bytes, or an empty buffer for an unknown id, a report with no screenshot or a missing file: only the
+    queue's own files are read. **`dropQueuedFeedback(id, number, replyToken)`** removes the report and its file; a
+    positive `number` and a token also record it in `sentFeedback` (once per token). **`recordFeedbackReplies(replyToken,
+    state, seen, checkedAt)`** updates one sent report; an unknown token, a state that is not one of the four or a
+    negative count changes nothing. **`getDeviceInfo()`** is `{ os, model, locale }`: "iOS 18.2" and the model
+    identifier ("iPhone17,1"); "Android 15" and the maker and model; the language tag.
+*   **`Torq.sendFeedback(input)`** checks the message (1 to 4,000 characters, not blank), builds the report from
+    `getState()`, `getDeviceInfo()` and the running update id, takes the screenshot when asked, queues the report, and
+    sends the queue. It resolves with the report's number, or `{ number: null }` when the report could not be sent
+    now. It rejects with `TorqFeedbackError` (`invalid_message` or `unavailable`) when nothing was queued.
+*   **Sending** builds a multipart body by hand (a `report` part of ASCII JSON, every character above U+007E a `\u`
+    escape, and a `screenshot` part with the file's bytes), because the runtime's `FormData` is not relied on. It posts
+    to `<server>/v1/feedback` with a 30 second timeout, oldest report first, one run at a time. On 200 it calls
+    `dropQueuedFeedback` with the number and token. A 400 or 413 with a screenshot is tried again without it; without
+    one it is final and the report is dropped. A 200 with an answer that has no number and token also drops the
+    report, so it is not sent twice. 404, 429, any other status and a network error keep the report and stop the run.
+    `TorqProvider` runs the queue at each launch, after the update check, in its own try/catch.
+*   **Replies.** `useTorqFeedbackReplies()` reads `GET /v1/feedback/replies` with `X-Torq-Reply` for each sent report
+    that is not `gone`, newest first, with a 10 second timeout, when the hook mounts (at most once in 30 seconds
+    between mounts). At launch `TorqProvider` reads only reports that are not `resolved` or `gone` and were last read
+    over an hour ago (a clock set back counts as due). A 404 marks the report `gone`; any other failure stops the run.
+    `unread` is the team replies minus `seen`; `markSeen(number)` stores `seen`.
+*   **`<TorqFeedbackSheet />`** is a card with a text field, a screenshot switch (off until the user turns it on) and
+    Send. With the screenshot on, the sheet is not drawn for 120 ms while the window is captured. It is built from
+    NitroUI's host elements by name, as the banner is.
+
 #### Native module spec (`src/Torq.nitro.ts`)
 
 A static Nitro class, the same form as `nitro-ui-dev`'s `DevBundles`
@@ -1078,6 +1142,14 @@ static hasFont(name: string): boolean
 static getAnnouncements(): string               // stored, not dismissed: a JSON array
 static setAnnouncements(json: string): void     // the launch response's list; at most 3 kept
 static dismissAnnouncement(id: string): void
+static getDeviceInfo(): string                  // { os, model, locale }
+static captureScreenshot(maxEdge: number, quality: number): string   // a path, or ""
+static queueFeedback(reportJson: string, screenshotPath: string): string   // the queue id, or ""
+static getQueuedFeedback(): string              // [{ id, report, screenshot }], oldest first
+static dropQueuedFeedback(id: string, number: number, replyToken: string): void
+static readQueuedScreenshot(id: string): ArrayBuffer
+static getSentFeedback(): string                // [{ number, replyToken, state, seen, checkedAt }]
+static recordFeedbackReplies(replyToken: string, state: string, seen: number, checkedAt: number): void
 ```
 
 All methods run on the main thread. `stageUpdate` hashes and verifies the
