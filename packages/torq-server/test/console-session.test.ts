@@ -72,6 +72,10 @@ describe('request rules on /v1/auth/*', () => {
 
 describe('rate limit on /v1/auth/*', () => {
   it('refuses the 31st request in a minute from one IP and route with 429', async () => {
+    // The local binding counts in fixed 60-second windows. Starting in a window's last 10 seconds could split the 31
+    // requests across two windows, so wait for the next one.
+    const into = Date.now() % 60_000
+    if (into > 50_000) await new Promise((resolve) => setTimeout(resolve, 60_000 - into + 100))
     const ip = freshIp()
     const send = () => browserCall('/v1/auth/signout', { headers: { 'cf-connecting-ip': ip } })
     for (let i = 0; i < 30; i++) expect((await send()).status).toBe(200)
@@ -80,7 +84,7 @@ describe('rate limit on /v1/auth/*', () => {
     expect(await errorCode(limited)).toBe('rate_limited')
     // Another IP is not affected.
     expect((await browserCall('/v1/auth/signout')).status).toBe(200)
-  })
+  }, 20_000)
 })
 
 describe('credentials on /v1/dash/*', () => {
