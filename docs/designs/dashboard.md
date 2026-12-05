@@ -468,6 +468,9 @@ Code references are to commit `f91b853`.
 *   **Service tokens** have the role `viewer` or `releaser`, never `owner`.
 *   **Personal tokens** act with their member's role at the time of the request. Checking one needs a single query
     that joins `tokens` to `members`, so a removed member's tokens stop working at once.
+*   **A token can revoke itself.** The one exception to "Session only": `DELETE /v1/dash/tokens/self` with a
+    personal or service token revokes that same token (audit `token.revoked`, the token as actor). `torq logout`
+    uses it. It reaches no other token.
 *   **The last owner** can't be removed or demoted. This is one conditional statement:
     `… WHERE user_id = ? AND (role <> 'owner' OR (SELECT COUNT(*) FROM members WHERE role = 'owner') > 1)`.
 *   **Uploading isn't signing.** Devices still reject anything not signed with the app's key.
@@ -555,7 +558,7 @@ expired rows.
         instead).
     3.  The CLI checks it with `GET /v1/dash/me`.
     4.  It writes `.torq/token` with mode 0600.
-*   **`torq logout`** revokes the token and deletes the file.
+*   **`torq logout`** revokes the token with `DELETE /v1/dash/tokens/self` and deletes the file.
 *   **`last_used_at`** is written at most once an hour per token.
 *   **Where the CLI picks its credential.** `readAdminToken` in `config.ts` becomes `readCredential`, which follows
     D9's order. It is used by `requireServer` and by `publish.ts`, which reads the token directly today. A new
