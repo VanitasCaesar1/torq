@@ -16,7 +16,7 @@ import { audit, binaries, channelDays, projects, release, releases } from './das
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
 import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
 import { getSettings, patchSettings } from './dash-settings'
-import { createToken, listTokens, revokeToken } from './dash-tokens'
+import { createToken, listTokens, revokeOwnToken, revokeToken } from './dash-tokens'
 import { patchRelease, rollback } from './dash-writes'
 import type { ConsoleEnv } from './env'
 import { randomToken, sha256Url } from './encoding'
@@ -176,6 +176,8 @@ export const ROUTES: Route[] = [
   // Personal tokens are the caller's own (`tokens.own`); the handlers add the owner check that service tokens need.
   { method: 'GET', pattern: /^\/v1\/dash\/tokens$/, action: 'tokens.own', handler: listTokens },
   { method: 'POST', pattern: /^\/v1\/dash\/tokens$/, action: 'tokens.own', handler: createToken },
+  // `self` goes first: the route below would read it as a token id.
+  { method: 'DELETE', pattern: /^\/v1\/dash\/tokens\/self$/, action: 'token.self', handler: revokeOwnToken },
   { method: 'DELETE', pattern: /^\/v1\/dash\/tokens\/([^/]+)$/, action: 'tokens.own', handler: revokeToken },
   { method: 'GET', pattern: /^\/v1\/dash\/members$/, action: 'members', handler: listMembers },
   { method: 'PATCH', pattern: /^\/v1\/dash\/members\/([^/]+)$/, action: 'members', handler: changeMemberRole },

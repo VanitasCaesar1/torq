@@ -309,7 +309,7 @@ describe('DELETE /v1/dash/tokens/:id', () => {
     ])
   })
 
-  it('is session only: a token cannot revoke, not even itself', async () => {
+  it('is session only: a token cannot revoke by id, not even itself', async () => {
     const pat = await seedToken('pat', 'owner')
     const svc = await seedToken('svc', 'releaser')
     for (const who of [pat, svc, 'admin' as const]) {
@@ -320,6 +320,116 @@ describe('DELETE /v1/dash/tokens/:id', () => {
     }
     expect((await bearer(pat, '/v1/dash/me')).status).toBe(200)
     expect((await bearer(svc, '/v1/dash/me')).status).toBe(200)
+  })
+})
+
+describe('DELETE /v1/dash/tokens/self', () => {
+  const self = (who: Pick<SeededToken, 'headers'> | 'admin') =>
+    bearer(who, '/v1/dash/tokens/self', { method: 'DELETE' })
+
+  it('lets a personal token revoke itself, then answers 401 to it at once', async () => {
+    const member = await seedMember('releaser')
+    const made = await post(member, { kind: 'pat', label: 'laptop' })
+    const headers = { authorization: `Bearer ${made.body.token}` }
+    expect((await consoleCall('/v1/dash/me', { headers })).status).toBe(200)
+
+    const response = await self({ headers })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect((await consoleCall('/v1/dash/me', { headers })).status).toBe(401)
+    expect((await self({ headers })).status).toBe(401)
+    const row = await env.DB.prepare('SELECT revoked_at FROM tokens WHERE id = ?').bind(made.body.id).first()
+    expect(row?.revoked_at).toEqual(expect.any(String))
+    // The member's own list no longer shows it, and the member is untouched.
+    expect((await list(member)).body.tokens).toEqual([])
+  })
+
+  it('lets a service token revoke itself, whatever its role', async () => {
+    for (const role of ['viewer', 'releaser'] as const) {
+      const svc = await seedToken('svc', role, { label: `ci-${role}` })
+      expect((await bearer(svc, '/v1/dash/me')).status, role).toBe(200)
+      expect((await self(svc)).status, role).toBe(200)
+      expect((await bearer(svc, '/v1/dash/me')).status, role).toBe(401)
+    }
+  })
+
+  it('writes token.revoked once, with the token as actor and target, and the same detail as a revoke by id', async () => {
+    const pat = await seedToken('pat', 'owner', { label: 'laptop' })
+    const svc = await seedToken('svc', 'releaser', { label: 'github-actions' })
+    await self(pat)
+    await self(svc)
+    await self(pat)
+    expect(await auditFor('token.revoked', pat.id)).toEqual([
+      { actor: `pat:${pat.id}`, action: 'token.revoked', target: pat.id, detail: { kind: 'pat', label: 'laptop' } },
+    ])
+    expect(await auditFor('token.revoked', svc.id)).toEqual([
+      {
+        actor: `svc:${svc.id}`,
+        action: 'token.revoked',
+        target: svc.id,
+        detail: { kind: 'svc', label: 'github-actions', role: 'releaser' },
+      },
+    ])
+  })
+
+  it('reaches no other token: not the member’s other tokens, not another member’s', async () => {
+    const member = await seedMember('owner')
+    const first = await post(member, { kind: 'pat', label: 'first' })
+    const second = await post(member, { kind: 'pat', label: 'second' })
+    const svc = await post(member, { kind: 'svc', label: 'ci', role: 'viewer' })
+    const other = await seedToken('pat', 'owner')
+    const bearerOf = (token: string) => ({ headers: { authorization: `Bearer ${token}` } })
+
+    // The request names nobody: a body, a query or an id in the address changes nothing.
+    const response = await bearer(bearerOf(first.body.token), `/v1/dash/tokens/self?id=${second.body.id}`, {
+      method: 'DELETE',
+      body: { id: second.body.id, tokenId: other.id },
+    })
+    expect(response.status).toBe(200)
+    expect((await bearer(bearerOf(second.body.token), '/v1/dash/me')).status).toBe(200)
+    expect((await bearer(bearerOf(svc.body.token), '/v1/dash/me')).status).toBe(200)
+    expect((await bearer(other, '/v1/dash/me')).status).toBe(200)
+    expect(await auditFor('token.revoked', second.body.id, svc.body.id, other.id)).toEqual([])
+    expect(await auditFor('token.revoked', first.body.id)).toHaveLength(1)
+  })
+
+  it('refuses a browser session and the admin token, and revokes nothing', async () => {
+    const member = await seedMember('owner')
+    const own = await post(member, { kind: 'pat', label: 'laptop' })
+    const before = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'token.revoked'").first('n')
+
+    const session = await browserCall('/v1/dash/tokens/self', { method: 'DELETE', cookie: member.cookie })
+    expect(session.status).toBe(403)
+    expect((await self('admin')).status).toBe(403)
+
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'token.revoked'").first('n')).toBe(
+      before,
+    )
+    expect((await consoleCall('/v1/dash/me', { headers: { authorization: `Bearer ${own.body.token}` } })).status).toBe(
+      200,
+    )
+    const pats = (await list(member)).body.tokens.filter((t: { kind: string }) => t.kind === 'pat')
+    expect(pats.map((t: { id: string }) => t.id)).toEqual([own.body.id])
+  })
+
+  it('answers 401 to no credential, a bad one, an already revoked token and a removed member’s token', async () => {
+    expect((await browserCall('/v1/dash/tokens/self', { method: 'DELETE' })).status).toBe(401)
+    expect((await self({ headers: { authorization: 'Bearer torq_pat_nothing-like-a-real-token' } })).status).toBe(401)
+    const revoked = await seedToken('pat', 'viewer', { revokedAt: new Date().toISOString() })
+    expect((await self(revoked)).status).toBe(401)
+    expect(await auditFor('token.revoked', revoked.id)).toEqual([])
+
+    const gone = await seedToken('pat', 'viewer')
+    await env.DB.prepare('DELETE FROM members WHERE user_id = ?').bind(gone.userId).run()
+    expect((await self(gone)).status).toBe(401)
+    expect(await auditFor('token.revoked', gone.id)).toEqual([])
+  })
+
+  it('refuses other methods on the route with 405', async () => {
+    const pat = await seedToken('pat', 'viewer')
+    expect((await bearer(pat, '/v1/dash/tokens/self')).status).toBe(405)
+    expect((await bearer(pat, '/v1/dash/tokens/self', { method: 'POST', body: {} })).status).toBe(405)
+    expect((await bearer(pat, '/v1/dash/me')).status).toBe(200)
   })
 })
 
