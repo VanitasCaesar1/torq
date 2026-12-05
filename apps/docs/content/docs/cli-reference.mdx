@@ -120,6 +120,24 @@ Asks the console what the next run of the background checks would do, and prints
 
 It reads the console's address from `console` in `torq.json` and sends your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token). The credential needs the releaser role or more. See [Checks and notifications](/docs/checks-and-notifications).
 
+### torq inbox
+
+```text
+torq inbox [--state open|acknowledged|resolved|all] [--app <id>] [--json]
+torq inbox ack <n> [--app <id>]
+torq inbox resolve <n> [--app <id>]
+```
+
+Reads the console's inbox from the terminal, and changes an item's state. `torq inbox list` is the same as `torq inbox`.
+
+- `torq inbox`: the alerts, reminders and feedback reports, newest first, up to 100 in each state, with their number, where they are, their kind, state, the time they opened (UTC) and their title. Without `--state` it lists what the console's Open view shows: open and acknowledged items. `--state` keeps one state, or `all` lists every state. `--app` keeps one app's items; an item about the deployment itself has the app id `*`. `--json` prints the items as JSON.
+- `ack <n>`: acknowledges an item. A check that still finds the condition leaves it quiet for 24 hours, then reopens it.
+- `resolve <n>`: resolves an item, with the same 24 hours of quiet.
+
+An item's number counts up per app, so `ack` and `resolve` take the app from `--app`, or else from the `appId` in `torq.json`. Both need the releaser role, and a change made here shows in the console's audit log under the token that made it. The server refuses a change the lifecycle doesn't allow, such as acknowledging a resolved item, and the command prints its message.
+
+They send your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) to the console address in `torq.json`. See [The console](/docs/console#inbox) and [Checks and notifications](/docs/checks-and-notifications).
+
 ### torq feedback
 
 ```text
