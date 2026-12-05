@@ -43,6 +43,13 @@ export const LINKS = {
   claimToSpend: 'screens-claim-spend-0000000000000000000000',
   /** A recovery link for the screenshots. Never submitted: recovering removes owners without a passkey. */
   recover: 'screens-recover-link-000000000000000000000',
+  /** A live releaser invite from Sam, for the screenshots and the signed-in card. Never submitted. */
+  invite: 'screens-invite-link-0000000000000000000000',
+  /** A live releaser invite that the Chromium test spends. */
+  inviteToSpend: 'screens-invite-spend-00000000000000000000',
+  /** An invite that ran out, and one that was used: the card says the same for both. */
+  inviteExpired: 'screens-invite-expired-000000000000000000',
+  inviteUsed: 'screens-invite-used-00000000000000000000',
 }
 
 const framework = (name: string) => createHash('sha256').update(`screens-framework-${name}`).digest('hex')
@@ -427,6 +434,22 @@ export function seedSql(): string {
     [LINKS.recover, 'recover'],
   ] as const) {
     insert('claims', { token_hash: hash(token), purpose, expires_at: at(20), used_at: null })
+  }
+  for (const [id, token, expires, used] of [
+    ['inv-screens-live', LINKS.invite, at(20), false],
+    ['inv-screens-spend', LINKS.inviteToSpend, at(20), false],
+    ['inv-screens-expired', LINKS.inviteExpired, at(-2), false],
+    ['inv-screens-used', LINKS.inviteUsed, at(20), true],
+  ] as const) {
+    insert('invites', {
+      id,
+      token_hash: hash(token),
+      role: 'releaser',
+      created_by: 'u-sam',
+      expires_at: expires,
+      used_at: used ? at(-1) : null,
+      used_by: used ? 'u-priya' : null,
+    })
   }
   insert('settings', { key: 'name', value: 'Acme releases' })
   insert('project_settings', { app_id: 'other-app', name: 'Other App', feedback_enabled: 0 })

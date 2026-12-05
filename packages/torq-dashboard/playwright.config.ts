@@ -31,12 +31,26 @@ export default defineConfig({
     { name: 'desktop', testMatch: 'kit.spec.ts', use: { ...desktop, baseURL: `http://localhost:${KIT_PORT}` } },
     {
       name: 'screens-phone',
-      testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts', 'tokens.spec.ts', 'inbox.spec.ts'],
+      testMatch: [
+        'screens.spec.ts',
+        'behaviour.spec.ts',
+        'actions.spec.ts',
+        'tokens.spec.ts',
+        'inbox.spec.ts',
+        'team.spec.ts',
+      ],
       use: phone,
     },
     {
       name: 'screens-desktop',
-      testMatch: ['screens.spec.ts', 'behaviour.spec.ts', 'actions.spec.ts', 'tokens.spec.ts', 'inbox.spec.ts'],
+      testMatch: [
+        'screens.spec.ts',
+        'behaviour.spec.ts',
+        'actions.spec.ts',
+        'tokens.spec.ts',
+        'inbox.spec.ts',
+        'team.spec.ts',
+      ],
       use: desktop,
     },
     {
