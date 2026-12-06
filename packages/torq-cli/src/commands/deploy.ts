@@ -331,6 +331,9 @@ export async function runDeploy(
   const publicKeys = await readPublicKeys(root);
   ctx.out(`\nServer: ${server}`);
   ctx.out(`Console: ${consoleUrl}`);
+  // No call the CLI can make says whether the console has an owner without side effects, and a claim after the first is
+  // refused, so the line says so instead of asking.
+  ctx.out("If no one owns the console yet, run `torq console claim` to set the owner.");
   const keyIds = publicKeys.map((key) => key.split(":")[0]);
   ctx.out(`Public keys in both blocks: ${keyIds.join(", ")} (primary first, then backup).`);
   if (publicKeys.length < 2) ctx.out("Warning: no backup public key found (.torq/backup-public-key.txt); binaries will trust one key only.");

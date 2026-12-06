@@ -20,7 +20,7 @@ ssh user@host 'cd torq && docker compose up -d'
 ```
 
 1. `torq init --target docker --server-url <url>` writes `"target": "docker"` and the `server` address to `torq.json`, and the signing keys as usual. The address must be `https://`, a host name with no port and no path.
-2. `torq deploy` writes `.torq/docker/` and deploys nothing. It prints the same `Info.plist` and `AndroidManifest.xml` blocks as a Cloudflare deploy.
+2. `torq deploy` writes `.torq/docker/` and deploys nothing. It prints the same `Info.plist` and `AndroidManifest.xml` blocks as a Cloudflare deploy, and a reminder to run `torq console claim` once the server is up if no one owns the console yet.
 3. Copy the folder to the host. It holds the admin token, so use a channel you trust.
 4. `docker compose up -d` pulls the images and starts both containers. Caddy asks Let's Encrypt for a certificate for your domain the first time it runs, so DNS must already point at the host.
 

@@ -3311,7 +3311,10 @@ Caddy gets only `TORQ_DOMAIN`, filled in from `.env` by compose, never the admin
 3.  It applies migrations 0003 onward. They only add things, so the running v4.1 Worker keeps working.
 4.  It deploys the device Worker, then the console Worker (the first time, with its assets, cron and bindings).
     It creates `TORQ_AUTH_SECRET` if missing, and writes `console` to `torq.json`.
-5.  It prints the console URL and "Run `torq console claim` to set the owner".
+5.  It prints the console URL and "If no one owns the console yet, run `torq console claim` to set the owner." The
+    line is the same on every deploy, because no read-only route tells the CLI whether an owner exists: `members` is
+    for owner sessions only, and asking `POST /v1/dash/claim` would mint a live owner link. A Docker deploy prints it
+    after the start commands ("Once it is running, ..."), because the server is not up yet.
 
 *   **Store builds don't change**, because the device Worker's URL doesn't change.
 *   **An older `torq-cli` in another repo** can still redeploy the old device Worker. The console's `server_outdated`

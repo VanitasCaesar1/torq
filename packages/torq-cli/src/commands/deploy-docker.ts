@@ -77,6 +77,7 @@ export async function runDockerDeploy(
   ctx.out(
     '\nThe folder holds the admin token, so copy it over a channel you trust. Run `torq deploy` again after a CLI update, copy the folder, and run `docker compose up -d`.',
   )
+  ctx.out('\nOnce it is running, if no one owns the console yet, run `torq console claim` to set the owner.')
   ctx.out('\nAdd this to Info.plist:\n')
   ctx.out(infoPlistBlock(updated, origin, publicKeys))
   ctx.out('\nAdd this inside <application> in AndroidManifest.xml:\n')
