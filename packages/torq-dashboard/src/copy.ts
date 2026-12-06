@@ -174,6 +174,7 @@ export const copy = {
     publishedBy: ' by ',
     alertStrip: (number: number) => `Alert #${number}: failure rate above threshold`,
     alertOpen: 'Open',
+    alertAge: ' · ',
     tiles: {
       rollout: 'Rollout',
       adoption: 'Adoption',

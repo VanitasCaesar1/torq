@@ -614,7 +614,7 @@ describe('openItems and openAlert', () => {
     await item({ appId: app, releaseId: id, kind: 'rollout_waiting', severity: 'reminder' })
     expect(await page(id)).toBeNull()
     const open = await item({ appId: app, releaseId: id, kind: 'regression', state: 'acknowledged' })
-    expect(await page(id)).toEqual({ number: open, autoPausedAt: null })
+    expect(await page(id)).toEqual({ number: open, openedAt: '2026-12-01T00:00:00.000Z', autoPausedAt: null })
     expect(await page(other)).toBeNull()
   })
 
@@ -623,7 +623,11 @@ describe('openItems and openAlert', () => {
     const id = await release({ appId: app })
     await counts(id, { applied: 80, failed: 20 })
     await run()
-    expect((await get('admin', `/v1/dash/releases/${id}`)).body.openAlert).toEqual({ number: 1, autoPausedAt: null })
+    expect((await get('admin', `/v1/dash/releases/${id}`)).body.openAlert).toEqual({
+      number: 1,
+      openedAt: expect.any(String),
+      autoPausedAt: null,
+    })
     const project = (await get('admin', '/v1/dash/projects')).body.projects.find(
       (p: { appId: string }) => p.appId === app,
     )
@@ -639,7 +643,7 @@ describe('openItems and openAlert', () => {
     const now = new Date()
     await run(now)
     const { openAlert } = (await get('admin', `/v1/dash/releases/${id}`)).body
-    expect(openAlert).toEqual({ number: 1, autoPausedAt: now.toISOString() })
+    expect(openAlert).toEqual({ number: 1, openedAt: now.toISOString(), autoPausedAt: now.toISOString() })
   })
 })
 

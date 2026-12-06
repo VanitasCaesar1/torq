@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { MeResponse, Role } from 'torq-protocol'
 import { CommandChip } from '@/components/command-chip'
 import { Icon } from '@/components/icon'
+import { Forbidden } from '@/components/forbidden'
 import { Link } from '@/components/link'
 import { PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
@@ -13,7 +14,6 @@ import { RenameDialog } from '@/components/rename-dialog'
 import { SectionActionSlot } from '@/components/section-action'
 import { Bar } from '@/components/skeletons'
 import { Button } from '@/components/ui/button'
-import { Empty } from '@/components/ui/empty'
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
 import { useMe } from '@/lib/api'
@@ -203,17 +203,6 @@ function Deployment({ me }: { me: MeResponse }) {
   )
 }
 
-/** A section that this role can't open, reached by a pasted address: the 403 panel. */
-function Forbidden() {
-  return (
-    <Panel>
-      <Empty level={2} icon={TriangleAlert} title={copy.empty.forbidden.title}>
-        {copy.empty.forbidden.line}
-      </Empty>
-    </Panel>
-  )
-}
-
 /**
  * The Settings layout: a 200 px list of the sections the role can open (a native select that is the page title under
  * 640 px), and the section at most 720 px wide, 48 px to the right of the list.
@@ -259,7 +248,7 @@ export function Settings() {
   if (!section) return null
 
   const body = !allowed ? (
-    <Forbidden />
+    <Forbidden>{copy.empty.forbidden.line}</Forbidden>
   ) : current?.id === 'deployment' ? (
     <Deployment me={me.data} />
   ) : current?.id === 'projects' ? (

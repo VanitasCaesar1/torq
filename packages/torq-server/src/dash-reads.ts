@@ -358,18 +358,18 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
     events(env.DB, { release: row.id }, windowStart(now, days)),
     // The newest alert that still needs someone: open or acknowledged. Reads `items_state`, then filters.
     env.DB.prepare(
-      `SELECT number, auto_paused_at FROM items WHERE state IN ('open', 'acknowledged') AND severity = 'alert'
+      `SELECT number, first_at, auto_paused_at FROM items WHERE state IN ('open', 'acknowledged') AND severity = 'alert'
        AND release_id = ? ORDER BY number DESC LIMIT 1`,
     )
       .bind(row.id)
-      .first<{ number: number; auto_paused_at: string | null }>(),
+      .first<{ number: number; first_at: string; auto_paused_at: string | null }>(),
   ])
   const previous: PreviousRelease | null = before
     ? { id: before.id, state: releaseState(before), summary: summaries.get(before.id) as ReleaseSummary }
     : null
   const body: ReleaseResponse = {
     release: toDashRelease(row),
-    openAlert: alert ? { number: alert.number, autoPausedAt: alert.auto_paused_at } : null,
+    openAlert: alert ? { number: alert.number, openedAt: alert.first_at, autoPausedAt: alert.auto_paused_at } : null,
     summary: summaries.get(row.id) as ReleaseSummary,
     days: releaseDays(series.results, now, days),
     ...marked,

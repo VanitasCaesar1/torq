@@ -235,6 +235,8 @@ test.describe('roles', () => {
     await go(page, '/announcements/new', 'viewer')
     await expect(page.getByRole('heading', { name: 'Your role can’t open this.' })).toBeVisible()
     await expect(page.getByText('Releasers and owners can publish announcements.')).toBeVisible()
+    await expect(page.locator('[data-slot="empty"] svg.lucide-lock')).toHaveAttribute('width', '20')
+    await expect(page.locator('[data-slot="empty"] svg.lucide-triangle-alert')).toHaveCount(0)
     await expect(page.getByLabel('Title', { exact: true })).toHaveCount(0)
     expect(written(api)).toEqual([])
 

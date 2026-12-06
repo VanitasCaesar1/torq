@@ -869,7 +869,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary }], activeOnDay: { day, total, embedded } }` |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
-| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number }` for the release's open alert, or null. |
+| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. |
 | `GET /v1/dash/binaries?appId&platform` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen, getsNow: releaseId \| null }] }` |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
@@ -1709,7 +1709,9 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     *   Size, key and framework id go in a Details list at the foot of the page, not in a dot-string.
 *   **Alert strip.** When an alert is open, a critical-tinted row, 44 px high, that is one link to the item. It has
     the triangle icon and "Alert #12: failure rate above threshold", with "Open · 14 min." in muted and a chevron on
-    the right.
+    the right. The age counts from the item's `openedAt` (its `first_at`, as the inbox's "Opened 14 min. ago" does), reads like any other relative time without
+    the "ago" ("just now", "3 hr.", a date after a week), and refreshes every minute. It stays on a phone: the title
+    gives way and truncates.
 *   **Stat tiles.** Four in a row, 16 px apart. They go two by two under 1,024 px, with 12 px padding under 640 px.
     Each is a Panel with 16 px padding and a min height of 116, from the first frame and with the skeleton included:
     *   the label at the top in 12/16 500 muted;

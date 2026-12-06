@@ -491,6 +491,34 @@ test.describe('Settings → Checks', () => {
     await expect(page.locator('.chart-key[data-kind="threshold"]')).toHaveText('Alert when the lower bound passes 7.5%')
   })
 
+  test('Save changes stays off until something changes, and goes off again when it is put back and after a save', async ({
+    page,
+  }) => {
+    await go(page, '/settings/checks')
+    const save = page.locator('[data-action="save-checks"]')
+    const threshold = page.getByLabel('Threshold')
+    const original = await threshold.inputValue()
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+
+    await threshold.fill('7.5')
+    await expect(save).not.toHaveAttribute('aria-disabled', 'true')
+    await threshold.fill(original)
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+
+    // A switch counts too.
+    const autoPause = page.getByRole('switch', { name: 'Auto-pause check' })
+    await autoPause.click()
+    await expect(save).not.toHaveAttribute('aria-disabled', 'true')
+    await autoPause.click()
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+
+    await threshold.fill('7.5')
+    await save.click()
+    await expect(toastText(page, 'Check settings saved.')).toBeVisible()
+    await expect(threshold).toHaveValue('7.5')
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+  })
+
   test('a switched-off check keeps its inputs, disabled', async ({ page }) => {
     await go(page, '/settings/checks')
     const row = page.locator('[data-kind="regression"]')
@@ -510,6 +538,7 @@ test.describe('Settings → Checks', () => {
         body: JSON.stringify({ error: 'invalid_request', message: 'failure_rate: threshold must be a fraction.' }),
       })
     })
+    await page.getByRole('switch', { name: 'Auto-pause check' }).click()
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByRole('alert')).toContainText('Couldn’t save the check settings. Failure_rate: threshold')
   })

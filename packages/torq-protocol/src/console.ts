@@ -119,10 +119,11 @@ export interface PreviousRelease {
 export interface ReleaseResponse {
   release: DashRelease
   /**
-   * The release's newest alert that is open or acknowledged, or null. `autoPausedAt` is when the failure-rate check
-   * paused the release for this alert, or null if it didn't; the Unpause dialog says so.
+   * The release's newest alert that is open or acknowledged, or null. `openedAt` is when the item first opened (the
+   * alert strip's age). `autoPausedAt` is when the failure-rate check paused the release for this alert, or null if it
+   * didn't; the Unpause dialog says so.
    */
-  openAlert: { number: number; autoPausedAt: string | null } | null
+  openAlert: { number: number; openedAt: string; autoPausedAt: string | null } | null
   summary: ReleaseSummary
   days: ReleaseDay[]
   events: AuditEntry[]

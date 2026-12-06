@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowRight, Ellipsis, Info, Megaphone, SearchX, TriangleAlert } from 'lucide-react'
+import { ArrowRight, Ellipsis, Info, Megaphone, SearchX } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DashAnnouncement, ProjectsResponse } from 'torq-protocol'
 import { ANNOUNCEMENT_LIMITS } from 'torq-protocol'
@@ -11,6 +11,7 @@ import {
   canEnd,
 } from '@/components/announcement-dialogs'
 import { AnnouncementPreview } from '@/components/announcement-preview'
+import { Forbidden } from '@/components/forbidden'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { PanelError, StaleRow } from '@/components/notices'
@@ -740,17 +741,6 @@ function AnnouncementForm({
   )
 }
 
-/** A page this role can't open, reached by a pasted address: the 403 panel. */
-function Forbidden() {
-  return (
-    <Panel>
-      <Empty level={2} icon={TriangleAlert} title={copy.empty.forbidden.title}>
-        {copy.announcements.form.forbiddenLine}
-      </Empty>
-    </Panel>
-  )
-}
-
 /**
  * New announcement (`/announcements/new`): a page, not a dialog. A 480 px form and a 320 px preview that draws the
  * SDK's banner as you type. `?from=<id>` fills it from an announcement (Duplicate…) with a start of now, and `?appId=`
@@ -782,7 +772,7 @@ export function NewAnnouncement() {
       <>
         {back}
         {header}
-        <Forbidden />
+        <Forbidden>{copy.announcements.form.forbiddenLine}</Forbidden>
       </>
     )
   if (search.from && source.error instanceof ApiError && source.error.status === 404) return <NotFound />

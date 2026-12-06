@@ -639,7 +639,11 @@ export function Release() {
         >
           <Icon icon={TriangleAlert} className="text-crit-icon" />
           <span className="min-w-0 flex-1 truncate-1">{copy.release.alertStrip(data.openAlert.number)}</span>
-          <span className="flex-none text-muted-foreground max-sm:hidden">{copy.release.alertOpen}</span>
+          <span className="flex-none text-muted-foreground">
+            {copy.release.alertOpen}
+            {copy.release.alertAge}
+            <RelTime at={data.openAlert.openedAt} bare />
+          </span>
           <Icon icon={ChevronRight} className="flex-none text-muted-foreground" />
         </Link>
       ) : !data && alertKnown ? (
