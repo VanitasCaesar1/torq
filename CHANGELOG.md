@@ -1,0 +1,87 @@
+# Changelog
+
+What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each line ends with the pull request that made the change.
+`Internal` lists work that users of the packages do not see.
+
+## Unreleased
+
+### Added
+
+- Docs site: llms.txt links to the source, the rules and the proof (#10)
+- Web console: a second Worker serves the console beside the device Worker (#19)
+- Pause a release without stopping it (#20)
+- Passkey sign-in, claiming the console, and a read API for the console (#21)
+- Console write actions, and every release change is recorded in the audit log (#22)
+- Console: invites, members, roles, passkeys and settings (#24)
+- Background checks and an inbox API (#27)
+- Notifications to Slack, Discord and webhooks (#28)
+- Console: read-only screens (#29)
+- Email notifications through Resend (#30)
+- Personal and service tokens (#31)
+- Feedback from app users, in the CLI and the server (#32)
+- Console: release actions and Settings → Audit (#33)
+- Announcements in the launch response (#35)
+- The server runs under Bun on SQLite and a folder, for self-hosting (#36)
+- `torq login`, `torq logout`, and a token that can revoke itself (#37)
+- Announcements on the device, with a hook and an optional banner (`nitro-ui-torq`) (#38)
+- Docker: the server image, compose files and a CLI target (#40)
+- Feedback from the app, with screenshots and replies (`nitro-ui-torq`) (#41)
+- Console: Settings → Tokens (#42)
+- Console and CLI: inbox and check settings (#43)
+- Console: members, invites, passkeys and rename (#45)
+- Console: Feedback page and report detail (#46)
+- Console: Settings → Projects and Settings → Feedback (#47)
+- Console: Settings → Notifications (#51)
+- Console: Announcements screens (#52)
+- Console: the checks banner shows when checks are late (#54)
+
+### Changed
+
+- Docs site: NitroUI-style look with a line-drawn car hero (#2)
+- Docs site: Torq's own colours (#3)
+- Docs site: a sharper hero clip that plays reliably (#4)
+- Docs site: the How it works section is a launch timeline (#5)
+- Docs site: TORQ wordmark with a supercar wheel for the O (#6)
+- Docs site: six reasons and a proof band on the landing page (#7)
+- README rewritten for users; CONTRIBUTING and AGENTS.md added for contributors and coding agents (#8)
+- Docs site: favicon from the logo's wheel (#13)
+- Docs site: a Star on GitHub button in the header (#14)
+- Docs site: the hero clip loops without a fade (#15)
+- Admin writes are safer, and bundles are served with stricter headers (#17)
+- `torq deploy` keeps an existing admin token (#18)
+- The device Worker is 2.5 KB smaller (#34)
+- Console tables: crisp rules, and one border around the Audit table (#48)
+- Console: the alert count counts open alerts, not every open item (#53)
+- `torq deploy` no longer warns that devices verify against at most two keys (#55)
+- `torq deploy` reminds you to claim the console, worded for any state (#56)
+- The server and console tell Docker apart from an unreachable device Worker (#57)
+- The audit log names who made each change and what changed (#58)
+- Console: the alert strip shows age, Checks Save stays off until changed, and the console locks on a 403 (#61)
+
+### Fixed
+
+- Social images show the whole title (#11)
+- In the console, a press on Save no longer misses the moving button (#49)
+- The console docs page builds again (#59)
+
+### Internal
+
+- Console design foundation and component kit (#23)
+- Design: the Torq Console, its mockups and implementation plan (#25)
+- Design: feedback amendment to torq.md (#26)
+- Design: torq.md catches up with the console work (#60)
+- Design and docs: dashboard.md matches the shipped code (#62)
+- Tests: one server suite on the Workers and Bun targets (#39)
+- Tests: cost tests skip the once-a-day prune in what they count (#50)
+- CI: cache Gradle's downloads in the e2e and macos jobs (#44)
+- GitHub pull request and issue templates (#9)
+- AGENTS.md and CONTRIBUTING: no AI author or co-author (#12)
+- CONTRIBUTING names the console and the medium and needs-decision labels (#65)
+
+## 0.1.0 - 2026-12-04
+
+### Added
+
+- The first release: the `torq-cli` and `nitro-ui-torq` packages, the device Worker, the docs site and the
+  end-to-end harness (#1)

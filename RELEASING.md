@@ -25,7 +25,8 @@ git status --short        # must print nothing
 
 # 2. Bump versions together (both packages use the same number). Edit "version" in
 #    packages/torq-cli/package.json and packages/nitro-ui-torq/package.json, and update the version the docs
-#    and e2e mention if they do. Commit: git commit -am "Release 0.1.0"
+#    and e2e mention if they do. Move the entries under "## Unreleased" in CHANGELOG.md into a new
+#    "## 0.1.0 - <date>" section below it, and leave "## Unreleased" empty. Commit: git commit -am "Release 0.1.0"
 
 # 3. Full checks.
 bun install --frozen-lockfile
@@ -51,6 +52,10 @@ npm publish dist/packs/torq-cli-0.1.0.tgz      --access public --tag latest
 # 7. Tag and push.
 git tag -a v0.1.0 -m "Torq 0.1.0"
 git push origin HEAD v0.1.0
+
+# 8. Create the GitHub release with generated notes. They group the merged PRs by label (.github/release.yml).
+#    Check them against the CHANGELOG.md section for this version before publishing.
+gh release create v0.1.0 --title "Torq 0.1.0" --generate-notes
 ```
 
 For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`), then promote both packages with

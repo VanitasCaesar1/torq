@@ -1,0 +1,20 @@
+# Groups the pull requests in "Generate release notes" (GitHub's release form and `gh release create --generate-notes`)
+# by label. A PR with several labels goes under the first category that matches, so an enhancement that is also a bug
+# goes under Features.
+changelog:
+  exclude:
+    labels:
+      - documentation
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+    - title: Fixes
+      labels:
+        - bug
+    - title: Maintenance
+      labels:
+        - maintenance
+    - title: Other changes
+      labels:
+        - "*"
