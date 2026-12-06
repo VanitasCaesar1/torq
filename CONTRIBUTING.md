@@ -123,11 +123,20 @@ Both are generated, so change the script and run it again rather than editing th
   problem it solves.
 - The title states the problem ("Rollout accepts a lower percent"), not the fix.
 - Labels follow nitro-ui's scheme. The template sets the kind (`bug`, `enhancement` or `maintenance`) and
-  `triage: pending`. Triage then adds one or more `area:` labels (`cli`, `server`, `client`, `native`, `protocol`,
-  `signing`, `rollouts`, `insights`, `framework pin`, `website`, `testing`), an `os:` label when it is platform
-  specific, and an `urgency:` label for bugs, and moves `triage:` on to `needs info`, `needs human` or `reviewed`.
-  `upstream` marks a fix that needs a change in NitroUI, `regression` a break in a published version, and
-  `agent-able` an issue a coding agent can check on its own.
+  `triage: pending`. Triage then adds one or more `area:` labels (`cli`, `server`, `client`, `console`, `native`,
+  `protocol`, `signing`, `rollouts`, `insights`, `framework pin`, `website`, `testing`), an `os:` label when it is
+  platform specific, and an `urgency:` label for bugs, and moves `triage:` on to a state below. `upstream` marks a fix
+  that needs a change in NitroUI, `regression` a break in a published version, and `agent-able` an issue a coding
+  agent can check on its own.
+  - `area: client` is the JavaScript in `nitro-ui-torq` that runs on the device. `area: console` is the web console:
+    `torq-dashboard` and the server's `/v1/dash` routes.
+  - Urgency, from most to least: `critical` (data loss, apps that won't start, a release blocker), `high` (a core
+    flow is blocked or crashes, with no practical workaround), `medium` (a core flow goes wrong in some setups, and a
+    workaround exists), `normal` (a reproducible defect with limited impact), `low` (minor polish). `unknown` means
+    the impact still needs finding out.
+  - Triage states: `needs info` waits for the reporter. `needs-decision` waits for the owner to choose between
+    approaches; the issue names them, and no work starts until one is chosen. `needs human` means AI triage is done
+    and a maintainer's review is next. `reviewed` means a maintainer has finished triage.
 - Security problems (a way to run unsigned code, leak a key or bypass a check) go to the owner privately through
   GitHub's "Report a vulnerability" on the Security tab, not to a public issue.
 
