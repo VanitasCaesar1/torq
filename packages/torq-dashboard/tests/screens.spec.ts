@@ -4,6 +4,10 @@ import { SCREENS, open } from './screens'
 
 const themes = ['light', 'dark'] as const
 
+// Every test here only reads the fixture and none needs another to have run, so `--shard` may cut inside this file
+// (CI shards the run). Without this a file is one unit, and this one holds most of the tests.
+test.describe.configure({ mode: 'parallel' })
+
 // The mockups' pictures, in WebKit at 375 and 1,280 px, in both themes: every screen and its empty and error states.
 for (const screen of SCREENS) {
   const phoneOnly = (info: { project: { name: string } }) => {

@@ -8,6 +8,10 @@ import { SCREENS_WORK } from './tests/work'
  *  - The kit (`/_kit`) is read from Vite's dev server.
  *  - The screens and their behaviour are read from the built console on a local Torq server with the fixture in its
  *    database (tests/screens-server.ts). Chromium runs the passkey tests last: WebKit has no virtual authenticator.
+ *
+ * `passkeys` is the last project and has no `dependencies`: Playwright's `--shard` keeps a project and its dependencies
+ * in one shard, which put every screens test in one shard. CI shards the run (the `console-e2e` job in ci.yml), and each
+ * machine has its own server and database, so no test may need what another file left behind.
  */
 const KIT_PORT = Number(process.env.TORQ_KIT_PORT ?? 5273)
 const SCREENS_PORT = Number(process.env.TORQ_SCREENS_PORT ?? 5373)
@@ -67,7 +71,6 @@ export default defineConfig({
       name: 'passkeys',
       testMatch: 'passkeys.spec.ts',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
-      dependencies: ['screens-phone', 'screens-desktop'],
     },
   ],
   webServer: [

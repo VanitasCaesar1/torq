@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
 
+# A new push to a branch or pull request cancels the run it supersedes (every push to a pull request's branch runs twice,
+# once as `push` and once as `pull_request`). Runs on main are never cancelled: each one has its own group.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -34,9 +40,42 @@ jobs:
           cache: gradle
       - run: bun install --frozen-lockfile
       - run: bun run e2e
+  changes:
+    # Decides whether the console jobs run. A pull request is compared with its base through the API; a push to a branch
+    # with the merge-base against main; a push to main with the commit before it. The list is what the console's tests
+    # read: the dashboard, the console Worker the screens server runs and the protocol it speaks, the SDK's banner style,
+    # and the pieces of the e2e harness and the CLI that `tests/screens-server.ts` imports. A change to none of them
+    # skips both jobs, on main as well, so a commit that touches only docs or native code waits for no browser.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      console: ${{ steps.filter.outputs.console }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            console:
+              - 'packages/torq-dashboard/**'
+              - 'packages/torq-server/**'
+              - 'packages/torq-protocol/**'
+              - 'packages/nitro-ui-torq/**'
+              - 'packages/torq-cli/src/wrangler-config.ts'
+              - 'packages/torq-cli/src/errors.ts'
+              - 'e2e/lib/**'
+              - 'bun.lock'
+              - 'package.json'
+              - 'tsconfig.json'
+              - 'tsconfig.base.json'
+              - '.github/workflows/ci.yml'
   console:
-    # The console's checks, in the pinned Playwright container so fonts match the baselines: the scripts, the size
-    # budget, and the WebKit screenshots and axe run of /_kit. Retouche is a development tool and never runs here.
+    # The console's checks that need no browser: the scripts, the build and the size budget. The browser tests are in
+    # `console-e2e`. Same container as there, so the two run on the same tools.
+    needs: changes
+    if: needs.changes.outputs.console == 'true'
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.65.2-noble
     steps:
@@ -50,15 +89,40 @@ jobs:
       - run: bun run --cwd packages/torq-dashboard test
       - run: bun run --cwd packages/torq-dashboard build
       - run: bun run --cwd packages/torq-dashboard budget
+  console-e2e:
+    # The WebKit screenshots and axe run of /_kit and the screens, and the Chromium passkey tests, in the pinned
+    # Playwright container so fonts match the baselines. Retouche is a development tool and never runs here.
+    #
+    # Playwright's `--shard` splits the run, one slice per matrix entry: add a number to `shard` to add a machine, and
+    # the others take less. Each machine starts its own screens server and database, so a test may not need what another
+    # file left behind (`playwright.config.ts` says more). The server's build makes the dashboard's, so this job needs
+    # nothing from `console`.
+    needs: changes
+    if: needs.changes.outputs.console == 'true'
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.65.2-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    name: console-e2e (${{ matrix.shard }}/${{ strategy.job-total }})
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y --no-install-recommends unzip
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - run: bun install --frozen-lockfile
       # Baselines are committed and come from this container. A screen without one gets it written and uploaded below
-      # (commit it from the artifact); a committed baseline that differs fails the run.
-      - run: bun run --cwd packages/torq-dashboard test:e2e --update-snapshots missing
+      # (commit it from the artifact of the shard that ran it; `grep -c 'writing actual'` in each shard's log counts
+      # them); a committed baseline that differs fails the run.
+      - run: bun run --cwd packages/torq-dashboard test:e2e --update-snapshots missing --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           TORQ_RETOUCHE: "off"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: console-screenshots
+          name: console-screenshots-${{ matrix.shard }}
           path: |
             packages/torq-dashboard/tests/__screenshots__
             packages/torq-dashboard/test-results
