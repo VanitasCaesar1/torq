@@ -97,8 +97,8 @@ bun run --cwd apps/docs build    # the static export, as GitHub Pages serves it
 ```
 
 Pages are MDX in `apps/docs/content/docs`. The site is served under the `/torq` base path, so link to files in
-`public/` through `withBase()`. The `docs` workflow publishes the site on every push to `main` that changes
-`apps/docs`.
+`public/` through `withBase()`. The `docs` workflow builds the site on every pull request that changes `apps/docs`, so a
+page that breaks the build fails the pull request, and publishes it on every such push to `main`.
 
 Next's dev server rewrites `apps/docs/next-env.d.ts`. Don't commit that change.
 
