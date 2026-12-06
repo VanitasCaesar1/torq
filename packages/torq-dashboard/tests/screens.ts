@@ -6,6 +6,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import type { ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 import { mockFeedbackSettings } from './feedback-mock'
+import { mockNotifications } from './notifications-mock'
 import { interceptWrite, mockScreenshot } from './report-mock'
 import { mockTeam, stubPasskeyPrompt, type TeamMock } from './team-mock'
 import { mockTokens } from './tokens-mock'
@@ -178,6 +179,21 @@ const projectMenuLayer = (appId: string, item: string) => async (page: Page) => 
 const feedbackLayer = (appId: string) => async (page: Page) => {
   await page.locator(`[data-project-feedback="${appId}"]:visible`).click()
   await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** Answers Settings → Notifications' API from tests/notifications-mock.ts. */
+const withNotifications =
+  (options?: Parameters<typeof mockNotifications>[1]) =>
+  async (page: Page): Promise<void> => {
+    await mockNotifications(page, options)
+  }
+
+/** Opens the Add target dialog, at a kind, and waits for it and the page behind to be still. */
+const openAddTarget = (kind?: 'Discord' | 'Webhook' | 'Email') => async (page: Page) => {
+  await page.locator('[data-action="add-target"]:visible').first().click()
+  await layer(page).waitFor()
+  if (kind) await layer(page).getByRole('radio', { name: kind }).click()
   await page.waitForTimeout(350)
 }
 
@@ -501,6 +517,87 @@ export const SCREENS: Screen[] = [
       mock(page, '**/v1/dash/settings', json({ error: 'internal', message: 'The database is busy.' }, 500)),
   },
   { name: 'settings-feedback-403', path: '/settings/feedback', role: 'viewer' },
+  { name: 'settings-notifications', path: '/settings/notifications', role: 'owner', before: withNotifications() },
+  {
+    name: 'settings-notifications-empty',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: withNotifications({ targets: [] }),
+  },
+  {
+    name: 'settings-notifications-error',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: (page) =>
+      mock(page, '**/v1/dash/alert-targets', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  { name: 'settings-notifications-403', path: '/settings/notifications', role: 'viewer' },
+  {
+    name: 'settings-notifications-add',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: withNotifications(),
+    after: openAddTarget(),
+  },
+  {
+    name: 'settings-notifications-add-invalid',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: withNotifications(),
+    after: async (page) => {
+      await openAddTarget()(page)
+      await layer(page).getByLabel('Webhook URL').fill('http://hooks.example.com/x')
+      await layer(page).getByLabel('Name').click()
+      await layer(page).getByRole('checkbox', { name: 'Alerts' }).click()
+      await layer(page).getByText('Use a link that starts with https://.').waitFor()
+      await layer(page).getByText('Choose at least one.').waitFor()
+    },
+  },
+  {
+    name: 'settings-notifications-add-email',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: withNotifications(),
+    after: openAddTarget('Email'),
+  },
+  {
+    name: 'settings-notifications-secret',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: withNotifications(),
+    after: async (page) => {
+      await openAddTarget('Webhook')(page)
+      await layer(page).getByLabel('Name').fill('CI hook')
+      await layer(page).getByLabel('Webhook URL').fill('https://ci.example.com/hooks/x')
+      await layer(page).locator('[data-slot="confirm"]').click()
+      await layer(page).getByRole('heading', { name: 'Target added' }).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
+  {
+    name: 'settings-notifications-change',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: withNotifications(),
+    after: async (page) => {
+      await page.locator('[data-target-actions="tgt-releases"]:visible').click()
+      await page.getByRole('menuitem', { name: 'Change what it sends…' }).click()
+      await layer(page).waitFor()
+      await page.waitForTimeout(350)
+    },
+  },
+  {
+    name: 'settings-notifications-email-invalid',
+    path: '/settings/notifications',
+    role: 'owner',
+    before: withNotifications(),
+    after: async (page) => {
+      const field = page.getByLabel('From address')
+      await field.fill('not an address')
+      await field.blur()
+      await page.getByText('Enter an email address, like alerts@example.com.').waitFor()
+    },
+  },
   { name: 'inbox', path: '/inbox', role: 'owner' },
   { name: 'inbox-alert', path: '/inbox/my-app/12', role: 'owner' },
   { name: 'inbox-reminder', path: '/inbox/my-app/11', role: 'owner' },

@@ -27,6 +27,7 @@ import { Audit } from '@/routes/settings-audit'
 import { Checks } from '@/routes/settings-checks'
 import { FeedbackSettings } from '@/routes/settings-feedback'
 import { Members } from '@/routes/settings-members'
+import { Notifications } from '@/routes/settings-notifications'
 import { Passkeys } from '@/routes/settings-passkeys'
 import { Projects } from '@/routes/settings-projects'
 import { Tokens } from '@/routes/settings-tokens'
@@ -48,7 +49,7 @@ const OWNER: readonly Role[] = ['owner']
 const SECTIONS: Section[] = [
   { id: 'projects', roles: OWNER, built: true },
   { id: 'members', roles: OWNER, built: true },
-  { id: 'notifications', roles: OWNER, built: false },
+  { id: 'notifications', roles: OWNER, built: true },
   { id: 'checks', roles: OWNER, built: true },
   { id: 'feedback', roles: OWNER, built: true },
   { id: 'passkeys', roles: EVERYONE, built: true },
@@ -268,6 +269,8 @@ export function Settings() {
     <FeedbackSettings />
   ) : current?.id === 'members' ? (
     <Members me={me.data} />
+  ) : current?.id === 'notifications' ? (
+    <Notifications />
   ) : current?.id === 'passkeys' ? (
     <Passkeys />
   ) : current?.id === 'tokens' ? (
