@@ -165,6 +165,8 @@ Announcements are short messages for the people who use your app, such as "Maint
 torq announce create --title "Maintenance tonight" --body "Read-only from 01:00 to 02:00 UTC." --ends 2026-12-24T02:00:00Z
 ```
 
+Or publish it from the console: [Announcements](/docs/console#announcements) has a form with a preview of the default banner, and lists what is showing, scheduled and ended.
+
 The server sends the announcements that match a device in the `announcements` field of its launch response, so they arrive with the update check and cost no extra request. Each is for one app, and you can narrow it to a platform, a channel and binaries from a version (`--platform`, `--channel`, `--min-binary`) and give it a start and an end. A device is sent the newest 3 that match, and only while they are showing. [`torq announce`](/docs/cli-reference#torq-announce) lists the options.
 
 Each announcement in the response is `{ id, title, body, url?, endsAt? }`: `url` is an `https:` link and is left out when there is none, and `endsAt` is left out when the announcement has no end. The field is left out when nothing matches, and an error while the server reads announcements never fails a launch.

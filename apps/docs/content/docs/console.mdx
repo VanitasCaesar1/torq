@@ -1,9 +1,9 @@
 ---
 title: Console
-description: "Sign in with a passkey, read a release's numbers, change a release from the console, work the inbox, manage members and passkeys, and read the audit log."
+description: "Sign in with a passkey, read a release's numbers, change a release from the console, work the inbox, publish announcements, manage members and passkeys, and read the audit log."
 ---
 
-The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can do in it today: sign in, read projects, channels and releases, raise, pause, stop and roll back a release, work the inbox of alerts, invite members, manage passkeys, and read the audit log. Publishing still goes through the CLI.
+The console is a web page on your own Cloudflare account. It reads the same counts as `torq insights`, shows them as charts, and keeps who changed what. This page covers what you can do in it today: sign in, read projects, channels and releases, raise, pause, stop and roll back a release, work the inbox of alerts, publish announcements, invite members, manage passkeys, and read the audit log. Publishing a release still goes through the CLI.
 
 Run `torq console open` to open it. The address is the `console` value in `torq.json`.
 
@@ -181,6 +181,39 @@ Owners also have two more rows in the `…` menu:
 - **Erase this install…** asks first, and `Cancel` has the focus. It deletes every report the install sent to that project, with their messages, tags and screenshots, and can't be undone. Once the server has answered, the page goes back to the list and a toast says "Erased 3 reports." If the server refuses, the dialog stays with the reason and **Try again**. It is in [Settings → Audit](#settings--audit) as "Erased an install's reports (3)".
 
 Both need a network connection. The same two things are `torq feedback export` and `torq feedback erase` on the command line.
+
+## Announcements
+
+**Announcements** in the top bar is where you publish short messages for the people who use your app, such as "Maintenance on Saturday". It is the same thing as [`torq announce`](/docs/cli-reference#torq-announce): a device gets the announcements that match it with its next launch, and the app shows them with [`<TorqAnnouncementBanner />`](/docs/client-setup#show-them-in-the-app) or its own screen.
+
+### The list
+
+The toggle above the list has two views, kept in the address as `?show=`:
+
+| View | Shows |
+| --- | --- |
+| Current | Announcements that are showing, and ones scheduled to start. Newest start first. |
+| Ended | Announcements that are over. Newest end first. |
+
+A row has the title (a link to the announcement), the project, where it shows (`ios/production`, `ios` for every channel, every platform on one channel, or everywhere), the binary version it starts at, when it shows (`3 Dec → 6 Dec`, or `From 3 Dec` when it has no end), and its state: **Showing**, **Scheduled** or **Ended**. Under 640 px a row is a card with the title and state, then where and when. The `…` menu has **Duplicate…**, and **End announcement…** unless it has ended.
+
+The project switcher in the top bar filters the list to one project. With **All projects** the console asks for each project and merges the rows, so **Load more** can add rows between ones already shown. **New announcement…** opens the form. With none, the page says **No announcements**, and **Ended** says **No items match**, with **Clear filters**.
+
+### New announcement
+
+The form is a page, at `/announcements/new`. It has a project (when there is more than one), a title (1 to 80 characters), a body (1 to 500), an optional `https:` link, a platform, a channel, the binary version it starts at, a start (now, in your local time) and an optional end. A field is checked when you leave it, and a count shows from 70 characters in the title and 450 in the body.
+
+- **The preview** draws the title, body and link as the SDK's default banner does, from the same values (`nitro-ui-torq/banner-style`), in the system font. **Light** and **Dark** change only the preview. An app can draw its own banner, so the preview shows what the default one would look like.
+- **The limit row.** A device gets the newest 3 announcements that match it. When three are already showing on the platform and channel you chose, a row above the buttons says so: publishing another stops the oldest from showing.
+- **Publish…** opens a dialog that says who gets it and when: "Apps on `ios/production` show it after their next launch, from 5 Dec, 14:00 until 6 Dec, 14:00." Nothing is sent until you confirm, and the button reads "Publishing…" until the server has answered. Then the page goes back to the list with a toast. If the server refuses, the dialog stays with the reason and **Try again**.
+
+Apps built with an older SDK ignore announcements.
+
+### One announcement
+
+`/announcements/<id>` shows an announcement without changing it: its fields, who published it and when, and the preview. An announcement can't be edited. **Duplicate…** opens the form filled with its values and a start of now, so a correction is a duplicate and **End announcement…**. Ending asks first, then stops the announcement showing after each app's next launch.
+
+Releasers and owners can publish and end. A viewer can read the list and each announcement, but the buttons are off, with the reason in their tooltip. All of it needs a network connection. Publishing and ending are in [Settings → Audit](#settings--audit) as "Published an announcement" and "Ended an announcement".
 
 ## Keyboard shortcuts
 
