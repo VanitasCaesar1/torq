@@ -53,8 +53,9 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
 
 ## Conventions
 
-- TypeScript: single quotes, no semicolons, 120-character lines. There is no Prettier config, so run
-  `bunx prettier --single-quote --no-semi --print-width 120 --write <files>`.
+- TypeScript: single quotes, no semicolons, 120-character lines, set in `.prettierrc.json`. Run `bun run format` before
+  you commit; CI runs `bun run format:check`. It covers code (`ts`, `tsx`, `js`, `mjs`, `cjs`, `json`, `css`, `yml`),
+  not Markdown or MDX.
 - Server tests (`packages/torq-server/test`) import `env`, `call`, `consoleCall` and `runScheduled` from `test/target.ts`,
   never from `cloudflare:*`, so one suite runs on the Workers runtime and on Bun. A test that needs the Workers runtime
   (D1's `rows_read`, a service binding, the cron trigger) goes in `test/cloudflare-only/`, which the Bun run skips.
