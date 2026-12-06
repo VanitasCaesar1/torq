@@ -26,10 +26,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.0"
+      # Keeps Gradle's downloads between runs, so a run rarely asks Maven Central for them (it answers 429 when busy).
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - run: bun install --frozen-lockfile
       - run: bun run e2e
   console:
@@ -83,10 +85,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # Keeps Gradle's downloads between runs, so a run rarely asks Maven Central for them (it answers 429 when busy).
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - run: swift test --package-path packages/nitro-ui-torq/tests/swift
       - run: ./gradlew test
         working-directory: packages/nitro-ui-torq/tests/kotlin
