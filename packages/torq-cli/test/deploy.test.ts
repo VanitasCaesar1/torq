@@ -197,6 +197,27 @@ test("deploy points at `torq console claim` without asking the server, so a fail
   expect(fetched).toEqual([]);
 });
 
+test("deploy lists every public key in both blocks, with no warning for a third", async () => {
+  const { root, ctx, lines, server } = await setup({ health: healthOf({ ok: true, version: "x", schema: 2 }) });
+  const third = "third01:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEextra";
+  const backupPath = join(root, ".torq/backup-public-key.txt");
+  await Bun.write(backupPath, `${(await Bun.file(backupPath).text()).trim()}\n${third}\n`);
+  const keys = [
+    (await Bun.file(join(root, ".torq/public-key.txt")).text()).trim(),
+    ...(await Bun.file(backupPath).text()).trim().split("\n"),
+  ];
+  expect(keys).toHaveLength(3);
+  // `torq init` printed its own warnings above; only the deploy output counts here.
+  lines.length = 0;
+  await runDeploy(ctx, { run: fakeWrangler(), server });
+  const text = lines.join("\n");
+  expect(text).not.toContain("Warning");
+  expect(text).not.toContain("at most two");
+  expect(text).toContain(`Public keys in both blocks: ${keys.map((key) => key.split(":")[0]).join(", ")}`);
+  for (const key of keys) expect(text).toContain(`<string>${key}</string>`);
+  expect(text).toContain(`android:value="${keys.join(",")}"`);
+});
+
 test("deploy creates TORQ_AUTH_SECRET once and never prints or stores it or the admin token", async () => {
   const { root, ctx, lines, server } = await setup({ health: healthOf({ ok: true, version: "x", schema: 2 }) });
   const calls: Call[] = [];
