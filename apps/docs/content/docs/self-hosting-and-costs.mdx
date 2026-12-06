@@ -25,8 +25,8 @@ Both Workers answer `/v1/health` with `{ ok, version, schema }`. `schema` is the
 5. Writes `.torq/server/` for the device Worker (`wrangler.jsonc`, `worker.js` and `migrations/`) and `.torq/console/` for the console Worker (`wrangler.jsonc`, `console.js` and `assets/`).
 6. Applies the database migrations with `d1 migrations apply DB --remote`. They only add tables and columns, so a running device Worker keeps serving.
 7. Deploys the device Worker, then the console Worker. The order matters: the console's `DEVICE` binding needs the device Worker to exist.
-8. Generates a 32-byte admin token if `.torq/admin-token` is missing, saves it and stores it as the secret `TORQ_ADMIN_TOKEN` on both Workers.
-9. Creates the console Worker's secret `TORQ_AUTH_SECRET` (32 random bytes) if `secret list` does not show it. It is created once and kept only in Cloudflare, so a redeploy does not end anyone's session. Nothing prints it.
+8. Sets the admin token on both Workers. It reads the console Worker's secret names with `wrangler secret list` (names only, never values), and the device Worker's when it needs them. With a token in `TORQ_ADMIN_TOKEN` or `.torq/admin-token`, it stores that one as the secret `TORQ_ADMIN_TOKEN` on both Workers. With no token and no such secret on either Worker, it generates a 32-byte token, saves it to `.torq/admin-token` and stores it. With no token but the secret on either Worker, it stops and tells you to copy `.torq/admin-token` from the repo that deployed the server, or to run `torq deploy --rotate-admin-token`.
+9. Creates the console Worker's secret `TORQ_AUTH_SECRET` (32 random bytes) if the console's `secret list` does not show it. It is created once and kept only in Cloudflare, so a redeploy does not end anyone's session. Nothing prints it.
 10. Saves both URLs to `torq.json` as `server` and `console`, and prints the `Info.plist` and `AndroidManifest.xml` blocks.
 
 Run it again to deploy a new server version. Existing databases, buckets and secrets are reused.
@@ -77,7 +77,11 @@ Anyone can call `/v1/launch`. Events are aggregated and only accepted for real r
 
 ## Rotate the admin token
 
-Run `wrangler secret put TORQ_ADMIN_TOKEN` with a new value in `.torq/server` and again in `.torq/console`, because both Workers check it. Save it in `.torq/admin-token` or `TORQ_ADMIN_TOKEN`. A later `torq deploy` stores the token it finds on both Workers.
+Run `torq deploy --rotate-admin-token`. It generates a new token, stores it as the secret `TORQ_ADMIN_TOKEN` on the device Worker and then the console Worker, and writes it to `.torq/admin-token`. If the first upload fails, nothing changes and the old token still works. If the console upload fails after the device upload worked, the file holds the new token and the command says to run `torq deploy` again, which sets it on the console Worker.
+
+The old token stops working at once. Update every other copy: CI secrets, other checkouts and the `TORQ_ADMIN_TOKEN` variable in your shell, which wins over the file. The command prints a reminder when that variable is set. It never prints the token.
+
+Rotate the token if it leaks. Run `torq deploy` from a second checkout only after copying `.torq/admin-token` to it; without the token the command refuses, so it cannot replace the secret by accident.
 
 ## Remove a wrong binary row
 

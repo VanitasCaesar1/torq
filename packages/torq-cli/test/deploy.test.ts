@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseCommand } from "../src/args";
-import { runCli } from "../src/cli";
+import { realCliDeps, runCli } from "../src/cli";
 import { readTorqConfig, writeTorqConfig } from "../src/config";
 import {
   androidManifestBlock,
@@ -61,9 +61,23 @@ interface Call {
 }
 
 /** A fake wrangler that remembers its database and each Worker's secrets across calls, like an account does. */
-function fakeWrangler(calls: Call[] = [], options: { domain?: boolean } = {}): WranglerRunner {
+function fakeWrangler(
+  calls: Call[] = [],
+  options: {
+    domain?: boolean;
+    /** Secrets each Worker has before the deploy. */
+    secrets?: { device?: string[]; console?: string[] };
+    /** What `secret list` answers for a Worker: its names (the default), a Worker that does not exist, or an error. */
+    list?: { device?: "missing" | "broken"; console?: "missing" | "broken" };
+    /** Fail every `secret put TORQ_ADMIN_TOKEN` on this Worker. */
+    failAdminPut?: "device" | "console";
+  } = {},
+): WranglerRunner {
   let databases: { name: string; uuid: string }[] = [];
-  const secrets = { device: new Set<string>(), console: new Set<string>() };
+  const secrets = {
+    device: new Set<string>(options.secrets?.device),
+    console: new Set<string>(options.secrets?.console),
+  };
   return async (args, { cwd, stdin }) => {
     calls.push({ args, stdin, cwd });
     const isConsole = cwd.endsWith(".torq/console");
@@ -80,9 +94,19 @@ function fakeWrangler(calls: Call[] = [], options: { domain?: boolean } = {}): W
     }
     const names = isConsole ? secrets.console : secrets.device;
     if (args[0] === "secret" && args[1] === "list") {
+      const listed = options.list?.[isConsole ? "console" : "device"];
+      if (listed === "missing") {
+        return { code: 1, stdout: "", stderr: "This Worker does not exist on your account. [code: 10007]" };
+      }
+      if (listed === "broken") return { code: 1, stdout: "", stderr: "API error 9109" };
       return ok(JSON.stringify([...names].map((name) => ({ name, type: "secret_text" }))));
     }
-    if (args[0] === "secret" && args[1] === "put" && args[2]) names.add(args[2]);
+    if (args[0] === "secret" && args[1] === "put" && args[2]) {
+      if (args[2] === "TORQ_ADMIN_TOKEN" && options.failAdminPut === (isConsole ? "console" : "device")) {
+        return { code: 1, stdout: "", stderr: "put failed" };
+      }
+      names.add(args[2]);
+    }
     return ok();
   };
 }
@@ -103,9 +127,10 @@ test("deploy creates resources, deploys both Workers in order and prints both bl
     ".torq/server: d1 migrations apply DB --remote",
     ".torq/server: deploy",
     ".torq/console: deploy",
+    ".torq/console: secret list --format json",
+    ".torq/server: secret list --format json",
     ".torq/server: secret put TORQ_ADMIN_TOKEN",
     ".torq/console: secret put TORQ_ADMIN_TOKEN",
-    ".torq/console: secret list --format json",
     ".torq/console: secret put TORQ_AUTH_SECRET",
   ]);
   const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
@@ -205,6 +230,206 @@ test("deploy reuses existing resources and the existing admin token, and keeps c
   expect((await Bun.file(join(root, ".torq/admin-token")).text()).trim()).toBe("kept");
   expect(await Bun.file(join(root, "torq.json")).json()).toEqual(afterFirst);
   expect(afterFirst.console).toBe("https://torq-console.someone.workers.dev");
+});
+
+const COPY_THE_TOKEN =
+  "Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token";
+const adminPuts = (calls: Call[]) => calls.filter((c) => c.args.join(" ") === "secret put TORQ_ADMIN_TOKEN");
+const listed = (calls: Call[]) =>
+  calls
+    .filter((c) => c.args[0] === "secret" && c.args[1] === "list")
+    .map((c) => (c.cwd.endsWith(".torq/console") ? "console" : "device"));
+const tokenFileExists = (root: string) => Bun.file(join(root, ".torq/admin-token")).exists();
+
+test("a first deploy creates the admin token and sets it on both Workers", async () => {
+  const { root, ctx, lines, server } = await setup();
+  const calls: Call[] = [];
+  await runDeploy(ctx, { run: fakeWrangler(calls), server });
+  const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+  expect(adminPuts(calls).map((c) => [rel(root, c.cwd), c.stdin])).toEqual([
+    [".torq/server", token],
+    [".torq/console", token],
+  ]);
+  expect(lines.join("\n")).toContain("Created the admin token in .torq/admin-token");
+  expect(lines.join("\n")).not.toContain(token);
+});
+
+test("a secret list that fails stops the deploy, even one that says the Worker is missing, and makes no token", async () => {
+  for (const which of ["device", "console"] as const) {
+    const { root, ctx, server } = await setup();
+    const calls: Call[] = [];
+    // The deploy has just made both Workers, so "missing" means something is wrong, not a first deploy.
+    const run = fakeWrangler(calls, { list: { [which]: "missing" } });
+    await expect(runDeploy(ctx, { run, server })).rejects.toThrow(/secret list/);
+    expect(await Bun.file(join(root, ".torq/admin-token")).exists()).toBe(false);
+    expect(adminPuts(calls)).toEqual([]);
+  }
+});
+
+test("a token on hand is stored on both Workers, and only the console's secrets are listed", async () => {
+  const { root, ctx, server } = await setup();
+  await Bun.write(join(root, ".torq/admin-token"), "kept\n");
+  const calls: Call[] = [];
+  const run = fakeWrangler(calls, { secrets: { device: ["TORQ_ADMIN_TOKEN"], console: ["TORQ_ADMIN_TOKEN"] } });
+  await runDeploy(ctx, { run, server });
+  expect(adminPuts(calls).map((c) => c.stdin)).toEqual(["kept", "kept"]);
+  // One `secret list` serves the admin check and TORQ_AUTH_SECRET.
+  expect(listed(calls)).toEqual(["console"]);
+  expect((await Bun.file(join(root, ".torq/admin-token")).text()).trim()).toBe("kept");
+});
+
+test("a token on hand sets the Worker that lacks the secret, whichever one it is", async () => {
+  for (const missingOn of ["device", "console"] as const) {
+    const { root, ctx, server } = await setup();
+    await Bun.write(join(root, ".torq/admin-token"), "kept\n");
+    const calls: Call[] = [];
+    const has = missingOn === "device" ? { console: ["TORQ_ADMIN_TOKEN"] } : { device: ["TORQ_ADMIN_TOKEN"] };
+    await runDeploy(ctx, { run: fakeWrangler(calls, { secrets: has }), server });
+    expect(adminPuts(calls).map((c) => [rel(root, c.cwd), c.stdin])).toEqual([
+      [".torq/server", "kept"],
+      [".torq/console", "kept"],
+    ]);
+  }
+});
+
+test("deploy stops with no token when either Worker already has the secret", async () => {
+  const cases: { name: string; secrets: { device?: string[]; console?: string[] } }[] = [
+    { name: "both", secrets: { device: ["TORQ_ADMIN_TOKEN"], console: ["TORQ_ADMIN_TOKEN"] } },
+    // A deployment that predates the console has the secret on the device Worker only.
+    { name: "the device Worker only", secrets: { device: ["TORQ_ADMIN_TOKEN"] } },
+    { name: "the console Worker only", secrets: { console: ["TORQ_ADMIN_TOKEN"] } },
+  ];
+  for (const { name, secrets } of cases) {
+    const { root, ctx, server } = await setup();
+    const calls: Call[] = [];
+    const run = fakeWrangler(calls, { secrets });
+    await expect(runDeploy(ctx, { run, server }), name).rejects.toThrow(COPY_THE_TOKEN);
+    expect(adminPuts(calls), name).toEqual([]);
+    expect(calls.some((c) => c.args.join(" ") === "secret put TORQ_AUTH_SECRET"), name).toBe(false);
+    expect(await tokenFileExists(root), name).toBe(false);
+    expect((await Bun.file(join(root, "torq.json")).json()).server, name).toBeNull();
+  }
+});
+
+test("deploy stops when the secret exists and the token file is empty", async () => {
+  const { root, ctx, server } = await setup();
+  await Bun.write(join(root, ".torq/admin-token"), "\n");
+  const calls: Call[] = [];
+  const run = fakeWrangler(calls, { secrets: { device: ["TORQ_ADMIN_TOKEN"], console: ["TORQ_ADMIN_TOKEN"] } });
+  await expect(runDeploy(ctx, { run, server })).rejects.toThrow(/--rotate-admin-token/);
+  expect(adminPuts(calls)).toEqual([]);
+});
+
+test("deploy uses TORQ_ADMIN_TOKEN from the environment and does not write it to a file", async () => {
+  const { root, ctx, server } = await setup();
+  const calls: Call[] = [];
+  const run = fakeWrangler(calls, { secrets: { device: ["TORQ_ADMIN_TOKEN"], console: ["TORQ_ADMIN_TOKEN"] } });
+  await runDeploy({ ...ctx, env: { TORQ_ADMIN_TOKEN: " from-env \n" } }, { run, server });
+  expect(adminPuts(calls).map((c) => c.stdin)).toEqual(["from-env", "from-env"]);
+  expect(await tokenFileExists(root)).toBe(false);
+});
+
+test("deploy stops with the wrangler output when secret list fails for another reason", async () => {
+  for (const broken of ["console", "device"] as const) {
+    const { root, ctx, server } = await setup();
+    const calls: Call[] = [];
+    const run = fakeWrangler(calls, { list: { [broken]: "broken" } });
+    const message =
+      broken === "console" ? /secret list \(console\) failed:\nAPI error 9109/ : /secret list failed:\nAPI error 9109/;
+    await expect(runDeploy(ctx, { run, server })).rejects.toThrow(message);
+    expect(adminPuts(calls)).toEqual([]);
+    expect(await tokenFileExists(root)).toBe(false);
+  }
+});
+
+test("a failed first put keeps the new token, so the next deploy sets it on both Workers", async () => {
+  const { root, ctx, server } = await setup();
+  await expect(
+    runDeploy(ctx, { run: fakeWrangler([], { failAdminPut: "console" }), server }),
+  ).rejects.toThrow(/secret put \(console\) failed:\nput failed/);
+  const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+  // The device Worker now has the token and the console Worker does not: the next deploy finds the file.
+  const calls: Call[] = [];
+  const retry = fakeWrangler(calls, { secrets: { device: ["TORQ_ADMIN_TOKEN"] } });
+  await runDeploy(ctx, { run: retry, server });
+  expect(adminPuts(calls).map((c) => c.stdin)).toEqual([token, token]);
+});
+
+test("--rotate-admin-token replaces the file and both secrets, and never lists the admin secret", async () => {
+  const { root, ctx, lines, server } = await setup();
+  await Bun.write(join(root, ".torq/admin-token"), "old-token\n");
+  await chmod(join(root, ".torq/admin-token"), 0o644);
+  const calls: Call[] = [];
+  const run = fakeWrangler(calls, { secrets: { device: ["TORQ_ADMIN_TOKEN"], console: ["TORQ_ADMIN_TOKEN"] } });
+  await runDeploy(ctx, { run, server }, { rotateAdminToken: true });
+  const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+  expect(token).not.toBe("old-token");
+  expect(statSync(join(root, ".torq/admin-token")).mode & 0o777).toBe(0o600);
+  expect(adminPuts(calls).map((c) => [rel(root, c.cwd), c.stdin])).toEqual([
+    [".torq/server", token],
+    [".torq/console", token],
+  ]);
+  expect(listed(calls)).toEqual(["console"]);
+  expect(lines.join("\n")).toContain("Rotated the admin token on both Workers");
+  expect(lines.join("\n")).not.toContain(token);
+});
+
+test("--rotate-admin-token works with no token file and no secrets", async () => {
+  const { root, ctx, server } = await setup();
+  const calls: Call[] = [];
+  await runDeploy(ctx, { run: fakeWrangler(calls), server }, { rotateAdminToken: true });
+  const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+  expect(adminPuts(calls).map((c) => c.stdin)).toEqual([token, token]);
+});
+
+test("--rotate-admin-token ignores TORQ_ADMIN_TOKEN and says it is now stale", async () => {
+  const { root, ctx, lines, server } = await setup();
+  const calls: Call[] = [];
+  const run = fakeWrangler(calls, { secrets: { device: ["TORQ_ADMIN_TOKEN"], console: ["TORQ_ADMIN_TOKEN"] } });
+  await runDeploy({ ...ctx, env: { TORQ_ADMIN_TOKEN: "stale" } }, { run, server }, { rotateAdminToken: true });
+  const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
+  expect(token).not.toBe("stale");
+  expect(adminPuts(calls).map((c) => c.stdin)).toEqual([token, token]);
+  expect(lines.join("\n")).toContain("TORQ_ADMIN_TOKEN is set here and still holds the old token");
+});
+
+test("a failed device put during rotation keeps the old token file and changes no secret", async () => {
+  const { root, ctx, server } = await setup();
+  await Bun.write(join(root, ".torq/admin-token"), "old-token\n");
+  const calls: Call[] = [];
+  const run = fakeWrangler(calls, { failAdminPut: "device" });
+  await expect(runDeploy(ctx, { run, server }, { rotateAdminToken: true })).rejects.toThrow(
+    /secret put failed:\nput failed/,
+  );
+  expect((await Bun.file(join(root, ".torq/admin-token")).text()).trim()).toBe("old-token");
+  expect(adminPuts(calls)).toHaveLength(1);
+});
+
+test("a failed console put during rotation saves the new token and says to run deploy again", async () => {
+  const { root, ctx, server } = await setup();
+  await Bun.write(join(root, ".torq/admin-token"), "old-token\n");
+  const run = fakeWrangler([], { failAdminPut: "console" });
+  await expect(runDeploy(ctx, { run, server }, { rotateAdminToken: true })).rejects.toThrow(
+    /secret put \(console\) failed:\nput failed\nThe device Worker has the new token, .* Run `torq deploy` again/,
+  );
+  // The device Worker no longer accepts "old-token", so the file holds the token it does accept.
+  const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+});
+
+test("torq deploy --rotate-admin-token reaches runDeploy", async () => {
+  const { root, ctx, server } = await setup();
+  await Bun.write(join(root, ".torq/admin-token"), "old-token\n");
+  const calls: Call[] = [];
+  const deps = { ...realCliDeps, deploy: () => ({ run: fakeWrangler(calls), server }) };
+  expect(await runCli(["deploy", "--rotate-admin-token"], ctx, deps)).toBe(0);
+  const token = (await Bun.file(join(root, ".torq/admin-token")).text()).trim();
+  expect(token).not.toBe("old-token");
+  expect(adminPuts(calls).map((c) => c.stdin)).toEqual([token, token]);
 });
 
 test("deploy explains how to enable R2", async () => {
@@ -309,8 +534,13 @@ test("deploy --domain routes both Workers, and saves and prints the custom domai
 
 test("deploy options come from the command line", () => {
   const parse = (args: string[]) => deployOptions(parseCommand(["deploy", ...args]) as Parameters<typeof deployOptions>[0]);
-  expect(parse([])).toEqual({ domain: undefined, force: false });
-  expect(parse(["--domain", "Torq.Example.com", "--force"])).toEqual({ domain: "torq.example.com", force: true });
+  expect(parse([])).toEqual({ domain: undefined, force: false, rotateAdminToken: false });
+  expect(parse(["--domain", "Torq.Example.com", "--force"])).toEqual({
+    domain: "torq.example.com",
+    force: true,
+    rotateAdminToken: false,
+  });
+  expect(parse(["--rotate-admin-token"])).toMatchObject({ rotateAdminToken: true });
   expect(() => parse(["--domain", "https://torq.example.com"])).toThrow(/--domain must be a host name/);
 });
 
@@ -326,10 +556,10 @@ test("torq.json keeps console through a read and a write", async () => {
   expect(await readTorqConfig(root)).not.toHaveProperty("console");
 });
 
-test("torq deploy --help lists --domain and --force", async () => {
+test("torq deploy --help lists --domain, --force and --rotate-admin-token", async () => {
   const { ctx, lines } = await setup();
   expect(await runCli(["deploy", "--help"], ctx)).toBe(0);
-  expect(lines.join("\n")).toContain("torq deploy [--domain <host>] [--force]");
+  expect(lines.join("\n")).toContain("torq deploy [--domain <host>] [--force] [--rotate-admin-token]");
 });
 
 test("config blocks", () => {

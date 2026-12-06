@@ -1,9 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig, type TorqConfig } from "../config";
+import {
+  findAdminToken,
+  findAppRoot,
+  readPublicKeys,
+  readTorqConfig,
+  writeTorqConfig,
+  type TorqConfig,
+} from "../config";
 import { stringOption, type ParsedCommand } from "../args";
 import type { Context } from "../context";
 import { CliError } from "../errors";
@@ -75,11 +82,17 @@ export interface DeployOptions {
   domain?: string;
   /** Skip the check that stops a deploy from putting older code over a newer server. */
   force?: boolean;
+  /** Replace the admin token (the file and the secret on both Workers) even when one exists. */
+  rotateAdminToken?: boolean;
 }
 
 export function deployOptions(parsed: ParsedCommand): DeployOptions {
   const domain = stringOption(parsed.values.domain);
-  return { domain: domain === undefined ? undefined : parseDomain(domain), force: parsed.values.force === true };
+  return {
+    domain: domain === undefined ? undefined : parseDomain(domain),
+    force: parsed.values.force === true,
+    rotateAdminToken: parsed.values["rotate-admin-token"] === true,
+  };
 }
 
 /** The highest migration number in a folder of `NNNN_name.sql` files: the schema a server built from it reports. */
@@ -127,6 +140,21 @@ function failure(step: string, result: RunResult): CliError {
 }
 
 const R2_NOT_ENABLED = /enable R2|R2.*(not|isn't).*enabled|\b10042\b/i;
+const ADMIN_TOKEN_SECRET = "TORQ_ADMIN_TOKEN";
+
+/**
+ * The names of a Worker's secrets. `secret list` shows names, never values. Both Workers were deployed earlier in the
+ * run, so any failure stops the deploy: read as "no secrets", it would replace a token other checkouts use.
+ */
+async function secretNames(run: WranglerRunner, cwd: string, step: string): Promise<string[]> {
+  const result = await run(["secret", "list", "--format", "json"], { cwd });
+  if (result.code !== 0) throw failure(step, result);
+  try {
+    return (JSON.parse(result.stdout) as { name: string }[]).map((entry) => entry.name);
+  } catch {
+    throw new CliError("secret list --format json did not return JSON");
+  }
+}
 
 export function infoPlistBlock(config: TorqConfig, server: string, publicKeys: string[]): string {
   return [
@@ -253,26 +281,58 @@ export async function runDeploy(ctx: Context, deps: DeployDeps, options: DeployO
     consoleUrl = urlOf(consoleDeployed, "console Worker");
   }
 
+  // The console's secret names are read once, before any secret is set: they say whether the admin token already
+  // exists and whether TORQ_AUTH_SECRET still has to be created.
+  const consoleSecrets = await secretNames(run, consoleDir, "secret list (console)");
+
   const tokenFile = join(root, ".torq/admin-token");
-  if (!(await Bun.file(tokenFile).exists())) {
-    await writeFile(tokenFile, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
+  const rotate = options.rotateAdminToken === true;
+  let token = rotate ? null : await findAdminToken(root, ctx);
+  if (!rotate && !token) {
+    // Either Worker may already hold a token this folder does not know. Replacing it would lock out every other
+    // checkout and CI setup that uses it, so the deploy stops instead.
+    const deviceHasIt = async () => (await secretNames(run, serverDir, "secret list")).includes(ADMIN_TOKEN_SECRET);
+    if (consoleSecrets.includes(ADMIN_TOKEN_SECRET) || (await deviceHasIt())) {
+      throw new CliError(
+        "Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token",
+      );
+    }
   }
-  const token = (await Bun.file(tokenFile).text()).trim();
-  const secret = await run(["secret", "put", "TORQ_ADMIN_TOKEN"], { cwd: serverDir, stdin: token });
+  const saveToken = async (value: string) => {
+    await writeFile(tokenFile, `${value}\n`, { mode: 0o600 });
+    await chmod(tokenFile, 0o600);
+  };
+  if (!token) {
+    token = randomBytes(32).toString("hex");
+    if (!rotate) {
+      // Saved before the secrets are set, so a failed `secret put` keeps the token for the next run.
+      await saveToken(token);
+      ctx.out("Created the admin token in .torq/admin-token");
+    }
+  }
+  const secret = await run(["secret", "put", ADMIN_TOKEN_SECRET], { cwd: serverDir, stdin: token });
   if (secret.code !== 0) throw failure("secret put", secret);
-  const consoleSecret = await run(["secret", "put", "TORQ_ADMIN_TOKEN"], { cwd: consoleDir, stdin: token });
-  if (consoleSecret.code !== 0) throw failure("secret put (console)", consoleSecret);
+  // A rotation saves the file once the first Worker has the new token: that Worker no longer accepts the old one, and
+  // a failed first put leaves the old token in the file and on both Workers.
+  if (rotate) await saveToken(token);
+  const consoleSecret = await run(["secret", "put", ADMIN_TOKEN_SECRET], { cwd: consoleDir, stdin: token });
+  if (consoleSecret.code !== 0) {
+    const error = failure("secret put (console)", consoleSecret);
+    if (!rotate) throw error;
+    throw new CliError(
+      `${error.message}\nThe device Worker has the new token, which is saved in .torq/admin-token. ` +
+        "Run `torq deploy` again to set it on the console Worker",
+    );
+  }
+  if (rotate) {
+    ctx.out("Rotated the admin token on both Workers. The new one is in .torq/admin-token");
+    if (ctx.env.TORQ_ADMIN_TOKEN?.trim()) {
+      ctx.out("TORQ_ADMIN_TOKEN is set here and still holds the old token. Update it, or unset it to use the file.");
+    }
+  }
 
   // TORQ_AUTH_SECRET is created once and never leaves Cloudflare: replacing it would end every member's session.
-  const secrets = await run(["secret", "list", "--format", "json"], { cwd: consoleDir });
-  if (secrets.code !== 0) throw failure("secret list (console)", secrets);
-  let secretNames: string[];
-  try {
-    secretNames = (JSON.parse(secrets.stdout) as { name: string }[]).map((entry) => entry.name);
-  } catch {
-    throw new CliError("secret list --format json did not return JSON");
-  }
-  if (!secretNames.includes("TORQ_AUTH_SECRET")) {
+  if (!consoleSecrets.includes("TORQ_AUTH_SECRET")) {
     const created = await run(["secret", "put", "TORQ_AUTH_SECRET"], {
       cwd: consoleDir,
       stdin: randomBytes(32).toString("base64url"),

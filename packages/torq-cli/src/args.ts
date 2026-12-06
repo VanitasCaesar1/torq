@@ -40,9 +40,9 @@ export const COMMANDS = {
     positionals: 0,
   },
   deploy: {
-    usage: "torq deploy [--domain <host>] [--force]",
+    usage: "torq deploy [--domain <host>] [--force] [--rotate-admin-token]",
     summary: "Deploy the device and console Workers to your Cloudflare account",
-    options: { domain: { type: "string" }, force: { type: "boolean" } },
+    options: { domain: { type: "string" }, force: { type: "boolean" }, "rotate-admin-token": { type: "boolean" } },
     positionals: 0,
   },
   publish: {
