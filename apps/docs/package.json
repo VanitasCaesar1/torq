@@ -22,7 +22,7 @@
     "@types/node": "22.10.2",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
-    "postcss": "8.5.1",
+    "postcss": "8.5.34",
     "shiki": "4.6.0",
     "tailwindcss": "4.3.5",
     "zod": "4.6.7"
