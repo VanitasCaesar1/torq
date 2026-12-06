@@ -1,10 +1,16 @@
 name: docs
 
 # Builds the docs site (apps/docs, a static Next.js export) and publishes it to GitHub Pages at
-# https://vanitascaesar1.github.io/torq/.
+# https://vanitascaesar1.github.io/torq/. Pull requests build it too, so a page that breaks the build can't reach main;
+# only main publishes.
 on:
   push:
     branches: [main]
+    paths:
+      - "apps/docs/**"
+      - "bun.lock"
+      - ".github/workflows/docs.yml"
+  pull_request:
     paths:
       - "apps/docs/**"
       - "bun.lock"
@@ -13,12 +19,11 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# A newer push to the same pull request cancels its older build. Publishing never cancels, so a deploy always finishes.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: docs-${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -33,11 +38,17 @@ jobs:
       # Without this file Pages runs Jekyll, which drops the _next/ folder.
       - run: touch apps/docs/out/.nojekyll
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: apps/docs/out
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    # Only the publishing job can write to Pages, so a pull request's build never holds that token.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
