@@ -162,7 +162,14 @@ export function Checks() {
 
   const settings = query.data
   const current = drafts ?? (settings ? draftsOf(settings) : null)
-  const autoPause = pause ?? settings?.find((s) => s.kind === 'failure_rate')?.autoPause ?? false
+  const savedPause = settings?.find((s) => s.kind === 'failure_rate')?.autoPause ?? false
+  const autoPause = pause ?? savedPause
+  // Save stays off until a field or a switch differs from what the server holds, and goes off again when the edit is
+  // put back or after a save (the answer replaces `settings`).
+  const dirty =
+    settings !== undefined &&
+    current !== null &&
+    (autoPause !== savedPause || JSON.stringify(current) !== JSON.stringify(draftsOf(settings)))
 
   const update = (kind: CheckKind, patch: Partial<Draft>) => {
     if (!current) return
@@ -173,7 +180,7 @@ export function Checks() {
     setErrors((e) => ({ ...e, [`${kind}.${input.id}`]: problemOf(input.rule, text) }))
 
   const save = async () => {
-    if (!settings || !current || busy) return
+    if (!settings || !current || busy || !dirty) return
     const next: Record<string, string | null> = {}
     for (const kind of CHECK_KINDS) {
       for (const input of INPUTS[kind]) next[`${kind}.${input.id}`] = problemOf(input.rule, current[kind][input.id])
@@ -322,7 +329,7 @@ export function Checks() {
             <Tooltip content={online ? undefined : copy.errors.offlineTooltip}>
               <Button
                 variant="primary"
-                disabled={!online}
+                disabled={!online || !dirty}
                 busy={busy}
                 busyLabel={words.saving}
                 data-action="save-checks"
