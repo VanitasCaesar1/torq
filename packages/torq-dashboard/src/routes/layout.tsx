@@ -67,7 +67,7 @@ export function Layout({ children }: { children?: ReactNode }) {
       projectList.map((p) => ({
         id: p.appId,
         name: p.name ?? p.appId,
-        alerts: p.channels.reduce((sum, c) => sum + c.openItems, 0),
+        alerts: p.channels.reduce((sum, c) => sum + (c.openAlerts ?? 0), 0),
       })),
     [projectList],
   )

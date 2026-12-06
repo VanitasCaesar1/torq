@@ -282,3 +282,41 @@ test('under reduced motion nothing moves while the page loads', async ({ page, c
   }
   expect([...names].join(' ')).not.toMatch(/scale|translate|rise|slide/)
 })
+
+test('a channel with only a report or reminder open shows no Alert badge or critical line', async ({ page }) => {
+  await open(page, screen('projects'))
+  // `my-app`'s android/production holds one open reminder (#11) and no alert.
+  const reminderOnly = page.locator('a', { hasText: 'android/production' })
+  await expect(reminderOnly).toHaveCount(1)
+  await expect(reminderOnly).not.toHaveAttribute('data-alert', /.*/)
+  await expect(reminderOnly).not.toContainText('Alert')
+  // The two channels with an open alert (my-app and other-app, ios/production) still show one.
+  const alerting = page.locator('a[data-alert]')
+  await expect(alerting).toHaveCount(2)
+  await expect(alerting.filter({ hasText: 'Alert' })).toHaveCount(2)
+})
+
+test('the phone menu’s Inbox count is critical only while an alert is open', async ({ page }, info) => {
+  test.skip(!info.project.name.includes('phone'), 'the phone menu')
+  const count = () => page.getByRole('dialog').locator('[data-slot="count"]')
+  const menu = async () => {
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await expect(count()).toBeVisible()
+  }
+  await open(page, screen('projects'))
+  await menu()
+  await expect(count()).toHaveClass(/text-crit-text/)
+
+  // The same inbox without its alerts: the count stays, in the neutral tint.
+  await page.reload()
+  await page.route('**/v1/dash/items?*', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as { items: { severity: string }[] }
+    await route.fulfill({ response, json: { ...body, items: body.items.filter((i) => i.severity !== 'alert') } })
+  })
+  await page.reload()
+  await page.waitForSelector('h1', { timeout: 15_000 })
+  await menu()
+  await expect(count()).toHaveClass(/text-neutral-text/)
+  await expect(count()).not.toHaveClass(/text-crit-text/)
+})
