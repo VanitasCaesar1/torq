@@ -29,7 +29,7 @@ bun run test
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs six jobs on every push and pull request. Run the ones your change touches
+CI (`.github/workflows/ci.yml`) runs these jobs on every push and pull request. Run the ones your change touches
 before you open it:
 
 ```sh
@@ -48,6 +48,14 @@ bun run e2e --target docker
 # It needs Docker; the steps are in the job, so run them by hand or leave this one to CI
 bun run --cwd packages/torq-server build
 docker build --tag torq-server:ci packages/torq-server
+
+# console and console-e2e: the console's scripts, build and size budget, then its WebKit screenshots, axe and passkey
+# tests. Both skip when nothing the console depends on changed. The baselines come from the Playwright container, so
+# run the browser tests with `bun run --cwd packages/torq-dashboard test:e2e` and let CI write a missing baseline (the
+# dashboard README says how to commit it)
+bun run --cwd packages/torq-dashboard test
+bun run --cwd packages/torq-dashboard build
+bun run --cwd packages/torq-dashboard budget
 
 # macos: the native store and verification code
 swift test --package-path packages/nitro-ui-torq/tests/swift

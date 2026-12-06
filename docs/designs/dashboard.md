@@ -3057,9 +3057,10 @@ Each of these is checked in review:
         `page.clock.setFixedTime` sets the browser to the same instant.
     *   **Playwright settings:** `locale: 'en-GB'`, `timezoneId: 'UTC'`, `animations: 'disabled'` for screenshots,
         and `maxDiffPixelRatio: 0.01`. The 375 px project sets `hasTouch` and `isMobile`.
-    *   **One rendering environment.** The `console` CI job runs in `mcr.microsoft.com/playwright:v<pinned>-noble`.
-        `bun run --cwd packages/torq-dashboard test:e2e:update` runs the same image locally, so baselines made on a Mac
-        match CI. Baselines are committed with the PR that changes them.
+    *   **One rendering environment.** The `console` and `console-e2e` CI jobs run in
+        `mcr.microsoft.com/playwright:v<pinned>-noble`. `bun run --cwd packages/torq-dashboard test:e2e:update` runs
+        the same image locally, so baselines made on a Mac match CI. Baselines are committed with the PR that changes
+        them.
 *   **`tests/screens.ts`** lists every screen as route × state × viewport, including dialogs, sheets, and empty and
     error states. Each console PR adds its own. The screenshot and axe tests iterate over it.
 

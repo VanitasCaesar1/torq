@@ -62,6 +62,15 @@ Playwright starts) with a fixed story in its database (`tests/fixtures/seed.ts`)
 
 Baselines are made in the pinned Playwright container so fonts match CI: `bun run test:e2e:update` (needs Docker).
 
+CI runs the browser tests in the `console-e2e` job, split into shards with Playwright's `--shard` (the `shard` list in
+`.github/workflows/ci.yml` sets how many), and only when a file the console depends on changed. A screen with no
+committed baseline gets one written, and each shard uploads its tree as `console-screenshots-<n>`. To commit them:
+`grep -c 'writing actual'` in each shard's log counts the new ones, then
+`gh run download <run id> --pattern 'console-screenshots-*' --dir <folder>` and copy each artifact's
+`tests/__screenshots__` over `packages/torq-dashboard/tests/__screenshots__`. Every artifact also holds the baselines
+already committed, so the copy changes only the new files. The tests must not depend on each other across files, because
+each shard has its own server and database; `tests/screens.spec.ts` is split test by test, the other files by file.
+
 ## Retouche
 
 During `bun run dev`, [Retouche](https://retouche.dev) marks elements whose call site overrides the type styles, and
