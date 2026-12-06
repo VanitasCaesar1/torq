@@ -98,6 +98,9 @@ bun run format:check    # what CI runs
 
 Prettier covers code (`ts`, `tsx`, `js`, `mjs`, `cjs`, `json`, `css`, `yml`). Markdown and MDX are not formatted by it.
 
+A commit that only reformats goes in `.git-blame-ignore-revs`, so blame shows the change before it. GitHub reads the
+file on its own; for `git blame`, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
+
 Keep comments and docs in plain, short sentences that say what the code does and why.
 
 ## The docs site
