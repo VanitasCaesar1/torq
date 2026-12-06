@@ -54,6 +54,41 @@ private class QueuedEvent(val id: String, val type: String, val updateId: String
   }
 }
 
+/** A message from a launch response. `endsAt` is the text the server sent; JavaScript compares it with the clock. */
+private class Announcement(val id: String, val title: String, val body: String, val url: String?, val endsAt: String?) {
+  fun toJson(): JSONObject {
+    val json = JSONObject().put("id", id).put("title", title).put("body", body)
+    if (url != null) json.put("url", url)
+    if (endsAt != null) json.put("endsAt", endsAt)
+    return json
+  }
+
+  fun sameAs(other: Announcement) =
+    id == other.id && title == other.title && body == other.body && url == other.url && endsAt == other.endsAt
+
+  companion object {
+    /** The announcement in [json], or null when `id`, `title` or `body` is missing, empty or not text. */
+    fun fromJson(json: JSONObject): Announcement? {
+      val id = json.optText("id")
+      val title = json.optText("title")
+      val body = json.optText("body")
+      if (id.isNullOrEmpty() || title.isNullOrEmpty() || body.isNullOrEmpty()) return null
+      return Announcement(id, title, body, json.optText("url"), json.optText("endsAt"))
+    }
+
+    /** Valid items of [array], without repeated ids, at most [TorqStore.MAX_ANNOUNCEMENTS]. */
+    fun listFrom(array: JSONArray): MutableList<Announcement> {
+      val list = mutableListOf<Announcement>()
+      for (i in 0 until array.length()) {
+        val item = Announcement.fromJson(array.optJSONObject(i) ?: continue) ?: continue
+        if (list.none { it.id == item.id }) list.add(item)
+        if (list.size == TorqStore.MAX_ANNOUNCEMENTS) break
+      }
+      return list
+    }
+  }
+}
+
 /** `state.json`. Nullable fields are written as explicit nulls. */
 private class State(var installId: String, var binaryKey: String) {
   var binaryFrameworkId: String? = null
@@ -64,6 +99,13 @@ private class State(var installId: String, var binaryKey: String) {
   var rejected = mutableListOf<RejectedUpdate>()
   var events = mutableListOf<QueuedEvent>()
   var lastActiveDay: String? = null
+
+  /**
+   * The announcements of the last launch response, and the ids the user dismissed. Both are left out of the file while
+   * empty, and a value that cannot be read counts as empty: they never decide whether the update fields load.
+   */
+  var announcements = mutableListOf<Announcement>()
+  var dismissedAnnouncements = mutableListOf<String>()
 
   fun toJson(): JSONObject =
     JSONObject()
@@ -78,6 +120,10 @@ private class State(var installId: String, var binaryKey: String) {
       .put("rejected", JSONArray().also { array -> rejected.forEach { array.put(it.toJson()) } })
       .put("events", JSONArray().also { array -> events.forEach { array.put(it.toJson()) } })
       .put("lastActiveDay", lastActiveDay ?: JSONObject.NULL)
+      .also { json ->
+        if (announcements.isNotEmpty()) json.put("announcements", JSONArray().also { array -> announcements.forEach { array.put(it.toJson()) } })
+        if (dismissedAnnouncements.isNotEmpty()) json.put("dismissedAnnouncements", JSONArray(dismissedAnnouncements))
+      }
 
   companion object {
     /** Throws when the JSON is not a valid version 1 state. */
@@ -104,12 +150,25 @@ private class State(var installId: String, var binaryKey: String) {
         state.events.add(QueuedEvent(e.getString("id"), e.getString("type"), e.getString("updateId"), e.optStringOrNull("reason"), e.getString("day")))
       }
       state.lastActiveDay = json.optStringOrNull("lastActiveDay")
+      // A malformed announcements value must not make the whole file unreadable, which would drop the updates.
+      try {
+        json.optJSONArray("announcements")?.let { state.announcements = Announcement.listFrom(it) }
+        json.optJSONArray("dismissedAnnouncements")?.let { array ->
+          state.dismissedAnnouncements = (0 until array.length()).mapNotNull { array.opt(it) as? String }.toMutableList()
+        }
+      } catch (_: Exception) {
+        state.announcements = mutableListOf()
+        state.dismissedAnnouncements = mutableListOf()
+      }
       return state
     }
   }
 }
 
 private fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else getString(key)
+
+/** The value when it is JSON text, otherwise null. Unlike `getString`, a number is not turned into text. */
+private fun JSONObject.optText(key: String): String? = opt(key) as? String
 
 private class ParsedManifest(
   val id: String,
@@ -308,6 +367,49 @@ class TorqStore(private val env: TorqEnvironment) {
       .toString()
   }
 
+  // Announcements
+  //
+  // Apart from the update logic: nothing here reads or changes an update field, nothing throws, and a bad value is
+  // ignored, so announcements can never affect an update check, verification or a rollback.
+
+  /**
+   * Replaces the stored announcements with those of a launch response (a JSON array; the first 3 valid ones are kept).
+   * Dismissed ids whose announcement is no longer sent are dropped. Text that is not a JSON array changes nothing.
+   */
+  fun setAnnouncements(json: String) {
+    try {
+      val list = Announcement.listFrom(JSONArray(json))
+      val ids = list.map { it.id }.toSet()
+      val dismissed = state.dismissedAnnouncements.filter { it in ids }.toMutableList()
+      val current = state.announcements
+      val same = list.size == current.size && list.indices.all { list[it].sameAs(current[it]) }
+      if (same && dismissed == state.dismissedAnnouncements) return
+      state.announcements = list
+      state.dismissedAnnouncements = dismissed
+      save()
+    } catch (_: Exception) {
+      // Not a JSON array: keep what is stored.
+    }
+  }
+
+  /** The stored announcements that are not dismissed, as a JSON array. */
+  fun announcementsJson(): String =
+    try {
+      JSONArray().also { array ->
+        state.announcements.filter { it.id !in state.dismissedAnnouncements }.forEach { array.put(it.toJson()) }
+      }.toString()
+    } catch (_: Exception) {
+      "[]"
+    }
+
+  /** Hides one announcement until the server stops sending it. At most 50 ids are kept, the oldest dropped. */
+  fun dismissAnnouncement(id: String) {
+    if (id.isEmpty() || id in state.dismissedAnnouncements) return
+    state.dismissedAnnouncements.add(id)
+    while (state.dismissedAnnouncements.size > MAX_DISMISSED_ANNOUNCEMENTS) state.dismissedAnnouncements.removeAt(0)
+    save()
+  }
+
   // Staging
 
   /** Returns an empty string on success, or the first failing reason. */
@@ -404,6 +506,8 @@ class TorqStore(private val env: TorqEnvironment) {
     const val MAX_EVENTS = 200
     const val MAX_FAILED = 50
     const val MAX_REJECTED = 10
+    const val MAX_ANNOUNCEMENTS = 3
+    const val MAX_DISMISSED_ANNOUNCEMENTS = 50
     private val EVENT_TYPES = setOf("downloaded", "applied", "active", "failed", "js_error", "hook_not_run")
     private val UUID_PATTERN = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
   }

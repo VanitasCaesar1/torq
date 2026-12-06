@@ -42,4 +42,16 @@ final class HybridTorq: HybridTorqSpec {
   static func hasFont(name: String) throws -> Bool {
     MainActor.assumeIsolated { TorqRuntime.store?.env.hasFont(name) ?? false }
   }
+
+  static func getAnnouncements() throws -> String {
+    MainActor.assumeIsolated { TorqRuntime.store?.announcementsJson() ?? "[]" }
+  }
+
+  static func setAnnouncements(json: String) throws {
+    MainActor.assumeIsolated { TorqRuntime.store?.setAnnouncements(json) }
+  }
+
+  static func dismissAnnouncement(id: String) throws {
+    MainActor.assumeIsolated { TorqRuntime.store?.dismissAnnouncement(id) }
+  }
 }

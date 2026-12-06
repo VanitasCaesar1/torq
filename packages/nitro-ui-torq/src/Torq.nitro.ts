@@ -18,4 +18,10 @@ export declare class Torq extends HybridObject {
   static stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer, frameworkId: string): string
   static resetToEmbedded(): void
   static hasFont(name: string): boolean
+  /** The stored announcements that are not dismissed, as a JSON array of `{ id, title, body, url?, endsAt? }`. */
+  static getAnnouncements(): string
+  /** Replaces the stored announcements with those of a launch response (a JSON array; at most 3 are kept). */
+  static setAnnouncements(json: string): void
+  /** Hides one announcement until the server stops sending it. */
+  static dismissAnnouncement(id: string): void
 }

@@ -79,6 +79,12 @@ abstract class HybridTorqSpec: HybridObject() {
     fun resetToEmbedded(): Unit
 
     fun hasFont(name: String): Boolean
+
+    fun getAnnouncements(): String
+
+    fun setAnnouncements(json: String): Unit
+
+    fun dismissAnnouncement(id: String): Unit
   }
 
   protected companion object Bridge {
@@ -149,6 +155,27 @@ abstract class HybridTorqSpec: HybridObject() {
     @Keep
     private fun hasFont_cxx(name: String): Boolean {
       return HybridTorq.hasFont(name)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun getAnnouncements_cxx(): String {
+      return HybridTorq.getAnnouncements()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun setAnnouncements_cxx(json: String): Unit {
+      HybridTorq.setAnnouncements(json)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun dismissAnnouncement_cxx(id: String): Unit {
+      HybridTorq.dismissAnnouncement(id)
     }
   }
 }

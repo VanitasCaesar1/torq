@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { checkForUpdate, createHealthGate, HEALTHY_AFTER_MS, type HealthGate } from "../../packages/nitro-ui-torq/src/launch";
 import { reportError, setReportSink } from "../../packages/nitro-ui-torq/src/report";
-import type { TorqNative, TorqState } from "../../packages/nitro-ui-torq/src/types";
+import type { Announcement, TorqNative, TorqState } from "../../packages/nitro-ui-torq/src/types";
 import { NativeBridge, type DeviceKind } from "./bridge";
 import { WORK } from "./paths";
 import { utcToday } from "./util";
@@ -83,6 +83,15 @@ export class Device {
     return JSON.parse(this.bridge.call("getState")) as TorqState;
   }
 
+  /** The announcements the app would show (not dismissed), as the real store answers. */
+  announcements(): Announcement[] {
+    return JSON.parse(this.bridge.call("getAnnouncements") as string) as Announcement[];
+  }
+
+  dismissAnnouncement(id: string): void {
+    this.bridge.call("dismissAnnouncement", { id });
+  }
+
   private native(): TorqNative {
     const call = (op: string, args: Record<string, unknown>) => this.bridge.call(op, args);
     const fonts = new Set(this.options.fonts ?? []);
@@ -109,6 +118,13 @@ export class Device {
         call("resetToEmbedded", {});
       },
       hasFont: (name) => fonts.has(name),
+      getAnnouncements: () => call("getAnnouncements", {}) as string,
+      setAnnouncements: (json) => {
+        call("setAnnouncements", { json });
+      },
+      dismissAnnouncement: (id) => {
+        call("dismissAnnouncement", { id });
+      },
     };
   }
 

@@ -38,6 +38,15 @@ struct TorqEvent: Codable, Equatable {
   var day: String
 }
 
+/// A message from a launch response. `endsAt` is the text the server sent; JavaScript compares it with the clock.
+struct Announcement: Codable, Equatable {
+  var id: String
+  var title: String
+  var body: String
+  var url: String?
+  var endsAt: String?
+}
+
 /// `state.json`. Nullable fields are written as explicit nulls.
 struct TorqState: Codable, Equatable {
   var v: Int
@@ -51,15 +60,21 @@ struct TorqState: Codable, Equatable {
   var rejected: [RejectedUpdate]
   var events: [TorqEvent]
   var lastActiveDay: String?
+  /// The announcements of the last launch response, and the ids the user dismissed. Both are left out of the file
+  /// while empty, and a value that cannot be read counts as empty: they never decide whether the update fields load.
+  var announcements: [Announcement]
+  var dismissedAnnouncements: [String]
 
   enum CodingKeys: String, CodingKey {
     case v, installId, binaryKey, binaryFrameworkId, current, previous, pending, failed, rejected, events, lastActiveDay
+    case announcements, dismissedAnnouncements
   }
 
   init(
     v: Int, installId: String, binaryKey: String, binaryFrameworkId: String?, current: CurrentBundle?,
     previous: BundleRef?, pending: BundleRef?, failed: [String], rejected: [RejectedUpdate] = [],
-    events: [TorqEvent], lastActiveDay: String?
+    events: [TorqEvent], lastActiveDay: String?, announcements: [Announcement] = [],
+    dismissedAnnouncements: [String] = []
   ) {
     self.v = v
     self.installId = installId
@@ -72,6 +87,8 @@ struct TorqState: Codable, Equatable {
     self.rejected = rejected
     self.events = events
     self.lastActiveDay = lastActiveDay
+    self.announcements = announcements
+    self.dismissedAnnouncements = dismissedAnnouncements
   }
 
   /// A state file written before `rejected` existed has no such key: it reads as empty.
@@ -88,6 +105,10 @@ struct TorqState: Codable, Equatable {
     rejected = try container.decodeIfPresent([RejectedUpdate].self, forKey: .rejected) ?? []
     events = try container.decode([TorqEvent].self, forKey: .events)
     lastActiveDay = try container.decodeIfPresent(String.self, forKey: .lastActiveDay)
+    // `try?`: a malformed announcements value must not make the whole file unreadable, which would drop the updates.
+    announcements = (try? container.decodeIfPresent([Announcement].self, forKey: .announcements)) ?? []
+    announcements = Array(announcements.prefix(TorqStore.maxAnnouncements))
+    dismissedAnnouncements = (try? container.decodeIfPresent([String].self, forKey: .dismissedAnnouncements)) ?? []
   }
 
   func encode(to encoder: Encoder) throws {
@@ -103,6 +124,8 @@ struct TorqState: Codable, Equatable {
     try container.encode(rejected, forKey: .rejected)
     try container.encode(events, forKey: .events)
     try container.encode(lastActiveDay, forKey: .lastActiveDay)
+    if !announcements.isEmpty { try container.encode(announcements, forKey: .announcements) }
+    if !dismissedAnnouncements.isEmpty { try container.encode(dismissedAnnouncements, forKey: .dismissedAnnouncements) }
   }
 }
 
@@ -123,6 +146,8 @@ final class TorqStore {
   static let maxEvents = 200
   static let maxFailed = 50
   static let maxRejected = 10
+  static let maxAnnouncements = 3
+  static let maxDismissedAnnouncements = 50
   private static let uuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
   let env: TorqEnvironment
@@ -311,6 +336,55 @@ final class TorqStore {
     ]
     guard let out = try? JSONSerialization.data(withJSONObject: object) else { return "{}" }
     return String(decoding: out, as: UTF8.self)
+  }
+
+  // MARK: Announcements
+  //
+  // Apart from the update logic: nothing here reads or changes an update field, nothing throws, and a bad value is
+  // ignored, so announcements can never affect an update check, verification or a rollback.
+
+  /// Replaces the stored announcements with those of a launch response (a JSON array; the first 3 valid ones are kept).
+  /// Dismissed ids whose announcement is no longer sent are dropped. Text that is not a JSON array changes nothing.
+  func setAnnouncements(_ json: String) {
+    guard let list = Self.parseAnnouncements(json) else { return }
+    let ids = Set(list.map(\.id))
+    let dismissed = state.dismissedAnnouncements.filter(ids.contains)
+    guard list != state.announcements || dismissed != state.dismissedAnnouncements else { return }
+    state.announcements = list
+    state.dismissedAnnouncements = dismissed
+    save()
+  }
+
+  /// The stored announcements that are not dismissed, as a JSON array.
+  func announcementsJson() -> String {
+    let shown = state.announcements.filter { !state.dismissedAnnouncements.contains($0.id) }
+    guard let data = try? JSONEncoder().encode(shown) else { return "[]" }
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  /// Hides one announcement until the server stops sending it. At most 50 ids are kept, the oldest dropped.
+  func dismissAnnouncement(_ id: String) {
+    guard !id.isEmpty, !state.dismissedAnnouncements.contains(id) else { return }
+    state.dismissedAnnouncements.append(id)
+    let extra = state.dismissedAnnouncements.count - Self.maxDismissedAnnouncements
+    if extra > 0 { state.dismissedAnnouncements.removeFirst(extra) }
+    save()
+  }
+
+  /// Valid items of a JSON array, without repeated ids, at most 3. Nil when the text is not a JSON array.
+  private static func parseAnnouncements(_ text: String) -> [Announcement]? {
+    guard let data = text.data(using: .utf8), let items = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
+    else { return nil }
+    var list: [Announcement] = []
+    for case let item as [String: Any] in items {
+      guard let id = item["id"] as? String, !id.isEmpty, let title = item["title"] as? String, !title.isEmpty,
+        let body = item["body"] as? String, !body.isEmpty, !list.contains(where: { $0.id == id })
+      else { continue }
+      list.append(
+        Announcement(id: id, title: title, body: body, url: item["url"] as? String, endsAt: item["endsAt"] as? String))
+      if list.count == maxAnnouncements { break }
+    }
+    return list
   }
 
   // MARK: Staging
