@@ -582,6 +582,10 @@ test.describe('against the real server', () => {
     await go(page, '/settings/members', 'viewer')
     await expect(page.getByText('Your role can’t open this.')).toBeVisible()
     await expect(page.getByText('Owners can.')).toBeVisible()
+    // The panel's icon is a 20 px lock, not a warning triangle.
+    await expect(page.locator('[data-slot="empty"] svg.lucide-lock')).toHaveCount(1)
+    await expect(page.locator('[data-slot="empty"] svg.lucide-lock')).toHaveAttribute('width', '20')
+    await expect(page.locator('[data-slot="empty"] svg.lucide-triangle-alert')).toHaveCount(0)
     if ((page.viewportSize()?.width ?? 1280) >= 640) {
       const list = page.getByRole('navigation', { name: 'Settings sections' })
       await expect(list.getByRole('link', { name: 'Passkeys' })).toBeVisible()
