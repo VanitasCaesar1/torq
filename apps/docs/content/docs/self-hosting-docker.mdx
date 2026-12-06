@@ -1,0 +1,113 @@
+---
+title: Self-hosting on Docker
+description: "Run the Torq server on your own host with Docker Compose, Caddy and a folder on disk, instead of on Cloudflare."
+---
+
+Torq runs on Cloudflare by default. It can also run on any host that has Docker and a domain name. One container holds the whole server, and a second one, Caddy, gives it HTTPS. One deployment still serves your own apps only.
+
+You need:
+
+- a host with Docker and the Compose plugin (`docker compose`), reachable on ports 80 and 443;
+- a domain name whose DNS record points at that host.
+
+## Set it up
+
+```sh
+bunx torq init --target docker --server-url https://torq.example.com
+bunx torq deploy
+scp -r .torq/docker user@host:torq
+ssh user@host 'cd torq && docker compose up -d'
+```
+
+1. `torq init --target docker --server-url <url>` writes `"target": "docker"` and the `server` address to `torq.json`, and the signing keys as usual. The address must be `https://`, a host name with no port and no path.
+2. `torq deploy` writes `.torq/docker/` and deploys nothing. It prints the same `Info.plist` and `AndroidManifest.xml` blocks as a Cloudflare deploy.
+3. Copy the folder to the host. It holds the admin token, so use a channel you trust.
+4. `docker compose up -d` pulls the images and starts both containers. Caddy asks Let's Encrypt for a certificate for your domain the first time it runs, so DNS must already point at the host.
+
+Then `https://torq.example.com/v1/health` answers, and the console is at the same address: run `torq console claim` to become its owner. Everything in the other pages works the same way. `torq.json` has `console` set to the same address as `server`, because one process serves both.
+
+**Set the domain before your first store build.** The server address is compiled into each binary, so changing it later means a new build.
+
+## What deploy writes
+
+`.torq/docker/` is ignored by git with the rest of `.torq/`:
+
+| File | What it is |
+| --- | --- |
+| `compose.yaml` | Two services. `torq` runs `ghcr.io/vanitascaesar1/torq-server:<TORQ_VERSION>` and keeps its data in the volume `torq-data`. It publishes no port. `caddy` runs `caddy:2`, publishes ports 80 and 443, and keeps its certificates in the volume `caddy-data`. Both restart unless stopped. |
+| `Caddyfile` | Serves the domain from `TORQ_DOMAIN`: compresses answers, sends them to `torq:8787`, and adds `Strict-Transport-Security`. Caddy redirects port 80 to HTTPS. |
+| `.env` | The settings below. Mode `0600`. Both containers read it. |
+
+`compose.yaml` and `Caddyfile` are written again on every deploy, so change settings in `.env` instead. To change the address, edit `server` in `torq.json` and run `torq deploy` again.
+
+### `.env`
+
+| Variable | Value |
+| --- | --- |
+| `TORQ_VERSION` | The version of `torq-cli` that wrote the file. It is the image tag. |
+| `TORQ_DOMAIN` | The host name of `server`. |
+| `TORQ_PUBLIC_URL` | `server`. The console's address, which passkeys and the `Origin` check use. |
+| `TORQ_ADMIN_TOKEN` | The same token as `.torq/admin-token`. See [The admin token](#the-admin-token). |
+| `TORQ_AUTH_SECRET` | Made once. A later deploy keeps it, because a new one would end every member's session. |
+| `TORQ_TRUST_PROXY` | `1`. See below. |
+| `RESEND_API_KEY` | Empty until you set it. A later deploy keeps what you wrote. |
+
+### The admin token
+
+Deploy uses `TORQ_ADMIN_TOKEN` from the environment, then `.torq/admin-token`, then the token in an earlier `.env` (which it copies back to `.torq/admin-token`). With none of them, it asks `server` for `/v1/health`. If a Torq server answers, deploy stops with "Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token": the server already has a token that other checkouts and CI use, and copying a folder with a new one over it would lock them out. If nothing answers, as before the first `docker compose up`, deploy makes a 32-byte token and saves it to `.torq/admin-token`.
+
+`torq deploy --rotate-admin-token` writes a new token to `.torq/admin-token` and `.env`. The server keeps the old one until you copy the folder and run `docker compose up -d`; after that, every other copy of the old token stops working.
+
+A later deploy also keeps any other line you added, such as `TORQ_LAUNCH_LIMIT`. The other settings the server reads are in [Running under Bun](/docs/self-hosting-and-costs#running-under-bun).
+
+**Client addresses.** Caddy is the only way in, and it adds the client's address to `X-Forwarded-For`, so the compose file sets `TORQ_TRUST_PROXY=1` and the server counts rate limits by that address. Do not publish the `torq` service's port or put another proxy in front without checking this: a client that reaches the server directly could choose its own address.
+
+**Email notifications.** `torq console email` is for Cloudflare. On Docker, put the Resend key in `RESEND_API_KEY` in `.torq/docker/.env` (or in the host's copy), copy the folder and run `docker compose up -d`.
+
+## The image
+
+`ghcr.io/vanitascaesar1/torq-server:<version>` is built from `packages/torq-server/Dockerfile`, on `oven/bun:1.4-slim`. It runs `bun bun.js` as the unprivileged user `bun`, listens on port 8787 and keeps its data in `/data`, which is a volume:
+
+- `/data/torq.db` is the database (SQLite, in WAL mode).
+- `/data/objects/` holds the bundles and screenshots.
+- `/data/backups/` holds the copies made before a migration.
+
+The image checks itself: it asks `/v1/health` on port 8787 every 30 seconds, and `docker compose ps` shows the result.
+
+## Run one replica
+
+Do not start a second `torq` container, or point two at the same volume. The lease that keeps the background checks from running twice works inside one database, but SQLite on a shared volume is not safe across hosts.
+
+## Backups
+
+The server copies the database to `/data/backups/torq-<schema>-<time>.db` before it applies a migration, and keeps the newest 5. For a copy at any time:
+
+```sh
+docker compose exec torq bun -e "require('node:fs').mkdirSync('/data/backups', { recursive: true }); new (require('bun:sqlite').Database)('/data/torq.db').exec(\"VACUUM INTO '/data/backups/manual-$(date +%F).db'\")"
+docker compose cp torq:/data/backups/manual-$(date +%F).db .
+```
+
+`VACUUM INTO` writes a consistent copy while the server runs, and it refuses a file name that exists, so the name has the date in it. Torq never deletes a `manual-` file. Copy the files off the host: a backup on the same disk does not survive the disk. [Litestream](https://litestream.io) can stream the database to object storage as well. The bundles in `/data/objects/` never change after they are written, so copying that folder is a backup too.
+
+To restore, stop the `torq` service, put the copy at `/data/torq.db` in the volume, delete `torq.db-wal` and `torq.db-shm` next to it, and start the service.
+
+## Upgrade
+
+Change `TORQ_VERSION` in the host's `.env`, or update `torq-cli`, run `torq deploy` and copy the folder again, then:
+
+```sh
+docker compose up -d
+```
+
+Compose pulls the new image and restarts `torq`. On start the server copies the database to `backups/`, applies the pending migrations in one transaction, and only then listens. If the database holds a migration the image does not have, because you went back to an older version, the container exits with a message and changes nothing, and Compose keeps restarting it. Run the version the database was last migrated by, or restore a backup.
+
+## Bandwidth
+
+A 1 MB bundle sent to 25,000 devices is about 25 GB per release per platform, and your host's network carries all of it. Bundles never change, so a CDN can cache `/v1/bundles/*`.
+
+## What differs from Cloudflare
+
+- There is one process, so the console does not report a separate device Worker, and the `server_outdated` check does not run.
+- The rate limits are counted in memory and start again at zero when the container restarts.
+- Notifications to a webhook go through a guard that refuses private and internal addresses. See [Running under Bun](/docs/self-hosting-and-costs#running-under-bun).
+- `torq deploy` does not log in anywhere or change your host. You copy the folder and start it.
