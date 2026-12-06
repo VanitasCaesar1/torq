@@ -59,7 +59,7 @@ Measured on this repository's test database with 100 enabled releases, each with
 
 A run reads each stats row once for the index and once for the table, so it reads about twice the stats rows there are for the 100 releases. At 96 runs a day that is about 1,000,000 of the free plan's 5,000,000 rows read. Each open item is rewritten on every run. The CPU a deployed Worker spends has not been measured yet.
 
-`/v1/health` on the console shows `checks.lastOk`: when the newest run that finished well finished. A monitor can watch it. A job that has not finished a run for 60 minutes is never an item and sends nothing.
+`/v1/health` on the console shows `checks.lastOk`: when the newest run that finished well finished. A monitor can watch it. A job that has not finished a run for 60 minutes is never an item and sends nothing. The console shows it as a banner under the top bar instead: "Checks haven't run since 10:42", or "Checks haven't run yet" on a deployment whose first run has not finished. The banner links to **Settings → Deployment**, and it is the same on Docker, where the server runs the checks from a 15-minute timer.
 
 ## Settings
 

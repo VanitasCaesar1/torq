@@ -17,6 +17,7 @@ import { Empty } from '@/components/ui/empty'
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
 import { useMe } from '@/lib/api'
+import { checksLastOk, checksLate } from '@/lib/checks'
 import { useLayers } from '@/lib/layers'
 import { useOnline } from '@/lib/online'
 import { usePage } from '@/lib/page'
@@ -106,8 +107,8 @@ function Deployment({ me }: { me: MeResponse }) {
     me.deviceWorker !== null &&
     (compareVersions(me.deviceWorker.version, me.deployment.version) < 0 ||
       me.deviceWorker.schema < me.deployment.schema)
-  const lastOk = me.checks.lastOk ? new Date(me.checks.lastOk) : null
-  const late = lastOk !== null && Date.now() - lastOk.getTime() > 60 * 60_000
+  const lastOk = checksLastOk(me.checks)
+  const late = checksLate(lastOk)
   return (
     <Panel className="overflow-clip">
       <dl>

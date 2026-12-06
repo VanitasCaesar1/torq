@@ -2,12 +2,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { TriangleAlert, WifiOff } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { Icon } from '@/components/icon'
+import { Link } from '@/components/link'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
-import { formatClock } from '@/lib/time'
+import type { ChecksBanner as ChecksState } from '@/lib/checks'
+import { formatClock, formatClockOrDate } from '@/lib/time'
 import { useIsPhone } from '@/lib/platform'
 
 /** The neutral banner under the top bar while the browser is offline: no link, `role="status"`. */
@@ -15,6 +17,30 @@ export function OfflineBanner({ since }: { since: Date }) {
   return (
     <Alert tone="neutral" role="status" icon={<Icon icon={WifiOff} />} data-slot="offline-banner">
       {copy.errors.offline(formatClock(since))}
+    </Alert>
+  )
+}
+
+/**
+ * The warning banner under the top bar when the checks job is late: no run has finished `ok` yet, or the last one is over
+ * 60 minutes old. It links to Settings → Deployment, which every member can read. A time from an earlier day names the
+ * day, so "since 10:42" is never a guess between today and yesterday. `role="status"`, as the offline banner has, which
+ * also keeps it inside a landmark for the screen reader.
+ */
+export function ChecksBanner({ state, now }: { state: ChecksState; now: Date }) {
+  return (
+    <Alert
+      tone="warn"
+      role="status"
+      icon={<Icon icon={TriangleAlert} />}
+      data-slot="checks-banner"
+      action={
+        <Link href="/settings/deployment" className="underline-offset-2 hover:underline">
+          {copy.settings.names.deployment}
+        </Link>
+      }
+    >
+      {state.kind === 'never' ? copy.errors.checksNever : copy.errors.checksLate(formatClockOrDate(state.since, now))}
     </Alert>
   )
 }
