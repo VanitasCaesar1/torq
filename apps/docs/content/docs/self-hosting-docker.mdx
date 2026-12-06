@@ -47,10 +47,16 @@ Then `https://torq.example.com/v1/health` answers, and the console is at the sam
 | `TORQ_VERSION` | The version of `torq-cli` that wrote the file. It is the image tag. |
 | `TORQ_DOMAIN` | The host name of `server`. |
 | `TORQ_PUBLIC_URL` | `server`. The console's address, which passkeys and the `Origin` check use. |
-| `TORQ_ADMIN_TOKEN` | The same token as `.torq/admin-token`. Deploy creates it when it is missing. |
+| `TORQ_ADMIN_TOKEN` | The same token as `.torq/admin-token`. See [The admin token](#the-admin-token). |
 | `TORQ_AUTH_SECRET` | Made once. A later deploy keeps it, because a new one would end every member's session. |
 | `TORQ_TRUST_PROXY` | `1`. See below. |
 | `RESEND_API_KEY` | Empty until you set it. A later deploy keeps what you wrote. |
+
+### The admin token
+
+Deploy uses `TORQ_ADMIN_TOKEN` from the environment, then `.torq/admin-token`, then the token in an earlier `.env` (which it copies back to `.torq/admin-token`). With none of them, it asks `server` for `/v1/health`. If a Torq server answers, deploy stops with "Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token": the server already has a token that other checkouts and CI use, and copying a folder with a new one over it would lock them out. If nothing answers, as before the first `docker compose up`, deploy makes a 32-byte token and saves it to `.torq/admin-token`.
+
+`torq deploy --rotate-admin-token` writes a new token to `.torq/admin-token` and `.env`. The server keeps the old one until you copy the folder and run `docker compose up -d`; after that, every other copy of the old token stops working.
 
 A later deploy also keeps any other line you added, such as `TORQ_LAUNCH_LIMIT`. The other settings the server reads are in [Running under Bun](/docs/self-hosting-and-costs#running-under-bun).
 

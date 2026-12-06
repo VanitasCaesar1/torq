@@ -1,6 +1,4 @@
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Context } from "./context";
 import { CliError } from "./errors";
@@ -114,14 +112,6 @@ export async function readAdminTokenOnly(root: string, ctx: Pick<Context, "env">
   const token = await findAdminToken(root, ctx);
   if (token) return token;
   throw new CliError("no admin token: set TORQ_ADMIN_TOKEN or run `torq deploy` to create .torq/admin-token");
-}
-
-/** `.torq/admin-token`, created with 32 random bytes (owner-only) when it is missing. Returns the token. */
-export async function ensureAdminToken(root: string): Promise<string> {
-  const file = join(root, ".torq/admin-token");
-  await mkdir(dirname(file), { recursive: true });
-  if (!(await Bun.file(file).exists())) await writeFile(file, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
-  return (await Bun.file(file).text()).trim();
 }
 
 /**

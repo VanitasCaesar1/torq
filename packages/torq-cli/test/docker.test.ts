@@ -12,10 +12,19 @@ import { makeApp, makeContext } from './helpers'
 const SERVER = 'https://torq.example.com'
 const DOCKERFILE = join(import.meta.dir, '../../torq-server/Dockerfile')
 
+/** No server answers yet: every request fails, as it does before `docker compose up`. */
+const nothingAnswers = (async () => {
+  throw new TypeError('connection refused')
+}) as unknown as typeof fetch
+
+/** A Torq server answers at the address, as it does once the folder is running on the host. */
+const torqAnswers = (async () => Response.json({ ok: true, version: '0.1.0', schema: 9 })) as unknown as typeof fetch
+
 /** An app after `torq init --target docker`. */
 async function dockerApp(serverUrl = SERVER) {
   const root = await makeApp({ name: 'MyApp' })
   const { ctx, lines } = makeContext(root)
+  ctx.fetch = nothingAnswers
   await runInit(ctx, { noPin: true, target: 'docker', serverUrl })
   return { root, ctx, lines }
 }
@@ -159,6 +168,74 @@ test('a second deploy keeps the session secret, the Resend key and settings adde
   expect(statSync(envPath).mode & 0o777).toBe(0o600)
 })
 
+test('a fresh checkout refuses to make a token while a Torq server answers at the address', async () => {
+  const { root, ctx } = await dockerApp()
+  ctx.fetch = torqAnswers
+  await expect(runDockerDeploy(ctx, {}, '0.1.0')).rejects.toThrow(
+    /already answers at https:\/\/torq\.example\.com\. Copy \.torq\/admin-token from the repo that deployed this server, or run with --rotate-admin-token/,
+  )
+  expect(await Bun.file(join(root, '.torq/admin-token')).exists()).toBe(false)
+  expect(await Bun.file(join(root, DOCKER_DIR, '.env')).exists()).toBe(false)
+
+  // Something else at the address (a placeholder page, another app) is not a Torq server, so the first deploy goes on.
+  ctx.fetch = (async () => new Response('<html>hello</html>', { status: 200 })) as unknown as typeof fetch
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toMatch(/^[0-9a-f]{64}$/)
+})
+
+test('with a token at hand, deploy never asks the server and uses that token', async () => {
+  const { root, ctx } = await dockerApp()
+  const asked: string[] = []
+  ctx.fetch = (async (url: string) => {
+    asked.push(url)
+    return torqAnswers(url)
+  }) as unknown as typeof fetch
+
+  await Bun.write(join(root, '.torq/admin-token'), 'copied-token\n')
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toBe('copied-token')
+
+  await Bun.write(join(root, '.torq/admin-token'), '')
+  ctx.env.TORQ_ADMIN_TOKEN = 'ci-token'
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toBe('ci-token')
+  expect(asked).toEqual([])
+})
+
+test('a token left in .env is kept and saved back to .torq/admin-token', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const token = (await envOf(root)).get('TORQ_ADMIN_TOKEN') as string
+  const { rmSync } = await import('node:fs')
+  rmSync(join(root, '.torq/admin-token'))
+  ctx.fetch = torqAnswers
+
+  await runDockerDeploy(ctx, {}, '0.2.0')
+  expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toBe(token)
+  expect((await Bun.file(join(root, '.torq/admin-token')).text()).trim()).toBe(token)
+  expect(statSync(join(root, '.torq/admin-token')).mode & 0o777).toBe(0o600)
+})
+
+test('--rotate-admin-token writes a new token to the file and .env, and keeps the session secret', async () => {
+  const { root, ctx, lines } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const first = await envOf(root)
+  ctx.fetch = torqAnswers
+  lines.length = 0
+
+  await runDockerDeploy(ctx, { rotateAdminToken: true }, '0.1.0')
+  const second = await envOf(root)
+  const token = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
+  expect(token).toMatch(/^[0-9a-f]{64}$/)
+  expect(token).not.toBe(first.get('TORQ_ADMIN_TOKEN') as string)
+  expect(second.get('TORQ_ADMIN_TOKEN')).toBe(token)
+  expect(second.get('TORQ_AUTH_SECRET')).toBe(first.get('TORQ_AUTH_SECRET') as string)
+  const text = lines.join('\n')
+  expect(text).toContain('Rotated the admin token')
+  expect(text).toContain('docker compose up -d')
+  expect(text).not.toContain(token)
+})
+
 test('deploy tightens a .env that was left readable', async () => {
   const { root, ctx } = await dockerApp()
   await runDockerDeploy(ctx, {}, '0.1.0')
@@ -215,6 +292,7 @@ test('runDeploy on a Docker app writes the folder and never asks for the bundled
 test('torq init --target docker, then torq deploy, through the command line', async () => {
   const root = await makeApp({ name: 'MyApp' })
   const { ctx } = makeContext(root)
+  ctx.fetch = nothingAnswers
   const deps: CliDeps = {
     ...realCliDeps,
     deploy: () => {
