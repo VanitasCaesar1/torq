@@ -33,7 +33,8 @@ CI (`.github/workflows/ci.yml`) runs four jobs on every push and pull request. R
 before you open it:
 
 ```sh
-# linux: types and unit tests (the server's tests run in the Workers runtime), then the device Worker's size
+# linux: types and unit tests (the server's run in the Workers runtime; the Docker entry's run under `bun test`), then
+# the device Worker's size
 bun run typecheck
 bun run test
 bun run --cwd packages/torq-server size

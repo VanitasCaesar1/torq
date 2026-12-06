@@ -241,7 +241,7 @@ export async function testTarget({ env, request, url }: DashContext, match: RegE
   const consoleUrl = stored.get('console_url') ?? url.origin
   const now = requestNow(env, request)
   const notice = testNotice(deploymentName(stored.get('name') ?? null, consoleUrl), consoleUrl, now)
-  const delivery = await deliver(target, notice, fetch, now, {
+  const delivery = await deliver(target, notice, env.NOTIFY_FETCH ?? fetch, now, {
     apiKey: env.RESEND_API_KEY,
     from: stored.get('email_from') ?? null,
   })

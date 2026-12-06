@@ -58,7 +58,7 @@ describe('console Worker bindings', () => {
   })
 
   it('reaches the device Worker through the DEVICE binding', async () => {
-    const response = await env.DEVICE.fetch('https://device/v1/health')
+    const response = await (env.DEVICE as Fetcher).fetch('https://device/v1/health')
     expect(((await response.json()) as { ok: boolean }).ok).toBe(true)
   })
 })
