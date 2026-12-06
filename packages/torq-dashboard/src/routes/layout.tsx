@@ -8,6 +8,7 @@ import { ShortcutsDialog } from '@/components/shortcuts-dialog'
 import { TopBar, type TopBarLink, type TrailPart } from '@/components/top-bar'
 import { api, oldestFetch, releaseQuery, useMe, useProjects } from '@/lib/api'
 import { shortId } from '@/lib/format'
+import type { AnnouncementSearch, NewAnnouncementSearch } from '@/lib/announcements'
 import { useInboxCount, type FeedbackSearch, type InboxSearch } from '@/lib/items'
 import { useOnline } from '@/lib/online'
 import { OpenCountContext } from '@/lib/page'
@@ -18,6 +19,7 @@ import { copy } from '@/copy'
 const LINKS: TopBarLink[] = [
   { id: 'inbox', href: '/inbox' },
   { id: 'feedback', href: '/feedback' },
+  { id: 'announcements', href: '/announcements' },
   { id: 'settings', href: '/settings' },
 ]
 
@@ -39,20 +41,26 @@ export function Layout({ children }: { children?: ReactNode }) {
     releaseId?: string
   }
   const path = useRouterState({ select: (state) => state.location.pathname })
-  const search = useSearch({ strict: false }) as InboxSearch & FeedbackSearch
+  const search = useSearch({ strict: false }) as InboxSearch &
+    FeedbackSearch &
+    AnnouncementSearch &
+    NewAnnouncementSearch
   const coarse = useCoarse()
   const shortcutsOn = useShortcutsOn()
   const [help, setHelp] = useState(false)
   const onInbox = path.startsWith('/inbox')
   const onFeedback = path.startsWith('/feedback')
+  const onAnnouncements = path.startsWith('/announcements')
+  // The list is a view, so the switcher filters it in place. The form and one announcement are pages inside it.
+  const announcementPage = onAnnouncements && path !== '/announcements'
   const inbox = useInboxCount(me.data !== undefined)
   // The release page's trail needs its project and channel, which only the release knows. Its page asks for the same
   // query, so this shares the answer.
   const release = useQuery({ ...releaseQuery(params.releaseId ?? ''), enabled: Boolean(params.releaseId) })
 
-  // On the inbox and Feedback the switcher is a filter: `/inbox/:appId/:number` names an item's project, not the
-  // filtered one.
-  const appId = onInbox || onFeedback ? search.appId : (params.appId ?? release.data?.release.appId)
+  // On the inbox, Feedback and Announcements the switcher is a filter: `/inbox/:appId/:number` names an item's project,
+  // not the filtered one.
+  const appId = onInbox || onFeedback || onAnnouncements ? search.appId : (params.appId ?? release.data?.release.appId)
   const projectList = projects.data?.projects ?? []
   const options = useMemo(
     () =>
@@ -75,6 +83,7 @@ export function Layout({ children }: { children?: ReactNode }) {
     trail.push({ label: name, href: `/p/${channelOf.appId}/${channelOf.platform}/${channelOf.channel}`, mono: true })
   }
   if (params.releaseId) trail.push({ label: shortId(params.releaseId), href: `/r/${params.releaseId}`, mono: true })
+  if (announcementPage) trail.push({ label: copy.announcements.back, href: '/announcements' })
 
   const member = me.data?.member
   const onKey = useCallback(
@@ -119,19 +128,39 @@ export function Layout({ children }: { children?: ReactNode }) {
                   projects: options,
                   onSelect: (id) =>
                     void navigate(
-                      onInbox || onFeedback
+                      onAnnouncements
                         ? ({
-                            to: onInbox ? '/inbox' : '/feedback',
-                            search: { ...search, appId: id ?? undefined, confirm: undefined },
+                            // The form keeps its own project and the duplicate it came from; one announcement goes to
+                            // the list, filtered.
+                            to: path === '/announcements/new' ? path : '/announcements',
+                            search:
+                              path === '/announcements/new'
+                                ? { ...search, appId: id ?? undefined }
+                                : { ...(search.show ? { show: search.show } : {}), appId: id ?? undefined },
                           } as never)
-                        : { to: (id === null ? '/' : `/p/${id}`) as never },
+                        : onInbox || onFeedback
+                          ? ({
+                              to: onInbox ? '/inbox' : '/feedback',
+                              search: { ...search, appId: id ?? undefined, confirm: undefined },
+                            } as never)
+                          : { to: (id === null ? '/' : `/p/${id}`) as never },
                     ),
                 }
               : undefined
           }
           trail={trail}
           links={member ? LINKS : []}
-          active={path.startsWith('/settings') ? 'settings' : onInbox ? 'inbox' : onFeedback ? 'feedback' : undefined}
+          active={
+            path.startsWith('/settings')
+              ? 'settings'
+              : onInbox
+                ? 'inbox'
+                : onFeedback
+                  ? 'feedback'
+                  : onAnnouncements
+                    ? 'announcements'
+                    : undefined
+          }
           inboxCount={inbox.count}
           inboxHasAlert={inbox.alert}
           member={member ? { name: member.name, role: member.role } : undefined}

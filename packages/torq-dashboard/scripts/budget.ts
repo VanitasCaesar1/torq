@@ -41,6 +41,7 @@ export const SCREENS: Record<string, string[]> = {
   '/p/:appId/:platform/:channel': ['index.html', 'src/routes/channel.tsx'],
   '/r/:releaseId': ['index.html', 'src/routes/release.tsx'],
   '/inbox': ['index.html', 'src/routes/inbox.tsx'],
+  '/announcements': ['index.html', 'src/routes/announcements.tsx'],
   '/settings/deployment': ['index.html', 'src/routes/settings.tsx'],
 }
 

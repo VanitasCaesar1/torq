@@ -5,6 +5,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import type { ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
+import { ANNOUNCEMENTS, mockAnnouncements } from './announcements-mock'
 import { mockFeedbackSettings } from './feedback-mock'
 import { mockNotifications } from './notifications-mock'
 import { interceptWrite, mockScreenshot } from './report-mock'
@@ -233,6 +234,52 @@ const ERASE_WRITE = /\/v1\/dash\/feedback\?/
 
 const PASSKEY_LAYER = async (page: Page) => {
   await page.locator('[data-passkey="pk-laptop"] [data-action="remove-passkey"]').click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** Answers the announcement routes from tests/announcements-mock.ts: the fixture has none in its database. */
+const withAnnouncements =
+  (options?: Parameters<typeof mockAnnouncements>[1]) =>
+  async (page: Page): Promise<void> => {
+    await mockAnnouncements(page, options)
+  }
+
+/** Types a title, a body and a link into the announcement form, so the preview has something to draw. */
+const typeAnnouncement = async (page: Page): Promise<void> => {
+  await page.getByLabel('Title', { exact: true }).fill('Maintenance tonight')
+  await page
+    .getByLabel('Body', { exact: true })
+    .fill('The app is read-only from 01:00 to 02:00 UTC while we move the database.')
+  await page.getByLabel(/Link/).fill('https://status.example.com/maintenance')
+  await page.getByLabel('Platform').selectOption('ios')
+  await page.getByLabel('Channel').selectOption('production')
+}
+
+/** Three announcements already showing everywhere, for the form's limit row. */
+const THREE_SHOWING = ['one', 'two', 'three'].map((n, i) => ({
+  ...ANNOUNCEMENTS[1]!,
+  id: `showing-${n}`,
+  title: `Showing ${n}`,
+  platform: null,
+  channel: null,
+  startsAt: `2026-12-0${i + 1}T09:00:00.000Z`,
+  endsAt: null,
+}))
+
+/** Fills the form and asks to publish, and waits for the dialog and the page behind to be still. */
+const publishLayer = async (page: Page): Promise<void> => {
+  await typeAnnouncement(page)
+  await page.getByLabel(/Ends/).fill('2026-12-06T14:00')
+  await page.locator('[data-action="publish-announcement"]:visible').click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** Opens a row's `…` menu, chooses End, and waits for the dialog and the page behind to be still. */
+const endLayer = (id: string) => async (page: Page) => {
+  await page.locator(`[data-announcement="${id}"]:visible [data-announcement-actions]`).click()
+  await page.getByRole('menuitem', { name: 'End announcement…' }).click()
   await layer(page).waitFor()
   await page.waitForTimeout(350)
 }
@@ -767,6 +814,67 @@ export const SCREENS: Screen[] = [
     },
   },
   { name: 'not-found', path: '/nothing/here', role: 'owner' },
+  { name: 'announcements', path: '/announcements', role: 'owner', before: withAnnouncements() },
+  { name: 'announcements-viewer', path: '/announcements', role: 'viewer', before: withAnnouncements() },
+  { name: 'announcements-ended', path: '/announcements?show=ended', role: 'owner', before: withAnnouncements() },
+  {
+    name: 'announcements-empty',
+    path: '/announcements',
+    role: 'owner',
+    before: withAnnouncements({ announcements: [] }),
+  },
+  {
+    name: 'announcements-error',
+    path: '/announcements',
+    role: 'owner',
+    before: async (page) => {
+      await mock(page, '**/v1/dash/announcements?*', json({ error: 'internal', message: 'The database is busy.' }, 500))
+    },
+  },
+  {
+    name: 'announcement-new',
+    path: '/announcements/new',
+    role: 'owner',
+    before: withAnnouncements(),
+    after: typeAnnouncement,
+  },
+  {
+    name: 'announcement-new-limit',
+    path: '/announcements/new?appId=my-app',
+    role: 'owner',
+    before: withAnnouncements({ announcements: THREE_SHOWING }),
+    after: typeAnnouncement,
+  },
+  {
+    name: 'announcement-new-invalid',
+    path: '/announcements/new',
+    role: 'owner',
+    before: withAnnouncements(),
+    after: async (page) => {
+      await page.getByLabel(/Link/).fill('http://example.com')
+      await page.getByLabel(/From binary version/).fill('v2')
+      await page.locator('[data-action="publish-announcement"]:visible').click()
+      await page.waitForTimeout(250)
+    },
+  },
+  { name: 'announcement-new-viewer', path: '/announcements/new', role: 'viewer', before: withAnnouncements() },
+  {
+    name: 'announcement-publish',
+    path: '/announcements/new?appId=my-app',
+    role: 'owner',
+    before: withAnnouncements(),
+    after: publishLayer,
+  },
+  {
+    name: 'announcement-end',
+    path: '/announcements?appId=my-app',
+    role: 'owner',
+    before: withAnnouncements(),
+    after: endLayer('a-showing'),
+  },
+  { name: 'announcement', path: '/announcements/a-open', role: 'owner', before: withAnnouncements() },
+  { name: 'announcement-ended', path: '/announcements/a-ended-old', role: 'owner', before: withAnnouncements() },
+  { name: 'announcement-not-found', path: '/announcements/does-not-exist', role: 'owner', before: withAnnouncements() },
   // Every dialog and sheet that a release action opens.
   { name: 'raise', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('raise') },
   { name: 'pause', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('pause') },

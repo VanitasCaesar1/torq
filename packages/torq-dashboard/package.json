@@ -34,6 +34,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "nitro-ui-torq": "workspace:*",
     "postcss": "8.5.34",
     "retouche-dev": "0.1.4",
     "tailwindcss": "4.3.5",
