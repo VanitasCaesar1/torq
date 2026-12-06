@@ -19,6 +19,8 @@ export interface CommandSpec {
    * never repeats what was typed: the parser's own message would print a key that was passed by mistake.
    */
   noArguments?: string;
+  /** With `noArguments`: words that are still allowed, such as a flag that says where the secret comes from. */
+  allowedArguments?: readonly string[];
 }
 
 const platform: OptionSpec = { type: "string" };
@@ -97,6 +99,26 @@ export const COMMANDS = {
     usage: "torq insights [--platform ios|android] [--channel <c>] [--days 14] [--json]",
     summary: "Show per-release daily counts and derived health fields",
     options: { platform, channel, days: { type: "string" }, json: { type: "boolean" } },
+    positionals: 0,
+  },
+  login: {
+    usage: "torq login [--token-stdin]",
+    summary: "Sign in with a personal token made in the console",
+    options: { "token-stdin": { type: "boolean" } },
+    positionals: 0,
+    notes: [
+      "Opens the console's Settings → Tokens page. Make a personal token there and paste it at the hidden prompt.",
+      "--token-stdin   read the token from standard input instead, for example: pbpaste | torq login --token-stdin",
+      "The token is checked with the console, then saved in .torq/token (owner-only) and never printed.",
+    ],
+    noArguments:
+      "torq login takes no arguments but --token-stdin. It never takes the token itself: paste it at the prompt, or pipe it in with --token-stdin",
+    allowedArguments: ["--token-stdin"],
+  },
+  logout: {
+    usage: "torq logout",
+    summary: "Revoke the token saved by `torq login` and delete .torq/token",
+    options: {},
     positionals: 0,
   },
   console: {
@@ -380,7 +402,8 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
     }
   }
 
-  if (spec.noArguments !== undefined && rest.some((word) => word !== "--help" && word !== "-h")) {
+  const allowed = ["--help", "-h", ...(spec.allowedArguments ?? [])];
+  if (spec.noArguments !== undefined && rest.some((word) => !allowed.includes(word))) {
     throw new CliError(spec.noArguments);
   }
   const parsed = parseWith(spec, rest);

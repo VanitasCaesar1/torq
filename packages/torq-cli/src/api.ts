@@ -14,6 +14,7 @@ import type {
   ItemsResponse,
   LinkResponse,
   ListReleasesResponse,
+  MeResponse,
   PatchReleaseRequest,
   Platform,
   Release,
@@ -54,6 +55,16 @@ export class ConsoleApi {
     private readonly token: string,
     private readonly doFetch: typeof fetch,
   ) {}
+
+  /** Who the token belongs to. `member` is null for the admin token and for a service token. */
+  me(): Promise<MeResponse> {
+    return callServer<MeResponse>(this.console, this.token, this.doFetch, "/v1/dash/me");
+  }
+
+  /** Revokes the token this client sends: `torq logout`. A personal or service token can; the admin token can't. */
+  async revokeSelf(): Promise<void> {
+    await callServer<{ ok: true }>(this.console, this.token, this.doFetch, "/v1/dash/tokens/self", { method: "DELETE" });
+  }
 
   /** Asks for a single-use owner link. `claim` is for the first owner; `recover` replaces one who lost their passkey. */
   async ownerLink(kind: "claim" | "recover"): Promise<string> {
