@@ -7,6 +7,7 @@ import {
   Outlet,
 } from '@tanstack/react-router'
 import { safeNext, setUnauthorizedHandler } from '@/lib/api'
+import { validateAnnouncementSearch, validateNewAnnouncementSearch } from '@/lib/announcements'
 import { validateFeedbackSearch, validateInboxSearch } from '@/lib/items'
 import { Layout } from '@/routes/layout'
 import { NotFound } from '@/routes/not-found'
@@ -102,6 +103,24 @@ const feedbackItemRoute = createRoute({
   validateSearch: validateFeedbackSearch,
   component: lazyRouteComponent(() => import('@/routes/inbox'), 'Feedback'),
 })
+const announcementsRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/announcements',
+  validateSearch: validateAnnouncementSearch,
+  component: lazyRouteComponent(() => import('@/routes/announcements'), 'Announcements'),
+})
+const newAnnouncementRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/announcements/new',
+  validateSearch: validateNewAnnouncementSearch,
+  component: lazyRouteComponent(() => import('@/routes/announcements'), 'NewAnnouncement'),
+})
+const announcementRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/announcements/$announcementId',
+  validateSearch: validateAnnouncementSearch,
+  component: lazyRouteComponent(() => import('@/routes/announcements'), 'AnnouncementPage'),
+})
 const settingsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings',
@@ -132,6 +151,9 @@ const routes: AnyRoute[] = [
     inboxItemRoute,
     feedbackRoute,
     feedbackItemRoute,
+    announcementsRoute,
+    newAnnouncementRoute,
+    announcementRoute,
     settingsRoute,
     settingsSectionRoute,
   ]),

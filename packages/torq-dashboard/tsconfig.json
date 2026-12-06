@@ -11,5 +11,5 @@
   },
   "include": ["src", "scripts", "plugins", "tests", "vite.config.ts", "playwright.config.ts", "retouche.config.ts"],
   "exclude": ["tests/screens-server.ts"],
-  "references": [{ "path": "../torq-protocol" }]
+  "references": [{ "path": "../torq-protocol" }, { "path": "../nitro-ui-torq" }]
 }
