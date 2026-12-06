@@ -20,6 +20,8 @@ export interface ConsoleEnv extends Env {
   TORQ_AUTH_SECRET: string;
   /** The device Worker. A Worker cannot fetch another Worker on its own zone by URL, so the console calls this binding. Missing on Docker, where one process serves both. */
   DEVICE?: Fetcher;
+  /** "docker" only under the Docker entry (`bun.ts`), which sets it. Absent on Cloudflare. `GET /v1/dash/me` reports it as `deployment.target`. */
+  TORQ_TARGET?: 'docker';
   /** The console's static files (the `assets` folder). */
   ASSETS: Fetcher;
   /** 30 requests per 60 seconds per IP and route on `/v1/auth/*`. Namespace 1001 in `wrangler-config.ts`. */

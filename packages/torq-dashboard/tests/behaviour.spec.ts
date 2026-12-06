@@ -7,7 +7,7 @@ import { failureAxis } from '../src/lib/chart-math'
 import { dayRate, lastDays } from '../src/lib/series'
 import { resetDb } from './fixtures/reset'
 import { SCREENS_WORK } from './work'
-import { IDS, NOW, ORIGIN, fixClock, open, settle, signIn, SCREENS } from './screens'
+import { IDS, NOW, ORIGIN, fixClock, open, patchMe, settle, signIn, SCREENS } from './screens'
 
 const screen = (name: string) => SCREENS.find((s) => s.name === name)!
 /** The screen without its `before`: a test that patches the release answer itself must not meet the alert patch. */
@@ -208,6 +208,60 @@ test('a viewer sees Passkeys, Tokens, Audit and Deployment, and Settings opens o
   await page.goto(`${ORIGIN}/settings/deployment`)
   await settle(page)
   await expect(page.getByText('Console version')).toBeVisible()
+})
+
+test.describe('the device Worker row and the Server outdated check, by target', () => {
+  const deviceRow = (page: Page) => page.locator('dt', { hasText: 'Device Worker version' }).locator('..')
+  const outdated = (page: Page) => page.locator('[data-kind="server_outdated"]')
+  const critical = (page: Page) => deviceRow(page).locator('.text-crit-icon')
+
+  test('Docker: the row says one process serves both, with no triangle, and the check line says it is not used', async ({
+    page,
+  }) => {
+    await open(page, screen('settings-deployment-docker'))
+    await expect(deviceRow(page)).toContainText('Same process as the console')
+    await expect(deviceRow(page)).not.toContainText('Not reachable')
+    await expect(critical(page)).toHaveCount(0)
+    await page.goto(`${ORIGIN}/settings/checks`)
+    await settle(page)
+    await expect(outdated(page)).toContainText('Not used on Docker: one process serves both.')
+    await expect(outdated(page)).not.toContainText('Alerts when the device Worker is older than the console.')
+  })
+
+  test('Cloudflare: a device Worker that can not be reached still reads Not reachable, with the triangle', async ({
+    page,
+  }) => {
+    await patchMe(page, (body) => {
+      body.deployment.target = 'cloudflare'
+      body.deviceWorker = null
+    })
+    await open(page, plain('settings-deployment'))
+    await expect(deviceRow(page)).toContainText('Not reachable')
+    await expect(deviceRow(page)).not.toContainText('Same process as the console')
+    await expect(critical(page)).toHaveCount(1)
+    await page.goto(`${ORIGIN}/settings/checks`)
+    await settle(page)
+    await expect(outdated(page)).toContainText('Alerts when the device Worker is older than the console.')
+  })
+
+  test('an older server, with no target, is Cloudflare', async ({ page }) => {
+    await patchMe(page, (body) => {
+      delete body.deployment.target
+      body.deviceWorker = null
+    })
+    await open(page, plain('settings-deployment'))
+    await expect(deviceRow(page)).toContainText('Not reachable')
+    await expect(critical(page)).toHaveCount(1)
+    await page.goto(`${ORIGIN}/settings/checks`)
+    await settle(page)
+    await expect(outdated(page)).toContainText('Alerts when the device Worker is older than the console.')
+  })
+
+  test('Cloudflare with a healthy device Worker shows its version', async ({ page }) => {
+    await open(page, screen('settings-deployment'))
+    await expect(deviceRow(page)).not.toContainText('Not reachable')
+    await expect(deviceRow(page).locator('.mono')).toHaveCount(1)
+  })
 })
 
 test('the skeleton holds the boxes the content fills, and nothing moves at the swap', async ({ page, context }) => {

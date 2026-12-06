@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
-import { ApiError, api, keys, useCheckSettings } from '@/lib/api'
+import { ApiError, api, keys, useCheckSettings, useMe } from '@/lib/api'
 import { useOnline } from '@/lib/online'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -153,6 +153,8 @@ export function Checks() {
   const query = useCheckSettings()
   const client = useQueryClient()
   const online = useOnline()
+  // On Docker one process serves both, so the device Worker check has nothing to compare. A missing `target` is Cloudflare.
+  const docker = useMe().data?.deployment.target === 'docker'
   const [drafts, setDrafts] = useState<Drafts | null>(null)
   const [pause, setPause] = useState<boolean | null>(null)
   const [errors, setErrors] = useState<Record<string, string | null>>({})
@@ -261,7 +263,7 @@ export function Checks() {
                   <div className="min-w-0 max-sm:contents">
                     <div className="t-cell font-medium max-sm:col-start-2 max-sm:row-start-1">{words.names[kind]}</div>
                     <p className="t-secondary mt-0.5 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-0">
-                      {words.lines[kind]}
+                      {kind === 'server_outdated' && docker ? words.dockerLine : words.lines[kind]}
                     </p>
                   </div>
                   {inputs.length > 0 ? (

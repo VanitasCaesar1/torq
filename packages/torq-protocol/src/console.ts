@@ -44,13 +44,17 @@ export interface AuditEntry {
   detail: Record<string, unknown> | null
 }
 
+/** Where a deployment runs: the `target` in `torq.json`. */
+export type DeploymentTarget = 'cloudflare' | 'docker'
+
 export interface MeResponse {
   /** Null when the request used the admin token, which belongs to no member. */
   member: { id: string; name: string; role: Role } | null
-  deployment: { name: string; version: string; schema: number }
+  /** `target` is where the server runs: two Workers on Cloudflare, or one Bun process on Docker. A server that predates the field has none, and the console reads that as Cloudflare. */
+  deployment: { name: string; version: string; schema: number; target?: DeploymentTarget }
   /** `lastOk` is when the newest run that finished `ok` finished (null before the first), and `skipped` is how many releases that run did not check. */
   checks: { lastOk: string | null; skipped: number }
-  /** Null when the device Worker could not be reached. */
+  /** Null when the device Worker could not be reached, and always null on Docker, where one process serves both. */
   deviceWorker: { version: string; schema: number } | null
   /** One entry per check kind, with the threshold in force: a fraction for `failure_rate`, hours for the time checks, null for the rest. */
   thresholds: { kind: CheckKind; threshold: number | null }[]

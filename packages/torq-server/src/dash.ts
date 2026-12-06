@@ -81,6 +81,8 @@ async function me({ env, url, principal }: DashContext): Promise<Response> {
       name: deployment?.results[0]?.value ?? url.hostname,
       version: __TORQ_VERSION__,
       schema: __TORQ_SCHEMA__,
+      // Set by the Docker entry; Cloudflare has no such binding.
+      target: env.TORQ_TARGET === 'docker' ? 'docker' : 'cloudflare',
     },
     checks,
     deviceWorker: await deviceWorker(env),

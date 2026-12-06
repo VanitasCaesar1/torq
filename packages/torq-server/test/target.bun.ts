@@ -26,6 +26,9 @@ import type { TestEnv, TestMigration } from './target-types'
 
 export type { TestEnv, TestMigration } from './target-types'
 
+/** Where the suite runs, as `GET /v1/dash/me` reports it in `deployment.target`. */
+export const TARGET: 'cloudflare' | 'docker' = 'docker'
+
 const MIGRATIONS = new URL('../migrations', import.meta.url).pathname
 // A fixed page, as the console Worker's tests use (`wrangler.console.test.jsonc`): no dashboard build is needed.
 const ASSETS = new URL('./assets', import.meta.url).pathname

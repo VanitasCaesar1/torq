@@ -667,6 +667,7 @@ export const copy = {
       behind: 'Behind the console. Run',
       never: 'Never',
       unreachable: 'Not reachable',
+      sameProcess: 'Same process as the console',
       rename: {
         button: 'Rename…',
         title: 'Rename deployment',

@@ -375,6 +375,10 @@ Code references are to commit `f91b853`.
     Worker with a service binding, `DEVICE`, to it. A Worker can't fetch another Worker on its own zone by URL
     (error 1042), so the binding is required. `server_outdated` and `/v1/dash/me` call
     `env.DEVICE.fetch("https://device/v1/health")`. On Docker the check is skipped, because one process serves both.
+    `/v1/dash/me` says which it is in `deployment.target`: `bun.ts` sets the `TORQ_TARGET` binding to `docker`, and
+    Cloudflare has no such binding, so it reads `cloudflare`. The console reads the field, not a null `deviceWorker`,
+    because a null `deviceWorker` on Cloudflare means the device Worker could not be reached. A response with no
+    `target` (an older server) counts as Cloudflare.
 *   **Static files.** The console Worker's `assets` block:
     *   sets `not_found_handling: "single-page-application"` and `run_worker_first: ["/v1/*"]`;
     *   is free of charge: static file requests don't count toward the daily request limit;
@@ -865,7 +869,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 
 | Method and path | Role | Response or body |
 |-----------------|------|-------------------|
-| `GET /v1/dash/me` | viewer | `{ member: { id, name, role }, deployment: { name, version, schema }, checks: { lastOk, skipped }, deviceWorker: { version, schema } \| null, thresholds: [{ kind, threshold }] }`. `thresholds` is empty until PR 14. |
+| `GET /v1/dash/me` | viewer | `{ member: { id, name, role }, deployment: { name, version, schema, target: 'cloudflare' \| 'docker' }, checks: { lastOk, skipped }, deviceWorker: { version, schema } \| null, thresholds: [{ kind, threshold }] }`. `thresholds` is empty until PR 14. |
 | `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary }], activeOnDay: { day, total, embedded } }` |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
@@ -3197,7 +3201,8 @@ static getSentFeedback(): string
         party and the `Origin` check;
     *   serves the console's files from `/app/console`, with the SPA fallback and the console headers;
     *   runs `runChecks` every 15 minutes;
-    *   applies migrations at start.
+    *   applies migrations at start;
+    *   sets the `TORQ_TARGET` binding to `docker`, which `GET /v1/dash/me` reports as `deployment.target`.
 *   **`src/adapters/d1-sqlite.ts`** implements the part of `D1Database` the server uses, over `bun:sqlite` with WAL:
     *   `prepare(sql).bind(...)`, with `.first<T>(column?)`, `.all<T>()` and `.run()`;
     *   `.all<T>()` returns `{ results, meta: { rows_read: 0, rows_written, changes } }`;

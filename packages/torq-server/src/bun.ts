@@ -161,6 +161,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     BUNDLES: createR2(join(config.dataDir, 'objects')),
     TORQ_ADMIN_TOKEN: config.adminToken,
     TORQ_AUTH_SECRET: config.authSecret,
+    TORQ_TARGET: 'docker',
     // The same numbers as `wrangler-config.ts`: feedback 5 per install and 10 per IP, replies 30 per IP, sign-in 30.
     FEEDBACK_INSTALL_LIMIT: limit(5),
     FEEDBACK_IP_LIMIT: limit(10),
