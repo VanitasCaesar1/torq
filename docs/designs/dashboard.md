@@ -421,7 +421,8 @@ Code references are to commit `f91b853`.
     *   With an `Authorization` header, the request is a bearer request, as above, and cookies are ignored.
     *   Otherwise it needs the `__Host-torq_session` cookie (`Secure; HttpOnly; SameSite=Strict; Path=/`).
     *   Cookie requests that aren't GET must send `Content-Type: application/json`, `X-Torq: 1`, and an `Origin` equal
-        to the console's own origin. Anything else gets 403 `forbidden`.
+        to the console's own origin. A missing header or a different origin gets 403 `forbidden`; a content type that
+        isn't JSON gets 415 `unsupported_media_type`.
     *   GET handlers change no release, member, item or setting.
 *   **`/v1/auth/*`** must send `Content-Type: application/json`, `X-Torq: 1` and the console `Origin`. Only browsers
     call these routes.
@@ -442,6 +443,7 @@ Code references are to commit `f91b853`.
     *   `rate_limited` (429)
     *   `conflict` (409, a lost race or a state that doesn't allow the action)
     *   `reauth_required` (403, a passkey change needs a passkey check in the last 5 minutes)
+    *   `bad_gateway` (502, a test message to a notification target failed to send)
 *   **Secrets.**
     *   Worker secrets: `TORQ_ADMIN_TOKEN` on both Workers, `TORQ_AUTH_SECRET` (32 random bytes, created once by
         `torq deploy`) and the optional `RESEND_API_KEY`, both on the console Worker.
@@ -549,8 +551,8 @@ These routes are the contract, and the built-in sign-in (D3) implements them.
 `passkeys` and `sessions` reference `users (id) ON DELETE CASCADE`.
 
 The session cookie holds 32 random bytes in base64url, and the table stores their SHA-256. Verification uses
-`@simplewebauthn/server`. Challenges are kept in `auth_challenges` and expire after 5 minutes; the checks job prunes
-expired rows.
+`@simplewebauthn/server`. Challenges are kept in `auth_challenges` and expire after 5 minutes. The sign-in routes
+delete expired rows each time they store a new challenge; the checks job doesn't touch this table.
 
 #### Tokens and `torq login`
 
@@ -695,6 +697,7 @@ CREATE TABLE tokens (id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, kind TEXT N
   user_id TEXT, role TEXT CHECK (role IN ('viewer','releaser')), label TEXT NOT NULL,
   created_by TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT,
   CHECK ((kind = 'pat' AND user_id IS NOT NULL AND role IS NULL) OR (kind = 'svc' AND user_id IS NULL AND role IS NOT NULL)));
+CREATE INDEX tokens_user ON tokens (user_id);   -- a member's own tokens, for Settings → Tokens
 
 -- 0008_feedback.sql (PR 21)
 CREATE TABLE feedback (item_id INTEGER PRIMARY KEY, install_id TEXT NOT NULL, reply_token_hash TEXT NOT NULL UNIQUE,
@@ -706,6 +709,7 @@ CREATE INDEX feedback_created ON feedback (created_at);
 CREATE TABLE feedback_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL,
   author TEXT NOT NULL,     -- 'app-user' or 'user:<id>'
   body TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX feedback_messages_item ON feedback_messages (item_id, id);
 CREATE TABLE usage (day TEXT NOT NULL, key TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (day, key));
 
 -- 0009_announcements.sql (PR 22)
@@ -874,7 +878,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary }], activeOnDay: { day, total, embedded } }` |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
 | `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. |
-| `GET /v1/dash/binaries?appId&platform` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen, getsNow: releaseId \| null }] }` |
+| `GET /v1/dash/binaries?appId&platform&channel` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen, getsNow: releaseId \| null }] }`, newest `firstSeen` first, at most 100. `channel` is optional. With it, `getsNow` is the release a new install of that binary gets on the channel (the newest enabled, unpaused release for its framework id above its `min_seq`). Without it, `getsNow` is null on every row. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
 | `GET /v1/dash/items?state&kind&appId&assignee` | viewer | `{ items: Item[] }` |
@@ -888,12 +892,12 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET /v1/dash/announcements?appId&show=current\|ended&before=`, `GET /v1/dash/announcements/:id` | viewer | `{ announcements: Announcement[] }` and one announcement. `current` (`ends_at` after now: showing and scheduled) is ordered `starts_at DESC, id`, and `ended` is ordered `ends_at DESC, id`. The cursor is the last row's `(time, id)` in base64url. Each has the `announcements` columns in camelCase plus `createdByName`; `endsAt` is null when open-ended. The console works out Showing and Scheduled from `startsAt`. |
 | `POST /v1/dash/announcements`, `POST /v1/dash/announcements/:id/end` | releaser | The fields under "Validation when publishing"; end |
 | `GET /v1/dash/members`, `PATCH`/`DELETE /v1/dash/members/:id` | owner, session | `GET` returns `{ members: [{ id, name, role, passkeys, lastSeenAt }] }`. `passkeys` is a count, and `lastSeenAt` is the member's newest session refresh. `PATCH` takes `{ role }`. |
-| `GET`/`POST /v1/dash/invites`, `DELETE /v1/dash/invites/:id` | owner, session | `POST { role }` returns `{ url }` once |
+| `GET`/`POST /v1/dash/invites`, `DELETE /v1/dash/invites/:id` | owner, session | `POST { role }` returns `{ id, url, expiresAt }`, and the `url` is shown once |
 | `GET`/`POST /v1/dash/alert-targets`, `PATCH`/`DELETE /v1/dash/alert-targets/:id`, `POST /v1/dash/alert-targets/:id/test` | owner, session | `POST` returns the webhook secret once. `PATCH` takes `{ enabled?, severities? }` (`severities` is a non-empty subset of `alert` and `report`), returns the target, and writes `alert_target.updated`. Nothing else about a target can be edited. A `PATCH` that changes nothing returns 200 and writes no audit row. |
 | `GET`/`PUT /v1/dash/check-settings` | owner, session | `[{ kind, enabled, threshold, minSample, autoPause }]` |
 | `GET`/`PATCH /v1/dash/settings` | owner, session | `GET` returns `{ name, retentionDays, emailFrom, feedbackDailyReports, feedbackDailyBytes }`. `PATCH` takes any subset of those keys and writes `settings.changed` with the changed keys. |
 | `GET`/`POST`/`DELETE /v1/dash/tokens` | session (own personal tokens); owner (service tokens) | `POST { kind, label, role? }` returns `{ token }` once |
-| `GET /v1/dash/audit?target=<release id>` | viewer | `{ entries: AuditEntry[] }`, where `AuditEntry` is `{ id, at, actor, actorName, action, target, detail }`. `target` is optional. |
+| `GET /v1/dash/audit?target=<release id>` | viewer | `{ entries: AuditEntry[] }`, where `AuditEntry` is `{ id, at, actor, actorName, action, target, channel, detail }`. `channel` is `ios/production` when `target` is a release and null otherwise. `target` is optional. |
 | `POST /v1/dash/claim`, `POST /v1/dash/recover` | admin token | `{ url }` |
 | `POST /v1/dash/checks/run?dryRun=1` | releaser | What the run would open, update, resolve, pause and send |
 
@@ -1053,7 +1057,7 @@ The free plan allows 10 ms of CPU, 50 database queries and 50 subrequests per in
 | Take the lease | 1 | `INSERT INTO lease VALUES ('checks', ?, ?) ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at WHERE lease.expires_at < ?`. The holder is a random UUID and the lease lasts 5 minutes. If no row changed, stop. |
 | Start the run | 1 | Insert into `check_runs` |
 | Read the live set | 1 | `SELECT … FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100`. Age doesn't matter, so the long-lived release a regression is compared with is included. |
-| Read the stats | 1 | `SELECT release_id, event, reason, SUM(count) FROM stats WHERE day >= ? AND release_id IN (SELECT id FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100) GROUP BY release_id, event, reason LIMIT 3000`. The window is the last 14 UTC days. The subquery avoids D1's 100-parameter limit. Grouping keeps the rows to about 8 per release. |
+| Read the stats | 1 | `SELECT release_id, event, reason, SUM(count) FROM stats WHERE day >= ? AND release_id IN (SELECT id FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100) GROUP BY release_id, event, reason LIMIT 3000`. The window is the last 14 UTC days. The subquery avoids D1's 100-parameter limit. Grouping keeps the rows to about 8 per release. If the read returns 3000 rows, it may have been cut short, so the run decides nothing: it writes no item, sends nothing, and ends as a failed run (`check_runs.ok` = 0, `error = 'stats_truncated'`). |
 | Read open check items | 1 | `state <> 'resolved' AND kind <> 'feedback'` |
 | Check the device Worker | 0 + 1 service call | `env.DEVICE.fetch("https://device/v1/health")` |
 | Write the results | 1 | One `batch`: item writes (each conditional on the state read, see Item lifecycle), auto-pause updates, audit rows (for each auto-pause, and `item.opened` or `item.resolved` for each alert that opened, resolved or reopened from resolved), `clean_runs`, outbox rows |
@@ -1209,7 +1213,7 @@ A rough map of the main screens. The exact design is in the subsections below an
 *   **Inbox.**
     *   Filters: open, assigned to me, alerts, reports (feedback), reminders.
     *   Each row shows the number, title, project, age, tags and assignee.
-    *   The detail pane shows the numbers, a link to the release, and Acknowledge, Resolve, Assign and Tag. An
+    *   The detail pane shows the numbers, a link to the release, and Acknowledge, Resolve, Assign… and Tag…. An
         alert about a release also shows the release's badge and its actions, as the Release actions table
         allows. That makes Pause the second tap from a notification.
     *   Feedback adds the screenshot, the device fields, the message thread and a reply box.
@@ -1610,13 +1614,14 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
 | `/p/:appId/:platform/:channel` | One channel: releases, binaries, adoption | 8 |
 | `/r/:releaseId` | One release | 8 |
 | `/inbox`, `/inbox/:appId/:number` | Inbox, and one item (numbers are unique only within an app). `?confirm=pause` opens the Pause confirmation for the item's release; it only opens the dialog and changes nothing. | 15 |
-| `/feedback` | Inbox filtered to reports | 24 |
+| `/feedback`, `/feedback/:appId/:number` | Inbox filtered to reports, and one report with the Feedback list beside it. The Feedback list links each row to the second form. `/inbox/:appId/:number` opens the same report with the inbox beside it. | 24 |
 | `/announcements`, `/announcements/new`, `/announcements/:id` | Announcements: the list, the form, and one announcement | 22 |
 | `/settings/:section` | `deployment` (8), `members` (13), `passkeys` (13), `notifications` (16), `checks` (15), `projects` and `feedback` (21), `tokens` (19), `audit` (12) | as listed |
 | `/sign-in`, `/claim/:token`, `/recover/:token`, `/invite/:token` | The quiet screens. `torq console recover` prints a `/recover/:token` link. Claim and recover both call `claim/options`. | 8, 13 |
 
 *   **Sign-in returns you** to the URL you asked for, query included. Only a path that starts with `/` and not `//`
-    is accepted.
+    is accepted. A member who is already signed in and opens `/sign-in` is sent on to that URL, or to Projects, at
+    once.
 *   **Keyboard** (PR 15).
     *   `?` opens the shortcuts overlay (below).
     *   `g` then `i` opens the inbox, and `g` then `p` opens the projects. The second key must come within 1 s.
@@ -1667,6 +1672,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     5.  the failure rate with its interval;
     6.  an Alert badge linking to the item, or "0 open" in subtle.
 *   **An open alert** adds a 2 px critical line on the row's left edge, inside the panel.
+*   **A channel with no enabled release** shows only its name and, in place of the other columns, "No enabled
+    release" in 12/16 muted. The row still links to the channel.
 *   **Under 640 px** each row is a two-line card. The first line is the channel and the badge. The second is
     `01JG8Q2M… · 82.0% adoption · 0.4% failures` in 12/16 muted: the one dot-string allowed, because it is the row's
     data.
@@ -1754,7 +1761,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     the range toggle on the same line at the right. Each
     chart is a Panel with 16 px padding and a 180 px plot. The titles are 13/20 500: "Downloads", "Healthy first
     launches", "Active devices" and "Failure rate". A chart header never repeats a number a tile already shows.
-*   **Failure reasons.** A full-width Panel holding a bar list. Rows are 28 px high:
+*   **Failure reasons.** A Panel holding a bar list. From 1,024 px it sits beside Audit in a two-column grid; below
+    that, the two stack. Rows are 28 px high:
     *   the reason in mono 12, left-aligned in 160 px;
     *   a bar 8 px high, radius 4, in the Older releases neutral (not blue: blue is scarce), on the track token, in a
         column at most 480 px wide;
@@ -1800,8 +1808,9 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         so the detail pane is never empty.
 *   **Detail.**
     *   **Header,** with 20 24 padding: the severity badge and `#12`; the title in 16/24 600; and one line in 12/16
-        muted, "Opened 14 min. ago · Unassigned". Its actions, on the right, are `Acknowledge` and `Resolve`
-        (secondary) and a `…` menu with Assign and Tag.
+        muted, "Opened 14 min. ago · Unassigned". The item's state ("Open", "Acknowledged" or "Resolved") is plain text
+        beside `#12`. Its actions, on the right, are `Acknowledge` and `Resolve` (secondary) and a `…` menu with
+        "Assign…" and "Tag…". A resolved item has `Reopen` in place of `Acknowledge` and `Resolve`.
     *   **Release block,** on alerts only: an inset Panel with 16 px padding. It holds the release id (a link), its
         badge, two inline stats ("Failure rate 6.1% (4.3–8.5)" and "Threshold 5%"), and the actions the state
         allows, with `Pause rollout…` as the primary.
@@ -1824,7 +1833,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     The ActionBar holds `Pause rollout…`. The rate and the Pause button are both visible without scrolling.
 
 **Feedback (`/feedback`) and the report detail.** The report detail is shared with the inbox
-(`/inbox/:appId/:number` for a report), so it is specified once, here. Both ship in PR 24.
+(`/inbox/:appId/:number` for a report, and `/feedback/:appId/:number` from the Feedback list), so it is specified once,
+here. Both ship in PR 24.
 
 *   **Page.**
     *   **Title:** "Feedback". The top bar's `Feedback` link is active.
@@ -1837,8 +1847,9 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     *   **Empty states** (these join the table under Empty, error, 404, loading).
 *   **Report detail** (from 1,024 px, inside the detail pane; padding 20 24).
     1.  **Header.** As the inbox: the Report badge and `#9`; the title in 16/24 600; then "Opened 2 hr. ago ·
-        Assigned to Sam" in 12/16 muted. On the right: `Acknowledge`, `Resolve` (secondary) and a `…` menu.
-    2.  **The `…` menu:** "Assign", "Tag". Owners get a separator, then "Export report" and "Erase this install…"
+        Assigned to Sam" in 12/16 muted, with the item's state as text beside `#9`. On the right: `Acknowledge`,
+        `Resolve` (secondary), or `Reopen` once resolved, and a `…` menu.
+    2.  **The `…` menu:** "Assign…", "Tag…". Owners get a separator, then "Export report" and "Erase this install…"
         (critical text).
     3.  **Body grid,** 24 px below the header: two columns, `minmax(0, 1fr)` and 240 px, 32 px apart.
     4.  **Left column: the thread.**
@@ -1919,6 +1930,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     *   **No badge and no colour for the state.** "Live" stays a release word.
     *   **Under 640 px** each row is a two-line card: the title and the state; then `ios/production · 3 Dec → 6 Dec`
         in 12/16 muted.
+    *   **Load more:** a page is the next 50 rows of each project that has more. While any does, a secondary `Load
+        more` button, centered below the table, reads the next page ("Loading…" while it runs).
     *   **Empty:** "No announcements" with `New announcement…`. Under `Ended`: "No items match", `Clear filters`.
 *   **New announcement (`/announcements/new`).** A page, not a dialog: it has eight fields and a preview.
     *   **Title:** "New announcement". The trail and the phone back link read `Announcements`.
@@ -1936,12 +1949,16 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         | "Channel" | Native select: "Every channel", then the project's channels | — |
         | "From binary version (optional)" | Input in mono 13 | Help: "Older binaries don't get it. For example 2.3.0 or 2.3.0/41." Error: "Use digits and dots, such as 2.3.0 or 2.3.0/41." |
         | "Starts" | `datetime-local`, defaulting to now | Help: "Your local time." |
-        | "Ends (optional)" | `datetime-local` | Help: "Leave empty to show it until you end it." Error: "Choose a time after the start." |
+        | "Ends (optional)" | `datetime-local` | Help: "Leave empty to show it until you end it." Errors: "Choose a time after the start." and, for an end already past, "Choose a time in the future." |
 
         Platform and Channel share a row from 640 px (two equal columns, 12 px apart), and so do Starts and Ends.
-    *   **The limit row.** When three current announcements already match the chosen project, platform and channel,
-        an info-tinted row sits above the buttons: "3 announcements already show on `ios/production`. Devices get
-        the newest 3, so the oldest stops showing." It is computed in the browser from the list.
+    *   **A viewer** who opens the page by its address gets the 403 panel, "Releasers and owners can publish
+        announcements.", in place of the form.
+    *   **The limit row.** When three announcements that are showing now already reach the devices the draft would
+        (the same project, and a platform and channel that are equal or empty on either side; scheduled and ended
+        announcements don't count), an info-tinted row sits above the buttons: "3 announcements already show on
+        `ios/production`. Devices get the newest 3, so the oldest stops showing." It is computed in the browser from the
+        list.
     *   **Buttons,** 24 px below: `Cancel` (ghost) and `Publish…` (primary). Under 640 px they are full width, 44 px,
         stacked, with `Publish…` last.
     *   **Preview.** A Panel with 16 px padding.
@@ -1957,7 +1974,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
 *   **Publish** (a dialog, 480 px; a sheet on a phone), because the change reaches devices.
     *   **Title:** "Publish announcement?" **Target line:** `my-app · ios/production` (or `my-app · everywhere`).
     *   **Body** (14/20): "Apps on `ios/production` show it after their next launch, from 5 Dec, 14:00 until 6
-        Dec, 14:00." Open-ended: "…from 5 Dec, 14:00 until you end it."
+        Dec, 14:00." Open-ended: "…from 5 Dec, 14:00 until you end it." With a minimum binary version set, the body
+        ends with "Binaries older than 2.3.0 don't get it."
     *   **Footnote** (12/16 muted): "Apps built with an older SDK ignore it."
     *   **Buttons:** `Cancel` (focused first, as in Stop, Roll back, Unpause and Re-enable) and `Publish
         announcement` (primary). In flight: "Publishing…".
@@ -2051,6 +2069,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         *   **After a Webhook is added,** the dialog changes to title "Target added", a read-only mono field with the
             secret and `Copy secret`, and "Shown once. Use it to check the `X-Torq-Signature` header." The one
             button is `Done`. Escape and a click outside don't close this state.
+        *   **After an email, Slack or Discord target is added** (nothing is shown once), the dialog closes and the
+            toast says "Target added."
     *   **Email sender,** below the table under the section title "Email": a 480 px form with "From address", help
         "Verified in Resend. Leave empty to turn email off.", and `Save changes` (PR 17).
     *   **Empty** (joins the empty-state table): title "No targets yet", line "Until you add one, alerts only show
@@ -2082,7 +2102,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     *   **`Save changes`** (primary) sits 24 px below, left-aligned. Toast "Check settings saved."
     *   **Validation,** on blur: "Enter a percentage from 0.1 to 99.9." and "Enter a whole number, 1 or more." The
         server keeps the threshold as a fraction below 1, and a 100% threshold could never fire. Minimum launches for
-        Failure rate and Regression is a whole number, 20 or more ("Enter a whole number, 20 or more.").
+        Failure rate and Regression, and Minimum downloads for No healthy launches, are whole numbers, 20 or more
+        ("Enter a whole number, 20 or more.").
         `PUT /v1/dash/check-settings` refuses less with 400 `invalid_request`.
     *   **Under 640 px** each row stacks: the switch and name, the line, then the inputs in a row, each `1fr`.
     *   **Not in version 1:** a "run the checks now" preview. `torq checks run --dry-run` covers it.
@@ -2105,6 +2126,7 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         `Remove` (ghost).
     *   **Remove** opens a dialog: "Remove this passkey?", body "You can't sign in with it afterwards.", buttons
         `Cancel` and `Remove passkey` (danger style). Toast "Passkey removed."
+    *   **After Add** the list gains the new passkey and a toast says "Passkey added."
     *   **The last passkey:** `Remove` is `aria-disabled`, with the tooltip "You can't remove your only passkey."
     *   **Passkey check.** Add and Remove need a passkey check in the last 5 minutes. When the member hasn't had one,
         the console asks for the passkey first (the button reads "Waiting for your passkey…"), then goes on. A 403
@@ -2251,6 +2273,10 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
 | Channel | "No releases yet" | "Publish one from your project folder." `torq publish` |
 | Inbox, Open | "Nothing open" | "Alerts, reminders and feedback reports appear here." |
 | Any filter | "No items match" | `Clear filters` |
+| Inbox, an item that doesn't exist | "No such item" | "The link may be old, or it may belong to another deployment." |
+| Channel, binaries | "No binaries seen yet" | "A binary appears when an app that runs Torq first launches." |
+| Settings → Audit | "Nothing logged yet" | "Changes to releases, members and settings appear here." |
+| Settings → Audit, filtered to a release | "Nothing logged for this release" | "Changes to it appear here." |
 | Chart | "No data in this range" | — |
 | Tokens | "No tokens yet" | `Create token…` |
 | Announcements | "No announcements" | `New announcement…` |
@@ -2625,7 +2651,7 @@ estimate, and a primary button naming the action. Both are alert dialogs, 480 px
         Paste is allowed.
     *   The match is exact after trimming. A 12 px good check appears inside the input on the right when it matches.
     *   Until then, the confirm button is `aria-disabled` with the tooltip "Type ios/production first."
-*   **Footer:** `Cancel` (focused first) and `Stop release` (danger-solid).
+*   **Footer:** `Cancel` (focused first) and `Stop release` (danger-solid). Toast: "Stopped."
 *   **On a phone,** the sheet puts `Cancel` at the bottom, in the box where the ActionBar's button was, and
     `Stop release` (the red button) above it. `Stop release…` opens from the `Actions…` sheet or the `…` menu, never
     from the bar's own button, and a stray tap in the bar's box lands on Cancel, not on a red confirm. The ActionBar
@@ -2645,6 +2671,8 @@ estimate, and a primary button naming the action. Both are alert dialogs, 480 px
     01JG8Q2M…" (the newest release), "Roll back to 01JF8K3P…" (the chosen release) or "Roll back to the store
     build".
 *   Type-to-confirm works as for Stop.
+*   **Afterwards,** a toast names what happened: "Stopped 01JG8Q2M….", "Rolled back to 01JF8K3P…." or "Rolled back to
+    the store build."
 *   On a phone the sheet is laid out as Stop's: `Cancel` in the ActionBar's box, the red confirm above it.
 
 **On a phone** every dialog is a sheet. Its buttons stack full width, 12 px apart, with the button that sits in the
@@ -2682,7 +2710,8 @@ click outside do nothing. The buttons stay above the on-screen keyboard by follo
 *   **Stacking.** At most three show, 8 px apart, newest at the bottom, expanded rather than fanned.
 *   **Keys.** `Alt+T` focuses the newest toast, and `Cmd/Ctrl+Z` triggers its Undo.
 *   **Motion.** Toasts enter with translateY(8 px) and a fade over 180 ms, and leave over 126 ms.
-*   **Copy:** "Copied", "Paused at 10%.", "Raised to 50%.", "Resolved #12." with `Undo`, "Invite revoked." with `Undo`.
+*   **Copy:** "Copied", "Paused at 10%.", "Raised to 50%.", "Resolved #12." with `Undo`, "Invite revoked." with `Undo`,
+    "Stopped.", "Rolled back to 01JF8K3P….", "Passkey added." and "Target added.".
 
 #### Motion
 
@@ -2871,7 +2900,7 @@ needs.
     blue.
 *   **Keyboard.** Every action works from the keyboard. Disabled controls stay in the tab order with their reason.
 *   **Screen readers.** Toasts and refresh errors are announced through live regions. Each page sets its `<title>`
-    (for example "01JG8Q2M · ios production · Torq") and moves focus to its heading on navigation.
+    (for example "01JG8Q2M… · ios/production · Torq", with the release id cut to 8 characters) and moves focus to its heading on navigation.
 *   **Contrast and colour modes.**
     *   No text is greyed out with `opacity`. Disabled and muted are colour tokens, so their contrast is known.
     *   `prefers-contrast: more`: rules use the control-border colour, subtle text becomes muted, and badge borders
@@ -3109,22 +3138,22 @@ Each of these is checked in review:
 |---------|--------|----|
 | `torq deploy` | Keeps an existing admin token (checked with `secret list`). Adds `--rotate-admin-token`. | 2 |
 | `torq deploy` | Deploys both Workers and writes `console` to `torq.json`. Creates `TORQ_AUTH_SECRET` once. Refuses a downgrade unless `--force` is given: the `schema` from `/v1/health` must not be higher than the schema of the server the CLI carries. Adds `--domain`. | 6 |
-| `torq deploy` (Docker) | When `torq.json` has `"target": "docker"`, writes `.torq/docker/` and deploys nothing (see Docker) | 27 |
+| `torq deploy` (Docker) | When `torq.json` has `"target": "docker"`, writes `.torq/docker/` and deploys nothing (see Docker). `--rotate-admin-token` works here too. `--domain` is refused: on Docker the domain is the host of `server` in `torq.json`. | 27 |
 | `torq console claim`, `recover`, `open` | New | 7 |
 | `torq console email` | New. Reads a Resend API key from stdin and stores it as the console secret `RESEND_API_KEY`. It is never passed as an argument. | 17 |
 | `torq rollout <id> --pause` / `--unpause` | New flags | 10 |
 | `torq rollback` | Unchanged | — |
-| `torq inbox [--state <s>] [--json]`, `torq inbox ack <n>`, `torq inbox resolve <n>` | New. Calls the console with the bearer token. | 15 |
+| `torq inbox [--state <s>] [--app <id>] [--json]`, `torq inbox ack <n> [--app <id>]`, `torq inbox resolve <n> [--app <id>]` | New. Calls the console with the bearer token. An item's number counts per app, so `ack` and `resolve` take the app from `--app`, or else from `torq.json`. | 15 |
 | `torq checks run --dry-run` | New | 14 |
 | `torq login [--token-stdin]`, `torq logout` | New | 19 |
-| `torq feedback list [--json]`, `show <n>`, `export <n>`, `erase --install <id>` | New | 21 |
-| `torq announce create --title <t> --body <b> [--url <u>] [--platform ios\|android] [--channel <c>] [--min-binary <v>] [--starts <iso>] [--ends <iso>]`, `list`, `end <id>` | New | 22 |
+| `torq feedback list [--app <id>] [--state <s>] [--json]`, `show <n> [--app <id>] [--json]`, `export <n> [--app <id>]`, `erase --install <id> [--app <id>]` | New. `--app` defaults to the `appId` in `torq.json`. | 21 |
+| `torq announce create --title <t> --body <b> [--url <u>] [--platform ios\|android] [--channel <c>] [--min-binary <v>] [--starts <iso>] [--ends <iso>] [--app <id>]`, `list [--ended] [--app <id>] [--json]`, `end <id>` | New. `--app` defaults to the `appId` in `torq.json`. | 22 |
 | `torq init --target docker --server-url <url>` | New. Writes `"target": "docker"` and `server` to `torq.json`. The default target is `"cloudflare"`. | 27 |
 
 *   **Docs.** Each command's PR updates `apps/docs/content/docs/cli-reference.mdx`.
 *   **Subcommands.** `CommandSpec` in `packages/torq-cli/src/args.ts` takes one exact positional count and has no
     subcommands. PR 7 adds an optional `subcommands: Record<string, CommandSpec>` map. `torq console`, `inbox`,
-    `feedback`, `announce`, `checks` and `tokens` use it. Each subcommand has its own options and positional
+    `feedback`, `announce` and `checks` use it. Each subcommand has its own options and positional
     count, and `torq help <command>` lists them.
 
 ### Device SDK changes (`nitro-ui-torq`)
@@ -3214,9 +3243,12 @@ static getSentFeedback(): string
     *   `get` returns `{ body: ReadableStream, size }`.
 *   **Migrations at start:**
     1.  Read the applied migrations from a table shaped like D1's `d1_migrations`.
-    2.  Back up with `VACUUM INTO '/data/backups/torq-<schema>-<timestamp>.db'`, keeping the last 5.
-    3.  Apply the pending migrations in one transaction.
-    4.  Refuse to start if the database has a migration the image doesn't know.
+    2.  Refuse to start if the database has a migration the image doesn't know. This check comes first and touches
+        nothing, not even a backup.
+    3.  Stop here if no migration is pending.
+    4.  Back up with `VACUUM INTO '/data/backups/torq-<schema>-<timestamp>.db'`, keeping the last 5. A new database
+        has nothing to lose, so it gets no backup.
+    5.  Apply the pending migrations in one transaction.
 *   **One replica.** The lease keeps checks from running twice. The docs say to run one replica.
 *   **Webhooks:**
     *   `https:` only;
@@ -3227,8 +3259,8 @@ static getSentFeedback(): string
 #### Packaging
 
 `packages/torq-server/Dockerfile` is built with `packages/torq-server/` as the context. Before that,
-`bun run build` must run in `packages/torq-dashboard` and then `packages/torq-server`; the server build copies
-`packages/torq-dashboard/dist` into `dist/console/`.
+`bun run build` must run in `packages/torq-server`. That build runs the dashboard's build itself, then builds `bun.js`
+and copies `packages/torq-dashboard/dist` into `dist/console/`.
 
 ```dockerfile
 FROM oven/bun:1.4-slim
@@ -3261,7 +3293,13 @@ CMD ["bun", "bun.js"]
 *   **`.env`** (mode 0600), holding:
     *   `TORQ_VERSION`, the CLI's version;
     *   `TORQ_DOMAIN` and `TORQ_PUBLIC_URL`, from `torq.json`'s `server`;
-    *   `TORQ_ADMIN_TOKEN`, the same as `.torq/admin-token`, created if missing;
+    *   `TORQ_ADMIN_TOKEN`: the `TORQ_ADMIN_TOKEN` environment variable if set, else `.torq/admin-token`, else the
+        value in the old `.env` (which is then saved to `.torq/admin-token`). With none of the three, a new token is
+        created in `.torq/admin-token`, unless a Torq server already answers `/v1/health` at the `server` URL. That
+        server has a token other checkouts use, so `deploy` stops and says to copy `.torq/admin-token` from the repo
+        that deployed it, or to run with `--rotate-admin-token`. `--rotate-admin-token` makes a new token, writes it to
+        `.torq/admin-token` and `.env`, and the server keeps the old one until the folder is copied over and
+        `docker compose up -d` runs;
     *   `TORQ_AUTH_SECRET` and `TORQ_TRUST_PROXY=1`;
     *   an empty `RESEND_API_KEY`.
 
@@ -3294,7 +3332,7 @@ Caddy gets only `TORQ_DOMAIN`, filled in from `.env` by compose, never the admin
     INTO '/data/backups/manual.db'\")"`, or Litestream.
 *   **Run one replica.**
 *   **Set the domain** before the first store build.
-*   **Upgrading.** Change `TORQ_VERSION` and run `docker compose up -d`. Migrations back up first.
+*   **Upgrading.** Change `TORQ_VERSION` and run `docker compose up -d`. Migrations back up first, when any are pending on an existing database.
 
 ### Cost on Cloudflare's free plan
 

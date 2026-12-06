@@ -99,7 +99,7 @@ Change `TORQ_VERSION` in the host's `.env`, or update `torq-cli`, run `torq depl
 docker compose up -d
 ```
 
-Compose pulls the new image and restarts `torq`. On start the server copies the database to `backups/`, applies the pending migrations in one transaction, and only then listens. If the database holds a migration the image does not have, because you went back to an older version, the container exits with a message and changes nothing, and Compose keeps restarting it. Run the version the database was last migrated by, or restore a backup.
+Compose pulls the new image and restarts `torq`. On start the server first checks that the database holds no migration the image does not have. If it does, because you went back to an older version, the container exits with a message and changes nothing, and Compose keeps restarting it. Otherwise, when migrations are pending on an existing database, it copies the database to `backups/`, applies them in one transaction, and only then listens. Run the version the database was last migrated by, or restore a backup.
 
 ## Bandwidth
 
