@@ -44,3 +44,17 @@ export function formatFull(then: Date, locale?: string): string {
 export function formatClock(then: Date, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(then)
 }
+
+/** `10:42` on today's date, and `4 Dec, 10:42` on an earlier one, so a time from another day says which day it was. */
+export function formatClockOrDate(then: Date, now: Date, locale?: string): string {
+  const clock = formatClock(then, locale)
+  if (then.toDateString() === now.toDateString()) return clock
+  const day = threeLetterMonth(
+    new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      ...(then.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+    }).format(then),
+  )
+  return `${day}, ${clock}`
+}
