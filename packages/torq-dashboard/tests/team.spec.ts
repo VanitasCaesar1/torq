@@ -636,7 +636,7 @@ test.describe('against the real server', () => {
       await page.goto(`${ORIGIN}/settings/audit`)
       await settle(page)
       await expect(seen(page.getByText('Invited an owner')).first()).toBeVisible()
-      await expect(seen(page.getByText('Made a member a releaser')).first()).toBeVisible()
+      await expect(seen(page.getByText('Made Priya Nair a releaser')).first()).toBeVisible()
       await expect(seen(page.getByText('Changed settings')).first()).toBeVisible()
     })
 

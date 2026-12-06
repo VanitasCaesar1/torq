@@ -21,6 +21,36 @@ export const eventKind = (entry: AuditEntry): EventKind | null => EVENT_KIND[ent
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null)
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
 
+/** A name the row kept, or null for a row written before it was kept (or an empty one). */
+const kept = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
+
+const tagsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === 'string' && tag !== '') : []
+
+/**
+ * An `item.updated` row. The server writes one row for each part of a change: `state` (acknowledged, resolved or
+ * open again, for a reminder or a report), `assignee` (a member id, or null when cleared) with `assigneeName` on newer
+ * rows, or `addTags` and `removeTags`. A row that somehow holds more than one reads as the first of these.
+ */
+function itemSentence(d: Record<string, unknown>): string {
+  const number = num(d.number)
+  const generic = copy.audit.other['item.updated']!
+  if (number === null) return generic
+  if (d.state === 'acknowledged') return copy.audit.itemAcknowledged(number)
+  if (d.state === 'resolved') return copy.audit.itemResolved(number)
+  if (d.state === 'open') return copy.audit.itemReopened(number)
+  if (d.assignee === null) return copy.audit.itemUnassigned(number)
+  if (typeof d.assignee === 'string') return copy.audit.itemAssigned(number, kept(d.assigneeName))
+  const added = tagsOf(d.addTags)
+  const removed = tagsOf(d.removeTags)
+  if (added.length > 0 && removed.length > 0) {
+    return copy.audit.itemTaggedAndUntagged(number, copy.audit.tagList(added), copy.audit.tagList(removed))
+  }
+  if (added.length > 0) return copy.audit.itemTagged(number, copy.audit.tagList(added))
+  if (removed.length > 0) return copy.audit.itemUntagged(number, copy.audit.tagList(removed))
+  return generic
+}
+
 /**
  * The audit log's sentence for a row. The release page's Audit panel and the chart events use the same strings. A
  * rollback row on the release it made live says so; on the release it rolled back from, it names its target.
@@ -67,7 +97,24 @@ export function sentence(entry: AuditEntry): string {
     }
     case 'member.role': {
       const role = text(d.to)
-      return role ? copy.audit.madeRole(role) : copy.audit.other['member.role']!
+      return role ? copy.audit.madeRole(role, kept(d.name)) : copy.audit.other['member.role']!
+    }
+    case 'item.updated':
+      return itemSentence(d)
+    case 'alert_target.changed': {
+      const target = kept(d.name)
+      if (d.change === 'added') return copy.audit.targetAdded(target)
+      if (d.change === 'deleted') return copy.audit.targetDeleted(target)
+      return copy.audit.other['alert_target.changed']!
+    }
+    case 'alert_target.updated': {
+      const target = kept(d.name)
+      const parts: string[] = []
+      if (typeof d.enabled === 'boolean') parts.push(copy.audit.targetSwitched(target, d.enabled))
+      if (Array.isArray(d.severities)) {
+        parts.push(parts.length === 0 ? copy.audit.targetSends(target) : copy.audit.targetAlsoSends)
+      }
+      return parts.length === 0 ? copy.audit.other['alert_target.updated']! : parts.join(' and ')
     }
     case 'member.removed': {
       const name = text(d.name)

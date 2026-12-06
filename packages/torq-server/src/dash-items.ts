@@ -262,9 +262,15 @@ export async function updateItem({ env, request, principal }: DashContext, match
   const at = now.toISOString()
   const quietUntil = new Date(now.getTime() + QUIET_MS).toISOString()
 
+  // The audit row keeps the assignee's name next to the id, so the log reads "Assigned #12 to Sam" without a lookup.
+  let assigneeName: string | null = null
   if (change.assignee !== undefined && change.assignee !== null) {
-    const member = await db.prepare('SELECT 1 AS found FROM members WHERE user_id = ?').bind(change.assignee).first()
+    const member = await db
+      .prepare('SELECT u.name AS name FROM members m JOIN users u ON u.id = m.user_id WHERE m.user_id = ?')
+      .bind(change.assignee)
+      .first<{ name: string }>()
     if (!member) throw new HttpError('invalid_request', 'assignee must be a member')
+    assigneeName = member.name
   }
 
   const moving = change.state !== undefined && change.state !== row.state
@@ -278,7 +284,10 @@ export async function updateItem({ env, request, principal }: DashContext, match
       binds: [row.id, change.assignee, ...guard.binds],
     }
     statements.push(
-      itemAudit(db, at, actor, 'item.updated', where, { assignee: change.assignee }),
+      itemAudit(db, at, actor, 'item.updated', where, {
+        assignee: change.assignee,
+        ...(assigneeName === null ? {} : { assigneeName }),
+      }),
       db.prepare(`UPDATE items SET assignee = ? WHERE ${where.sql}`).bind(change.assignee, ...where.binds),
     )
   }
