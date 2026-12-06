@@ -84,7 +84,7 @@ Asks the console what the next run would open, update, resolve and pause, from t
 
 A **target** is a place to send messages: a Slack incoming webhook, a Discord webhook, any URL of your own that accepts a signed JSON `POST`, or up to 5 email addresses. Until you add a target, items show in the inbox only.
 
-Targets belong to owners. They are added and changed with the console API for now (the Settings screen arrives with the console): `GET` and `POST /v1/dash/alert-targets`, `PATCH` and `DELETE /v1/dash/alert-targets/<id>`, and `POST /v1/dash/alert-targets/<id>/test`. These routes take an owner's browser session. A token, including the admin token, is refused.
+Targets belong to owners. Add, switch, change and delete them in [Settings → Notifications](/docs/console#settings--notifications), or with the console API: `GET` and `POST /v1/dash/alert-targets`, `PATCH` and `DELETE /v1/dash/alert-targets/<id>`, and `POST /v1/dash/alert-targets/<id>/test`. These routes take an owner's browser session. A token, including the admin token, is refused.
 
 ```json
 { "kind": "webhook", "name": "pager", "url": "https://example.com/torq", "severities": ["alert"] }
@@ -109,7 +109,7 @@ Each run that notices something puts one message per target in an outbox, and th
 
 A run sends at most 20 messages, oldest first, so it stays inside the free plan's subrequest limit. The rest go out on the next run.
 
-A message that fails is tried again on later runs, at least 15, 30, 60 and 120 minutes after the first try, and then given up on. The runs are 15 minutes apart, so a retry can come a little later than that. After a message has failed 4 times, the target shows its `last_error` (a short reason such as `answered 500`, `timed out` or `could not connect`, never the address). The next message that is delivered clears it. Any 2xx answer is delivery. A redirect is not followed and counts as a failure.
+A message that fails is tried again on later runs, at least 15, 30, 60 and 120 minutes after the first try, and then given up on. The runs are 15 minutes apart, so a retry can come a little later than that. After a message has failed 4 times, the target shows its `last_error` (a short reason such as `answered 500`, `timed out` or `could not connect`, never the address). The console shows it in **Last delivery** as "Failing. Last error 10:42:" and the reason. The next message that is delivered clears it. Any 2xx answer is delivery. A redirect is not followed and counts as a failure.
 
 ### Switching a target off
 
@@ -141,7 +141,7 @@ Text that an app or a device can influence is escaped, so it can't ping anyone o
 Email goes through [Resend](https://resend.com)'s HTTP API. It needs two things, and both are optional until you add an email target:
 
 1. **A Resend API key**, stored as the console Worker's secret `RESEND_API_KEY`. Pipe it to `torq console email`: `pbpaste | torq console email`. The key is never an argument. No route, screen or log shows it, and the database never holds it. See [CLI reference](/docs/cli-reference#torq-console).
-2. **A sender address** that you verified in Resend, in the setting `emailFrom`: `PATCH /v1/dash/settings` with `{ "emailFrom": "Torq <torq@example.com>" }`. It is an address, or a name and an address. `{ "emailFrom": null }` clears it, which turns email off. The Settings screen for it arrives with the console.
+2. **A sender address** that you verified in Resend, in the setting `emailFrom`: `PATCH /v1/dash/settings` with `{ "emailFrom": "Torq <torq@example.com>" }`. It is an address, or a name and an address. `{ "emailFrom": null }` clears it, which turns email off. In the console it is the **From address** under **Email** in [Settings → Notifications](/docs/console#settings--notifications): leave it empty and save to turn email off.
 
 A target has 1 to 5 addresses. An address is plain, like `ops@example.com`: a name, quotes, commas and spaces are refused, and the same address twice (in any letter case) counts once. All of a target's addresses are in one message, which is one request to Resend, so a target counts as one of the 20 messages a run sends.
 

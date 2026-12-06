@@ -201,6 +201,23 @@ The list keys work only while the list has focus. No key works while you are typ
 
 Single-key shortcuts can be turned off, with the **Single-key shortcuts** switch in the shortcuts list or in the account menu. With them off, `?` is off too, and the account menu still opens the list. The choice is kept in this browser. Touch screens have no shortcuts.
 
+## Settings → Notifications
+
+Owners choose where [alerts and feedback reports](/docs/checks-and-notifications#notifications) are sent in **Settings → Notifications**. Each target is a row with an **On** switch, its name, its kind (Slack, Discord, Webhook or Email), what it sends (**Alerts**, **Feedback reports**, or both), **Last delivery**, **Send test**, and a `…` menu. A target that is off stays in the table, in muted type, and gets nothing until you switch it on. On a phone each target is a card. Reminders are never sent: they show in the inbox only, and the page says so under the table. With no targets, the page says "No targets yet" and that alerts only show in the inbox until you add one.
+
+- **Add target…** asks for a kind, a name (1 to 60 characters) and where it goes: a link that starts with `https://` for Slack, Discord and Webhook, or 1 to 5 addresses separated by commas for Email. A field is checked when you leave it. **Sends** is two checkboxes, **Alerts** (on at first) and **Feedback reports**, and at least one must be on. For Email the dialog reminds you that email needs a Resend key and shows the command, `torq console email`. If the server refuses, the dialog stays open with the reason and **Try again**.
+- **A webhook's secret** is shown once. After you add a Webhook, the same dialog says "Target added" and shows the signing secret in a read-only field with **Copy secret**, so you can check the `X-Torq-Signature` header of each message. The console keeps no copy and the server never returns it. Escape and a click outside don't close this dialog, so a stray key can't throw the secret away. Press **Done** when you have copied it.
+- **No link or address is shown after you add a target**, in the table or anywhere else. Name, link and addresses can't be edited: to change one, delete the target and add it again.
+- **The switch** applies at once and saves in the background. If saving fails, it goes back and a toast says "Couldn't update #releases." with the server's reason. There is no success toast: the switch is the feedback.
+- **Change what it sends…** is in the `…` menu. It shows the two **Sends** checkboxes as they are now, and **Save** stays off until you change them. It saves as "Target updated."
+- **Send test** sends a test message now, whether the target is on or off. The button reads "Sending…", then a toast says "Test sent to #releases." If the other side refuses it, the toast says "Couldn't send the test." with the reason.
+- **Delete target** takes the row away at once and shows "Target deleted." with **Undo**. The request is sent when the toast closes, when you delete another target, or when you leave the page. If it fails, the row comes back with an error.
+- **Last delivery** is empty while sends work. After a message to the target has failed 4 times, it reads "Failing. Last error 10:42:" and the short reason, such as `answered 500`, with the full text in a tooltip. It clears itself when a message is delivered.
+
+Below the table, **Email** has the one setting email needs besides the key: the **From address**, an address you verified in Resend, either plain or as `Torq <alerts@example.com>`. **Save changes** stays off until you change it and shows "Email sender saved." Leave the field empty and save to turn email off. The command for the key is in the [CLI reference](/docs/cli-reference#torq-console).
+
+Adding, switching, changing and deleting a target are in [Settings → Audit](#settings--audit) as "Changed a notification target". Everything here needs a network connection: offline, the buttons and switches are off.
+
 ## Settings → Checks
 
 Owners change the [background checks](/docs/checks-and-notifications) in **Settings → Checks**. Each check is a row with a switch and the settings that check uses:
@@ -267,7 +284,7 @@ Every member can read **Settings → Deployment**. It shows the deployment's nam
 
 An owner also gets **Rename…** beside the name. It asks for a name of 1 to 60 characters, shown in the console and in notifications, and saves it as "Renamed to Acme." The rename is in [Settings → Audit](#settings--audit). Saving the name you already have closes the dialog and sends nothing.
 
-Settings lists only the sections your role can open. A viewer sees Passkeys, Tokens, Audit and Deployment. An owner also sees Projects, Members, Checks and Feedback. The other section for owners, Notifications, arrives with the screens that use it.
+Settings lists only the sections your role can open. A viewer sees Passkeys, Tokens, Audit and Deployment. An owner also sees Projects, Members, Notifications, Checks and Feedback.
 
 ## Settings → Members
 
