@@ -33,6 +33,14 @@ test('a new release reads "No count yet"', async ({ page }) => {
   await expect(tiles.filter({ hasText: 'Failure rate' })).toContainText('No count yet')
 })
 
+test('the alert strip says how long the alert has been open, on every width', async ({ page }) => {
+  // Alert #12 opened at 11:46 and the fixed clock reads 12:00.
+  await open(page, screen('release'))
+  const strip = page.getByRole('link', { name: /Alert #12/ })
+  await expect(strip).toContainText('Open · 14 min.')
+  await expect(strip).not.toContainText('ago')
+})
+
 test('the release page shows the numbers `torq insights --days 14 --json` computes', async ({ page }) => {
   // The same rows the admin API selects for `torq insights`, read from the fixture's database, through the same
   // `summarize` the CLI uses, with the clock fixed to the tests' clock.

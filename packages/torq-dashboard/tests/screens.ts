@@ -85,7 +85,11 @@ export const pausedRelease =
     body.release.state = 'paused'
     body.release.paused = true
     body.openAlert = options.alert
-      ? { number: 12, autoPausedAt: options.autoPaused ? '2026-12-05T11:46:00.000Z' : null }
+      ? {
+          number: 12,
+          openedAt: '2026-12-05T11:46:00.000Z',
+          autoPausedAt: options.autoPaused ? '2026-12-05T11:46:00.000Z' : null,
+        }
       : null
   }
 
