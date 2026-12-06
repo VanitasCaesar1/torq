@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env, exec } from './target'
 import { describe, expect, it } from 'vitest'
 import { admin, freshApp, publish } from './helpers'
 
@@ -172,14 +172,14 @@ describe('audit rows for each admin action', () => {
   it("is atomic: a change whose audit row can't be written is not made", async () => {
     const { id } = await publish({ appId: freshApp(), rolloutPercent: 10 })
     // The pool shares storage between tests, so the trigger is dropped in `finally`.
-    await env.DB.exec(
+    await exec(
       `CREATE TRIGGER audit_refuses_${id.replaceAll('-', '_')} BEFORE INSERT ON audit WHEN NEW.target = '${id}' BEGIN SELECT RAISE(ABORT, 'audit refused'); END`,
     )
     try {
       expect((await patch(id, { rolloutPercent: 60 })).status).toBe(500)
       expect((await state(id)).rollout_percent).toBe(10)
     } finally {
-      await env.DB.exec(`DROP TRIGGER audit_refuses_${id.replaceAll('-', '_')}`)
+      await exec(`DROP TRIGGER audit_refuses_${id.replaceAll('-', '_')}`)
     }
     expect(await log(id)).toEqual([])
   })

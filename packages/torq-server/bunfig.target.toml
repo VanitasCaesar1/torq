@@ -1,0 +1,6 @@
+# The server suite on the Bun target: `TORQ_TEST_TARGET=bun bun test --config bunfig.target.toml`.
+# The Workers' tests are in `test/`; `cloudflare-only/` needs the Workers runtime, so this run skips it.
+[test]
+root = "test"
+preload = ["./test/bun-preload.ts"]
+pathIgnorePatterns = ["**/cloudflare-only/**"]

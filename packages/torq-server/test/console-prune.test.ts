@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { PRUNE_LIMIT, pruneFeedback } from '../src/checks/prune'
 import { DAY, clearChecks, counting, run } from './checks-helpers'

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run && bun test",
+    "test:bun-target": "TORQ_TEST_TARGET=bun bun test --isolate --config=bunfig.target.toml",
     "build": "bun run build.ts",
     "size": "bun run build && bun run scripts/size-check.ts"
   },

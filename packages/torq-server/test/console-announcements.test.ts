@@ -1,10 +1,10 @@
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Announcement, AnnouncementsResponse, DashAnnouncement } from 'torq-protocol'
 import { OPEN_ENDED } from 'torq-protocol'
 import { ADMIN_TOKEN, browserCall, consoleCall, seedMember, type SeededMember } from './console-helpers'
 import { at, announce } from './announcement-helpers'
 import { freshApp, launch } from './helpers'
+import { env } from './target'
 import { auditFor, seedToken } from './token-helpers'
 
 type Who = SeededMember | 'admin' | { headers: { authorization: string } }

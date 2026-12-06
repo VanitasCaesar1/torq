@@ -1,5 +1,5 @@
-import { env } from 'cloudflare:workers'
 import { OPEN_ENDED } from 'torq-protocol'
+import { env } from './target'
 
 /** An ISO time `minutes` from now (negative for the past), in the form the table stores. */
 export function at(minutes: number): string {

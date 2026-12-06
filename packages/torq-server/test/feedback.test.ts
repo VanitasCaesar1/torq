@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers'
+import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { FEEDBACK_LIMITS } from 'torq-protocol'
 import { sha256Url } from '../src/encoding'
