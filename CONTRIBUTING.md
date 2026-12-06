@@ -167,6 +167,8 @@ Both are generated, so change the script and run it again rather than editing th
   when one must merge after another.
 - Fill in the template: what changed and why, the commands you ran, and what you did not verify. A pass on Linux or
   in the e2e harness is not a pass on a phone, so say which it was. Link the issue with `Fixes #n`.
+- If people who use `torq-cli` or `nitro-ui-torq` would notice the change, add a line under `## Unreleased` in
+  [CHANGELOG.md](CHANGELOG.md), in plain words, ending with the pull request number.
 - CI must be green. If a check fails for a reason unrelated to your change, say so in the pull request.
 - Answer every review comment with a change or a reason.
 
