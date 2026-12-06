@@ -692,7 +692,13 @@ test.describe('against the real server', () => {
 
     await page.goto(`${ORIGIN}/settings/audit`)
     await settle(page)
-    await expect(page.getByText('Changed a notification target').locator('visible=true').first()).toBeVisible()
+    for (const sentence of [
+      'Added the target #releases',
+      'Turned off the target #releases',
+      'Changed what #releases sends',
+    ]) {
+      await expect(page.getByText(sentence).locator('visible=true').first()).toBeVisible()
+    }
   })
 
   test('the server refuses a link that isn’t public, and the dialog shows its words', async ({ page }) => {

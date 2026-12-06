@@ -903,13 +903,17 @@ All types live in `packages/torq-protocol/src/console.ts`.
     member. Their `detail` is `{ appId, number, kind }`, plus `reopened: true` on a reopen. A member's Resolve of an
     alert writes `item.resolved`, not `item.updated`. A check's reopen of an acknowledged alert after `quiet_until`
     writes nothing. Reminders and feedback reports write neither `item.opened` nor `item.resolved`: for them every
-    member change is an `item.updated` row. Item lifecycle has the full table.
+    member change is an `item.updated` row. Item lifecycle has the full table. An `item.updated` row's `detail` is
+    `{ appId, number, kind }` plus one part of the change: `state` (`acknowledged`, `resolved` or `open`), `assignee`
+    (a member id, or `null` when cleared) with `assigneeName` when assigning, or `addTags` and `removeTags`. The name is
+    written at the time, so the log still reads when the member is gone. Older rows have no `assigneeName`.
 *   **Announcements:** `announcement.created`, `announcement.ended`.
 *   **Members:** `member.invited`, `member.invite_revoked`, `member.joined`, `member.role`, `member.removed`,
-    `owner.claimed`, `owner.recovered`, `passkey.added`, `passkey.removed`.
+    `owner.claimed`, `owner.recovered`, `passkey.added`, `passkey.removed`. `member.role`'s `detail` is
+    `{ from, to, name }` and `member.removed`'s is `{ name, role }`; the name is the member's at the time.
 *   **Tokens:** `token.created`, `token.revoked`.
 *   **Settings:** `settings.changed`, `alert_target.changed` (a target added or deleted), `alert_target.updated` (a
-    target switched on or off, or its severities changed; `detail` is `{ enabled?, severities? }`),
+    target switched on or off, or its severities changed; `detail` is `{ name, enabled?, severities? }`),
     `check_settings.changed`.
 
 Only changes are logged. Reads aren't, including reads made with the admin token.
@@ -2145,19 +2149,19 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
         | `release.rollback` | "Rolled back to 01JF8K3P…" or "Rolled back to the store build"; on the target, "Made live by a rollback" |
         | `item.opened` | "Alert #12 opened" or "Alert #12 reopened" |
         | `item.resolved` | "Alert #12 resolved" |
-        | `item.updated` | "Acknowledged #12", "Assigned #12 to Sam", "Tagged #12 checkout", "Resolved #9" (a report or reminder) |
+        | `item.updated` | "Acknowledged #12", "Assigned #12 to Sam", "Unassigned #12", "Tagged #12 checkout", "Untagged #12 checkout", "Resolved #9" (a report or reminder), "Reopened #9". Several tags read "Tagged #12 billing and urgent"; a row that added and removed tags reads "Tagged #12 ios and untagged billing". A row from before the assignee's name was kept reads "Assigned #12". |
         | `item.reply` | "Replied to #9" |
         | `feedback.erased` | "Erased an install's reports (3)" |
         | `project.updated` | "Renamed the project to Field app", "Turned feedback on", "Turned feedback off" |
         | `announcement.created`, `.ended` | "Published an announcement", "Ended an announcement" |
         | `member.invited`, `.invite_revoked`, `.joined` | "Invited a releaser", "Revoked an invite", "Joined as a releaser" |
-        | `member.role`, `.removed` | "Made Sam an owner", "Removed Sam" |
+        | `member.role`, `.removed` | "Made Sam an owner", "Removed Sam". A `member.role` row from before the name was kept reads "Made a member an owner". |
         | `owner.claimed`, `.recovered` | "Claimed the deployment", "Recovered the deployment" |
         | `passkey.added`, `.removed` | "Added a passkey", "Removed a passkey" |
         | `token.created`, `.revoked` | "Created the token laptop", "Revoked the token laptop" |
         | `settings.changed`, `check_settings.changed` | "Changed settings", "Changed check settings" |
         | `alert_target.changed` | "Added the target #releases" or "Deleted the target #releases" |
-        | `alert_target.updated` | "Turned off the target #releases", "Turned on the target #releases", "Changed what #releases sends" |
+        | `alert_target.updated` | "Turned off the target #releases", "Turned on the target #releases", "Changed what #releases sends". A row that did both reads "Turned off the target #releases and changed what it sends". |
 
     *   **Filter.** There is one: `?target=<release id>`, reached from a release's "View all". It shows as a chip above
         the table: "Release `01JG8Q2M…`" with a 12 px `x` (`aria-label="Clear filter"`). The API is

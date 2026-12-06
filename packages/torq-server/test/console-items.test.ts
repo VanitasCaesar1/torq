@@ -463,7 +463,7 @@ describe('POST /v1/dash/items/:appId/:number: assignee and tags', () => {
         actor: 'admin-token',
         action: 'item.updated',
         target: null,
-        detail: { appId: app, number: n, kind: 'failure_rate', assignee: member.userId },
+        detail: { appId: app, number: n, kind: 'failure_rate', assignee: member.userId, assigneeName: 'Robin' },
       },
     ])
     await send('admin', 'POST', path(app, n), { assignee: member.userId })
@@ -475,7 +475,8 @@ describe('POST /v1/dash/items/:appId/:number: assignee and tags', () => {
     const member = await seedMember('releaser')
     const n = await item({ appId: app, assignee: member.userId })
     expect((await send('admin', 'POST', path(app, n), { assignee: null })).body.item.assignee).toBeNull()
-    expect((await auditRows())[0]?.detail).toMatchObject({ assignee: null })
+    // Clearing records null and no name.
+    expect((await auditRows())[0]?.detail).toEqual({ appId: app, number: n, kind: 'failure_rate', assignee: null })
     const unknown = await send('admin', 'POST', path(app, n), { assignee: 'nobody' })
     expect([unknown.status, unknown.body.error]).toEqual([400, 'invalid_request'])
   })

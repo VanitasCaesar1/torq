@@ -145,7 +145,7 @@ describe('PATCH /v1/dash/members/:id', () => {
     })
     expect(await roleOf(sam.userId)).toBe('releaser')
     expect(await audits('member.role')).toEqual([
-      { actor: `user:${owner.userId}`, target: sam.userId, detail: { from: 'viewer', to: 'releaser' } },
+      { actor: `user:${owner.userId}`, target: sam.userId, detail: { from: 'viewer', to: 'releaser', name: 'Sam' } },
     ])
     expect((await change(owner, sam.userId, 'owner')).status).toBe(200)
     expect(await roleOf(sam.userId)).toBe('owner')

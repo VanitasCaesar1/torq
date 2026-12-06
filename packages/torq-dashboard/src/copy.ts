@@ -266,13 +266,44 @@ export const copy = {
     tokenRevoked: (label: string | null) => (label ? `Revoked the token ${label}` : 'Revoked a token'),
     joinedAs: (role: string) => `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     invitedAs: (role: string) => `Invited ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
-    // The row names the member by id, not by name, so the sentence says "a member".
-    madeRole: (role: string) => `Made a member ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
+    // The row keeps the member's name from the day it was written. An older row has none, so the sentence says "a member".
+    madeRole: (role: string, name: string | null) =>
+      `Made ${name ?? 'a member'} ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     removedMember: (name: string) => `Removed ${name}`,
     /** A project's change (docs/designs/dashboard.md, Settings → Audit): its name, its feedback switch, or both. */
     projectRenamed: (name: string) => `Renamed the project to ${name}`,
     projectNameCleared: 'Cleared the project’s name',
     feedbackSwitched: (on: boolean) => `Turned feedback ${on ? 'on' : 'off'}`,
+    /**
+     * A member's change to an item (`item.updated`). The server writes one row for each of a state, an assignee and a
+     * set of tags. An older assignment has no name, so it reads "Assigned #12". The spec words the first four; the
+     * reopen, the unassign and the untag are in the same style.
+     */
+    itemAcknowledged: (number: number) => `Acknowledged #${number}`,
+    itemResolved: (number: number) => `Resolved #${number}`,
+    itemReopened: (number: number) => `Reopened #${number}`,
+    itemAssigned: (number: number, name: string | null) =>
+      name ? `Assigned #${number} to ${name}` : `Assigned #${number}`,
+    itemUnassigned: (number: number) => `Unassigned #${number}`,
+    /** "billing", "billing and urgent", "billing, urgent and ios". */
+    tagList: (tags: string[]) =>
+      tags.length < 2 ? tags.join('') : `${tags.slice(0, -1).join(', ')} and ${tags.at(-1)}`,
+    itemTagged: (number: number, tags: string) => `Tagged #${number} ${tags}`,
+    itemUntagged: (number: number, tags: string) => `Untagged #${number} ${tags}`,
+    // A row that added and removed tags: "Tagged #12 ios and untagged billing".
+    itemTaggedAndUntagged: (number: number, added: string, removed: string) =>
+      `Tagged #${number} ${added} and untagged ${removed}`,
+    /**
+     * A notification target (`alert_target.changed` and `.updated`). Its name is the one the owner typed, shown as it is.
+     * A row without a name reads "a notification target".
+     */
+    targetAdded: (name: string | null) => (name ? `Added the target ${name}` : 'Added a notification target'),
+    targetDeleted: (name: string | null) => (name ? `Deleted the target ${name}` : 'Deleted a notification target'),
+    targetSwitched: (name: string | null, on: boolean) =>
+      `Turned ${on ? 'on' : 'off'} ${name ? `the target ${name}` : 'a notification target'}`,
+    targetSends: (name: string | null) => `Changed what ${name ?? 'a notification target'} sends`,
+    // The second half of a row that did both: "Turned off the target #releases and changed what it sends".
+    targetAlsoSends: 'changed what it sends',
     empty: 'Nothing has changed on this release.',
     // The rest of the sentences (Settings → Audit). Items, members, tokens and settings come with their own screens, and
     // their rows read as these until then.

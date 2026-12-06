@@ -146,6 +146,8 @@ The buttons above an item change it at once, and put it back with an error messa
 - **Reopen** brings a resolved item back.
 - **More** has **Assign…** and **Tag…**. An owner can assign an item to any member. A releaser can take it for themselves or let it go. A tag is up to 32 characters, and an item has up to 20.
 
+Each change is in [Settings → Audit](#settings--audit): "Acknowledged #12", "Assigned #12 to Sam", "Unassigned #12", "Tagged #12 checkout", "Untagged #12 checkout", and for a reminder or report "Resolved #9" and "Reopened #9". An alert's resolve and reopen read "Alert #12 resolved" and "Alert #12 reopened". An assignment written before the log kept names reads "Assigned #12".
+
 Viewers can read the inbox but not change it: the buttons are off, with the reason in their tooltip. Changes need a network connection.
 
 An alert's notification can link straight to **Pause rollout**: the link `/inbox/<app id>/<number>?confirm=pause` opens the item with the Pause confirmation already showing. Opening it changes nothing. The release is paused only when you press **Pause rollout**.
@@ -249,7 +251,7 @@ Owners choose where [alerts and feedback reports](/docs/checks-and-notifications
 
 Below the table, **Email** has the one setting email needs besides the key: the **From address**, an address you verified in Resend, either plain or as `Torq <alerts@example.com>`. **Save changes** stays off until you change it and shows "Email sender saved." Leave the field empty and save to turn email off. The command for the key is in the [CLI reference](/docs/cli-reference#torq-console).
 
-Adding, switching, changing and deleting a target are in [Settings → Audit](#settings--audit) as "Changed a notification target". Everything here needs a network connection: offline, the buttons and switches are off.
+Adding, switching, changing and deleting a target are in [Settings → Audit](#settings--audit) as "Added the target #releases", "Turned off the target #releases" or "Turned on" it, "Changed what #releases sends" and "Deleted the target #releases". Everything here needs a network connection: offline, the buttons and switches are off.
 
 ## Settings → Checks
 
@@ -339,7 +341,7 @@ Changing a member's role is the **Role** control on their row. It opens a dialog
 
 A deployment always has at least one owner. The last owner's role and **Remove** are off, with the reason in their tooltip, and the server refuses the change with a conflict if two owners race. You can't remove yourself: ask another owner. If a member was already removed when you confirm, the console reloads the list and says so.
 
-Members and invites are in [Settings → Audit](#settings--audit) as "Invited a releaser", "Made a member an owner" and "Removed {name}". The row for a role change names no member, because the audit log keeps only the member's id.
+Members and invites are in [Settings → Audit](#settings--audit) as "Invited a releaser", "Made Sam an owner" and "Removed Sam". The log keeps the member's name from the day of the change, so it still reads after they are gone. A role change written before this was kept reads "Made a member an owner".
 
 ### The invite page
 

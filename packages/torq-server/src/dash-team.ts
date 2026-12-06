@@ -136,7 +136,10 @@ export async function listMembers({ env }: DashContext): Promise<Response> {
  */
 const NOT_THE_LAST_OWNER = `(role <> 'owner' OR (SELECT COUNT(*) FROM members WHERE role = 'owner') > 1)`
 
-/** `PATCH /v1/dash/members/:id`: `{ role }`. A change to the role the member already has writes nothing. */
+/**
+ * `PATCH /v1/dash/members/:id`: `{ role }`. A change to the role the member already has writes nothing. The audit row
+ * keeps the member's name, as `member.removed` does, so the log reads "Made Sam an owner" without a lookup.
+ */
 export async function changeMemberRole(
   { env, request, principal }: DashContext,
   match: RegExpExecArray,
@@ -150,7 +153,8 @@ export async function changeMemberRole(
   const [, changed] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO audit (at, actor, action, target, detail)
-       SELECT ?, ?, 'member.role', user_id, json_object('from', role, 'to', ?) FROM members WHERE ${where}`,
+       SELECT ?, ?, 'member.role', user_id, json_object('from', role, 'to', ?, 'name', (SELECT name FROM users WHERE id = members.user_id))
+       FROM members WHERE ${where}`,
     ).bind(at, actorOf(principal), role, ...binds),
     env.DB.prepare(`UPDATE members SET role = ? WHERE ${where}`).bind(role, ...binds),
   ])

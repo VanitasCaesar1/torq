@@ -46,10 +46,83 @@ describe('chart events', () => {
     expect(sentence(entry('member.invited', { role: 'owner' }))).toBe('Invited an owner')
     expect(sentence(entry('member.invited'))).toBe('Invited a member')
     expect(sentence(entry('member.joined', { role: 'releaser' }))).toBe('Joined as a releaser')
+    expect(sentence(entry('member.role', { from: 'viewer', to: 'owner', name: 'Sam' }))).toBe('Made Sam an owner')
+    expect(sentence(entry('member.role', { from: 'owner', to: 'viewer', name: 'Priya Nair' }))).toBe(
+      'Made Priya Nair a viewer',
+    )
+    // A row written before the name was kept.
     expect(sentence(entry('member.role', { from: 'viewer', to: 'owner' }))).toBe('Made a member an owner')
+    expect(sentence(entry('member.role', { from: 'viewer', to: 'releaser', name: '' }))).toBe(
+      'Made a member a releaser',
+    )
     expect(sentence(entry('member.removed', { name: 'Sam', role: 'viewer' }))).toBe('Removed Sam')
     expect(sentence(entry('member.removed'))).toBe('Removed a member')
     expect(sentence(entry('member.invite_revoked', { role: 'viewer' }))).toBe('Revoked an invite')
+  })
+
+  describe('item.updated', () => {
+    const base = { appId: 'my-app', number: 12, kind: 'failure_rate' }
+    const item = (extra: Record<string, unknown>, number = 12) =>
+      sentence(entry('item.updated', { ...base, number, ...extra }))
+
+    test('a state change', () => {
+      expect(item({ state: 'acknowledged' })).toBe('Acknowledged #12')
+      // A report or a reminder resolved by a member (an alert's Resolve is `item.resolved`).
+      expect(item({ state: 'resolved' }, 9)).toBe('Resolved #9')
+      expect(item({ state: 'open' }, 9)).toBe('Reopened #9')
+    })
+
+    test('an assignment names the member, and an older row has no name', () => {
+      expect(item({ assignee: 'u-sam', assigneeName: 'Sam' })).toBe('Assigned #12 to Sam')
+      expect(item({ assignee: 'u-sam' })).toBe('Assigned #12')
+      expect(item({ assignee: 'u-sam', assigneeName: '' })).toBe('Assigned #12')
+      expect(item({ assignee: null })).toBe('Unassigned #12')
+    })
+
+    test('tags: one, several, removed, and added with removed', () => {
+      expect(item({ addTags: ['checkout'] })).toBe('Tagged #12 checkout')
+      expect(item({ addTags: ['billing', 'urgent'] })).toBe('Tagged #12 billing and urgent')
+      expect(item({ addTags: ['billing', 'urgent', 'ios'] })).toBe('Tagged #12 billing, urgent and ios')
+      expect(item({ removeTags: ['checkout'] })).toBe('Untagged #12 checkout')
+      expect(item({ removeTags: ['a', 'b'] })).toBe('Untagged #12 a and b')
+      expect(item({ addTags: ['ios'], removeTags: ['billing'] })).toBe('Tagged #12 ios and untagged billing')
+      expect(item({ addTags: ['ios', 'web'], removeTags: ['billing', 'urgent'] })).toBe(
+        'Tagged #12 ios and web and untagged billing and urgent',
+      )
+    })
+
+    test('a row it cannot read falls back to the generic sentence', () => {
+      expect(sentence(entry('item.updated'))).toBe('Changed an item')
+      expect(sentence(entry('item.updated', { appId: 'my-app' }))).toBe('Changed an item')
+      expect(item({})).toBe('Changed an item')
+      expect(item({ addTags: [], removeTags: [] })).toBe('Changed an item')
+    })
+  })
+
+  describe('alert targets', () => {
+    const changed = (detail: Record<string, unknown>) => sentence(entry('alert_target.changed', detail))
+    const updated = (detail: Record<string, unknown>) => sentence(entry('alert_target.updated', detail))
+
+    test('added and deleted', () => {
+      expect(changed({ change: 'added', kind: 'slack', name: '#releases' })).toBe('Added the target #releases')
+      expect(changed({ change: 'deleted', kind: 'slack', name: '#releases' })).toBe('Deleted the target #releases')
+      expect(changed({ change: 'added', kind: 'email' })).toBe('Added a notification target')
+      expect(changed({ change: 'deleted', kind: 'email' })).toBe('Deleted a notification target')
+      expect(sentence(entry('alert_target.changed'))).toBe('Changed a notification target')
+    })
+
+    test('switched on or off, and what it sends', () => {
+      expect(updated({ name: '#releases', enabled: false })).toBe('Turned off the target #releases')
+      expect(updated({ name: '#releases', enabled: true })).toBe('Turned on the target #releases')
+      expect(updated({ name: '#releases', severities: ['alert', 'report'] })).toBe('Changed what #releases sends')
+      expect(updated({ name: '#releases', enabled: false, severities: ['report'] })).toBe(
+        'Turned off the target #releases and changed what it sends',
+      )
+      expect(updated({ enabled: false })).toBe('Turned off a notification target')
+      expect(updated({ severities: ['alert'] })).toBe('Changed what a notification target sends')
+      expect(updated({ name: '#releases' })).toBe('Changed a notification target')
+      expect(sentence(entry('alert_target.updated'))).toBe('Changed a notification target')
+    })
   })
 
   test('feedback sentences name the replied report and the erased count', () => {
