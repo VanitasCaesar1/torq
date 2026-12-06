@@ -420,6 +420,7 @@ function Layers() {
           ...LINKS.map((l) => ({ ...l, label: copy.nav[l.id] })),
         ]}
         inboxCount={8}
+        inboxHasAlert
         host="console.example.com"
       />
     </Box>

@@ -53,7 +53,8 @@ export function ChannelRow({ appId, channel }: { appId: string; channel: Project
   const live = channel.live
   const href = `/p/${appId}/${channel.platform}/${channel.channel}`
   const name = `${channel.platform}/${channel.channel}`
-  const alert = channel.openItems > 0
+  // An older server does not send `openAlerts`.
+  const alert = (channel.openAlerts ?? 0) > 0
   if (!live) {
     return (
       <Link

@@ -160,6 +160,7 @@ export function TopBar({
               active={active}
               links={nav}
               inboxCount={inboxCount}
+              inboxHasAlert={inboxHasAlert}
               host={host}
               items={accountItems ?? { passkeys: true, tokens: true }}
               onSignOut={onSignOut}

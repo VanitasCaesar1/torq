@@ -584,6 +584,26 @@ describe('openItems and openAlert', () => {
     expect(byChannel).toEqual({ production: 2, beta: 0 })
   })
 
+  it('counts only alerts in openAlerts, with the same states as openItems', async () => {
+    const app = freshApp()
+    await release({ appId: app })
+    await release({ appId: app, channel: 'beta' })
+    await item({ appId: app, state: 'open', severity: 'report', kind: 'feedback', fingerprint: null })
+    await item({ appId: app, state: 'open', severity: 'reminder', kind: 'rollout_waiting' })
+    const channels = async () => {
+      const { body } = await get('admin', '/v1/dash/projects')
+      const project = body.projects.find((p: { appId: string }) => p.appId === app)
+      return Object.fromEntries(project.channels.map((c: any) => [c.channel, [c.openItems, c.openAlerts]]))
+    }
+    // A report and a reminder are open items, not alerts.
+    expect(await channels()).toEqual({ production: [2, 0], beta: [0, 0] })
+    await item({ appId: app, state: 'open', kind: 'failure_rate' })
+    await item({ appId: app, state: 'acknowledged', kind: 'regression' })
+    await item({ appId: app, state: 'resolved', kind: 'no_healthy_launches' })
+    await env.DB.prepare("UPDATE items SET channel = 'beta' WHERE app_id = ? AND kind = 'regression'").bind(app).run()
+    expect(await channels()).toEqual({ production: [3, 1], beta: [1, 1] })
+  })
+
   it('gives a release its newest open or acknowledged alert, and null for none, a resolved one or a reminder', async () => {
     const app = freshApp()
     const id = await release({ appId: app })
@@ -607,7 +627,7 @@ describe('openItems and openAlert', () => {
     const project = (await get('admin', '/v1/dash/projects')).body.projects.find(
       (p: { appId: string }) => p.appId === app,
     )
-    expect(project.channels[0].openItems).toBe(1)
+    expect(project.channels[0]).toMatchObject({ openItems: 1, openAlerts: 1 })
     expect((await itemOf(`failure_rate:${id}`))?.state).toBe('open')
   })
 

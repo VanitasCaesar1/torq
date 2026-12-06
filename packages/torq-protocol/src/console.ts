@@ -71,6 +71,8 @@ export interface ProjectChannel {
   rollingOut: ChannelRelease[]
   /** Items on this channel that are open or acknowledged (not resolved). */
   openItems: number
+  /** The open or acknowledged items on this channel that are alerts, not reports or reminders. */
+  openAlerts: number
 }
 
 export interface ProjectsResponse {

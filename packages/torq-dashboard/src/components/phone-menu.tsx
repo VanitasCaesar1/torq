@@ -30,6 +30,7 @@ export function PhoneMenu({
   active,
   links,
   inboxCount,
+  inboxHasAlert = false,
   host,
   defaultOpen,
   items = { passkeys: true, tokens: true },
@@ -43,6 +44,8 @@ export function PhoneMenu({
   active?: NavId
   links: { id: NavId; label: string; href: string }[]
   inboxCount: number
+  /** The Inbox count is critical only when an open item is an alert. */
+  inboxHasAlert?: boolean
   host?: string
   defaultOpen?: boolean
 }) {
@@ -97,7 +100,9 @@ export function PhoneMenu({
                 )}
               >
                 {link.label}
-                {link.id === 'inbox' ? <CountBadge count={inboxCount} tone="crit" /> : null}
+                {link.id === 'inbox' ? (
+                  <CountBadge count={inboxCount} tone={inboxHasAlert ? 'crit' : 'neutral'} />
+                ) : null}
               </Link>
             </SheetClose>
           ))}

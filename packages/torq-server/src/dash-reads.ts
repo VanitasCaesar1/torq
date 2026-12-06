@@ -180,17 +180,17 @@ export async function projects({ env, request }: DashContext): Promise<Response>
     env.DB.prepare('SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?').bind(
       windowStart(now, SUMMARY_DAYS),
     ),
-    // Items that are open or acknowledged, per channel. The deployment's own item has no channel.
+    // Items that are open or acknowledged, per channel, and how many of them are alerts (not reports or reminders).
+    // The deployment's own item has no channel.
     env.DB.prepare(
-      `SELECT app_id, platform, channel, COUNT(*) AS n FROM items
+      `SELECT app_id, platform, channel, COUNT(*) AS n, COALESCE(SUM(severity = 'alert'), 0) AS alerts FROM items
        WHERE state IN ('open', 'acknowledged') AND platform IS NOT NULL GROUP BY app_id, platform, channel`,
     ),
   ])
-  const openItems = new Map(
-    ((open?.results ?? []) as { app_id: string; platform: string; channel: string; n: number }[]).map((r) => [
-      `${r.app_id}\u0000${r.platform}\u0000${r.channel}`,
-      r.n,
-    ]),
+  const openCounts = new Map(
+    ((open?.results ?? []) as { app_id: string; platform: string; channel: string; n: number; alerts: number }[]).map(
+      (r) => [`${r.app_id}\u0000${r.platform}\u0000${r.channel}`, r],
+    ),
   )
 
   const releaseRows = (releases?.results ?? []) as unknown as ReleaseRow[]
@@ -238,12 +238,14 @@ export async function projects({ env, request }: DashContext): Promise<Response>
     const withSummary = (row: ReleaseRow): ChannelRelease =>
       channelRelease(row, summaries.get(row.id) as ReleaseSummary)
     const live = enabled[0]
+    const opened = openCounts.get(`${channel.appId}\u0000${channel.platform}\u0000${channel.channel}`)
     const entry: ProjectChannel = {
       platform: channel.platform,
       channel: channel.channel,
       live: live ? withSummary(live) : null,
       rollingOut: enabled.filter((r) => r.paused === 0 && r.rollout_percent < 100).map(withSummary),
-      openItems: openItems.get(`${channel.appId}\u0000${channel.platform}\u0000${channel.channel}`) ?? 0,
+      openItems: opened?.n ?? 0,
+      openAlerts: opened?.alerts ?? 0,
     }
     apps.set(channel.appId, [...(apps.get(channel.appId) ?? []), entry])
   }

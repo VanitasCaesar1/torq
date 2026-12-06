@@ -269,7 +269,7 @@ describe('GET /v1/dash/projects', () => {
     expect(byName['android/production'].live).toMatchObject({ releaseId: android, state: 'rolling_out' })
     expect(byName['android/production'].rollingOut).toHaveLength(1)
     // Items arrive in PR 14.
-    expect(byName['ios/production'].openItems).toBe(0)
+    expect(byName['ios/production']).toMatchObject({ openItems: 0, openAlerts: 0 })
   })
 
   it('has no name and feedback off for a project with no settings row', async () => {

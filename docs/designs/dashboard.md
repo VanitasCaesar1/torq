@@ -866,7 +866,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | Method and path | Role | Response or body |
 |-----------------|------|-------------------|
 | `GET /v1/dash/me` | viewer | `{ member: { id, name, role }, deployment: { name, version, schema }, checks: { lastOk, skipped }, deviceWorker: { version, schema } \| null, thresholds: [{ kind, threshold }] }`. `thresholds` is empty until PR 14. |
-| `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems }] }] }` |
+| `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary }], activeOnDay: { day, total, embedded } }` |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
 | `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number }` for the release's open alert, or null. |

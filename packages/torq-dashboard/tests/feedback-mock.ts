@@ -17,6 +17,7 @@ const channel = (platform: 'ios' | 'android', name: string): ProjectChannel => (
   live: null,
   rollingOut: [],
   openItems: 0,
+  openAlerts: 0,
 })
 
 /** `my-app` has no name and feedback on; `field-app` has a name and feedback off. */
