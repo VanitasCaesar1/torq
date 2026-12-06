@@ -10,11 +10,11 @@
 #include <NitroModules/JSIConverter+JString.hpp>
 #include <NitroModules/JNIConverter+Primitives.hpp>
 #include <NitroModules/JSIConverter+JNIPrimitives.hpp>
-#include <NitroModules/JNIConverter+Optional.hpp>
-#include <NitroModules/JSIConverter+JOptional.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
+#include <NitroModules/JNIConverter+Optional.hpp>
+#include <NitroModules/JSIConverter+JOptional.hpp>
 
 namespace margelo::nitro::torq {
 
@@ -84,6 +84,52 @@ namespace margelo::nitro::torq {
     __method(JHybridTorqSpec::JavaPart::javaClassStatic(), id);
   }
 
+  jni::local_ref<jni::JString> JHybridTorqSpec::getDeviceInfo() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getDeviceInfo_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::captureScreenshot(jdouble maxEdge, jdouble quality) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>(jdouble /* maxEdge */, jdouble /* quality */)>("captureScreenshot_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), maxEdge, quality);
+    return __result;
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::queueFeedback(const jni::local_ref<jni::JString>& reportJson, const jni::local_ref<jni::JString>& screenshotPath) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>(jni::alias_ref<jni::JString> /* reportJson */, jni::alias_ref<jni::JString> /* screenshotPath */)>("queueFeedback_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), reportJson, screenshotPath);
+    return __result;
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::getQueuedFeedback() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getQueuedFeedback_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  void JHybridTorqSpec::dropQueuedFeedback(const jni::local_ref<jni::JString>& id, jdouble number, const jni::local_ref<jni::JString>& replyToken) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<jni::JString> /* id */, jdouble /* number */, jni::alias_ref<jni::JString> /* replyToken */)>("dropQueuedFeedback_cxx");
+    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), id, number, replyToken);
+  }
+
+  jni::local_ref<JArrayBuffer::JavaPart> JHybridTorqSpec::readQueuedScreenshot(const jni::local_ref<jni::JString>& id) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JArrayBuffer::JavaPart>(jni::alias_ref<jni::JString> /* id */)>("readQueuedScreenshot_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), id);
+    return __result;
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::getSentFeedback() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getSentFeedback_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  void JHybridTorqSpec::recordFeedbackReplies(const jni::local_ref<jni::JString>& replyToken, const jni::local_ref<jni::JString>& state, jdouble seen, jdouble checkedAt) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<jni::JString> /* replyToken */, jni::alias_ref<jni::JString> /* state */, jdouble /* seen */, jdouble /* checkedAt */)>("recordFeedbackReplies_cxx");
+    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), replyToken, state, seen, checkedAt);
+  }
+
   const std::shared_ptr<const HybridClass>& JHybridTorqSpec::Class::get() {
     static const auto hybridClass = HybridClass::create<Class>([](HybridClass& clazz) {
       clazz.registerStaticHybridMethod("getState", &JHybridTorqSpec::getState);
@@ -98,6 +144,14 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("getAnnouncements", &JHybridTorqSpec::getAnnouncements);
       clazz.registerStaticHybridMethod("setAnnouncements", &JHybridTorqSpec::setAnnouncements);
       clazz.registerStaticHybridMethod("dismissAnnouncement", &JHybridTorqSpec::dismissAnnouncement);
+      clazz.registerStaticHybridMethod("getDeviceInfo", &JHybridTorqSpec::getDeviceInfo);
+      clazz.registerStaticHybridMethod("captureScreenshot", &JHybridTorqSpec::captureScreenshot);
+      clazz.registerStaticHybridMethod("queueFeedback", &JHybridTorqSpec::queueFeedback);
+      clazz.registerStaticHybridMethod("getQueuedFeedback", &JHybridTorqSpec::getQueuedFeedback);
+      clazz.registerStaticHybridMethod("dropQueuedFeedback", &JHybridTorqSpec::dropQueuedFeedback);
+      clazz.registerStaticHybridMethod("readQueuedScreenshot", &JHybridTorqSpec::readQueuedScreenshot);
+      clazz.registerStaticHybridMethod("getSentFeedback", &JHybridTorqSpec::getSentFeedback);
+      clazz.registerStaticHybridMethod("recordFeedbackReplies", &JHybridTorqSpec::recordFeedbackReplies);
     });
     return hybridClass;
   }

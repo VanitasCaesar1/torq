@@ -10,10 +10,10 @@
 // Forward declaration of `HybridTorqSpec_cxx` to properly resolve imports.
 namespace Torq { class HybridTorqSpec_cxx; }
 namespace swift { class String; }
+#include <NitroModules/ArrayBuffer.hpp>
 #ifndef SWIFT_SWIFT_H
 namespace swift { template <class T> class Optional; }
 #endif
-#include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/Result.hpp>
 #include <NitroModules/HybridObject.hpp>
 // Forward declaration of `HybridTorqSpecSwift` to properly resolve imports.
@@ -32,4 +32,5 @@ namespace margelo::nitro::torq::swift_bridge {
   struct ResultTag {};
   using Result_void = Result<void, margelo::nitro::torq::swift_bridge::ResultTag>;
   using Result_bool = Result<bool, margelo::nitro::torq::swift_bridge::ResultTag>;
+  using Result_ArrayBuffer = Result<ArrayBuffer, margelo::nitro::torq::swift_bridge::ResultTag>;
 } // namespace margelo::nitro::torq::swift_bridge

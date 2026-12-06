@@ -3,39 +3,8 @@ import type { BannerScheme } from './banner-style'
 import { bannerLinkHost } from './banner-style'
 import { bannerView } from './bannerView'
 import { nitroProxy } from './proxy'
+import { subscribeToScheme, systemScheme, tapRecognizer } from './nativeUi'
 import { useTorqAnnouncements } from './useTorqAnnouncements'
-
-let appearance: any
-
-function systemScheme(): BannerScheme {
-  try {
-    appearance ??= new (nitroProxy().getHybridClass('renderer.Appearance'))()
-    return appearance.getColorScheme() === 'dark' ? 'dark' : 'light'
-  } catch {
-    return 'light'
-  }
-}
-
-function subscribeToScheme(onChange: () => void): () => void {
-  try {
-    systemScheme()
-    const subscription = appearance.addOnColorSchemeChangedListener(onChange)
-    return () => subscription.remove()
-  } catch {
-    return () => {}
-  }
-}
-
-/** A tap recognizer, or undefined when this NitroUI has none. `dispose()` it when it is no longer used. */
-function tapRecognizer(onTap: () => void): any {
-  try {
-    const recognizer = new (nitroProxy().getHybridClass('renderer.TapGestureRecognizer'))()
-    recognizer.onTap = onTap
-    return recognizer
-  } catch {
-    return undefined
-  }
-}
 
 function openLink(url: string): void {
   // The server only sends `https:` links; check again before handing one to the system.

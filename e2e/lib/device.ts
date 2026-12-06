@@ -1,5 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { flushFeedback, sendFeedback, type FeedbackInput, type FeedbackResult } from "../../packages/nitro-ui-torq/src/feedback";
+import { createFeedbackRepliesStore, type FeedbackRepliesStore } from "../../packages/nitro-ui-torq/src/feedbackReplies";
 import { checkForUpdate, createHealthGate, HEALTHY_AFTER_MS, type HealthGate } from "../../packages/nitro-ui-torq/src/launch";
 import { reportError, setReportSink } from "../../packages/nitro-ui-torq/src/report";
 import type { Announcement, TorqNative, TorqState } from "../../packages/nitro-ui-torq/src/types";
@@ -92,6 +94,49 @@ export class Device {
     this.bridge.call("dismissAnnouncement", { id });
   }
 
+  /** What the screenshot call draws on this "phone": the bytes of a picture. */
+  screenshotBytes: Uint8Array = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0xff, 0xd9]);
+  /** True while the "phone" has no network: the feedback code's requests fail the way a lost connection does. */
+  offline = false;
+  /** The device fields a phone reports with a report. */
+  readonly deviceInfo = { os: "TestOS 1", model: "e2e-phone", locale: "en-GB" };
+
+  /** The feedback code's view of this phone: the real store behind the bridge, and a fetch that can lose its network. */
+  private feedbackDeps() {
+    return {
+      native: this.native(),
+      fetch: async (url: string, init?: any) => {
+        if (this.offline) throw new TypeError("Network request failed");
+        return fetch(url, init);
+      },
+      runningUpdateId: this.running,
+    };
+  }
+
+  /** `Torq.sendFeedback`: the real JavaScript, the real store, a real request. */
+  sendFeedback(input: FeedbackInput): Promise<FeedbackResult> {
+    return sendFeedback(this.feedbackDeps(), input);
+  }
+
+  /** What happens at launch: reports that were waiting go out. */
+  async flushFeedback(): Promise<Array<[string, number]>> {
+    return [...(await flushFeedback(this.feedbackDeps()))];
+  }
+
+  /** A fresh replies store, as a new JavaScript runtime has. */
+  repliesStore(): FeedbackRepliesStore {
+    return createFeedbackRepliesStore(this.feedbackDeps());
+  }
+
+  /** The reports waiting in the real store's queue. */
+  queuedFeedback(): Array<{ id: string; report: Record<string, string>; screenshot: boolean }> {
+    return JSON.parse(this.bridge.call("getQueuedFeedback") as string);
+  }
+
+  sentFeedback(): Array<{ number: number; replyToken: string; state: string; seen: number; checkedAt: number }> {
+    return JSON.parse(this.bridge.call("getSentFeedback") as string);
+  }
+
   private native(): TorqNative {
     const call = (op: string, args: Record<string, unknown>) => this.bridge.call(op, args);
     const fonts = new Set(this.options.fonts ?? []);
@@ -124,6 +169,21 @@ export class Device {
       },
       dismissAnnouncement: (id) => {
         call("dismissAnnouncement", { id });
+      },
+      getDeviceInfo: () => JSON.stringify(this.deviceInfo),
+      captureScreenshot: () => call("writeCapture", { bytesBase64: Buffer.from(this.screenshotBytes).toString("base64") }) as string,
+      queueFeedback: (reportJson, screenshotPath) => call("queueFeedback", { json: reportJson, screenshotPath }) as string,
+      getQueuedFeedback: () => call("getQueuedFeedback", {}) as string,
+      dropQueuedFeedback: (id, number, replyToken) => {
+        call("dropQueuedFeedback", { id, number, replyToken });
+      },
+      readQueuedScreenshot: (id) => {
+        const bytes = Buffer.from(call("readQueuedScreenshot", { id }) as string, "base64");
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      },
+      getSentFeedback: () => call("getSentFeedback", {}) as string,
+      recordFeedbackReplies: (replyToken, state, seen, checkedAt) => {
+        call("recordFeedbackReplies", { replyToken, state, seen, checkedAt });
       },
     };
   }

@@ -47,6 +47,34 @@ struct Announcement: Codable, Equatable {
   var endsAt: String?
 }
 
+/// A feedback report that has not reached the server. `report` holds the text fields the app sends (all strings), and
+/// the screenshot, when there is one, waits in `feedback/<id>.jpg`.
+struct QueuedFeedback: Codable, Equatable {
+  var id: String
+  /// Epoch milliseconds when it was queued.
+  var at: Int64
+  var report: [String: String]
+  var screenshot: Bool
+}
+
+/// A report the server stored. The reply token reads its thread; nothing else of the report is kept.
+struct SentFeedback: Codable, Equatable {
+  var number: Int
+  var replyToken: String
+  /// `open`, `acknowledged`, `resolved`, or `gone` once the server no longer knows the report.
+  var state: String
+  /// How many team replies the user has seen.
+  var seen: Int
+  /// Epoch milliseconds of the last time the app asked for the replies; 0 for never.
+  var checkedAt: Int64
+}
+
+/// Decodes one array element, or reads as nil when that element is malformed, so one bad entry does not drop the rest.
+private struct Lossy<Value: Decodable>: Decodable {
+  var value: Value?
+  init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+}
+
 /// `state.json`. Nullable fields are written as explicit nulls.
 struct TorqState: Codable, Equatable {
   var v: Int
@@ -64,17 +92,21 @@ struct TorqState: Codable, Equatable {
   /// while empty, and a value that cannot be read counts as empty: they never decide whether the update fields load.
   var announcements: [Announcement]
   var dismissedAnnouncements: [String]
+  /// Feedback reports waiting to be sent (oldest first), and the ones sent. Same rules as the announcements: left out
+  /// of the file while empty, and a value that cannot be read counts as empty.
+  var feedbackQueue: [QueuedFeedback]
+  var sentFeedback: [SentFeedback]
 
   enum CodingKeys: String, CodingKey {
     case v, installId, binaryKey, binaryFrameworkId, current, previous, pending, failed, rejected, events, lastActiveDay
-    case announcements, dismissedAnnouncements
+    case announcements, dismissedAnnouncements, feedbackQueue, sentFeedback
   }
 
   init(
     v: Int, installId: String, binaryKey: String, binaryFrameworkId: String?, current: CurrentBundle?,
     previous: BundleRef?, pending: BundleRef?, failed: [String], rejected: [RejectedUpdate] = [],
     events: [TorqEvent], lastActiveDay: String?, announcements: [Announcement] = [],
-    dismissedAnnouncements: [String] = []
+    dismissedAnnouncements: [String] = [], feedbackQueue: [QueuedFeedback] = [], sentFeedback: [SentFeedback] = []
   ) {
     self.v = v
     self.installId = installId
@@ -89,6 +121,8 @@ struct TorqState: Codable, Equatable {
     self.lastActiveDay = lastActiveDay
     self.announcements = announcements
     self.dismissedAnnouncements = dismissedAnnouncements
+    self.feedbackQueue = feedbackQueue
+    self.sentFeedback = sentFeedback
   }
 
   /// A state file written before `rejected` existed has no such key: it reads as empty.
@@ -109,6 +143,11 @@ struct TorqState: Codable, Equatable {
     announcements = (try? container.decodeIfPresent([Announcement].self, forKey: .announcements)) ?? []
     announcements = Array(announcements.prefix(TorqStore.maxAnnouncements))
     dismissedAnnouncements = (try? container.decodeIfPresent([String].self, forKey: .dismissedAnnouncements)) ?? []
+    // The same for feedback. A malformed entry is skipped; the newest are kept when there are too many.
+    let queued = (try? container.decodeIfPresent([Lossy<QueuedFeedback>].self, forKey: .feedbackQueue)) ?? []
+    feedbackQueue = Array(queued.compactMap(\.value).suffix(TorqStore.maxFeedbackQueue))
+    let sent = (try? container.decodeIfPresent([Lossy<SentFeedback>].self, forKey: .sentFeedback)) ?? []
+    sentFeedback = Array(sent.compactMap(\.value).suffix(TorqStore.maxSentFeedback))
   }
 
   func encode(to encoder: Encoder) throws {
@@ -126,6 +165,8 @@ struct TorqState: Codable, Equatable {
     try container.encode(lastActiveDay, forKey: .lastActiveDay)
     if !announcements.isEmpty { try container.encode(announcements, forKey: .announcements) }
     if !dismissedAnnouncements.isEmpty { try container.encode(dismissedAnnouncements, forKey: .dismissedAnnouncements) }
+    if !feedbackQueue.isEmpty { try container.encode(feedbackQueue, forKey: .feedbackQueue) }
+    if !sentFeedback.isEmpty { try container.encode(sentFeedback, forKey: .sentFeedback) }
   }
 }
 
@@ -148,6 +189,17 @@ final class TorqStore {
   static let maxRejected = 10
   static let maxAnnouncements = 3
   static let maxDismissedAnnouncements = 50
+  static let maxFeedbackQueue = 5
+  static let maxSentFeedback = 20
+  /// A report that has waited this long is dropped with its screenshot: 30 days.
+  static let maxFeedbackAgeMs: Int64 = 30 * 24 * 60 * 60 * 1000
+  static let maxFeedbackMessage = 4000
+  /// The text fields of a report, with the longest value the server takes. Anything else in a report is left out.
+  static let feedbackFields: [String: Int] = [
+    "appId": 64, "platform": 7, "channel": 64, "installId": 64, "binaryVersion": 64, "currentUpdateId": 64,
+    "message": maxFeedbackMessage, "email": 254, "screen": 128, "locale": 35, "os": 64, "model": 64,
+  ]
+  static let feedbackStates: Set<String> = ["open", "acknowledged", "resolved", "gone"]
   private static let uuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
   let env: TorqEnvironment
@@ -329,6 +381,9 @@ final class TorqStore {
     guard let data = try? JSONEncoder().encode(state),
       var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return "{}" }
+    // Feedback is the app user's own text: update checks have no use for it, so it stays out of what JavaScript reads.
+    object["feedbackQueue"] = nil
+    object["sentFeedback"] = nil
     let config = env.config
     object["config"] = [
       "server": config.server, "appId": config.appId, "channel": config.channel,
@@ -385,6 +440,113 @@ final class TorqStore {
       if list.count == maxAnnouncements { break }
     }
     return list
+  }
+
+  // MARK: Feedback
+  //
+  // Apart from the update logic, like the announcements: nothing here reads or changes an update field, nothing
+  // throws, and a bad value is ignored. What a person typed lives only in `feedbackQueue` until the server has it, and
+  // is never logged. A screenshot lives in `feedback/<queue id>.jpg` until it is uploaded.
+
+  private var feedbackDirectory: URL { env.directory.appendingPathComponent("feedback", isDirectory: true) }
+  /// The one file `captureScreenshot` writes, and the only path `queueFeedback` takes a screenshot from.
+  var screenshotCaptureURL: URL { feedbackDirectory.appendingPathComponent("capture.jpg") }
+  private func screenshotURL(_ id: String) -> URL { feedbackDirectory.appendingPathComponent("\(id).jpg") }
+
+  /// Queues a report. `reportJson` is an object of the fields in `feedbackFields`: other keys, values that are not
+  /// text, empty values and optional values over the server's limit are left out. The message must be 1 to 4,000
+  /// characters (UTF-16 units, as the server counts) and not blank. `screenshotPath` is `screenshotCaptureURL`'s path or
+  /// empty; the file moves to the queue. Returns the queue id, or an empty string when the report is refused.
+  /// The queue keeps 5 reports: the oldest is dropped with its screenshot.
+  func queueFeedback(_ reportJson: String, screenshotPath: String) -> String {
+    guard let object = Self.jsonObject(reportJson) else { return "" }
+    var report: [String: String] = [:]
+    for (key, limit) in Self.feedbackFields {
+      guard let value = object[key] as? String, !value.isEmpty, value.utf16.count <= limit else { continue }
+      report[key] = value
+    }
+    guard let message = report["message"], !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      return ""
+    }
+    let id = env.newUUID()
+    var hasScreenshot = false
+    if !screenshotPath.isEmpty, URL(fileURLWithPath: screenshotPath).standardizedFileURL == screenshotCaptureURL.standardizedFileURL {
+      hasScreenshot = (try? FileManager.default.moveItem(at: screenshotCaptureURL, to: screenshotURL(id))) != nil
+    }
+    state.feedbackQueue.append(QueuedFeedback(id: id, at: env.nowMs(), report: report, screenshot: hasScreenshot))
+    let extra = state.feedbackQueue.count - Self.maxFeedbackQueue
+    if extra > 0 { state.feedbackQueue.removeFirst(extra) }
+    removeUnusedFeedbackFiles()
+    save()
+    return id
+  }
+
+  /// The queued reports, oldest first, as `[{ id, report, screenshot }]`. Reports older than 30 days are dropped first,
+  /// and `screenshot` is true only while the file is there.
+  func queuedFeedbackJson() -> String {
+    let now = env.nowMs()
+    let live = state.feedbackQueue.filter { now - $0.at < Self.maxFeedbackAgeMs }
+    if live.count != state.feedbackQueue.count {
+      state.feedbackQueue = live
+      save()
+    }
+    removeUnusedFeedbackFiles()
+    let items: [[String: Any]] = live.map {
+      ["id": $0.id, "report": $0.report, "screenshot": $0.screenshot && FileManager.default.fileExists(atPath: screenshotURL($0.id).path)]
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: items) else { return "[]" }
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  /// Removes a queued report and its screenshot. A positive `number` and a reply token also record the report as sent
+  /// (20 are kept, the oldest dropped); the same token is recorded once.
+  func dropQueuedFeedback(id: String, number: Int, replyToken: String) {
+    if let index = state.feedbackQueue.firstIndex(where: { $0.id == id }) {
+      state.feedbackQueue.remove(at: index)
+    }
+    if number > 0, !replyToken.isEmpty, !state.sentFeedback.contains(where: { $0.replyToken == replyToken }) {
+      state.sentFeedback.append(SentFeedback(number: number, replyToken: replyToken, state: "open", seen: 0, checkedAt: 0))
+      let extra = state.sentFeedback.count - Self.maxSentFeedback
+      if extra > 0 { state.sentFeedback.removeFirst(extra) }
+    }
+    removeUnusedFeedbackFiles()
+    save()
+  }
+
+  /// The bytes of a queued report's screenshot, or empty when there is none. Only the queue's own files are read.
+  func readQueuedScreenshot(_ id: String) -> Data {
+    guard let entry = state.feedbackQueue.first(where: { $0.id == id }), entry.screenshot,
+      let data = try? Data(contentsOf: screenshotURL(id))
+    else { return Data() }
+    return data
+  }
+
+  /// The reports the server stored, oldest first, as `[{ number, replyToken, state, seen, checkedAt }]`.
+  func sentFeedbackJson() -> String {
+    let items: [[String: Any]] = state.sentFeedback.map {
+      ["number": $0.number, "replyToken": $0.replyToken, "state": $0.state, "seen": $0.seen, "checkedAt": $0.checkedAt]
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: items) else { return "[]" }
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  /// What the app learned about a sent report. An unknown token or state changes nothing.
+  func recordFeedbackReplies(replyToken: String, state newState: String, seen: Int, checkedAt: Int64) {
+    guard Self.feedbackStates.contains(newState), seen >= 0, let index = state.sentFeedback.firstIndex(where: { $0.replyToken == replyToken })
+    else { return }
+    state.sentFeedback[index].state = newState
+    state.sentFeedback[index].seen = seen
+    state.sentFeedback[index].checkedAt = checkedAt
+    save()
+  }
+
+  /// Deletes files in `feedback/` that no queued report owns: an unused capture, and a screenshot whose report is gone.
+  private func removeUnusedFeedbackFiles() {
+    let keep = Set(state.feedbackQueue.filter(\.screenshot).map { "\($0.id).jpg" })
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: feedbackDirectory.path)) ?? []
+    for name in names where !keep.contains(name) {
+      try? FileManager.default.removeItem(at: feedbackDirectory.appendingPathComponent(name))
+    }
   }
 
   // MARK: Staging
