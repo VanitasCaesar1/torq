@@ -259,6 +259,17 @@ test('deploy prints the copy and start commands and the native config blocks, an
   expect(text).not.toContain(env.get('TORQ_AUTH_SECRET') as string)
 })
 
+test('deploy tells the operator to claim the console once the server is running, after the start commands', async () => {
+  const { ctx, lines } = await dockerApp()
+  lines.length = 0
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const text = lines.join('\n')
+  const hint = 'Once it is running, if no one owns the console yet, run `torq console claim` to set the owner.'
+  expect(text).toContain(hint)
+  expect(text.indexOf('docker compose up -d')).toBeLessThan(text.indexOf(hint))
+  expect(text.indexOf(hint)).toBeLessThan(text.indexOf('Add this to Info.plist'))
+})
+
 test('run from source, deploy warns that no image has the tag dev', async () => {
   const { ctx, lines } = await dockerApp()
   await runDockerDeploy(ctx, {})

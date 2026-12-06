@@ -185,6 +185,18 @@ test("deploy creates resources, deploys both Workers in order and prints both bl
   expect(text).not.toContain("no backup public key");
 });
 
+test("deploy points at `torq console claim` without asking the server, so a failing network cannot fail the deploy", async () => {
+  const { ctx, lines, server, fetched } = await setup();
+  await runDeploy(ctx, { run: fakeWrangler(), server });
+  const text = lines.join("\n");
+  expect(text).toContain("If no one owns the console yet, run `torq console claim` to set the owner.");
+  // The line comes right after the console address, before the config blocks.
+  expect(text.indexOf("Console: ")).toBeLessThan(text.indexOf("torq console claim"));
+  expect(text.indexOf("torq console claim")).toBeLessThan(text.indexOf("Add this to Info.plist"));
+  // A first deploy makes no request at all (no health check, nothing for the hint).
+  expect(fetched).toEqual([]);
+});
+
 test("deploy creates TORQ_AUTH_SECRET once and never prints or stores it or the admin token", async () => {
   const { root, ctx, lines, server } = await setup({ health: healthOf({ ok: true, version: "x", schema: 2 }) });
   const calls: Call[] = [];
