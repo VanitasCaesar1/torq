@@ -454,7 +454,7 @@ function LimitRow({ count, platform, channel }: { count: number; platform: Draft
       </span>
       <span className="min-w-0">
         {words.before(count)}
-        <WhereInline platform={platform || null} channel={channel || null} sentence />
+        <WhereInline platform={platform || null} channel={channel || null} sentence variant="tint" />
         {words.after}
       </span>
     </p>

@@ -7,10 +7,16 @@ import { formatMoment, stateOf, useAnnouncementWrites, whereText } from '@/lib/a
 import { reason } from '@/lib/reason'
 import { toast } from '@/lib/toast'
 
-/** A piece of code in a sentence (a chip), or in a table cell (plain mono). */
-const code = (text: string, variant: 'chip' | 'mono') =>
-  variant === 'chip' ? (
-    <code key={text} className="mono rounded-4 bg-muted px-[5px] py-px text-[0.86em] text-foreground">
+/**
+ * A piece of code in a sentence (a chip), in a sentence on a tinted row (a chip with the page fill, because the strip
+ * fill nearly matches the info tint), or in a table cell (plain mono).
+ */
+const code = (text: string, variant: 'chip' | 'tint' | 'mono') =>
+  variant !== 'mono' ? (
+    <code
+      key={text}
+      className={`mono rounded-4 px-[5px] py-px text-[0.86em] text-foreground ${variant === 'tint' ? 'bg-background' : 'bg-muted'}`}
+    >
       {text}
     </code>
   ) : (
@@ -32,7 +38,7 @@ export function WhereInline({
   platform: Platform | null
   channel: string | null
   sentence?: boolean
-  variant?: 'chip' | 'mono'
+  variant?: 'chip' | 'tint' | 'mono'
 }): ReactNode {
   const words = copy.announcements
   if (platform && channel)
