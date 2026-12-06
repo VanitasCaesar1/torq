@@ -535,7 +535,9 @@ describe('the lease', () => {
     await env.DB.prepare("INSERT INTO lease (name, holder, expires_at) VALUES ('checks', 'other-run', ?)")
       .bind(new Date(now.getTime() + 5 * 60_000).toISOString())
       .run()
-    expect(await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(now.getTime() + 60_000))).toEqual({
+    expect(
+      await runChecks({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: env.DEVICE }, new Date(now.getTime() + 60_000)),
+    ).toEqual({
       ran: false,
     })
     expect(await itemsOf(app)).toEqual([])

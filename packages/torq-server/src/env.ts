@@ -1,42 +1,42 @@
 export interface Env {
-  DB: D1Database;
-  BUNDLES: R2Bucket;
-  TORQ_ADMIN_TOKEN: string;
+  DB: D1Database
+  BUNDLES: R2Bucket
+  TORQ_ADMIN_TOKEN: string
 }
 
 /** What the device Worker is bound to: the shared bindings, and the three limits on the feedback routes. */
 export interface DeviceEnv extends Env {
   /** 5 requests per 60 seconds per install id on `POST /v1/feedback`. Namespace 1002 in `wrangler-config.ts`. */
-  FEEDBACK_INSTALL_LIMIT: RateLimit;
+  FEEDBACK_INSTALL_LIMIT: RateLimit
   /** 10 requests per 60 seconds per IP on `POST /v1/feedback`. Namespace 1003. */
-  FEEDBACK_IP_LIMIT: RateLimit;
+  FEEDBACK_IP_LIMIT: RateLimit
   /** 30 requests per 60 seconds per IP on `GET /v1/feedback/replies`. Namespace 1004. */
-  REPLIES_LIMIT: RateLimit;
+  REPLIES_LIMIT: RateLimit
 }
 
 /** What the console Worker is bound to: the same database and bucket, plus its own secret, the device Worker and its files. */
 export interface ConsoleEnv extends Env {
   /** 32 random bytes that `torq deploy` creates once. It signs the session cache cookie. */
-  TORQ_AUTH_SECRET: string;
+  TORQ_AUTH_SECRET: string
   /** The device Worker. A Worker cannot fetch another Worker on its own zone by URL, so the console calls this binding. Missing on Docker, where one process serves both. */
-  DEVICE?: Fetcher;
+  DEVICE?: Fetcher
   /** "docker" only under the Docker entry (`bun.ts`), which sets it. Absent on Cloudflare. `GET /v1/dash/me` reports it as `deployment.target`. */
-  TORQ_TARGET?: 'docker';
+  TORQ_TARGET?: 'docker'
   /** The console's static files (the `assets` folder). */
-  ASSETS: Fetcher;
+  ASSETS: Fetcher
   /** 30 requests per 60 seconds per IP and route on `/v1/auth/*`. Namespace 1001 in `wrangler-config.ts`. */
-  AUTH_LIMIT: RateLimit;
+  AUTH_LIMIT: RateLimit
   /** "1" only on a local test server. With the host `localhost` it drops the cookies' `Secure` flag and `__Host-` prefix. */
-  TORQ_DEV?: string;
+  TORQ_DEV?: string
   /** Optional. `torq console email` stores it; without it email targets fail with `no_resend_key`. Only the send step and Send test read it, and nothing returns or logs it. */
-  RESEND_API_KEY?: string;
+  RESEND_API_KEY?: string
   /** Docker only: the `fetch` that sends notifications, which refuses private addresses. On Cloudflare it is absent and the global `fetch` is used. */
-  NOTIFY_FETCH?: typeof fetch;
+  NOTIFY_FETCH?: typeof fetch
 }
 
 declare global {
   /** Replaced by `build.ts` (and by the test config) with the package version string. */
-  const __TORQ_VERSION__: string;
+  const __TORQ_VERSION__: string
   /** Replaced by `build.ts` (and by the test config) with the highest migration number in the package. */
-  const __TORQ_SCHEMA__: number;
+  const __TORQ_SCHEMA__: number
 }

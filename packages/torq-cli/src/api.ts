@@ -19,33 +19,39 @@ import type {
   Platform,
   Release,
   RollbackRequest,
-} from "torq-protocol";
-import { CliError, HttpError } from "./errors";
+} from 'torq-protocol'
+import { CliError, HttpError } from './errors'
 
 /** Sends one bearer-authenticated request and returns the parsed JSON. Failures are `CliError`s (`HttpError` for a non-2xx answer). */
-async function callServer<T>(base: string, token: string, doFetch: typeof fetch, path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("authorization", `Bearer ${token}`);
-  let response: Response;
+async function callServer<T>(
+  base: string,
+  token: string,
+  doFetch: typeof fetch,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('authorization', `Bearer ${token}`)
+  let response: Response
   try {
-    response = await doFetch(`${base}${path}`, { ...init, headers });
+    response = await doFetch(`${base}${path}`, { ...init, headers })
   } catch (error) {
-    throw new CliError(`could not reach ${base}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new CliError(`could not reach ${base}: ${error instanceof Error ? error.message : String(error)}`)
   }
-  const text = await response.text();
+  const text = await response.text()
   if (!response.ok) {
-    let detail = text.slice(0, 200);
-    let code: string | null = null;
+    let detail = text.slice(0, 200)
+    let code: string | null = null
     try {
-      const body = JSON.parse(text) as ApiError;
-      detail = `${body.error}: ${body.message}`;
-      code = body.error;
+      const body = JSON.parse(text) as ApiError
+      detail = `${body.error}: ${body.message}`
+      code = body.error
     } catch {
       // Not JSON; keep the raw text.
     }
-    throw new HttpError(response.status, code, `server answered ${response.status} (${detail})`);
+    throw new HttpError(response.status, code, `server answered ${response.status} (${detail})`)
   }
-  return JSON.parse(text) as T;
+  return JSON.parse(text) as T
 }
 
 /** The console Worker's routes that the CLI calls. */
@@ -58,23 +64,27 @@ export class ConsoleApi {
 
   /** Who the token belongs to. `member` is null for the admin token and for a service token. */
   me(): Promise<MeResponse> {
-    return callServer<MeResponse>(this.console, this.token, this.doFetch, "/v1/dash/me");
+    return callServer<MeResponse>(this.console, this.token, this.doFetch, '/v1/dash/me')
   }
 
   /** Revokes the token this client sends: `torq logout`. A personal or service token can; the admin token can't. */
   async revokeSelf(): Promise<void> {
-    await callServer<{ ok: true }>(this.console, this.token, this.doFetch, "/v1/dash/tokens/self", { method: "DELETE" });
+    await callServer<{ ok: true }>(this.console, this.token, this.doFetch, '/v1/dash/tokens/self', { method: 'DELETE' })
   }
 
   /** Asks for a single-use owner link. `claim` is for the first owner; `recover` replaces one who lost their passkey. */
-  async ownerLink(kind: "claim" | "recover"): Promise<string> {
-    const result = await callServer<LinkResponse>(this.console, this.token, this.doFetch, `/v1/dash/${kind}`, { method: "POST" });
-    return result.url;
+  async ownerLink(kind: 'claim' | 'recover'): Promise<string> {
+    const result = await callServer<LinkResponse>(this.console, this.token, this.doFetch, `/v1/dash/${kind}`, {
+      method: 'POST',
+    })
+    return result.url
   }
 
   /** Asks what the next run of the checks would do. Nothing is changed on the server. */
   checksDryRun(): Promise<ChecksDryRunResponse> {
-    return callServer<ChecksDryRunResponse>(this.console, this.token, this.doFetch, "/v1/dash/checks/run?dryRun=1", { method: "POST" });
+    return callServer<ChecksDryRunResponse>(this.console, this.token, this.doFetch, '/v1/dash/checks/run?dryRun=1', {
+      method: 'POST',
+    })
   }
 }
 
@@ -87,21 +97,21 @@ export class InboxApi {
   ) {}
 
   private call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    return callServer<T>(this.console, this.token, this.doFetch, path, init);
+    return callServer<T>(this.console, this.token, this.doFetch, path, init)
   }
 
   /** Items in one state (or any), newest first. */
-  async list(query: { state?: string; appId?: string }): Promise<ItemsResponse["items"]> {
-    const params = new URLSearchParams({ limit: "100" });
-    if (query.state !== undefined) params.set("state", query.state);
-    if (query.appId !== undefined) params.set("appId", query.appId);
-    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items;
+  async list(query: { state?: string; appId?: string }): Promise<ItemsResponse['items']> {
+    const params = new URLSearchParams({ limit: '100' })
+    if (query.state !== undefined) params.set('state', query.state)
+    if (query.appId !== undefined) params.set('appId', query.appId)
+    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items
   }
 
   /** `POST /v1/dash/items/:appId/:number` with a new state. */
-  async setState(appId: string, number: number, state: "acknowledged" | "resolved"): Promise<ItemResponse["item"]> {
-    const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state }) };
-    return (await this.call<ItemResponse>(`/v1/dash/items/${encodeURIComponent(appId)}/${number}`, init)).item;
+  async setState(appId: string, number: number, state: 'acknowledged' | 'resolved'): Promise<ItemResponse['item']> {
+    const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state }) }
+    return (await this.call<ItemResponse>(`/v1/dash/items/${encodeURIComponent(appId)}/${number}`, init)).item
   }
 }
 
@@ -114,26 +124,26 @@ export class FeedbackApi {
   ) {}
 
   private call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    return callServer<T>(this.console, this.token, this.doFetch, path, init);
+    return callServer<T>(this.console, this.token, this.doFetch, path, init)
   }
 
-  async list(query: { appId: string; state?: string }): Promise<ItemsResponse["items"]> {
-    const params = new URLSearchParams({ kind: "feedback", appId: query.appId, limit: "100" });
-    if (query.state !== undefined) params.set("state", query.state);
-    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items;
+  async list(query: { appId: string; state?: string }): Promise<ItemsResponse['items']> {
+    const params = new URLSearchParams({ kind: 'feedback', appId: query.appId, limit: '100' })
+    if (query.state !== undefined) params.set('state', query.state)
+    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items
   }
 
   show(appId: string, number: number): Promise<ItemResponse> {
-    return this.call<ItemResponse>(`/v1/dash/items/${encodeURIComponent(appId)}/${number}`);
+    return this.call<ItemResponse>(`/v1/dash/items/${encodeURIComponent(appId)}/${number}`)
   }
 
   export(appId: string, number: number): Promise<FeedbackExport> {
-    return this.call<FeedbackExport>(`/v1/dash/feedback/${encodeURIComponent(appId)}/${number}/export`);
+    return this.call<FeedbackExport>(`/v1/dash/feedback/${encodeURIComponent(appId)}/${number}/export`)
   }
 
   erase(appId: string, installId: string): Promise<EraseFeedbackResponse> {
-    const params = new URLSearchParams({ appId, installId });
-    return this.call<EraseFeedbackResponse>(`/v1/dash/feedback?${params}`, { method: "DELETE" });
+    const params = new URLSearchParams({ appId, installId })
+    return this.call<EraseFeedbackResponse>(`/v1/dash/feedback?${params}`, { method: 'DELETE' })
   }
 }
 
@@ -146,34 +156,34 @@ export class AnnouncementsApi {
   ) {}
 
   private call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    return callServer<T>(this.console, this.token, this.doFetch, path, init);
+    return callServer<T>(this.console, this.token, this.doFetch, path, init)
   }
 
   async create(request: CreateAnnouncementRequest): Promise<DashAnnouncement> {
-    const body = JSON.stringify(request);
-    const init = { method: "POST", headers: { "content-type": "application/json" }, body };
-    return (await this.call<AnnouncementResponse>("/v1/dash/announcements", init)).announcement;
+    const body = JSON.stringify(request)
+    const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body }
+    return (await this.call<AnnouncementResponse>('/v1/dash/announcements', init)).announcement
   }
 
   /** Every announcement of the app that is showing or scheduled (`current`) or has ended, following the pages. */
-  async list(appId: string, show: "current" | "ended"): Promise<DashAnnouncement[]> {
-    const all: DashAnnouncement[] = [];
-    let next: string | null = null;
+  async list(appId: string, show: 'current' | 'ended'): Promise<DashAnnouncement[]> {
+    const all: DashAnnouncement[] = []
+    let next: string | null = null
     // A page holds up to 100 and each is its own request, so a runaway server can't keep this running.
     for (let page = 0; page < 20; page++) {
-      const params = new URLSearchParams({ appId, show, limit: "100" });
-      if (next !== null) params.set("before", next);
-      const result: AnnouncementsResponse = await this.call<AnnouncementsResponse>(`/v1/dash/announcements?${params}`);
-      all.push(...result.announcements);
-      next = result.next;
-      if (next === null) break;
+      const params = new URLSearchParams({ appId, show, limit: '100' })
+      if (next !== null) params.set('before', next)
+      const result: AnnouncementsResponse = await this.call<AnnouncementsResponse>(`/v1/dash/announcements?${params}`)
+      all.push(...result.announcements)
+      next = result.next
+      if (next === null) break
     }
-    return all;
+    return all
   }
 
   async end(id: string): Promise<DashAnnouncement> {
-    const path = `/v1/dash/announcements/${encodeURIComponent(id)}/end`;
-    return (await this.call<AnnouncementResponse>(path, { method: "POST" })).announcement;
+    const path = `/v1/dash/announcements/${encodeURIComponent(id)}/end`
+    return (await this.call<AnnouncementResponse>(path, { method: 'POST' })).announcement
   }
 }
 
@@ -186,55 +196,68 @@ export class AdminApi {
   ) {}
 
   private call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    return callServer<T>(this.server, this.token, this.doFetch, path, init);
+    return callServer<T>(this.server, this.token, this.doFetch, path, init)
   }
 
   private json(method: string, body: unknown): RequestInit {
-    return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+    return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
   }
 
   async createRelease(input: {
-    manifest: string;
-    signature: string;
-    bundle: Uint8Array<ArrayBuffer>;
-    rolloutPercent: number;
+    manifest: string
+    signature: string
+    bundle: Uint8Array<ArrayBuffer>
+    rolloutPercent: number
   }): Promise<Release> {
-    const form = new FormData();
-    form.set("manifest", input.manifest);
-    form.set("signature", input.signature);
-    form.set("rolloutPercent", String(input.rolloutPercent));
-    form.set("bundle", new Blob([input.bundle]), "main.hbc");
-    const result = await this.call<CreateReleaseResponse>("/v1/admin/releases", { method: "POST", body: form });
-    return result.release;
+    const form = new FormData()
+    form.set('manifest', input.manifest)
+    form.set('signature', input.signature)
+    form.set('rolloutPercent', String(input.rolloutPercent))
+    form.set('bundle', new Blob([input.bundle]), 'main.hbc')
+    const result = await this.call<CreateReleaseResponse>('/v1/admin/releases', { method: 'POST', body: form })
+    return result.release
   }
 
-  async listReleases(query: { appId: string; platform: Platform; channel: string; limit?: number }): Promise<Release[]> {
-    const params = new URLSearchParams({ appId: query.appId, platform: query.platform, channel: query.channel });
-    if (query.limit !== undefined) params.set("limit", String(query.limit));
-    return (await this.call<ListReleasesResponse>(`/v1/admin/releases?${params}`)).releases;
+  async listReleases(query: {
+    appId: string
+    platform: Platform
+    channel: string
+    limit?: number
+  }): Promise<Release[]> {
+    const params = new URLSearchParams({ appId: query.appId, platform: query.platform, channel: query.channel })
+    if (query.limit !== undefined) params.set('limit', String(query.limit))
+    return (await this.call<ListReleasesResponse>(`/v1/admin/releases?${params}`)).releases
   }
 
   async patchRelease(id: string, patch: PatchReleaseRequest): Promise<Release> {
-    const result = await this.call<CreateReleaseResponse>(`/v1/admin/releases/${encodeURIComponent(id)}`, this.json("PATCH", patch));
-    return result.release;
+    const result = await this.call<CreateReleaseResponse>(
+      `/v1/admin/releases/${encodeURIComponent(id)}`,
+      this.json('PATCH', patch),
+    )
+    return result.release
   }
 
   rollback(request: RollbackRequest): Promise<{ disabled: number; enabledId: string | null }> {
-    return this.call("/v1/admin/rollback", this.json("POST", request));
+    return this.call('/v1/admin/rollback', this.json('POST', request))
   }
 
-  async binaries(query: { appId: string; platform: Platform }): Promise<BinariesResponse["binaries"]> {
-    const params = new URLSearchParams(query);
-    return (await this.call<BinariesResponse>(`/v1/admin/binaries?${params}`)).binaries;
+  async binaries(query: { appId: string; platform: Platform }): Promise<BinariesResponse['binaries']> {
+    const params = new URLSearchParams(query)
+    return (await this.call<BinariesResponse>(`/v1/admin/binaries?${params}`)).binaries
   }
 
-  async insights(query: { appId: string; platform: Platform; channel: string; days: number }): Promise<InsightsResponse["rows"]> {
+  async insights(query: {
+    appId: string
+    platform: Platform
+    channel: string
+    days: number
+  }): Promise<InsightsResponse['rows']> {
     const params = new URLSearchParams({
       appId: query.appId,
       platform: query.platform,
       channel: query.channel,
       days: String(query.days),
-    });
-    return (await this.call<InsightsResponse>(`/v1/admin/insights?${params}`)).rows;
+    })
+    return (await this.call<InsightsResponse>(`/v1/admin/insights?${params}`)).rows
   }
 }

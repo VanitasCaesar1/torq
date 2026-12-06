@@ -1,12 +1,12 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Context } from "../src/context";
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Context } from '../src/context'
 
-export const FRAMEWORK_ID = "a".repeat(63) + "1";
+export const FRAMEWORK_ID = 'a'.repeat(63) + '1'
 
 /** What NitroUI's split writes around the app: the framework id check at the top. */
-export function sampleAppCode(extra = ""): string {
+export function sampleAppCode(extra = ''): string {
   return `var NitroExample = (function () {
   const framework = globalThis.__nitroUIFramework
   if (framework?.id !== "${FRAMEWORK_ID}") throw new Error('Rebuild the app and its bytecode with the same native framework.')
@@ -14,14 +14,14 @@ export function sampleAppCode(extra = ""): string {
 ${extra}
 }}, "./app.js")
 })()
-`;
+`
 }
 
-export async function makeApp(appJson: object = { name: "MyApp" }): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "torq-cli-test-"));
-  await writeFile(join(root, "app.json"), JSON.stringify(appJson));
-  await mkdir(join(root, "src"), { recursive: true });
-  return root;
+export async function makeApp(appJson: object = { name: 'MyApp' }): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'torq-cli-test-'))
+  await writeFile(join(root, 'app.json'), JSON.stringify(appJson))
+  await mkdir(join(root, 'src'), { recursive: true })
+  return root
 }
 
 export function makeContext(
@@ -31,8 +31,10 @@ export function makeContext(
   /** What a person types at a hidden prompt. Without it, a command that prompts fails. */
   secret?: string,
 ): { ctx: Context; lines: string[] } {
-  const lines: string[] = [];
-  const readStdin = () => (stdin === undefined ? Promise.reject(new Error("no stdin expected")) : Promise.resolve(stdin));
-  const readSecret = () => (secret === undefined ? Promise.reject(new Error("no prompt expected")) : Promise.resolve(secret));
-  return { ctx: { cwd, env, out: (line) => lines.push(line), fetch: globalThis.fetch, readStdin, readSecret }, lines };
+  const lines: string[] = []
+  const readStdin = () =>
+    stdin === undefined ? Promise.reject(new Error('no stdin expected')) : Promise.resolve(stdin)
+  const readSecret = () =>
+    secret === undefined ? Promise.reject(new Error('no prompt expected')) : Promise.resolve(secret)
+  return { ctx: { cwd, env, out: (line) => lines.push(line), fetch: globalThis.fetch, readStdin, readSecret }, lines }
 }

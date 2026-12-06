@@ -169,7 +169,11 @@ interface Sent {
   init: any
 }
 
-function launchHarness(native: FakeNative, answers: Array<() => Promise<any>>, extra: Partial<LaunchCheckOptions> = {}) {
+function launchHarness(
+  native: FakeNative,
+  answers: Array<() => Promise<any>>,
+  extra: Partial<LaunchCheckOptions> = {},
+) {
   const sent: Sent[] = []
   let i = 0
   const options: LaunchCheckOptions = {
@@ -295,7 +299,9 @@ describe('update check', () => {
         ],
       }),
     )
-    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: false })], { now: () => now })
+    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: false })], {
+      now: () => now,
+    })
     await checkForUpdate(options)
     expect(JSON.parse(sent[0]?.init.body).failedUpdateIds).toEqual(['f1', 'fresh', 'edge'])
   })
@@ -374,9 +380,7 @@ describe('update check', () => {
 
   test('update for the current id stages an empty buffer and does not download', async () => {
     const id = '22222222-2222-4222-8222-222222222222'
-    const native = fakeNative(
-      makeState({ current: { id, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 } }),
-    )
+    const native = fakeNative(makeState({ current: { id, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 } }))
     const manifest = manifestText({ id })
     const { options, sent } = launchHarness(native, [json(update(manifest))])
     await checkForUpdate(options)

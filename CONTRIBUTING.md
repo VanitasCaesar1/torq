@@ -88,12 +88,15 @@ for another framework id, needs a design change first.
 
 ## Code style
 
-TypeScript uses single quotes, no semicolons and lines up to 120 characters. There is no Prettier config in the repo,
-so pass the options when you format:
+TypeScript uses single quotes, no semicolons and lines up to 120 characters. The options are in `.prettierrc.json`, and
+`.prettierignore` leaves out generated files. Format your changes before you commit; CI runs the check:
 
 ```sh
-bunx prettier --single-quote --no-semi --print-width 120 --write <files>
+bun run format          # rewrite the files
+bun run format:check    # what CI runs
 ```
+
+Prettier covers code (`ts`, `tsx`, `js`, `mjs`, `cjs`, `json`, `css`, `yml`). Markdown and MDX are not formatted by it.
 
 Keep comments and docs in plain, short sentences that say what the code does and why.
 
@@ -116,8 +119,8 @@ Both are generated, so change the script and run it again rather than editing th
 
 - **Logo:** `apps/docs/scripts/logo.py` outlines the wordmark from Saira Expanded Bold Italic and draws the O as a
   wheel. With a variant name it rewrites `apps/docs/components/logo.tsx`, `apps/docs/public/logo*.svg`,
-  `assets/logo*.svg` and the favicon, `apps/docs/app/icon.svg`. Format `logo.tsx` with the Prettier command above
-  afterwards. The script's docstring lists the fonts and packages it needs.
+  `assets/logo*.svg` and the favicon, `apps/docs/app/icon.svg`. Run `bun run format` afterwards. The script's
+  docstring lists the fonts and packages it needs.
 - **Hero clip:** `apps/docs/scripts/car-loop.py` holds the car still on its wheels and joins the clip into a seamless
   loop, and `apps/docs/scripts/car-lines.py` traces it into line art. The source clip, its licence and the full recipe
   are in [apps/docs/public/video/README.md](apps/docs/public/video/README.md).

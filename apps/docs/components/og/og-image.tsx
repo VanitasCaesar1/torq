@@ -25,7 +25,13 @@ export async function renderOgImage(content: OgContent) {
   return new ImageResponse(
     <div style={{ display: 'flex', width: '100%', height: '100%', background: paper }}>
       <div
-        style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '56px 64px', width: 680 }}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          padding: '56px 64px',
+          width: 680,
+        }}
       >
         {/* The logo's box has a little padding, so pull it left to line up with the text below. */}
         <img src={logo} width={Math.round(52 * 3.755)} height={52} alt="" style={{ marginLeft: -10 }} />
@@ -45,7 +51,14 @@ export async function renderOgImage(content: OgContent) {
           </div>
           {content.description && (
             <div
-              style={{ display: 'block', fontFamily: 'Switzer', fontSize: 28, lineHeight: 1.35, color: muted, lineClamp: 3 }}
+              style={{
+                display: 'block',
+                fontFamily: 'Switzer',
+                fontSize: 28,
+                lineHeight: 1.35,
+                color: muted,
+                lineClamp: 3,
+              }}
             >
               {content.description}
             </div>

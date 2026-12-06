@@ -71,7 +71,8 @@ const MAX_KEY_LENGTH = 512
  */
 async function storeResendKey(ctx: Context, deps: ConsoleDeps): Promise<void> {
   const key = (await ctx.readStdin()).trim()
-  if (key === '') throw new CliError('no key on standard input. Pipe the Resend API key in: pbpaste | torq console email')
+  if (key === '')
+    throw new CliError('no key on standard input. Pipe the Resend API key in: pbpaste | torq console email')
   if (/\s/.test(key) || key.length > MAX_KEY_LENGTH) {
     throw new CliError('standard input holds more than a key. Pipe in the Resend API key alone')
   }

@@ -1,377 +1,378 @@
-import { parseArgs } from "node:util";
-import { CliError } from "./errors";
+import { parseArgs } from 'node:util'
+import { CliError } from './errors'
 
-type OptionSpec = { type: "string" | "boolean" };
+type OptionSpec = { type: 'string' | 'boolean' }
 
 export interface CommandSpec {
-  usage: string;
-  summary: string;
-  options: Record<string, OptionSpec>;
-  positionals: number;
+  usage: string
+  summary: string
+  options: Record<string, OptionSpec>
+  positionals: number
   /** Extra lines for `torq <command> --help`. */
-  notes?: readonly string[];
+  notes?: readonly string[]
   /** A command with subcommands (`torq console claim`) names the next word; each has its own options and positionals. */
-  subcommands?: Record<string, CommandSpec>;
+  subcommands?: Record<string, CommandSpec>
   /** The subcommand that runs when none is named (`torq inbox` lists). It also takes the options of its own. */
-  defaultSubcommand?: string;
+  defaultSubcommand?: string
   /**
    * Set on a command that takes a secret on standard input. Any argument but `--help` is refused with this text, which
    * never repeats what was typed: the parser's own message would print a key that was passed by mistake.
    */
-  noArguments?: string;
+  noArguments?: string
   /** With `noArguments`: words that are still allowed, such as a flag that says where the secret comes from. */
-  allowedArguments?: readonly string[];
+  allowedArguments?: readonly string[]
 }
 
-const platform: OptionSpec = { type: "string" };
-const channel: OptionSpec = { type: "string" };
+const platform: OptionSpec = { type: 'string' }
+const channel: OptionSpec = { type: 'string' }
 
 export const COMMANDS = {
   init: {
-    usage: "torq init [--no-pin] [--target cloudflare|docker --server-url <url>]",
-    summary: "Write torq.json and a signing key, and pin the framework",
+    usage: 'torq init [--no-pin] [--target cloudflare|docker --server-url <url>]',
+    summary: 'Write torq.json and a signing key, and pin the framework',
     notes: [
-      "--no-pin               do not write the framework pin",
-      "--target <t>           where the server runs: cloudflare (the default) or docker",
-      "--server-url <url>     for --target docker: the address the server will have, such as https://torq.example.com",
+      '--no-pin               do not write the framework pin',
+      '--target <t>           where the server runs: cloudflare (the default) or docker',
+      '--server-url <url>     for --target docker: the address the server will have, such as https://torq.example.com',
     ],
-    options: { "no-pin": { type: "boolean" }, target: { type: "string" }, "server-url": { type: "string" } },
+    options: { 'no-pin': { type: 'boolean' }, target: { type: 'string' }, 'server-url': { type: 'string' } },
     positionals: 0,
   },
   pin: {
-    usage: "torq pin",
-    summary: "Write src/torq-framework-pin.ts and import it from the app entry",
+    usage: 'torq pin',
+    summary: 'Write src/torq-framework-pin.ts and import it from the app entry',
     options: {},
     positionals: 0,
   },
   deploy: {
-    usage: "torq deploy [--domain <host>] [--force] [--rotate-admin-token]",
-    summary: "Deploy the Workers to your Cloudflare account, or write the Docker folder",
+    usage: 'torq deploy [--domain <host>] [--force] [--rotate-admin-token]',
+    summary: 'Deploy the Workers to your Cloudflare account, or write the Docker folder',
     notes: [
-      "On Cloudflare (the default) it deploys the device and console Workers.",
+      'On Cloudflare (the default) it deploys the device and console Workers.',
       'With "target": "docker" in torq.json it writes .torq/docker/ for `docker compose up -d` and deploys nothing.',
     ],
-    options: { domain: { type: "string" }, force: { type: "boolean" }, "rotate-admin-token": { type: "boolean" } },
+    options: { domain: { type: 'string' }, force: { type: 'boolean' }, 'rotate-admin-token': { type: 'boolean' } },
     positionals: 0,
   },
   publish: {
-    usage: "torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--force] [--dry-run]",
-    summary: "Build, sign and upload an update",
+    usage:
+      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--force] [--dry-run]',
+    summary: 'Build, sign and upload an update',
     options: {
       platform,
       channel,
-      rollout: { type: "string" },
-      message: { type: "string" },
-      force: { type: "boolean" },
-      "dry-run": { type: "boolean" },
+      rollout: { type: 'string' },
+      message: { type: 'string' },
+      force: { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
     },
     positionals: 0,
   },
   doctor: {
-    usage: "torq doctor [--platform ios|android|all] [--channel <c>]",
-    summary: "Same as `torq publish --dry-run`",
+    usage: 'torq doctor [--platform ios|android|all] [--channel <c>]',
+    summary: 'Same as `torq publish --dry-run`',
     options: { platform, channel },
     positionals: 0,
   },
   releases: {
-    usage: "torq releases [--platform ios|android] [--channel <c>] [--limit 20]",
-    summary: "List releases",
-    options: { platform, channel, limit: { type: "string" } },
+    usage: 'torq releases [--platform ios|android] [--channel <c>] [--limit 20]',
+    summary: 'List releases',
+    options: { platform, channel, limit: { type: 'string' } },
     positionals: 0,
   },
   rollout: {
-    usage: "torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop | --resume)",
-    summary: "Raise a rollout, pause or unpause it, or stop or re-enable a release",
+    usage: 'torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop | --resume)',
+    summary: 'Raise a rollout, pause or unpause it, or stop or re-enable a release',
     notes: [
-      "--percent <n>   raise the rollout (it can only go up)",
-      "--pause         offer the release to no new device; devices that run or staged it keep it",
-      "--unpause       offer a paused release to its rollout again",
-      "--stop          offer it to no one; devices on it move on at their next launch",
-      "--resume        re-enable a stopped release",
+      '--percent <n>   raise the rollout (it can only go up)',
+      '--pause         offer the release to no new device; devices that run or staged it keep it',
+      '--unpause       offer a paused release to its rollout again',
+      '--stop          offer it to no one; devices on it move on at their next launch',
+      '--resume        re-enable a stopped release',
     ],
     options: {
-      percent: { type: "string" },
-      pause: { type: "boolean" },
-      unpause: { type: "boolean" },
-      stop: { type: "boolean" },
-      resume: { type: "boolean" },
+      percent: { type: 'string' },
+      pause: { type: 'boolean' },
+      unpause: { type: 'boolean' },
+      stop: { type: 'boolean' },
+      resume: { type: 'boolean' },
     },
     positionals: 1,
   },
   rollback: {
-    usage: "torq rollback --platform ios|android [--channel <c>] [--to <releaseId> | --embedded]",
-    summary: "Roll devices back to an earlier release or to the embedded bundle",
-    options: { platform, channel, to: { type: "string" }, embedded: { type: "boolean" } },
+    usage: 'torq rollback --platform ios|android [--channel <c>] [--to <releaseId> | --embedded]',
+    summary: 'Roll devices back to an earlier release or to the embedded bundle',
+    options: { platform, channel, to: { type: 'string' }, embedded: { type: 'boolean' } },
     positionals: 0,
   },
   insights: {
-    usage: "torq insights [--platform ios|android] [--channel <c>] [--days 14] [--json]",
-    summary: "Show per-release daily counts and derived health fields",
-    options: { platform, channel, days: { type: "string" }, json: { type: "boolean" } },
+    usage: 'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--json]',
+    summary: 'Show per-release daily counts and derived health fields',
+    options: { platform, channel, days: { type: 'string' }, json: { type: 'boolean' } },
     positionals: 0,
   },
   login: {
-    usage: "torq login [--token-stdin]",
-    summary: "Sign in with a personal token made in the console",
-    options: { "token-stdin": { type: "boolean" } },
+    usage: 'torq login [--token-stdin]',
+    summary: 'Sign in with a personal token made in the console',
+    options: { 'token-stdin': { type: 'boolean' } },
     positionals: 0,
     notes: [
       "Opens the console's Settings → Tokens page. Make a personal token there and paste it at the hidden prompt.",
-      "--token-stdin   read the token from standard input instead, for example: pbpaste | torq login --token-stdin",
-      "The token is checked with the console, then saved in .torq/token (owner-only) and never printed.",
+      '--token-stdin   read the token from standard input instead, for example: pbpaste | torq login --token-stdin',
+      'The token is checked with the console, then saved in .torq/token (owner-only) and never printed.',
     ],
     noArguments:
-      "torq login takes no arguments but --token-stdin. It never takes the token itself: paste it at the prompt, or pipe it in with --token-stdin",
-    allowedArguments: ["--token-stdin"],
+      'torq login takes no arguments but --token-stdin. It never takes the token itself: paste it at the prompt, or pipe it in with --token-stdin',
+    allowedArguments: ['--token-stdin'],
   },
   logout: {
-    usage: "torq logout",
-    summary: "Revoke the token saved by `torq login` and delete .torq/token",
+    usage: 'torq logout',
+    summary: 'Revoke the token saved by `torq login` and delete .torq/token',
     options: {},
     positionals: 0,
   },
   console: {
-    usage: "torq console <claim|recover|open|email>",
-    summary: "Set up and open the console",
+    usage: 'torq console <claim|recover|open|email>',
+    summary: 'Set up and open the console',
     options: {},
     positionals: 0,
     subcommands: {
       claim: {
-        usage: "torq console claim",
+        usage: 'torq console claim',
         summary: "Print a single-use link that makes you the console's first owner",
         options: {},
         positionals: 0,
       },
       recover: {
-        usage: "torq console recover",
-        summary: "Print a single-use link that replaces an owner who lost their passkey",
+        usage: 'torq console recover',
+        summary: 'Print a single-use link that replaces an owner who lost their passkey',
         options: {},
         positionals: 0,
       },
       open: {
-        usage: "torq console open [--print]",
-        summary: "Open the console in your browser",
-        options: { print: { type: "boolean" } },
+        usage: 'torq console open [--print]',
+        summary: 'Open the console in your browser',
+        options: { print: { type: 'boolean' } },
         positionals: 0,
       },
       email: {
-        usage: "torq console email < key-file",
-        summary: "Store the Resend API key that email notifications are sent with",
+        usage: 'torq console email < key-file',
+        summary: 'Store the Resend API key that email notifications are sent with',
         options: {},
         positionals: 0,
         notes: [
-          "The key is read from standard input and never from an argument, so it stays out of your shell history and the process list.",
-          "Examples:  pbpaste | torq console email    or    torq console email < resend-key.txt",
+          'The key is read from standard input and never from an argument, so it stays out of your shell history and the process list.',
+          'Examples:  pbpaste | torq console email    or    torq console email < resend-key.txt',
           "It is stored as the console Worker's secret RESEND_API_KEY, which no screen or command shows again.",
         ],
         noArguments:
-          "torq console email takes no arguments. It reads the Resend key from standard input, for example: pbpaste | torq console email",
+          'torq console email takes no arguments. It reads the Resend key from standard input, for example: pbpaste | torq console email',
       },
     },
   },
   checks: {
-    usage: "torq checks run --dry-run [--json]",
-    summary: "See what the background checks would do",
+    usage: 'torq checks run --dry-run [--json]',
+    summary: 'See what the background checks would do',
     options: {},
     positionals: 0,
     subcommands: {
       run: {
-        usage: "torq checks run --dry-run [--json]",
-        summary: "Show what the next run of the checks would open, update, resolve and pause. Nothing is changed",
+        usage: 'torq checks run --dry-run [--json]',
+        summary: 'Show what the next run of the checks would open, update, resolve and pause. Nothing is changed',
         notes: [
-          "The checks themselves run on the console Worker every 15 minutes. A run you start by hand is always a dry run.",
-          "--dry-run   required",
-          "--json      print the answer as JSON",
+          'The checks themselves run on the console Worker every 15 minutes. A run you start by hand is always a dry run.',
+          '--dry-run   required',
+          '--json      print the answer as JSON',
         ],
-        options: { "dry-run": { type: "boolean" }, json: { type: "boolean" } },
+        options: { 'dry-run': { type: 'boolean' }, json: { type: 'boolean' } },
         positionals: 0,
       },
     },
   },
   inbox: {
-    usage: "torq inbox [--state <s>] [--app <id>] [--json]",
+    usage: 'torq inbox [--state <s>] [--app <id>] [--json]',
     summary: "List the console's inbox, or acknowledge or resolve an item",
     options: {},
     positionals: 0,
-    defaultSubcommand: "list",
+    defaultSubcommand: 'list',
     notes: [
       "An item's number counts up per app, so ack and resolve take the app from --app, or else from torq.json.",
-      "The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token.",
+      'The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token.',
     ],
     subcommands: {
       list: {
-        usage: "torq inbox [--state open|acknowledged|resolved|all] [--app <id>] [--json]",
-        summary: "List alerts, reminders and feedback reports, newest first",
+        usage: 'torq inbox [--state open|acknowledged|resolved|all] [--app <id>] [--json]',
+        summary: 'List alerts, reminders and feedback reports, newest first',
         notes: [
           "--state   one state, or all of them. Without it the list holds what the console's Open view holds: open and acknowledged items.",
           "--app     only this app's items. An item about the deployment itself has the app id *.",
-          "--json    print the items as JSON",
+          '--json    print the items as JSON',
         ],
-        options: { state: { type: "string" }, app: { type: "string" }, json: { type: "boolean" } },
+        options: { state: { type: 'string' }, app: { type: 'string' }, json: { type: 'boolean' } },
         positionals: 0,
       },
       ack: {
-        usage: "torq inbox ack <n> [--app <id>]",
-        summary: "Acknowledge an item: it stays quiet for 24 hours",
-        options: { app: { type: "string" } },
+        usage: 'torq inbox ack <n> [--app <id>]',
+        summary: 'Acknowledge an item: it stays quiet for 24 hours',
+        options: { app: { type: 'string' } },
         positionals: 1,
       },
       resolve: {
-        usage: "torq inbox resolve <n> [--app <id>]",
-        summary: "Resolve an item. A check that still finds the condition reopens it after 24 hours",
-        options: { app: { type: "string" } },
+        usage: 'torq inbox resolve <n> [--app <id>]',
+        summary: 'Resolve an item. A check that still finds the condition reopens it after 24 hours',
+        options: { app: { type: 'string' } },
         positionals: 1,
       },
     },
   },
   feedback: {
-    usage: "torq feedback <list|show|export|erase>",
+    usage: 'torq feedback <list|show|export|erase>',
     summary: "Read what app users sent, export one report, or erase an install's reports",
     options: {},
     positionals: 0,
     notes: [
       "A report's number counts up per app. The app is the appId in torq.json; --app names another.",
-      "The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token.",
+      'The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token.',
     ],
     subcommands: {
       list: {
-        usage: "torq feedback list [--app <id>] [--state open|acknowledged|resolved] [--json]",
-        summary: "List the reports, newest first",
-        options: { app: { type: "string" }, state: { type: "string" }, json: { type: "boolean" } },
+        usage: 'torq feedback list [--app <id>] [--state open|acknowledged|resolved] [--json]',
+        summary: 'List the reports, newest first',
+        options: { app: { type: 'string' }, state: { type: 'string' }, json: { type: 'boolean' } },
         positionals: 0,
       },
       show: {
-        usage: "torq feedback show <n> [--app <id>] [--json]",
-        summary: "Show one report: the message, the device and the thread",
-        options: { app: { type: "string" }, json: { type: "boolean" } },
+        usage: 'torq feedback show <n> [--app <id>] [--json]',
+        summary: 'Show one report: the message, the device and the thread',
+        options: { app: { type: 'string' }, json: { type: 'boolean' } },
         positionals: 1,
       },
       export: {
-        usage: "torq feedback export <n> [--app <id>]",
-        summary: "Print one report, its thread and its tags as JSON",
+        usage: 'torq feedback export <n> [--app <id>]',
+        summary: 'Print one report, its thread and its tags as JSON',
         notes: [
-          "For an app user who asks what you hold about them. The JSON names where the screenshot can be fetched.",
+          'For an app user who asks what you hold about them. The JSON names where the screenshot can be fetched.',
           "Needs the owner's session or the admin token: a personal token of a member who is not the owner is refused.",
         ],
-        options: { app: { type: "string" } },
+        options: { app: { type: 'string' } },
         positionals: 1,
       },
       erase: {
-        usage: "torq feedback erase --install <id> [--app <id>]",
-        summary: "Erase every report one install sent, with its thread, tags and screenshots",
+        usage: 'torq feedback erase --install <id> [--app <id>]',
+        summary: 'Erase every report one install sent, with its thread, tags and screenshots',
         notes: [
-          "This can not be undone. Find the install id with `torq feedback export <n>`.",
+          'This can not be undone. Find the install id with `torq feedback export <n>`.',
           "Needs the owner's session or the admin token.",
         ],
-        options: { install: { type: "string" }, app: { type: "string" } },
+        options: { install: { type: 'string' }, app: { type: 'string' } },
         positionals: 0,
       },
     },
   },
   announce: {
-    usage: "torq announce <create|list|end>",
+    usage: 'torq announce <create|list|end>',
     summary: "Publish a message that your app's users get with their next launch, list messages, or end one",
     options: {},
     positionals: 0,
     notes: [
-      "An announcement is for one app: the appId in torq.json, or --app. It reaches every platform, channel and binary version unless you narrow it.",
-      "The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token. Publishing and ending need a releaser or an owner.",
+      'An announcement is for one app: the appId in torq.json, or --app. It reaches every platform, channel and binary version unless you narrow it.',
+      'The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token. Publishing and ending need a releaser or an owner.',
     ],
     subcommands: {
       create: {
         usage:
-          "torq announce create --title <t> --body <b> [--url <u>] [--platform ios|android] [--channel <c>] [--min-binary <v>] [--starts <iso>] [--ends <iso>] [--app <id>]",
-        summary: "Publish an announcement",
+          'torq announce create --title <t> --body <b> [--url <u>] [--platform ios|android] [--channel <c>] [--min-binary <v>] [--starts <iso>] [--ends <iso>] [--app <id>]',
+        summary: 'Publish an announcement',
         notes: [
-          "--title       1 to 80 characters",
-          "--body        1 to 500 characters",
-          "--url         an https: link, at most 500 characters",
-          "--platform    only ios or only android; the default is both",
-          "--channel     only this channel; the default is every channel",
-          "--min-binary  only binaries not older than this, such as 2.3.0 or 2.3.0/41 (version/build)",
-          "--starts      when it begins showing, as an ISO 8601 time with a zone, such as 2026-12-24T09:00:00Z; the default is now",
-          "--ends        when it stops showing, in the same form; the default is until you end it",
+          '--title       1 to 80 characters',
+          '--body        1 to 500 characters',
+          '--url         an https: link, at most 500 characters',
+          '--platform    only ios or only android; the default is both',
+          '--channel     only this channel; the default is every channel',
+          '--min-binary  only binaries not older than this, such as 2.3.0 or 2.3.0/41 (version/build)',
+          '--starts      when it begins showing, as an ISO 8601 time with a zone, such as 2026-12-24T09:00:00Z; the default is now',
+          '--ends        when it stops showing, in the same form; the default is until you end it',
         ],
         options: {
-          title: { type: "string" },
-          body: { type: "string" },
-          url: { type: "string" },
+          title: { type: 'string' },
+          body: { type: 'string' },
+          url: { type: 'string' },
           platform,
           channel,
-          "min-binary": { type: "string" },
-          starts: { type: "string" },
-          ends: { type: "string" },
-          app: { type: "string" },
+          'min-binary': { type: 'string' },
+          starts: { type: 'string' },
+          ends: { type: 'string' },
+          app: { type: 'string' },
         },
         positionals: 0,
       },
       list: {
-        usage: "torq announce list [--ended] [--app <id>] [--json]",
-        summary: "List the announcements that are showing or scheduled, or with --ended the ones that are over",
-        options: { ended: { type: "boolean" }, app: { type: "string" }, json: { type: "boolean" } },
+        usage: 'torq announce list [--ended] [--app <id>] [--json]',
+        summary: 'List the announcements that are showing or scheduled, or with --ended the ones that are over',
+        options: { ended: { type: 'boolean' }, app: { type: 'string' }, json: { type: 'boolean' } },
         positionals: 0,
       },
       end: {
-        usage: "torq announce end <id>",
-        summary: "Stop showing an announcement now",
-        notes: ["Devices stop getting it with their next launch. Find the id with `torq announce list`."],
+        usage: 'torq announce end <id>',
+        summary: 'Stop showing an announcement now',
+        notes: ['Devices stop getting it with their next launch. Find the id with `torq announce list`.'],
         options: {},
         positionals: 1,
       },
     },
   },
-} as const satisfies Record<string, CommandSpec>;
+} as const satisfies Record<string, CommandSpec>
 
-export type CommandName = keyof typeof COMMANDS;
+export type CommandName = keyof typeof COMMANDS
 
 export function isCommand(name: string): name is CommandName {
-  return Object.hasOwn(COMMANDS, name);
+  return Object.hasOwn(COMMANDS, name)
 }
 
 export function topLevelHelp(): string {
-  const lines = ["Usage: torq <command> [options]", "", "Commands:"];
-  for (const [name, spec] of Object.entries(COMMANDS)) lines.push(`  ${name.padEnd(10)} ${spec.summary}`);
-  lines.push("", "Run `torq <command> --help` for a command's options.");
-  return lines.join("\n");
+  const lines = ['Usage: torq <command> [options]', '', 'Commands:']
+  for (const [name, spec] of Object.entries(COMMANDS)) lines.push(`  ${name.padEnd(10)} ${spec.summary}`)
+  lines.push('', "Run `torq <command> --help` for a command's options.")
+  return lines.join('\n')
 }
 
 /** The spec for a command, or for one of its subcommands. */
 function specOf(name: CommandName, subcommand: string | null): CommandSpec {
-  const spec: CommandSpec = COMMANDS[name];
-  return subcommand === null ? spec : (spec.subcommands?.[subcommand] ?? spec);
+  const spec: CommandSpec = COMMANDS[name]
+  return subcommand === null ? spec : (spec.subcommands?.[subcommand] ?? spec)
 }
 
 export function commandHelp(name: CommandName, subcommand: string | null = null): string {
-  const spec = specOf(name, subcommand);
-  const lines = [spec.summary, "", `Usage: ${spec.usage}`];
-  if (spec.notes) lines.push("", ...spec.notes);
+  const spec = specOf(name, subcommand)
+  const lines = [spec.summary, '', `Usage: ${spec.usage}`]
+  if (spec.notes) lines.push('', ...spec.notes)
   if (subcommand === null && spec.subcommands) {
-    lines.push("", "Subcommands:");
-    for (const [sub, subSpec] of Object.entries(spec.subcommands)) lines.push(`  ${sub.padEnd(10)} ${subSpec.summary}`);
-    lines.push("", `Run \`torq ${name} <subcommand> --help\` for a subcommand's options.`);
+    lines.push('', 'Subcommands:')
+    for (const [sub, subSpec] of Object.entries(spec.subcommands)) lines.push(`  ${sub.padEnd(10)} ${subSpec.summary}`)
+    lines.push('', `Run \`torq ${name} <subcommand> --help\` for a subcommand's options.`)
   }
-  return lines.join("\n");
+  return lines.join('\n')
 }
 
 export interface ParsedCommand {
-  command: CommandName;
+  command: CommandName
   /** The subcommand's name, for a command that has them. */
-  subcommand: string | null;
-  help: boolean;
-  values: Record<string, string | boolean | undefined>;
-  positionals: string[];
+  subcommand: string | null
+  help: boolean
+  values: Record<string, string | boolean | undefined>
+  positionals: string[]
 }
 
 function parseWith(spec: CommandSpec, args: string[]) {
   try {
     return parseArgs({
       args,
-      options: { ...spec.options, help: { type: "boolean", short: "h" } },
+      options: { ...spec.options, help: { type: 'boolean', short: 'h' } },
       allowPositionals: spec.positionals > 0,
       strict: true,
-    });
+    })
   } catch (error) {
-    throw new CliError(`${error instanceof Error ? error.message : String(error)}. Usage: ${spec.usage}`);
+    throw new CliError(`${error instanceof Error ? error.message : String(error)}. Usage: ${spec.usage}`)
   }
 }
 
@@ -380,71 +381,82 @@ function parseWith(spec: CommandSpec, args: string[]) {
  * `torq help <command> [subcommand]` is the same as `torq <command> [subcommand] --help`.
  */
 export function parseCommand(argv: string[]): ParsedCommand | { help: true; command: null } {
-  let [name, ...rest] = argv;
-  if (!name || name === "--help" || name === "-h") return { help: true, command: null };
-  const asked = name === "help";
+  let [name, ...rest] = argv
+  if (!name || name === '--help' || name === '-h') return { help: true, command: null }
+  const asked = name === 'help'
   if (asked) {
-    [name, ...rest] = rest;
-    if (!name) return { help: true, command: null };
+    ;[name, ...rest] = rest
+    if (!name) return { help: true, command: null }
   }
-  if (!isCommand(name)) throw new CliError(`unknown command "${name}". Run \`torq --help\``);
-  const top: CommandSpec = COMMANDS[name];
+  if (!isCommand(name)) throw new CliError(`unknown command "${name}". Run \`torq --help\``)
+  const top: CommandSpec = COMMANDS[name]
 
-  let subcommand: string | null = null;
-  let spec = top;
+  let subcommand: string | null = null
+  let spec = top
   if (top.subcommands) {
-    const [word, ...after] = rest;
-    const asksHelp = word === "--help" || word === "-h";
-    const fallback = top.defaultSubcommand;
-    if (fallback !== undefined && !asksHelp && !(asked && word === undefined) && (word === undefined || word.startsWith("-"))) {
+    const [word, ...after] = rest
+    const asksHelp = word === '--help' || word === '-h'
+    const fallback = top.defaultSubcommand
+    if (
+      fallback !== undefined &&
+      !asksHelp &&
+      !(asked && word === undefined) &&
+      (word === undefined || word.startsWith('-'))
+    ) {
       // `torq inbox --state open`: the default subcommand, with every word still to parse.
-      subcommand = fallback;
-      spec = top.subcommands[fallback] as CommandSpec;
+      subcommand = fallback
+      spec = top.subcommands[fallback] as CommandSpec
     } else {
-      if (word === undefined || asksHelp) return { command: name, subcommand: null, help: true, values: {}, positionals: [] };
+      if (word === undefined || asksHelp)
+        return { command: name, subcommand: null, help: true, values: {}, positionals: [] }
       if (!Object.hasOwn(top.subcommands, word)) {
-        throw new CliError(`unknown subcommand "${word}". Usage: ${top.usage}`);
+        throw new CliError(`unknown subcommand "${word}". Usage: ${top.usage}`)
       }
-      subcommand = word;
-      spec = top.subcommands[word] as CommandSpec;
-      rest = after;
+      subcommand = word
+      spec = top.subcommands[word] as CommandSpec
+      rest = after
     }
   }
 
-  const allowed = ["--help", "-h", ...(spec.allowedArguments ?? [])];
+  const allowed = ['--help', '-h', ...(spec.allowedArguments ?? [])]
   if (spec.noArguments !== undefined && rest.some((word) => !allowed.includes(word))) {
-    throw new CliError(spec.noArguments);
+    throw new CliError(spec.noArguments)
   }
-  const parsed = parseWith(spec, rest);
-  const { help, ...values } = parsed.values;
+  const parsed = parseWith(spec, rest)
+  const { help, ...values } = parsed.values
   if (!asked && !help && parsed.positionals.length !== spec.positionals) {
-    throw new CliError(`expected ${spec.positionals} argument(s). Usage: ${spec.usage}`);
+    throw new CliError(`expected ${spec.positionals} argument(s). Usage: ${spec.usage}`)
   }
-  return { command: name, subcommand, help: asked || help === true, values, positionals: parsed.positionals };
+  return { command: name, subcommand, help: asked || help === true, values, positionals: parsed.positionals }
 }
 
 /** Parses an integer option within [min, max]. */
-export function intOption(value: string | boolean | undefined, name: string, min: number, max: number): number | undefined {
-  if (value === undefined) return undefined;
-  const parsed = typeof value === "string" ? Number(value) : NaN;
+export function intOption(
+  value: string | boolean | undefined,
+  name: string,
+  min: number,
+  max: number,
+): number | undefined {
+  if (value === undefined) return undefined
+  const parsed = typeof value === 'string' ? Number(value) : NaN
   if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-    throw new CliError(`--${name} must be an integer from ${min} to ${max}`);
+    throw new CliError(`--${name} must be an integer from ${min} to ${max}`)
   }
-  return parsed;
+  return parsed
 }
 
 export function stringOption(value: string | boolean | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
+  return typeof value === 'string' ? value : undefined
 }
 
-export type PlatformChoice = "ios" | "android" | "all";
+export type PlatformChoice = 'ios' | 'android' | 'all'
 
 export function platformOption(value: string | boolean | undefined, fallback: PlatformChoice): PlatformChoice {
-  if (value === undefined) return fallback;
-  if (value === "ios" || value === "android" || value === "all") return value;
-  throw new CliError("--platform must be ios, android or all");
+  if (value === undefined) return fallback
+  if (value === 'ios' || value === 'android' || value === 'all') return value
+  throw new CliError('--platform must be ios, android or all')
 }
 
-export function platformsOf(choice: PlatformChoice): ("ios" | "android")[] {
-  return choice === "all" ? ["ios", "android"] : [choice];
+export function platformsOf(choice: PlatformChoice): ('ios' | 'android')[] {
+  return choice === 'all' ? ['ios', 'android'] : [choice]
 }

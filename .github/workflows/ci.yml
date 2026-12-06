@@ -19,6 +19,7 @@ jobs:
         with:
           bun-version: "1.4.0"
       - run: bun install --frozen-lockfile
+      - run: bun run format:check
       - run: bun run typecheck
       - run: bun run test
       # The device Worker loads on every app launch. This holds its minified size to the size at f91b853 plus 12 KB.

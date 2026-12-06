@@ -3,12 +3,7 @@ import type { LinkResponse, MeResponse } from 'torq-protocol'
 import { checksStatus } from './checks/run'
 import { SETTINGS_SQL, effectiveSettings, type SettingsRow } from './checks/settings'
 import { getCheckSettings, putCheckSettings, runChecksNow } from './dash-checks'
-import {
-  createAnnouncement,
-  endAnnouncement,
-  getAnnouncement,
-  listAnnouncements,
-} from './dash-announcements'
+import { createAnnouncement, endAnnouncement, getAnnouncement, listAnnouncements } from './dash-announcements'
 import { eraseFeedback, exportFeedback, putProject, reply, screenshot } from './dash-feedback'
 import { getItem, listItems, updateItem } from './dash-items'
 import { createTarget, deleteTarget, listTargets, patchTarget, testTarget } from './dash-targets'
@@ -136,7 +131,12 @@ export const ROUTES: Route[] = [
   { method: 'POST', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)\/messages$/, action: 'item.update', handler: reply },
   { method: 'GET', pattern: /^\/v1\/dash\/announcements$/, action: 'read', handler: listAnnouncements },
   { method: 'GET', pattern: /^\/v1\/dash\/announcements\/([^/]+)$/, action: 'read', handler: getAnnouncement },
-  { method: 'POST', pattern: /^\/v1\/dash\/announcements$/, action: 'announcement.publish', handler: createAnnouncement },
+  {
+    method: 'POST',
+    pattern: /^\/v1\/dash\/announcements$/,
+    action: 'announcement.publish',
+    handler: createAnnouncement,
+  },
   {
     method: 'POST',
     pattern: /^\/v1\/dash\/announcements\/([^/]+)\/end$/,

@@ -110,7 +110,8 @@ function drawDither(canvas: HTMLCanvasElement, box: HTMLElement, photo: HTMLImag
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const i = (y * cols + x) * 4
-      const luminance = (0.2126 * (source[i] ?? 0) + 0.7152 * (source[i + 1] ?? 0) + 0.0722 * (source[i + 2] ?? 0)) / 255
+      const luminance =
+        (0.2126 * (source[i] ?? 0) + 0.7152 * (source[i + 1] ?? 0) + 0.0722 * (source[i + 2] ?? 0)) / 255
       const brightness = art.invert ? 1 - luminance : luminance
       const level = Math.max(0, Math.min(1, (brightness - black) / (white - black))) ** gamma
       const [r, g, b] = toneAt(level, tones, x, y)
@@ -141,4 +142,3 @@ function hexToRgb(hex: string): Rgb {
   const value = Number.parseInt(hex.replace('#', ''), 16)
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
 }
-
