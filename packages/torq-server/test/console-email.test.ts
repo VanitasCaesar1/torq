@@ -6,7 +6,7 @@ import { SEND_LIMIT } from '../src/checks/notify'
 import type { RunOptions } from '../src/checks/run'
 import { deliver, RESEND_URL } from '../src/notify/deliver'
 import { emailMessage, testNotice } from '../src/notify/message'
-import { auditRows, clearChecks, counting, counts, itemOf, release, run } from './checks-helpers'
+import { auditRows, clearChecks, counting, counts, itemOf, markPruned, release, run } from './checks-helpers'
 import { browserCall, clearAccounts, seedMember } from './console-helpers'
 import type { SeededMember } from './console-helpers'
 import { freshApp } from './helpers'
@@ -140,6 +140,7 @@ describe('the Resend call', () => {
       return fetch(input, init)
     }) as typeof fetch
     const t0 = base()
+    await markPruned(t0)
     const first = await run(t0, { fetch: counted }, { DB: metered.db, RESEND_API_KEY: KEY })
     expect(first.opened).toBe(4)
     expect(fetches).toBe(SEND_LIMIT)

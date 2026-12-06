@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { seedChecks } from './checks-seed'
 import { STATS_SQL } from '../src/checks/run'
-import { counting, itemsOf, run } from './checks-helpers'
+import { counting, itemsOf, markPruned, run } from './checks-helpers'
 import { daysAgo } from './helpers'
 
 /**
@@ -50,6 +50,7 @@ describe('a run over the seed', () => {
     }
 
     const measure = async (label: string, at: Date) => {
+      await markPruned(at)
       const meter = counting(env.DB)
       const start = performance.now()
       const result = await run(at, {}, { DB: meter.db })

@@ -117,6 +117,21 @@ export async function clearChecks(): Promise<void> {
 export type Finished = Extract<RunResult, { dryRun: false }>
 
 /** One real run at `now`; it must have run, and it returns what the run reported. */
+/**
+ * Records `now`'s UTC day as pruned, so a run at `now` skips the once-a-day feedback prune. The cost tests call it
+ * before each measured run: they measure the checks and the sends, and `console-prune.test.ts` measures the prune.
+ * Without it, a run on a day no earlier run has pruned adds the prune's queries. That happens to a test run alone, and
+ * in the last hour before midnight UTC, when an earlier test's run an hour ahead has recorded the next day.
+ */
+export async function markPruned(now: Date): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO settings (key, value) VALUES ('last_prune_day', ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+  )
+    .bind(now.toISOString().slice(0, 10))
+    .run()
+}
+
 export async function run(
   now = new Date(),
   options: RunOptions = {},
