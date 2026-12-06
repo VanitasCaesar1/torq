@@ -522,6 +522,16 @@ export function seedSql(): string {
     insert('stats', { release_id: release, day: d, event, reason, count })
   }
   for (const i of ITEMS) insert('items', itemRow(i))
+  // The last run finished 15 minutes before the fixed clock, so the checks banner stays away from every screen.
+  insert('check_runs', {
+    started_at: at(0, '11:45:00'),
+    finished_at: at(0, '11:45:02'),
+    ok: 1,
+    error: null,
+    opened: 0,
+    resolved: 0,
+    skipped: 0,
+  })
   out.push(...reportSql())
   // Rows get their ids in the order they are written, as real ones do: oldest first.
   for (const a of [...audit].sort((x, y) => x.at.localeCompare(y.at))) {

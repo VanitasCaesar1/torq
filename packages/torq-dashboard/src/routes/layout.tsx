@@ -2,10 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { AppShell } from '@/components/app-shell'
-import { OfflineBanner, PanelError } from '@/components/notices'
+import { ChecksBanner, OfflineBanner, PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
 import { ShortcutsDialog } from '@/components/shortcuts-dialog'
 import { TopBar, type TopBarLink, type TrailPart } from '@/components/top-bar'
+import { checksBanner } from '@/lib/checks'
 import { api, oldestFetch, releaseQuery, useMe, useProjects } from '@/lib/api'
 import { shortId } from '@/lib/format'
 import type { AnnouncementSearch, NewAnnouncementSearch } from '@/lib/announcements'
@@ -116,9 +117,14 @@ export function Layout({ children }: { children?: ReactNode }) {
     />
   ) : undefined
 
+  // The checks banner waits for `me`: a fresh deployment has no run until the first cron pass, and it must not flash
+  // while the session loads. Offline replaces it: the console can't know the checks' state.
+  const checks = me.data ? checksBanner(me.data.checks) : null
+  const shownBanner = banner ?? (checks ? <ChecksBanner state={checks} now={new Date()} /> : undefined)
+
   return (
     <AppShell
-      banner={banner}
+      banner={shownBanner}
       topBar={
         <TopBar
           switcher={

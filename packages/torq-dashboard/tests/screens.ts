@@ -65,6 +65,19 @@ export async function patchRelease(page: Page, id: string, change: (body: Releas
   })
 }
 
+/** Answers the session request with the real answer, its `checks.lastOk` replaced: null, or an ISO time. */
+export async function patchLastOk(page: Page, lastOk: string | null): Promise<void> {
+  await page.route('**/v1/dash/me', async (route) => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), 'x-torq-now': NOW } })
+    const body = (await response.json()) as { checks: { lastOk: string | null } }
+    body.checks.lastOk = lastOk
+    await route.fulfill({ response, json: body })
+  })
+}
+
+/** A time this many minutes before the fixed clock, as the server writes one. */
+export const minutesBeforeNow = (minutes: number): string => new Date(Date.parse(NOW) - minutes * 60_000).toISOString()
+
 /** The release page as a paused release, with the open alert and the check's auto-pause the server can't make yet. */
 export const pausedRelease =
   (options: { alert?: boolean; autoPaused?: boolean } = {}) =>
@@ -308,6 +321,14 @@ export const SCREENS: Screen[] = [
   { name: 'channel', path: '/p/my-app/ios/production', role: 'owner' },
   { name: 'release', path: `/r/${IDS.NEW}`, role: 'owner' },
   { name: 'release-no-count', path: `/r/${IDS.OTHER_NEW}`, role: 'owner' },
+  // The checks banner: no run yet, and a last good run of 10:42 against the clock's 12:00.
+  { name: 'checks-banner-never', path: '/', role: 'owner', before: (page) => patchLastOk(page, null) },
+  {
+    name: 'checks-banner-late',
+    path: '/',
+    role: 'owner',
+    before: (page) => patchLastOk(page, minutesBeforeNow(78)),
+  },
   { name: 'settings-deployment', path: '/settings/deployment', role: 'owner' },
   { name: 'settings-deployment-viewer', path: '/settings/deployment', role: 'viewer' },
   { name: 'settings-audit', path: '/settings/audit', role: 'owner' },
