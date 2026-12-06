@@ -3,7 +3,7 @@
  * screenshot, axe and reflow tests all read this one list, so a new screen is added once.
  */
 import type { BrowserContext, Page } from '@playwright/test'
-import type { ReleaseResponse } from 'torq-protocol'
+import type { MeResponse, ReleaseResponse } from 'torq-protocol'
 import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 import { ANNOUNCEMENTS, mockAnnouncements } from './announcements-mock'
 import { mockFeedbackSettings } from './feedback-mock'
@@ -65,15 +65,28 @@ export async function patchRelease(page: Page, id: string, change: (body: Releas
   })
 }
 
-/** Answers the session request with the real answer, its `checks.lastOk` replaced: null, or an ISO time. */
-export async function patchLastOk(page: Page, lastOk: string | null): Promise<void> {
+/** Answers `GET /v1/dash/me` with the real answer, changed by `change`. */
+export async function patchMe(page: Page, change: (body: MeResponse) => void): Promise<void> {
   await page.route('**/v1/dash/me', async (route) => {
     const response = await route.fetch({ headers: { ...route.request().headers(), 'x-torq-now': NOW } })
-    const body = (await response.json()) as { checks: { lastOk: string | null } }
-    body.checks.lastOk = lastOk
+    const body = (await response.json()) as MeResponse
+    change(body)
     await route.fulfill({ response, json: body })
   })
 }
+
+/** A deployment on Docker: one process serves both, so `/me` names the target and has no device Worker. */
+export const onDocker = (page: Page): Promise<void> =>
+  patchMe(page, (body) => {
+    body.deployment.target = 'docker'
+    body.deviceWorker = null
+  })
+
+/** Answers the session request with the real answer, its `checks.lastOk` replaced: null, or an ISO time. */
+export const patchLastOk = (page: Page, lastOk: string | null): Promise<void> =>
+  patchMe(page, (body) => {
+    body.checks.lastOk = lastOk
+  })
 
 /** A time this many minutes before the fixed clock, as the server writes one. */
 export const minutesBeforeNow = (minutes: number): string => new Date(Date.parse(NOW) - minutes * 60_000).toISOString()
@@ -335,6 +348,7 @@ export const SCREENS: Screen[] = [
   },
   { name: 'settings-deployment', path: '/settings/deployment', role: 'owner' },
   { name: 'settings-deployment-viewer', path: '/settings/deployment', role: 'viewer' },
+  { name: 'settings-deployment-docker', path: '/settings/deployment', role: 'owner', before: onDocker },
   { name: 'settings-audit', path: '/settings/audit', role: 'owner' },
   { name: 'settings-audit-release', path: `/settings/audit?target=${IDS.NEW}`, role: 'owner' },
   { name: 'settings-tokens', path: '/settings/tokens', role: 'owner', before: withTokens() },
@@ -827,6 +841,7 @@ export const SCREENS: Screen[] = [
   },
   { name: 'settings-checks', path: '/settings/checks', role: 'owner' },
   { name: 'settings-checks-viewer', path: '/settings/checks', role: 'viewer' },
+  { name: 'settings-checks-docker', path: '/settings/checks', role: 'owner', before: onDocker },
   {
     name: 'settings-checks-invalid',
     path: '/settings/checks',

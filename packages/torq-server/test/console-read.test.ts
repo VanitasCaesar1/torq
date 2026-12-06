@@ -1,4 +1,4 @@
-import { env } from './target'
+import { env, TARGET, type TestEnv } from './target'
 import { summarize, type InsightsRow } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
 import { AUDIT_SQL, EVENTS_SQL } from '../src/dash-reads'
@@ -118,7 +118,12 @@ describe('every read route for every role', () => {
 describe('GET /v1/dash/me', () => {
   it('has the deployment, no checks yet, and no thresholds', async () => {
     const { body } = await get('/v1/dash/me', await viewer())
-    expect(body.deployment).toEqual({ name: 'console.test', version: 'test', schema: expect.any(Number) })
+    expect(body.deployment).toEqual({
+      name: 'console.test',
+      version: 'test',
+      schema: expect.any(Number),
+      target: TARGET,
+    })
     expect(body.checks).toEqual({ lastOk: null, skipped: 0 })
     expect(body.thresholds).toEqual([
       { kind: 'failure_rate', threshold: 0.05 },
@@ -128,6 +133,23 @@ describe('GET /v1/dash/me', () => {
       { kind: 'rollout_waiting', threshold: 24 },
     ])
     expect(body.deviceWorker).toEqual({ version: 'test', schema: body.deployment.schema })
+  })
+
+  it("says where it runs from the Docker entry's binding, not from whether a device Worker is bound", async () => {
+    const member = await seedMember('viewer')
+    const ask = async (overrides: Partial<TestEnv>) => {
+      const response = await consoleCall('/v1/dash/me', { headers: { cookie: member.cookie } }, overrides)
+      return (await response.json()) as { deployment: { target: string }; deviceWorker: unknown }
+    }
+    // Docker: the binding is set and there is no device Worker.
+    const docker = await ask({ TORQ_TARGET: 'docker', DEVICE: undefined })
+    expect(docker.deployment.target).toBe('docker')
+    expect(docker.deviceWorker).toBeNull()
+    // Cloudflare: no binding. A device Worker that can not be reached is still `cloudflare`, with a null `deviceWorker`.
+    const down = { fetch: () => Promise.reject(new Error('down')) } as unknown as Fetcher
+    const cloudflare = await ask({ TORQ_TARGET: undefined, DEVICE: down })
+    expect(cloudflare.deployment.target).toBe('cloudflare')
+    expect(cloudflare.deviceWorker).toBeNull()
   })
 
   it('names the deployment from its setting', async () => {

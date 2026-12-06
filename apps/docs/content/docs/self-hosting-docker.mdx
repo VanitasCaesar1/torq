@@ -107,7 +107,7 @@ A 1 MB bundle sent to 25,000 devices is about 25 GB per release per platform, an
 
 ## What differs from Cloudflare
 
-- There is one process, so the console does not report a separate device Worker, and the `server_outdated` check does not run.
+- There is one process, so the console does not report a separate device Worker (Settings → Deployment reads "Same process as the console"), and the `server_outdated` check does not run.
 - The rate limits are counted in memory and start again at zero when the container restarts.
 - Notifications to a webhook go through a guard that refuses private and internal addresses. See [Running under Bun](/docs/self-hosting-and-costs#running-under-bun).
 - `torq deploy` does not log in anywhere or change your host. You copy the folder and start it.

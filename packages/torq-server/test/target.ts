@@ -16,6 +16,9 @@ export type { TestEnv, TestMigration } from './target-types'
 
 export const env: TestEnv = workersEnv
 
+/** Where the suite runs, as `GET /v1/dash/me` reports it in `deployment.target`. */
+export const TARGET: 'cloudflare' | 'docker' = 'cloudflare'
+
 /** The base the device handlers see in every request. */
 const DEVICE_ORIGIN = 'https://torq.test'
 

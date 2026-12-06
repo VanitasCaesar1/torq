@@ -262,7 +262,7 @@ Owners change the [background checks](/docs/checks-and-notifications) in **Setti
 | Failure rate | **Threshold** (a percentage, 5 by default) and **Minimum launches** (50). |
 | Regression | **Minimum launches** (50). |
 | No healthy launches | **After** (hours, 6) and **Minimum downloads** (20). |
-| Server outdated | None. |
+| Server outdated | None. On Docker its line reads "Not used on Docker: one process serves both." |
 | Rollout waiting | **After** (hours, 24). |
 
 A switched-off check keeps its settings, with the fields disabled. **Auto-pause** is a second switch: it pauses a rollout when its failure-rate alert opens, once per alert. It keeps the devices that already have the update on it. It only keeps new devices from getting it. Device counts aren't signed, so a forged spike can pause a rollout, but it can't move a device off an update.
@@ -317,7 +317,7 @@ The release page's **Audit** panel shows that release's five newest rows, and **
 
 Every member sees a warning banner under the top bar when the checks have not run for more than 60 minutes: "Checks haven't run since 10:42", or "Checks haven't run yet" before the first run has finished. It links here, and it gives way to the offline banner while you are offline.
 
-Every member can read **Settings → Deployment**. It shows the deployment's name, the console's address, the versions and schema of the console Worker and the device Worker, and when checks last ran. A device Worker that is behind the console says so, with the command to run: `torq deploy`.
+Every member can read **Settings → Deployment**. It shows the deployment's name, the console's address, the versions and schema of the console Worker and the device Worker, and when checks last ran. A device Worker that is behind the console says so, with the command to run: `torq deploy`. A device Worker the console can't reach shows "Not reachable" with a red triangle. On [Docker](/docs/self-hosting-docker) one process serves both, so that row reads "Same process as the console".
 
 An owner also gets **Rename…** beside the name. It asks for a name of 1 to 60 characters, shown in the console and in notifications, and saves it as "Renamed to Acme." The rename is in [Settings → Audit](#settings--audit). Saving the name you already have closes the dialog and sends nothing.
 

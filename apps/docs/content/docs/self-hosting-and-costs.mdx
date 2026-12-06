@@ -47,7 +47,7 @@ Settings come from the environment, and the process lists every problem it finds
 
 **Notifications.** A Cloudflare Worker cannot reach a private network, but a container can reach its host, its neighbours and the cloud metadata service. So every notification goes through a guard: `https:` only, every address the host name resolves to must be public, the request goes to the address that was checked, and a redirect is never followed.
 
-Under Bun there is no separate device Worker, so the console reports no `deviceWorker` in its status.
+Under Bun there is no separate device Worker, so the console reports no `deviceWorker` in its status, and its `deployment.target` is `docker`.
 
 ## What deploy creates
 

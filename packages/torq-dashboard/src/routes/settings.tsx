@@ -97,7 +97,11 @@ const Version = ({ version, schema }: { version: string; schema: number }) => (
   </span>
 )
 
-/** Settings → Deployment: versions and schema of both Workers, the console URL, and the last successful check run. */
+/**
+ * Settings → Deployment: versions and schema of both Workers, the console URL, and the last successful check run. On
+ * Docker one process serves both, so the device Worker's row says so; a missing `target` (an older server) is Cloudflare,
+ * where a null device Worker is an unreachable one.
+ */
 function Deployment({ me }: { me: MeResponse }) {
   const words = copy.settings.deployment
   const owner = me.member?.role === 'owner'
@@ -141,7 +145,9 @@ function Deployment({ me }: { me: MeResponse }) {
           <Version version={me.deployment.version} schema={me.deployment.schema} />
         </Row>
         <Row term={words.deviceVersion}>
-          {me.deviceWorker === null ? (
+          {me.deployment.target === 'docker' ? (
+            words.sameProcess
+          ) : me.deviceWorker === null ? (
             <span className="inline-flex items-center gap-2">
               <span className="text-crit-icon">
                 <Icon icon={TriangleAlert} size={12} />
