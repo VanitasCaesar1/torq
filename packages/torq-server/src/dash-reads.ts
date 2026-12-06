@@ -37,7 +37,7 @@ const MAX_LIMIT = 100
 /** How many events a chart gets. One more is read, to know whether older ones were left out. */
 const EVENT_LIMIT = 200
 
-function requireQuery(url: URL, key: string): string {
+export function requireQuery(url: URL, key: string): string {
   const value = url.searchParams.get(key)
   if (!value) throw new HttpError('invalid_request', `${key} is required`)
   return value
@@ -55,7 +55,7 @@ function channelQuery(url: URL): Channel {
   return { appId: requireQuery(url, 'appId'), platform: platformQuery(url), channel: requireQuery(url, 'channel') }
 }
 
-function intQuery(url: URL, key: string, fallback: number, max: number): number {
+export function intQuery(url: URL, key: string, fallback: number, max: number): number {
   const raw = url.searchParams.get(key)
   if (raw === null) return fallback
   const value = Number(raw)

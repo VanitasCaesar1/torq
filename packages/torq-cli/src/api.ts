@@ -1,8 +1,12 @@
 import type {
+  AnnouncementResponse,
+  AnnouncementsResponse,
   ApiError,
   BinariesResponse,
   ChecksDryRunResponse,
+  CreateAnnouncementRequest,
   CreateReleaseResponse,
+  DashAnnouncement,
   EraseFeedbackResponse,
   FeedbackExport,
   InsightsResponse,
@@ -119,6 +123,46 @@ export class FeedbackApi {
   erase(appId: string, installId: string): Promise<EraseFeedbackResponse> {
     const params = new URLSearchParams({ appId, installId });
     return this.call<EraseFeedbackResponse>(`/v1/dash/feedback?${params}`, { method: "DELETE" });
+  }
+}
+
+/** The announcement routes, on the same console. */
+export class AnnouncementsApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  private call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return callServer<T>(this.console, this.token, this.doFetch, path, init);
+  }
+
+  async create(request: CreateAnnouncementRequest): Promise<DashAnnouncement> {
+    const body = JSON.stringify(request);
+    const init = { method: "POST", headers: { "content-type": "application/json" }, body };
+    return (await this.call<AnnouncementResponse>("/v1/dash/announcements", init)).announcement;
+  }
+
+  /** Every announcement of the app that is showing or scheduled (`current`) or has ended, following the pages. */
+  async list(appId: string, show: "current" | "ended"): Promise<DashAnnouncement[]> {
+    const all: DashAnnouncement[] = [];
+    let next: string | null = null;
+    // A page holds up to 100 and each is its own request, so a runaway server can't keep this running.
+    for (let page = 0; page < 20; page++) {
+      const params = new URLSearchParams({ appId, show, limit: "100" });
+      if (next !== null) params.set("before", next);
+      const result: AnnouncementsResponse = await this.call<AnnouncementsResponse>(`/v1/dash/announcements?${params}`);
+      all.push(...result.announcements);
+      next = result.next;
+      if (next === null) break;
+    }
+    return all;
+  }
+
+  async end(id: string): Promise<DashAnnouncement> {
+    const path = `/v1/dash/announcements/${encodeURIComponent(id)}/end`;
+    return (await this.call<AnnouncementResponse>(path, { method: "POST" })).announcement;
   }
 }
 

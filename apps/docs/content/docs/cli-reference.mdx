@@ -156,6 +156,26 @@ Reads what app users sent, through the console. A report's number counts up per 
 
 They send your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) to the console address in `torq.json`. See [Feedback](/docs/feedback).
 
+### torq announce
+
+```text
+torq announce create --title <t> --body <b> [--url <u>] [--platform ios|android] [--channel <c>] [--min-binary <v>] [--starts <iso>] [--ends <iso>] [--app <id>]
+torq announce list [--ended] [--app <id>] [--json]
+torq announce end <id>
+```
+
+Publishes a message for the people who use your app, through the console. A device gets the announcements that match it with its next launch. An announcement belongs to one app: the `appId` in `torq.json`, and `--app` names another.
+
+- `create`: publishes an announcement and prints its id.
+  - `--title` (1 to 80 characters) and `--body` (1 to 500) are required.
+  - `--url` adds a link. It must be `https:` and at most 500 characters.
+  - `--platform` limits it to iOS or Android, `--channel` to one channel, and `--min-binary` to binaries not older than a version, such as `2.3.0` or `2.3.0/41` (version and build). Without them it reaches every platform, channel and binary version.
+  - `--starts` and `--ends` are ISO 8601 times with a zone, such as `2026-12-24T09:00:00Z`. It starts now and has no end unless you say so. An end must come after the start and after now.
+- `list`: the announcements that are showing or scheduled, newest start first. `--ended` lists the ones that are over, newest end first. `--json` prints the answer as JSON.
+- `end <id>`: stops showing it now. An announcement that has already ended is refused.
+
+A device is sent at most 3 announcements, the newest that match. Publishing and ending need a releaser or an owner. They send your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) to the console address in `torq.json`. See [Announcements](/docs/client-setup#announcements).
+
 ## Files and variables
 
 | Name | Used by | Purpose |
