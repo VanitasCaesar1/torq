@@ -337,7 +337,7 @@ A role is one of three:
 
 The pending invites show their role, who made them and when they expire. **Revoke** removes the row at once and shows a toast with **Undo**. The request is sent when the toast closes, when you revoke another invite, or when you leave the page. If it fails, the row comes back with an error.
 
-Changing a member's role is the **Role** control on their row. It opens a dialog that says what the new role can do, and the role changes only when you confirm. **Remove {name}…** is in the row's **…** menu. A removed member can't sign in, loses their personal tokens, and their unused invites are revoked. This can't be undone.
+Changing a member's role is the **Role** control on their row. It opens a dialog that says what the new role can do, and the role changes only when you confirm. **Remove Sam…** (with the member's name) is in the row's **…** menu. A removed member can't sign in, loses their personal tokens, and their unused invites are revoked. This can't be undone.
 
 A deployment always has at least one owner. The last owner's role and **Remove** are off, with the reason in their tooltip, and the server refuses the change with a conflict if two owners race. You can't remove yourself: ask another owner. If a member was already removed when you confirm, the console reloads the list and says so.
 
