@@ -6,7 +6,13 @@ import type { HeroVideo } from './tinted-video'
 // the Unsplash License (credits in public/art/README.md); the clip is from Mixkit (public/video/README.md).
 
 /** A highway at night printed in reverse: the dark sky turns to paper and the trails to navy and blue. */
-export const trailsArt: DitherArt = { src: '/art/trails.jpg', invert: true, top: 0.65, levels: [0.15, 0.97], gamma: 1.6 }
+export const trailsArt: DitherArt = {
+  src: '/art/trails.jpg',
+  invert: true,
+  top: 0.65,
+  levels: [0.15, 0.97],
+  gamma: 1.6,
+}
 
 /**
  * A sports car in a side-on tracking shot, traced into ink lines and slowed down, after NitroUI's line cheetah.

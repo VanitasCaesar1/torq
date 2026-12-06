@@ -1,112 +1,115 @@
-import { expect, test } from "bun:test";
-import { latestCompleteDay, summarize, type InsightsRow } from "torq-protocol";
-import { formatInsights } from "../src/commands/insights";
+import { expect, test } from 'bun:test'
+import { latestCompleteDay, summarize, type InsightsRow } from 'torq-protocol'
+import { formatInsights } from '../src/commands/insights'
 
-const EMB = "embedded:myapp:ios:production";
-const row = (releaseId: string, day: string, event: string, count: number, reason = ""): InsightsRow => ({
+const EMB = 'embedded:myapp:ios:production'
+const row = (releaseId: string, day: string, event: string, count: number, reason = ''): InsightsRow => ({
   releaseId,
   day,
   event,
   reason,
   count,
-});
-const NOW = new Date("2026-12-04T03:00:00Z");
+})
+const NOW = new Date('2026-12-04T03:00:00Z')
 
-test("the latest complete UTC day is yesterday", () => {
-  expect(latestCompleteDay(NOW)).toBe("2026-12-03");
-  expect(latestCompleteDay(new Date("2026-01-01T00:00:00Z"))).toBe("2025-12-31");
-});
+test('the latest complete UTC day is yesterday', () => {
+  expect(latestCompleteDay(NOW)).toBe('2026-12-03')
+  expect(latestCompleteDay(new Date('2026-01-01T00:00:00Z'))).toBe('2025-12-31')
+})
 
-test("failure rate leaves out incompatible, which is reported on its own", () => {
+test('failure rate leaves out incompatible, which is reported on its own', () => {
   const rows = [
-    row("r1", "2026-12-02", "applied", 8),
-    row("r1", "2026-12-02", "failed", 2, "load_error"),
-    row("r1", "2026-12-02", "failed", 10, "incompatible"),
-  ];
-  const [s] = summarize(rows, NOW);
-  expect(s?.failureRate).toBeCloseTo(0.2);
-  expect(s?.incompatible).toBe(10);
-  expect(s?.failed).toBe(12);
-  const text = formatInsights(rows, NOW);
-  expect(text).toContain("failure rate: 20.0%");
-  expect(text).toContain("incompatible: 10");
-});
+    row('r1', '2026-12-02', 'applied', 8),
+    row('r1', '2026-12-02', 'failed', 2, 'load_error'),
+    row('r1', '2026-12-02', 'failed', 10, 'incompatible'),
+  ]
+  const [s] = summarize(rows, NOW)
+  expect(s?.failureRate).toBeCloseTo(0.2)
+  expect(s?.incompatible).toBe(10)
+  expect(s?.failed).toBe(12)
+  const text = formatInsights(rows, NOW)
+  expect(text).toContain('failure rate: 20.0%')
+  expect(text).toContain('incompatible: 10')
+})
 
-test("failure rate is n/a with nothing applied or failed", () => {
-  const [s] = summarize([row("r1", "2026-12-02", "downloaded", 3), row("r1", "2026-12-02", "failed", 4, "incompatible")], NOW);
-  expect(s?.failureRate).toBeNull();
-  expect(formatInsights([row("r1", "2026-12-02", "downloaded", 3)], NOW)).toContain("failure rate: n/a");
-});
-
-test("not yet run subtracts applied and the not_marked, hook_miss and js_error failures, never below 0", () => {
-  const rows = [
-    row("r1", "2026-12-01", "downloaded", 20),
-    row("r1", "2026-12-02", "applied", 10),
-    row("r1", "2026-12-02", "failed", 2, "not_marked"),
-    row("r1", "2026-12-02", "failed", 1, "hook_miss"),
-    row("r1", "2026-12-02", "failed", 1, "js_error"),
-    row("r1", "2026-12-02", "failed", 4, "load_error"),
-    row("r2", "2026-12-02", "downloaded", 1),
-    row("r2", "2026-12-02", "applied", 5),
-  ];
-  const byId = new Map(summarize(rows, NOW).map((s) => [s.releaseId, s]));
-  expect(byId.get("r1")?.notYetRun).toBe(6);
-  expect(byId.get("r2")?.notYetRun).toBe(0);
-  expect(formatInsights(rows, NOW)).toContain("not yet run (approx., upper bound): 6");
-});
-
-test("adoption uses the latest complete day over every release plus the embedded id", () => {
-  const rows = [
-    row("r1", "2026-12-03", "active", 30),
-    row("r2", "2026-12-03", "active", 10),
-    row(EMB, "2026-12-03", "active", 60),
-    // Today is incomplete and earlier days are not used.
-    row("r1", "2026-12-04", "active", 500),
-    row("r1", "2026-12-02", "active", 400),
-  ];
-  const byId = new Map(summarize(rows, NOW).map((s) => [s.releaseId, s]));
-  expect(byId.get("r1")?.adoptionPercent).toBeCloseTo(30);
-  expect(byId.get("r2")?.adoptionPercent).toBeCloseTo(10);
-  expect(byId.get(EMB)?.adoptionPercent).toBeCloseTo(60);
-  expect(byId.get("r1")?.adoptionDay).toBe("2026-12-03");
-  const text = formatInsights(rows, NOW);
-  expect(text).toContain("adoption on 2026-12-03 (latest complete UTC day): 30.0%");
-  // Summed active across days is labelled device-days.
-  expect(text).toContain("active: 930 device-days");
-  expect(text).not.toMatch(/\busers\b/);
-});
-
-test("adoption is n/a when no device was active on the latest complete day", () => {
-  const [s] = summarize([row("r1", "2026-12-02", "active", 3)], NOW);
-  expect(s?.adoptionPercent).toBeNull();
-});
-
-test("the embedded id has no failure rate or not-yet-run line", () => {
-  const text = formatInsights([row(EMB, "2026-12-03", "active", 9)], NOW);
-  expect(text).not.toContain("failure rate");
-  expect(text).not.toContain("not yet run");
-  expect(text).toContain("adoption on 2026-12-03");
-});
-
-test("not_marked warning needs 5 or more and no js_error failures, and shows hook_not_run on embedded", () => {
-  const base = [row(EMB, "2026-12-03", "hook_not_run", 7), row("r1", "2026-12-03", "failed", 5, "not_marked")];
-  const warned = summarize(base, NOW).find((s) => s.releaseId === "r1");
-  expect(warned?.warnings).toHaveLength(1);
-  const text = formatInsights(base, NOW);
-  expect(text).toContain("warning: Many launches ended before the 5 s health check with no JavaScript error caught.");
-  expect(text).toContain("hook_not_run on embedded: 7.");
-
-  const four = summarize([row("r1", "2026-12-03", "failed", 4, "not_marked")], NOW);
-  expect(four[0]?.warnings).toEqual([]);
-  const withJsError = summarize(
-    [row("r1", "2026-12-03", "failed", 9, "not_marked"), row("r1", "2026-12-03", "failed", 1, "js_error")],
+test('failure rate is n/a with nothing applied or failed', () => {
+  const [s] = summarize(
+    [row('r1', '2026-12-02', 'downloaded', 3), row('r1', '2026-12-02', 'failed', 4, 'incompatible')],
     NOW,
-  );
-  expect(withJsError[0]?.warnings).toEqual([]);
-});
+  )
+  expect(s?.failureRate).toBeNull()
+  expect(formatInsights([row('r1', '2026-12-02', 'downloaded', 3)], NOW)).toContain('failure rate: n/a')
+})
 
-test("--days 1 explains why adoption is n/a", () => {
-  const text = formatInsights([], new Date("2026-12-04T10:00:00Z"), 1);
-  expect(text).toContain("--days 1 covers only today");
-  expect(formatInsights([], new Date("2026-12-04T10:00:00Z"), 2)).not.toContain("--days 1");
-});
+test('not yet run subtracts applied and the not_marked, hook_miss and js_error failures, never below 0', () => {
+  const rows = [
+    row('r1', '2026-12-01', 'downloaded', 20),
+    row('r1', '2026-12-02', 'applied', 10),
+    row('r1', '2026-12-02', 'failed', 2, 'not_marked'),
+    row('r1', '2026-12-02', 'failed', 1, 'hook_miss'),
+    row('r1', '2026-12-02', 'failed', 1, 'js_error'),
+    row('r1', '2026-12-02', 'failed', 4, 'load_error'),
+    row('r2', '2026-12-02', 'downloaded', 1),
+    row('r2', '2026-12-02', 'applied', 5),
+  ]
+  const byId = new Map(summarize(rows, NOW).map((s) => [s.releaseId, s]))
+  expect(byId.get('r1')?.notYetRun).toBe(6)
+  expect(byId.get('r2')?.notYetRun).toBe(0)
+  expect(formatInsights(rows, NOW)).toContain('not yet run (approx., upper bound): 6')
+})
+
+test('adoption uses the latest complete day over every release plus the embedded id', () => {
+  const rows = [
+    row('r1', '2026-12-03', 'active', 30),
+    row('r2', '2026-12-03', 'active', 10),
+    row(EMB, '2026-12-03', 'active', 60),
+    // Today is incomplete and earlier days are not used.
+    row('r1', '2026-12-04', 'active', 500),
+    row('r1', '2026-12-02', 'active', 400),
+  ]
+  const byId = new Map(summarize(rows, NOW).map((s) => [s.releaseId, s]))
+  expect(byId.get('r1')?.adoptionPercent).toBeCloseTo(30)
+  expect(byId.get('r2')?.adoptionPercent).toBeCloseTo(10)
+  expect(byId.get(EMB)?.adoptionPercent).toBeCloseTo(60)
+  expect(byId.get('r1')?.adoptionDay).toBe('2026-12-03')
+  const text = formatInsights(rows, NOW)
+  expect(text).toContain('adoption on 2026-12-03 (latest complete UTC day): 30.0%')
+  // Summed active across days is labelled device-days.
+  expect(text).toContain('active: 930 device-days')
+  expect(text).not.toMatch(/\busers\b/)
+})
+
+test('adoption is n/a when no device was active on the latest complete day', () => {
+  const [s] = summarize([row('r1', '2026-12-02', 'active', 3)], NOW)
+  expect(s?.adoptionPercent).toBeNull()
+})
+
+test('the embedded id has no failure rate or not-yet-run line', () => {
+  const text = formatInsights([row(EMB, '2026-12-03', 'active', 9)], NOW)
+  expect(text).not.toContain('failure rate')
+  expect(text).not.toContain('not yet run')
+  expect(text).toContain('adoption on 2026-12-03')
+})
+
+test('not_marked warning needs 5 or more and no js_error failures, and shows hook_not_run on embedded', () => {
+  const base = [row(EMB, '2026-12-03', 'hook_not_run', 7), row('r1', '2026-12-03', 'failed', 5, 'not_marked')]
+  const warned = summarize(base, NOW).find((s) => s.releaseId === 'r1')
+  expect(warned?.warnings).toHaveLength(1)
+  const text = formatInsights(base, NOW)
+  expect(text).toContain('warning: Many launches ended before the 5 s health check with no JavaScript error caught.')
+  expect(text).toContain('hook_not_run on embedded: 7.')
+
+  const four = summarize([row('r1', '2026-12-03', 'failed', 4, 'not_marked')], NOW)
+  expect(four[0]?.warnings).toEqual([])
+  const withJsError = summarize(
+    [row('r1', '2026-12-03', 'failed', 9, 'not_marked'), row('r1', '2026-12-03', 'failed', 1, 'js_error')],
+    NOW,
+  )
+  expect(withJsError[0]?.warnings).toEqual([])
+})
+
+test('--days 1 explains why adoption is n/a', () => {
+  const text = formatInsights([], new Date('2026-12-04T10:00:00Z'), 1)
+  expect(text).toContain('--days 1 covers only today')
+  expect(formatInsights([], new Date('2026-12-04T10:00:00Z'), 2)).not.toContain('--days 1')
+})

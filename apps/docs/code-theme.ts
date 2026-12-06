@@ -24,23 +24,44 @@ function theme(name: string, type: 'light' | 'dark', palette: Palette): ThemeReg
     fg: palette.foreground,
     bg: palette.background,
     tokenColors: [
-      { scope: ['comment', 'punctuation.definition.comment'], settings: { foreground: palette.comment, fontStyle: 'italic' } },
+      {
+        scope: ['comment', 'punctuation.definition.comment'],
+        settings: { foreground: palette.comment, fontStyle: 'italic' },
+      },
       {
         scope: ['keyword', 'storage', 'storage.type', 'storage.modifier', 'keyword.operator.new', 'keyword.control'],
         settings: { foreground: palette.keyword },
       },
-      { scope: ['string', 'string.quoted', 'string.template', 'markup.inline.raw'], settings: { foreground: palette.string } },
-      { scope: ['constant.numeric', 'constant.language', 'constant.character'], settings: { foreground: palette.number } },
+      {
+        scope: ['string', 'string.quoted', 'string.template', 'markup.inline.raw'],
+        settings: { foreground: palette.string },
+      },
+      {
+        scope: ['constant.numeric', 'constant.language', 'constant.character'],
+        settings: { foreground: palette.number },
+      },
       {
         scope: ['entity.name.function', 'support.function', 'meta.function-call entity.name.function'],
         settings: { foreground: palette.name, fontStyle: 'bold' },
       },
       {
-        scope: ['entity.name.type', 'entity.name.class', 'support.type', 'support.class', 'entity.name.tag', 'support.class.component'],
+        scope: [
+          'entity.name.type',
+          'entity.name.class',
+          'support.type',
+          'support.class',
+          'entity.name.tag',
+          'support.class.component',
+        ],
         settings: { foreground: palette.name, fontStyle: 'bold' },
       },
       {
-        scope: ['entity.other.attribute-name', 'variable.other.property', 'meta.object-literal.key', 'support.type.property-name'],
+        scope: [
+          'entity.other.attribute-name',
+          'variable.other.property',
+          'meta.object-literal.key',
+          'support.type.property-name',
+        ],
         settings: { foreground: palette.property },
       },
       {
@@ -48,7 +69,10 @@ function theme(name: string, type: 'light' | 'dark', palette: Palette): ThemeReg
         settings: { foreground: palette.punctuation },
       },
       { scope: ['variable', 'variable.other', 'variable.parameter'], settings: { foreground: palette.foreground } },
-      { scope: ['entity.name.section', 'markup.heading'], settings: { foreground: palette.keyword, fontStyle: 'bold' } },
+      {
+        scope: ['entity.name.section', 'markup.heading'],
+        settings: { foreground: palette.keyword, fontStyle: 'bold' },
+      },
     ],
   }
 }

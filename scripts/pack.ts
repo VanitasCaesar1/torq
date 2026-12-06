@@ -9,104 +9,113 @@
  * is private and bundled into torq-cli's dist/bin.js, so nothing in a tarball depends on it.
  * `--release` also refuses a package.json or README.md that still has the OWNER placeholder in a URL.
  */
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 
-const REPO = resolve(import.meta.dir, "..");
-const PACKAGES = ["packages/nitro-ui-torq", "packages/torq-cli"] as const;
+const REPO = resolve(import.meta.dir, '..')
+const PACKAGES = ['packages/nitro-ui-torq', 'packages/torq-cli'] as const
 
 /** Paths each tarball must contain, and path prefixes it must not. */
 const MUST_HAVE: Record<string, string[]> = {
-  "nitro-ui-torq": [
-    "package/package.json",
-    "package/LICENSE",
-    "package/README.md",
-    "package/nitro.json",
-    "package/Package.swift",
-    "package/src/index.ts",
-    "package/src/Torq.nitro.ts",
-    "package/ios/HybridTorq.swift",
-    "package/android/src/main/java/com/margelo/nitro/torq/HybridTorq.kt",
-    "package/nitrogen/generated/hybrid-classes.json",
-    "package/nitrogen/generated/shared/javascript/Torq.cjs",
-    "package/nitrogen/generated/android/Torq+autolinking.gradle",
-    "package/nitrogen/generated/apple/TorqAutolinking.mm",
+  'nitro-ui-torq': [
+    'package/package.json',
+    'package/LICENSE',
+    'package/README.md',
+    'package/nitro.json',
+    'package/Package.swift',
+    'package/src/index.ts',
+    'package/src/Torq.nitro.ts',
+    'package/ios/HybridTorq.swift',
+    'package/android/src/main/java/com/margelo/nitro/torq/HybridTorq.kt',
+    'package/nitrogen/generated/hybrid-classes.json',
+    'package/nitrogen/generated/shared/javascript/Torq.cjs',
+    'package/nitrogen/generated/android/Torq+autolinking.gradle',
+    'package/nitrogen/generated/apple/TorqAutolinking.mm',
   ],
-  "torq-cli": [
-    "package/package.json",
-    "package/LICENSE",
-    "package/README.md",
-    "package/dist/bin.js",
-    "package/dist/split-child.js",
-    "package/dist/pin-child.js",
-    "package/dist/server/worker.js",
-    "package/dist/server/console.js",
-    "package/dist/server/assets/index.html",
-    "package/dist/server/assets/_headers",
-    "package/dist/server/migrations/0001_init.sql",
-    "package/dist/server/migrations/0004_accounts.sql",
+  'torq-cli': [
+    'package/package.json',
+    'package/LICENSE',
+    'package/README.md',
+    'package/dist/bin.js',
+    'package/dist/split-child.js',
+    'package/dist/pin-child.js',
+    'package/dist/server/worker.js',
+    'package/dist/server/console.js',
+    'package/dist/server/assets/index.html',
+    'package/dist/server/assets/_headers',
+    'package/dist/server/migrations/0001_init.sql',
+    'package/dist/server/migrations/0004_accounts.sql',
   ],
-};
-const MUST_NOT_HAVE = ["package/test/", "package/tests/", "package/dist/types/", "package/node_modules/", "package/tsconfig.json", "package/build.ts"];
+}
+const MUST_NOT_HAVE = [
+  'package/test/',
+  'package/tests/',
+  'package/dist/types/',
+  'package/node_modules/',
+  'package/tsconfig.json',
+  'package/build.ts',
+]
 
-const { values } = parseArgs({ options: { out: { type: "string" }, release: { type: "boolean" } } });
-const out = resolve(values.out ?? join(REPO, "dist/packs"));
+const { values } = parseArgs({ options: { out: { type: 'string' }, release: { type: 'boolean' } } })
+const out = resolve(values.out ?? join(REPO, 'dist/packs'))
 
 async function sh(cmd: string[], cwd: string): Promise<string> {
-  const proc = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "inherit" });
-  const text = await new Response(proc.stdout).text();
-  if ((await proc.exited) !== 0) throw new Error(`${cmd.join(" ")} failed in ${cwd}`);
-  return text;
+  const proc = Bun.spawn(cmd, { cwd, stdout: 'pipe', stderr: 'inherit' })
+  const text = await new Response(proc.stdout).text()
+  if ((await proc.exited) !== 0) throw new Error(`${cmd.join(' ')} failed in ${cwd}`)
+  return text
 }
 
-console.log("building torq-server and torq-cli");
-await sh(["bun", "run", "--cwd", "packages/torq-server", "build"], REPO);
-await sh(["bun", "run", "--cwd", "packages/torq-cli", "build"], REPO);
+console.log('building torq-server and torq-cli')
+await sh(['bun', 'run', '--cwd', 'packages/torq-server', 'build'], REPO)
+await sh(['bun', 'run', '--cwd', 'packages/torq-cli', 'build'], REPO)
 
 // Only this script's own tarballs are removed from --out (any version), never the folder itself.
-await mkdir(out, { recursive: true });
+await mkdir(out, { recursive: true })
 for (const file of await readdir(out)) {
-  if (/^(nitro-ui-torq|torq-cli)-.+\.tgz$/.test(file)) await rm(join(out, file), { force: true });
+  if (/^(nitro-ui-torq|torq-cli)-.+\.tgz$/.test(file)) await rm(join(out, file), { force: true })
 }
-const scratch = await mkdtemp(join(tmpdir(), "torq-pack-"));
+const scratch = await mkdtemp(join(tmpdir(), 'torq-pack-'))
 
 try {
   for (const dir of PACKAGES) {
-    const source = join(REPO, dir);
-    const manifest = JSON.parse(await readFile(join(source, "package.json"), "utf8")) as Record<string, unknown>;
-    const name = manifest.name as string;
-    const files = manifest.files as string[];
-    if (!Array.isArray(files) || files.length === 0) throw new Error(`${name}: package.json has no "files"`);
+    const source = join(REPO, dir)
+    const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8')) as Record<string, unknown>
+    const name = manifest.name as string
+    const files = manifest.files as string[]
+    if (!Array.isArray(files) || files.length === 0) throw new Error(`${name}: package.json has no "files"`)
 
-    const json = JSON.stringify(manifest);
-    const readme = await readFile(join(source, "README.md"), "utf8");
-    if (values.release && (json.includes("OWNER") || readme.includes("github.com/OWNER/"))) {
-      throw new Error(`${name}: package.json or README.md still has the OWNER placeholder in a URL (see RELEASING.md)`);
+    const json = JSON.stringify(manifest)
+    const readme = await readFile(join(source, 'README.md'), 'utf8')
+    if (values.release && (json.includes('OWNER') || readme.includes('github.com/OWNER/'))) {
+      throw new Error(`${name}: package.json or README.md still has the OWNER placeholder in a URL (see RELEASING.md)`)
     }
 
-    const stage = join(scratch, name);
-    await mkdir(stage, { recursive: true });
+    const stage = join(scratch, name)
+    await mkdir(stage, { recursive: true })
     for (const entry of files) {
-      await mkdir(join(stage, entry, ".."), { recursive: true });
-      await cp(join(source, entry), join(stage, entry), { recursive: true });
+      await mkdir(join(stage, entry, '..'), { recursive: true })
+      await cp(join(source, entry), join(stage, entry), { recursive: true })
     }
-    await cp(join(REPO, "LICENSE"), join(stage, "LICENSE"));
-    await cp(join(source, "README.md"), join(stage, "README.md"));
+    await cp(join(REPO, 'LICENSE'), join(stage, 'LICENSE'))
+    await cp(join(source, 'README.md'), join(stage, 'README.md'))
 
-    const { devDependencies: _dev, scripts: _scripts, ...published } = manifest;
-    await writeFile(join(stage, "package.json"), `${JSON.stringify(published, null, 2)}\n`);
-    if (JSON.stringify(published).includes("workspace:")) throw new Error(`${name}: a workspace: dependency would reach consumers`);
+    const { devDependencies: _dev, scripts: _scripts, ...published } = manifest
+    await writeFile(join(stage, 'package.json'), `${JSON.stringify(published, null, 2)}\n`)
+    if (JSON.stringify(published).includes('workspace:'))
+      throw new Error(`${name}: a workspace: dependency would reach consumers`)
 
-    await sh(["npm", "pack", "--pack-destination", out, "--ignore-scripts"], stage);
-    const tarball = join(out, `${name}-${manifest.version}.tgz`);
-    const listing = (await sh(["tar", "-tzf", tarball], REPO)).split("\n").filter(Boolean);
-    const missing = MUST_HAVE[name].filter((path) => !listing.includes(path));
-    const extra = listing.filter((path) => MUST_NOT_HAVE.some((bad) => path.startsWith(bad)));
-    if (missing.length || extra.length) throw new Error(`${name}: tarball is missing ${JSON.stringify(missing)} or has unwanted ${JSON.stringify(extra)}`);
-    console.log(`packed ${tarball} (${listing.length} files)`);
+    await sh(['npm', 'pack', '--pack-destination', out, '--ignore-scripts'], stage)
+    const tarball = join(out, `${name}-${manifest.version}.tgz`)
+    const listing = (await sh(['tar', '-tzf', tarball], REPO)).split('\n').filter(Boolean)
+    const missing = MUST_HAVE[name].filter((path) => !listing.includes(path))
+    const extra = listing.filter((path) => MUST_NOT_HAVE.some((bad) => path.startsWith(bad)))
+    if (missing.length || extra.length)
+      throw new Error(`${name}: tarball is missing ${JSON.stringify(missing)} or has unwanted ${JSON.stringify(extra)}`)
+    console.log(`packed ${tarball} (${listing.length} files)`)
   }
 } finally {
-  await rm(scratch, { recursive: true, force: true });
+  await rm(scratch, { recursive: true, force: true })
 }

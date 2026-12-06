@@ -43,9 +43,11 @@ export function makeEvents(count: number): TorqEvent[] {
 
 export function fakeNative(state: TorqState = makeState()): FakeNative {
   const calls: FakeNative['calls'] = []
-  const record = (name: string) => (...args: unknown[]) => {
-    calls.push({ name, args })
-  }
+  const record =
+    (name: string) =>
+    (...args: unknown[]) => {
+      calls.push({ name, args })
+    }
   return {
     calls,
     state,

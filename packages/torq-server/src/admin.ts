@@ -1,6 +1,6 @@
-import { ManifestError, parseManifest, sha256Hex, type Release } from "torq-protocol";
-import type { Env } from "./env";
-import { HttpError, badRequest, json, readJson } from "./http";
+import { ManifestError, parseManifest, sha256Hex, type Release } from 'torq-protocol'
+import type { Env } from './env'
+import { HttpError, badRequest, json, readJson } from './http'
 import {
   changeRelease,
   isPercent,
@@ -9,83 +9,89 @@ import {
   releaseById,
   rollBack,
   type ReleaseRow,
-} from "./releases";
+} from './releases'
 
 /** A row with its snake_case columns as camelCase fields. The admin API's rows are named for their columns. */
 const camel = <T>(row: object): T =>
-  Object.fromEntries(Object.entries(row).map(([key, value]) => [key.replace(/_(.)/g, (_, c) => c.toUpperCase()), value])) as T
+  Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [key.replace(/_(.)/g, (_, c) => c.toUpperCase()), value]),
+  ) as T
 
-const toRelease = (row: ReleaseRow): Release => ({ ...camel<Release>(row), enabled: row.enabled === 1, paused: row.paused === 1 })
+const toRelease = (row: ReleaseRow): Release => ({
+  ...camel<Release>(row),
+  enabled: row.enabled === 1,
+  paused: row.paused === 1,
+})
 
 function requireQuery(url: URL, key: string): string {
-  const value = url.searchParams.get(key);
-  if (!value) throw badRequest(`${key} is required`);
-  return value;
+  const value = url.searchParams.get(key)
+  if (!value) throw badRequest(`${key} is required`)
+  return value
 }
 
-function requirePlatform(url: URL): "ios" | "android" {
-  const platform = requireQuery(url, "platform");
-  if (platform !== "ios" && platform !== "android") throw badRequest("platform must be ios or android");
-  return platform;
+function requirePlatform(url: URL): 'ios' | 'android' {
+  const platform = requireQuery(url, 'platform')
+  if (platform !== 'ios' && platform !== 'android') throw badRequest('platform must be ios or android')
+  return platform
 }
 
 function intParam(url: URL, key: string, fallback: number, max: number): number {
-  const raw = url.searchParams.get(key);
-  if (raw === null) return fallback;
-  const value = Number(raw);
+  const raw = url.searchParams.get(key)
+  if (raw === null) return fallback
+  const value = Number(raw)
   if (!Number.isInteger(value) || value < 1 || value > max) {
-    throw badRequest(`${key} must be an integer from 1 to ${max}`);
+    throw badRequest(`${key} must be an integer from 1 to ${max}`)
   }
-  return value;
+  return value
 }
 
 export async function createRelease(env: Env, request: Request, actor: string): Promise<Response> {
-  let form: FormData;
+  let form: FormData
   try {
-    form = await request.formData();
+    form = await request.formData()
   } catch {
-    throw badRequest("body must be multipart form data");
+    throw badRequest('body must be multipart form data')
   }
-  const manifestText = form.get("manifest");
-  const signature = form.get("signature");
-  const bundle = form.get("bundle");
-  if (typeof manifestText !== "string" || typeof signature !== "string" || signature.length === 0) {
-    throw badRequest("manifest and signature are required text fields");
+  const manifestText = form.get('manifest')
+  const signature = form.get('signature')
+  const bundle = form.get('bundle')
+  if (typeof manifestText !== 'string' || typeof signature !== 'string' || signature.length === 0) {
+    throw badRequest('manifest and signature are required text fields')
   }
-  if (typeof bundle === "string" || bundle === null) throw badRequest("bundle must be a file");
+  if (typeof bundle === 'string' || bundle === null) throw badRequest('bundle must be a file')
 
-  const rawPercent = form.get("rolloutPercent");
-  let rolloutPercent = 100;
-  if (rawPercent !== null && rawPercent !== "") {
+  const rawPercent = form.get('rolloutPercent')
+  let rolloutPercent = 100
+  if (rawPercent !== null && rawPercent !== '') {
     // A file part is not a number: `Number` of it is NaN.
-    const parsed = Number(rawPercent);
-    if (!isPercent(parsed)) throw badRequest("rolloutPercent must be an integer from 1 to 100");
-    rolloutPercent = parsed;
+    const parsed = Number(rawPercent)
+    if (!isPercent(parsed)) throw badRequest('rolloutPercent must be an integer from 1 to 100')
+    rolloutPercent = parsed
   }
 
-  let manifest;
+  let manifest
   try {
-    manifest = parseManifest(manifestText);
+    manifest = parseManifest(manifestText)
   } catch (error) {
-    if (error instanceof ManifestError) throw badRequest(error.message);
-    throw error;
+    if (error instanceof ManifestError) throw badRequest(error.message)
+    throw error
   }
 
-  const bytes = new Uint8Array(await bundle.arrayBuffer());
+  const bytes = new Uint8Array(await bundle.arrayBuffer())
   if (bytes.byteLength !== manifest.bundle.size) {
-    throw new HttpError("size_mismatch", "bundle size does not match the manifest");
+    throw new HttpError('size_mismatch', 'bundle size does not match the manifest')
   }
   if ((await sha256Hex(bytes)) !== manifest.bundle.sha256) {
-    throw new HttpError("hash_mismatch", "bundle SHA-256 does not match the manifest");
+    throw new HttpError('hash_mismatch', 'bundle SHA-256 does not match the manifest')
   }
 
-  const existing = await env.DB.prepare("SELECT 1 AS found FROM releases WHERE id = ?").bind(manifest.id).first();
-  if (existing) throw new HttpError("duplicate_release", "a release with this id exists");
+  const existing = await env.DB.prepare('SELECT 1 AS found FROM releases WHERE id = ?').bind(manifest.id).first()
+  if (existing) throw new HttpError('duplicate_release', 'a release with this id exists')
 
   if (!(await env.BUNDLES.head(manifest.bundle.sha256))) {
-    await env.BUNDLES.put(manifest.bundle.sha256, bytes);
+    await env.BUNDLES.put(manifest.bundle.sha256, bytes)
   }
-  const createdAt = new Date().toISOString();
+  const createdAt = new Date().toISOString()
   try {
     // The release and its `release.created` audit row commit together: a duplicate id writes neither.
     await env.DB.batch([
@@ -112,65 +118,65 @@ export async function createRelease(env: Env, request: Request, actor: string): 
         `INSERT INTO audit (at, actor, action, target, detail)
          SELECT ?, ?, 'release.created', id, json_object('percent', rollout_percent) FROM releases WHERE id = ?`,
       ).bind(createdAt, actor, manifest.id),
-    ]);
+    ])
   } catch (error) {
     if (error instanceof Error && /UNIQUE/i.test(error.message)) {
-      throw new HttpError("duplicate_release", "a release with this id exists");
+      throw new HttpError('duplicate_release', 'a release with this id exists')
     }
-    throw error;
+    throw error
   }
-  const row = await releaseById(env.DB, manifest.id);
-  if (!row) throw new Error("release missing after insert");
-  return json({ release: toRelease(row) });
+  const row = await releaseById(env.DB, manifest.id)
+  if (!row) throw new Error('release missing after insert')
+  return json({ release: toRelease(row) })
 }
 
 export async function listReleases(env: Env, url: URL): Promise<Response> {
-  const appId = requireQuery(url, "appId");
-  const platform = requirePlatform(url);
-  const channel = requireQuery(url, "channel");
-  const limit = intParam(url, "limit", 20, 100);
+  const appId = requireQuery(url, 'appId')
+  const platform = requirePlatform(url)
+  const channel = requireQuery(url, 'channel')
+  const limit = intParam(url, 'limit', 20, 100)
   const { results } = await env.DB.prepare(
-    "SELECT * FROM releases WHERE app_id = ? AND platform = ? AND channel = ? ORDER BY seq DESC LIMIT ?",
+    'SELECT * FROM releases WHERE app_id = ? AND platform = ? AND channel = ? ORDER BY seq DESC LIMIT ?',
   )
     .bind(appId, platform, channel, limit)
-    .all<ReleaseRow>();
-  return json({ releases: results.map(toRelease) });
+    .all<ReleaseRow>()
+  return json({ releases: results.map(toRelease) })
 }
 
 export async function patchRelease(env: Env, request: Request, id: string, actor: string): Promise<Response> {
-  const change = parseReleaseChange(await readJson(request, { requireJsonType: true }), { single: false });
-  return json({ release: toRelease(await changeRelease(env.DB, actor, new Date(), id, change)) });
+  const change = parseReleaseChange(await readJson(request, { requireJsonType: true }), { single: false })
+  return json({ release: toRelease(await changeRelease(env.DB, actor, new Date(), id, change)) })
 }
 
 export async function rollback(env: Env, request: Request, actor: string): Promise<Response> {
-  const body = await readJson(request, { requireJsonType: true });
-  const channel = parseChannelKey(body);
-  const { to, newest } = body as Record<string, unknown>;
-  if (to !== undefined && typeof to !== "string") throw badRequest("to must be a release id");
+  const body = await readJson(request, { requireJsonType: true })
+  const channel = parseChannelKey(body)
+  const { to, newest } = body as Record<string, unknown>
+  if (to !== undefined && typeof to !== 'string') throw badRequest('to must be a release id')
   // `newest` belongs to the console's route. Ignoring it here would stop every release, which is not what it asks.
-  if (newest !== undefined) throw badRequest("newest is only supported by /v1/dash/rollback");
+  if (newest !== undefined) throw badRequest('newest is only supported by /v1/dash/rollback')
   // With no `to` this stops every enabled release, as the v4.1 CLI's `--embedded` expects.
-  const result = await rollBack(env.DB, actor, new Date(), channel, to === undefined ? { embedded: true } : { to });
-  return json(result);
+  const result = await rollBack(env.DB, actor, new Date(), channel, to === undefined ? { embedded: true } : { to })
+  return json(result)
 }
 
 export async function listBinaries(env: Env, url: URL): Promise<Response> {
-  const appId = requireQuery(url, "appId");
-  const platform = requirePlatform(url);
+  const appId = requireQuery(url, 'appId')
+  const platform = requirePlatform(url)
   const { results } = await env.DB.prepare(
-    "SELECT framework_id, MIN(first_seen) AS first_seen FROM binaries WHERE app_id = ? AND platform = ? GROUP BY framework_id ORDER BY first_seen, framework_id",
+    'SELECT framework_id, MIN(first_seen) AS first_seen FROM binaries WHERE app_id = ? AND platform = ? GROUP BY framework_id ORDER BY first_seen, framework_id',
   )
     .bind(appId, platform)
-    .all<{ framework_id: string; first_seen: string }>();
-  return json({ binaries: results.map((row) => camel(row)) });
+    .all<{ framework_id: string; first_seen: string }>()
+  return json({ binaries: results.map((row) => camel(row)) })
 }
 
 export async function insights(env: Env, url: URL): Promise<Response> {
-  const appId = requireQuery(url, "appId");
-  const platform = requirePlatform(url);
-  const channel = requireQuery(url, "channel");
-  const days = intParam(url, "days", 14, 90);
-  const since = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  const appId = requireQuery(url, 'appId')
+  const platform = requirePlatform(url)
+  const channel = requireQuery(url, 'channel')
+  const days = intParam(url, 'days', 14, 90)
+  const since = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10)
   const { results } = await env.DB.prepare(
     `SELECT release_id, day, event, reason, count FROM stats
      WHERE day >= ? AND (release_id = ? OR release_id IN
@@ -178,6 +184,6 @@ export async function insights(env: Env, url: URL): Promise<Response> {
      ORDER BY release_id, day, event, reason`,
   )
     .bind(since, `embedded:${appId}:${platform}:${channel}`, appId, platform, channel)
-    .all<{ release_id: string; day: string; event: string; reason: string; count: number }>();
-  return json({ rows: results.map((row) => camel(row)) });
+    .all<{ release_id: string; day: string; event: string; reason: string; count: number }>()
+  return json({ rows: results.map((row) => camel(row)) })
 }

@@ -1,8 +1,8 @@
 /** An expected failure: bin.ts prints the message on one line and exits with 1. */
 export class CliError extends Error {
   constructor(message: string) {
-    super(message);
-    this.name = "CliError";
+    super(message)
+    this.name = 'CliError'
   }
 }
 
@@ -13,7 +13,7 @@ export class HttpError extends CliError {
     readonly code: string | null,
     message: string,
   ) {
-    super(message);
-    this.name = "HttpError";
+    super(message)
+    this.name = 'HttpError'
   }
 }

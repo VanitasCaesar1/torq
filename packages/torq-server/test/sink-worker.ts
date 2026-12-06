@@ -19,6 +19,8 @@ export default {
       body: await request.text(),
     })
     const status = /^\/status\/(\d{3})$/.exec(url.pathname)
-    return status ? new Response('refused', { status: Number(status[1]), headers: { location: 'https://elsewhere.example/' } }) : new Response('ok')
+    return status
+      ? new Response('refused', { status: Number(status[1]), headers: { location: 'https://elsewhere.example/' } })
+      : new Response('ok')
   },
 }

@@ -103,7 +103,11 @@
   border-radius: 6px;
   /* A square clip for the playhead while it waits at the edges; overflow: hidden would round the blocks' corners. */
   clip-path: inset(0);
-  background: repeating-linear-gradient(-60deg, transparent 0 6px, color-mix(in srgb, var(--rule) 70%, transparent) 6px 7px);
+  background: repeating-linear-gradient(
+    -60deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--rule) 70%, transparent) 6px 7px
+  );
 }
 .track {
   position: absolute;

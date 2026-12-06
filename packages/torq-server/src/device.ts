@@ -1,60 +1,64 @@
-import { createRelease, insights, listBinaries, listReleases, patchRelease, rollback } from "./admin";
-import { handleBundle } from "./bundles";
-import type { DeviceEnv } from "./env";
-import { HttpError, errorResponse, json, methodNotAllowed } from "./http";
-import { handleFeedback, handleReplies } from "./feedback";
-import { handleLaunch } from "./launch";
-import { actorOf, allows, TOKEN_ROWS, type TokenAction } from "./permissions";
-import { authenticateBearer } from "./tokens";
+import { createRelease, insights, listBinaries, listReleases, patchRelease, rollback } from './admin'
+import { handleBundle } from './bundles'
+import type { DeviceEnv } from './env'
+import { HttpError, errorResponse, json, methodNotAllowed } from './http'
+import { handleFeedback, handleReplies } from './feedback'
+import { handleLaunch } from './launch'
+import { actorOf, allows, TOKEN_ROWS, type TokenAction } from './permissions'
+import { authenticateBearer } from './tokens'
 
 async function route(request: Request, env: DeviceEnv): Promise<Response> {
-  const url = new URL(request.url);
-  const path = url.pathname;
-  const method = request.method;
+  const url = new URL(request.url)
+  const path = url.pathname
+  const method = request.method
 
-  if (path === "/v1/health") {
-    return method === "GET" ? json({ ok: true, version: __TORQ_VERSION__, schema: __TORQ_SCHEMA__ }) : methodNotAllowed();
+  if (path === '/v1/health') {
+    return method === 'GET'
+      ? json({ ok: true, version: __TORQ_VERSION__, schema: __TORQ_SCHEMA__ })
+      : methodNotAllowed()
   }
-  if (path === "/v1/launch") return method === "POST" ? handleLaunch(env, request) : methodNotAllowed();
-  if (path === "/v1/feedback") return method === "POST" ? handleFeedback(env, request) : methodNotAllowed();
-  if (path === "/v1/feedback/replies") return method === "GET" ? handleReplies(env, request) : methodNotAllowed();
-  const bundle = /^\/v1\/bundles\/([^/]+)$/.exec(path);
-  if (bundle) return method === "GET" ? handleBundle(env, bundle[1] ?? "") : methodNotAllowed();
+  if (path === '/v1/launch') return method === 'POST' ? handleLaunch(env, request) : methodNotAllowed()
+  if (path === '/v1/feedback') return method === 'POST' ? handleFeedback(env, request) : methodNotAllowed()
+  if (path === '/v1/feedback/replies') return method === 'GET' ? handleReplies(env, request) : methodNotAllowed()
+  const bundle = /^\/v1\/bundles\/([^/]+)$/.exec(path)
+  if (bundle) return method === 'GET' ? handleBundle(env, bundle[1] ?? '') : methodNotAllowed()
 
-  if (path.startsWith("/v1/admin/")) {
+  if (path.startsWith('/v1/admin/')) {
     // The admin token, or a personal or service token. Cookies are never read here.
-    const principal = await authenticateBearer(env, request, new Date());
-    if (!principal) return errorResponse("unauthorized", "missing or wrong token");
+    const principal = await authenticateBearer(env, request, new Date())
+    if (!principal) return errorResponse('unauthorized', 'missing or wrong token')
     // A token acts only within its role (dashboard.md, "Permissions"); each route names its row of the table.
     const refused = (action: TokenAction) =>
-      allows(TOKEN_ROWS[action], principal) ? null : errorResponse("forbidden", "your token's role can not do this");
-    if (path === "/v1/admin/releases") {
-      if (method === "POST") return refused("release.upload") ?? createRelease(env, request, actorOf(principal));
-      if (method === "GET") return refused("read") ?? listReleases(env, url);
-      return methodNotAllowed();
+      allows(TOKEN_ROWS[action], principal) ? null : errorResponse('forbidden', "your token's role can not do this")
+    if (path === '/v1/admin/releases') {
+      if (method === 'POST') return refused('release.upload') ?? createRelease(env, request, actorOf(principal))
+      if (method === 'GET') return refused('read') ?? listReleases(env, url)
+      return methodNotAllowed()
     }
-    const release = /^\/v1\/admin\/releases\/([^/]+)$/.exec(path);
+    const release = /^\/v1\/admin\/releases\/([^/]+)$/.exec(path)
     if (release) {
-      if (method !== "PATCH") return methodNotAllowed();
-      return refused("release.act") ?? patchRelease(env, request, release[1] ?? "", actorOf(principal));
+      if (method !== 'PATCH') return methodNotAllowed()
+      return refused('release.act') ?? patchRelease(env, request, release[1] ?? '', actorOf(principal))
     }
-    if (path === "/v1/admin/rollback") {
-      if (method !== "POST") return methodNotAllowed();
-      return refused("release.act") ?? rollback(env, request, actorOf(principal));
+    if (path === '/v1/admin/rollback') {
+      if (method !== 'POST') return methodNotAllowed()
+      return refused('release.act') ?? rollback(env, request, actorOf(principal))
     }
-    if (path === "/v1/admin/binaries") return method === "GET" ? (refused("read") ?? listBinaries(env, url)) : methodNotAllowed();
-    if (path === "/v1/admin/insights") return method === "GET" ? (refused("read") ?? insights(env, url)) : methodNotAllowed();
+    if (path === '/v1/admin/binaries')
+      return method === 'GET' ? (refused('read') ?? listBinaries(env, url)) : methodNotAllowed()
+    if (path === '/v1/admin/insights')
+      return method === 'GET' ? (refused('read') ?? insights(env, url)) : methodNotAllowed()
   }
-  return errorResponse("not_found", "no such route");
+  return errorResponse('not_found', 'no such route')
 }
 
 export default {
   async fetch(request: Request, env: DeviceEnv): Promise<Response> {
     try {
-      return await route(request, env);
+      return await route(request, env)
     } catch (error) {
-      if (error instanceof HttpError) return errorResponse(error.code, error.message);
-      return errorResponse("internal", "internal error");
+      if (error instanceof HttpError) return errorResponse(error.code, error.message)
+      return errorResponse('internal', 'internal error')
     }
   },
-};
+}

@@ -1,30 +1,37 @@
-import { commandHelp, parseCommand, topLevelHelp } from "./args";
-import { realBuildDeps, type BuildDeps } from "./bundle/build";
-import { runAnnounce } from "./commands/announce";
-import { runChecks } from "./commands/checks";
-import { runFeedback } from "./commands/feedback";
-import { runInbox } from "./commands/inbox";
-import { openInBrowser, runConsole } from "./commands/console";
-import { deployOptions, runDeploy, findServerFiles, runWrangler, type DeployDeps, type WranglerRunner } from "./commands/deploy";
-import { initOptions, runInit } from "./commands/init";
-import { runLogin, runLogout } from "./commands/login";
-import { runPin } from "./commands/pin";
-import { runInsights } from "./commands/insights";
-import { publishOptions, runPublish } from "./commands/publish";
-import { runReleases } from "./commands/releases";
-import { runRollback } from "./commands/rollback";
-import { runRollout } from "./commands/rollout";
-import type { Context } from "./context";
-import { CliError } from "./errors";
+import { commandHelp, parseCommand, topLevelHelp } from './args'
+import { realBuildDeps, type BuildDeps } from './bundle/build'
+import { runAnnounce } from './commands/announce'
+import { runChecks } from './commands/checks'
+import { runFeedback } from './commands/feedback'
+import { runInbox } from './commands/inbox'
+import { openInBrowser, runConsole } from './commands/console'
+import {
+  deployOptions,
+  runDeploy,
+  findServerFiles,
+  runWrangler,
+  type DeployDeps,
+  type WranglerRunner,
+} from './commands/deploy'
+import { initOptions, runInit } from './commands/init'
+import { runLogin, runLogout } from './commands/login'
+import { runPin } from './commands/pin'
+import { runInsights } from './commands/insights'
+import { publishOptions, runPublish } from './commands/publish'
+import { runReleases } from './commands/releases'
+import { runRollback } from './commands/rollback'
+import { runRollout } from './commands/rollout'
+import type { Context } from './context'
+import { CliError } from './errors'
 
-declare const __TORQ_CLI_VERSION__: string | undefined;
+declare const __TORQ_CLI_VERSION__: string | undefined
 
 export interface CliDeps {
-  build: BuildDeps;
-  deploy: () => DeployDeps;
-  open: (url: string) => Promise<void>;
+  build: BuildDeps
+  deploy: () => DeployDeps
+  open: (url: string) => Promise<void>
   /** Runs wrangler, for the commands that change a Worker's secrets. */
-  wrangler: WranglerRunner;
+  wrangler: WranglerRunner
 }
 
 export const realCliDeps: CliDeps = {
@@ -32,76 +39,76 @@ export const realCliDeps: CliDeps = {
   deploy: () => ({ run: runWrangler, server: findServerFiles() }),
   open: openInBrowser,
   wrangler: runWrangler,
-};
+}
 
 /** Runs one command. Returns the process exit code. */
 export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realCliDeps): Promise<number> {
   try {
-    if (argv[0] === "--version" || argv[0] === "-v") {
-      ctx.out(typeof __TORQ_CLI_VERSION__ === "string" ? __TORQ_CLI_VERSION__ : "dev");
-      return 0;
+    if (argv[0] === '--version' || argv[0] === '-v') {
+      ctx.out(typeof __TORQ_CLI_VERSION__ === 'string' ? __TORQ_CLI_VERSION__ : 'dev')
+      return 0
     }
-    const parsed = parseCommand(argv);
+    const parsed = parseCommand(argv)
     if (parsed.command === null) {
-      ctx.out(topLevelHelp());
-      return 0;
+      ctx.out(topLevelHelp())
+      return 0
     }
     if (parsed.help) {
-      ctx.out(commandHelp(parsed.command, parsed.subcommand));
-      return 0;
+      ctx.out(commandHelp(parsed.command, parsed.subcommand))
+      return 0
     }
     switch (parsed.command) {
-      case "init":
-        await runInit(ctx, initOptions(parsed));
-        break;
-      case "pin":
-        await runPin(ctx);
-        break;
-      case "deploy":
-        await runDeploy(ctx, deps.deploy, deployOptions(parsed));
-        break;
-      case "publish":
-      case "doctor":
-        await runPublish(ctx, publishOptions(parsed), deps.build);
-        break;
-      case "releases":
-        await runReleases(ctx, parsed);
-        break;
-      case "rollout":
-        await runRollout(ctx, parsed);
-        break;
-      case "rollback":
-        await runRollback(ctx, parsed);
-        break;
-      case "insights":
-        await runInsights(ctx, parsed);
-        break;
-      case "login":
-        await runLogin(ctx, parsed, { open: deps.open });
-        break;
-      case "logout":
-        await runLogout(ctx);
-        break;
-      case "console":
-        await runConsole(ctx, parsed, { open: deps.open, wrangler: deps.wrangler });
-        break;
-      case "checks":
-        await runChecks(ctx, parsed);
-        break;
-      case "feedback":
-        await runFeedback(ctx, parsed);
-        break;
-      case "inbox":
-        await runInbox(ctx, parsed);
-        break;
-      case "announce":
-        await runAnnounce(ctx, parsed);
-        break;
+      case 'init':
+        await runInit(ctx, initOptions(parsed))
+        break
+      case 'pin':
+        await runPin(ctx)
+        break
+      case 'deploy':
+        await runDeploy(ctx, deps.deploy, deployOptions(parsed))
+        break
+      case 'publish':
+      case 'doctor':
+        await runPublish(ctx, publishOptions(parsed), deps.build)
+        break
+      case 'releases':
+        await runReleases(ctx, parsed)
+        break
+      case 'rollout':
+        await runRollout(ctx, parsed)
+        break
+      case 'rollback':
+        await runRollback(ctx, parsed)
+        break
+      case 'insights':
+        await runInsights(ctx, parsed)
+        break
+      case 'login':
+        await runLogin(ctx, parsed, { open: deps.open })
+        break
+      case 'logout':
+        await runLogout(ctx)
+        break
+      case 'console':
+        await runConsole(ctx, parsed, { open: deps.open, wrangler: deps.wrangler })
+        break
+      case 'checks':
+        await runChecks(ctx, parsed)
+        break
+      case 'feedback':
+        await runFeedback(ctx, parsed)
+        break
+      case 'inbox':
+        await runInbox(ctx, parsed)
+        break
+      case 'announce':
+        await runAnnounce(ctx, parsed)
+        break
     }
-    return 0;
+    return 0
   } catch (error) {
-    const message = error instanceof CliError || error instanceof Error ? error.message : String(error);
-    console.error(`torq: ${message}`);
-    return 1;
+    const message = error instanceof CliError || error instanceof Error ? error.message : String(error)
+    console.error(`torq: ${message}`)
+    return 1
   }
 }
