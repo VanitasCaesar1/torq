@@ -471,9 +471,14 @@ then gets the next eligible release or the embedded bundle.
 
 #### Admin endpoints
 
-All need `Authorization: Bearer <TORQ_ADMIN_TOKEN>`. The server compares the
-SHA-256 digests of the given and expected tokens byte by byte without an early
-exit. Routes that read a JSON body (`PATCH` and `POST /v1/admin/rollback`) also
+All need `Authorization: Bearer <token>`: the admin token (`TORQ_ADMIN_TOKEN`),
+or a personal or service token made in the console. Cookies are never read
+here. A personal or service token acts only within its role, and a route its
+role cannot do answers 403 `forbidden`; the admin token can do every route. The
+roles and each route's row are in [dashboard.md](dashboard.md) ("Permissions",
+"Tokens and `torq login`"). The server compares the SHA-256 digests of the
+given and expected admin tokens byte by byte without an early exit. Routes
+that read a JSON body (`PATCH` and `POST /v1/admin/rollback`) also
 need `Content-Type: application/json`, and answer 415 `unsupported_media_type`
 otherwise, so a browser form or `text/plain` request cannot reach them.
 `/v1/launch` does not check the content type.
@@ -516,7 +521,8 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     release.
 *   **Audit log.** `PATCH` and `POST /v1/admin/rollback` write rows to the
     `audit` table (migration 0004) in the same `batch` as the change, with the
-    actor `admin-token` and the release id as `target`. A row is written only
+    actor `admin-token` (`pat:<id>` or `svc:<id>` for a personal or service
+    token) and the release id as `target`. A row is written only
     for a change that happens: a no-op or a refused request leaves none. Each
     row is an `INSERT ... SELECT ... FROM releases WHERE <the update's own
     conditions>` just before its update, so it records the value replaced
@@ -538,9 +544,13 @@ Errors are `{ "error": "<code>", "message": "<text>" }` with status 400
 (`invalid_request`, `hash_mismatch`, `size_mismatch`), 401 (`unauthorized`),
 403 (`forbidden`), 404 (`not_found`), 405 (`method_not_allowed`), 409
 (`duplicate_release`, `rollout_decrease`, `conflict`), 413 (`payload_too_large`),
-415 (`unsupported_media_type`), 429 (`rate_limited`), or 500 (`internal`).
-`forbidden`, `conflict`, `payload_too_large` and `rate_limited` are reserved:
-the device Worker does not send them yet.
+415 (`unsupported_media_type`), 429 (`rate_limited`), 500 (`internal`), or 502
+(`bad_gateway`). `forbidden` is a token whose role cannot do the action, and
+`reauth_required` (403) is a console change that needs a passkey check in the
+last 5 minutes. `conflict` is a state change the release's state does not allow,
+such as pausing a stopped release. `payload_too_large` and `rate_limited` come
+from the feedback routes. `bad_gateway` is an alert target that did not take a
+message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
 #### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql` and `0004_accounts.sql`)
 
@@ -561,7 +571,10 @@ so a running Worker keeps working while it is applied.
 `passkeys`, `sessions` and `auth_challenges`. It touches no existing table and
 seeds no row. The device Worker does not read any of them.
 
-The listing below is the `0001` shape.
+The listing below is the shape after `0001` and `0002`. `0003` and `0004` are
+described above. `0005` to `0009` add the console's checks, notifications,
+tokens, feedback and announcements; their tables are in
+[dashboard.md](dashboard.md) ("Data model").
 
 ```text
 CREATE TABLE releases (
@@ -828,6 +841,10 @@ first failing reason:
     (`bytecode`).
 6.  Every `requires.fonts` name exists in the binary (`incompatible`).
 7.  The id is not in `failed` (`failed_before`).
+
+If every check passes but writing the file fails, it returns `write_failed`.
+That is not a reason in the list above: it changes no state, queues no event and
+marks nothing failed, so the server offers the release again at the next launch.
 
 On success it writes `updates/<id>/main.hbc` as a temp file and renames it (iOS
 `Data.write(options: .atomic)`; Android: write a temp file, call
@@ -1163,9 +1180,12 @@ bundle synchronously; for a 1-3 MB bundle this is estimated at under 20 ms.
 
 Package `torq-cli`, command `torq`, runs on Bun. `torq.json`:
 `{ "appId": string, "channel": string, "server": string | null, "workerName":
-string }`.
+string, "console"?: string, "target"?: "cloudflare" | "docker" }`. `console` is
+the console's URL, which `torq deploy` writes. `target` is where the server
+runs; a missing `target` means `cloudflare`.
 
-*   `torq init`: runs without prompts. Writes `torq.json` (`appId` from
+*   `torq init [--no-pin] [--target cloudflare|docker --server-url <url>]`: runs
+    without prompts. Writes `torq.json` (`appId` from
     `app.json` `name` in lowercase, `channel: "production"`, `server: null`,
     `workerName: "torq"`). Generates two P-256 key pairs: the primary into
     `.torq/private-key.pem` and `.torq/public-key.txt`, and the backup into
@@ -1173,7 +1193,10 @@ string }`.
     warning to move the backup private key offline (a password manager or offline
     storage) and delete the local copy. Adds `.torq/` to `.gitignore`. Then runs
     `torq pin` (skipped with `--no-pin`; if the dependencies are not installed,
-    it prints a note instead of failing).
+    it prints a note instead of failing). With `--target docker` and `--server-url
+    <https URL>`, it also writes `"target": "docker"` and that address as
+    `server` and `console`; `--server-url` is refused without it. The Docker
+    target is in [dashboard.md](dashboard.md) ("Docker").
 *   `torq pin`: finds `react`, `nitro-ui-core`, `-navigation`, `-renderer` and
     `-runtime` from the app root, lists the entry points in their `exports` maps
     (not `./package.json` or `jsx-dev-runtime`), asks NitroUI's bundler (a child
@@ -1184,8 +1207,8 @@ string }`.
     `// pinned: react@19.3.0 nitro-ui-core@0.3.0 ...` header. Adds
     `import './torq-framework-pin'` as the first line of the entry unless it is
     there. Run it again after upgrading React or NitroUI.
-*   `torq deploy [--domain <host>] [--force]`: runs `bunx wrangler@4.170.0` with
-    these steps, failing with the wrangler output on any error:
+*   `torq deploy [--domain <host>] [--force] [--rotate-admin-token]`: runs
+    `bunx wrangler@4.170.0` with these steps, failing with the wrangler output on any error:
     1.  If `torq.json` has a `server`, `GET <server>/v1/health`. If its `schema`
         is higher than the highest migration number the CLI carries (a missing
         `schema` counts as 2), stop: older code must not replace newer code.
@@ -1199,23 +1222,35 @@ string }`.
         enabled, print how to enable it in the dashboard.
     5.  Write `.torq/server/wrangler.jsonc` (name, `main: "worker.js"`,
         `compatibility_date: "2026-11-01"`, D1 binding `DB` with
-        `migrations_dir: "migrations"`, R2 binding `BUNDLES`) and copy the
+        `migrations_dir: "migrations"`, R2 binding `BUNDLES`, and three
+        `ratelimits` bindings for the feedback and replies routes) and copy the
         bundled `worker.js` and `migrations/` next to it. Write
         `.torq/console/wrangler.jsonc` (name `<workerName>-console`,
         `main: "console.js"`, `compatibility_flags: ["nodejs_compat"]`, the same
         D1 and R2 bindings, the service binding `DEVICE` to `<workerName>`, and
         `assets` with `binding: "ASSETS"`, `not_found_handling:
-        "single-page-application"` and `run_worker_first: ["/v1/*"]`) and copy
+        "single-page-application"` and `run_worker_first: ["/v1/*"]`, the
+        `AUTH_LIMIT` ratelimit for `/v1/auth/*`, and `triggers.crons:
+        ["*/15 * * * *"]` for the background checks) and copy
         `console.js` and `assets/` next to it. Both configs come from
-        `packages/torq-cli/src/wrangler-config.ts`. With `--domain <host>` each
-        also gets a `routes` entry with `custom_domain: true`: `<host>` for the
+        `packages/torq-cli/src/wrangler-config.ts`, which has the exact bindings
+        and limits. With `--domain <host>` each also gets a `routes` entry with `custom_domain: true`: `<host>` for the
         device Worker and `console.<host>` for the console Worker.
     6.  `d1 migrations apply DB --remote`, in `.torq/server`.
     7.  `deploy` in `.torq/server`, then `deploy` in `.torq/console`. Read each
         URL with `/https:\/\/\S+\.workers\.dev/`; with `--domain` they are
         `https://<host>` and `https://console.<host>`.
-    8.  If `.torq/admin-token` is missing, generate 32 random bytes as hex and
-        save it. Pipe it to `secret put TORQ_ADMIN_TOKEN` in both directories.
+    8.  The admin token. The console Worker's secret names are read with
+        `secret list --format json` (names only), and the device Worker's too
+        when this folder has no token. The token is `TORQ_ADMIN_TOKEN` or
+        `.torq/admin-token`, and deploy keeps it. If this folder has none and either Worker already
+        has a `TORQ_ADMIN_TOKEN` secret, deploy stops with "Copy
+        .torq/admin-token from the repo that deployed this server, or run with
+        --rotate-admin-token", because a new token would lock out every other
+        checkout and CI setup. If no Worker has one, deploy generates 32 random
+        bytes as hex and saves it. With `--rotate-admin-token` it always
+        generates a new one. It pipes the token to `secret put TORQ_ADMIN_TOKEN`
+        in both directories, the device Worker first.
     9.  `secret list --format json` in `.torq/console`. If `TORQ_AUTH_SECRET` is
         missing, pipe 32 random bytes (base64url) to `secret put
         TORQ_AUTH_SECRET`. It is created once and is never printed or saved to
@@ -1225,6 +1260,21 @@ string }`.
         blocks. Both blocks list both `"<keyId>:<spki>"` entries (the
         `PublicKeys` array and `dev.torq.PUBLIC_KEYS`); the backup one is read
         from `backup-public-key.txt`, which stays local.
+
+    [dashboard.md](dashboard.md) ("CLI changes") lists the same changes to
+    `torq deploy`: two Workers, `console` in `torq.json`, the kept admin token
+    and the Docker target. With `"target": "docker"` in
+    `torq.json`, `torq deploy` runs none of the steps above. It writes
+    `.torq/docker/` (`compose.yaml`, `Caddyfile` and a `.env` with mode 0600),
+    sets `server` and `console` to the address in `server`, and prints the
+    commands to copy the folder to the host and run `docker compose up -d`.
+    `--domain` is refused: on Docker the domain is the host of `server`. The
+    admin token comes from `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`, then the
+    last `.env`. With none of them, deploy makes a new one only if no Torq server
+    answers `/v1/health` at the `server` address; if one does, it stops with the
+    same "Copy .torq/admin-token ..." message. `--rotate-admin-token` makes a new
+    one, which the server uses once the folder is copied and restarted. The
+    folder's contents are in [dashboard.md](dashboard.md) ("Docker").
 *   `torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
     [--message <m>] [--force] [--dry-run]`.
 *   `torq doctor`: same as `torq publish --dry-run`. It also prints
@@ -1265,8 +1315,11 @@ string }`.
         event is the real signal for a broken integration.
 
     `--json` includes the same derived fields.
-*   Admin calls read `TORQ_ADMIN_TOKEN` or `.torq/admin-token`. Publish reads
-    `TORQ_PRIVATE_KEY` or `.torq/private-key.pem`. If the primary key is lost,
+*   Calls to the server send the first credential found: `TORQ_TOKEN`, then
+    `.torq/token` (a personal or service token, which `torq login` writes), then
+    the admin token (`TORQ_ADMIN_TOKEN`, then `.torq/admin-token`). `torq deploy`,
+    `torq console claim` and `torq console recover` use the admin token alone.
+    Publish reads `TORQ_PRIVATE_KEY` or `.torq/private-key.pem`. If the primary key is lost,
     set `TORQ_PRIVATE_KEY` to the backup key (no new flag) and ship the next
     binary with a fresh backup key.
 
@@ -1573,7 +1626,8 @@ Exit: `bun install && bun run typecheck && bun test packages/torq-protocol`.
 
 #### 1. `package.json` (Create)
 
-Root: `private: true`, workspaces `packages/*` and `apps/*`, scripts
+Root: `private: true`, workspaces `packages/*` and `apps/*` (since then also
+`e2e`), scripts
 `typecheck` (`tsc -b`), `test` (each package's tests), `build` (server then CLI
 then docs).
 
@@ -1593,10 +1647,26 @@ affiliated with Margelo or NitroUI."
 
 #### 4. `.github/workflows/ci.yml` (Create)
 
-On push and pull request, two jobs:
+On push and pull request. The workflow began with two jobs, `linux` and `macos`.
+Later work added five, so it now has seven (`.github/workflows/ci.yml` has the
+exact steps):
 
 *   `linux`: install Bun 1.4, `bun install`, `bun run typecheck`,
-    `bun run test`.
+    `bun run test`, and the device Worker's size check (`bun run --cwd
+    packages/torq-server size`).
+*   `e2e`: `bun run e2e` with the device and console Workers under `wrangler dev
+    --local`, using synthetic releases, so it needs no app, phone or Cloudflare
+    account.
+*   `console`: in the pinned Playwright container, the console's tests, build,
+    size budget and WebKit screenshot and accessibility run.
+*   `bun-target`: the server's tests with the Bun target's bindings, then `bun
+    run e2e --target docker`.
+*   `docker`: builds the server image, writes the compose folder with `torq init
+    --target docker` and `torq deploy`, starts it, and requests `/v1/health` and
+    an admin route over HTTPS.
+*   `pack-smoke`: packs `torq-cli` and `nitro-ui-torq`, installs them into a
+    fresh app and runs `torq init`, `doctor` and `publish --dry-run` against a
+    local server.
 *   `macos` (added in Phase 4, item 29): a macOS runner with Java 17 runs
     `swift test --package-path packages/nitro-ui-torq/tests/swift` and
     `./gradlew test` in `packages/nitro-ui-torq/tests/kotlin`. `swift test` with
@@ -1657,7 +1727,10 @@ Name `torq-server`, `private: true`. Dev dependencies: `vitest@3`,
 `@cloudflare/vitest-pool-workers@0.23.0`, `wrangler@4.170.0`,
 `@cloudflare/workers-types`. Tests run inside workerd with a local D1 (the real
 migration applied) and a local R2, so they exercise the real SQL. Adds its
-reference to the root `tsconfig.json`.
+reference to the root `tsconfig.json`. Since then: the server pins
+`vitest@4.1.12`, its tests also run on the Bun target (`test:bun-target`), and it depends on
+`@simplewebauthn/server` for the console's passkey sign-in (the device Worker
+does not load it).
 
 #### 13. `packages/torq-server/src/index.ts` (Create)
 
@@ -1719,7 +1792,8 @@ build`.
 Name `torq-cli`, `bin: { "torq": "dist/bin.js" }`, files `dist/`. `build.ts`
 bundles `src/bin.ts` (with `torq-protocol`) for the Bun target, and copies
 `../torq-server/dist/worker.js` and `../torq-server/migrations/` into
-`dist/server/`. Adds its reference to the root `tsconfig.json`.
+`dist/server/` (since then also `console.js` and `assets/`). Adds its
+reference to the root `tsconfig.json`.
 
 #### 19. `packages/torq-cli/src/bin.ts`, `args.ts`, `config.ts`, `api.ts` (Create)
 
