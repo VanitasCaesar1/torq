@@ -1,38 +1,31 @@
 import { ManifestError, parseManifest, sha256Hex, type Release } from "torq-protocol";
 import type { Env } from "./env";
-import { HttpError, json, readJson } from "./http";
-import { changeRelease, isPercent, parseChannelKey, parseReleaseChange, rollBack, type ReleaseRow } from "./releases";
+import { HttpError, badRequest, json, readJson } from "./http";
+import {
+  changeRelease,
+  isPercent,
+  parseChannelKey,
+  parseReleaseChange,
+  releaseById,
+  rollBack,
+  type ReleaseRow,
+} from "./releases";
 
-function toRelease(row: ReleaseRow): Release {
-  return {
-    seq: row.seq,
-    id: row.id,
-    appId: row.app_id,
-    platform: row.platform,
-    channel: row.channel,
-    frameworkId: row.framework_id,
-    manifest: row.manifest,
-    signature: row.signature,
-    bundleSha256: row.bundle_sha256,
-    bundleSize: row.bundle_size,
-    rolloutPercent: row.rollout_percent,
-    enabled: row.enabled === 1,
-    paused: row.paused === 1,
-    message: row.message,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
+/** A row with its snake_case columns as camelCase fields. The admin API's rows are named for their columns. */
+const camel = <T>(row: object): T =>
+  Object.fromEntries(Object.entries(row).map(([key, value]) => [key.replace(/_(.)/g, (_, c) => c.toUpperCase()), value])) as T
+
+const toRelease = (row: ReleaseRow): Release => ({ ...camel<Release>(row), enabled: row.enabled === 1, paused: row.paused === 1 })
 
 function requireQuery(url: URL, key: string): string {
   const value = url.searchParams.get(key);
-  if (!value) throw new HttpError("invalid_request", `${key} is required`);
+  if (!value) throw badRequest(`${key} is required`);
   return value;
 }
 
 function requirePlatform(url: URL): "ios" | "android" {
   const platform = requireQuery(url, "platform");
-  if (platform !== "ios" && platform !== "android") throw new HttpError("invalid_request", "platform must be ios or android");
+  if (platform !== "ios" && platform !== "android") throw badRequest("platform must be ios or android");
   return platform;
 }
 
@@ -41,7 +34,7 @@ function intParam(url: URL, key: string, fallback: number, max: number): number 
   if (raw === null) return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 1 || value > max) {
-    throw new HttpError("invalid_request", `${key} must be an integer from 1 to ${max}`);
+    throw badRequest(`${key} must be an integer from 1 to ${max}`);
   }
   return value;
 }
@@ -51,21 +44,22 @@ export async function createRelease(env: Env, request: Request, actor: string): 
   try {
     form = await request.formData();
   } catch {
-    throw new HttpError("invalid_request", "body must be multipart form data");
+    throw badRequest("body must be multipart form data");
   }
   const manifestText = form.get("manifest");
   const signature = form.get("signature");
   const bundle = form.get("bundle");
   if (typeof manifestText !== "string" || typeof signature !== "string" || signature.length === 0) {
-    throw new HttpError("invalid_request", "manifest and signature are required text fields");
+    throw badRequest("manifest and signature are required text fields");
   }
-  if (typeof bundle === "string" || bundle === null) throw new HttpError("invalid_request", "bundle must be a file");
+  if (typeof bundle === "string" || bundle === null) throw badRequest("bundle must be a file");
 
   const rawPercent = form.get("rolloutPercent");
   let rolloutPercent = 100;
   if (rawPercent !== null && rawPercent !== "") {
-    const parsed = typeof rawPercent === "string" ? Number(rawPercent) : NaN;
-    if (!isPercent(parsed)) throw new HttpError("invalid_request", "rolloutPercent must be an integer from 1 to 100");
+    // A file part is not a number: `Number` of it is NaN.
+    const parsed = Number(rawPercent);
+    if (!isPercent(parsed)) throw badRequest("rolloutPercent must be an integer from 1 to 100");
     rolloutPercent = parsed;
   }
 
@@ -73,7 +67,7 @@ export async function createRelease(env: Env, request: Request, actor: string): 
   try {
     manifest = parseManifest(manifestText);
   } catch (error) {
-    if (error instanceof ManifestError) throw new HttpError("invalid_request", error.message);
+    if (error instanceof ManifestError) throw badRequest(error.message);
     throw error;
   }
 
@@ -125,7 +119,7 @@ export async function createRelease(env: Env, request: Request, actor: string): 
     }
     throw error;
   }
-  const row = await env.DB.prepare("SELECT * FROM releases WHERE id = ?").bind(manifest.id).first<ReleaseRow>();
+  const row = await releaseById(env.DB, manifest.id);
   if (!row) throw new Error("release missing after insert");
   return json({ release: toRelease(row) });
 }
@@ -152,9 +146,9 @@ export async function rollback(env: Env, request: Request, actor: string): Promi
   const body = await readJson(request, { requireJsonType: true });
   const channel = parseChannelKey(body);
   const { to, newest } = body as Record<string, unknown>;
-  if (to !== undefined && typeof to !== "string") throw new HttpError("invalid_request", "to must be a release id");
+  if (to !== undefined && typeof to !== "string") throw badRequest("to must be a release id");
   // `newest` belongs to the console's route. Ignoring it here would stop every release, which is not what it asks.
-  if (newest !== undefined) throw new HttpError("invalid_request", "newest is only supported by /v1/dash/rollback");
+  if (newest !== undefined) throw badRequest("newest is only supported by /v1/dash/rollback");
   // With no `to` this stops every enabled release, as the v4.1 CLI's `--embedded` expects.
   const result = await rollBack(env.DB, actor, new Date(), channel, to === undefined ? { embedded: true } : { to });
   return json(result);
@@ -168,7 +162,7 @@ export async function listBinaries(env: Env, url: URL): Promise<Response> {
   )
     .bind(appId, platform)
     .all<{ framework_id: string; first_seen: string }>();
-  return json({ binaries: results.map((r) => ({ frameworkId: r.framework_id, firstSeen: r.first_seen })) });
+  return json({ binaries: results.map((row) => camel(row)) });
 }
 
 export async function insights(env: Env, url: URL): Promise<Response> {
@@ -185,7 +179,5 @@ export async function insights(env: Env, url: URL): Promise<Response> {
   )
     .bind(since, `embedded:${appId}:${platform}:${channel}`, appId, platform, channel)
     .all<{ release_id: string; day: string; event: string; reason: string; count: number }>();
-  return json({
-    rows: results.map((r) => ({ releaseId: r.release_id, day: r.day, event: r.event, reason: r.reason, count: r.count })),
-  });
+  return json({ rows: results.map((row) => camel(row)) });
 }

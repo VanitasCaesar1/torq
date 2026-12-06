@@ -1,8 +1,7 @@
+import { HEX64, SLUG, isRecord } from "./guards";
+
 export class ManifestError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ManifestError";
-  }
+  override name = "ManifestError";
 }
 
 export type Platform = "ios" | "android";
@@ -68,15 +67,9 @@ export async function sha256Hex(data: Uint8Array | string): Promise<string> {
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const KEY_ID = /^[0-9a-f]{8}$/;
-const SLUG = /^[a-z0-9-]{1,64}$/;
-const HEX64 = /^[0-9a-f]{64}$/;
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const CLASS_KEY = /^[^\s"']{1,128}$/;
 const MAX_MESSAGE = 200;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function checkKeys(obj: Record<string, unknown>, allowed: string[], where: string): void {
   for (const key of Object.keys(obj)) {
@@ -92,7 +85,7 @@ function stringField(obj: Record<string, unknown>, key: string, pattern: RegExp,
   return value;
 }
 
-function stringList(value: unknown, key: string, pattern: RegExp): string[] {
+function stringList(value: unknown, key: string, pattern: RegExp): void {
   if (!Array.isArray(value)) throw new ManifestError(`requires.${key} must be an array`);
   const seen = new Set<string>();
   for (const item of value) {
@@ -102,7 +95,6 @@ function stringList(value: unknown, key: string, pattern: RegExp): string[] {
     if (seen.has(item)) throw new ManifestError(`requires.${key} has a duplicate entry`);
     seen.add(item);
   }
-  return [...value];
 }
 
 /** Parses and validates a manifest string against the rules in "Bundle format". */
@@ -120,20 +112,19 @@ export function parseManifest(text: string): Manifest {
     "manifest",
   );
   if (raw.v !== 1) throw new ManifestError("v must be 1");
-  const id = stringField(raw, "id", UUID_V7, "");
-  const keyId = stringField(raw, "keyId", KEY_ID, "");
-  const appId = stringField(raw, "appId", SLUG, "");
-  const platform = raw.platform;
-  if (platform !== "ios" && platform !== "android") {
+  stringField(raw, "id", UUID_V7, "");
+  stringField(raw, "keyId", KEY_ID, "");
+  stringField(raw, "appId", SLUG, "");
+  if (raw.platform !== "ios" && raw.platform !== "android") {
     throw new ManifestError('platform must be "ios" or "android"');
   }
-  const channel = stringField(raw, "channel", SLUG, "");
-  const frameworkId = stringField(raw, "frameworkId", HEX64, "");
+  stringField(raw, "channel", SLUG, "");
+  stringField(raw, "frameworkId", HEX64, "");
 
   const bundle = raw.bundle;
   if (!isRecord(bundle)) throw new ManifestError("bundle must be an object");
   checkKeys(bundle, ["sha256", "size"], "bundle");
-  const sha256 = stringField(bundle, "sha256", HEX64, "bundle.");
+  stringField(bundle, "sha256", HEX64, "bundle.");
   const size = bundle.size;
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) {
     throw new ManifestError("bundle.size must be a positive integer");
@@ -142,31 +133,17 @@ export function parseManifest(text: string): Manifest {
   const requires = raw.requires;
   if (!isRecord(requires)) throw new ManifestError("requires must be an object");
   checkKeys(requires, ["classes", "images", "fonts"], "requires");
-  const classes = stringList(requires.classes, "classes", CLASS_KEY);
-  const images = stringList(requires.images, "images", /^nitro_(?:image|webp)_[0-9a-f]{64}$/);
-  const fonts = stringList(requires.fonts, "fonts", /^nitro_font_[0-9a-f]{64}$/);
+  stringList(requires.classes, "classes", CLASS_KEY);
+  stringList(requires.images, "images", /^nitro_(?:image|webp)_[0-9a-f]{64}$/);
+  stringList(requires.fonts, "fonts", /^nitro_font_[0-9a-f]{64}$/);
 
   const createdAt = stringField(raw, "createdAt", ISO_UTC, "");
   if (Number.isNaN(Date.parse(createdAt))) throw new ManifestError("createdAt is not a valid date");
 
-  const manifest: Manifest = {
-    v: 1,
-    id,
-    keyId,
-    appId,
-    platform,
-    channel,
-    frameworkId,
-    bundle: { sha256, size },
-    requires: { classes, images, fonts },
-    createdAt,
-  };
-  if (raw.message !== undefined) {
-    const message = raw.message;
-    if (typeof message !== "string" || message.length === 0 || message.length > MAX_MESSAGE) {
-      throw new ManifestError(`message must be 1 to ${MAX_MESSAGE} characters when present`);
-    }
-    manifest.message = message;
+  const message = raw.message;
+  if (message !== undefined && (typeof message !== "string" || message.length === 0 || message.length > MAX_MESSAGE)) {
+    throw new ManifestError(`message must be 1 to ${MAX_MESSAGE} characters when present`);
   }
-  return manifest;
+  // Every field is checked and no unknown one is allowed (above), so the parsed object is the manifest.
+  return raw as unknown as Manifest;
 }
