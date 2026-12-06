@@ -28,13 +28,16 @@ Writes `src/torq-framework-pin.ts` (next to the app entry) from the installed Re
 ### torq deploy
 
 ```text
-torq deploy [--domain <host>] [--force]
+torq deploy [--domain <host>] [--force] [--rotate-admin-token]
 ```
 
-Creates the D1 database and R2 bucket, applies migrations, deploys the device Worker and then the console Worker, sets the admin token on both, creates the console's `TORQ_AUTH_SECRET` once, saves `server` and `console` to `torq.json` and prints the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
+Creates the D1 database and R2 bucket, applies migrations, deploys the device Worker and then the console Worker, sets the admin token on both (keeping the one the server already has), creates the console's `TORQ_AUTH_SECRET` once, saves `server` and `console` to `torq.json` and prints the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
 
 - `--domain <host>`: serve the device Worker at `<host>` and the console Worker at `console.<host>`, as Cloudflare custom domains, and save those URLs. `<host>` is a bare host name such as `torq.example.com`. Pass it on every deploy.
 - `--force`: skip the check that stops a deploy when the deployed server is newer than this `torq-cli` (its `/v1/health` `schema` is higher than the newest migration the CLI carries), or cannot be read. Without it, deploy never puts older code on a newer server.
+- `--rotate-admin-token`: generate a new admin token, set it as `TORQ_ADMIN_TOKEN` on both Workers and write it to `.torq/admin-token`, replacing the old one. Every other copy of the old token (CI secrets, other checkouts) stops working until you update it.
+
+Deploy keeps the admin token the server already has. After it deploys the Workers, it asks Cloudflare which secrets each Worker has (the names only, never the values). If a Worker has `TORQ_ADMIN_TOKEN` and this folder has no token (`TORQ_ADMIN_TOKEN` or `.torq/admin-token`), deploy stops with "Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token". It stops when only one of the two Workers has the secret too, because replacing it would lock out whoever uses that token. That way a deploy from a second checkout cannot lock out the first.
 
 ### torq publish
 

@@ -91,12 +91,17 @@ async function readSecret(root: string, ctx: Pick<Context, "env">, vars: string[
   return null;
 }
 
+/** The admin token from `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`, or null when neither has one. */
+export async function findAdminToken(root: string, ctx: Pick<Context, "env">): Promise<string | null> {
+  return readSecret(root, ctx, ["TORQ_ADMIN_TOKEN"], [".torq/admin-token"]);
+}
+
 /**
  * The admin token alone: `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`. `torq console claim` and `recover` use it,
  * because only the admin token can make an owner link.
  */
 export async function readAdminTokenOnly(root: string, ctx: Pick<Context, "env">): Promise<string> {
-  const token = await readSecret(root, ctx, ["TORQ_ADMIN_TOKEN"], [".torq/admin-token"]);
+  const token = await findAdminToken(root, ctx);
   if (token) return token;
   throw new CliError("no admin token: set TORQ_ADMIN_TOKEN or run `torq deploy` to create .torq/admin-token");
 }
