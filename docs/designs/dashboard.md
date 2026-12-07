@@ -296,7 +296,7 @@ Code references are to commit `f91b853`.
 | # | Decision | Choice | Reason | Alternatives |
 |---|----------|--------|--------|--------------|
 | D1 | Build order | Groundwork, then the read-only console, actions and team, checks and notifications, tokens, feedback and announcements, Docker | Each phase ships and passes its tests on its own. Docker comes last so it inherits every feature and the full test suite. Phases 6 and 7 don't depend on each other. | Separate design docs |
-| D2 | Workers on Cloudflare | Two Workers bound to the same D1 and R2: the device Worker and the console Worker. The device Worker adds no runtime dependency, and its minified size grows by at most 12 KB. | Every app launch runs the device Worker. Keeping the auth library, the console API and the checks out of it keeps launch start-up and CPU where they are. | One Worker |
+| D2 | Workers on Cloudflare | Two Workers bound to the same D1 and R2: the device Worker and the console Worker. The device Worker adds no runtime dependency, and its minified size grows by at most 12 KB. Protocol v2 later added 7 KB more for signed launch answers ([protocol-v2.md](protocol-v2.md)). | Every app launch runs the device Worker. Keeping the auth library, the console API and the checks out of it keeps launch start-up and CPU where they are. | One Worker |
 | D3 | Sign-in implementation | The built-in sign-in described under Security, on `@simplewebauthn/server` 13.3.2, behind our own `/v1/auth/*` routes. The auth spike (PR 5, results in `.egm/research/auth-spike.md`) chose it over Better Auth 1.7.29. | Better Auth passed every pass mark locally, but its first request on a cold isolate cost 11 to 20 ms of CPU (the free plan allows 10), it writes passkey and session rows outside our batch with no transaction, it stores the session token as is rather than its hash, and it is 297 KiB gzipped. The built-in path is 87 KiB, keeps every write in one batch, stores only hashes, and does exactly what the Security section says. Oslo and Arctic were deprecated in 2026. | Better Auth 1.7 with `@better-auth/passkey`; Cloudflare Access |
 | D4 | Sign-in method | Passkeys only (discoverable, user verification required). | No passwords, because hashing one costs about 120 ms of CPU against the free plan's 10 ms. No email is needed. GitHub sign-in is future work. | GitHub OAuth in v1 |
 | D5 | Account creation | Accounts are created only from an owner claim link or an invite link. There is no sign-up page. | A public console URL must not let strangers in. | |
@@ -306,7 +306,7 @@ Code references are to commit `f91b853`.
 | D9 | CLI and CI credentials | Personal and service tokens are created in Settings and shown once. `torq login` stores a pasted personal token in `.torq/token`. The CLI tries `TORQ_TOKEN`, then `.torq/token`, then `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`. | Simple, and nothing in it can be phished. Tokens can be revoked one at a time. | Browser-approval CLI login |
 | D10 | Pause and Stop | Add a real Pause: a `paused` column, honoured by the launch query. The console labels: "Pause rollout" / "Unpause rollout", and "Stop release" / "Re-enable release". CLI: new `--pause` / `--unpause`; `--stop` / `--resume` keep their meaning. Public copy changes "pause it, resume it" to "pause it, stop it". | Capgo's pause works this way. Stop moves devices off a release, so it keeps its own name and a device-count confirmation. | |
 | D11 | Acting on device data | Checks send notifications. The only automatic action is pausing a release on a failure-rate alert, when the owner turns on auto-pause (off by default). It happens at most once per item. This reverses the concepts brief's "no automatic pause" on purpose. | Anyone can post to `/v1/launch`. A forged spike can at worst hold a rollout. It can never move a device off an update. | Automatic stop |
-| D12 | Checks | `failure_rate`, `regression`, `no_healthy_launches`, `server_outdated` (alerts) and `rollout_waiting` (reminder). "Unknown framework id" is dropped. | A new framework id is normal after every store build, and `torq publish` already checks for one. | |
+| D12 | Checks | `failure_rate`, `regression`, `no_healthy_launches`, `server_outdated`, `server_keys` (alerts) and `rollout_waiting` (reminder). `server_keys` came with protocol v2 ([protocol-v2.md](protocol-v2.md)). "Unknown framework id" is dropped. | A new framework id is normal after every store build, and `torq publish` already checks for one. | |
 | D13 | Feedback | Studio's non-AI model: in-app reports with an optional screenshot, a numbered inbox with status, tags and an assignee, and replies the app can show. It is off per project until the owner turns it on. Limits are per install, per IP, and a daily cap for the whole deployment. Reports expire after a retention period. | The team gets feedback on its own server. The limits keep a flood of reports from using up the database's daily write allowance, which release actions also need. | |
 | D14 | Announcements | Sent in the `/v1/launch` response (an extra field older SDKs ignore), at most 3. | No extra request per launch. Older apps keep working. | Separate endpoint |
 | D15 | Docker storage | SQLite through a D1-shaped adapter over `bun:sqlite`, and an R2-shaped adapter over a folder. One process. | Handlers and migrations run unchanged. Postgres would break the `min_seq` ordering. | Postgres |
@@ -346,6 +346,7 @@ Code references are to commit `f91b853`.
 | `POST /v1/launch`, `GET /v1/bundles/:sha256` | device | none |
 | `POST /v1/feedback`, `GET /v1/feedback/replies` | device | none / reply token |
 | `/v1/admin/releases`, `/v1/admin/releases/:id`, `/v1/admin/rollback`, `/v1/admin/binaries`, `/v1/admin/insights` | device | admin, personal or service token (bearer) |
+| `GET /v1/admin/server-statements`, `PUT /v1/admin/server-statements/:appId` | device | `GET`: admin, personal or service token (bearer). `PUT`: the admin token only (`server.certify`, see Permissions) |
 | `POST /v1/auth/*` | console | none (they create sessions); the reauth routes need the session cookie |
 | `/v1/dash/*` | console | session cookie, or a bearer token (admin, personal or service). Some routes take a session only (see Permissions). |
 | `/*` (everything else) | console | none (static files) |
@@ -355,11 +356,17 @@ Code references are to commit `f91b853`.
     *   `console.ts`.
     *   `bun.ts`.
 *   **Build outputs.** `build.ts` writes `dist/worker.js`, `dist/console.js` and `dist/bun.js`. A CI check holds
-    `worker.js` to its size at `f91b853` plus 12 KB, minified.
+    `worker.js` to its size at `f91b853` plus 12 KB, plus 7 KB for protocol v2, minified (`scripts/size-check.ts`).
 *   **Shared release rules.** Raise, pause, unpause, stop, re-enable and roll back are written once, in
     `src/releases.ts`. The device Worker's admin routes and the console's routes both call them.
 *   **Health fields.**
-    *   Both Workers' `/v1/health` return `{ ok, version, schema }`.
+    *   Both Workers' `/v1/health` return `{ ok, version, schema, protocol }`. `protocol` is the launch protocol
+        version, 2 since protocol v2.
+    *   The device Worker also returns the server key fields: `serverKey` (`<keyId>:<base64 SPKI>` or null),
+        `serverKeySlot`, `previousServerKeyId`, `previousServerKeySlot`, and `serverKeyError` when a key setting does
+        not parse. `ok` stays `true` either way. The console Worker on Cloudflare holds no keys and leaves them out. On
+        Docker one process serves both, so its health has them. The same `healthBody` in `src/health.ts` builds every
+        answer (`protocol-v2.md`, "Server").
     *   `schema` is a build-time constant, `__TORQ_SCHEMA__`: the highest migration number in the package.
         `build.ts` and `vitest.config.ts` inject it, as they do `__TORQ_VERSION__`.
     *   The CLI knows the schema of the server it carries from `dist/server/migrations`.
@@ -882,7 +889,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary }], activeOnDay: { day, total, embedded } }` |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
-| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. |
+| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n }, rejectedReasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. |
 | `GET /v1/dash/binaries?appId&platform&channel` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen, getsNow: releaseId \| null }] }`, newest `firstSeen` first, at most 100. `channel` is optional. With it, `getsNow` is the release a new install of that binary gets on the channel (the newest enabled, unpaused release for its framework id above its `min_seq`). Without it, `getsNow` is null on every row. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
@@ -925,6 +932,8 @@ All types live in `packages/torq-protocol/src/console.ts`.
     `owner.claimed`, `owner.recovered`, `passkey.added`, `passkey.removed`. `member.role`'s `detail` is
     `{ from, to, name }` and `member.removed`'s is `{ name, role }`; the name is the member's at the time.
 *   **Tokens:** `token.created`, `token.revoked`.
+*   **Server keys:** `server_statement.upload`, written by `PUT /v1/admin/server-statements/:appId` in the same batch
+    as the statement. `target` is the app id and `detail` is `{ seq, keyId }`.
 *   **Settings:** `settings.changed`, `alert_target.changed` (a target added or deleted), `alert_target.updated` (a
     target switched on or off, or its severities changed; `detail` is `{ name, enabled?, severities? }`),
     `check_settings.changed`.
@@ -1090,7 +1099,7 @@ That is at most 14 queries and 22 subrequests.
 | `regression` | This release's lower bound > the upper bound of its baseline, both with n ≥ min sample. The baseline is the previous release (see Terms), picked from the live set by `pickPrevious()` in `src/releases.ts`, with no extra query. A release whose previous release isn't in the live set isn't checked. | n ≥ 50 | alert |
 | `no_healthy_launches` | Live for ≥ 6 h (from `updated_at`, or `created_at` if it is NULL), ≥ 20 downloads in the window, 0 `applied` | 6 h, 20 | alert |
 | `server_outdated` | The device Worker's `/v1/health` (through `DEVICE`) has no `schema`, or a `schema` below the console's. A failed fetch records `check_runs.error` and raises nothing. Skipped on Docker. | — | alert. One item per deployment, with `app_id` `*` and the fingerprint `server_outdated:*`. |
-| `server_keys` | An app has binaries with `signed_answers = 1`, and it has no row in `server_statements`, or its statement names a key id that the device Worker's `/v1/health` does not report as the current or previous server key. A failed health fetch leaves open items as they are. On Docker it asks the in-process health function. | — | alert. One item per app, with the fingerprint `server_keys:<app id>` and no release, platform or channel. |
+| `server_keys` | An app has binaries with `signed_answers = 1`, and it has no row in `server_statements`, or its statement names a key id that the device Worker's `/v1/health` does not report as the current or previous server key. A failed health fetch leaves open items as they are. On Docker it asks the in-process health function. | — | alert. One item per app, with the fingerprint `server_keys:<app id>` and no release, platform or channel.Its `detail` is `{ reason }`, `no_statement` or `key_missing`. The inbox detail reads "The app has no statement on the server." or "The app’s statement names a key the server does not hold.", then "Run torq keys certify." Notifications carry one line: "The app has no statement on the server. Run torq keys certify." or "The app's statement names a server key this server does not hold. Run torq keys certify." |
 | `rollout_waiting` | Rolling out (live, under 100%), unchanged for longer than the threshold, failure rate below the `failure_rate` threshold with n ≥ min sample | threshold 24 (hours) | reminder |
 
 *   **Health of the job itself.** If no run has finished `ok` for 60 minutes, the console shows a banner and
@@ -1778,6 +1787,10 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     *   the count and its share right-aligned in 13 `.num`: `22 · 71%`.
 
     Empty: "No failures in this range."
+*   **Rejected answers.** Shown only when the range has `answer_rejected` events (protocol v2): a section titled
+    "Rejected answers" under Failure reasons, with the same bar list and its own shares, from the days'
+    `rejectedReasons`. The rows name the reason: "Not signed", "Server key not vouched for", "Older server key
+    statement", "Signature did not match". Its counts never join the failure rate.
 *   **Audit.** Rows 36 px high: "Rollout 5% → 10%", "Sam" in muted, and the time right-aligned. It shows the
     newest five rows from `GET /v1/dash/audit?target=<id>`. "View all" links to Settings → Audit with the same
     filter.
@@ -2197,6 +2210,7 @@ here. Both ship in PR 24.
         | `owner.claimed`, `.recovered` | "Claimed the deployment", "Recovered the deployment" |
         | `passkey.added`, `.removed` | "Added a passkey", "Removed a passkey" |
         | `token.created`, `.revoked` | "Created the token laptop", "Revoked the token laptop" |
+        | `server_statement.upload` | "Certified a server key" |
         | `settings.changed`, `check_settings.changed` | "Changed settings", "Changed check settings" |
         | `alert_target.changed` | "Added the target #releases" or "Deleted the target #releases" |
         | `alert_target.updated` | "Turned off the target #releases", "Turned on the target #releases", "Changed what #releases sends". A row that did both reads "Turned off the target #releases and changed what it sends". |
@@ -3513,8 +3527,9 @@ Caddy gets only `TORQ_DOMAIN`, filled in from `.env` by compose, never the admin
 
 ## Non-Functional Requirements
 
-*   **Device path.** No new runtime dependency on the device Worker, and at most 12 KB more minified code. A launch
-    does at most one extra read of 1-10 rows. A console or checks outage never affects launches.
+*   **Device path.** No new runtime dependency on the device Worker, and at most 12 KB more minified code (19 KB
+    since protocol v2). A launch does at most one extra read of 1-10 rows. A console or checks outage never affects
+    launches.
 *   **Privacy.** Release data stays aggregate. Member records hold no IP address and no user agent. Feedback is kept
     only for its retention period and can be erased per install.
 *   **Security.** See Security. Every change is in the audit log.
