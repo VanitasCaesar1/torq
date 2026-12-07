@@ -110,3 +110,25 @@ test('--json output with no rows', async () => {
 test('the snapshot rows made the requests the command should make', () => {
   expect(requested[0]).toBe('/v1/admin/insights?appId=myapp&platform=ios&channel=production&days=14')
 })
+
+// Answers that devices ignored (protocol v2) get their own column beside the failure reasons, only for a release that
+// has some. The other snapshots above are unchanged.
+const REJECTED_ROWS: InsightsRow[] = [
+  row('r3', '2026-12-02', 'applied', 30),
+  row('r3', '2026-12-02', 'failed', 2, 'load_error'),
+  row('r3', '2026-12-02', 'answer_rejected', 4, 'unsigned'),
+  row('r3', '2026-12-02', 'answer_rejected', 1, 'bad_statement'),
+  row('r3', '2026-12-03', 'answer_rejected', 7, 'old_statement'),
+  row('r3', '2026-12-03', 'active', 20),
+  row('r2', '2026-12-03', 'applied', 5),
+  row(EMB_IOS, '2026-12-03', 'active', 50),
+]
+
+test('text output lists answer_rejected reasons beside the failure reasons', async () => {
+  expect(await run(['--platform', 'ios', '--days', '14'], { ios: REJECTED_ROWS })).toMatchSnapshot()
+})
+
+test('--json output carries the answer_rejected rows as they are', async () => {
+  const out = JSON.parse(await run(['--json', '--platform', 'ios', '--days', '14'], { ios: REJECTED_ROWS }))
+  expect(out.platforms[0].rows.filter((r: InsightsRow) => r.event === 'answer_rejected')).toHaveLength(3)
+})

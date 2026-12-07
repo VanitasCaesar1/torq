@@ -30,6 +30,8 @@ export function formatInsights(rows: InsightsRow[], now: Date = new Date(), days
   const blocks: string[] = []
   for (const [releaseId, releaseRows] of byRelease) {
     const dayList = [...new Set(releaseRows.map((r) => r.day))].sort().reverse()
+    // Answers a device ignored (protocol v2). Their own list: its share has another denominator than the failures'.
+    const hasRejected = releaseRows.some((r) => r.event === 'answer_rejected')
     const table = dayList.map((day) => {
       const dayRows = releaseRows.filter((r) => r.day === day)
       const total = (event: string): number => dayRows.filter((r) => r.event === event).reduce((n, r) => n + r.count, 0)
@@ -37,11 +39,15 @@ export function formatInsights(rows: InsightsRow[], now: Date = new Date(), days
         .filter((r) => r.event === 'failed' && r.reason !== '')
         .map((r) => `${r.reason}:${r.count}`)
         .join(' ')
-      return [day, ...COUNTED.map((e) => String(total(e))), reasons]
+      const rejected = dayRows
+        .filter((r) => r.event === 'answer_rejected' && r.reason !== '')
+        .map((r) => `${r.reason}:${r.count}`)
+        .join(' ')
+      return [day, ...COUNTED.map((e) => String(total(e))), reasons, ...(hasRejected ? [rejected] : [])]
     })
     const summary = summaries.get(releaseId) as ReleaseSummary
     blocks.push(
-      `${releaseId}\n${formatTable(['day', ...COUNTED, 'failure reasons'], table)}\n${summaryLines(summary).join('\n')}`,
+      `${releaseId}\n${formatTable(['day', ...COUNTED, 'failure reasons', ...(hasRejected ? ['rejected reasons'] : [])], table)}\n${summaryLines(summary).join('\n')}`,
     )
   }
   if (days === 1) {

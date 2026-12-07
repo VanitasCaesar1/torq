@@ -1296,14 +1296,20 @@ bundle synchronously; for a 1-3 MB bundle this is estimated at under 20 ms.
 
 Package `torq-cli`, command `torq`, runs on Bun. `torq.json`:
 `{ "appId": string, "channel": string, "server": string | null, "workerName":
-string, "console"?: string, "target"?: "cloudflare" | "docker" }`. `console` is
-the console's URL, which `torq deploy` writes. `target` is where the server
-runs; a missing `target` means `cloudflare`.
+string, "console"?: string, "target"?: "cloudflare" | "docker", "signedAnswers"?:
+boolean, "minStatementSeq"?: number }`. `console` is the console's URL, which
+`torq deploy` writes. `target` is where the server runs; a missing `target` means
+`cloudflare`. `signedAnswers` says that the app's binaries accept only launch
+answers the server signed, and `minStatementSeq` is the `seq` of the last
+statement the app signed, 0 before the first (protocol v2; see
+[protocol-v2.md](protocol-v2.md), "CLI"). Both are committed with the app, and
+an app set up before 0.2 has neither.
 
 *   `torq init [--no-pin] [--target cloudflare|docker --server-url <url>]`: runs
     without prompts. Writes `torq.json` (`appId` from
     `app.json` `name` in lowercase, `channel: "production"`, `server: null`,
-    `workerName: "torq"`). Generates two P-256 key pairs: the primary into
+    `workerName: "torq"`, `signedAnswers: true`, `minStatementSeq: 0`).
+    Generates two P-256 key pairs: the primary into
     `.torq/private-key.pem` and `.torq/public-key.txt`, and the backup into
     `.torq/backup-private-key.pem` and `.torq/backup-public-key.txt`. It prints a
     warning to move the backup private key offline (a password manager or offline
@@ -1371,11 +1377,28 @@ runs; a missing `target` means `cloudflare`.
         missing, pipe 32 random bytes (base64url) to `secret put
         TORQ_AUTH_SECRET`. It is created once and is never printed or saved to
         disk.
-    10. Save the device URL as `server` and the console URL as `console` in
-        `torq.json`, and print the `Info.plist` and `AndroidManifest.xml`
-        blocks. Both blocks list both `"<keyId>:<spki>"` entries (the
-        `PublicKeys` array and `dev.torq.PUBLIC_KEYS`); the backup one is read
-        from `backup-public-key.txt`, which stays local.
+    10. The server key (protocol v2). `secret list --format json` in
+        `.torq/server`. With no key slot (`TORQ_SERVER_KEY_A` or `_B`), deploy
+        makes a P-256 key, writes its public half to `.torq/server-key.pub` as
+        `<keyId>:<spki>`, and pipes the PKCS #8 DER (base64) to `secret put
+        TORQ_SERVER_KEY_A` and `A` to `secret put TORQ_SERVER_KEY_CURRENT`. It
+        never replaces a key that is there. With one slot set and no
+        `TORQ_SERVER_KEY_CURRENT` (an earlier deploy stopped halfway), it sets
+        that one. With both slots set and none current it stops with the two
+        commands that fix it. With a key already there it stops with "Copy
+        .torq/server-key.pub from the repo that deployed this server" when the
+        file is missing or is not the key `/v1/health` reports as `serverKey`.
+    11. Wait up to 30 seconds for `/v1/health` to report the key, then certify
+        the app as `torq keys certify` does (below).
+    12. Save the device URL as `server` and the console URL as `console` in
+        `torq.json`, set `signedAnswers` to `true` when `torq.json` has none (an
+        explicit `false` is an opt-out that stays), and print the `Info.plist`
+        and `AndroidManifest.xml` blocks. Both blocks list both
+        `"<keyId>:<spki>"` entries (the `PublicKeys` array and
+        `dev.torq.PUBLIC_KEYS`); the backup one is read from
+        `backup-public-key.txt`, which stays local. With `signedAnswers` they
+        also carry `SignedAnswers` and `MinStatementSeq` (`dev.torq.SIGNED_ANSWERS`
+        and `dev.torq.MIN_STATEMENT_SEQ`).
 
     [dashboard.md](dashboard.md) ("CLI changes") lists the same changes to
     `torq deploy`: two Workers, `console` in `torq.json`, the kept admin token
@@ -1390,12 +1413,54 @@ runs; a missing `target` means `cloudflare`.
     answers `/v1/health` at the `server` address; if one does, it stops with the
     same "Copy .torq/admin-token ..." message. `--rotate-admin-token` makes a new
     one, which the server uses once the folder is copied and restarted. The
-    folder's contents are in [dashboard.md](dashboard.md) ("Docker").
+    folder's contents are in [dashboard.md](dashboard.md) ("Docker"). The
+    server key slots are in `.env` as `TORQ_SERVER_KEY_A`, `_B` and
+    `_CURRENT`. A `.env` with no slot gets a key in slot A, unless a server
+    already answers `/v1/health` with a `serverKey`: then deploy stops with
+    "Copy .torq/docker/.env and .torq/server-key.pub from the repo that deployed
+    this server". A `.env` with a slot keeps its slots, and `.torq/server-key.pub`
+    follows what `.env` holds. Deploy ends with "Start the container, then run
+    `torq keys certify`" and exits 0, because nothing is running to sign for.
+*   `torq keys certify`: signs this app's statement for the server's current key
+    and uploads it with the admin token (`readAdminTokenOnly`).
+    1.  `/v1/health` must report a key equal to `.torq/server-key.pub`. Otherwise
+        it refuses: "The server signs with another key: copy the current
+        .torq/server-key.pub".
+    2.  The statement is canonical JSON (`appId`, `key`, `seq`, `server`, `v`),
+        signed with the primary release key. `seq` is the larger of the local
+        clock (Unix seconds) and `minStatementSeq` plus 1. The CLI signs only the
+        local `.torq/server-key.pub`, takes nothing from the network, and never
+        signs in `publish`.
+    3.  It writes `seq` to `minStatementSeq` and prints the native config.
+    4.  When health reports a previous slot and no stored statement names that
+        key, it deletes the slot: `wrangler secret delete` on Cloudflare; on
+        Docker it rewrites `.env`, only when the local `.env` holds the current
+        key, and otherwise says what to remove by hand. It ends with "restart the
+        container" on Docker. With no previous slot it makes no `wrangler` call.
+*   `torq keys rotate-server`: replaces the server key after a leak. It refuses
+    while both slots are set ("certify the remaining apps first", naming them).
+    On Cloudflare it writes a new key into the empty slot, makes that slot
+    current, writes `.torq/server-key.pub`, waits for health to report the key,
+    certifies this app, and lists the apps still on the old key: each copies
+    `.torq/server-key.pub` and runs `torq keys certify`. The old key stays in its
+    slot until `certify` finds that no statement names it. On Docker it rewrites
+    `.env` and stops: "Copy the folder, restart, then run `torq keys certify`".
 *   `torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
     [--message <m>] [--force] [--dry-run]`.
 *   `torq doctor`: same as `torq publish --dry-run`. It also prints
     `framework pin:` current, missing, not imported by the entry, or stale (the
     `// pinned:` header names other versions than the installed ones).
+*   `publish` and `doctor`, when `torq.json` has `signedAnswers`, refuse (naming
+    the fix) when: (1) the server's health has no `protocol` or one below 2;
+    (2) the server holds no current key, or health reports `serverKeyError`;
+    (3) the app's statement is missing or names a key the server does not hold
+    (`torq keys certify`); (4) `GET /v1/admin/binaries` reports binaries with
+    signed answers for the app and the installed `nitro-ui-torq` does not say
+    `"torq": { "protocol": 2 }` in its `package.json` (a package that is not
+    installed is a note, not a refusal). `--force` skips none of them.
+    `doctor` prints every problem and exits 1; with no server or no credential
+    it says so and exits 0. Neither signs a statement. A NitroUI release's
+    manifest carries no `framework`.
 *   `torq releases [--platform] [--channel] [--limit 20]`: a table of id,
     platform, created, rollout, state (live, paused or stopped), message.
 *   `torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop |
@@ -1410,7 +1475,8 @@ runs; a missing `target` means `cloudflare`.
         release on the channel and platform.
 *   `torq insights [--platform] [--channel] [--days 14]`: one table per release
     with columns day, downloaded, applied, active, failed, js_error, and a
-    failure-reason summary. Over the window it also prints, per release:
+    failure-reason summary. A release that has `answer_rejected` events also gets
+    a `rejected reasons` column, beside the failure reasons. Over the window it also prints, per release:
     *   **failure rate** = failed (excluding reason `incompatible`) / (applied +
         failed excluding `incompatible`). The `incompatible` count is shown on a
         separate line.

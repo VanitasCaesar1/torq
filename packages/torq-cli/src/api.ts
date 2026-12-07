@@ -187,6 +187,14 @@ export class AnnouncementsApi {
   }
 }
 
+/** One row of `GET /v1/admin/server-statements`: the latest statement an app uploaded, without its text. */
+export interface ServerStatementRow {
+  appId: string
+  seq: number
+  keyId: string
+  uploadedAt: string
+}
+
 /** A thin wrapper over the admin endpoints. */
 export class AdminApi {
   constructor(
@@ -244,6 +252,16 @@ export class AdminApi {
   async binaries(query: { appId: string; platform: Platform }): Promise<BinariesResponse['binaries']> {
     const params = new URLSearchParams(query)
     return (await this.call<BinariesResponse>(`/v1/admin/binaries?${params}`)).binaries
+  }
+
+  /** Every app's latest statement: its `seq` and the server key it names. */
+  async serverStatements(): Promise<ServerStatementRow[]> {
+    return (await this.call<{ statements: ServerStatementRow[] }>('/v1/admin/server-statements')).statements
+  }
+
+  /** Uploads an app's statement. Only the admin token may. The server refuses a key other than its current one. */
+  putServerStatement(appId: string, body: { statement: string; signature: string }): Promise<{ seq: number }> {
+    return this.call(`/v1/admin/server-statements/${encodeURIComponent(appId)}`, this.json('PUT', body))
   }
 
   async insights(query: {

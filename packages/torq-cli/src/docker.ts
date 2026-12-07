@@ -71,6 +71,9 @@ const MANAGED = [
   'TORQ_ADMIN_TOKEN',
   'TORQ_AUTH_SECRET',
   'TORQ_TRUST_PROXY',
+  'TORQ_SERVER_KEY_A',
+  'TORQ_SERVER_KEY_B',
+  'TORQ_SERVER_KEY_CURRENT',
   'RESEND_API_KEY',
 ] as const
 
@@ -91,6 +94,13 @@ export interface EnvInput {
   adminToken: string
   /** Kept from the last deploy: replacing it would end every member's session. */
   authSecret: string
+  /**
+   * The server key slots (protocol-v2.md): each the base64 of a PKCS #8 DER, and the letter of the current one. Each is
+   * optional, and an empty value counts as unset. They are private keys, so only `.env` ever holds them.
+   */
+  serverKeyA?: string
+  serverKeyB?: string
+  serverKeyCurrent?: string
   /** What the previous `.env` held, so a redeploy keeps the Resend key and any setting added by hand. */
   previous: Map<string, string>
 }
@@ -104,6 +114,9 @@ export function envFile(input: EnvInput): string {
     TORQ_ADMIN_TOKEN: input.adminToken,
     TORQ_AUTH_SECRET: input.authSecret,
     TORQ_TRUST_PROXY: '1',
+    TORQ_SERVER_KEY_A: input.serverKeyA ?? '',
+    TORQ_SERVER_KEY_B: input.serverKeyB ?? '',
+    TORQ_SERVER_KEY_CURRENT: input.serverKeyCurrent ?? '',
     RESEND_API_KEY: input.previous.get('RESEND_API_KEY') ?? '',
   }
   const lines = ['# Written by `torq deploy`. It holds secrets, so keep it private.']
@@ -111,5 +124,23 @@ export function envFile(input: EnvInput): string {
   const kept = [...input.previous].filter(([key]) => !(MANAGED as readonly string[]).includes(key))
   if (kept.length > 0) lines.push('', '# Added by hand')
   for (const [key, value] of kept) lines.push(`${key}=${value}`)
+  return `${lines.join('\n')}\n`
+}
+
+/**
+ * `.env` text with the given keys set: a line that already sets one is replaced in place, and a missing one is added at
+ * the end. Every other line stays as it is, so a hand-made setting survives.
+ */
+export function setEnvValues(text: string, values: Record<string, string>): string {
+  const pending = new Map(Object.entries(values))
+  const lines = text.split('\n').map((line) => {
+    const name = /^\s*([A-Za-z_][A-Za-z0-9_]*)=/.exec(line)?.[1]
+    if (name === undefined || !pending.has(name)) return line
+    const value = pending.get(name) as string
+    pending.delete(name)
+    return `${name}=${value}`
+  })
+  while (lines.at(-1) === '') lines.pop()
+  for (const [name, value] of pending) lines.push(`${name}=${value}`)
   return `${lines.join('\n')}\n`
 }

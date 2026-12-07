@@ -53,6 +53,8 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
     server,
     workerName: 'torq',
     ...(target === 'docker' ? { console: server as string, target } : {}),
+    signedAnswers: true,
+    minStatementSeq: 0,
   })
 
   const keys = await generateKeyPair()

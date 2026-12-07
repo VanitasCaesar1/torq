@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CLI_BIN, LOGS, WORK } from './paths'
+import type { LocalServer } from './server'
 import { must, run } from './util'
 
 export const NITRO_UI_VERSION = '0.3.0'
@@ -39,11 +40,17 @@ export async function prepareApp(): Promise<AppSource> {
   return { kind: 'app', root, how: `bunx create-nitro-ui@${NITRO_UI_VERSION}` }
 }
 
-/** `torq init`, then points torq.json at the local server (what `torq deploy` would do for a real one). */
-export async function initTorq(root: string, serverUrl: string): Promise<string> {
+/**
+ * `torq init`, then what `torq deploy` would do for a real server: points torq.json at the local one, copies the server
+ * key's public half to `.torq/server-key.pub`, and runs `torq keys certify`, so that `publish` and `doctor` find a
+ * statement for the app.
+ */
+export async function initTorq(root: string, server: LocalServer): Promise<string> {
   const out = await must(['bun', CLI_BIN, 'init'], { cwd: root })
   const path = join(root, 'torq.json')
   const config = JSON.parse(await Bun.file(path).text()) as Record<string, unknown>
-  await Bun.write(path, `${JSON.stringify({ ...config, server: serverUrl }, null, 2)}\n`)
+  await Bun.write(path, `${JSON.stringify({ ...config, server: server.url }, null, 2)}\n`)
+  await Bun.write(join(root, '.torq/server-key.pub'), `${server.serverKey}\n`)
+  await must(['bun', CLI_BIN, 'keys', 'certify'], { cwd: root, env: { TORQ_ADMIN_TOKEN: server.token } })
   return out.stdout
 }

@@ -6,7 +6,8 @@ import { readTorqConfig, writeTorqConfig } from '../src/config'
 import { runInit } from '../src/commands/init'
 import { runDeploy } from '../src/commands/deploy'
 import { runDockerDeploy } from '../src/commands/deploy-docker'
-import { DOCKER_DIR, caddyfile, composeYaml, parseEnvFile, parseServerUrl } from '../src/docker'
+import { DOCKER_DIR, caddyfile, composeYaml, envFile, parseEnvFile, parseServerUrl, setEnvValues } from '../src/docker'
+import { makeServerKey, readServerKeyPub, serverKeyPubOfSecret, writeServerKeyPub } from '../src/keys'
 import { makeApp, makeContext } from './helpers'
 
 const SERVER = 'https://torq.example.com'
@@ -135,6 +136,8 @@ test('deploy keeps target in torq.json and sets console to the server address', 
     workerName: 'torq',
     console: SERVER,
     target: 'docker',
+    signedAnswers: true,
+    minStatementSeq: 0,
   })
   await runDockerDeploy(ctx, {}, '0.1.0')
   expect(await Bun.file(join(root, 'torq.json')).json()).toEqual({
@@ -144,6 +147,8 @@ test('deploy keeps target in torq.json and sets console to the server address', 
     workerName: 'torq',
     console: SERVER,
     target: 'docker',
+    signedAnswers: true,
+    minStatementSeq: 0,
   })
 })
 
@@ -183,7 +188,7 @@ test('a fresh checkout refuses to make a token while a Torq server answers at th
   expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toMatch(/^[0-9a-f]{64}$/)
 })
 
-test('with a token at hand, deploy never asks the server and uses that token', async () => {
+test('with a token at hand, deploy asks the server only about its key and uses that token', async () => {
   const { root, ctx } = await dockerApp()
   const asked: string[] = []
   ctx.fetch = (async (url: string) => {
@@ -199,7 +204,8 @@ test('with a token at hand, deploy never asks the server and uses that token', a
   ctx.env.TORQ_ADMIN_TOKEN = 'ci-token'
   await runDockerDeploy(ctx, {}, '0.1.0')
   expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toBe('ci-token')
-  expect(asked).toEqual([])
+  // Only the key check asked, once: the first deploy found no key in .env. The second one holds it, so it asks nothing.
+  expect(asked).toEqual([`${SERVER}/v1/health`])
 })
 
 test('a token left in .env is kept and saved back to .torq/admin-token', async () => {
@@ -346,6 +352,8 @@ test('init --target cloudflare is the default and writes no target', async () =>
     channel: 'production',
     server: null,
     workerName: 'torq',
+    signedAnswers: true,
+    minStatementSeq: 0,
   })
 })
 
@@ -388,4 +396,140 @@ test('torq console email on Docker points at the .env file instead of wrangler',
   }
   expect(errors.join('\n')).toMatch(/\.torq\/docker\/\.env/)
   expect(errors.join('\n')).not.toContain('re_secretkey')
+})
+
+// ---- Server keys (protocol-v2.md) -------------------------------------------------------------------------------
+
+const KEY_NAMES = ['TORQ_SERVER_KEY_A', 'TORQ_SERVER_KEY_B', 'TORQ_SERVER_KEY_CURRENT'] as const
+
+test('a first Docker deploy makes the server key in slot A, writes its public half and says to run certify', async () => {
+  const { root, ctx, lines } = await dockerApp()
+  lines.length = 0
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const env = await envOf(root)
+  const secret = env.get('TORQ_SERVER_KEY_A') as string
+  expect(secret).toMatch(/^[A-Za-z0-9+/]+=*$/)
+  expect(env.get('TORQ_SERVER_KEY_B')).toBe('')
+  expect(env.get('TORQ_SERVER_KEY_CURRENT')).toBe('A')
+  expect(statSync(join(root, DOCKER_DIR, '.env')).mode & 0o777).toBe(0o600)
+  const pub = await readServerKeyPub(root)
+  expect(pub?.line).toBe((await serverKeyPubOfSecret(secret))?.line)
+
+  const text = lines.join('\n')
+  expect(text).toContain('Start the container, then run `torq keys certify`')
+  expect(text).toContain('<key>SignedAnswers</key>')
+  expect(text).toContain('<integer>0</integer>')
+  expect(text).not.toContain(secret)
+  expect((await readTorqConfig(root)).signedAnswers).toBe(true)
+  // It stops there: the container is not running, so nothing was signed and no statement was uploaded.
+  expect((await readTorqConfig(root)).minStatementSeq).toBe(0)
+})
+
+test('a Docker redeploy keeps the key slots and the public file as they are', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const first = await envOf(root)
+  const pub = await Bun.file(join(root, '.torq/server-key.pub')).text()
+  ctx.fetch = torqAnswers
+  await runDockerDeploy(ctx, {}, '0.2.0')
+  const second = await envOf(root)
+  for (const name of KEY_NAMES) expect(second.get(name)).toBe(first.get(name) as string)
+  expect(await Bun.file(join(root, '.torq/server-key.pub')).text()).toBe(pub)
+})
+
+test('a Docker deploy rewrites a missing .torq/server-key.pub from the key .env holds', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const pub = await Bun.file(join(root, '.torq/server-key.pub')).text()
+  const { rmSync } = await import('node:fs')
+  rmSync(join(root, '.torq/server-key.pub'))
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  expect(await Bun.file(join(root, '.torq/server-key.pub')).text()).toBe(pub)
+})
+
+test('a Docker deploy stops when .torq/server-key.pub names another key than .env holds', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const before = await envOf(root)
+  const other = await makeServerKey()
+  await writeServerKeyPub(root, other)
+  await expect(runDockerDeploy(ctx, {}, '0.1.0')).rejects.toThrow(/differs from the current server key/)
+  const after = await envOf(root)
+  for (const name of KEY_NAMES) expect(after.get(name)).toBe(before.get(name) as string)
+})
+
+test('with only one slot and no current set, a Docker deploy names that slot current', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const env = await envOf(root)
+  const key = env.get('TORQ_SERVER_KEY_A') as string
+  await Bun.write(
+    join(root, DOCKER_DIR, '.env'),
+    envFile({
+      version: '0.1.0',
+      domain: 'torq.example.com',
+      publicUrl: SERVER,
+      adminToken: env.get('TORQ_ADMIN_TOKEN') as string,
+      authSecret: env.get('TORQ_AUTH_SECRET') as string,
+      serverKeyB: key,
+      previous: new Map(),
+    }),
+  )
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const after = await envOf(root)
+  expect(after.get('TORQ_SERVER_KEY_B')).toBe(key)
+  expect(after.get('TORQ_SERVER_KEY_A')).toBe('')
+  expect(after.get('TORQ_SERVER_KEY_CURRENT')).toBe('B')
+})
+
+test('a Docker deploy with no key slot stops when a server at the address already holds a key', async () => {
+  const { root, ctx } = await dockerApp()
+  await Bun.write(join(root, '.torq/admin-token'), 'copied-token\n')
+  ctx.fetch = (async () =>
+    Response.json({ ok: true, version: '0.2.0', protocol: 2, serverKey: 'abcd1234:AAAA' })) as unknown as typeof fetch
+  await expect(runDockerDeploy(ctx, {}, '0.2.0')).rejects.toThrow(
+    /Copy \.torq\/docker\/\.env and \.torq\/server-key\.pub from the repo that deployed this server/,
+  )
+  expect(await Bun.file(join(root, DOCKER_DIR, '.env')).exists()).toBe(false)
+  expect(await Bun.file(join(root, '.torq/server-key.pub')).exists()).toBe(false)
+
+  // A server with no key (an older one, or none) does not stop it.
+  ctx.fetch = torqAnswers
+  await runDockerDeploy(ctx, {}, '0.2.0')
+  expect((await envOf(root)).get('TORQ_SERVER_KEY_CURRENT')).toBe('A')
+})
+
+test('envFile writes the key names, empty when unset, and an empty value counts as unset', async () => {
+  const base = {
+    version: '1',
+    domain: 'd',
+    publicUrl: 'https://d',
+    adminToken: 't',
+    authSecret: 's',
+    previous: new Map(),
+  }
+  const none = parseEnvFile(envFile(base))
+  for (const name of KEY_NAMES) expect(none.get(name)).toBe('')
+  const some = parseEnvFile(envFile({ ...base, serverKeyA: 'AAA', serverKeyCurrent: 'A' }))
+  expect([some.get('TORQ_SERVER_KEY_A'), some.get('TORQ_SERVER_KEY_B'), some.get('TORQ_SERVER_KEY_CURRENT')]).toEqual([
+    'AAA',
+    '',
+    'A',
+  ])
+  // The managed names are not repeated under "Added by hand" when the previous file held them.
+  const text = envFile({
+    ...base,
+    previous: new Map([
+      ['TORQ_SERVER_KEY_A', 'OLD'],
+      ['X', '1'],
+    ]),
+  })
+  expect(text.match(/TORQ_SERVER_KEY_A=/g)).toHaveLength(1)
+  expect(text).toContain('# Added by hand\nX=1')
+})
+
+test('setEnvValues replaces a line in place, adds a missing one, and leaves other lines alone', () => {
+  const text = '# note\nA=1\n\nB=2\nC=3\n'
+  expect(setEnvValues(text, { B: '', D: '4' })).toBe('# note\nA=1\n\nB=\nC=3\nD=4\n')
+  expect(setEnvValues('A=1', { A: '2' })).toBe('A=2\n')
 })

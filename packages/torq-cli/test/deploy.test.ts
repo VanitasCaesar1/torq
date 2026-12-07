@@ -15,21 +15,27 @@ import {
   type WranglerRunner,
 } from '../src/commands/deploy'
 import { runInit } from '../src/commands/init'
+import { makeServerKey, readServerKeyPub, serverKeyPubOfSecret, writeServerKeyPub } from '../src/keys'
+import { cloudFetch, newCloud, type Cloud } from './cloud'
 import { makeApp, makeContext } from './helpers'
 
 type Health = (url: string) => Response | Promise<Response>
+
+// The fake deployment of the current test: its device Worker's secrets answer health and the statement routes.
+let cloud: Cloud = newCloud()
 
 /** An app with `torq init` run, a fake bundled server (schema 2 unless told otherwise) and a fake /v1/health. */
 async function setup(options: { migrations?: string[]; health?: Health } = {}) {
   const root = await makeApp({ name: 'MyApp' })
   const base = makeContext(root)
   const fetched: string[] = []
-  const health: Health = options.health ?? (() => Promise.reject(new Error('no request expected')))
+  cloud = newCloud()
+  const answer = cloudFetch(cloud, { health: options.health })
   const ctx = {
     ...base.ctx,
-    fetch: (async (input: string | URL | Request) => {
+    fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       fetched.push(String(input))
-      return health(String(input))
+      return answer(input, init)
     }) as typeof fetch,
   }
   await runInit(ctx)
@@ -78,9 +84,14 @@ function fakeWrangler(
 ): WranglerRunner {
   let databases: { name: string; uuid: string }[] = []
   const secrets = {
-    device: new Set<string>(options.secrets?.device),
+    device: {
+      add: (name: string, value = '') => void cloud.device.set(name, value),
+      has: (name: string) => cloud.device.has(name),
+      names: () => [...cloud.device.keys()],
+    },
     console: new Set<string>(options.secrets?.console),
   }
+  for (const name of options.secrets?.device ?? []) secrets.device.add(name)
   return async (args, { cwd, stdin }) => {
     calls.push({ args, stdin, cwd })
     const isConsole = cwd.endsWith('.torq/console')
@@ -95,21 +106,23 @@ function fakeWrangler(
       if (options.domain) return ok('Deployed\n  torq.example.com (custom domain)\n')
       return ok(`Deployed\n  https://${isConsole ? 'torq-console' : 'torq'}.someone.workers.dev\n`)
     }
-    const names = isConsole ? secrets.console : secrets.device
     if (args[0] === 'secret' && args[1] === 'list') {
       const listed = options.list?.[isConsole ? 'console' : 'device']
       if (listed === 'missing') {
         return { code: 1, stdout: '', stderr: 'This Worker does not exist on your account. [code: 10007]' }
       }
       if (listed === 'broken') return { code: 1, stdout: '', stderr: 'API error 9109' }
-      return ok(JSON.stringify([...names].map((name) => ({ name, type: 'secret_text' }))))
+      const listedNames = isConsole ? [...secrets.console] : secrets.device.names()
+      return ok(JSON.stringify(listedNames.map((name) => ({ name, type: 'secret_text' }))))
     }
     if (args[0] === 'secret' && args[1] === 'put' && args[2]) {
       if (args[2] === 'TORQ_ADMIN_TOKEN' && options.failAdminPut === (isConsole ? 'console' : 'device')) {
         return { code: 1, stdout: '', stderr: 'put failed' }
       }
-      names.add(args[2])
+      if (isConsole) secrets.console.add(args[2])
+      else secrets.device.add(args[2], (stdin ?? '').trim())
     }
+    if (args[0] === 'secret' && args[1] === 'delete' && args[2] && !isConsole) cloud.device.delete(args[2])
     return ok()
   }
 }
@@ -135,6 +148,9 @@ test('deploy creates resources, deploys both Workers in order and prints both bl
     '.torq/server: secret put TORQ_ADMIN_TOKEN',
     '.torq/console: secret put TORQ_ADMIN_TOKEN',
     '.torq/console: secret put TORQ_AUTH_SECRET',
+    '.torq/server: secret list --format json',
+    '.torq/server: secret put TORQ_SERVER_KEY_A',
+    '.torq/server: secret put TORQ_SERVER_KEY_CURRENT',
   ])
   const token = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
   expect(token).toMatch(/^[0-9a-f]{64}$/)
@@ -201,8 +217,12 @@ test('deploy points at `torq console claim` without asking the server, so a fail
   // The line comes right after the console address, before the config blocks.
   expect(text.indexOf('Console: ')).toBeLessThan(text.indexOf('torq console claim'))
   expect(text.indexOf('torq console claim')).toBeLessThan(text.indexOf('Add this to Info.plist'))
-  // A first deploy makes no request at all (no health check, nothing for the hint).
-  expect(fetched).toEqual([])
+  // A first deploy asks the server only about its key: health, then the app's statement. Nothing for the hint.
+  expect(fetched).toEqual([
+    'https://torq.someone.workers.dev/v1/health',
+    'https://torq.someone.workers.dev/v1/health',
+    'https://torq.someone.workers.dev/v1/admin/server-statements/myapp',
+  ])
 })
 
 test('deploy lists every public key in both blocks, with no warning for a third', async () => {
@@ -269,7 +289,10 @@ test('deploy reuses existing resources and the existing admin token, and keeps c
   expect(keys.some((c) => c.startsWith('d1 create') || c.startsWith('r2 bucket create'))).toBe(false)
   expect(keys).not.toContain('secret put TORQ_AUTH_SECRET')
   expect((await Bun.file(join(root, '.torq/admin-token')).text()).trim()).toBe('kept')
-  expect(await Bun.file(join(root, 'torq.json')).json()).toEqual(afterFirst)
+  // Each deploy certifies the app again, so only `minStatementSeq` moves.
+  const afterSecond = await Bun.file(join(root, 'torq.json')).json()
+  expect(afterSecond.minStatementSeq).toBeGreaterThan(afterFirst.minStatementSeq)
+  expect({ ...afterSecond, minStatementSeq: 0 }).toEqual({ ...afterFirst, minStatementSeq: 0 })
   expect(afterFirst.console).toBe('https://torq-console.someone.workers.dev')
 })
 
@@ -315,8 +338,8 @@ test("a token on hand is stored on both Workers, and only the console's secrets 
   const run = fakeWrangler(calls, { secrets: { device: ['TORQ_ADMIN_TOKEN'], console: ['TORQ_ADMIN_TOKEN'] } })
   await runDeploy(ctx, { run, server })
   expect(adminPuts(calls).map((c) => c.stdin)).toEqual(['kept', 'kept'])
-  // One `secret list` serves the admin check and TORQ_AUTH_SECRET.
-  expect(listed(calls)).toEqual(['console'])
+  // One `secret list` serves the admin check and TORQ_AUTH_SECRET. The device Worker's is read for its key slots.
+  expect(listed(calls)).toEqual(['console', 'device'])
   expect((await Bun.file(join(root, '.torq/admin-token')).text()).trim()).toBe('kept')
 })
 
@@ -416,7 +439,7 @@ test('--rotate-admin-token replaces the file and both secrets, and never lists t
     ['.torq/server', token],
     ['.torq/console', token],
   ])
-  expect(listed(calls)).toEqual(['console'])
+  expect(listed(calls)).toEqual(['console', 'device'])
   expect(lines.join('\n')).toContain('Rotated the admin token on both Workers')
   expect(lines.join('\n')).not.toContain(token)
 })
@@ -523,7 +546,12 @@ test('deploy refuses to replace a newer server, and --force allows it', async ()
   const { lines } = makeContext(root)
   await runDeploy({ ...ctx, out: (line) => lines.push(line) }, { run: fakeWrangler(calls), server }, { force: true })
   expect(calls.length).toBeGreaterThan(0)
-  expect(fetched).toHaveLength(1)
+  // Only the key check asks the server now: health twice and the statement, but no schema check.
+  expect(fetched.slice(1)).toEqual([
+    'https://torq.someone.workers.dev/v1/health',
+    'https://torq.someone.workers.dev/v1/health',
+    'https://torq.someone.workers.dev/v1/admin/server-statements/myapp',
+  ])
   expect(lines.join('\n')).toContain('--force')
 })
 
@@ -545,7 +573,12 @@ test('deploy allows an equal or older server, and counts a v4.1 server with no s
 test('deploy skips the version check on a first deploy', async () => {
   const { ctx, server, fetched } = await setup()
   await runDeploy(ctx, { run: fakeWrangler(), server })
-  expect(fetched).toEqual([])
+  // The server is new, so only the key check asks it: health twice and the statement.
+  expect(fetched.map((url) => new URL(url).pathname)).toEqual([
+    '/v1/health',
+    '/v1/health',
+    '/v1/admin/server-statements/myapp',
+  ])
 })
 
 test('deploy stops with the --force hint when the server cannot be checked', async () => {
@@ -614,6 +647,157 @@ test('config blocks', () => {
   const config = { appId: 'a', channel: 'c', server: null, workerName: 'torq' }
   expect(infoPlistBlock(config, 'https://s', ['k1:AAA', 'k2:BBB'])).toContain('<string>k2:BBB</string>')
   expect(androidManifestBlock(config, 'https://s', ['k1:AAA', 'k2:BBB'])).toContain('android:value="k1:AAA,k2:BBB"')
+  // Without signedAnswers the blocks are what they were before protocol v2.
+  expect(infoPlistBlock(config, 'https://s', ['k1:AAA'])).not.toContain('SignedAnswers')
+  expect(androidManifestBlock(config, 'https://s', ['k1:AAA'])).not.toContain('SIGNED_ANSWERS')
+  const signed = { ...config, signedAnswers: true, minStatementSeq: 1796000000 }
+  expect(infoPlistBlock(signed, 'https://s', ['k1:AAA'])).toContain(
+    '  </array>\n  <key>SignedAnswers</key>\n  <true/>\n  <key>MinStatementSeq</key>\n  <integer>1796000000</integer>\n</dict>',
+  )
+  const android = androidManifestBlock(signed, 'https://s', ['k1:AAA'])
+  expect(android).toContain('<meta-data android:name="dev.torq.SIGNED_ANSWERS" android:value="true" />')
+  expect(android).toContain('<meta-data android:name="dev.torq.MIN_STATEMENT_SEQ" android:value="1796000000" />')
+})
+
+test('torq.json carries signedAnswers and minStatementSeq, and refuses bad values', async () => {
+  const { root } = await setup()
+  const config = await readTorqConfig(root)
+  expect(config).toMatchObject({ signedAnswers: true, minStatementSeq: 0 })
+  const bad = async (patch: object) => {
+    await Bun.write(join(root, 'torq.json'), JSON.stringify({ ...config, ...patch }))
+    return readTorqConfig(root)
+  }
+  await expect(bad({ signedAnswers: 'yes' })).rejects.toThrow(/signedAnswers must be true or false/)
+  await expect(bad({ minStatementSeq: -1 })).rejects.toThrow(/minStatementSeq must be an integer/)
+  await expect(bad({ minStatementSeq: 1.5 })).rejects.toThrow(/minStatementSeq must be an integer/)
+  await expect(bad({ minStatementSeq: 2 ** 31 })).rejects.toThrow(/minStatementSeq must be an integer/)
+  // An app from before 0.2 has neither field, and reads back without them.
+  const { signedAnswers: _a, minStatementSeq: _m, ...old } = config
+  await Bun.write(join(root, 'torq.json'), JSON.stringify(old))
+  expect(await readTorqConfig(root)).toEqual(old)
+})
+
+const SLOT_A = 'TORQ_SERVER_KEY_A'
+const KEY_PUTS = (calls: Call[]) => calls.filter((c) => c.args.join(' ').startsWith('secret put TORQ_SERVER_KEY'))
+
+test('a first deploy creates the server key in slot A, writes its public half and certifies the app', async () => {
+  const { root, ctx, lines, server } = await setup()
+  const calls: Call[] = []
+  await runDeploy(ctx, { run: fakeWrangler(calls), server })
+
+  const puts = KEY_PUTS(calls)
+  expect(puts.map((c) => [c.args[2], rel(root, c.cwd)])).toEqual([
+    [SLOT_A, '.torq/server'],
+    ['TORQ_SERVER_KEY_CURRENT', '.torq/server'],
+  ])
+  expect(puts[1]?.stdin).toBe('A')
+  const secret = puts[0]?.stdin as string
+  expect(secret).toMatch(/^[A-Za-z0-9+/]+=*$/)
+  const pub = await readServerKeyPub(root)
+  expect(pub?.line).toBe((await serverKeyPubOfSecret(secret))?.line)
+  expect(cloud.statements.get('myapp')?.keyId).toBe(pub?.keyId)
+  const config = await readTorqConfig(root)
+  expect(config.signedAnswers).toBe(true)
+  expect(config.minStatementSeq).toBe(cloud.statements.get('myapp')?.seq as number)
+
+  const text = lines.join('\n')
+  expect(text).toContain(`Created the server key ${pub?.keyId} in slot A`)
+  expect(text).toContain('<key>SignedAnswers</key>')
+  expect(text).toContain(`<integer>${config.minStatementSeq}</integer>`)
+  expect(text).toContain('android:name="dev.torq.SIGNED_ANSWERS" android:value="true"')
+  expect(text).toContain(`android:name="dev.torq.MIN_STATEMENT_SEQ" android:value="${config.minStatementSeq}"`)
+  expect(text).toContain('Devices check the server')
+  // The private half is kept nowhere else: not in output, arguments, torq.json or any file the deploy wrote.
+  expect(text).not.toContain(secret)
+  expect(calls.some((c) => c.args.some((arg) => arg.includes(secret)))).toBe(false)
+  for (const file of readdirSync(join(root, '.torq'), { recursive: true, withFileTypes: true })) {
+    if (file.isFile() && !file.name.endsWith('private-key.pem')) {
+      expect(readFileSync(join(file.parentPath, file.name), 'utf8')).not.toContain(secret)
+    }
+  }
+})
+
+test('a redeploy never replaces the server key: both secrets and .torq/server-key.pub stay as they are', async () => {
+  const { root, ctx, server } = await setup()
+  const run = fakeWrangler()
+  await runDeploy(ctx, { run, server })
+  const secrets = new Map(cloud.device)
+  const pub = await Bun.file(join(root, '.torq/server-key.pub')).text()
+  const calls: Call[] = []
+  await runDeploy(ctx, { run: fakeWrangler(calls), server })
+  expect(KEY_PUTS(calls)).toEqual([])
+  expect(cloud.device.get(SLOT_A)).toBe(secrets.get(SLOT_A))
+  expect(await Bun.file(join(root, '.torq/server-key.pub')).text()).toBe(pub)
+})
+
+test('with a slot set and no TORQ_SERVER_KEY_CURRENT, deploy sets it to that slot and keeps the key', async () => {
+  const { root, ctx, lines, server } = await setup()
+  const key = await makeServerKey()
+  await writeServerKeyPub(root, key)
+  cloud.device.set('TORQ_SERVER_KEY_B', key.secret)
+  const calls: Call[] = []
+  await runDeploy(ctx, { run: fakeWrangler(calls), server })
+  expect(KEY_PUTS(calls).map((c) => [c.args[2], c.stdin])).toEqual([['TORQ_SERVER_KEY_CURRENT', 'B']])
+  expect(cloud.device.get('TORQ_SERVER_KEY_B')).toBe(key.secret)
+  expect(cloud.device.has(SLOT_A)).toBe(false)
+  expect(lines.join('\n')).toContain('Set TORQ_SERVER_KEY_CURRENT to B')
+  expect(cloud.statements.get('myapp')?.keyId).toBe(key.keyId)
+})
+
+test('with both slots set and no TORQ_SERVER_KEY_CURRENT, deploy stops with the two commands that fix it', async () => {
+  const { ctx, server } = await setup()
+  cloud.device.set(SLOT_A, (await makeServerKey()).secret)
+  cloud.device.set('TORQ_SERVER_KEY_B', (await makeServerKey()).secret)
+  const calls: Call[] = []
+  await expect(runDeploy(ctx, { run: fakeWrangler(calls), server })).rejects.toThrow(
+    /Both server key slots are set but TORQ_SERVER_KEY_CURRENT is not[\s\S]*echo A \|[\s\S]*echo B \|/,
+  )
+  expect(KEY_PUTS(calls)).toEqual([])
+  expect(cloud.statements.size).toBe(0)
+})
+
+test('deploy stops when .torq/server-key.pub is missing or is not the server key', async () => {
+  const COPY = 'Copy .torq/server-key.pub from the repo that deployed this server'
+  const key = await makeServerKey()
+  for (const local of [null, await makeServerKey()]) {
+    const { root, ctx, server } = await setup()
+    cloud.device.set(SLOT_A, key.secret)
+    cloud.device.set('TORQ_SERVER_KEY_CURRENT', 'A')
+    if (local) await writeServerKeyPub(root, local)
+    const calls: Call[] = []
+    await expect(runDeploy(ctx, { run: fakeWrangler(calls), server })).rejects.toThrow(COPY)
+    expect(KEY_PUTS(calls)).toEqual([])
+    expect(cloud.uploads).toEqual([])
+    expect(cloud.device.get(SLOT_A)).toBe(key.secret)
+  }
+})
+
+test('deploy marks an app from before 0.2 as signedAnswers, and keeps an explicit false', async () => {
+  for (const explicit of [undefined, false] as const) {
+    const { root, ctx, lines, server } = await setup()
+    const { signedAnswers: _a, minStatementSeq: _m, ...old } = await readTorqConfig(root)
+    await writeTorqConfig(root, explicit === undefined ? old : { ...old, signedAnswers: explicit })
+    lines.length = 0
+    await runDeploy(ctx, { run: fakeWrangler(), server })
+    const config = await readTorqConfig(root)
+    expect(config.signedAnswers).toBe(explicit ?? true)
+    const text = lines.join('\n')
+    if (explicit === undefined) {
+      expect(text).toContain('Set "signedAnswers": true in torq.json.')
+      expect(text).toContain('<key>SignedAnswers</key>')
+    } else {
+      expect(text).toContain('"signedAnswers" is false in torq.json')
+      expect(text).not.toContain('SignedAnswers')
+      expect(text).not.toContain('SIGNED_ANSWERS')
+    }
+  }
+})
+
+test('deploy refuses when the server does not report the new key in time', async () => {
+  const { ctx, server } = await setup()
+  // A Worker whose secrets never reach health: the fake answers as a server with no key.
+  ctx.fetch = cloudFetch(newCloud())
+  await expect(runDeploy(ctx, { run: fakeWrangler(), server })).rejects.toThrow(/does not report the new key yet/)
 })
 
 test('a Cloudflare deploy keeps target in torq.json', async () => {

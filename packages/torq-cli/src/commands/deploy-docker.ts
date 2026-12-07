@@ -5,6 +5,7 @@ import { findAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqC
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { DOCKER_DIR, caddyfile, cliVersion, composeYaml, envFile, parseEnvFile, parseServerUrl } from '../docker'
+import { makeServerKey, readServerKeyPub, serverKeyPubOfSecret, writeServerKeyPub } from '../keys'
 import { androidManifestBlock, infoPlistBlock } from '../native-blocks'
 
 /**
@@ -40,17 +41,19 @@ export async function runDockerDeploy(
   const adminToken = await adminTokenFor(ctx, root, origin, previous, rotate)
   // The session secret is made once. A redeploy keeps it, because a new one would end every member's session.
   const authSecret = previous.get('TORQ_AUTH_SECRET') || randomBytes(32).toString('base64url')
+  const keys = await serverKeysFor(ctx, root, origin, previous)
 
   await Bun.write(join(dir, 'compose.yaml'), composeYaml())
   await Bun.write(join(dir, 'Caddyfile'), caddyfile())
   // Bun.write ignores `mode`, so node:fs writes the file owner-only, and chmod covers a file that already existed.
-  await writeFile(envPath, envFile({ version, domain, publicUrl: origin, adminToken, authSecret, previous }), {
+  await writeFile(envPath, envFile({ version, domain, publicUrl: origin, adminToken, authSecret, ...keys, previous }), {
     mode: 0o600,
   })
   await chmod(envPath, 0o600)
 
   // One process serves both, so the console is at the same address.
-  const updated = { ...config, server: origin, console: origin }
+  // An app set up before 0.2 has no `signedAnswers`: it gets `true`. An explicit `false` is an opt-out that stays.
+  const updated = { ...config, server: origin, console: origin, signedAnswers: config.signedAnswers ?? true }
   await writeTorqConfig(root, updated)
 
   const publicKeys = await readPublicKeys(root)
@@ -75,13 +78,79 @@ export async function runDockerDeploy(
   ctx.out(`  scp -r ${DOCKER_DIR} user@host:torq`)
   ctx.out("  ssh user@host 'cd torq && docker compose up -d'")
   ctx.out(
-    '\nThe folder holds the admin token, so copy it over a channel you trust. Run `torq deploy` again after a CLI update, copy the folder, and run `docker compose up -d`.',
+    '\nThe folder holds the admin token and the server keys, so copy it over a channel you trust. Run `torq deploy` again after a CLI update, copy the folder, and run `docker compose up -d`.',
   )
   ctx.out('\nOnce it is running, if no one owns the console yet, run `torq console claim` to set the owner.')
   ctx.out('\nAdd this to Info.plist:\n')
   ctx.out(infoPlistBlock(updated, origin, publicKeys))
   ctx.out('\nAdd this inside <application> in AndroidManifest.xml:\n')
   ctx.out(androidManifestBlock(updated, origin, publicKeys))
+  ctx.out(
+    "\nStart the container, then run `torq keys certify`. It signs this app's statement for the server key and prints the native config again, with MinStatementSeq.",
+  )
+}
+
+/**
+ * The server key slots for `.env` (protocol-v2.md, "CLI", `deploy` on Docker). A `.env` that holds a slot keeps its slots
+ * as they are. With none, a server that already answers with a key is another checkout's: copy its folder. Otherwise a
+ * new key goes in slot A. A missing `.torq/server-key.pub` is written from the key `.env` holds; a different one stops the deploy.
+ */
+async function serverKeysFor(
+  ctx: Context,
+  root: string,
+  origin: string,
+  previous: Map<string, string>,
+): Promise<{ serverKeyA?: string; serverKeyB?: string; serverKeyCurrent?: string }> {
+  let a = previous.get('TORQ_SERVER_KEY_A') ?? ''
+  const b = previous.get('TORQ_SERVER_KEY_B') ?? ''
+  let current = previous.get('TORQ_SERVER_KEY_CURRENT') ?? ''
+  if (a === '' && b === '') {
+    if (await serverReportsKey(ctx, origin)) {
+      throw new CliError(
+        `The server at ${origin} already holds a server key. ` +
+          'Copy .torq/docker/.env and .torq/server-key.pub from the repo that deployed this server',
+      )
+    }
+    const key = await makeServerKey()
+    await writeServerKeyPub(root, key)
+    ctx.out(`Created the server key ${key.keyId} in slot A of .torq/docker/.env and wrote .torq/server-key.pub`)
+    a = key.secret
+    current = 'A'
+  } else {
+    if (current !== 'A' && current !== 'B') {
+      if (a !== '' && b !== '') {
+        throw new CliError(
+          'Both server key slots are set in .torq/docker/.env but TORQ_SERVER_KEY_CURRENT is not. Set it to A or B and run `torq deploy` again',
+        )
+      }
+      current = a !== '' ? 'A' : 'B'
+    }
+    const held = await serverKeyPubOfSecret(current === 'A' ? a : b)
+    const local = await readServerKeyPub(root)
+    if (held && !local) {
+      // The public half comes from the private key in this repo's own .env, never from the network.
+      await writeServerKeyPub(root, held)
+      ctx.out(`Wrote .torq/server-key.pub for the server key ${held.keyId} in .torq/docker/.env`)
+    } else if (held && local && local.line !== held.line) {
+      throw new CliError(
+        '.torq/server-key.pub differs from the current server key in .torq/docker/.env. ' +
+          'Copy both from the repo that deployed this server, or run `torq keys rotate-server` there',
+      )
+    }
+  }
+  return { serverKeyA: a, serverKeyB: b, serverKeyCurrent: current }
+}
+
+/** True when `/v1/health` at the address reports a server key. A failed or slow request is false. */
+async function serverReportsKey(ctx: Context, origin: string): Promise<boolean> {
+  try {
+    const response = await ctx.fetch(`${origin}/v1/health`, { signal: AbortSignal.timeout(5000) })
+    if (!response.ok) return false
+    const body = (await response.json()) as { serverKey?: unknown } | null
+    return typeof body?.serverKey === 'string' && body.serverKey !== ''
+  } catch {
+    return false
+  }
 }
 
 /**

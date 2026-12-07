@@ -12,6 +12,10 @@ export interface TorqConfig {
   console?: string
   /** Where the server runs. Missing means `cloudflare`. */
   target?: DeployTarget
+  /** The app's binaries accept only launch answers the server signed (protocol v2). Missing means an app from before 0.2. */
+  signedAnswers?: boolean
+  /** The `seq` of the last statement this app signed, or 0 before the first. It goes into the native config. */
+  minStatementSeq?: number
 }
 
 export type DeployTarget = 'cloudflare' | 'docker'
@@ -24,6 +28,9 @@ export interface AppJson {
 }
 
 const SLUG = /^[a-z0-9-]{1,64}$/
+
+/** The largest `seq` a statement can carry: it has to fit Android's integer meta-data. */
+export const MAX_STATEMENT_SEQ = 2 ** 31 - 1
 
 /** The nearest folder at or above `cwd` that holds `app.json`. */
 export function findAppRoot(cwd: string): string {
@@ -56,7 +63,7 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   const file = Bun.file(torqJsonPath(root))
   if (!(await file.exists())) throw new CliError('torq.json not found. Run `torq init` first')
   const raw = (await file.json()) as Record<string, unknown>
-  const { appId, channel, server, workerName, console: consoleUrl, target } = raw
+  const { appId, channel, server, workerName, console: consoleUrl, target, signedAnswers, minStatementSeq } = raw
   if (typeof appId !== 'string' || !SLUG.test(appId)) throw new CliError('torq.json: appId must match [a-z0-9-]{1,64}')
   if (typeof channel !== 'string' || !SLUG.test(channel)) {
     throw new CliError('torq.json: channel must match [a-z0-9-]{1,64}')
@@ -69,6 +76,18 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   if (target !== undefined && target !== 'cloudflare' && target !== 'docker') {
     throw new CliError('torq.json: target must be "cloudflare" or "docker"')
   }
+  if (signedAnswers !== undefined && typeof signedAnswers !== 'boolean') {
+    throw new CliError('torq.json: signedAnswers must be true or false')
+  }
+  if (
+    minStatementSeq !== undefined &&
+    (typeof minStatementSeq !== 'number' ||
+      !Number.isInteger(minStatementSeq) ||
+      minStatementSeq < 0 ||
+      minStatementSeq > MAX_STATEMENT_SEQ)
+  ) {
+    throw new CliError('torq.json: minStatementSeq must be an integer from 0 to 2147483647')
+  }
   return {
     appId,
     channel,
@@ -76,6 +95,8 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
     workerName,
     ...(consoleUrl ? { console: consoleUrl.replace(/\/+$/, '') } : {}),
     ...(target ? { target } : {}),
+    ...(signedAnswers !== undefined ? { signedAnswers } : {}),
+    ...(minStatementSeq !== undefined ? { minStatementSeq } : {}),
   }
 }
 
