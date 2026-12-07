@@ -1,8 +1,8 @@
 # Torq protocol v2: signed launch answers and a framework field
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** In Review
-*   **Version:** 0.6 (draft, after the Stage 9 re-audit)
+*   **Status:** Implemented
+*   **Version:** 1.0 (matches the shipped code, PRs #77 to #81)
 *   **Date:** 2026-12-07
 
 --------------------------------------------------------------------------------
@@ -141,8 +141,9 @@ compatibility break.
     no URL from them. They reach only the user who sent that report, through its reply token. Signing them is listed
     under Future Improvements.
 *   **Signing a 413 or a 5xx.** The launch handler has no body limit of its own, so a 413 comes from the platform before
-    the handler runs. A 5xx comes from the platform or from the router's catch-all for a handler that threw. The device
-    keeps its events for both, as it does today.
+    the handler runs. A 5xx comes from the platform or from the router's catch-all for a handler that threw. A binary
+    with signed answers keeps its events for both, so a forged 413 cannot drop them. Without signed answers the SDK acts
+    as it does today: it keeps them on a 5xx and drops them on a 413.
 *   **Protecting Torq from its own JavaScript.** The SDK's JavaScript is part of the trusted app. The native module does
     the cryptography, but it does not stop JavaScript from skipping the check (Alternative J).
 
@@ -318,7 +319,8 @@ JavaScript acts only on a verified answer
 The JavaScript half of the SDK sends the request, as today. The native module does the cryptography.
 
 *   **Which request to send.** JavaScript ships inside updates, so an update built with the v2 SDK can run on a v1
-    binary. JavaScript decides inside a `try`: the binary is v2 only if `typeof native.newLaunchNonce === 'function'`.
+    binary. JavaScript decides inside a `try`: the binary is v2 only if both `newLaunchNonce` and `verifyLaunchAnswer` are
+    functions.
     A throw counts as v1.
     *   On a v1 binary, it sends a v1 request (no `nonce`) and acts on the unsigned answer exactly as the v1 SDK does.
         That is safe, because a v1 binary has no signed answers.
@@ -470,7 +472,10 @@ The JavaScript half of the SDK sends the request, as today. The native module do
         If a server answers with a `serverKey`, it stops: "Copy .torq/docker/.env and .torq/server-key.pub from the
         repo that deployed this server". Otherwise it writes a key to slot `A`, sets `TORQ_SERVER_KEY_CURRENT=A`, and
         writes `.torq/server-key.pub`.
-    *   **A key slot in `.env`.** It keeps the slots as they are.
+    *   **A key slot in `.env`.** It keeps the slots as they are. If exactly one slot is set and
+        `TORQ_SERVER_KEY_CURRENT` is missing, it sets it to that slot. A missing `.torq/server-key.pub` is written from
+        the current slot's key, which is local, so nothing is taken from the network. A `.torq/server-key.pub` that names
+        another key stops it.
     *   **Either way,** it ends with "Start the container, then run `torq keys certify`" and exits 0, so CI's `docker`
         job and the pack smoke keep passing. It sets `signedAnswers` as on Cloudflare.
     *   It uses `docker.ts`'s `parseEnvFile` and `envFile`, with the three names added to `MANAGED`.
@@ -689,7 +694,8 @@ The JavaScript half of the SDK sends the request, as today. The native module do
     *   The cloudflare-only cost test asserts that the statement read reads one row.
     *   On the device, each launch costs one SHA-256 of about 2 KB and two P-256 verifies (the statement and the
         answer). Both run off the UI thread, like the existing launch work.
-    *   `worker.js` stays within the budget in `scripts/size-check.ts`: the size at f91b853, plus 12 KB.
+    *   `worker.js` stays within the budget in `scripts/size-check.ts`: the size at f91b853, plus 12 KB, plus 7 KB for
+        protocol v2. The earlier 12 KB were used up before this change, and v2 added about 7 KB (35,030 bytes in all).
 *   **Rollout & Rollback.**
     *   The maintainers publish `torq-cli` and `nitro-ui-torq` 0.2.
     *   Each developer then deploys the v2 server and certifies each app, upgrades the SDK and publishes, and makes store
@@ -1066,7 +1072,8 @@ smoke:pack`.
     *   **Android.** The Kotlin tests use a real 10-digit `MIN_STATEMENT_SEQ` in the parsing they compile. *Not
         verified:* `TorqConfig.kt`'s meta-data read, which the JVM test build does not compile. It already reads
         values with `toString()`, which keeps an integer exact.
-    *   **Regenerated state vectors.** The state vectors are regenerated for the new field.
+    *   **State vectors.** `statementSeq` is left out of the state while it is 0, so the existing state vectors did not
+        change and were not regenerated. `launch-answer.json` covers the new field.
 
 #### 26. `packages/nitro-ui-torq/test/launch.test.ts`, `test/fakes.ts` (Modify)
 
