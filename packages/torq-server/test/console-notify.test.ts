@@ -1,6 +1,7 @@
 import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DUE_SQL, SEND_LIMIT } from '../src/checks/notify'
+import { slackBody, testNotice } from '../src/notify/message'
 import { dryRunResponse, runChecks } from '../src/checks/run'
 import { browserCall, seedMember } from './console-helpers'
 import { auditRows, clearChecks, counting, counts, itemOf, itemsOf, markPruned, release, run } from './checks-helpers'
@@ -540,7 +541,7 @@ describe('the dry run', () => {
 })
 
 describe('what a run costs with notifications', () => {
-  it('stays within 13 queries and 22 subrequests, sending 20 messages at most and the rest next run', async () => {
+  it('stays within 14 queries and 22 subrequests, sending 20 messages at most and the rest next run', async () => {
     for (let i = 0; i < 4; i += 1) await failingApp()
     for (let i = 0; i < 7; i += 1) await target()
     const metered = counting(env.DB)
@@ -563,7 +564,7 @@ describe('what a run costs with notifications', () => {
     expect(first.opened).toBe(4)
     expect(SEND_LIMIT).toBe(20)
     expect(fetches).toBe(20)
-    expect(metered.queries()).toBeLessThanOrEqual(13)
+    expect(metered.queries()).toBeLessThanOrEqual(14)
     expect(services + fetches).toBeLessThanOrEqual(22)
     expect((await outbox()).filter((row) => row.sent_at === null)).toHaveLength(8)
 
@@ -573,12 +574,12 @@ describe('what a run costs with notifications', () => {
     await markPruned(at(t0, 15))
     await run(at(t0, 15), { fetch: counted }, { DB: again.db, DEVICE: device })
     expect(fetches).toBe(8)
-    expect(again.queries()).toBeLessThanOrEqual(13)
+    expect(again.queries()).toBeLessThanOrEqual(14)
     expect(services + fetches).toBeLessThanOrEqual(22)
     expect((await outbox()).every((row) => row.sent_at !== null)).toBe(true)
   })
 
-  it('makes 10 queries or fewer when nothing is notified, and reads no item for the targets when none is on', async () => {
+  it('makes 11 queries or fewer when nothing is notified, and reads no item for the targets when none is on', async () => {
     for (let i = 0; i < 3; i += 1) await failingApp()
     await target({ enabled: false })
     const t0 = base()
@@ -586,7 +587,7 @@ describe('what a run costs with notifications', () => {
     const metered = counting(env.DB)
     await markPruned(at(t0, 15))
     await run(at(t0, 15), {}, { DB: metered.db })
-    expect(metered.queries()).toBeLessThanOrEqual(10)
+    expect(metered.queries()).toBeLessThanOrEqual(11)
   })
 
   it('reads the due rows through outbox_due', async () => {
@@ -594,5 +595,26 @@ describe('what a run costs with notifications', () => {
       .map((row) => row.detail)
       .join(' | ')
     expect(plan).toMatch(/SEARCH o USING (COVERING )?INDEX outbox_due/)
+  })
+})
+
+describe('the server_keys message', () => {
+  const notice = (detail: Record<string, unknown>) => ({
+    ...testNotice('Studio', CONSOLE, new Date()),
+    type: 'torq.item' as const,
+    kind: 'server_keys',
+    appId: 'my-app',
+    number: 3,
+    title: 'The server cannot sign launch answers for this app',
+    detail,
+  })
+
+  it('names the cause and the fix for each of the two reasons, and says nothing for an unknown one', () => {
+    const line = (detail: Record<string, unknown>) => slackBody(notice(detail)).text.split('\n')[2]
+    expect(line({ reason: 'no_statement' })).toBe('The app has no statement on the server. Run torq keys certify.')
+    expect(line({ reason: 'key_missing' })).toBe(
+      "The app's statement names a server key this server does not hold. Run torq keys certify.",
+    )
+    expect(slackBody(notice({ reason: '<@everyone>' })).text).not.toContain('everyone')
   })
 })

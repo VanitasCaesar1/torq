@@ -543,6 +543,7 @@ describe('GET /v1/dash/me', () => {
       'regression',
       'no_healthy_launches',
       'server_outdated',
+      'server_keys',
       'rollout_waiting',
     ])
     await setting('failure_rate', { threshold: 0.1, minSample: 80 })
@@ -552,6 +553,7 @@ describe('GET /v1/dash/me', () => {
       { kind: 'regression', threshold: null },
       { kind: 'no_healthy_launches', threshold: 6 },
       { kind: 'server_outdated', threshold: null },
+      { kind: 'server_keys', threshold: null },
       { kind: 'rollout_waiting', threshold: 48 },
     ])
   })
@@ -653,6 +655,7 @@ describe('GET and PUT /v1/dash/check-settings', () => {
     { kind: 'regression', enabled: true, threshold: null, minSample: 50, autoPause: false },
     { kind: 'no_healthy_launches', enabled: true, threshold: 6, minSample: 20, autoPause: false },
     { kind: 'server_outdated', enabled: true, threshold: null, minSample: null, autoPause: false },
+    { kind: 'server_keys', enabled: true, threshold: null, minSample: null, autoPause: false },
     { kind: 'rollout_waiting', enabled: true, threshold: 24, minSample: 50, autoPause: false },
   ]
   const put = (who: Who, body: unknown) => send(who, 'PUT', '/v1/dash/check-settings', body)
@@ -684,6 +687,7 @@ describe('GET and PUT /v1/dash/check-settings', () => {
       defaults[1],
       defaults[2],
       defaults[3],
+      defaults[4],
       { kind: 'rollout_waiting', enabled: false, threshold: 48, minSample: 50, autoPause: false },
     ])
     expect((await get(owner, '/v1/dash/check-settings')).body).toEqual(body)

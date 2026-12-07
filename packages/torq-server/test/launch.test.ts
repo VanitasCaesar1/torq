@@ -1,7 +1,9 @@
+import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { env } from './target'
 import { describe, expect, it } from 'vitest'
 import { NEWER_CANDIDATES_SQL } from '../src/launch'
 import {
+  FRAMEWORK,
   admin,
   call,
   daysAgo,
@@ -11,9 +13,12 @@ import {
   launch,
   launchBody,
   patchRelease,
+  postRelease,
   publish,
   uuidv4,
+  uuidv7,
 } from './helpers'
+import { certify, check, newReleaseKey, newServerKey, putStatement, v2Body, withKeys } from './server-key-helpers'
 
 describe('decision table', () => {
   it('none + embedded device: none', async () => {
@@ -441,7 +446,7 @@ describe('no release older than the binary', () => {
 describe('launch query plan (A7)', () => {
   it('answers the first read from releases_target_v2', async () => {
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${NEWER_CANDIDATES_SQL}`)
-      .bind('app', 'ios', 'production', 'f', 'app', 'ios', 'f', '1.0.0')
+      .bind('app', 'ios', 'production', 'f', 'nitro-ui', 'app', 'ios', 'f', '1.0.0')
       .all<{ detail: string }>()
     const details = plan.results.map((r) => r.detail)
     // The index covers the whole filter and the order, so there is no scan of `releases` and no sort step.
@@ -453,5 +458,262 @@ describe('launch query plan (A7)', () => {
       ),
     ).toBe(true)
     expect(details.some((d) => /USE TEMP B-TREE/.test(d))).toBe(false)
+  })
+})
+
+describe('protocol v2: signed answers', () => {
+  const post = (body: string) => call('/v1/launch', { method: 'POST', body })
+
+  /** Both slots hold a key, so a test can name either. The returned object carries what a test needs. */
+  async function setup() {
+    const app = freshApp()
+    const [a, b, release] = await Promise.all([newServerKey(), newServerKey(), newReleaseKey()])
+    return { app, a, b, release }
+  }
+
+  it('wraps a 200 in an envelope that a device with signed answers accepts', async () => {
+    const { app, a, release } = await setup()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const statement = await certify(app, a, release)
+      expect((await putStatement(app, statement.text, statement.signature)).status).toBe(200)
+      const x = await publish({ appId: app })
+      const body = v2Body({ appId: app }, { statementSeq: 0 })
+      const response = await post(body)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('private, max-age=0')
+      const text = await response.text()
+      const result = await check(release, app, 200, body, text)
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(JSON.parse(result.answer)).toMatchObject({ action: 'update', bundleUrl: `/v1/bundles/${x.sha256}` })
+      const envelope = JSON.parse(text) as Record<string, string>
+      expect(Object.keys(envelope)).toEqual(['answer', 'sig', 'statement', 'statementSig'])
+      expect(envelope.statement).toBe(statement.text)
+    })
+  })
+
+  it('signs a 400 too, with the key of the app the raw body names', async () => {
+    const { app, a, release } = await setup()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const statement = await certify(app, a, release)
+      await putStatement(app, statement.text, statement.signature)
+      // Valid JSON with a nonce and an app, but no platform: validation fails.
+      const body = JSON.stringify({ appId: app, nonce: 'A'.repeat(22) })
+      const response = await post(body)
+      expect(response.status).toBe(400)
+      const text = await response.text()
+      const result = await check(release, app, 400, body, text)
+      expect(result.ok).toBe(true)
+      if (result.ok) expect(JSON.parse(result.answer)).toMatchObject({ error: 'invalid_request' })
+    })
+  })
+
+  it('wraps a 400 with no usable appId in an envelope that has only the answer', async () => {
+    const { a } = await setup()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      for (const body of [
+        JSON.stringify({ nonce: 'A'.repeat(22) }),
+        JSON.stringify({ nonce: 'x', appId: 'NOT A SLUG' }),
+      ]) {
+        const response = await post(body)
+        expect(response.status).toBe(400)
+        const envelope = (await response.json()) as Record<string, string>
+        expect(Object.keys(envelope)).toEqual(['answer'])
+        expect(JSON.parse(envelope.answer ?? '')).toMatchObject({ error: 'invalid_request' })
+      }
+    })
+  })
+
+  it('answers unparseable JSON, and a body with no nonce, with the plain 400 a v1 device gets', async () => {
+    const { a } = await setup()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const broken = await post('{"nonce":')
+      expect(broken.status).toBe(400)
+      expect(await broken.json()).toEqual({ error: 'invalid_request', message: 'body is not valid JSON' })
+      const plain = await post(JSON.stringify({ appId: 'x' }))
+      expect(plain.status).toBe(400)
+      expect(((await plain.json()) as { error: string }).error).toBe('invalid_request')
+    })
+  })
+
+  it('signs with the slot the app’s statement names, whichever is current', async () => {
+    const { app, a, b, release } = await setup()
+    const keys = { TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_B: b.secret }
+    await withKeys({ ...keys, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const statement = await certify(app, a, release)
+      await putStatement(app, statement.text, statement.signature)
+    })
+    // After a rotation B is current, and this app is not certified for it yet: it still gets answers signed with A.
+    await withKeys({ ...keys, TORQ_SERVER_KEY_CURRENT: 'B' }, async () => {
+      const body = v2Body({ appId: app })
+      const text = await (await post(body)).text()
+      expect((await check(release, app, 200, body, text)).ok).toBe(true)
+    })
+  })
+
+  it('gives a v1 request today’s body, byte for byte, even when the server holds keys', async () => {
+    const { app, a, release } = await setup()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const statement = await certify(app, a, release)
+      await putStatement(app, statement.text, statement.signature)
+      const response = await post(JSON.stringify(launchBody({ appId: app })))
+      expect(await response.text()).toBe('{"action":"none","eventsAccepted":true}')
+    })
+  })
+
+  it('sends only the answer when the server holds no key, or not the key the statement names', async () => {
+    const { app, a, b, release } = await setup()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const statement = await certify(app, a, release)
+      await putStatement(app, statement.text, statement.signature)
+    })
+    const only = async () => {
+      const response = await post(v2Body({ appId: app }))
+      expect(response.status).toBe(200)
+      const envelope = (await response.json()) as Record<string, string>
+      expect(Object.keys(envelope)).toEqual(['answer'])
+      expect(JSON.parse(envelope.answer ?? '')).toMatchObject({ action: 'none' })
+    }
+    await withKeys({}, only)
+    await withKeys({ TORQ_SERVER_KEY_B: b.secret, TORQ_SERVER_KEY_CURRENT: 'B' }, only)
+    // An app with no statement at all.
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const response = await post(v2Body({ appId: freshApp() }))
+      expect(Object.keys((await response.json()) as object)).toEqual(['answer'])
+    })
+  })
+
+  it('refuses a replayed answer: the request hash differs', async () => {
+    const { app, a, release } = await setup()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const statement = await certify(app, a, release)
+      await putStatement(app, statement.text, statement.signature)
+      const first = v2Body({ appId: app })
+      const text = await (await post(first)).text()
+      expect((await check(release, app, 200, first, text)).ok).toBe(true)
+      expect(await check(release, app, 200, v2Body({ appId: app }), text)).toEqual({
+        ok: false,
+        reason: 'bad_signature',
+      })
+    })
+  })
+
+  describe('events a device would reject', () => {
+    const sent = (id: string) => [event(id, 'active')]
+    const rows = async (id: string) =>
+      (await env.DB.prepare('SELECT event, count FROM stats WHERE release_id = ?').bind(id).all()).results
+
+    it('are recorded when the answer verifies, and not when the device will reject it', async () => {
+      const { app, a, release } = await setup()
+      const x = await publish({ appId: app })
+      await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+        // No statement yet: the device rejects, so nothing is recorded, but the binary is.
+        const first = await post(
+          v2Body({ appId: app }, { binaryVersion: '7.0.0', statementSeq: 0, events: sent(x.id) }),
+        )
+        expect(first.status).toBe(200)
+        expect(await rows(x.id)).toEqual([])
+        expect(
+          await env.DB.prepare('SELECT signed_answers FROM binaries WHERE app_id = ? AND binary_version = ?')
+            .bind(app, '7.0.0')
+            .first('signed_answers'),
+        ).toBe(1)
+
+        const statement = await certify(app, a, release, { seq: 1000 })
+        await putStatement(app, statement.text, statement.signature)
+        // The device has seen a newer statement than the stored one: it rejects this answer, too.
+        await post(v2Body({ appId: app }, { statementSeq: 1001, events: sent(x.id) }))
+        expect(await rows(x.id)).toEqual([])
+        // Verifies: recorded.
+        await post(v2Body({ appId: app }, { statementSeq: 1000, events: sent(x.id) }))
+        expect(await rows(x.id)).toEqual([{ event: 'active', count: 1 }])
+      })
+    })
+
+    it('are recorded for a request with no statementSeq, whatever the server holds', async () => {
+      const { app } = await setup()
+      const x = await publish({ appId: app })
+      await withKeys({}, async () => {
+        await post(v2Body({ appId: app }, { events: sent(x.id) }))
+        await post(JSON.stringify(launchBody({ appId: app }, { events: sent(x.id) })))
+      })
+      expect(await rows(x.id)).toEqual([{ event: 'active', count: 2 }])
+    })
+  })
+
+  it('marks a binary as one with signed answers only when its first request carries statementSeq', async () => {
+    const { app } = await setup()
+    await post(JSON.stringify(launchBody({ appId: app }, { binaryVersion: '1.0.0' })))
+    await post(v2Body({ appId: app }, { binaryVersion: '2.0.0', statementSeq: 5 }))
+    const flags = await env.DB.prepare(
+      'SELECT binary_version, signed_answers FROM binaries WHERE app_id = ? ORDER BY binary_version',
+    )
+      .bind(app)
+      .all()
+    expect(flags.results).toEqual([
+      { binary_version: '1.0.0', signed_answers: 0 },
+      { binary_version: '2.0.0', signed_answers: 1 },
+    ])
+  })
+})
+
+describe('framework', () => {
+  async function publishFor(app: string, framework?: string) {
+    const bytes = new TextEncoder().encode(`bundle-${crypto.randomUUID()}`)
+    const id = uuidv7()
+    const manifest: Manifest = {
+      v: 1,
+      id,
+      keyId: 'deadbeef',
+      appId: app,
+      platform: 'ios',
+      channel: 'production',
+      frameworkId: FRAMEWORK,
+      bundle: { sha256: await sha256Hex(bytes), size: bytes.byteLength },
+      requires: { classes: [], images: [], fonts: [] },
+      createdAt: new Date().toISOString(),
+      ...(framework ? { framework: framework as 'react-native' } : {}),
+    }
+    const response = await postRelease(canonicalManifest(manifest), 'sig', bytes)
+    expect(response.status).toBe(200)
+    return id
+  }
+
+  it('offers a device only releases of its own framework, and treats a missing one as nitro-ui', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    const native = await publishFor(app, 'react-native')
+    const nitro = await publishFor(app)
+    const answer = async (framework?: string) =>
+      (await launch({ appId: app }, framework === undefined ? {} : { framework })).body
+    expect(await answer()).toMatchObject({ action: 'update' })
+    expect(JSON.parse(((await answer()).manifest as string) ?? '{}').id).toBe(nitro)
+    expect(JSON.parse(((await answer('nitro-ui')).manifest as string) ?? '{}').id).toBe(nitro)
+    expect(JSON.parse(((await answer('react-native')).manifest as string) ?? '{}').id).toBe(native)
+  })
+
+  it('matches no release for an unknown framework, and does not refuse the request', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    const { status, body } = await launch({ appId: app }, { framework: 'flutter' })
+    expect(status).toBe(200)
+    expect(body.action).toBe('none')
+  })
+
+  it('does not keep a device on the current release of another framework', async () => {
+    const app = freshApp()
+    const x = await publish({ appId: app })
+    const { body } = await launch({ appId: app }, { framework: 'flutter', currentUpdateId: x.id })
+    expect(body.action).toBe('rollBackToEmbedded')
+  })
+
+  it('is stored on the release row, with nitro-ui as the default', async () => {
+    const app = freshApp()
+    const x = await publish({ appId: app })
+    const native = await publishFor(app, 'react-native')
+    const framework = (id: string) =>
+      env.DB.prepare('SELECT framework FROM releases WHERE id = ?').bind(id).first('framework')
+    expect(await framework(x.id)).toBe('nitro-ui')
+    expect(await framework(native)).toBe('react-native')
   })
 })

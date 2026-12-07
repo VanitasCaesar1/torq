@@ -16,7 +16,8 @@ import {
   run,
   setting,
 } from './checks-helpers'
-import { daysAgo, freshApp } from './helpers'
+import { FRAMEWORK, daysAgo, freshApp } from './helpers'
+import { newServerKey, withKeys } from './server-key-helpers'
 
 beforeEach(clearChecks)
 
@@ -438,6 +439,162 @@ describe('server_outdated', () => {
   })
 })
 
+describe('server_keys', () => {
+  /** A device Worker whose health reports these keys, as the Fetcher that `DEVICE` is on Cloudflare. */
+  const healthOf = (current: string | null, previous: string | null = null) =>
+    ({
+      fetch: () =>
+        Response.json({
+          ok: true,
+          version: 'x',
+          schema: __TORQ_SCHEMA__,
+          protocol: 2,
+          serverKey: current === null ? null : `${current}:AAAA`,
+          serverKeySlot: current === null ? null : 'A',
+          previousServerKeyId: previous,
+          previousServerKeySlot: previous === null ? null : 'B',
+        }),
+    }) as unknown as Fetcher
+  const signedBinary = (app: string, signed = 1) =>
+    env.DB.prepare(
+      `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers)
+       VALUES (?, 'ios', ?, '1.0.0', '2026-12-01T00:00:00.000Z', 0, ?)`,
+    )
+      .bind(app, FRAMEWORK, signed)
+      .run()
+  const statement = (app: string, keyId: string) =>
+    env.DB.prepare(
+      "INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES (?, 1, ?, 's', 'g', 'now')",
+    )
+      .bind(app, keyId)
+      .run()
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+
+  it('raises nothing for an app whose binaries do not use signed answers, with or without a statement', async () => {
+    const app = freshApp()
+    await signedBinary(app, 0)
+    const result = await run(new Date(), {}, { DEVICE: healthOf(null) })
+    expect(result).toMatchObject({ ok: true, opened: 0 })
+    expect(await itemsOf(app)).toEqual([])
+  })
+
+  it('raises an alert for an app with signed binaries and no statement, naming the app and the fix', async () => {
+    const app = freshApp()
+    await signedBinary(app)
+    const result = await run(new Date(), {}, { DEVICE: healthOf('aaaaaaaa') })
+    expect(result).toMatchObject({ ok: true, opened: 1, error: null })
+    const [item] = await itemsOf(app)
+    expect(item).toMatchObject({
+      kind: 'server_keys',
+      severity: 'alert',
+      fingerprint: `server_keys:${app}`,
+      app_id: app,
+      number: 1,
+      release_id: null,
+      state: 'open',
+    })
+    expect(JSON.parse(item?.detail as string)).toEqual({ reason: 'no_statement' })
+    expect(await auditRows('item.opened')).toEqual([
+      {
+        actor: 'check:server_keys',
+        action: 'item.opened',
+        target: null,
+        detail: { appId: app, number: 1, kind: 'server_keys' },
+      },
+    ])
+    const sent = await env.DB.prepare('SELECT platform, channel FROM items WHERE app_id = ?').bind(app).first()
+    expect(sent).toEqual({ platform: null, channel: null })
+  })
+
+  it('raises one when the statement names a key the server does not hold, and the current or previous key clears it', async () => {
+    const app = freshApp()
+    await signedBinary(app)
+    await statement(app, 'bbbbbbbb')
+    await run(new Date(), {}, { DEVICE: healthOf('aaaaaaaa') })
+    const [item] = await itemsOf(app)
+    expect(item).toMatchObject({ kind: 'server_keys', state: 'open' })
+    expect(JSON.parse(item?.detail as string)).toEqual({ reason: 'key_missing' })
+    // The previous slot holds it: the server can sign, so the finding is gone, and two clean runs resolve the item.
+    await run(at(15), {}, { DEVICE: healthOf('aaaaaaaa', 'bbbbbbbb') })
+    expect((await itemsOf(app))[0]).toMatchObject({ state: 'open', clean_runs: 1 })
+    await run(at(30), {}, { DEVICE: healthOf('bbbbbbbb') })
+    expect((await itemsOf(app))[0]?.state).toBe('resolved')
+  })
+
+  it('treats a server older than v2 as holding no key', async () => {
+    const app = freshApp()
+    await signedBinary(app)
+    await statement(app, 'bbbbbbbb')
+    await run(new Date(), {}, { DEVICE: env.DEVICE_OLD })
+    expect((await itemsOf(app)).map((i) => i.kind)).toEqual(['server_keys'])
+  })
+
+  it('raises one item per app, and clears each when its statement is fixed', async () => {
+    const [x, y] = [freshApp(), freshApp()]
+    await Promise.all([signedBinary(x), signedBinary(y)])
+    await statement(y, 'aaaaaaaa')
+    await run(new Date(), {}, { DEVICE: healthOf('aaaaaaaa') })
+    expect((await itemsOf(x)).map((i) => i.state)).toEqual(['open'])
+    expect(await itemsOf(y)).toEqual([])
+    await statement(x, 'aaaaaaaa')
+    await run(at(15), {}, { DEVICE: healthOf('aaaaaaaa') })
+    await run(at(30), {}, { DEVICE: healthOf('aaaaaaaa') })
+    expect((await itemsOf(x)).map((i) => i.state)).toEqual(['resolved'])
+  })
+
+  it('is undecided when health fails: an open item stays as it is, and the note names the cause', async () => {
+    const app = freshApp()
+    await signedBinary(app)
+    await run(new Date(), {}, { DEVICE: healthOf(null) })
+    const broken = { fetch: () => Promise.reject(new Error('no route')) } as unknown as Fetcher
+    const result = await run(at(15), {}, { DEVICE: broken })
+    expect(result.error).toMatch(/device_health: no route/)
+    expect((await itemsOf(app))[0]).toMatchObject({ state: 'open', clean_runs: 0 })
+  })
+
+  it('raises nothing when the kind is off', async () => {
+    const app = freshApp()
+    await signedBinary(app)
+    await setting('server_keys', { enabled: false })
+    const result = await run(new Date(), {}, { DEVICE: healthOf(null) })
+    expect(result.opened).toBe(0)
+    expect(await itemsOf(app)).toEqual([])
+  })
+
+  it('asks its own health function on Docker, where there is no DEVICE binding', async () => {
+    const app = freshApp()
+    const key = await newServerKey()
+    await signedBinary(app)
+    await statement(app, key.keyId)
+    const docker = { DEVICE: undefined }
+    // No key in the process: the statement names one it does not hold.
+    await withKeys({}, async () => {
+      await run(new Date(), {}, docker)
+    })
+    expect((await itemsOf(app))[0]).toMatchObject({ kind: 'server_keys', state: 'open' })
+    // The key is in a slot: the finding clears.
+    const keys = { TORQ_SERVER_KEY_A: key.secret, TORQ_SERVER_KEY_CURRENT: 'A' }
+    await withKeys(keys, async () => {
+      await run(at(15), {}, { ...docker, ...keys })
+      await run(at(30), {}, { ...docker, ...keys })
+    })
+    expect((await itemsOf(app))[0]?.state).toBe('resolved')
+  })
+
+  it('does not count a key in a slot that does not parse as held', async () => {
+    const app = freshApp()
+    const key = await newServerKey()
+    await signedBinary(app)
+    await statement(app, key.keyId)
+    // The secret is the right key with a byte cut off: the slot does not parse, so health lists no key.
+    const keys = { TORQ_SERVER_KEY_A: key.secret.slice(0, -8), TORQ_SERVER_KEY_CURRENT: 'A' }
+    await withKeys(keys, async () => {
+      await run(new Date(), {}, { DEVICE: undefined, ...keys })
+    })
+    expect(JSON.parse((await itemsOf(app))[0]?.detail as string)).toEqual({ reason: 'key_missing' })
+  })
+})
+
 describe('auto-pause', () => {
   async function failing(app: string) {
     const id = await release({ appId: app, percent: 40 })
@@ -790,7 +947,7 @@ describe('item lifecycle', () => {
 })
 
 describe('what a run costs', () => {
-  it('stays within 10 queries and makes one service call, with findings to write', async () => {
+  it('stays within 11 queries and makes one service call, with findings to write', async () => {
     const app = freshApp()
     for (let i = 0; i < 5; i += 1) {
       const id = await release({ appId: app, channel: `c${i}` })
@@ -808,14 +965,14 @@ describe('what a run costs', () => {
     await markPruned(t0)
     const result = await run(t0, {}, { DB: metered.db, DEVICE: device })
     expect(result.opened).toBe(4)
-    expect(metered.queries()).toBeLessThanOrEqual(10)
+    expect(metered.queries()).toBeLessThanOrEqual(11)
     expect(calls).toBe(1)
     // And a second run, which only updates: the same bound.
     const again = counting(env.DB)
     const t1 = new Date(t0.getTime() + 15 * 60_000)
     await markPruned(t1)
     await run(t1, {}, { DB: again.db, DEVICE: device })
-    expect(again.queries()).toBeLessThanOrEqual(10)
+    expect(again.queries()).toBeLessThanOrEqual(11)
   })
 
   it('reads the live set through releases_enabled and the items through items_state and the fingerprint index', async () => {

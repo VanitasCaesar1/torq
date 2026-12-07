@@ -139,15 +139,21 @@ async function serverBasics(): Promise<void> {
       assertEqual((await fetch(`${server.url}/v1/launch`)).status, 405, 'GET /v1/launch')
     } else {
       const asConsole = { 'x-torq-worker': 'console' }
-      const device = (await (await fetch(`${server.url}/v1/health`)).json()) as { version: string; schema: number }
-      const console_ = (await (
-        await fetch(`${server.url}/v1/health`, { headers: asConsole })
-      ).json()) as typeof device & {
-        checks: unknown
-      }
+      const device = (await (await fetch(`${server.url}/v1/health`)).json()) as Record<string, unknown>
+      const console_ = (await (await fetch(`${server.url}/v1/health`, { headers: asConsole })).json()) as Record<
+        string,
+        unknown
+      >
       // The console's health adds when the background checks last ran; the cron does not fire under `wrangler dev`.
+      // The server key fields are the device Worker's alone: the console Worker holds no keys.
       const { checks, ...rest } = console_
-      assertEqual(rest, { ok: true, ...device } as never, "console health equals the device Worker's, plus checks")
+      const { serverKey, serverKeySlot, previousServerKeyId, previousServerKeySlot, ...deviceRest } = device
+      assertEqual(rest, deviceRest as never, "console health equals the device Worker's, plus checks, without the keys")
+      assertEqual(
+        [serverKey, serverKeySlot, previousServerKeyId, previousServerKeySlot, device.protocol],
+        [null, null, null, null, 2],
+        "the device Worker's health reports protocol 2 and, with no key set, null key fields",
+      )
       assertEqual(checks, { lastOk: null, skipped: 0 }, 'console health: no check has run yet')
       // The console Worker has none of the device routes.
       const launch = await fetch(`${server.url}/v1/launch`, { method: 'POST', body: '{}', headers: asConsole })

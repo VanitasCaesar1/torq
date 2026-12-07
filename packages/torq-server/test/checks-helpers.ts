@@ -110,6 +110,8 @@ export async function clearChecks(): Promise<void> {
       'audit',
       'alert_targets',
       'outbox',
+      'binaries',
+      'server_statements',
     ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   )
 }

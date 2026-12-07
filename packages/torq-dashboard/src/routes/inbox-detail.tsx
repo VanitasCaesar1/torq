@@ -174,6 +174,16 @@ function numbersOf(item: Item, names?: ReadonlyMap<string, string>): [string, Re
         since(t.opened),
         project,
       ]
+    case 'server_keys': {
+      const cause = text(d.reason)
+      return [
+        ...(cause !== null && copy.inbox.serverKeysCause[cause]
+          ? ([[t.cause, `${copy.inbox.serverKeysCause[cause]} ${copy.inbox.serverKeysFix}`]] as [string, ReactNode][])
+          : []),
+        since(t.opened),
+        project,
+      ]
+    }
     case 'rollout_waiting': {
       const percent = num(d.rolloutPercent)
       const hours = num(d.hoursWaiting)

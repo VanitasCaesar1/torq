@@ -48,6 +48,10 @@ export interface ServerConfig {
   /** `TORQ_DEV=1`: with a `localhost` public URL the cookies drop `Secure` and `__Host-`, as on a local Worker. */
   dev: boolean
   resendKey?: string
+  /** The server key slots from `.env` (protocol-v2.md): each the base64 of a PKCS #8 DER, and `A` or `B`. Empty counts as unset. */
+  serverKeyA?: string
+  serverKeyB?: string
+  serverKeyCurrent?: string
   /** Launches per minute per IP; off when absent. */
   launchLimit?: number
   migrationsDir: string
@@ -114,6 +118,9 @@ export function readConfig(env: Record<string, string | undefined>, bundleDir: s
     dev: env.TORQ_DEV === '1',
     // The compose file's `.env` has the key empty until `torq console email` stores one.
     resendKey: env.RESEND_API_KEY?.trim() || undefined,
+    serverKeyA: env.TORQ_SERVER_KEY_A?.trim() || undefined,
+    serverKeyB: env.TORQ_SERVER_KEY_B?.trim() || undefined,
+    serverKeyCurrent: env.TORQ_SERVER_KEY_CURRENT?.trim() || undefined,
     launchLimit,
     migrationsDir: migrationsDir as string,
     consoleDir: consoleDir as string,
@@ -170,6 +177,9 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     ASSETS: { fetch: (request: Request) => files.fetch(request) } as unknown as Fetcher,
     TORQ_DEV: config.dev ? '1' : undefined,
     RESEND_API_KEY: config.resendKey,
+    TORQ_SERVER_KEY_A: config.serverKeyA,
+    TORQ_SERVER_KEY_B: config.serverKeyB,
+    TORQ_SERVER_KEY_CURRENT: config.serverKeyCurrent,
     NOTIFY_FETCH: guarded,
   } satisfies ConsoleEnv & DeviceEnv
   const launchLimit = config.launchLimit === undefined ? null : limit(config.launchLimit)

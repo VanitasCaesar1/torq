@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { consoleCall, env } from './target'
+import { newServerKey } from './server-key-helpers'
 
 describe('console Worker routes', () => {
   it('health returns ok, the version, the schema number and the checks status', async () => {
@@ -7,7 +8,40 @@ describe('console Worker routes', () => {
     expect(response.status).toBe(200)
     const schema = Math.max(...env.TEST_MIGRATIONS.map((m) => Number.parseInt(m.name, 10)))
     // No run has finished yet, so `checks.lastOk` reads as never.
-    expect(await response.json()).toEqual({ ok: true, version: 'test', schema, checks: { lastOk: null, skipped: 0 } })
+    expect(await response.json()).toEqual({
+      ok: true,
+      version: 'test',
+      schema,
+      protocol: 2,
+      checks: { lastOk: null, skipped: 0 },
+    })
+  })
+
+  it('reports the key fields only when there is no DEVICE binding, as on Docker', async () => {
+    const key = await newServerKey()
+    const keys = { TORQ_SERVER_KEY_A: key.secret, TORQ_SERVER_KEY_CURRENT: 'A' as const }
+    // On Cloudflare the device Worker has the keys and the console has none: a console with DEVICE reports `protocol` only.
+    const bound = (await (await consoleCall('/v1/health', {}, keys)).json()) as Record<string, unknown>
+    expect(bound.protocol).toBe(2)
+    for (const name of [
+      'serverKey',
+      'serverKeySlot',
+      'previousServerKeyId',
+      'previousServerKeySlot',
+      'serverKeyError',
+    ]) {
+      expect(bound).not.toHaveProperty(name)
+    }
+    const docker = await consoleCall('/v1/health', {}, { ...keys, DEVICE: undefined })
+    expect(await docker.json()).toMatchObject({
+      ok: true,
+      protocol: 2,
+      serverKey: `${key.keyId}:${key.spki}`,
+      serverKeySlot: 'A',
+      previousServerKeyId: null,
+      previousServerKeySlot: null,
+      checks: { lastOk: null, skipped: 0 },
+    })
   })
 
   it('answers the wrong method and unknown API paths in the error shape', async () => {

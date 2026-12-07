@@ -32,15 +32,29 @@ export function dayRate(day: Pick<ReleaseDay, 'applied' | 'failed' | 'reasons'>)
   return { rate: (failures / n) * 100, lower: band.lower * 100, upper: band.upper * 100, failures, n }
 }
 
-/** Failed events by reason over the days shown, biggest first, with each one's share of all failures. */
-export function reasonShares(days: Pick<ReleaseDay, 'reasons'>[]): { reason: string; count: number; share: number }[] {
+type Shares = { reason: string; count: number; share: number }[]
+
+function sharesOf(lists: Record<string, number>[]): Shares {
   const totals = new Map<string, number>()
-  for (const day of days)
-    for (const [reason, count] of Object.entries(day.reasons)) totals.set(reason, (totals.get(reason) ?? 0) + count)
+  for (const list of lists)
+    for (const [reason, count] of Object.entries(list)) totals.set(reason, (totals.get(reason) ?? 0) + count)
   const all = [...totals.values()].reduce((sum, n) => sum + n, 0)
   return [...totals]
     .map(([reason, count]) => ({ reason, count, share: all === 0 ? 0 : count / all }))
     .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+}
+
+/** Failed events by reason over the days shown, biggest first, with each one's share of all failures. */
+export function reasonShares(days: Pick<ReleaseDay, 'reasons'>[]): Shares {
+  return sharesOf(days.map((day) => day.reasons))
+}
+
+/**
+ * Rejected launch answers by reason over the days shown, with each one's share of all rejections. Its own list: a failure
+ * share is out of launches that applied an update, and this one is out of the rejections themselves.
+ */
+export function rejectedShares(days: Pick<ReleaseDay, 'rejectedReasons'>[]): Shares {
+  return sharesOf(days.map((day) => day.rejectedReasons))
 }
 
 /** The events whose day is one of the days shown (UTC), oldest first. */

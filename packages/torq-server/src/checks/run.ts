@@ -2,16 +2,26 @@
 // calls it every 15 minutes. It reads the enabled releases and their stats in a handful of queries, decides, and writes
 // every result in one batch.
 import type { CheckKind, ChecksDryRunResponse, Platform, PlannedItem } from 'torq-protocol'
+import { healthBody } from '../health'
 import { pickPrevious } from '../releases'
+import type { KeyEnv } from '../server-key'
 import { SUMMARY_DAYS, windowStart } from '../stats'
-import { evaluate, countsOf, outdatedFinding, type Finding, type LiveRelease, type StatRow } from './evaluate'
+import {
+  evaluate,
+  countsOf,
+  outdatedFinding,
+  serverKeysFinding,
+  type Finding,
+  type LiveRelease,
+  type StatRow,
+} from './evaluate'
 import { changeStatements, planChanges, plannedItem, type Change, type ItemRow } from './lifecycle'
 import { notifyStatements, plannedSends, sendDue } from './notify'
 import { pruneFeedback } from './prune'
 import { SETTINGS_SQL, effectiveSettings, settingsByKind, type SettingsRow } from './settings'
 
 /** What a run needs of the console Worker's bindings. `DEVICE` is missing on Docker, where one process serves both. */
-export interface ChecksEnv {
+export interface ChecksEnv extends KeyEnv {
   DB: D1Database
   /** Where feedback screenshots are kept; the prune step deletes the ones that expire. */
   BUNDLES: R2Bucket
@@ -45,6 +55,10 @@ const DEVICE_TIMEOUT_MS = 5000
 export const LEASE_SQL = `INSERT INTO lease (name, holder, expires_at) VALUES ('checks', ?, ?)
   ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at
   WHERE lease.expires_at < ?`
+
+/** The apps that have binaries with signed answers, each with the key id its statement names, or null with no statement. */
+export const SIGNED_APPS_SQL = `SELECT b.app_id, s.key_id FROM (SELECT DISTINCT app_id FROM binaries WHERE signed_answers = 1) b
+  LEFT JOIN server_statements s ON s.app_id = b.app_id`
 
 /** The newest enabled releases. One more than the cap is read, to know whether older ones were left out. */
 export const LIVE_SQL = `SELECT seq, id, app_id, platform, channel, framework_id, enabled, paused, rollout_percent, created_at,
@@ -109,15 +123,24 @@ export interface Plan {
   failed: boolean
 }
 
-type DeviceHealth = { status: 'ok'; schema: number | null } | { status: 'failed'; error: string }
+type DeviceHealth =
+  { status: 'ok'; schema: number | null; keyIds: ReadonlySet<string> } | { status: 'failed'; error: string }
+
+/** The ids of the server keys that health reports: the current one and the previous one. A server older than v2 has none. */
+export function keyIdsOf(body: { serverKey?: unknown; previousServerKeyId?: unknown }): ReadonlySet<string> {
+  const ids = new Set<string>()
+  if (typeof body.serverKey === 'string') ids.add(body.serverKey.split(':')[0] ?? '')
+  if (typeof body.previousServerKeyId === 'string') ids.add(body.previousServerKeyId)
+  return ids
+}
 
 /** What the device Worker's `/v1/health` says, or why it could not be read. A v4.1 Worker has no `schema`. */
 async function deviceHealth(device: Fetcher): Promise<DeviceHealth> {
   try {
     const response = await device.fetch('https://device/v1/health', { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
     if (!response.ok) return { status: 'failed', error: `device_health: answered ${response.status}` }
-    const body = (await response.json()) as { schema?: unknown }
-    return { status: 'ok', schema: typeof body.schema === 'number' ? body.schema : null }
+    const body = (await response.json()) as { schema?: unknown; serverKey?: unknown; previousServerKeyId?: unknown }
+    return { status: 'ok', schema: typeof body.schema === 'number' ? body.schema : null, keyIds: keyIdsOf(body) }
   } catch (error) {
     return { status: 'failed', error: `device_health: ${error instanceof Error ? error.message : String(error)}` }
   }
@@ -150,7 +173,7 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
   const statRowCap = options.statRowCap ?? STAT_ROW_CAP
   const db = env.DB
 
-  const [settingsRows, liveRows, statRows, health] = await Promise.all([
+  const [settingsRows, liveRows, statRows, health, signedApps] = await Promise.all([
     db.prepare(SETTINGS_SQL).all<SettingsRow>(),
     db
       .prepare(LIVE_SQL)
@@ -158,6 +181,7 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
       .all<LiveRelease>(),
     db.prepare(STATS_SQL).bind(releaseCap, windowStart(now, SUMMARY_DAYS), statRowCap).all<StatRow>(),
     env.DEVICE ? deviceHealth(env.DEVICE) : Promise.resolve(null),
+    db.prepare(SIGNED_APPS_SQL).all<{ app_id: string; key_id: string | null }>(),
   ])
 
   const settings = effectiveSettings(settingsRows.results)
@@ -209,6 +233,17 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     undecided.add('server_outdated')
   } else if (outdated && (health.schema === null || health.schema < __TORQ_SCHEMA__)) {
     findings.push(outdatedFinding(health.schema, __TORQ_SCHEMA__))
+  }
+
+  // The server keys the server holds. On Docker one process is the server, so the check asks its own health function.
+  const keyIds =
+    health === null ? keyIdsOf(await healthBody(env, { keys: true })) : health.status === 'ok' ? health.keyIds : null
+  if (keyIds === null) undecided.add('server_keys')
+  else if (settingsByKind(settings).get('server_keys')?.enabled === true) {
+    for (const { app_id: appId, key_id: key } of signedApps.results) {
+      if (key === null) findings.push(serverKeysFinding(appId, 'no_statement'))
+      else if (!keyIds.has(key)) findings.push(serverKeysFinding(appId, 'key_missing'))
+    }
   }
 
   const { results: items } = await db

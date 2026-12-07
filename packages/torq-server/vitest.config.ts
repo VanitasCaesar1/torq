@@ -50,7 +50,7 @@ export default defineConfig(async () => {
                   {
                     name: 'torq-device-test',
                     modules: true,
-                    script: `export default { fetch: () => Response.json({ ok: true, version: "test", schema: ${schema} }) }`,
+                    script: `export default { fetch: () => Response.json({ ok: true, version: "test", schema: ${schema}, protocol: 2, serverKey: null, serverKeySlot: null, previousServerKeyId: null, previousServerKeySlot: null }) }`,
                   },
                   { name: 'torq-device-old-test', modules: true, scriptPath: './test/old-health-worker.ts' },
                   { name: 'torq-sink-test', modules: true, scriptPath: './test/sink-worker.ts' },

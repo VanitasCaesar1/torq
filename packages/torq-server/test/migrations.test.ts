@@ -595,7 +595,7 @@ describe('0009_announcements over the earlier migrations', () => {
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('retention_days', '45')"),
     ])
 
-    await migrateBefore()
+    await migrateBefore('0010')
 
     const after = await tables()
     expect(after).toContain('announcements')
@@ -622,7 +622,7 @@ describe('0009_announcements over the earlier migrations', () => {
   })
 
   it('applies again with no effect', async () => {
-    await migrateBefore()
+    await migrateBefore('0010')
     expect(await db.prepare('SELECT COUNT(*) AS n FROM announcements').first('n')).toBe(0)
   })
 
@@ -652,5 +652,64 @@ describe('0009_announcements over the earlier migrations', () => {
       .prepare("EXPLAIN QUERY PLAN SELECT id FROM announcements WHERE app_id = 'app' AND ends_at > 'x'")
       .all<{ detail: string }>()
     expect(results.map((r) => r.detail).join('\n')).toMatch(/USING (COVERING )?INDEX announcements_live/)
+  })
+})
+
+describe('0010_protocol_v2 over the earlier migrations', () => {
+  it('defaults the framework to nitro-ui and signed_answers to 0, and keeps the rows', async () => {
+    await migrateBefore('0010')
+    expect((await columns('releases')).map((c) => c.name)).not.toContain('framework')
+    expect(await tables()).not.toContain('server_statements')
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
+             bundle_sha256, bundle_size, created_at)
+           VALUES ('v1-release', 'v1-app', 'ios', 'production', ?, '{}', 'sig', ?, 5, '2026-12-01T00:00:00.000Z')`,
+        )
+        .bind('a'.repeat(64), 'b'.repeat(64)),
+      db
+        .prepare(
+          "INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq) VALUES ('v1-app', 'ios', ?, '1.0.0', '2026-12-01T00:00:00.000Z', 0)",
+        )
+        .bind('a'.repeat(64)),
+    ])
+
+    await migrateBefore()
+
+    expect(await db.prepare("SELECT framework FROM releases WHERE id = 'v1-release'").first('framework')).toBe(
+      'nitro-ui',
+    )
+    expect(
+      await db.prepare("SELECT signed_answers FROM binaries WHERE app_id = 'v1-app'").first('signed_answers'),
+    ).toBe(0)
+    const columnsOf = async (table: string) =>
+      (await columns(table)).find((c) => c.name === 'framework' || c.name === 'signed_answers')
+    expect(await columnsOf('releases')).toMatchObject({ notnull: 1, dflt_value: "'nitro-ui'" })
+    expect(await columnsOf('binaries')).toMatchObject({ notnull: 1, dflt_value: '0' })
+    expect((await columns('server_statements')).map((c) => c.name)).toEqual([
+      'app_id',
+      'seq',
+      'key_id',
+      'statement',
+      'signature',
+      'uploaded_at',
+    ])
+  })
+
+  it('applies again with no effect', async () => {
+    await migrateBefore()
+    expect(await db.prepare("SELECT framework FROM releases WHERE id = 'v1-release'").first('framework')).toBe(
+      'nitro-ui',
+    )
+  })
+
+  it('keeps one statement per app', async () => {
+    const insert = () =>
+      db.prepare(
+        "INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES ('app', 1, 'k', 's', 'g', 'now')",
+      )
+    await insert().run()
+    await expect(insert().run()).rejects.toThrow(/UNIQUE|PRIMARY/i)
   })
 })

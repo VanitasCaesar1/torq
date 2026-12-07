@@ -103,6 +103,13 @@ function numbersLine(notice: Notice): string | null {
     case 'server_outdated':
       if (!isNumber(detail.consoleSchema)) return null
       return `Device Worker schema ${isNumber(detail.deviceSchema) ? detail.deviceSchema : 'none'}, console schema ${detail.consoleSchema}.`
+    case 'server_keys':
+      // The reason is one of two fixed words, so the text is fixed too.
+      if (detail.reason === 'no_statement') return 'The app has no statement on the server. Run torq keys certify.'
+      if (detail.reason === 'key_missing') {
+        return "The app's statement names a server key this server does not hold. Run torq keys certify."
+      }
+      return null
     default:
       return null
   }
