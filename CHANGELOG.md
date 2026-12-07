@@ -78,6 +78,12 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - GitHub pull request and issue templates (#9)
 - AGENTS.md and CONTRIBUTING: no AI author or co-author (#12)
 - CONTRIBUTING names the console and the medium and needs-decision labels (#65)
+- CI: build the docs site on pull requests, publish only from main (#66)
+- A CHANGELOG, and GitHub release notes grouped by label (#67)
+- Docs site: postcss 8.5.34, for four advisories in the build tool (#68)
+- One Prettier config for the repo, checked in CI (#69)
+- CI: the console's browser tests run in six shards, and only when the console changed (#70)
+- `git blame` skips the Prettier reformat (#71)
 
 ## 0.1.0 - 2026-12-04
 
