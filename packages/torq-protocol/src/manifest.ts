@@ -1,3 +1,5 @@
+import { FRAMEWORKS } from './api'
+import type { Framework } from './api'
 import { HEX64, SLUG, isRecord } from './guards'
 
 export class ManifestError extends Error {
@@ -14,6 +16,8 @@ export interface Manifest {
   platform: Platform
   channel: string
   frameworkId: string
+  /** Left out for `nitro-ui`, so a NitroUI manifest's bytes are the same as before the field existed. */
+  framework?: Exclude<Framework, 'nitro-ui'>
   bundle: { sha256: string; size: number }
   requires: { classes: string[]; images: string[]; fonts: string[] }
   createdAt: string
@@ -53,10 +57,11 @@ export function canonicalJson(value: unknown): string {
   }
 }
 
-/** The exact string that gets signed: canonical JSON with an empty `message` left out. */
+/** The exact string that gets signed: canonical JSON with an empty `message` and a `nitro-ui` framework left out. */
 export function canonicalManifest(manifest: Manifest): string {
-  const { message, ...rest } = manifest
-  return canonicalJson(message ? { ...rest, message } : rest)
+  const { message, framework, ...rest } = manifest
+  const kept = framework && (framework as string) !== 'nitro-ui' ? { ...rest, framework } : rest
+  return canonicalJson(message ? { ...kept, message } : kept)
 }
 
 export async function sha256Hex(data: Uint8Array | string): Promise<string> {
@@ -108,7 +113,20 @@ export function parseManifest(text: string): Manifest {
   if (!isRecord(raw)) throw new ManifestError('manifest must be an object')
   checkKeys(
     raw,
-    ['v', 'id', 'keyId', 'appId', 'platform', 'channel', 'frameworkId', 'bundle', 'requires', 'createdAt', 'message'],
+    [
+      'v',
+      'id',
+      'keyId',
+      'appId',
+      'platform',
+      'channel',
+      'frameworkId',
+      'framework',
+      'bundle',
+      'requires',
+      'createdAt',
+      'message',
+    ],
     'manifest',
   )
   if (raw.v !== 1) throw new ManifestError('v must be 1')
@@ -120,6 +138,12 @@ export function parseManifest(text: string): Manifest {
   }
   stringField(raw, 'channel', SLUG, '')
   stringField(raw, 'frameworkId', HEX64, '')
+  if (raw.framework !== undefined) {
+    if (raw.framework === 'nitro-ui') throw new ManifestError('framework "nitro-ui" must be left out')
+    if (!FRAMEWORKS.includes(raw.framework as Framework)) {
+      throw new ManifestError(`framework must be one of ${FRAMEWORKS.join(', ')}`)
+    }
+  }
 
   const bundle = raw.bundle
   if (!isRecord(bundle)) throw new ManifestError('bundle must be an object')

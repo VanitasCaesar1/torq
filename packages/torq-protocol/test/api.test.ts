@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { LIMITS, ValidationError, parseLaunchRequest, validateLaunchRequest } from '../src'
+import {
+  ANSWER_REJECTED_REASONS,
+  EVENT_TYPES,
+  LIMITS,
+  ValidationError,
+  parseLaunchRequest,
+  validateLaunchRequest,
+} from '../src'
 import { sampleLaunchRequest, uuid } from './helpers'
 
 function event(overrides: Record<string, unknown> = {}) {
@@ -94,5 +101,52 @@ describe('validateLaunchRequest', () => {
     for (const body of [null, 1, 'x', [], undefined]) {
       expect(() => validateLaunchRequest(body)).toThrow(ValidationError)
     }
+  })
+})
+
+describe('protocol v2 request fields', () => {
+  test('nonce, framework and statementSeq are kept when valid', () => {
+    const body = {
+      ...sampleLaunchRequest(),
+      nonce: 'q83vEjRWeJq83vEjRWeJqg',
+      framework: 'future-thing',
+      statementSeq: 0,
+    }
+    const request = validateLaunchRequest(body)
+    expect(request.nonce).toBe('q83vEjRWeJq83vEjRWeJqg')
+    expect(request.framework).toBe('future-thing')
+    expect(request.statementSeq).toBe(0)
+    expect(validateLaunchRequest({ ...body, statementSeq: 2 ** 31 - 1 }).statementSeq).toBe(2 ** 31 - 1)
+  })
+
+  test('a v1 request has none of the three fields', () => {
+    const request = validateLaunchRequest(sampleLaunchRequest())
+    expect('nonce' in request || 'framework' in request || 'statementSeq' in request).toBe(false)
+  })
+
+  test('each bad value is refused', () => {
+    const bad: Record<string, unknown>[] = [
+      { nonce: 'short' },
+      { nonce: 'q83vEjRWeJq83vEjRWeJq+' },
+      { nonce: 5 },
+      { framework: 'Nitro UI' },
+      { framework: '' },
+      { statementSeq: -1 },
+      { statementSeq: 2 ** 31 },
+      { statementSeq: 1.5 },
+      { statementSeq: '5' },
+    ]
+    for (const extra of bad) {
+      expect(() => validateLaunchRequest({ ...sampleLaunchRequest(), ...extra })).toThrow(ValidationError)
+    }
+  })
+
+  test('answer_rejected is an event type and an event with it is kept', () => {
+    expect(EVENT_TYPES).toContain('answer_rejected')
+    expect(ANSWER_REJECTED_REASONS).toEqual(['unsigned', 'bad_statement', 'old_statement', 'bad_signature'])
+    const event = { id: uuid(), type: 'answer_rejected', updateId: 'embedded', reason: 'unsigned', day: '2026-12-07' }
+    const parsed = parseLaunchRequest({ ...sampleLaunchRequest(), events: [event] })
+    expect(parsed.request.events).toEqual([event as never])
+    expect(parsed.eventsDropped).toBe(0)
   })
 })

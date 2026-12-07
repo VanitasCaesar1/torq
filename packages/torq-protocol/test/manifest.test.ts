@@ -89,3 +89,31 @@ describe('parseManifest', () => {
     expect(() => parseManifest('null')).toThrow(ManifestError)
   })
 })
+
+describe('framework', () => {
+  test('a NitroUI manifest has no framework field and its canonical bytes are unchanged', () => {
+    const text = canonicalManifest(sampleManifest())
+    expect(text).toBe(
+      '{"appId":"my-app","bundle":{"sha256":"' +
+        'b'.repeat(64) +
+        '","size":1234},"channel":"production","createdAt":"2026-12-03T10:00:00.000Z","frameworkId":"' +
+        'a'.repeat(64) +
+        '","id":"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f","keyId":"a1b2c3d4","platform":"ios","requires":{"classes":["my.Native"],"fonts":[],"images":[]},"v":1}',
+    )
+    expect(canonicalManifest(sampleManifest({ framework: undefined }))).toBe(text)
+  })
+
+  test('a react-native manifest includes the field and round trips', () => {
+    const manifest = sampleManifest({ framework: 'react-native' })
+    const text = canonicalManifest(manifest)
+    expect(text).toContain('"framework":"react-native"')
+    expect(parseManifest(text)).toEqual(manifest)
+  })
+
+  test('an explicit nitro-ui and an unknown value are refused', () => {
+    const base = JSON.parse(canonicalManifest(sampleManifest()))
+    expect(() => parseManifest(JSON.stringify({ ...base, framework: 'nitro-ui' }))).toThrow(ManifestError)
+    expect(() => parseManifest(JSON.stringify({ ...base, framework: 'flutter' }))).toThrow(ManifestError)
+    expect(() => parseManifest(JSON.stringify({ ...base, framework: 5 }))).toThrow(ManifestError)
+  })
+})

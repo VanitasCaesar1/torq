@@ -1,0 +1,455 @@
+{
+  "description": "Launch answer vectors for protocol v2. Throwaway test keys. See generate-launch-vectors.ts.",
+  "releaseKeys": [
+    {
+      "keyId": "bcf9ba63",
+      "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgg0AJwokABFzFvwQR\nZRrNy+JkL1+cXWLXJvHG2pshwxuhRANCAAQ0rLCyDGIf0EWzUxXRHIFbveJT/W4n\nxJkfE9md8aDdhnXfUoK0sWiYJZPnRZo93mTNLll5Br+Z3Ed/bWTWqttq\n-----END PRIVATE KEY-----\n"
+    },
+    {
+      "keyId": "d4770dc1",
+      "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg==",
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgtRusbySCxusqYv5m\nWkX4QJAgMDhcxiTUdnNJ08lF7kehRANCAATxxFhd//NMOmJksKXRJ3cS8KYoimLG\nr20g8/u68mF9Df7DFfSUa2mQ30OGn7sEHbfTKeu/P3AQK+jvOPWC23N+\n-----END PRIVATE KEY-----\n"
+    }
+  ],
+  "serverKey": {
+    "keyId": "6219cc97",
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==",
+    "privatePem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg6Zi5cJkQ/Hso9GBG\nM7ZCb/LA+wOzPH8F+EEVdZ5iQ/ahRANCAARlsV09c/+k+QeLhzVBQ3p1f9JKC/cH\n8Zzz1xm22pZKO1cHK5mTIEqaReYKLWLO7+VVz+DG2UvtoRGB6zEHaLU9\n-----END PRIVATE KEY-----\n"
+  },
+  "vectors": [
+    {
+      "name": "valid: update with announcements and non-ASCII text",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"J1huHvFr_EekNMtz9JUbrFcOA_txcw9IZqP2fLaQ6bopy3fkaTuM96bbi-War5xi9kQK59LcALCDhE41Xr9XCA\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"action\":\"update\",\"manifest\":\"{\\\"v\\\":1,\\\"id\\\":\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"message\\\":\\\"Café é 日本語\\\"}\",\"signature\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"bundleUrl\":\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\",\"eventsAccepted\":true,\"announcements\":[{\"id\":\"a1\",\"title\":\"Maintenance\",\"body\":\"Back soon. É\",\"url\":\"https://example.com/status\"}]}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "valid: none",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"tO0SKL2Up74U_B5b9lVuo6ITYCmpiXZ2a38ym8O1qSPen2WUSWNoeFJdnXCdH-vgy6XXx3x_HTt3f-1Py8f2ag\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"action\":\"none\",\"eventsAccepted\":true}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "valid: rollBackToEmbedded",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"rollBackToEmbedded\\\",\\\"eventsAccepted\\\":false}\",\"sig\":\"Q_OpA8efyy8YCy5N-ysz5CB5YjkyNdPv6UNy7LYk5Tt7j48-jkCno01eMeTwgju9t8J4Uv0oaAd_UkWjzurKQw\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"action\":\"rollBackToEmbedded\",\"eventsAccepted\":false}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "valid: signed 400 refusal",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 400,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"error\\\":\\\"invalid_request\\\",\\\"message\\\":\\\"channel has an invalid format\\\"}\",\"sig\":\"n3sAdMU2KWkeYYOWdb8JluMC4u8At5TaHkgUkYdKb5f_t8BZ8O-EUMcePHZaNabHBXVkShMqgHlZAWCdVAvDyg\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"error\":\"invalid_request\",\"message\":\"channel has an invalid format\"}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "valid: config server has a trailing slash",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com/",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"bXxvq3T2iwPiPdcnHg60Gwd617dE6uI2u4NHLIn4x1RnjjS60lu1bk_HEc_BPYdhxZTiWqWI53UdKl9AaayaxA\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"action\":\"none\",\"eventsAccepted\":true}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "valid: statementSeq equal to the statement seq",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"sfWuw8tPmTQfmi0AC9AyQ8bA7hP_n6t5MQmWrXcmUDJYP9RA4PMlc4SBKzubh36UticES6RHX_WFaNDjSs6ydg\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"action\":\"none\",\"eventsAccepted\":true}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "valid: statement signed by the backup release key",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"8lutsO3CYhxKQmogUocAnvEAPSTXkpRcXLuP-Z4hpfgK0LxCn8pTd97Mc2TlPgra-KiBFxG7-nkGeejnRoh6Pg\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"d4770dc1.43f22KU42tPdhlFTouEWygBs0u6EVzgGWDMvXhslX_9jER4OYdGQUN_0d13ez2WavxoXtgnD5WhMUP3eRLj-8A\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"action\":\"none\",\"eventsAccepted\":true}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "valid: statement seq above statementSeq",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 0,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"Ci1kIqogaAQskCqeDO2XCrWhUyd_2YomXCMpwJXK2xDhrKTjdpPWfIMmh2vNfc_yQooyqBrdv8BU2195_qOYZg\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": true,
+        "answer": "{\"action\":\"none\",\"eventsAccepted\":true}",
+        "seq": 1790000000
+      }
+    },
+    {
+      "name": "invalid: a request byte changed (the device sent a different request)",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"iox\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"P8s3FwwjCYxQvBjertkAp5AajuVzmwV1XSYUfbXHtL_PYtX0CQbNhuA_jqoKbrg5Gj5OiuVeg10YZG3ENeW0CQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_signature"
+      }
+    },
+    {
+      "name": "invalid: an answer byte changed",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenancf\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"P8s3FwwjCYxQvBjertkAp5AajuVzmwV1XSYUfbXHtL_PYtX0CQbNhuA_jqoKbrg5Gj5OiuVeg10YZG3ENeW0CQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_signature"
+      }
+    },
+    {
+      "name": "invalid: status changed (a signed 200 replayed as 400)",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 400,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"P8s3FwwjCYxQvBjertkAp5AajuVzmwV1XSYUfbXHtL_PYtX0CQbNhuA_jqoKbrg5Gj5OiuVeg10YZG3ENeW0CQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_signature"
+      }
+    },
+    {
+      "name": "invalid: a signed 400 replayed as 200",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"error\\\":\\\"invalid_request\\\",\\\"message\\\":\\\"channel has an invalid format\\\"}\",\"sig\":\"98eyVOg14OXEFRa8SUsAx1XFL4hTr-h8vSKBeZJVzD_KW8KMvJysjcWxedifuDN1sJUk6BP5BBqbSMHSWp-9cA\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_signature"
+      }
+    },
+    {
+      "name": "invalid: sig missing",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "unsigned"
+      }
+    },
+    {
+      "name": "invalid: only an answer, as a v2 server without the key sends",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\"}",
+      "expected": {
+        "ok": false,
+        "reason": "unsigned"
+      }
+    },
+    {
+      "name": "invalid: a bare answer, not an envelope (a v1 server)",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"action\":\"none\",\"eventsAccepted\":true}",
+      "expected": {
+        "ok": false,
+        "reason": "unsigned"
+      }
+    },
+    {
+      "name": "invalid: body is not JSON",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "Bad gateway",
+      "expected": {
+        "ok": false,
+        "reason": "unsigned"
+      }
+    },
+    {
+      "name": "invalid: statement signed by a key the binary does not trust",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"ttfntaBGEw0ocb6TtEBPEi-77uA5EP7xUagijfoGxUNYWNRkkKAaVJLr7ybHyJ6nfyCJ_KImeoDD767LwS55Hw\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"80e1de1b.-j2mbdR-vTsKSk_sKWS04Yn9YJprFvW3czJyIzvD6B-B-haVIMY6xovqPps020eVY9m61IUJdKHkUS9j-jZtjg\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_statement"
+      }
+    },
+    {
+      "name": "invalid: statement for another app",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"iEq2zJx7vDW7SECLpQzRC2b__pB8sa3wnGoWo7cNea8SodX1UzOO0rllwWvTLK25wm6nNAJcRxHxxAXNrgYQ-g\",\"statement\":\"{\\\"appId\\\":\\\"other-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.vz-D5dcX3Kp3pDwm7cv72lHMhd3HAgzQDK7xkrT7OxPw4BTzLw2ooPdoSeyS2-RRGeGt7eUsg6eYXsOq8O0k1g\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_statement"
+      }
+    },
+    {
+      "name": "invalid: statement for another server",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"ocfrBCEaEUxRJG0yXKhdVJ4cMrF_JzafSflmzdSFvWjqJM6YH6NanP7YSPHt4LAUJuebC9CfBXwK6IJqqBa2yw\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://other.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.qSCm94jVrj1e1DhLPp5XeOitGyXzQyWf12uTlee2HAUCg5Jlit3hBkxxvUznS8pGx_KIrL6MQLHanlAoaEy92w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_statement"
+      }
+    },
+    {
+      "name": "invalid: statement text changed after signing",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"P8s3FwwjCYxQvBjertkAp5AajuVzmwV1XSYUfbXHtL_PYtX0CQbNhuA_jqoKbrg5Gj5OiuVeg10YZG3ENeW0CQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000001,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_statement"
+      }
+    },
+    {
+      "name": "invalid: statementSig names an unknown key id",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"P8s3FwwjCYxQvBjertkAp5AajuVzmwV1XSYUfbXHtL_PYtX0CQbNhuA_jqoKbrg5Gj5OiuVeg10YZG3ENeW0CQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"00000000.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_statement"
+      }
+    },
+    {
+      "name": "invalid: statement with an extra field, correctly signed",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"WnADQusX6CAC9_V_FQsim3RJttdnGCyY919YzT8Q2Fs-wB9AFA0qjg89Oud-JE5mJc2O4k2C5oT21Un-f52-fw\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1,\\\"extra\\\":1}\",\"statementSig\":\"bcf9ba63.fT1tJQjSIRcm7NiubvagHMwxfOsmbj-LuxAcoJFby32B3rLzOweNLcj3OBx2-DASian0mOPsaUWPzIHuBG1d9A\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_statement"
+      }
+    },
+    {
+      "name": "invalid: seq below statementSeq (an old statement after a rotation)",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000001,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"P8s3FwwjCYxQvBjertkAp5AajuVzmwV1XSYUfbXHtL_PYtX0CQbNhuA_jqoKbrg5Gj5OiuVeg10YZG3ENeW0CQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "old_statement"
+      }
+    },
+    {
+      "name": "invalid: statement key is a P-256 header with a point off the curve, correctly signed",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"mog28D9hUZIt-vJ34tHepQ3wOjNc3C97yMk0CBsMbtDZL4ywbLz94BVuTp9p5GsHVTCxQiBjw98ZdGIbvIJU2g\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PA==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.Em5wPkVt61Rsegdixp9GZJh5ykarf5PSAtYu7sb-okmi6xCVB-7Q1mNbE2SdhT3l0DWsq8tZpsFW30DJ3ipZew\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_statement"
+      }
+    },
+    {
+      "name": "invalid: answer signed by a key the statement does not name",
+      "releasePublicKeys": [
+        "bcf9ba63:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENKywsgxiH9BFs1MV0RyBW73iU/1uJ8SZHxPZnfGg3YZ131KCtLFomCWT50WaPd5kzS5ZeQa/mdxHf21k1qrbag==",
+        "d4770dc1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8cRYXf/zTDpiZLCl0Sd3EvCmKIpixq9tIPP7uvJhfQ3+wxX0lGtpkN9Dhp+7BB230ynrvz9wECvo7zj1gttzfg=="
+      ],
+      "appId": "my-app",
+      "server": "https://torq.example.com",
+      "statementSeq": 1790000000,
+      "status": 200,
+      "request": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+      "envelope": "{\"answer\":\"{\\\"action\\\":\\\"update\\\",\\\"manifest\\\":\\\"{\\\\\\\"v\\\\\\\":1,\\\\\\\"id\\\\\\\":\\\\\\\"0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\\\\\",\\\\\\\"message\\\\\\\":\\\\\\\"Café é 日本語\\\\\\\"}\\\",\\\"signature\\\":\\\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\\",\\\"bundleUrl\\\":\\\"https://torq.example.com/v1/bundles/0193a5c0-7b3e-7c1a-8f2d-3b5e9a1c4d6f\\\",\\\"eventsAccepted\\\":true,\\\"announcements\\\":[{\\\"id\\\":\\\"a1\\\",\\\"title\\\":\\\"Maintenance\\\",\\\"body\\\":\\\"Back soon. É\\\",\\\"url\\\":\\\"https://example.com/status\\\"}]}\",\"sig\":\"gb2eFZyTTMLdgBxHDvX_NlHj9v_HCpUxzQJXPWRV94ykRTTbvijIN1d-huLrGHEltxOTeuhIBpq5saTFVxGFSw\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZbFdPXP/pPkHi4c1QUN6dX/SSgv3B/Gc89cZttqWSjtXByuZkyBKmkXmCi1izu/lVc/gxtlL7aERgesxB2i1PQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.com\\\",\\\"v\\\":1}\",\"statementSig\":\"bcf9ba63.JaV9Xp-hDLYrZbqbgChYHxhAZBjWUt41i8iZyjCwP8bXOXslmHBrwbVYSTSUM3Ex4hnsFWpEe3QMoyQaQzSM7w\"}",
+      "expected": {
+        "ok": false,
+        "reason": "bad_signature"
+      }
+    }
+  ]
+}
