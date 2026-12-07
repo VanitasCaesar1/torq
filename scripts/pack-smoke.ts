@@ -74,7 +74,7 @@ const find = (prefix: string): string => {
 const uiTarball = find('nitro-ui-torq')
 const cliTarball = find('torq-cli')
 
-let server: { url: string; token: string; stop(): void } | undefined
+let server: { url: string; token: string; serverKey: string; stop(): void } | undefined
 try {
   // A fresh app. create-nitro-ui wants an alphanumeric name, so scaffold "app" and move it.
   await mkdir(join(WORK, 'scaffold'), { recursive: true })
@@ -140,6 +140,15 @@ export const Wrapped = TorqProvider;
     existsSync(join(APP, '.torq/private-key.pem')) && existsSync(join(APP, '.torq/public-key.txt')),
     'torq init wrote the signing keys',
   )
+  // What `torq deploy` does for a real server: the local server holds a key, so copy its public half and certify the
+  // app. `doctor` refuses an app with signed answers until the server holds a statement for it.
+  await writeFile(join(APP, '.torq/server-key.pub'), `${server.serverKey}\n`)
+  await sh('torq keys certify', [torq, 'keys', 'certify'], { cwd: APP, env })
+  const certified = JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as Record<string, unknown>
+  assert(
+    certified.signedAnswers === true && typeof certified.minStatementSeq === 'number' && certified.minStatementSeq > 0,
+    'torq keys certify wrote minStatementSeq',
+  )
 
   for (const platform of ['ios', 'android']) {
     const doctor = await sh(`torq doctor ${platform}`, [torq, 'doctor', '--platform', platform], { cwd: APP, env })
@@ -165,6 +174,10 @@ export const Wrapped = TorqProvider;
   const envText = await readFile(join(folder, '.env'), 'utf8')
   assert(/^TORQ_PUBLIC_URL=https:\/\/torq\.example\.com$/m.test(envText), '.env has the public URL')
   assert(!envText.includes('TORQ_VERSION=dev'), 'the packed CLI writes its own version as TORQ_VERSION, not dev')
+  // `deploy` writes a server key to slot A and stops: the container is not running, so it signs nothing.
+  assert(/^TORQ_SERVER_KEY_A=[A-Za-z0-9+/]+=*$/m.test(envText), '.env has a key in slot A')
+  assert(/^TORQ_SERVER_KEY_CURRENT=A$/m.test(envText), '.env names slot A current')
+  assert(existsSync(join(dockerApp, '.torq/server-key.pub')), 'torq deploy wrote .torq/server-key.pub')
   const dockerConfig = JSON.parse(await readFile(join(dockerApp, 'torq.json'), 'utf8')) as Record<string, unknown>
   assert(
     dockerConfig.target === 'docker' && dockerConfig.console === 'https://torq.example.com',

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { makeServerKey } from '../../packages/torq-cli/src/keys'
 import {
   COMPATIBILITY_DATE,
   consoleConfig,
@@ -30,6 +31,11 @@ export interface LocalServer {
   /** The console Worker's URL. The harness's router serves both Workers from `url`, so this is the same origin. */
   consoleUrl: string
   token: string
+  /**
+   * The server key's public half, `<keyId>:<base64 SPKI>`, as `torq deploy` would write it to `.torq/server-key.pub`. The
+   * server holds the private half in slot A. `initTorq` copies this line and runs `torq keys certify`.
+   */
+  serverKey: string
   stop(): Promise<void>
   /**
    * Docker only: stops the process and starts it again on the same port and data folder. The Docker entry keeps its
@@ -74,6 +80,7 @@ async function startDocker(options: StartOptions): Promise<LocalServer> {
   await rm(dir, { recursive: true, force: true })
   await mkdir(dir, { recursive: true })
   const token = randomBytes(24).toString('hex')
+  const key = await makeServerKey()
   const port = options.port ?? (await freePort())
   const url = `http://${options.dev ? 'localhost' : '127.0.0.1'}:${port}`
   const logFile = join(LOGS, 'docker-server.log')
@@ -84,6 +91,8 @@ async function startDocker(options: StartOptions): Promise<LocalServer> {
     TORQ_DATA: join(dir, 'data'),
     TORQ_ADMIN_TOKEN: token,
     TORQ_AUTH_SECRET: randomBytes(32).toString('base64url'),
+    TORQ_SERVER_KEY_A: key.secret,
+    TORQ_SERVER_KEY_CURRENT: 'A',
     TORQ_PUBLIC_URL: url,
     ...(options.dev ? { TORQ_DEV: '1' } : {}),
   } as Record<string, string>
@@ -108,6 +117,7 @@ async function startDocker(options: StartOptions): Promise<LocalServer> {
     url,
     consoleUrl: url,
     token,
+    serverKey: key.line,
     stop,
     restart: async () => {
       await stop()
@@ -140,6 +150,7 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
   await cp(join(import.meta.dir, 'router-worker.ts'), join(dir, 'router.ts'))
 
   const token = randomBytes(24).toString('hex')
+  const key = await makeServerKey()
   // The same configs `torq deploy` writes, with a placeholder database id for the local database. A local server has no
   // secret store, so both Workers' secrets are variables here.
   const input = {
@@ -158,7 +169,11 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
         { binding: 'CONSOLE', service: consoleWorkerName(input.workerName) },
       ],
     },
-    'device.jsonc': { ...deviceConfig(input), vars: { TORQ_ADMIN_TOKEN: token } },
+    // The server key is a secret of the device Worker only, as on Cloudflare.
+    'device.jsonc': {
+      ...deviceConfig(input),
+      vars: { TORQ_ADMIN_TOKEN: token, TORQ_SERVER_KEY_A: key.secret, TORQ_SERVER_KEY_CURRENT: 'A' },
+    },
     'console.jsonc': {
       ...consoleConfig(input),
       vars: {
@@ -244,6 +259,7 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
     url,
     consoleUrl: url,
     token,
+    serverKey: key.line,
     stop: async () => killTree(child.pid),
   }
   try {

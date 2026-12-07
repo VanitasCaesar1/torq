@@ -34,6 +34,8 @@ Settings come from the environment, and the process lists every problem it finds
 | `TORQ_ADMIN_TOKEN` | Required. The admin token. |
 | `TORQ_AUTH_SECRET` | Required. Signs the console's session cache cookie. |
 | `TORQ_PUBLIC_URL` | Required. The console's address as people type it, such as `https://torq.example.com`, with no path. Passkeys and the `Origin` check use it. |
+| `TORQ_SERVER_KEY_A`, `TORQ_SERVER_KEY_B` | Optional. A server key slot: the base64 of a PKCS #8 DER P-256 key. An empty value counts as unset. See [The server key](#the-server-key). |
+| `TORQ_SERVER_KEY_CURRENT` | `A` or `B`: the slot that signs launch answers. |
 | `TORQ_DATA` | Where `torq.db`, `objects/` and `backups/` live. Default `/data`. |
 | `PORT` | Default `8787`. |
 | `TORQ_TRUST_PROXY` | `1` when a proxy in front sets `X-Forwarded-For`. |
@@ -62,7 +64,8 @@ Under Bun there is no separate device Worker, so the console reports no `deviceW
 7. Deploys the device Worker, then the console Worker. The order matters: the console's `DEVICE` binding needs the device Worker to exist.
 8. Sets the admin token on both Workers. It reads the console Worker's secret names with `wrangler secret list` (names only, never values), and the device Worker's when it needs them. With a token in `TORQ_ADMIN_TOKEN` or `.torq/admin-token`, it stores that one as the secret `TORQ_ADMIN_TOKEN` on both Workers. With no token and no such secret on either Worker, it generates a 32-byte token, saves it to `.torq/admin-token` and stores it. With no token but the secret on either Worker, it stops and tells you to copy `.torq/admin-token` from the repo that deployed the server, or to run `torq deploy --rotate-admin-token`.
 9. Creates the console Worker's secret `TORQ_AUTH_SECRET` (32 random bytes) if the console's `secret list` does not show it. It is created once and kept only in Cloudflare, so a redeploy does not end anyone's session. Nothing prints it.
-10. Saves both URLs to `torq.json` as `server` and `console`, and prints the `Info.plist` and `AndroidManifest.xml` blocks.
+10. Creates the server key when the device Worker has none: a P-256 key in the secret `TORQ_SERVER_KEY_A`, with `TORQ_SERVER_KEY_CURRENT` set to `A`, and its public half in `.torq/server-key.pub`. It never replaces a key that is there, and when the Worker already has one but `.torq/server-key.pub` is missing or different, it stops: "Copy .torq/server-key.pub from the repo that deployed this server". It then waits up to 30 seconds for `/v1/health` to report the key, and certifies the app (`torq keys certify`).
+11. Saves both URLs to `torq.json` as `server` and `console`, sets `signedAnswers` there when it is missing, and prints the `Info.plist` and `AndroidManifest.xml` blocks, with `SignedAnswers` and `MinStatementSeq`.
 
 Run it again to deploy a new server version. Existing databases, buckets and secrets are reused.
 
@@ -110,6 +113,16 @@ Anyone can call `/v1/launch`. Events are aggregated and only accepted for real r
 - **Leaked key**: the backup helps only against loss, not against a leak. A leaked key stays trusted by every binary that lists it, so an attacker can sign updates for your app until you ship a binary without it. Ship that binary promptly.
 - **Check before you publish**: `torq doctor` prints the signing keyId and whether `.torq/public-key.txt` has it. Every binary's key list must contain that keyId.
 
+## The server key
+
+The device Worker signs its launch answers with a server key, so a binary built with signed answers can tell your server's answer from a forged one. The key is separate from your signing key. Your signing key vouches for it with a statement that `torq keys certify` signs and uploads, one per app.
+
+- The Worker has two slots, `TORQ_SERVER_KEY_A` and `TORQ_SERVER_KEY_B`, and `TORQ_SERVER_KEY_CURRENT` names the one in use. They are secrets of the device Worker only. The other slot is empty, or holds the previous key for a while after a rotation. No command reads a private key back.
+- `.torq/server-key.pub` holds the public half, `<keyId>:<base64 key>`. It is public. One deployment serves all your apps, so copy it into the repo of each other app, then run `torq keys certify` there.
+- `/v1/health` reports `protocol`, `serverKey`, the slots and a `serverKeyError` when a slot does not parse. The CLI compares these with `.torq/server-key.pub`. It never signs anything it read from the server.
+- If the key leaks, run `torq keys rotate-server`, then `torq keys certify` in every other app's repo. Each device stops trusting the old statement as soon as it sees one for the new key, and builds made after the rotation refuse the old one from the start. When no app's statement names the old key, `certify` deletes its slot.
+- Never delete the key secrets while binaries with signed answers are in the field: they would ignore every answer until a key returns.
+
 ## Rotate the admin token
 
 Run `torq deploy --rotate-admin-token`. It generates a new token, stores it as the secret `TORQ_ADMIN_TOKEN` on the device Worker and then the console Worker, and writes it to `.torq/admin-token`. If the first upload fails, nothing changes and the old token still works. If the console upload fails after the device upload worked, the file holds the new token and the command says to run `torq deploy` again, which sets it on the console Worker.
@@ -133,7 +146,7 @@ If the server or admin token is compromised, an attacker can serve an older rele
 
 Keep the signing key in your CI secrets.
 
-The server's answers are not signed. Anyone who controls the server or can intercept the TLS connection (for example a network attacker with a certificate authority the device trusts) can answer `rollBackToEmbedded` or `none`, so devices go back to the embedded bundle or stop getting updates. They still cannot run unsigned code. See [Limitations](/docs/limitations#risks-to-know).
+A binary built with signed answers (the `SignedAnswers` line in the config blocks) acts only on answers your server signed with its [server key](#the-server-key). A binary built without it, and any binary from before Torq 0.2, does not check them: anyone who can intercept the TLS connection (for example a network attacker with a certificate authority the device trusts) can answer `rollBackToEmbedded` or `none`, so those devices go back to the embedded bundle or stop getting updates. They still cannot run unsigned code. See [Limitations](/docs/limitations#risks-to-know).
 
 ## App store policies
 

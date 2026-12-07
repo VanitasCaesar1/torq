@@ -1,12 +1,30 @@
 import { join } from 'node:path'
-import { canonicalManifest, parseManifest, sha256Hex, signManifest, type Manifest, type Platform } from 'torq-protocol'
+import {
+  canonicalManifest,
+  parseManifest,
+  sha256Hex,
+  signManifest,
+  type Framework,
+  type Manifest,
+  type Platform,
+} from 'torq-protocol'
 import { AdminApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
-import { findAppRoot, readCredential, readAppJson, readPrivateKey, readPublicKeys, readTorqConfig } from '../config'
+import { findPackageDir } from '../bundle/resolve'
+import {
+  findAppRoot,
+  readCredential,
+  readAppJson,
+  readPrivateKey,
+  readPublicKeys,
+  readTorqConfig,
+  type TorqConfig,
+} from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
-import { keyIdOfPrivatePem } from '../keys'
+import { readHealth } from '../health'
+import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { describePin } from './pin'
 
 export interface PublishOptions {
@@ -36,7 +54,12 @@ interface Built extends BuildResult {
   platform: Platform
   releaseId: string
   reported: boolean | null
+  /** Some binary of this platform reported with signed answers. */
+  signedBinaries: boolean
 }
+
+/** The framework this CLI publishes for. Torq 0.3 adds React Native; until then every release is NitroUI. */
+const FRAMEWORK = 'nitro-ui' as Framework
 
 function describe(built: Built): string[] {
   const { requires } = built
@@ -82,6 +105,61 @@ export async function describeSigningKey(root: string, ctx: Context): Promise<st
   return lines
 }
 
+/**
+ * The four rules of protocol-v2.md ("CLI") for an app with `signedAnswers`. Each problem names its fix. It asks the
+ * server and the installed package, and never signs anything.
+ */
+async function signedAnswerProblems(
+  root: string,
+  config: TorqConfig,
+  api: AdminApi,
+  ctx: Context,
+  signedBinaries: boolean,
+): Promise<{ problems: string[]; notes: string[] }> {
+  const problems: string[] = []
+  const notes: string[] = []
+  const health = await readHealth(ctx, config.server as string)
+  if (health.protocol === undefined || health.protocol < 2) {
+    problems.push('The server is older than protocol v2. Run `torq deploy` to upgrade it')
+  } else {
+    const key = health.serverKey ? parseServerKeyLine(health.serverKey) : null
+    if (health.serverKeyError || !key) {
+      problems.push(
+        health.serverKeyError
+          ? `The server cannot use its key (${health.serverKeyError}). Run \`torq deploy\` or fix the secret`
+          : 'The server holds no server key. Run `torq deploy`',
+      )
+    } else {
+      const named = (await api.serverStatements()).find((s) => s.appId === config.appId)
+      const held = [key.keyId, health.previousServerKeyId]
+      if (!named) {
+        problems.push(`The server has no statement for ${config.appId}. Run \`torq keys certify\``)
+      } else if (!held.includes(named.keyId)) {
+        problems.push(
+          `The statement for ${config.appId} names key ${named.keyId}, which the server does not hold. Run \`torq keys certify\``,
+        )
+      }
+    }
+  }
+  if (signedBinaries) {
+    const dir = findPackageDir('nitro-ui-torq', root)
+    if (dir) {
+      const pkg = (await Bun.file(join(dir, 'package.json')).json()) as { torq?: { protocol?: unknown } }
+      const protocol = pkg.torq?.protocol
+      if (typeof protocol !== 'number' || protocol < 2) {
+        problems.push(
+          'Binaries with signed answers exist, and the installed nitro-ui-torq does not support protocol v2: an update built with it would turn the check off on those binaries. Upgrade nitro-ui-torq to 0.2 or later',
+        )
+      }
+    } else {
+      notes.push(
+        'Binaries with signed answers exist, but nitro-ui-torq is not installed here, so its protocol support could not be checked',
+      )
+    }
+  }
+  return { problems, notes }
+}
+
 export async function runPublish(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<void> {
   const root = findAppRoot(ctx.cwd)
   const app = await readAppJson(root)
@@ -107,18 +185,48 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     ctx.out(`Building ${platform}`)
     const result = await buildBundle({ root, app, platform, nitro, releaseId }, deps)
     let reported: boolean | null = null
+    let signedBinaries = false
     if (api) {
       const binaries = await api.binaries({ appId: config.appId, platform })
       reported = binaries.some((b) => b.frameworkId === result.frameworkId)
+      signedBinaries = binaries.some((b) => b.signedAnswers === true)
     }
-    built.push({ ...result, platform, releaseId, reported })
+    built.push({ ...result, platform, releaseId, reported, signedBinaries })
   }
+
+  // `--force` skips the framework id check below and none of these.
+  const { problems: answerProblems, notes: answerNotes } =
+    config.signedAnswers === true && api
+      ? await signedAnswerProblems(
+          root,
+          config,
+          api,
+          ctx,
+          built.some((b) => b.signedBinaries),
+        )
+      : { problems: [], notes: [] }
 
   if (options.dryRun) {
     for (const item of built) for (const line of describe(item)) ctx.out(line)
     for (const line of await describePin(root)) ctx.out(line)
     for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
+    if (config.signedAnswers === true && !api) {
+      ctx.out('signed answers: not checked (no server or admin token)')
+    } else if (config.signedAnswers === true) {
+      ctx.out(answerProblems.length === 0 ? 'signed answers: ok' : 'signed answers: problems')
+      for (const problem of answerProblems) ctx.out(`  ${problem}`)
+      for (const note of answerNotes) ctx.out(`  note: ${note}`)
+    }
+    if (answerProblems.length > 0)
+      throw new CliError(`${answerProblems.length} problem(s) with signed answers; see above`)
     return
+  }
+
+  if (answerProblems.length > 0) {
+    throw new CliError(
+      `the server cannot sign answers that this app's binaries accept, so no update would reach them:\n` +
+        answerProblems.map((p) => `  ${p}`).join('\n'),
+    )
   }
 
   const unreported = built.filter((b) => b.reported === false)
@@ -141,6 +249,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       frameworkId: item.frameworkId,
       bundle: { sha256: await sha256Hex(item.bytecode), size: item.bytecode.byteLength },
       requires: item.requires,
+      ...(FRAMEWORK !== 'nitro-ui' ? { framework: FRAMEWORK } : {}),
       createdAt: new Date().toISOString(),
       ...(options.message ? { message: options.message } : {}),
     }

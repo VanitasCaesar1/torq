@@ -1,10 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
 import { generateKeyPair, parseManifest, sha256Hex, verifyManifest } from 'torq-protocol'
 import type { BuildDeps } from '../src/bundle/build'
 import type { SplitRequest } from '../src/bundle/split'
 import { publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
 import { parseCommand } from '../src/args'
+import { realCliDeps, runCli } from '../src/cli'
+import { makeServerKey } from '../src/keys'
+import { cloudFetch, newCloud, type Cloud } from './cloud'
 import { FRAMEWORK_ID, makeApp, makeContext, sampleAppCode } from './helpers'
 
 interface Posted {
@@ -113,6 +116,8 @@ describe('publish', () => {
         platform: index === 0 ? 'ios' : 'android',
         requires: { classes: ['storage.MMKV'], images: [], fonts: [`nitro_font_${'e'.repeat(64)}`] },
       })
+      // A NitroUI release's manifest bytes carry no `framework`.
+      expect(item.manifest).not.toContain('framework"')
       expect(manifest.bundle).toEqual({ sha256: await sha256Hex(fakeBytecode), size: fakeBytecode.length })
       expect(item.bundle).toEqual(fakeBytecode)
       expect(item.rolloutPercent).toBe('10')
@@ -212,5 +217,219 @@ describe('publish', () => {
     expect(await verifyManifest(posted[0]?.manifest ?? '', posted[0]?.signature ?? '', keys.publicSpkiBase64)).toBe(
       true,
     )
+  })
+})
+
+// ---- Signed answers: the four rules of protocol-v2.md ("CLI") -------------------------------------------------------
+
+describe('signed answers', () => {
+  const SERVER = 'https://torq.test'
+
+  interface World {
+    root: string
+    cloud: Cloud
+    uploaded: string[]
+    ctx: ReturnType<typeof makeContext>['ctx']
+    lines: string[]
+    binaries: { frameworkId: string; firstSeen: string; signedAnswers?: boolean }[]
+  }
+
+  /** An app with signed answers on a fake server that holds a key and has certified the app. Each piece can be broken. */
+  async function world(
+    options: {
+      certified?: boolean | 'other-key' | 'previous-key'
+      v1?: boolean
+      noKey?: boolean
+      signedBinaries?: boolean
+      torqPackage?: { torq?: { protocol: number } } | null
+      server?: boolean
+    } = {},
+  ): Promise<World> {
+    const { certified = true, signedBinaries = false, torqPackage = null } = options
+    const dir = await makeApp({ name: 'MyApp' })
+    const keys = await generateKeyPair()
+    await Bun.write(join(dir, '.torq/private-key.pem'), keys.privatePem)
+    await Bun.write(join(dir, '.torq/public-key.txt'), `${keys.keyId}:${keys.publicSpkiBase64}\n`)
+    await Bun.write(
+      join(dir, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: options.server === false ? null : SERVER,
+        workerName: 'torq',
+        signedAnswers: true,
+        minStatementSeq: 0,
+      }),
+    )
+    const cloud = newCloud()
+    const first = await makeServerKey()
+    const second = await makeServerKey()
+    if (!options.noKey) {
+      cloud.device.set('TORQ_SERVER_KEY_A', first.secret)
+      cloud.device.set('TORQ_SERVER_KEY_CURRENT', 'A')
+    }
+    if (certified === 'previous-key') {
+      // The server rotated to B; the app's statement still names A, which the server still holds.
+      cloud.device.set('TORQ_SERVER_KEY_B', second.secret)
+      cloud.device.set('TORQ_SERVER_KEY_CURRENT', 'B')
+    }
+    const named = certified === 'other-key' ? second.keyId : first.keyId
+    if (certified !== false) {
+      cloud.statements.set('myapp', {
+        appId: 'myapp',
+        seq: 1,
+        keyId: named,
+        statement: '{}',
+        signature: 'x',
+        uploadedAt: 'then',
+      })
+    }
+    if (torqPackage) {
+      await Bun.write(
+        join(dir, 'node_modules/nitro-ui-torq/package.json'),
+        JSON.stringify({ name: 'nitro-ui-torq', ...torqPackage }),
+      )
+    }
+    const made = makeContext(dir, env)
+    const binaries = [
+      { frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-01', ...(signedBinaries ? { signedAnswers: true } : {}) },
+    ]
+    const answer = cloudFetch(cloud, { v1: options.v1 })
+    const uploaded: string[] = []
+    made.ctx.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/v1/admin/binaries') return Response.json({ binaries })
+      if (url.pathname === '/v1/admin/releases') {
+        uploaded.push(url.pathname)
+        return Response.json({ release: {} })
+      }
+      return answer(input, init)
+    }) as typeof fetch
+    return { root: dir, cloud, uploaded, ctx: made.ctx, lines: made.lines, binaries }
+  }
+
+  test('with every rule met, publish goes ahead, and nothing is signed or uploaded by it', async () => {
+    const w = await world({ signedBinaries: true, torqPackage: { torq: { protocol: 2 } } })
+    await runPublish(w.ctx, options(['publish', '--platform', 'ios']), deps)
+    expect(w.uploaded).toHaveLength(1)
+    expect(w.cloud.uploads).toEqual([])
+
+    const dry = await world({ signedBinaries: true, torqPackage: { torq: { protocol: 2 } } })
+    await runPublish(dry.ctx, options(['doctor', '--platform', 'ios']), deps)
+    expect(dry.lines.join('\n')).toContain('signed answers: ok')
+    expect(dry.cloud.uploads).toEqual([])
+  })
+
+  test('an app without signedAnswers is not checked and asks the server nothing but its binaries', async () => {
+    const w = await world({ v1: true })
+    await Bun.write(
+      join(w.root, 'torq.json'),
+      JSON.stringify({ appId: 'myapp', channel: 'production', server: SERVER, workerName: 'torq' }),
+    )
+    await runPublish(w.ctx, options(['publish', '--platform', 'ios']), deps)
+    expect(w.uploaded).toHaveLength(1)
+    expect(w.cloud.requests).toEqual([])
+  })
+
+  const cases: { name: string; make: () => Promise<World>; message: RegExp }[] = [
+    {
+      name: 'rule 1: a server older than protocol v2',
+      make: () => world({ v1: true }),
+      message: /older than protocol v2\. Run `torq deploy`/,
+    },
+    {
+      name: 'rule 2: the server holds no current key',
+      make: () => world({ noKey: true, certified: false }),
+      message: /holds no server key\. Run `torq deploy`/,
+    },
+    {
+      name: 'rule 3: no statement for the app',
+      make: () => world({ certified: false }),
+      message: /no statement for myapp\. Run `torq keys certify`/,
+    },
+    {
+      name: 'rule 3: a statement that names a key the server does not hold',
+      make: () => world({ certified: 'other-key' }),
+      message: /names key [0-9a-f]{8}, which the server does not hold\. Run `torq keys certify`/,
+    },
+    {
+      name: 'rule 4: signed binaries and a package without protocol 2',
+      make: () => world({ signedBinaries: true, torqPackage: {} }),
+      message: /does not support protocol v2.*Upgrade nitro-ui-torq/,
+    },
+    {
+      name: 'rule 4: signed binaries and a package that says protocol 1',
+      make: () => world({ signedBinaries: true, torqPackage: { torq: { protocol: 1 } } }),
+      message: /does not support protocol v2/,
+    },
+  ]
+
+  for (const { name, make, message } of cases) {
+    test(`${name}: publish refuses, even with --force, and doctor says so and exits 1`, async () => {
+      const w = await make()
+      await expect(runPublish(w.ctx, options(['publish', '--platform', 'ios', '--force']), deps)).rejects.toThrow(
+        message,
+      )
+      expect(w.uploaded).toEqual([])
+      expect(w.cloud.uploads).toEqual([])
+
+      const spy = spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        expect(await runCli(['doctor', '--platform', 'ios'], w.ctx, { ...realCliDeps, build: deps })).toBe(1)
+      } finally {
+        spy.mockRestore()
+      }
+      expect(w.lines.join('\n')).toMatch(message)
+      expect(w.lines.join('\n')).toContain('signed answers: problems')
+    })
+  }
+
+  test('a statement that names the previous key is fine while the server still holds it', async () => {
+    const w = await world({ certified: 'previous-key' })
+    await runPublish(w.ctx, options(['publish', '--platform', 'ios']), deps)
+    expect(w.uploaded).toHaveLength(1)
+  })
+
+  test('rule 2 also fires when a key slot does not parse', async () => {
+    const w = await world({ certified: false })
+    w.cloud.device.set('TORQ_SERVER_KEY_B', 'garbage')
+    await expect(runPublish(w.ctx, options(['publish', '--platform', 'ios']), deps)).rejects.toThrow(
+      /cannot use its key \(TORQ_SERVER_KEY_B is not a base64/,
+    )
+  })
+
+  test('doctor prints every problem it finds, not only the first', async () => {
+    const w = await world({ v1: true, signedBinaries: true, torqPackage: {} })
+    await expect(runPublish(w.ctx, options(['doctor', '--platform', 'ios']), deps)).rejects.toThrow(
+      /2 problem\(s\) with signed answers/,
+    )
+    const text = w.lines.join('\n')
+    expect(text).toContain('older than protocol v2')
+    expect(text).toContain('does not support protocol v2')
+  })
+
+  test('rule 4 does not apply without signed binaries, and a missing package is a note, not a refusal', async () => {
+    const quiet = await world({ torqPackage: {} })
+    await runPublish(quiet.ctx, options(['publish', '--platform', 'ios']), deps)
+    expect(quiet.uploaded).toHaveLength(1)
+
+    const missing = await world({ signedBinaries: true, torqPackage: null })
+    await runPublish(missing.ctx, options(['doctor', '--platform', 'ios']), deps)
+    const text = missing.lines.join('\n')
+    expect(text).toContain('signed answers: ok')
+    expect(text).toContain('nitro-ui-torq is not installed here, so its protocol support could not be checked')
+    await runPublish(missing.ctx, options(['publish', '--platform', 'ios']), deps)
+    expect(missing.uploaded).toHaveLength(1)
+  })
+
+  test('doctor with no server says so and exits 0, as it does without a credential', async () => {
+    const w = await world({ server: false })
+    expect(await runCli(['doctor', '--platform', 'ios'], w.ctx, { ...realCliDeps, build: deps })).toBe(0)
+    expect(w.lines.join('\n')).toContain('signed answers: not checked (no server or admin token)')
+
+    const bare = await world()
+    const noToken = makeContext(bare.root)
+    expect(await runCli(['doctor', '--platform', 'ios'], noToken.ctx, { ...realCliDeps, build: deps })).toBe(0)
+    expect(noToken.lines.join('\n')).toContain('signed answers: not checked')
   })
 })

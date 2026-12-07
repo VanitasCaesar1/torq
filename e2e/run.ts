@@ -151,8 +151,8 @@ async function serverBasics(): Promise<void> {
       assertEqual(rest, deviceRest as never, "console health equals the device Worker's, plus checks, without the keys")
       assertEqual(
         [serverKey, serverKeySlot, previousServerKeyId, previousServerKeySlot, device.protocol],
-        [null, null, null, null, 2],
-        "the device Worker's health reports protocol 2 and, with no key set, null key fields",
+        [server.serverKey, 'A', null, null, 2],
+        "the device Worker's health reports the server key in slot A and protocol 2",
       )
       assertEqual(checks, { lastOk: null, skipped: 0 }, 'console health: no check has run yet')
       // The console Worker has none of the device routes.
@@ -1343,7 +1343,7 @@ async function main(): Promise<void> {
     await serverBasics()
     if (source.kind === 'app') {
       console.log(`NitroUI app: ${source.how} at ${source.root}`)
-      await initTorq(source.root, server.url)
+      await initTorq(source.root, server)
       world = await CliWorld.create(server, source.root)
     } else {
       console.log(`NOTE: ${source.reason}`)

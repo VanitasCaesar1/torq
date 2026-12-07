@@ -17,6 +17,8 @@ test('init writes torq.json, keys and .gitignore', async () => {
     channel: 'production',
     server: null,
     workerName: 'torq',
+    signedAnswers: true,
+    minStatementSeq: 0,
   })
   const pem = await Bun.file(join(root, '.torq/private-key.pem')).text()
   expect(pem).toContain('BEGIN PRIVATE KEY')

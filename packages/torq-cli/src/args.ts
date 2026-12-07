@@ -54,6 +54,39 @@ export const COMMANDS = {
     options: { domain: { type: 'string' }, force: { type: 'boolean' }, 'rotate-admin-token': { type: 'boolean' } },
     positionals: 0,
   },
+  keys: {
+    usage: 'torq keys <certify|rotate-server>',
+    summary: "Certify the server's signing key for this app, or replace it",
+    options: {},
+    positionals: 0,
+    notes: [
+      'The server signs launch answers with its own key. Your release key vouches for it with a statement; devices check the statement, then the answer.',
+      'The commands need the admin token: TORQ_ADMIN_TOKEN or .torq/admin-token. The server key is in .torq/server-key.pub, which other apps on the same server copy.',
+    ],
+    subcommands: {
+      certify: {
+        usage: 'torq keys certify',
+        summary: "Sign and upload this app's statement for the server's current key, and print the native config",
+        notes: [
+          'It refuses when the server signs with a key other than the one in .torq/server-key.pub: copy the current file first.',
+          'It writes minStatementSeq to torq.json. Once no app names the previous key, it removes that key from the server.',
+        ],
+        options: {},
+        positionals: 0,
+      },
+      'rotate-server': {
+        usage: 'torq keys rotate-server',
+        summary: 'Replace the server key, then certify this app. Use it after the key leaks',
+        notes: [
+          'It refuses while both key slots are set: certify the remaining apps first.',
+          'Every other app on the server copies the new .torq/server-key.pub and runs `torq keys certify` in its own repo.',
+          'On Docker it rewrites .torq/docker/.env and stops: copy the folder, restart, then run `torq keys certify`.',
+        ],
+        options: {},
+        positionals: 0,
+      },
+    },
+  },
   publish: {
     usage:
       'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--force] [--dry-run]',

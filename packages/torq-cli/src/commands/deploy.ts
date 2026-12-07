@@ -4,12 +4,15 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig } from '../config'
+import { waitForHealth } from '../health'
+import { makeServerKey, readServerKeyPub, writeServerKeyPub } from '../keys'
 import { stringOption, type ParsedCommand } from '../args'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { consoleConfig, consoleDomain, deviceConfig, parseDomain } from '../wrangler-config'
 import { androidManifestBlock, infoPlistBlock } from '../native-blocks'
 import { runDockerDeploy } from './deploy-docker'
+import { certifyApp, currentServerKey, printNativeConfig, slotSecret } from './keys'
 
 export { androidManifestBlock, infoPlistBlock }
 
@@ -154,6 +157,61 @@ async function secretNames(run: WranglerRunner, cwd: string, step: string): Prom
 }
 
 const WORKERS_DEV_URL = /https:\/\/\S+\.workers\.dev/
+
+const KEY_CURRENT_SECRET = 'TORQ_SERVER_KEY_CURRENT'
+
+/**
+ * Makes sure the device Worker holds a server key (protocol-v2.md, "CLI", `deploy`). With no slot set it creates one in
+ * slot A and writes `.torq/server-key.pub`. It never replaces a key that is there: an earlier deploy that stopped
+ * halfway gets its `TORQ_SERVER_KEY_CURRENT` set, and a folder that does not hold the public key is stopped. It returns
+ * once health reports the key.
+ */
+async function ensureServerKey(
+  ctx: Context,
+  run: WranglerRunner,
+  root: string,
+  serverDir: string,
+  server: string,
+): Promise<void> {
+  const names = await secretNames(run, serverDir, 'secret list')
+  const slots = (['A', 'B'] as const).filter((slot) => names.includes(slotSecret(slot)))
+  const put = async (name: string, value: string) => {
+    const result = await run(['secret', 'put', name], { cwd: serverDir, stdin: value })
+    if (result.code !== 0) throw failure(`secret put ${name}`, result)
+  }
+  if (slots.length === 0) {
+    const key = await makeServerKey()
+    // The public half is saved first: if the second put fails, the key is on the server and this folder still knows it.
+    await writeServerKeyPub(root, key)
+    await put(slotSecret('A'), key.secret)
+    await put(KEY_CURRENT_SECRET, 'A')
+    ctx.out(`Created the server key ${key.keyId} in slot A and wrote .torq/server-key.pub`)
+    const seen = await waitForHealth(ctx, server, (h) => h.serverKey === key.line)
+    if (seen.serverKey !== key.line) {
+      throw new CliError(
+        `the server at ${server} does not report the new key yet. Wait a little, then run \`torq keys certify\``,
+      )
+    }
+    return
+  }
+  if (!names.includes(KEY_CURRENT_SECRET)) {
+    if (slots.length === 2) {
+      throw new CliError(
+        `Both server key slots are set but ${KEY_CURRENT_SECRET} is not. Choose the current one:\n` +
+          `  echo A | (cd .torq/server && bunx ${WRANGLER} secret put ${KEY_CURRENT_SECRET})\n` +
+          `  echo B | (cd .torq/server && bunx ${WRANGLER} secret put ${KEY_CURRENT_SECRET})`,
+      )
+    }
+    await put(KEY_CURRENT_SECRET, slots[0] as string)
+    ctx.out(`Set ${KEY_CURRENT_SECRET} to ${slots[0]}, the only server key slot`)
+  }
+  const health = await waitForHealth(ctx, server, (h) => Boolean(h.serverKey) || Boolean(h.serverKeyError))
+  const reported = currentServerKey(health, server, 'cloudflare')
+  const local = await readServerKeyPub(root)
+  if (!local || local.line !== reported.line) {
+    throw new CliError('Copy .torq/server-key.pub from the repo that deployed this server')
+  }
+}
 
 /**
  * `deps` may be a function so that a Docker deploy, which needs no bundled Workers, never looks for them.
@@ -319,8 +377,13 @@ export async function runDeploy(
     if (created.code !== 0) throw failure('secret put TORQ_AUTH_SECRET', created)
   }
 
-  const updated = { ...config, server, console: consoleUrl }
-  await writeTorqConfig(root, updated)
+  await ensureServerKey(ctx, run, root, serverDir, server)
+
+  // An app set up before 0.2 has no `signedAnswers`: it gets `true`. An explicit `false` is an opt-out that stays.
+  const signedAnswers = config.signedAnswers ?? true
+  const saved = { ...config, server, console: consoleUrl, signedAnswers }
+  await writeTorqConfig(root, saved)
+  const updated = await certifyApp(ctx, { wrangler: run }, root, saved)
   const publicKeys = await readPublicKeys(root)
   ctx.out(`\nServer: ${server}`)
   ctx.out(`Console: ${consoleUrl}`)
@@ -331,10 +394,16 @@ export async function runDeploy(
   ctx.out(`Public keys in both blocks: ${keyIds.join(', ')} (primary first, then backup).`)
   if (publicKeys.length < 2)
     ctx.out('Warning: no backup public key found (.torq/backup-public-key.txt); binaries will trust one key only.')
-  ctx.out('\nAdd this to Info.plist:\n')
-  ctx.out(infoPlistBlock(updated, server, publicKeys))
-  ctx.out('\nAdd this inside <application> in AndroidManifest.xml:\n')
-  ctx.out(androidManifestBlock(updated, server, publicKeys))
+  if (signedAnswers) {
+    if (config.signedAnswers === undefined) ctx.out('Set "signedAnswers": true in torq.json.')
+    ctx.out(
+      "Devices check the server's answers only after a store build with the native config below (SignedAnswers and MinStatementSeq). " +
+        'Older builds keep working as they are.',
+    )
+  } else {
+    ctx.out('"signedAnswers" is false in torq.json, so the native config below leaves launch answers unchecked.')
+  }
+  await printNativeConfig(ctx, root, updated, server)
 }
 
 function r2Failure(result: RunResult): CliError {

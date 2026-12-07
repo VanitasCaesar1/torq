@@ -4,6 +4,7 @@ import { runAnnounce } from './commands/announce'
 import { runChecks } from './commands/checks'
 import { runFeedback } from './commands/feedback'
 import { runInbox } from './commands/inbox'
+import { runKeys } from './commands/keys'
 import { openInBrowser, runConsole } from './commands/console'
 import {
   deployOptions,
@@ -66,6 +67,9 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break
       case 'deploy':
         await runDeploy(ctx, deps.deploy, deployOptions(parsed))
+        break
+      case 'keys':
+        await runKeys(ctx, parsed, { wrangler: deps.wrangler })
         break
       case 'publish':
       case 'doctor':

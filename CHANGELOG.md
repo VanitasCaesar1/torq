@@ -36,6 +36,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - Console: Announcements screens (#52)
 - Console: the checks banner shows when checks are late (#54)
 - Server: signed launch answers, the `server_keys` check and a `framework` field, the server half of protocol v2 (#78)
+- CLI: `torq keys certify` and `rotate-server`, a server key made by `torq deploy`, and `doctor` and `publish` refuse when the server cannot sign for the app's binaries (#79)
 
 ### Changed
 

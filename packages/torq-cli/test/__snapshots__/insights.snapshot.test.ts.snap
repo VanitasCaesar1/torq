@@ -393,3 +393,30 @@ exports[`--json output with no rows 1`] = `
   ]
 }"
 `;
+
+exports[`text output lists answer_rejected reasons beside the failure reasons 1`] = `
+"r3
+day         downloaded  applied  active  failed  js_error  failure reasons  rejected reasons
+2026-12-03  0           0        20      0       0                          old_statement:7
+2026-12-02  0           30       0       2       0         load_error:2     unsigned:4 bad_statement:1
+failure rate: 6.3% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 0
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 28.6%
+active: 20 device-days
+
+r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-03  0           5        0       0       0
+failure rate: 0.0% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 0
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 0.0%
+active: 0 device-days
+
+embedded:myapp:ios:production
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-03  0           0        50      0       0
+adoption on 2026-12-03 (latest complete UTC day): 71.4%
+active: 50 device-days"
+`;
