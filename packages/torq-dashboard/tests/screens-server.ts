@@ -24,7 +24,7 @@ const port = Number(process.env.TORQ_SCREENS_PORT ?? 5373)
 const server = await startServer({ dev: true, port, seedSql: sql })
 console.log(`screens server on ${server.url}`)
 const stop = () => {
-  server.stop()
+  void server.stop()
   process.exit(0)
 }
 process.on('SIGTERM', stop)

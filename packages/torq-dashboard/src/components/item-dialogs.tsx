@@ -19,7 +19,6 @@ interface LayerProps {
   onCloseAutoFocus: (event: Event) => void
 }
 
-const ME = '\u0000me'
 const NONE = '\u0000none'
 
 /**

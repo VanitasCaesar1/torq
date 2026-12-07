@@ -63,7 +63,7 @@ export function Dither({ art }: { art: DitherArt }) {
     // Fumadocs switches themes with a class on <html>.
     const theme = new MutationObserver(draw)
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-    document.fonts.ready.then(draw)
+    void document.fonts.ready.then(draw)
     return () => {
       photo.onload = null
       resize.disconnect()

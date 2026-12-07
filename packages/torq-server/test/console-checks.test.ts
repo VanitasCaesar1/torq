@@ -10,7 +10,6 @@ import {
   clearChecks,
   counting,
   counts,
-  itemOf,
   itemsOf,
   markPruned,
   release,

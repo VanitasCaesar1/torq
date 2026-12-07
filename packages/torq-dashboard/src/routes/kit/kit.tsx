@@ -36,7 +36,6 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogTarget,
   DialogTitle,

@@ -221,10 +221,8 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     if (stopped) return
     const at = Date.now()
     const next = (Math.floor(at / CHECK_INTERVAL_MS) + 1) * CHECK_INTERVAL_MS
-    timer = setTimeout(async () => {
-      await tick()
-      schedule()
-    }, next - at)
+    // tick() logs its own failures and never rejects, so the next pass is always scheduled.
+    timer = setTimeout(() => void tick().then(schedule), next - at)
   }
   if (config.timer) schedule()
 

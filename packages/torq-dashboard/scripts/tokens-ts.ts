@@ -47,7 +47,7 @@ export function generate(): string {
   const lines = WANTED.map((name) => {
     const value = light[`--${name}`]
     if (value === undefined) throw new Error(`--${name} is missing from tokens.css`)
-    const unit = /ms$/.test(value) ? ' // ms' : /px$/.test(value) ? ' // px' : ''
+    const unit = value.endsWith('ms') ? ' // ms' : value.endsWith('px') ? ' // px' : ''
     return `  ${camel(name)}: ${toNumber(name, value)},${unit}`
   })
   return [

@@ -33,9 +33,11 @@ CI (`.github/workflows/ci.yml`) runs these jobs on every push and pull request. 
 before you open it:
 
 ```sh
-# linux: types and unit tests (the server's run in the Workers runtime; the Docker entry's run under `bun test`), then
-# the device Worker's size
+# linux: format, lint, types and unit tests (the server's run in the Workers runtime; the Docker entry's run under
+# `bun test`), then the device Worker's size
+bun run format:check
 bun run typecheck
+bun run lint
 bun run test
 bun run --cwd packages/torq-server size
 
@@ -100,6 +102,10 @@ Prettier covers code (`ts`, `tsx`, `js`, `mjs`, `cjs`, `json`, `css`, `yml`). Ma
 
 A commit that only reformats goes in `.git-blame-ignore-revs`, so blame shows the change before it. GitHub reads the
 file on its own; for `git blame`, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
+
+`bun run lint` runs oxlint (`.oxlintrc.json`): its correctness rules, and, with type information, rules that refuse a
+promise nobody awaits or catches. A promise you mean to leave running gets `void` in front of it, so a reader sees the
+choice. CI runs the lint in the `linux` job.
 
 Keep comments and docs in plain, short sentences that say what the code does and why.
 

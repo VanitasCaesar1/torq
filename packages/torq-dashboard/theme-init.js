@@ -7,7 +7,7 @@
   var saved = null
   try {
     saved = localStorage.getItem('torq-theme')
-  } catch (error) {}
+  } catch {}
   var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   root.setAttribute('data-theme', dark ? 'dark' : 'light')
   var meta = document.querySelector('meta[name="theme-color"]')

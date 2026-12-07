@@ -3,14 +3,7 @@ import { chmod, cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
-  findAdminToken,
-  findAppRoot,
-  readPublicKeys,
-  readTorqConfig,
-  writeTorqConfig,
-  type TorqConfig,
-} from '../config'
+import { findAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig } from '../config'
 import { stringOption, type ParsedCommand } from '../args'
 import type { Context } from '../context'
 import { CliError } from '../errors'

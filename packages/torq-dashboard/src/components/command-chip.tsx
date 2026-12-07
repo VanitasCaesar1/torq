@@ -43,7 +43,7 @@ export function CommandChip({
       <code className="select-all">{command}</code>
       <button
         type="button"
-        onClick={onCopy}
+        onClick={() => void onCopy()}
         aria-label={`${copy.actions.copy} ${command}`}
         className="inline-flex size-4 items-center justify-center rounded-4 text-muted-foreground hover:text-foreground"
       >
