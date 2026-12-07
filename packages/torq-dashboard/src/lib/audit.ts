@@ -140,6 +140,7 @@ const CHECKS: Record<string, string> = {
   regression: 'Regression check',
   no_healthy_launches: 'No-healthy-launches check',
   server_outdated: 'Server-outdated check',
+  server_keys: 'Server-keys check',
   rollout_waiting: 'Rollout-waiting check',
 }
 

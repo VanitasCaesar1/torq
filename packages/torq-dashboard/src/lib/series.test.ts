@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { dayRate, eventsIn, lastDays, parseRange, reasonShares } from './series'
+import { dayRate, eventsIn, lastDays, parseRange, reasonShares, rejectedShares } from './series'
 
 describe('series', () => {
   test('a range is one of 7, 14, 30 and 90, and 14 by default', () => {
@@ -25,6 +25,20 @@ describe('series', () => {
     expect(point.rate).toBe(10)
     expect(point.lower!).toBeLessThan(10)
     expect(point.upper!).toBeGreaterThan(10)
+  })
+
+  test('rejected answers have their own list and their own shares, apart from the failure reasons', () => {
+    const days: { reasons: Record<string, number>; rejectedReasons: Record<string, number> }[] = [
+      { reasons: { js_error: 50 }, rejectedReasons: { unsigned: 3, bad_signature: 1 } },
+      { reasons: {}, rejectedReasons: { unsigned: 4 } },
+    ]
+    expect(rejectedShares(days).map((s) => [s.reason, s.count])).toEqual([
+      ['unsigned', 7],
+      ['bad_signature', 1],
+    ])
+    expect(rejectedShares(days)[0]!.share).toBeCloseTo(7 / 8)
+    expect(reasonShares(days).map((s) => s.reason)).toEqual(['js_error'])
+    expect(rejectedShares([{ rejectedReasons: {} }])).toEqual([])
   })
 
   test('reasons add up across days, biggest first', () => {

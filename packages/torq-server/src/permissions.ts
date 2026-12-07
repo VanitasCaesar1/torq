@@ -39,12 +39,17 @@ const READ: Row = { roles: ALL, admin: true, service: 'viewer' }
 const RELEASE_ACT: Row = { roles: RELEASER_UP, admin: true, service: 'releaser' }
 const RELEASE_UPLOAD: Row = { roles: RELEASER_UP, admin: true, service: 'releaser' }
 
-export type TokenAction = 'read' | 'release.act' | 'release.upload'
+// Certifying a server key: the admin token alone, because a statement decides which key every launch answer of an app is
+// signed with. Not a console `Action`, so the console and its permissions grid are unchanged.
+const SERVER_CERTIFY: Row = { roles: [], admin: true, service: null }
+
+export type TokenAction = 'read' | 'release.act' | 'release.upload' | 'server.certify'
 
 export const TOKEN_ROWS: Record<TokenAction, Row> = {
   read: READ,
   'release.act': RELEASE_ACT,
   'release.upload': RELEASE_UPLOAD,
+  'server.certify': SERVER_CERTIFY,
 }
 
 export const PERMISSIONS: Record<Action, Row> = {

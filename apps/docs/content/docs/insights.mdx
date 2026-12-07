@@ -68,6 +68,21 @@ A burst of `signature` failures usually means the signing key is not in the bina
 
 The `hook_not_run` event is counted for the embedded bundle when the Android hook did not fire. It means a NitroUI change broke Torq's call-order assumption.
 
+## Rejected answers
+
+A binary built with signed answers checks every launch answer against a key your release key vouched for. When a check fails, the device ignores the answer, keeps its bundle and its queued events, and queues an `answer_rejected` event. The event reaches the server with the next launch whose answer verifies, and counts against the bundle the device was running.
+
+| Reason | Meaning |
+| --- | --- |
+| `unsigned` | The answer carried no signature: the server is older than protocol v2, holds no key, or has no statement for the app. Run [`torq doctor`](/docs/cli-reference#torq-doctor). |
+| `bad_statement` | The statement that vouches for the server key did not check out: wrong release key, wrong app or server, or a damaged text. |
+| `old_statement` | The statement is older than one the device has already accepted. A key that was replaced is being served again. |
+| `bad_signature` | The signature did not match the request and the answer. A proxy that changes the response body causes this, and so does anyone tampering with the traffic. |
+
+The console lists these on a release's page under **Rejected answers**, apart from the failure reasons, and with their own shares: a failure share is out of launches that applied an update, and this one is out of the rejections. They are not failures, so they never count in the failure rate. `torq insights --json` includes the `answer_rejected` rows in its raw rows.
+
+A few rejections can come from one network, such as a proxy that rewrites responses. A burst across many devices points at the server: look for a [`server_keys`](/docs/checks-and-notifications#the-checks) alert.
+
 ## What Torq stores
 
 The server stores framework ids and daily counters. It uses the random install id only to compute rollout membership and does not store it. For release data, no user ids, IP addresses, device models, stack traces or source maps are stored: Torq counts errors, it does not collect crash reports or stack traces. [Feedback](/docs/feedback) is separate and off until you turn it on: it stores what an app user chooses to send, including the device model.

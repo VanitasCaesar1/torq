@@ -130,6 +130,7 @@ describe('GET /v1/dash/me', () => {
       { kind: 'regression', threshold: null },
       { kind: 'no_healthy_launches', threshold: 6 },
       { kind: 'server_outdated', threshold: null },
+      { kind: 'server_keys', threshold: null },
       { kind: 'rollout_waiting', threshold: 24 },
     ])
     expect(body.deviceWorker).toEqual({ version: 'test', schema: body.deployment.schema })
@@ -333,6 +334,22 @@ describe('GET /v1/dash/channel-days', () => {
 })
 
 describe('GET /v1/dash/releases/:id', () => {
+  it('lists answer_rejected events by reason in rejectedReasons, apart from the failure reasons', async () => {
+    const appId = freshApp()
+    const id = await release({ appId })
+    await stat(id, daysAgo(1), 'answer_rejected', 4, 'unsigned')
+    await stat(id, daysAgo(1), 'answer_rejected', 1, 'bad_signature')
+    await stat(id, daysAgo(0), 'answer_rejected', 2, 'unsigned')
+    await stat(id, daysAgo(1), 'failed', 3, 'hook_miss')
+    const { body } = await get(`/v1/dash/releases/${id}?days=2`)
+    expect(body.days[0]).toMatchObject({
+      failed: 3,
+      reasons: { hook_miss: 3 },
+      rejectedReasons: { unsigned: 4, bad_signature: 1 },
+    })
+    expect(body.days[1]).toMatchObject({ failed: 0, reasons: {}, rejectedReasons: { unsigned: 2 } })
+  })
+
   it('has the release, a series for each day, and no open alert when no check raised one', async () => {
     const appId = freshApp()
     const id = await release({ appId })
@@ -354,6 +371,7 @@ describe('GET /v1/dash/releases/:id', () => {
       failed: 4,
       jsError: 2,
       reasons: { hook_miss: 3, incompatible: 1 },
+      rejectedReasons: {},
     })
     expect(body.days[0]).toMatchObject({ downloaded: 0, failed: 0, reasons: {} })
     expect(body.events).toEqual([])
@@ -641,6 +659,20 @@ describe('events', () => {
 })
 
 describe('GET /v1/dash/binaries', () => {
+  it('leaves releases of another framework out of getsNow', async () => {
+    const appId = freshApp()
+    const nitro = await release({ appId })
+    const native = await release({ appId })
+    await env.DB.prepare("UPDATE releases SET framework = 'react-native' WHERE id = ?").bind(native).run()
+    await env.DB.prepare(
+      "INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq) VALUES (?, 'ios', ?, '1.0.0', '2026-01-01T00:00:00.000Z', 0)",
+    )
+      .bind(appId, FRAMEWORK)
+      .run()
+    const { body } = await get(`/v1/dash/binaries?appId=${appId}&platform=ios&channel=production`)
+    expect(body.binaries[0].getsNow).toBe(nitro)
+  })
+
   async function binary(appId: string, frameworkId: string, version: string, minSeq: number, firstSeen: string) {
     await env.DB.prepare(
       'INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq) VALUES (?, ?, ?, ?, ?, ?)',

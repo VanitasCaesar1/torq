@@ -263,6 +263,7 @@ Owners change the [background checks](/docs/checks-and-notifications) in **Setti
 | Regression | **Minimum launches** (50). |
 | No healthy launches | **After** (hours, 6) and **Minimum downloads** (20). |
 | Server outdated | None. On Docker its line reads "Not used on Docker: one process serves both." |
+| Server keys | None. |
 | Rollout waiting | **After** (hours, 24). |
 
 A switched-off check keeps its settings, with the fields disabled. **Auto-pause** is a second switch: it pauses a rollout when its failure-rate alert opens, once per alert. It keeps the devices that already have the update on it. It only keeps new devices from getting it. Device counts aren't signed, so a forged spike can pause a rollout, but it can't move a device off an update.

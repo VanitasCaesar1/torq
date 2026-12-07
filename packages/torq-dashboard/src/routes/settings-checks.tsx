@@ -42,6 +42,7 @@ const INPUTS: Record<CheckKind, Input_[]> = {
     { id: 'minSample', label: words.labels.minDownloads, rule: 'count' },
   ],
   server_outdated: [],
+  server_keys: [],
   rollout_waiting: [{ id: 'threshold', label: words.labels.after, unit: words.units.hours, rule: 'hours' }],
 }
 

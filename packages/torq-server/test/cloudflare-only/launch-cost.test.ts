@@ -1,6 +1,6 @@
 // D1 reports `meta.rows_read`; the SQLite adapter reports 0 (see `d1-sqlite.ts`), so the cost bound is checked on Cloudflare only.
 import { describe, expect, it } from 'vitest'
-import { queryCandidates } from '../../src/launch'
+import { queryCandidates, readStatement } from '../../src/launch'
 import { env } from '../target'
 import { freshApp, launchBody, patchRelease, publish } from '../helpers'
 
@@ -31,5 +31,27 @@ describe('launch query cost (A7)', () => {
     expect(result.results).toHaveLength(20)
     expect(result.results.filter((r) => pausedIds.includes(r.id))).toEqual([])
     expect(result.meta.rows_read).toBeLessThanOrEqual(23)
+  })
+})
+
+describe('statement read cost', () => {
+  it('reads one row by primary key, whether the app has a statement or not', async () => {
+    const app = freshApp()
+    expect((await readStatement(env, app)).meta.rows_read).toBeLessThanOrEqual(1)
+    await env.DB.prepare(
+      "INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES (?, 1, 'k', 's', 'g', 'now')",
+    )
+      .bind(app)
+      .run()
+    for (let i = 0; i < 20; i++) {
+      await env.DB.prepare(
+        "INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES (?, 1, 'k', 's', 'g', 'now')",
+      )
+        .bind(freshApp())
+        .run()
+    }
+    const found = await readStatement(env, app)
+    expect(found.row?.app_id).toBe(app)
+    expect(found.meta.rows_read).toBe(1)
   })
 })

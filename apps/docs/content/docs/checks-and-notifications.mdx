@@ -17,6 +17,7 @@ Each check looks at the last 14 UTC days of counts, as `torq insights` does. The
 | `regression` | A release's lower bound is above the upper bound of the previous release's, both with enough launches. | at least 50 launches | alert |
 | `no_healthy_launches` | A live release has had at least 6 hours and has at least 20 downloads, and not one launch applied. | 6 hours, 20 downloads | alert |
 | `server_outdated` | The device Worker's `/v1/health` has no `schema`, or a lower one than the console's. | none | alert |
+| `server_keys` | An app has binaries that check launch answers, and the server cannot sign for them: the app has no statement, or its statement names a server key the server does not hold. | none | alert |
 | `rollout_waiting` | A live rollout under 100% has not changed for over 24 hours, and its failure rate is below the `failure_rate` threshold with enough launches. | 24 hours, at least 50 launches | reminder |
 
 - **Which releases.** The newest 100 enabled releases, paused or not. A stopped release is never checked.
@@ -24,6 +25,7 @@ Each check looks at the last 14 UTC days of counts, as `torq insights` does. The
 - **Releases not checked.** With more than 100 enabled releases, the oldest are left out. A release whose previous release is among them is left out of the `regression` check only. The console shows how many.
 - **Too many stats rows.** A run reads at most 3,000 grouped stats rows (a release has about 8, more when it has many failure reasons). If a run reaches that, it cannot tell whether the last release it read has all its rows, and a release judged on part of its rows could look healthy. So it skips that release and every older one, and checks the newer ones as usual. The run still counts as a good one, and its `error` says "Skipped 3 releases: too many stats rows to read at once". `torq checks run --dry-run` prints that as a note. The items of a skipped release are left as they are, and the next run that reads them in full checks them again. If one release alone has 3,000 or more rows, the run can check nothing and fails with `stats_truncated`.
 - **`server_outdated`** is one item for the whole deployment, with the app id `*`. If the health fetch fails, the run records the error and neither raises nor clears it.
+- **`server_keys`** is one item per app, found by `server_keys:<app id>`, with no release, platform or channel. It looks only at apps that have a binary whose first launch sent `statementSeq`, which only a binary with signed answers sends. Such a binary ignores every launch answer it cannot check, so for that app the update, rollback and announcement paths are dead until the server can sign again. The item says which of the two causes it is and ends with the fix: run `torq keys certify` in the app's repo. It clears two clean runs after the statement names a key the server holds. On Cloudflare the check reads the device Worker's `/v1/health` through the service binding, and a failed fetch leaves an open item as it is. On Docker, which has no binding, it asks the same health function in the one process. A key in a slot that does not parse counts as not held.
 
 ## Items
 
@@ -49,7 +51,7 @@ Turn on **auto-pause** for `failure_rate` and a failing live release is paused w
 
 ## What a run costs
 
-On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 13 queries and 22 subrequests: one service call (to the device Worker's health route) and at most 20 notifications. It takes a 5-minute lease first, so two runs never overlap, and writes its results, with the outbox rows for the messages they need, in one batch.
+On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 14 queries and 22 subrequests: one service call (to the device Worker's health route) and at most 20 notifications. It takes a 5-minute lease first, so two runs never overlap, and writes its results, with the outbox rows for the messages they need, in one batch.
 
 Measured on this repository's test database with 100 enabled releases, each with 14 days of stats, and 44 open items, with no target added:
 

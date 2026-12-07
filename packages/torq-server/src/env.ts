@@ -1,11 +1,16 @@
+import type { KeyEnv } from './server-key'
+
 export interface Env {
   DB: D1Database
   BUNDLES: R2Bucket
   TORQ_ADMIN_TOKEN: string
 }
 
-/** What the device Worker is bound to: the shared bindings, and the three limits on the feedback routes. */
-export interface DeviceEnv extends Env {
+/**
+ * What the device Worker is bound to: the shared bindings, the three limits on the feedback routes, and the optional server
+ * key secrets (`TORQ_SERVER_KEY_A`, `_B` and `_CURRENT`) that only it holds on Cloudflare.
+ */
+export interface DeviceEnv extends Env, KeyEnv {
   /** 5 requests per 60 seconds per install id on `POST /v1/feedback`. Namespace 1002 in `wrangler-config.ts`. */
   FEEDBACK_INSTALL_LIMIT: RateLimit
   /** 10 requests per 60 seconds per IP on `POST /v1/feedback`. Namespace 1003. */
@@ -14,8 +19,11 @@ export interface DeviceEnv extends Env {
   REPLIES_LIMIT: RateLimit
 }
 
-/** What the console Worker is bound to: the same database and bucket, plus its own secret, the device Worker and its files. */
-export interface ConsoleEnv extends Env {
+/**
+ * What the console Worker is bound to: the same database and bucket, plus its own secret, the device Worker and its files.
+ * The key secrets are set only under the Docker entry, where the one process answers health and runs the checks.
+ */
+export interface ConsoleEnv extends Env, KeyEnv {
   /** 32 random bytes that `torq deploy` creates once. It signs the session cache cookie. */
   TORQ_AUTH_SECRET: string
   /** The device Worker. A Worker cannot fetch another Worker on its own zone by URL, so the console calls this binding. Missing on Docker, where one process serves both. */

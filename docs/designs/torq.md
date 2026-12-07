@@ -245,6 +245,19 @@ An update can run on a binary only if all of these hold:
     packageName)`).
 4.  **Same Hermes bytecode version.** Native compares the update's bytecode
     header with the embedded bundle's header (see "Native verification").
+5.  **Same framework.** A manifest may name its framework (`framework`, one of
+    `nitro-ui` and `react-native`; it is left out for `nitro-ui`, so a NitroUI
+    manifest's bytes do not change). A launch request names the binary's
+    framework the same way, and absent means `nitro-ui`. The server offers a
+    release only to devices of its framework, and JavaScript compares the manifest's
+    framework with the SDK's own before downloading. It is unrelated to the
+    framework id, which hashes the compiled framework code. An unknown value in
+    a launch request matches no release and is not refused, so a future
+    framework does not break an older server. (`docs/designs/protocol-v2.md`.)
+
+Devices built with an older SDK keep working against a v2 server: a request
+without a `nonce` gets today's answer, byte for byte, and a request without
+`framework` is a `nitro-ui` request.
 
 **Framework pin.** `torq init` and `torq pin` write `src/torq-framework-pin.ts`
 into the app and import it first from the entry. The file imports, in the app's
@@ -370,9 +383,17 @@ dependencies and none of the console's code.
 #### Public endpoints
 
 *   `GET /v1/health` returns `{ "ok": true, "version": "<package version>",
-    "schema": <n> }`. `schema` is the highest migration number the Worker was
-    built with. Both Workers answer it. A v4.1 server leaves `schema` out, which
-    counts as 2.
+    "schema": <n>, "protocol": 2 }`. `schema` is the highest migration number
+    the Worker was built with. Both Workers answer it. A v4.1 server leaves
+    `schema` out, which counts as 2, and a server older than protocol v2 leaves
+    `protocol` out. The device Worker, and the Docker process (where the console
+    answers for the one server), add the server key fields: `serverKey` (the
+    current key as `"<keyId>:<base64 SPKI DER>"`, or null), `serverKeySlot`
+    (`"A"`, `"B"` or null), `previousServerKeyId` and `previousServerKeySlot`
+    (the other slot's key, or null), and `serverKeyError` (a short text, present
+    only when a slot does not parse). An empty secret counts as unset. On
+    Cloudflare the console Worker holds no keys, so its health has `protocol`
+    and no key fields. `ok` stays true and the status 200.
 *   `POST /v1/launch`: the update check and queued events in one request.
     Request:
 
@@ -386,13 +407,21 @@ dependencies and none of the console's code.
                                                  // null: embedded bundle
       "failedUpdateIds": [UUID, ...]  (at most 50),
       "events": [ { "id": UUID, "type": "downloaded"|"applied"|"active"|
-                    "failed"|"js_error"|"hook_not_run",
+                    "failed"|"js_error"|"hook_not_run"|"answer_rejected",
                     "updateId": UUID | "embedded",
                     "reason"?: string, "day": "YYYY-MM-DD" }, ... ]
                     (the device sends its oldest 40; the server keeps the
-                    first 40 of a longer array)
+                    first 40 of a longer array),
+      "nonce"?: 22 base64url characters,   // protocol v2: makes this a v2 request
+      "framework"?: string,                // matches SLUG; absent: "nitro-ui"
+      "statementSeq"?: int 0..2^31-1       // only from a binary with signed answers
     }
     ```
+
+    `answer_rejected` is an event of protocol v2: a device that checks answers
+    sends it, with `reason` one of `unsigned`, `bad_statement`, `old_statement`
+    and `bad_signature`, when it ignored an answer. An older server drops the
+    type.
 
     The server answers 400 only when a top-level field is invalid. Each event is
     checked on its own and an invalid one is dropped, so an unknown event type
@@ -421,6 +450,28 @@ dependencies and none of the console's code.
     "Handling a launch request" says which announcements match.
 
     The device resolves `bundleUrl` against its configured server URL.
+
+    **A v2 request** is one whose body carries a string `nonce`. Its answer, on
+    200 and on the 400 below, is an envelope: `{ "answer": "<the answer JSON, as
+    a string>", "sig": "<base64url r||s>", "statement": "<statement text>",
+    "statementSig": "<releaseKeyId>.<base64url r||s>" }`. `sig` is an ECDSA P-256
+    / SHA-256 signature, made with the server key that the app's statement names,
+    over `M`: the 15 bytes `torq-launch-v2` and a line feed, the status as 3
+    ASCII digits and a line feed, the raw SHA-256 of the request body bytes
+    exactly as sent, and the UTF-8 bytes of `answer`. When the server does not
+    hold the key the app's statement names (or the app has no statement), the
+    envelope carries only `answer`, which a device with signed answers rejects.
+    A request without `nonce` gets the unwrapped answer above, byte for byte.
+    `Cache-Control: private, max-age=0` stays on the 200.
+
+    **The 400.** The handler reads the body as bytes, hashes them and parses the
+    same bytes. If they are not JSON there is no nonce and no app, and the answer
+    is the plain 400. If they parse, `nonce` and `appId` are taken from the raw
+    object before validation: a string `nonce` makes the request v2, and an
+    `appId` that matches `SLUG` selects the statement. A v2 request that then
+    fails validation gets its 400 in the envelope, signed when the server holds
+    the statement's key; one with no usable `appId` gets an envelope with only
+    `answer`.
 *   `GET /v1/bundles/:sha256` streams the bytecode from R2 with
     `Cache-Control: public, max-age=31536000, immutable`,
     `X-Content-Type-Options: nosniff`,
@@ -431,7 +482,10 @@ dependencies and none of the console's code.
 #### Choosing the response
 
 The **target** is the first eligible release among the 20 newest live releases
-(enabled and not paused, highest `seq` first) for (appId, platform, channel, frameworkId). A
+(enabled and not paused, highest `seq` first) for (appId, platform, channel,
+frameworkId, framework). The request's `framework` (absent means `nitro-ui`)
+filters both reads below, next to the framework id, so a device is offered only
+releases of its own framework. A
 release is eligible when it is not in `failedUpdateIds`, it is newer than this
 binary version (`seq` greater than the `binaries` row's `min_seq`, the newest
 release `seq` when the binary version was first seen; a binary version never
@@ -476,6 +530,11 @@ then gets the next eligible release or the embedded bundle.
     release that was then disabled): `stageUpdate` clears `pending` and writes
     no files (see "Native verification").
 
+The decision is the same for a v2 request. Only the wrapping differs: the
+server signs the whole answer (action, manifest, `eventsAccepted`,
+announcements), so a device with signed answers acts on nothing the server did
+not write for that exact request.
+
 #### Admin endpoints
 
 All need `Authorization: Bearer <token>`: the admin token (`TORQ_ADMIN_TOKEN`),
@@ -494,8 +553,9 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     `signature` (text), `bundle` (file), `rolloutPercent` (integer 1-100,
     default 100). The server parses the manifest, checks the bundle's SHA-256
     and size, puts the bundle in R2 under its hash if absent, and inserts the
-    release. It does not verify the signature: it does not hold the public key,
-    and devices verify.
+    release, with the manifest's `framework` (`nitro-ui` when it is left out).
+    It does not verify the signature: it does not hold the public key, and
+    devices verify.
 *   `GET /v1/admin/releases?appId&platform&channel&limit` (limit default 20,
     max 100), newest first.
 *   `PATCH /v1/admin/releases/:id` with `{ "rolloutPercent"?: int, "enabled"?:
@@ -542,7 +602,25 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     same rules and write the same rows as the member or token that called.
 *   `GET /v1/admin/binaries?appId&platform` returns the framework ids devices
     reported, with the time first seen (the earliest `first_seen` across binary
-    versions, an ISO-8601 UTC timestamp).
+    versions, an ISO-8601 UTC timestamp) and `signedAnswers`: true when any
+    binary version of that framework id has `signed_answers = 1`, that is, its
+    first request carried `statementSeq`.
+*   `GET /v1/admin/server-statements` (the `read` row) lists each app's `appId`,
+    `seq`, `keyId` and `uploadedAt`.
+*   `PUT /v1/admin/server-statements/:appId` with `{ "statement": "<text>",
+    "signature": "<releaseKeyId>.<base64url>" }` stores an app's statement, the
+    short text the app's release key signed to vouch for a server key
+    (`protocol-v2.md`, "The statement"). It takes the admin token only, through
+    the `server.certify` row of `TOKEN_ROWS`, which no role and no service token
+    holds. The server holds no release key and does not check the signature; the
+    device does. It refuses (400 `invalid_request`) a statement that is not
+    valid, names another `appId` than the path, has a malformed signature, or
+    has a `seq` more than a day ahead of the server's clock; and (409
+    `conflict`) one that names a key other than the server's current key, or
+    has a `seq` lower than the stored one, or equal with different text. An
+    upload of the same text again is accepted and replaces the signature. The
+    row and its `server_statement.upload` audit row (`target` the app, `detail`
+    `{ seq, keyId }`) are written in one `batch`.
 *   `GET /v1/admin/insights?appId&platform&channel&days` (days default 14, max
     90) returns rows `{ releaseId, day, event, reason, count }` for the channel,
     including the synthetic embedded id below.
@@ -559,7 +637,7 @@ such as pausing a stopped release. `payload_too_large` and `rate_limited` come
 from the feedback routes. `bad_gateway` is an alert target that did not take a
 message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
-#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql` and `0004_accounts.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql` and `0010_protocol_v2.sql`)
 
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
@@ -578,10 +656,19 @@ so a running Worker keeps working while it is applied.
 `passkeys`, `sessions` and `auth_challenges`. It touches no existing table and
 seeds no row. The device Worker does not read any of them.
 
+`0010` adds `releases.framework` (TEXT NOT NULL DEFAULT `nitro-ui`),
+`binaries.signed_answers` (INTEGER NOT NULL DEFAULT 0, 1 when the first request
+seen from that binary version carried `statementSeq`) and the table
+`server_statements (app_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, key_id TEXT
+NOT NULL, statement TEXT NOT NULL, signature TEXT NOT NULL, uploaded_at TEXT NOT
+NULL)`, one row per app: the latest statement exactly as uploaded, its
+signature, its `seq` and the keyId it names. It only adds, so a running Worker
+keeps working while it is applied, and every existing row keeps its meaning.
+
 The listing below is the shape after `0001` and `0002`. `0003` and `0004` are
 described above. `0005` to `0009` add the console's checks, notifications,
 tokens, feedback and announcements; their tables are in
-[dashboard.md](dashboard.md) ("Data model").
+[dashboard.md](dashboard.md) ("Data model"). `0010` is described above.
 
 ```text
 CREATE TABLE releases (
@@ -619,9 +706,12 @@ platform and channel.
 
 #### Handling a launch request
 
-1.  Validate the top-level fields (`appId`, `platform`, `channel`, `installId`,
+1.  Read the body as bytes, hash them (a v2 request's signature covers the hash)
+    and parse the same bytes. Validate the top-level fields (`appId`, `platform`, `channel`, `installId`,
     `binaryVersion`, `frameworkId`, `currentUpdateId`, `failedUpdateIds`, and
-    `events` being an array). On failure, answer 400. Then validate each event
+    `events` being an array, plus the optional `nonce`, `framework` and
+    `statementSeq`). On failure, answer 400 (wrapped in the envelope for a v2
+    request; see "Public endpoints"). Then validate each event
     on its own: `id` is a UUID, `type` is a known type, `updateId` is a UUID or
     `embedded`, `day` is `YYYY-MM-DD`, and `reason` is absent or a string of at
     most 128 characters. Drop the events that fail and keep only the first 40 of
@@ -629,7 +719,8 @@ platform and channel.
     from the valid top-level fields.
 2.  Compute the answer with two reads on `releases`, run in parallel. The first
     is `FROM releases INDEXED BY releases_target_v2`: rows for (app_id,
-    platform, channel, framework_id) with `enabled = 1 AND paused = 0`, `ORDER BY seq DESC
+    platform, channel, framework_id) and the request's `framework` (a filter on
+    the rows the index returns) with `enabled = 1 AND paused = 0`, `ORDER BY seq DESC
     LIMIT 20`, and the extra condition `AND seq > COALESCE((SELECT min_seq
     FROM binaries WHERE app_id=? AND platform=? AND framework_id=? AND
     binary_version=?), (SELECT COALESCE(MAX(seq), 0) FROM releases))`, in the
@@ -642,8 +733,8 @@ platform and channel.
     nothing extra, so the query reads at most 20 release rows plus the one
     `binaries` row, for a known and an unknown binary version alike, and the
     read cost of a launch does not grow as releases pile up. The second reads the device's `currentUpdateId` by primary key (with the
-    same app, platform, channel, framework id and `enabled = 1`, and no check of
-    `paused`), so a running update below the floor, or a paused one, stays a
+    same app, platform, channel, framework id and framework, and `enabled = 1`,
+    and no check of `paused`), so a running update below the floor, or a paused one, stays a
     candidate. Together they read at most about
     22 rows.
 3.  In parallel with those two reads, read the app's announcements:
@@ -661,13 +752,26 @@ platform and channel.
     have a build, the builds are compared as integers; a minimum without a
     build compares the version only; anything that is not digits and dots never
     matches. An error in this read is caught and the field is left out.
+    A third read, also in parallel, takes the app's `server_statements` row by
+    primary key (one row, so the launch adds no round trip). An error in it is
+    caught and gives no statement. When the request is v2, the answer is wrapped
+    in the envelope and signed with the key the statement names, if the server
+    holds it.
 4.  In one `DB.batch`: `INSERT OR IGNORE INTO binaries ... SELECT ..., now,
-    COALESCE(MAX(seq), 0) FROM releases` (`first_seen` = now, `min_seq` = the
-    global newest release `seq`; writes nothing once the row exists), and one
+    COALESCE(MAX(seq), 0), <1 if the request carries statementSeq, else 0> FROM
+    releases` (`first_seen` = now, `min_seq` = the
+    global newest release `seq`, `signed_answers`; writes nothing once the row exists), and one
     upsert into `stats` per distinct (release, day, event, reason) group in the
     valid events, adding the group's count. Events whose `updateId` is neither
     `embedded` nor a release of this app are dropped. The response carries
-    `eventsDropped` when any event was dropped.
+    `eventsDropped` when any event was dropped. When the request carries
+    `statementSeq` and the device will reject the answer (the app has no
+    statement, the server does not hold the key it names, or the statement's
+    `seq` is below `statementSeq`), the batch holds the `binaries` insert only:
+    the device keeps those events and sends them again with a launch that
+    verifies, and the answer says `eventsAccepted: false`. An `answer_rejected`
+    event is counted in `stats` against the bundle in its `updateId`, as
+    `failed` is.
 5.  If the batch fails, answer anyway with `eventsAccepted: false`; the device
     keeps the events and sends them again.
 
@@ -685,6 +789,11 @@ D1 rows written per device per day:
 *   Each state-change event (`downloaded`, `applied`): 1 row.
 *   `binaries`: nothing after the first launch ever (`INSERT OR IGNORE`).
 *   A normal day costs 1 row per device. A release day costs 3 rows.
+
+Protocol v2 adds one D1 row read per launch, the app's `server_statements` row by
+primary key, in parallel with the other reads and with no new write. Signing a
+1.7 KB answer takes about 30 µs. The device Worker's budget grows by 7 KB of
+minified code for it (`scripts/size-check.ts`).
 
 D1 rows read per launch: the `releases` query reads at most 20 rows, the
 `binaries` lookup folded into the same statement reads 1 (the same count as

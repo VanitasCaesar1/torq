@@ -1,8 +1,18 @@
-import { createRelease, insights, listBinaries, listReleases, patchRelease, rollback } from './admin'
+import {
+  createRelease,
+  insights,
+  listBinaries,
+  listReleases,
+  listServerStatements,
+  patchRelease,
+  putServerStatement,
+  rollback,
+} from './admin'
 import { handleBundle } from './bundles'
 import type { DeviceEnv } from './env'
 import { HttpError, errorResponse, json, methodNotAllowed } from './http'
 import { handleFeedback, handleReplies } from './feedback'
+import { healthBody } from './health'
 import { handleLaunch } from './launch'
 import { actorOf, allows, TOKEN_ROWS, type TokenAction } from './permissions'
 import { authenticateBearer } from './tokens'
@@ -13,9 +23,7 @@ async function route(request: Request, env: DeviceEnv): Promise<Response> {
   const method = request.method
 
   if (path === '/v1/health') {
-    return method === 'GET'
-      ? json({ ok: true, version: __TORQ_VERSION__, schema: __TORQ_SCHEMA__ })
-      : methodNotAllowed()
+    return method === 'GET' ? json(await healthBody(env, { keys: true })) : methodNotAllowed()
   }
   if (path === '/v1/launch') return method === 'POST' ? handleLaunch(env, request) : methodNotAllowed()
   if (path === '/v1/feedback') return method === 'POST' ? handleFeedback(env, request) : methodNotAllowed()
@@ -46,6 +54,14 @@ async function route(request: Request, env: DeviceEnv): Promise<Response> {
     }
     if (path === '/v1/admin/binaries')
       return method === 'GET' ? (refused('read') ?? listBinaries(env, url)) : methodNotAllowed()
+    if (path === '/v1/admin/server-statements') {
+      return method === 'GET' ? (refused('read') ?? listServerStatements(env)) : methodNotAllowed()
+    }
+    const statement = /^\/v1\/admin\/server-statements\/([^/]+)$/.exec(path)
+    if (statement) {
+      if (method !== 'PUT') return methodNotAllowed()
+      return refused('server.certify') ?? putServerStatement(env, request, statement[1] ?? '', actorOf(principal))
+    }
     if (path === '/v1/admin/insights')
       return method === 'GET' ? (refused('read') ?? insights(env, url)) : methodNotAllowed()
   }

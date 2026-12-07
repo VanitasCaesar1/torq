@@ -2,6 +2,7 @@ import { env } from './target'
 import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
 import { admin, call, freshApp, launch, postRelease, publish, uuidv4, uuidv7 } from './helpers'
+import { newServerKey, withKeys } from './server-key-helpers'
 
 function patch(id: string, body: unknown): Promise<Response> {
   return admin(`/v1/admin/releases/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
@@ -76,11 +77,79 @@ describe('auth', () => {
 })
 
 describe('routing', () => {
-  it('health returns ok, the version and the schema number', async () => {
-    const response = await call('/v1/health')
-    const schema = Math.max(...env.TEST_MIGRATIONS.map((m) => Number.parseInt(m.name, 10)))
+  const schemaNumber = () => Math.max(...env.TEST_MIGRATIONS.map((m) => Number.parseInt(m.name, 10)))
+  const health = async () => (await call('/v1/health')).json() as Promise<Record<string, unknown>>
+
+  it('health returns ok, the version, the schema number, the protocol and the key fields', async () => {
+    const schema = schemaNumber()
     expect(schema).toBeGreaterThanOrEqual(4)
-    expect(await response.json()).toEqual({ ok: true, version: 'test', schema })
+    await withKeys({}, async () => {
+      expect(await health()).toEqual({
+        ok: true,
+        version: 'test',
+        schema,
+        protocol: 2,
+        serverKey: null,
+        serverKeySlot: null,
+        previousServerKeyId: null,
+        previousServerKeySlot: null,
+      })
+    })
+  })
+
+  it('health names the current key, and the previous key while another slot holds one', async () => {
+    const [a, b] = await Promise.all([newServerKey(), newServerKey()])
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      expect(await health()).toMatchObject({
+        serverKey: `${a.keyId}:${a.spki}`,
+        serverKeySlot: 'A',
+        previousServerKeyId: null,
+        previousServerKeySlot: null,
+      })
+    })
+    const both = { TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_B: b.secret, TORQ_SERVER_KEY_CURRENT: 'B' }
+    await withKeys(both, async () => {
+      const body = await health()
+      expect(body).toMatchObject({
+        ok: true,
+        serverKey: `${b.keyId}:${b.spki}`,
+        serverKeySlot: 'B',
+        previousServerKeyId: a.keyId,
+        previousServerKeySlot: 'A',
+      })
+      expect(body).not.toHaveProperty('serverKeyError')
+      // Nothing private is ever reported.
+      expect(JSON.stringify(body)).not.toContain(a.secret)
+      expect(JSON.stringify(body)).not.toContain(b.secret)
+    })
+  })
+
+  it('health counts an empty secret as unset, and reports a slot that does not parse', async () => {
+    const a = await newServerKey()
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_B: '', TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      expect(await health()).toMatchObject({ serverKey: `${a.keyId}:${a.spki}`, previousServerKeyId: null })
+    })
+    await withKeys({ TORQ_SERVER_KEY_A: 'not a key', TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const body = await health()
+      expect(body).toMatchObject({ ok: true, serverKey: null, serverKeySlot: null })
+      expect(body.serverKeyError).toBe('TORQ_SERVER_KEY_A is not a base64 PKCS #8 P-256 key')
+    })
+    await withKeys(
+      { TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_B: 'AAAA', TORQ_SERVER_KEY_CURRENT: 'A' },
+      async () => {
+        const body = await health()
+        expect(body).toMatchObject({ serverKey: `${a.keyId}:${a.spki}`, previousServerKeyId: null })
+        expect(body.serverKeyError).toMatch(/TORQ_SERVER_KEY_B/)
+      },
+    )
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'B' }, async () => {
+      const body = await health()
+      expect(body.serverKey).toBeNull()
+      expect(body.serverKeyError).toMatch(/slot B, which is empty/)
+    })
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'C' }, async () => {
+      expect((await health()).serverKeyError).toMatch(/must be A or B/)
+    })
   })
 
   it('answers 404 and 405 in the error shape', async () => {
@@ -778,6 +847,22 @@ describe('GET /v1/admin/binaries and insights', () => {
     expect(binaries[0]?.firstSeen).toMatch(/^\d{4}-\d{2}-\d{2}/)
   })
 
+  it('says whether any binary of a framework id has signed answers, one row per framework id', async () => {
+    const app = freshApp()
+    const framework = 'c'.repeat(64)
+    await launch({ appId: app, frameworkId: framework }, { binaryVersion: '1.0.0' })
+    await launch({ appId: app, frameworkId: 'd'.repeat(64) }, { binaryVersion: '1.0.0' })
+    // A second binary of the first framework id is the one with signed answers.
+    await launch({ appId: app, frameworkId: framework }, { binaryVersion: '2.0.0', statementSeq: 3 })
+    const response = await admin(`/v1/admin/binaries?appId=${app}&platform=ios`)
+    const { binaries } = (await response.json()) as { binaries: { frameworkId: string; signedAnswers: boolean }[] }
+    expect(binaries.map(({ frameworkId, signedAnswers }) => [frameworkId, signedAnswers]).sort()).toEqual([
+      [framework, true],
+      ['d'.repeat(64), false],
+    ])
+    expect(Object.keys(binaries[0] ?? {}).sort()).toEqual(['firstSeen', 'frameworkId', 'signedAnswers'])
+  })
+
   it('insights needs appId, platform and channel and caps days at 90', async () => {
     expect((await admin('/v1/admin/insights?appId=a&platform=ios')).status).toBe(400)
     expect((await admin('/v1/admin/insights?appId=a&platform=ios&channel=c&days=91')).status).toBe(400)
@@ -799,5 +884,39 @@ describe('GET /v1/admin/binaries and insights', () => {
     const response = await admin(`/v1/admin/insights?appId=${app}&platform=ios&channel=production&days=14`)
     const { rows } = (await response.json()) as { rows: { day: string }[] }
     expect(rows.map((r) => r.day)).toEqual([today])
+  })
+})
+
+describe('POST /v1/admin/releases: framework', () => {
+  async function post(extra: Record<string, unknown>): Promise<Response> {
+    const bytes = new TextEncoder().encode(`bundle-${crypto.randomUUID()}`)
+    const manifest = {
+      v: 1,
+      id: uuidv7(),
+      keyId: 'deadbeef',
+      appId: freshApp(),
+      platform: 'ios',
+      channel: 'production',
+      frameworkId: 'a'.repeat(64),
+      bundle: { sha256: await sha256Hex(bytes), size: bytes.byteLength },
+      requires: { classes: [], images: [], fonts: [] },
+      createdAt: new Date().toISOString(),
+      ...extra,
+    }
+    return postRelease(JSON.stringify(manifest), 'sig', bytes)
+  }
+
+  it('stores react-native, and refuses an explicit nitro-ui or an unknown framework', async () => {
+    const ok = await post({ framework: 'react-native' })
+    expect(ok.status).toBe(200)
+    const { release } = (await ok.json()) as { release: { id: string } }
+    expect(
+      await env.DB.prepare('SELECT framework FROM releases WHERE id = ?').bind(release.id).first('framework'),
+    ).toBe('react-native')
+    for (const framework of ['nitro-ui', 'flutter', 3]) {
+      const refused = await post({ framework })
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toBe('invalid_request')
+    }
   })
 })

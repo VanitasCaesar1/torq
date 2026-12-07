@@ -29,7 +29,7 @@ import { DEFAULT_THRESHOLD, failureAxis, niceAxis } from '@/lib/chart-math'
 import { EMPTY, formatInt, formatInterval, formatRate, shortId } from '@/lib/format'
 import { eventItemHref, useInboxItems } from '@/lib/items'
 import { usePage } from '@/lib/page'
-import { RANGES, dayRate, eventsIn, lastDays, parseRange, reasonShares } from '@/lib/series'
+import { RANGES, dayRate, eventsIn, lastDays, parseRange, reasonShares, rejectedShares } from '@/lib/series'
 import { usePageStatus } from '@/lib/status'
 import { NotFound } from '@/routes/not-found'
 
@@ -437,6 +437,27 @@ function ReasonsPanel({ data, range }: { data: ReleaseResponse; range: number })
   )
 }
 
+/** Rejected launch answers, in their own list with their own shares. Left out when the range has none. */
+function RejectedPanel({ data, range }: { data: ReleaseResponse; range: number }) {
+  const items = rejectedShares(lastDays(data.days, range))
+  if (items.length === 0) return null
+  return (
+    <section className="mt-8">
+      <h2 className="t-section mb-3 flex min-h-7 items-center">{copy.release.rejectedAnswers}</h2>
+      <Panel className="p-4">
+        <BarList
+          label={copy.release.rejectedAnswers}
+          items={items.map((i) => ({
+            label: copy.release.rejectedReasons[i.reason] ?? i.reason,
+            count: i.count,
+            share: i.share,
+          }))}
+        />
+      </Panel>
+    </section>
+  )
+}
+
 function AuditPanel({ audit }: { audit: ReturnType<typeof useAudit> }) {
   const entries = audit.data?.entries ?? []
   return (
@@ -679,6 +700,7 @@ export function Release() {
             <h2 className="t-section mb-3 flex min-h-7 items-center">{copy.release.failureReasons}</h2>
             <Region ready={r2} above={r1} skeleton={<Panel className="h-[88px]" />}>
               <ReasonsPanel data={data} range={range} />
+              <RejectedPanel data={data} range={range} />
             </Region>
           </section>
           <section>

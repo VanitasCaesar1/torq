@@ -204,6 +204,14 @@ export const copy = {
     },
     failureReasons: 'Failure reasons',
     noFailures: 'No failures in this range.',
+    /** Launch answers a device refused because they were not signed for it (protocol v2). Shown only when there are some. */
+    rejectedAnswers: 'Rejected answers',
+    rejectedReasons: {
+      unsigned: 'Not signed',
+      bad_statement: 'Server key not vouched for',
+      old_statement: 'Older server key statement',
+      bad_signature: 'Signature did not match',
+    } as Record<string, string>,
     audit: 'Audit',
     viewAll: 'View all',
     details: 'Details',
@@ -326,6 +334,7 @@ export const copy = {
       'passkey.removed': 'Removed a passkey',
       'token.created': 'Created a token',
       'token.revoked': 'Revoked a token',
+      'server_statement.upload': 'Certified a server key',
       'settings.changed': 'Changed settings',
       'check_settings.changed': 'Changed check settings',
       'alert_target.changed': 'Changed a notification target',
@@ -815,6 +824,7 @@ export const copy = {
       live: 'Live for',
       deviceSchema: 'Device Worker',
       consoleSchema: 'Console',
+      cause: 'Cause',
       rollout: 'Rollout',
       waiting: 'Waiting for',
       message: 'Message',
@@ -823,6 +833,11 @@ export const copy = {
     window: 'Last 14 days',
     failedOf: (f: number, n: number) => `${f} of ${n}`,
     hours: (h: number) => `${Math.round(h * 10) / 10} hr.`,
+    serverKeysCause: {
+      no_statement: 'The app has no statement on the server.',
+      key_missing: 'The app’s statement names a key the server does not hold.',
+    } as Record<string, string>,
+    serverKeysFix: 'Run torq keys certify.',
     schema: (n: number | null) => (n === null ? 'No answer yet' : `Schema ${n}`),
     /** What didn't save, per change: "Couldn't resolve #12. <reason>" */
     failed: {
@@ -1075,6 +1090,7 @@ export const copy = {
       regression: 'Regression',
       no_healthy_launches: 'No healthy launches',
       server_outdated: 'Server outdated',
+      server_keys: 'Server keys',
       rollout_waiting: 'Rollout waiting',
     },
     lines: {
@@ -1082,6 +1098,7 @@ export const copy = {
       regression: 'Alerts when a release fails more often than the release before it.',
       no_healthy_launches: 'Alerts when a release is downloaded but never starts cleanly.',
       server_outdated: 'Alerts when the device Worker is older than the console.',
+      server_keys: 'Alerts when the server cannot sign launch answers for an app that needs them.',
       rollout_waiting: 'Reminds you when a healthy rollout hasn’t changed for this long.',
     },
     dockerLine: 'Not used on Docker: one process serves both.',

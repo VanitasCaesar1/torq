@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
+import { generateKeyPair, pemToDer } from 'torq-protocol'
 import { ConfigError, readConfig, start, type RunningServer, type ServerConfig } from '../src/bun'
 import { ASSETS, MIGRATIONS, cleanup, tempDir } from './helpers'
 
@@ -33,6 +34,23 @@ const at = (server: RunningServer, path: string, init: RequestInit = {}) =>
   fetch(`http://127.0.0.1:${server.port}${path}`, init)
 
 describe('the server over HTTP', () => {
+  test('reports the server keys in its health', async () => {
+    const pair = await generateKeyPair()
+    const secret = btoa(String.fromCharCode(...pemToDer(pair.privatePem, 'PRIVATE KEY')))
+    const server = await run({ serverKeyA: secret, serverKeyCurrent: 'A' })
+    expect(await (await at(server, '/v1/health')).json()).toMatchObject({
+      ok: true,
+      protocol: 2,
+      serverKey: `${pair.keyId}:${pair.publicSpkiBase64}`,
+      serverKeySlot: 'A',
+      previousServerKeyId: null,
+      previousServerKeySlot: null,
+    })
+    // A server with no key reports the fields as null.
+    const bare = await run()
+    expect(await (await at(bare, '/v1/health')).json()).toMatchObject({ protocol: 2, serverKey: null })
+  })
+
   test('serves the health route, the console page and its security headers on one port', async () => {
     const server = await run()
     const health = await at(server, '/v1/health')
@@ -180,6 +198,17 @@ describe('readConfig', () => {
     // With nothing next to `bun.js`, the folders are the package's own.
     expect(read.migrationsDir).toBe(join(bundleDir, '..', 'migrations'))
     expect(read.consoleDir).toBe(join(bundleDir, '..', 'assets'))
+  })
+
+  test('reads the server key slots, and counts an empty value as unset', () => {
+    const bundleDir = unbuiltDist()
+    const keys = { TORQ_SERVER_KEY_A: ' AAAA ', TORQ_SERVER_KEY_B: '', TORQ_SERVER_KEY_CURRENT: ' A ' }
+    expect(readConfig({ ...base, ...keys }, bundleDir)).toMatchObject({
+      serverKeyA: 'AAAA',
+      serverKeyB: undefined,
+      serverKeyCurrent: 'A',
+    })
+    expect(readConfig(base, bundleDir).serverKeyA).toBeUndefined()
   })
 
   test('reads the optional settings', () => {

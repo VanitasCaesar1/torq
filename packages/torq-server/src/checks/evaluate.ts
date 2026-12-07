@@ -126,9 +126,28 @@ export function outdatedFinding(deviceSchema: number | null, consoleSchema: numb
   }
 }
 
+/** Why the server cannot sign answers for an app's binaries (protocol-v2.md, "The `server_keys` check"). */
+export type ServerKeysReason = 'no_statement' | 'key_missing'
+
+/** The server_keys finding: one item per app whose binaries with signed answers would ignore every answer. */
+export function serverKeysFinding(appId: string, reason: ServerKeysReason): Finding {
+  return {
+    kind: 'server_keys',
+    severity: 'alert',
+    fingerprint: `server_keys:${appId}`,
+    appId,
+    platform: null,
+    channel: null,
+    releaseId: null,
+    title: 'The server cannot sign launch answers for this app',
+    detail: { reason },
+    pausable: false,
+  }
+}
+
 /**
- * `failure_rate`, `regression`, `no_healthy_launches` and `rollout_waiting` over the live set (`server_outdated` needs
- * the device Worker, so `run.ts` adds it). A disabled kind finds nothing.
+ * `failure_rate`, `regression`, `no_healthy_launches` and `rollout_waiting` over the live set (`server_outdated` and `server_keys` need
+ * the device Worker, so `run.ts` adds them). A disabled kind finds nothing.
  *
  * The `regression` check's baseline comes from `pickPrevious` on the live set, with no query of its own. A release whose
  * previous release is not in the set is not checked for regression, and when the set was cut short that is counted in

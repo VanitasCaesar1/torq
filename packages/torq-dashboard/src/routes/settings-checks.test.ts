@@ -43,6 +43,8 @@ describe('the request body', () => {
     // Rollout waiting shows only "After": its minimum sample goes back as it was.
     expect(body.find((s) => s.kind === 'rollout_waiting')).toEqual(CHECK_DEFAULTS.rollout_waiting)
     expect(body.find((s) => s.kind === 'server_outdated')).toEqual(CHECK_DEFAULTS.server_outdated)
+    // Server keys has no fields of its own: its settings go back as they were.
+    expect(body.find((s) => s.kind === 'server_keys')).toEqual(CHECK_DEFAULTS.server_keys)
   })
 
   test('a percentage goes back as a fraction, and only failure_rate can auto-pause', () => {

@@ -111,6 +111,11 @@ export interface ReleaseDay {
   jsError: number
   /** Failed events by reason. */
   reasons: Record<string, number>
+  /**
+   * `answer_rejected` events by reason (protocol-v2.md). Its own list: a failure share is out of launches that applied an
+   * update, and a rejection share is out of the rejections themselves, so the two are never merged.
+   */
+  rejectedReasons: Record<string, number>
 }
 
 export interface PreviousRelease {
@@ -306,6 +311,7 @@ export const CHECK_KINDS = [
   'regression',
   'no_healthy_launches',
   'server_outdated',
+  'server_keys',
   'rollout_waiting',
 ] as const
 export type CheckKind = (typeof CHECK_KINDS)[number]
@@ -337,6 +343,7 @@ export const CHECK_DEFAULTS: Record<CheckKind, CheckSetting> = {
   regression: { kind: 'regression', enabled: true, threshold: null, minSample: 50, autoPause: false },
   no_healthy_launches: { kind: 'no_healthy_launches', enabled: true, threshold: 6, minSample: 20, autoPause: false },
   server_outdated: { kind: 'server_outdated', enabled: true, threshold: null, minSample: null, autoPause: false },
+  server_keys: { kind: 'server_keys', enabled: true, threshold: null, minSample: null, autoPause: false },
   rollout_waiting: { kind: 'rollout_waiting', enabled: true, threshold: 24, minSample: 50, autoPause: false },
 }
 

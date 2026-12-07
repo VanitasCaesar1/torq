@@ -1,6 +1,16 @@
-import { ManifestError, parseManifest, sha256Hex, type Release } from 'torq-protocol'
-import type { Env } from './env'
+import {
+  ManifestError,
+  SLUG,
+  ValidationError,
+  keyIdOf,
+  parseManifest,
+  sha256Hex,
+  validateServerStatement,
+  type Release,
+} from 'torq-protocol'
+import type { DeviceEnv, Env } from './env'
 import { HttpError, badRequest, json, readJson } from './http'
+import { serverKeys } from './server-key'
 import {
   changeRelease,
   isPercent,
@@ -96,15 +106,17 @@ export async function createRelease(env: Env, request: Request, actor: string): 
     // The release and its `release.created` audit row commit together: a duplicate id writes neither.
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
+        `INSERT INTO releases (id, app_id, platform, channel, framework_id, framework, manifest, signature,
            bundle_sha256, bundle_size, rollout_percent, enabled, message, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       ).bind(
         manifest.id,
         manifest.appId,
         manifest.platform,
         manifest.channel,
         manifest.frameworkId,
+        // The manifest leaves `nitro-ui` out, and `parseManifest` has already refused a value outside `FRAMEWORKS`.
+        manifest.framework ?? 'nitro-ui',
         manifestText,
         signature,
         manifest.bundle.sha256,
@@ -164,11 +176,17 @@ export async function listBinaries(env: Env, url: URL): Promise<Response> {
   const appId = requireQuery(url, 'appId')
   const platform = requirePlatform(url)
   const { results } = await env.DB.prepare(
-    'SELECT framework_id, MIN(first_seen) AS first_seen FROM binaries WHERE app_id = ? AND platform = ? GROUP BY framework_id ORDER BY first_seen, framework_id',
+    `SELECT framework_id, MIN(first_seen) AS first_seen, MAX(signed_answers) AS signed_answers FROM binaries
+     WHERE app_id = ? AND platform = ? GROUP BY framework_id ORDER BY first_seen, framework_id`,
   )
     .bind(appId, platform)
-    .all<{ framework_id: string; first_seen: string }>()
-  return json({ binaries: results.map((row) => camel(row)) })
+    .all<{ framework_id: string; first_seen: string; signed_answers: number }>()
+  return json({
+    binaries: results.map(({ signed_answers, ...row }) => ({
+      ...camel<{ frameworkId: string; firstSeen: string }>(row),
+      signedAnswers: signed_answers === 1,
+    })),
+  })
 }
 
 export async function insights(env: Env, url: URL): Promise<Response> {
@@ -186,4 +204,74 @@ export async function insights(env: Env, url: URL): Promise<Response> {
     .bind(since, `embedded:${appId}:${platform}:${channel}`, appId, platform, channel)
     .all<{ release_id: string; day: string; event: string; reason: string; count: number }>()
   return json({ rows: results.map((row) => camel(row)) })
+}
+
+/** A statement may be signed at most this far ahead of the server's clock. */
+const MAX_SEQ_AHEAD_S = 86_400
+
+/** `<releaseKeyId>.<base64url r||s>`: an 8-character key id, a dot, and a 64-byte signature. The device checks it. */
+const STATEMENT_SIG = /^[0-9a-f]{8}\.[A-Za-z0-9_-]{86}$/
+
+export async function listServerStatements(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    'SELECT app_id, seq, key_id, uploaded_at FROM server_statements ORDER BY app_id',
+  ).all<{ app_id: string; seq: number; key_id: string; uploaded_at: string }>()
+  return json({ statements: results.map((row) => camel(row)) })
+}
+
+/**
+ * Stores an app's statement (protocol-v2.md, "The statement"). The server holds no release key, so it can't check the
+ * signature; it checks what it can, and the device checks the rest.
+ */
+export async function putServerStatement(
+  env: DeviceEnv,
+  request: Request,
+  appId: string,
+  actor: string,
+): Promise<Response> {
+  if (!SLUG.test(appId)) throw badRequest('appId is invalid')
+  const body = await readJson(request, { requireJsonType: true })
+  const { statement: text, signature } = (typeof body === 'object' && body !== null ? body : {}) as Record<
+    string,
+    unknown
+  >
+  if (typeof text !== 'string' || typeof signature !== 'string') {
+    throw badRequest('statement and signature are required text fields')
+  }
+  if (!STATEMENT_SIG.test(signature)) throw badRequest('signature must be <keyId>.<base64url signature>')
+  let parsed
+  try {
+    parsed = validateServerStatement(text)
+  } catch (error) {
+    if (error instanceof ValidationError) throw badRequest(error.message)
+    throw error
+  }
+  if (parsed.appId !== appId) throw badRequest('statement appId does not match the path')
+
+  const keys = await serverKeys(env)
+  if (!keys.current) throw new HttpError('conflict', 'this server holds no current server key')
+  const keyId = await keyIdOf(Uint8Array.from(atob(parsed.key), (char) => char.charCodeAt(0)))
+  if (keyId !== keys.current.keyId) throw new HttpError('conflict', 'statement names a key other than the current one')
+
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  if (parsed.seq > nowSeconds + MAX_SEQ_AHEAD_S) throw badRequest('statement seq is more than a day ahead')
+
+  const stored = await env.DB.prepare('SELECT seq, statement FROM server_statements WHERE app_id = ?')
+    .bind(appId)
+    .first<{ seq: number; statement: string }>()
+  if (stored && (parsed.seq < stored.seq || (parsed.seq === stored.seq && text !== stored.statement))) {
+    throw new HttpError('conflict', 'statement seq is lower than the stored one, or equal with different text')
+  }
+  const at = new Date().toISOString()
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (app_id) DO UPDATE SET seq = excluded.seq, key_id = excluded.key_id, statement = excluded.statement,
+         signature = excluded.signature, uploaded_at = excluded.uploaded_at`,
+    ).bind(appId, parsed.seq, keyId, text, signature, at),
+    env.DB.prepare(
+      `INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, 'server_statement.upload', ?, json_object('seq', ?, 'keyId', ?))`,
+    ).bind(at, actor, appId, parsed.seq, keyId),
+  ])
+  return json({ appId, seq: parsed.seq, keyId })
 }

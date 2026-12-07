@@ -322,7 +322,7 @@ function releaseDays(rows: { day: string; event: string; reason: string; count: 
   const byDay = new Map<string, ReleaseDay>(
     windowDays(now, days).map((day) => [
       day,
-      { day, downloaded: 0, applied: 0, active: 0, failed: 0, jsError: 0, reasons: {} },
+      { day, downloaded: 0, applied: 0, active: 0, failed: 0, jsError: 0, reasons: {}, rejectedReasons: {} },
     ]),
   )
   for (const row of rows) {
@@ -335,6 +335,8 @@ function releaseDays(rows: { day: string; event: string; reason: string; count: 
     else if (row.event === 'failed') {
       entry.failed += row.count
       if (row.reason !== '') entry.reasons[row.reason] = (entry.reasons[row.reason] ?? 0) + row.count
+    } else if (row.event === 'answer_rejected' && row.reason !== '') {
+      entry.rejectedReasons[row.reason] = (entry.rejectedReasons[row.reason] ?? 0) + row.count
     }
   }
   return [...byDay.values()]
@@ -382,12 +384,13 @@ export async function binaries({ env, url }: DashContext): Promise<Response> {
   const appId = requireQuery(url, 'appId')
   const platform = platformQuery(url)
   // A binary is known by its framework id and version, which no channel owns. With a channel, `getsNow` says which
-  // release a new install of that binary gets there: the newest enabled, unpaused one above its `min_seq`.
+  // release a new install of that binary gets there: the newest enabled, unpaused one above its `min_seq`. `binaries`
+  // keeps no framework, and every binary that exists is NitroUI's until Torq 0.3, so only NitroUI releases count.
   const channel = url.searchParams.get('channel')
   const { results } = await env.DB.prepare(
     `SELECT b.framework_id, b.binary_version, b.first_seen,
        (SELECT r.id FROM releases r WHERE r.app_id = b.app_id AND r.platform = b.platform AND r.channel = ?
-          AND r.framework_id = b.framework_id AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
+          AND r.framework_id = b.framework_id AND r.framework = 'nitro-ui' AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
         ORDER BY r.seq DESC LIMIT 1) AS gets_now
      FROM binaries b WHERE b.app_id = ? AND b.platform = ?
      ORDER BY b.first_seen DESC, b.framework_id, b.binary_version LIMIT ${MAX_LIMIT}`,

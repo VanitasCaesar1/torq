@@ -470,6 +470,7 @@ Code references are to commit `f91b853`.
 | List, add or remove passkeys (own) | ✓ | ✓ | ✓ | | | ✓ |
 | Service tokens, alert targets, check settings, auto-pause, retention | | | ✓ | | | ✓ |
 | Claim or recover the owner | | | | ✓ | | |
+| Certify a server key (`server.certify`, `PUT /v1/admin/server-statements/<appId>`) | | | | ✓ | | |
 
 *   **Service tokens** have the role `viewer` or `releaser`, never `owner`.
 *   **Personal tokens** act with their member's role at the time of the request. Checking one needs a single query
@@ -480,6 +481,10 @@ Code references are to commit `f91b853`.
 *   **The last owner** can't be removed or demoted. This is one conditional statement:
     `… WHERE user_id = ? AND (role <> 'owner' OR (SELECT COUNT(*) FROM members WHERE role = 'owner') > 1)`.
 *   **Uploading isn't signing.** Devices still reject anything not signed with the app's key.
+*   **`server.certify`** is a row of `TOKEN_ROWS` and of `TokenAction` only: the admin token alone holds it, and no role
+    and no service token does. It is not a console `Action`, so `PERMISSIONS` and the permissions grid test do not
+    change. A statement decides which key signs every launch answer of an app, so no member's token may upload one
+    (protocol-v2.md).
 *   **Passkey changes** (add, remove) also need a passkey assertion from the same member in the last 5 minutes (see
     Sign-in).
 
@@ -668,7 +673,7 @@ CREATE TABLE check_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT N
 CREATE TABLE check_settings (kind TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, threshold REAL,
   min_sample INTEGER, auto_pause INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, app_id TEXT NOT NULL, number INTEGER NOT NULL,
-  kind TEXT NOT NULL,     -- failure_rate, regression, no_healthy_launches, server_outdated, rollout_waiting, feedback
+  kind TEXT NOT NULL,     -- failure_rate, regression, no_healthy_launches, server_outdated, server_keys, rollout_waiting, feedback
   severity TEXT NOT NULL, -- alert, reminder, report
   fingerprint TEXT UNIQUE,-- '<kind>:<release_id>' for checks; NULL for feedback
   platform TEXT, channel TEXT, release_id TEXT,
@@ -1060,13 +1065,14 @@ The free plan allows 10 ms of CPU, 50 database queries and 50 subrequests per in
 | Read the stats | 1 | `WITH live AS (SELECT id, seq FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100) SELECT s.release_id, live.seq, s.event, s.reason, SUM(s.count) FROM live JOIN stats s ON s.release_id = live.id WHERE s.day >= ? GROUP BY s.release_id, s.event, s.reason ORDER BY live.seq DESC LIMIT 3000`. The window is the last 14 UTC days. Reading the releases in a CTE avoids D1's 100-parameter limit. Grouping keeps the rows to about 8 per release. The rows come newest release first, so a read cut short holds whole releases and then part of one. If the read returns 3000 rows, it may have been cut short: the last release in it may be missing rows, so the run drops that release and every older one, and judges the rest. A newer release with no rows in the read had no events, and is judged as having none. The run is not a failed one: it opens, updates and resolves items and sends alerts for the releases it judged, and ends `check_runs.ok` = 1. The skipped releases count in `check_runs.skipped`, and `check_runs.error` says "Skipped 3 releases: too many stats rows to read at once". A skipped release's items are left as they are (no clean run), and so is the `regression` item of a judged release whose previous release was skipped. A release is never judged on part of its rows. If the newest release's own rows fill the read (3000 or more distinct `event`, `reason` pairs), nothing can be judged: the run writes nothing, sends nothing and ends as a failed run (`check_runs.ok` = 0, `error` starting `stats_truncated`). |
 | Read open check items | 1 | `state <> 'resolved' AND kind <> 'feedback'` |
 | Check the device Worker | 0 + 1 service call | `env.DEVICE.fetch("https://device/v1/health")` |
+| Read the server key state | 1 | The apps that have binaries with signed answers, each with the key id its statement names (a left join on `server_statements`). On Docker there is no service call: the check asks the same health function in-process. |
 | Write the results | 1 | One `batch`: item writes (each conditional on the state read, see Item lifecycle), auto-pause updates, audit rows (for each auto-pause, and `item.opened` or `item.resolved` for each alert that opened, resolved or reopened from resolved), `clean_runs`, outbox rows |
 | Pick items to notify | 1 | Items that need a notification, per the lifecycle rules |
 | Send | 1 + at most 20 fetches | Due outbox rows from targets with `enabled = 1`, oldest first. Unsent rows of a target that is off, or of a severity it no longer takes, are closed in the Finish batch (`sent_at` = now, `error = 'target_off'`). |
 | Finish | 1 | One `batch`: outbox results and the `check_runs` row (`ok`, counts, `skipped`) |
 | Prune feedback | at most 3 + 1 R2 call | Once a UTC day (`settings.last_prune_day`). Up to 200 expired reports, with one bulk R2 `delete(keys)`. |
 
-That is at most 13 queries and 22 subrequests.
+That is at most 14 queries and 22 subrequests.
 
 *   **CPU.** The CPU goes mostly to reading about 800 grouped rows. PR 14 measures it with
     `wrangler dev --test-scheduled` and `wrangler tail`, and lowers the caps until the p95 is under 7 ms.
@@ -1084,6 +1090,7 @@ That is at most 13 queries and 22 subrequests.
 | `regression` | This release's lower bound > the upper bound of its baseline, both with n ≥ min sample. The baseline is the previous release (see Terms), picked from the live set by `pickPrevious()` in `src/releases.ts`, with no extra query. A release whose previous release isn't in the live set isn't checked. | n ≥ 50 | alert |
 | `no_healthy_launches` | Live for ≥ 6 h (from `updated_at`, or `created_at` if it is NULL), ≥ 20 downloads in the window, 0 `applied` | 6 h, 20 | alert |
 | `server_outdated` | The device Worker's `/v1/health` (through `DEVICE`) has no `schema`, or a `schema` below the console's. A failed fetch records `check_runs.error` and raises nothing. Skipped on Docker. | — | alert. One item per deployment, with `app_id` `*` and the fingerprint `server_outdated:*`. |
+| `server_keys` | An app has binaries with `signed_answers = 1`, and it has no row in `server_statements`, or its statement names a key id that the device Worker's `/v1/health` does not report as the current or previous server key. A failed health fetch leaves open items as they are. On Docker it asks the in-process health function. | — | alert. One item per app, with the fingerprint `server_keys:<app id>` and no release, platform or channel. |
 | `rollout_waiting` | Rolling out (live, under 100%), unchanged for longer than the threshold, failure rate below the `failure_rate` threshold with n ≥ min sample | threshold 24 (hours) | reminder |
 
 *   **Health of the job itself.** If no run has finished `ok` for 60 minutes, the console shows a banner and
@@ -2093,6 +2100,7 @@ here. Both ship in PR 24.
     | "Regression" | "Alerts when a release fails more often than the release before it." | "Minimum launches" (50) |
     | "No healthy launches" | "Alerts when a release is downloaded but never starts cleanly." | "After" (6, unit "hr."), "Minimum downloads" (20) |
     | "Server outdated" | "Alerts when the device Worker is older than the console." On Docker: "Not used on Docker: one process serves both." | none |
+    | "Server keys" | "Alerts when the server cannot sign launch answers for an app that needs them." | none |
     | "Rollout waiting" | "Reminds you when a healthy rollout hasn't changed for this long." | "After" (24, unit "hr.") |
 
     *   **Auto-pause,** a second Panel 16 px below, same row layout: a Switch, the name "Auto-pause", and three lines

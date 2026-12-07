@@ -1,7 +1,17 @@
-import { ValidationError, inRollout, parseLaunchRequest, type LaunchRequest } from 'torq-protocol'
+import {
+  ERROR_CODES,
+  SLUG,
+  ValidationError,
+  inRollout,
+  parseLaunchRequest,
+  signLaunchAnswer,
+  type LaunchEnvelope,
+  type LaunchRequest,
+} from 'torq-protocol'
 import { announcementsFor } from './announcements'
-import type { Env } from './env'
-import { badRequest, json, readJson } from './http'
+import type { DeviceEnv, Env } from './env'
+import { badRequest, json } from './http'
+import { serverKeys } from './server-key'
 
 /** The server only looks at this many of the newest enabled releases. */
 const CANDIDATE_LIMIT = 20
@@ -15,6 +25,38 @@ interface CandidateRow {
   rollout_percent: number
 }
 
+/** What `server_statements` holds for an app: the latest statement as uploaded, and what the device needs to check it. */
+export interface StatementRow {
+  app_id: string
+  seq: number
+  key_id: string
+  statement: string
+  signature: string
+}
+
+/** The framework of a request that does not name one. */
+const DEFAULT_FRAMEWORK = 'nitro-ui'
+
+/**
+ * The app's statement: one read by primary key. It returns D1's `meta` as well, for the cost test. It never rejects: a
+ * failed read gives no statement, so the answer goes out unsigned and a binary with signed answers ignores it.
+ */
+export async function readStatement(
+  env: Pick<Env, 'DB'>,
+  appId: string,
+): Promise<{ row: StatementRow | null; meta: { rows_read: number } }> {
+  try {
+    const { results, meta } = await env.DB.prepare(
+      'SELECT app_id, seq, key_id, statement, signature FROM server_statements WHERE app_id = ?',
+    )
+      .bind(appId)
+      .all<StatementRow>()
+    return { row: results[0] ?? null, meta: { rows_read: meta.rows_read } }
+  } catch {
+    return { row: null, meta: { rows_read: 0 } }
+  }
+}
+
 export function embeddedReleaseId(req: Pick<LaunchRequest, 'appId' | 'platform' | 'channel'>): string {
   return `embedded:${req.appId}:${req.platform}:${req.channel}`
 }
@@ -26,8 +68,8 @@ const COLUMNS = 'id, seq, manifest, signature, bundle_sha256, rollout_percent'
  * index, so SQLite can't fall back to an older plan that ignores `paused`. Exported for the plan test.
  */
 export const NEWER_CANDIDATES_SQL = `SELECT ${COLUMNS} FROM releases INDEXED BY releases_target_v2
-       WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND enabled = 1 AND paused = 0
-         AND seq > COALESCE(
+       WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND framework = ?
+         AND enabled = 1 AND paused = 0 AND seq > COALESCE(
            (SELECT min_seq FROM binaries
             WHERE app_id = ? AND platform = ? AND framework_id = ? AND binary_version = ?),
            (SELECT COALESCE(MAX(seq), 0) FROM releases))
@@ -47,6 +89,7 @@ export async function queryCandidates(env: Env, req: LaunchRequest) {
         req.platform,
         req.channel,
         req.frameworkId,
+        req.framework ?? DEFAULT_FRAMEWORK,
         req.appId,
         req.platform,
         req.frameworkId,
@@ -55,9 +98,17 @@ export async function queryCandidates(env: Env, req: LaunchRequest) {
       .all<CandidateRow>(),
     env.DB.prepare(
       `SELECT ${COLUMNS} FROM releases
-       WHERE id = ? AND app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND enabled = 1`,
+       WHERE id = ? AND app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND framework = ?
+         AND enabled = 1`,
     )
-      .bind(req.currentUpdateId ?? '', req.appId, req.platform, req.channel, req.frameworkId)
+      .bind(
+        req.currentUpdateId ?? '',
+        req.appId,
+        req.platform,
+        req.channel,
+        req.frameworkId,
+        req.framework ?? DEFAULT_FRAMEWORK,
+      )
       .all<CandidateRow>(),
   ])
   const rows = [...(newer?.results ?? [])]
@@ -124,19 +175,34 @@ async function groupEvents(
   return { groups: [...groups.values()], dropped }
 }
 
-/** `dropped` counts events removed for naming an unknown release; the caller adds validation drops. */
-async function recordEvents(env: Env, req: LaunchRequest): Promise<{ accepted: boolean; dropped: number }> {
+/**
+ * `dropped` counts events removed for naming an unknown release; the caller adds validation drops. With `keep` false the
+ * events are not recorded and not accepted, and only the `binaries` row is written.
+ */
+async function recordEvents(
+  env: Env,
+  req: LaunchRequest,
+  keep: boolean,
+): Promise<{ accepted: boolean; dropped: number }> {
   let dropped = 0
   try {
-    const grouped = await groupEvents(env, req)
+    const grouped = keep ? await groupEvents(env, req) : { groups: [], dropped: 0 }
     dropped = grouped.dropped
     const { groups } = grouped
     const statements = [
       // min_seq is the newest release seq when this binary version is first seen: it never gets older releases.
+      // signed_answers is 1 when that first request carried `statementSeq`, which only a binary with signed answers sends.
       env.DB.prepare(
-        `INSERT OR IGNORE INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq)
-         SELECT ?, ?, ?, ?, ?, COALESCE(MAX(seq), 0) FROM releases`,
-      ).bind(req.appId, req.platform, req.frameworkId, req.binaryVersion, new Date().toISOString()),
+        `INSERT OR IGNORE INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers)
+         SELECT ?, ?, ?, ?, ?, COALESCE(MAX(seq), 0), ? FROM releases`,
+      ).bind(
+        req.appId,
+        req.platform,
+        req.frameworkId,
+        req.binaryVersion,
+        new Date().toISOString(),
+        req.statementSeq === undefined ? 0 : 1,
+      ),
       ...groups.map(([releaseId, day, event, reason, count]) =>
         env.DB.prepare(
           `INSERT INTO stats (release_id, day, event, reason, count) VALUES (?, ?, ?, ?, ?)
@@ -145,35 +211,89 @@ async function recordEvents(env: Env, req: LaunchRequest): Promise<{ accepted: b
       ),
     ]
     await env.DB.batch(statements)
-    return { accepted: true, dropped }
+    return { accepted: keep, dropped }
   } catch {
     return { accepted: false, dropped }
   }
 }
 
-export async function handleLaunch(env: Env, request: Request): Promise<Response> {
-  const body = await readJson(request)
+/**
+ * The v2 response body (protocol-v2.md, "The signed answer"): the answer as a string, and, when the server holds the key
+ * the app's statement names, its signature, the statement and the statement's signature. Without that key it carries only
+ * the answer, which a binary with signed answers rejects.
+ */
+async function envelope(
+  signer: CryptoKey | null,
+  statement: StatementRow | null,
+  status: number,
+  requestBytes: Uint8Array,
+  answerBody: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  const answer = JSON.stringify(answerBody)
+  const body: LaunchEnvelope = { answer }
+  if (signer && statement) {
+    body.sig = await signLaunchAnswer(signer, status, requestBytes, answer)
+    body.statement = statement.statement
+    body.statementSig = statement.signature
+  }
+  return json(body, status, headers)
+}
+
+export async function handleLaunch(env: DeviceEnv, request: Request): Promise<Response> {
+  // The request is read as bytes: the signature covers their hash, and the same bytes are parsed.
+  const bytes = new Uint8Array(await request.arrayBuffer())
+  let raw: unknown
+  try {
+    raw = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    // No JSON means no nonce and no app: a plain 400, as a v1 device gets.
+    throw badRequest('body is not valid JSON')
+  }
+  const object =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
+  // A string `nonce` makes the request v2, whether or not the rest is valid.
+  const v2 = typeof object?.nonce === 'string'
+
   let req: LaunchRequest
   let invalidEvents: number
   try {
-    ;({ request: req, eventsDropped: invalidEvents } = parseLaunchRequest(body))
+    ;({ request: req, eventsDropped: invalidEvents } = parseLaunchRequest(raw))
   } catch (error) {
-    if (error instanceof ValidationError) throw badRequest(error.message)
-    throw error
+    if (!(error instanceof ValidationError)) throw error
+    if (!v2) throw badRequest(error.message)
+    // The 400 is signed too, with the key of whichever app the raw body names. No usable `appId` gets no signature.
+    const appId = typeof object?.appId === 'string' && SLUG.test(object.appId) ? object.appId : null
+    const [{ row }, keys] = await Promise.all([
+      appId === null ? { row: null } : readStatement(env, appId),
+      serverKeys(env),
+    ])
+    const signer = row ? (keys.keyFor(row.key_id)?.key ?? null) : null
+    return envelope(signer, row, ERROR_CODES.invalid_request, bytes, {
+      error: 'invalid_request',
+      message: error.message,
+    })
   }
-  // The announcements read runs beside the release reads. It never rejects: a failed read gives none.
-  const [target, announcements] = await Promise.all([findTarget(env, req), announcementsFor(env, req)])
+  // The announcements and statement reads run beside the release reads. Neither rejects: a failed read gives none.
+  const [target, announcements, { row: statement }] = await Promise.all([
+    findTarget(env, req),
+    announcementsFor(env, req),
+    readStatement(env, req.appId),
+  ])
   const answer = decide(target, req.currentUpdateId)
-  const { accepted: eventsAccepted, dropped } = await recordEvents(env, req)
+  const keys = v2 || req.statementSeq !== undefined ? await serverKeys(env) : null
+  const signer = statement && keys ? (keys.keyFor(statement.key_id)?.key ?? null) : null
+  // A device that sends `statementSeq` rejects every answer this server cannot sign, or that carries an older statement
+  // than it has seen. It keeps those events for a launch that verifies, so recording them here would count them twice.
+  const deviceRejects = req.statementSeq !== undefined && (!signer || !statement || statement.seq < req.statementSeq)
+  const { accepted: eventsAccepted, dropped } = await recordEvents(env, req, !deviceRejects)
   const eventsDropped = invalidEvents + dropped
-  return json(
-    {
-      ...answer,
-      eventsAccepted,
-      ...(eventsDropped > 0 ? { eventsDropped } : {}),
-      ...(announcements.length > 0 ? { announcements } : {}),
-    },
-    200,
-    { 'cache-control': 'private, max-age=0' },
-  )
+  const answerBody = {
+    ...answer,
+    eventsAccepted,
+    ...(eventsDropped > 0 ? { eventsDropped } : {}),
+    ...(announcements.length > 0 ? { announcements } : {}),
+  }
+  const headers = { 'cache-control': 'private, max-age=0' }
+  return v2 ? envelope(signer, statement, 200, bytes, answerBody, headers) : json(answerBody, 200, headers)
 }

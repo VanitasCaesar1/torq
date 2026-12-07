@@ -2,6 +2,7 @@ import { handleAuth } from './auth-routes'
 import { checksStatus, runChecks } from './checks/run'
 import { handleDash } from './dash'
 import type { ConsoleEnv } from './env'
+import { healthBody } from './health'
 import { HttpError, errorResponse, json, methodNotAllowed } from './http'
 
 /** The headers every response from this Worker's code carries. Static files get theirs from `_headers`. */
@@ -29,7 +30,9 @@ async function route(request: Request, env: ConsoleEnv): Promise<Response> {
     // `checks.lastOk` is how an outside monitor sees that the job still runs. A database that can't answer must not
     // make the health route fail, so the field then reads as never.
     const checks = await checksStatus(env.DB).catch(() => ({ lastOk: null, skipped: 0 }))
-    return json({ ok: true, version: __TORQ_VERSION__, schema: __TORQ_SCHEMA__, checks })
+    // On Cloudflare this Worker holds no keys, so its health has `protocol` and no key fields. Docker's one process
+    // answers for the server, so there it reports the keys too.
+    return json({ ...(await healthBody(env, { keys: !env.DEVICE })), checks })
   }
   if (path.startsWith('/v1/auth/')) return handleAuth(request, env)
   if (path.startsWith('/v1/dash/')) return handleDash(request, env)
