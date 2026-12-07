@@ -83,6 +83,8 @@ namespace margelo::nitro::torq {
     static void dropEvents(const jni::local_ref<jni::JString>& idsJson);
     static jni::local_ref<jni::JString> stageUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<JArrayBuffer::JavaPart>& bundle, const jni::local_ref<jni::JString>& frameworkId);
     static void resetToEmbedded();
+    static jni::local_ref<jni::JString> newLaunchNonce();
+    static jni::local_ref<jni::JString> verifyLaunchAnswer(const jni::local_ref<jni::JString>& requestBody, jdouble status, const jni::local_ref<jni::JString>& responseBody);
     static jboolean hasFont(const jni::local_ref<jni::JString>& name);
     static jni::local_ref<jni::JString> getAnnouncements();
     static void setAnnouncements(const jni::local_ref<jni::JString>& json);

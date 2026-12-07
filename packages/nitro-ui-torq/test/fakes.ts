@@ -32,6 +32,29 @@ export function makeState(overrides: Partial<TorqState> = {}): TorqState {
   }
 }
 
+/** What a fake `verifyLaunchAnswer` decides: the check's JSON result for these arguments. */
+export type Verdict = (requestBody: string, status: number, responseBody: string) => Record<string, unknown>
+
+/**
+ * A native module of a binary built with the v2 SDK. `verdict` stands in for the native check (which the Swift and
+ * Kotlin tests run against real signatures): by default every answer verifies, and the answer is the envelope's.
+ */
+export function fakeV2Native(
+  state: TorqState = makeState(),
+  verdict: Verdict = (_request, _status, body) => ({ ok: true, answer: JSON.parse(body).answer }),
+): FakeNative {
+  const native = fakeNative(state)
+  native.newLaunchNonce = () => {
+    native.calls.push({ name: 'newLaunchNonce', args: [] })
+    return 'q83vEjRWeJq83vEjRWeJqg'
+  }
+  native.verifyLaunchAnswer = (...args: [string, number, string]) => {
+    native.calls.push({ name: 'verifyLaunchAnswer', args })
+    return JSON.stringify(verdict(...args))
+  }
+  return native
+}
+
 export function makeEvents(count: number): TorqEvent[] {
   return Array.from({ length: count }, (_, i) => ({
     id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,

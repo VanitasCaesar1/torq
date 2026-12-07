@@ -84,6 +84,26 @@ namespace margelo::nitro::torq {
     }
   }
 
+  swift::String HybridTorqSpecSwift::newLaunchNonce() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::newLaunchNonce(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  swift::String HybridTorqSpecSwift::verifyLaunchAnswer(const swift::String& requestBody, double status, const swift::String& responseBody) {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::verifyLaunchAnswer(requestBody, status, responseBody, __onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
   bool HybridTorqSpecSwift::hasFont(const swift::String& name) {
     auto __result = ::Torq::HybridTorqSpec_cxx::hasFont(name);
     if (__result.hasError()) [[unlikely]] {
@@ -198,6 +218,8 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("dropEvents", &HybridTorqSpecSwift::dropEvents);
       clazz.registerStaticHybridMethod("stageUpdate", &HybridTorqSpecSwift::stageUpdate);
       clazz.registerStaticHybridMethod("resetToEmbedded", &HybridTorqSpecSwift::resetToEmbedded);
+      clazz.registerStaticHybridMethod("newLaunchNonce", &HybridTorqSpecSwift::newLaunchNonce);
+      clazz.registerStaticHybridMethod("verifyLaunchAnswer", &HybridTorqSpecSwift::verifyLaunchAnswer);
       clazz.registerStaticHybridMethod("hasFont", &HybridTorqSpecSwift::hasFont);
       clazz.registerStaticHybridMethod("getAnnouncements", &HybridTorqSpecSwift::getAnnouncements);
       clazz.registerStaticHybridMethod("setAnnouncements", &HybridTorqSpecSwift::setAnnouncements);

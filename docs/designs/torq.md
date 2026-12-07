@@ -833,9 +833,22 @@ the signed binary, so an update cannot change it.
 
 *   iOS `Info.plist`: key `Torq`, a dictionary with `Server` (URL), `AppId`,
     `Channel`, and `PublicKeys` (array of strings `"<keyId>:<base64 SPKI DER>"`).
+    Two more keys are optional: `SignedAnswers` (a Boolean) and
+    `MinStatementSeq` (an integer).
 *   Android `AndroidManifest.xml` `<application>`: `<meta-data>` entries
     `dev.torq.SERVER`, `dev.torq.APP_ID`, `dev.torq.CHANNEL`, and
     `dev.torq.PUBLIC_KEYS` (comma-separated `"<keyId>:<base64 SPKI DER>"`).
+    Two more are optional: `dev.torq.SIGNED_ANSWERS` (`true`) and
+    `dev.torq.MIN_STATEMENT_SEQ` (an integer; the native code reads every
+    meta-data value as text, so a 10-digit value stays exact).
+
+`SignedAnswers` makes the binary act only on launch answers that its server
+signed (see "Signed launch answers" under "Native verification").
+`MinStatementSeq` is the oldest server key statement a fresh install accepts:
+`torq deploy` and `torq keys certify` print the `seq` of the app's latest
+statement, so a binary built after a rotation refuses the old key from its
+first launch. Without `SignedAnswers` the binary checks no answer, and
+`MinStatementSeq` has no effect. The full design is `protocol-v2.md`.
 
 Several keys allow key rotation: ship a binary with the old and new key, then
 sign with the new one. `torq init` creates a primary and a backup key pair, and
@@ -873,6 +886,8 @@ state.json
                                       // 24 h, see "Native verification"
   "events":   [ <event>, ... ],       // at most 200, oldest dropped
   "lastActiveDay": "YYYY-MM-DD" | null,  // set when native queues `active`
+  "statementSeq": <int>,                 // left out while 0; the highest statement seq a verified
+                                         // launch answer carried, see "Signed launch answers"
   "announcements": [ <announcement>, ... ],      // left out while empty; at most 3
   "dismissedAnnouncements": [ "<id>", ... ],     // left out while empty; at most 50, oldest dropped
   "feedbackQueue": [ <queued report>, ... ],     // left out while empty; at most 5, oldest dropped
@@ -903,7 +918,7 @@ state with a new `installId`, and the embedded bundle loads.
 
 1.  If `binaryKey` differs from the running binary: delete `updates/`, set
     `current`, `previous`, `pending`, `binaryFrameworkId` to null and `failed`
-    and `rejected` to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`, `announcements`,
+    and `rejected` to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`, `statementSeq`, `announcements`,
     `dismissedAnnouncements`, `feedbackQueue` and `sentFeedback`.
 2.  If `pending` is set: if `current` is confirmed, `previous = current`. Then
     `current = pending` with `confirmed = false`, `attempts = 0`; clear
@@ -947,7 +962,9 @@ first failing reason:
     Android API 26).
 3.  `appId`, `platform` and `channel` equal the native config, and
     `frameworkId` equals the `frameworkId` argument, which JavaScript reads
-    from `globalThis.__nitroUIFramework.id` (`incompatible`).
+    from `globalThis.__nitroUIFramework.id`. The manifest's `framework` must
+    also be `nitro-ui`, which is what a manifest without the field means
+    (`incompatible`). A value that is not text counts as another framework.
 4.  The bundle's size and SHA-256 equal the manifest (`hash`). The server checks
     both at upload, so a mismatch on the device almost always means the transfer
     failed, not that the release is bad. This reason is handled differently
@@ -987,6 +1004,48 @@ served and staged again. A bad download therefore costs at most one download a
 day, and a good release is not lost for good. `signature`, `bytecode`,
 `incompatible`, `invalid`, `load_error`, `not_marked`, `hook_miss` and `js_error`
 stay permanent.
+
+#### Signed launch answers (`verifyLaunchAnswer`)
+
+Protocol v2 (`protocol-v2.md`). `newLaunchNonce()` returns 16 fresh random bytes as
+22 base64url characters (iOS `SecRandomCopyBytes`, Android `SecureRandom`) and
+keeps nothing. `verifyLaunchAnswer(requestBody, status, responseBody)` is called
+for a status of 200 or 400. `requestBody` is the exact body JavaScript sent. It
+returns JSON: `{"ok":true,"answer":"<string>"}` or
+`{"ok":false,"reason":"<reason>"}`.
+
+Without `SignedAnswers` nothing is checked. The answer is the envelope's `answer`
+string, or the whole body when it is not an envelope (a v1 server). With it, the
+checks run in this order and the first failure is the reason. `statementSeq` is the
+higher of the stored `statementSeq` and `MinStatementSeq`.
+
+1.  `unsigned`: the body is not a JSON object, or it lacks a string `answer`,
+    `sig`, `statement` or `statementSig`.
+2.  `bad_statement`: `statementSig` (`<keyId>.<base64url r||s>`) names no key in
+    `PublicKeys`; or its signature over `"torq-server-key-v1\n"` followed by the
+    statement's UTF-8 bytes does not verify; or the statement is not a JSON
+    object with exactly `appId`, `key`, `seq`, `server` and `v`, with `v` equal
+    to 1, `appId` and `server` equal to the native config's (`Server` with
+    trailing slashes trimmed), `seq` a whole number from 1 to 2^31 - 1, and
+    `key` a P-256 SPKI whose point is on the curve.
+3.  `old_statement`: the statement's `seq` is below `statementSeq`.
+4.  `bad_signature`: `sig` does not verify with the statement's key over `M`,
+    which is `"torq-launch-v2\n"`, the status as 3 digits and a line feed, the
+    SHA-256 of the UTF-8 bytes of `requestBody`, and the UTF-8 bytes of `answer`.
+
+The verifications use the same platform crypto as release signatures. A key off
+the curve is a `bad_statement` on both platforms: CryptoKit refuses to load it,
+and the Android code checks the curve equation itself, because the JDK does not.
+The reference is `verifyLaunchEnvelope` in `torq-protocol`, and the three
+implementations share `torq-protocol/test/vectors/launch.json`.
+
+When the check passes, native stores the statement's `seq` as `statementSeq` if it
+is higher than the stored one. That is what retires a leaked server key on this
+device. When it fails, native queues an `answer_rejected` event whose `updateId`
+is the bundle running now (a release id, or `embedded`) and whose `reason` is the
+reason, unless an `answer_rejected` with the same reason, day and `updateId` is
+already queued. A hostile network cannot fill the queue. A rejection reads and
+changes no other state.
 
 #### iOS loader
 
@@ -1119,10 +1178,33 @@ does this once per JavaScript runtime:
     the rest go on later launches. On a response with `eventsAccepted: true`, or
     an HTTP 400 or 413, calls `dropEvents` with the ids it sent (and keeps the
     current state). On a network error or a 5xx it keeps the events.
+
+    JavaScript ships inside updates, so this code can run on a binary built with
+    an older SDK. It decides inside a `try` whether the native module is v2:
+    `typeof native.newLaunchNonce === 'function'` (and the same for
+    `verifyLaunchAnswer`). A throw, or `undefined`, counts as v1.
+    *   **A v1 native module:** the request and the handling are exactly the
+        ones above. That is safe, because a v1 binary has no signed answers.
+    *   **A v2 native module:** the request body is built as one string and gains
+        `nonce` (from `newLaunchNonce()`), `framework: "nitro-ui"` and, when
+        `getState().config.signedAnswers` is true, `statementSeq` (the config's
+        value). The response is read with `response.text()`. For a status of 200
+        or 400, JavaScript calls `verifyLaunchAnswer` with the exact body it sent,
+        the status and the text. Then:
+        *   `ok: true` and 200: it parses `answer` and goes on with the steps
+            below.
+        *   `ok: true` and 400: it drops the events it sent.
+        *   anything else: the device ignores the answer. No event is dropped, no
+            announcement changes, and nothing is rolled back, staged or marked
+            failed.
+        *   Any other status keeps the events. A 413 is the one change from
+            today's rule, and only with signed answers: a forged one must not
+            drop the events. Without signed answers a 413 still drops them.
 5.  On `update`:
     *   If the manifest's id equals `current.id` in the state, calls
         `stageUpdate` with an empty `ArrayBuffer`, which only clears `pending`.
-    *   Otherwise checks the manifest's `frameworkId`, required classes and
+    *   Otherwise checks the manifest's `frameworkId` and `framework` (absent
+        means `nitro-ui`), required classes and
         required images. If a check fails, calls
         `rejectUpdate(manifest, "incompatible")` and stops.
     *   Otherwise downloads the bundle with `fetch` and calls `stageUpdate`. A
@@ -1266,7 +1348,8 @@ A static Nitro class, the same form as `nitro-ui-dev`'s `DevBundles`
 `static func`, Kotlin `companion object`), registered as `torq.Torq`:
 
 ```text
-static getState(): string                      // state.json plus native config, as JSON
+static getState(): string                      // state.json plus native config, as JSON; the config
+                                                // includes signedAnswers and statementSeq
 static markHealthy(ranUpdateId: string | undefined, frameworkId: string): void
 static reportFailure(reason: string): void
 static rejectUpdate(manifest: string, reason: string): void
@@ -1275,6 +1358,9 @@ static dropEvents(idsJson: string): void
 static stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer,
                    frameworkId: string): string
 static resetToEmbedded(): void
+static newLaunchNonce(): string                 // 22 base64url characters, 16 random bytes
+static verifyLaunchAnswer(requestBody: string, status: number, responseBody: string): string
+                                                // {"ok":true,"answer":"..."} | {"ok":false,"reason":"..."}
 static hasFont(name: string): boolean
 static getAnnouncements(): string               // stored, not dismissed: a JSON array
 static setAnnouncements(json: string): void     // the launch response's list; at most 3 kept

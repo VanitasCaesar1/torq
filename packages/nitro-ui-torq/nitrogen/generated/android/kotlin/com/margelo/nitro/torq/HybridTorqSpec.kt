@@ -78,6 +78,10 @@ abstract class HybridTorqSpec: HybridObject() {
 
     fun resetToEmbedded(): Unit
 
+    fun newLaunchNonce(): String
+
+    fun verifyLaunchAnswer(requestBody: String, status: Double, responseBody: String): String
+
     fun hasFont(name: String): Boolean
 
     fun getAnnouncements(): String
@@ -164,6 +168,20 @@ abstract class HybridTorqSpec: HybridObject() {
     @Keep
     private fun resetToEmbedded_cxx(): Unit {
       HybridTorq.resetToEmbedded()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun newLaunchNonce_cxx(): String {
+      return HybridTorq.newLaunchNonce()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun verifyLaunchAnswer_cxx(requestBody: String, status: Double, responseBody: String): String {
+      return HybridTorq.verifyLaunchAnswer(requestBody, status, responseBody)
     }
 
     @JvmStatic

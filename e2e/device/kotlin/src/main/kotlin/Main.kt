@@ -22,7 +22,7 @@ private fun handle(request: JSONObject): Any? {
     "init" -> {
       val c = request.getJSONObject("config")
       val keys = c.getJSONArray("publicKeys").let { a -> (0 until a.length()).map { a.getString(it) } }
-      val config = TorqConfig(c.getString("server"), c.getString("appId"), c.getString("channel"), c.getString("platform"), c.getString("binaryVersion"), keys)
+      val config = TorqConfig(c.getString("server"), c.getString("appId"), c.getString("channel"), c.getString("platform"), c.getString("binaryVersion"), keys, c.optBoolean("signedAnswers", false), c.optLong("minStatementSeq", 0))
       val fonts = (request.optJSONArray("fonts") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
       val version = if (request.isNull("hermesVersion")) null else request.getInt("hermesVersion")
       val today = request.getString("today")
@@ -77,6 +77,8 @@ private fun handle(request: JSONObject): Any? {
       capture.writeBytes(Base64.getDecoder().decode(request.getString("bytesBase64")))
       capture.path
     }
+    "newLaunchNonce" -> TorqVerify.newLaunchNonce()
+    "verifyLaunchAnswer" -> s.verifyLaunchAnswer(request.getString("requestBody"), request.getInt("status"), request.getString("responseBody"))
     "getState" -> s.stateJson()
     "inspect" -> JSONObject().put("loaded", s.loaded ?: JSONObject.NULL).put("launchRan", s.launchRan)
     else -> error("unknown op $op")

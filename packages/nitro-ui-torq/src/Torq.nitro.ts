@@ -6,7 +6,7 @@ export * from '#nitro/Torq'
 @Android({ language: 'kotlin', implementation: { className: 'HybridTorq' } })
 @iOS({ language: 'swift', implementation: { className: 'HybridTorq' } })
 export declare class Torq extends HybridObject {
-  /** state.json plus the native config, as JSON. */
+  /** state.json plus the native config (with `signedAnswers` and `statementSeq`), as JSON. */
   static getState(): string
   static markHealthy(ranUpdateId: string | undefined, frameworkId: string): void
   static reportFailure(reason: string): void
@@ -17,6 +17,15 @@ export declare class Torq extends HybridObject {
   /** Returns an empty string on success, or the first failing reason. */
   static stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer, frameworkId: string): string
   static resetToEmbedded(): void
+  /** 16 fresh random bytes from the OS, as 22 base64url characters. Native keeps nothing. */
+  static newLaunchNonce(): string
+  /**
+   * Checks a launch answer (protocol v2). `requestBody` is the exact body that was sent, `status` the HTTP status (200 or
+   * 400), `responseBody` the body received. Returns `{"ok":true,"answer":"<string>"}` or `{"ok":false,"reason":"<reason>"}`.
+   * A binary without signed answers checks nothing: the answer is the envelope's `answer`, or the whole body. On a
+   * rejection native queues an `answer_rejected` event.
+   */
+  static verifyLaunchAnswer(requestBody: string, status: number, responseBody: string): string
   static hasFont(name: string): boolean
   /** The stored announcements that are not dismissed, as a JSON array of `{ id, title, body, url?, endsAt? }`. */
   static getAnnouncements(): string

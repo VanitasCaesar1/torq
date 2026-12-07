@@ -29,6 +29,7 @@ tasks.test {
   // The vectors live next to the module, shared with the Swift tests.
   systemProperty("torq.vectors", layout.projectDirectory.dir("../vectors").asFile.absolutePath)
   systemProperty("torq.signingVectors", layout.projectDirectory.dir("../../../torq-protocol/test/vectors/signing.json").asFile.absolutePath)
+  systemProperty("torq.launchVectors", layout.projectDirectory.dir("../../../torq-protocol/test/vectors/launch.json").asFile.absolutePath)
   testLogging {
     events("failed")
     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

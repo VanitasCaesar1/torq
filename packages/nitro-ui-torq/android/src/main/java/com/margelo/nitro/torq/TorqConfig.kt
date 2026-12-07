@@ -19,7 +19,10 @@ internal object TorqConfigLoader {
     val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
     // The server's "binary version": versionName/versionCode.
     val version = "${info.versionName ?: ""}/$code"
-    return TorqConfig(server, appId, channel, "android", version.take(64), keys)
+    // A <meta-data> `true` arrives as a Boolean and a whole number as an Int: `text` turns both into exact text.
+    val signed = text("dev.torq.SIGNED_ANSWERS") == "true"
+    val minSeq = text("dev.torq.MIN_STATEMENT_SEQ")?.toLongOrNull() ?: 0L
+    return TorqConfig(server, appId, channel, "android", version.take(64), keys, signed, minSeq)
   }
 
   /** `versionCode/lastUpdateTime`. The install time tells a new binary apart when it reuses a version code. */

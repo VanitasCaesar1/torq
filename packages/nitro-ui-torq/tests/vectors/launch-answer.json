@@ -1,0 +1,914 @@
+{
+  "defaults": {
+    "config": {
+      "server": "https://torq.example.workers.dev",
+      "appId": "my-app",
+      "channel": "production",
+      "platform": "ios",
+      "binaryVersion": "1.0.0",
+      "publicKeys": [
+        "840c7daa:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERG0cmQYGznNFlQzkjtjO+9HUhbR65tGKV2YHg7SrwXj0RgA3izcr75/2jSt1OU3RJefwuqn61NoV6TlTksjciQ=="
+      ],
+      "signedAnswers": true,
+      "minStatementSeq": 0
+    },
+    "binaryKey": "1.0.0/1/100",
+    "today": "2026-12-03",
+    "nowMs": 1796292000000,
+    "embeddedBytecodeVersion": 96,
+    "fonts": [
+      "nitro_font_present"
+    ]
+  },
+  "cases": [
+    {
+      "name": "a verified answer stores the statement's seq",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "statementSeq": 1790000000
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a higher seq is stored, and a lower one then fails with old_statement",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"zTRHvvpVCuQRRInWNcAJBzsk_KjiQ-ZF1nyNI_dkwcaleeqPGVndYKOJyFuUoL8p2_JJqG3JtSII4FA72YnN8g\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1795000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.IGmXGkLOLH4aR2BHk3MOrqrFzU3e2tE_MRax9whs-VoenWC2G4QdHP5OYOUo-3__Vgwk-PVVAG70c8FCfKK56Q\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "old_statement"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "old_statement",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null,
+          "statementSeq": 1795000000
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "an equal seq verifies and the stored one stays",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "statementSeq": 1795000000
+        }
+      },
+      "steps": [
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"zTRHvvpVCuQRRInWNcAJBzsk_KjiQ-ZF1nyNI_dkwcaleeqPGVndYKOJyFuUoL8p2_JJqG3JtSII4FA72YnN8g\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1795000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.IGmXGkLOLH4aR2BHk3MOrqrFzU3e2tE_MRax9whs-VoenWC2G4QdHP5OYOUo-3__Vgwk-PVVAG70c8FCfKK56Q\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "statementSeq": 1795000000
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "MinStatementSeq sets statementSeq on a fresh install, so the older statement fails",
+      "stateFile": null,
+      "steps": [
+        {
+          "op": "stateConfig",
+          "returnsJson": {
+            "server": "https://torq.example.workers.dev",
+            "appId": "my-app",
+            "channel": "production",
+            "platform": "ios",
+            "binaryVersion": "1.0.0",
+            "signedAnswers": true,
+            "statementSeq": 1795000000
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "old_statement"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "00000000-0000-4000-8000-000000000001",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "old_statement",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      },
+      "config": {
+        "minStatementSeq": 1795000000
+      }
+    },
+    {
+      "name": "the stored seq is used when it is above MinStatementSeq",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "statementSeq": 1795000000
+        }
+      },
+      "steps": [
+        {
+          "op": "stateConfig",
+          "returnsJson": {
+            "server": "https://torq.example.workers.dev",
+            "appId": "my-app",
+            "channel": "production",
+            "platform": "ios",
+            "binaryVersion": "1.0.0",
+            "signedAnswers": true,
+            "statementSeq": 1795000000
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "statementSeq": 1795000000
+        },
+        "loaded": null,
+        "launchRan": false
+      },
+      "config": {
+        "minStatementSeq": 1790000000
+      }
+    },
+    {
+      "name": "MinStatementSeq is used when it is above the stored seq, and a newer statement still raises the stored one",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "statementSeq": 1790000000
+        }
+      },
+      "steps": [
+        {
+          "op": "stateConfig",
+          "returnsJson": {
+            "server": "https://torq.example.workers.dev",
+            "appId": "my-app",
+            "channel": "production",
+            "platform": "ios",
+            "binaryVersion": "1.0.0",
+            "signedAnswers": true,
+            "statementSeq": 1795000000
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"zTRHvvpVCuQRRInWNcAJBzsk_KjiQ-ZF1nyNI_dkwcaleeqPGVndYKOJyFuUoL8p2_JJqG3JtSII4FA72YnN8g\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1795000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.IGmXGkLOLH4aR2BHk3MOrqrFzU3e2tE_MRax9whs-VoenWC2G4QdHP5OYOUo-3__Vgwk-PVVAG70c8FCfKK56Q\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "statementSeq": 1795000000
+        },
+        "loaded": null,
+        "launchRan": false
+      },
+      "config": {
+        "minStatementSeq": 1795000000
+      }
+    },
+    {
+      "name": "a rejected answer is queued as answer_rejected once per reason, day and update id",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-uj\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "bad_signature"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-uj\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "bad_signature"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "not json",
+          "returnsJson": {
+            "ok": false,
+            "reason": "unsigned"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "not json",
+          "returnsJson": {
+            "ok": false,
+            "reason": "unsigned"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "unsigned"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_signature",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "unsigned",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "the same reason on another day is queued again",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000009",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_signature",
+              "day": "2026-12-02"
+            }
+          ],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-uj\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "bad_signature"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000009",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_signature",
+              "day": "2026-12-02"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_signature",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "the same reason for another update id is queued again, with the running update's id",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000009",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_signature",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch"
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-uj\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "bad_signature"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-uj\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "bad_signature"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000009",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_signature",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "answer_rejected",
+              "updateId": "0193a5c0-0000-7000-8000-000000000001",
+              "reason": "bad_signature",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      },
+      "files": [
+        "0193a5c0-0000-7000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "a changed signature and an unknown statement key id each fail, and change nothing else",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": "2026-12-03",
+          "statementSeq": 1790000000
+        }
+      },
+      "steps": [
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "bad_signature"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"uR4Dvpnt-lFwJJ6hPCHit6yJCI8encuDwWqFGGxvgah8JuYMWqoZZxhZgLvZwFLyDbmVlKBP5KZ7J2e1UGzYoQ\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"deadbeef.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": false,
+            "reason": "bad_statement"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_signature",
+              "day": "2026-12-03"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "type": "answer_rejected",
+              "updateId": "embedded",
+              "reason": "bad_statement",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": "2026-12-03",
+          "statementSeq": 1790000000
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "without signed answers nothing is checked: the answer is the envelope's answer, or the whole body",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\",\"sig\":\"x\",\"statement\":\"{\\\"appId\\\":\\\"my-app\\\",\\\"key\\\":\\\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr+dXti7/uHBHWAvZAqvK7zxtAZfROyMM4ENbkAi6+Womam4BgIatO/CtzTvOSjXj5woLMU957SeUX7dOu8FoLQ==\\\",\\\"seq\\\":1790000000,\\\"server\\\":\\\"https://torq.example.workers.dev\\\",\\\"v\\\":1}\",\"statementSig\":\"840c7daa.X9HARDUCRaKxHI2mdeT8u7A9wO4Fk-J56TDBN69xD8Osk7_N34_KDONpTrd-aGWi2A_0YB-CwluTC58oV5f1Ng\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"answer\":\"{\\\"action\\\":\\\"none\\\",\\\"eventsAccepted\\\":true}\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "{\"action\":\"none\",\"eventsAccepted\":true}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"action\":\"none\",\"eventsAccepted\":true}"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 400,
+          "responseBody": "{\"error\":\"invalid_request\",\"message\":\"x\"}",
+          "returnsJson": {
+            "ok": true,
+            "answer": "{\"error\":\"invalid_request\",\"message\":\"x\"}"
+          }
+        },
+        {
+          "op": "verifyLaunchAnswer",
+          "requestBody": "{\"appId\":\"my-app\",\"platform\":\"ios\",\"channel\":\"production\",\"installId\":\"2b6f0cc9-04d6-4f0b-9c1a-6f0f3c5f7a10\",\"binaryVersion\":\"1.0.0\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"currentUpdateId\":null,\"failedUpdateIds\":[],\"events\":[],\"nonce\":\"q83vEjRWeJq83vEjRWeJqg\",\"framework\":\"nitro-ui\",\"statementSeq\":1790000000}",
+          "status": 200,
+          "responseBody": "<html>proxy</html>",
+          "returnsJson": {
+            "ok": true,
+            "answer": "<html>proxy</html>"
+          }
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      },
+      "config": {
+        "signedAnswers": false
+      }
+    },
+    {
+      "name": "a manifest for another framework fails stageUpdate with incompatible",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"840c7daa\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "ziRcoDa2zHL-CAviK5YKuOXdWOeElIwi756r7G8S--vMUq-Nw1s2jWbKSXhN_AJdng_KtkiVZMZaBhIPBi8Y_Q",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "incompatible"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a manifest without a framework stages",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"840c7daa\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "0eimfNvnbYm3sqfYLRcLUlkoweocns8unmuaLMiVOTYwtlo0TTQ3GdlH_Uuk1bcCi1vmD42n-yG0Jtr7hPuiww",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    }
+  ]
+}

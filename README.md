@@ -142,8 +142,8 @@ Not verified yet: a physical iPhone or Android phone.
 ## What Torq does not do
 
 It ships JavaScript only: no native code and no new assets. It supports NitroUI 0.3.x and deploys to Cloudflare only.
-Server answers are not signed yet, so whoever controls your server can stop updates or send devices back to the
-embedded bundle, though never run unsigned code. Every limit and risk is listed in
+Launch answers are signed only for binaries built with signed answers; older binaries trust whoever can intercept
+the connection to stop updates or send devices back to the embedded bundle, though never to run unsigned code. Every limit and risk is listed in
 [Limitations](https://vanitascaesar1.github.io/torq/docs/limitations/), because you should know them before you rely
 on it.
 

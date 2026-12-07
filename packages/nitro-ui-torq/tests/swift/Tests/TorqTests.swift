@@ -26,6 +26,7 @@ final class VectorTests: XCTestCase {
   func testStageUpdateVectors() throws { try run("stage-update") }
   func testAnnouncementVectors() throws { try run("announcements") }
   func testFeedbackVectors() throws { try run("feedback") }
+  func testLaunchAnswerVectors() throws { try run("launch-answer") }
 
   private func run(_ name: String) throws {
     let file = try XCTUnwrap(readJSON(vectorsDirectory.appendingPathComponent("\(name).json")) as? [String: Any])
@@ -62,11 +63,15 @@ final class VectorTests: XCTestCase {
       }
     }
 
-    let configJSON = defaults["config"] as! [String: Any]
+    // A case's `config` is merged over the defaults.
+    var configJSON = defaults["config"] as! [String: Any]
+    for (key, value) in vector["config"] as? [String: Any] ?? [:] { configJSON[key] = value }
     let config = TorqConfig(
       server: configJSON["server"] as! String, appId: configJSON["appId"] as! String,
       channel: configJSON["channel"] as! String, platform: configJSON["platform"] as! String,
-      binaryVersion: configJSON["binaryVersion"] as! String, publicKeys: configJSON["publicKeys"] as! [String])
+      binaryVersion: configJSON["binaryVersion"] as! String, publicKeys: configJSON["publicKeys"] as! [String],
+      signedAnswers: configJSON["signedAnswers"] as? Bool ?? false,
+      minStatementSeq: (configJSON["minStatementSeq"] as? NSNumber)?.int64Value ?? 0)
     let fonts = Set(defaults["fonts"] as! [String])
     let embeddedVersion = UInt32(defaults["embeddedBytecodeVersion"] as! Int)
     var counter = 0
@@ -89,7 +94,7 @@ final class VectorTests: XCTestCase {
       if let expected = step["returnsJson"] {
         let text = try XCTUnwrap(result as? String, "\(name): \(step["op"]!) should return text")
         let actual = try JSONSerialization.jsonObject(with: Data(text.utf8))
-        XCTAssertEqual(actual as? NSArray, expected as? NSArray, "\(name): \(step["op"]!) return value")
+        XCTAssertEqual(actual as? NSObject, expected as? NSObject, "\(name): \(step["op"]!) return value")
       }
       if let expected = step["returns"] {
         if expected is NSNull {
@@ -192,6 +197,13 @@ final class VectorTests: XCTestCase {
       store.recordFeedbackReplies(
         replyToken: step["replyToken"] as! String, state: step["state"] as! String,
         seen: (step["seen"] as! NSNumber).intValue, checkedAt: (step["checkedAt"] as! NSNumber).int64Value)
+    case "verifyLaunchAnswer":
+      return store.verifyLaunchAnswer(
+        requestBody: step["requestBody"] as! String, status: (step["status"] as! NSNumber).intValue,
+        responseBody: step["responseBody"] as! String)
+    case "stateConfig":
+      let state = try! JSONSerialization.jsonObject(with: Data(store.stateJson().utf8)) as! [String: Any]
+      return String(decoding: try! JSONSerialization.data(withJSONObject: state["config"]!), as: UTF8.self)
     case "stageUpdate":
       let bundle = Data(base64Encoded: step["bundleBase64"] as! String) ?? Data()
       return store.stageUpdate(
@@ -201,6 +213,58 @@ final class VectorTests: XCTestCase {
       XCTFail("unknown op \(step["op"]!)")
     }
     return nil
+  }
+}
+
+/// The launch answer check, against the vectors `torq-protocol`'s `verifyLaunchEnvelope` is tested with.
+final class LaunchEnvelopeVectorTests: XCTestCase {
+  func testSharedLaunchVectors() throws {
+    let url = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("torq-protocol/test/vectors/launch.json")
+    let file = try XCTUnwrap(readJSON(url) as? [String: Any])
+    let vectors = try XCTUnwrap(file["vectors"] as? [[String: Any]])
+    XCTAssertGreaterThanOrEqual(vectors.count, 25)
+    for vector in vectors {
+      let name = vector["name"] as! String
+      let expected = vector["expected"] as! [String: Any]
+      let result = TorqVerify.verifyLaunchEnvelope(
+        releasePublicKeys: vector["releasePublicKeys"] as! [String], appId: vector["appId"] as! String,
+        server: vector["server"] as! String, statementSeq: (vector["statementSeq"] as! NSNumber).int64Value,
+        status: (vector["status"] as! NSNumber).intValue, requestBytes: Data((vector["request"] as! String).utf8),
+        envelopeText: vector["envelope"] as! String)
+      if expected["ok"] as! Bool {
+        XCTAssertEqual(
+          result, .ok(answer: expected["answer"] as! String, seq: (expected["seq"] as! NSNumber).int64Value), name)
+      } else {
+        XCTAssertEqual(result, .rejected(reason: expected["reason"] as! String), name)
+      }
+    }
+  }
+
+  func testTheNonceIs22Base64URLCharactersAndFresh() throws {
+    let first = try XCTUnwrap(TorqVerify.newLaunchNonce())
+    let second = try XCTUnwrap(TorqVerify.newLaunchNonce())
+    XCTAssertNotEqual(first, second)
+    for nonce in [first, second] {
+      XCTAssertNotNil(nonce.range(of: "^[A-Za-z0-9_-]{22}$", options: .regularExpression))
+      XCTAssertEqual(TorqVerify.base64URLDecode(nonce)?.count, 16)
+    }
+  }
+
+  func testAStatementWithABooleanOrFractionalNumberIsNotAStatement() {
+    let key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE63lwCPxC3pjn3piNgstPfevk36fk9QEFjTlNp0HEbwhCoPMBcvtThkb6wmFz1VLOW0DA65IQJmiWtt3CK6jQTA=="
+    func text(seq: String, v: String = "1") -> String {
+      #"{"appId":"my-app","key":"\#(key)","seq":\#(seq),"server":"https://x.example","v":\#(v)}"#
+    }
+    XCTAssertEqual(TorqVerify.parseStatement(text(seq: "1790000000"))?.seq, 1_790_000_000)
+    XCTAssertNil(TorqVerify.parseStatement(text(seq: "true")))
+    XCTAssertNil(TorqVerify.parseStatement(text(seq: "1.5")))
+    XCTAssertNil(TorqVerify.parseStatement(text(seq: "0")))
+    XCTAssertNil(TorqVerify.parseStatement(text(seq: "2147483648")))
+    XCTAssertNil(TorqVerify.parseStatement(text(seq: "1790000000", v: "true")))
+    XCTAssertNil(TorqVerify.parseStatement(text(seq: "1790000000", v: "2")))
   }
 }
 

@@ -9,8 +9,13 @@ struct TorqConfig {
   var binaryVersion: String
   /// Entries of the form `"<keyId>:<base64 SPKI DER>"`.
   var publicKeys: [String]
+  /// `SignedAnswers`: the binary acts only on launch answers its server signed. Off when the key is missing.
+  var signedAnswers: Bool = false
+  /// `MinStatementSeq`: the oldest server key statement a fresh install accepts.
+  var minStatementSeq: Int64 = 0
 
-  /// Reads the `Torq` dictionary (`Server`, `AppId`, `Channel`, `PublicKeys`) from the bundle's `Info.plist`.
+  /// Reads the `Torq` dictionary (`Server`, `AppId`, `Channel`, `PublicKeys`, and optionally `SignedAnswers` and
+  /// `MinStatementSeq`) from the bundle's `Info.plist`.
   static func load(bundle: Bundle = .main) -> TorqConfig? {
     guard let dictionary = bundle.object(forInfoDictionaryKey: "Torq") as? [String: Any],
       let server = dictionary["Server"] as? String,
@@ -23,7 +28,9 @@ struct TorqConfig {
     // The server's "binary version": CFBundleShortVersionString/CFBundleVersion.
     return TorqConfig(
       server: server, appId: appId, channel: channel, platform: "ios",
-      binaryVersion: String("\(short)/\(build)".prefix(64)), publicKeys: keys)
+      binaryVersion: String("\(short)/\(build)".prefix(64)), publicKeys: keys,
+      signedAnswers: (dictionary["SignedAnswers"] as? Bool) ?? false,
+      minStatementSeq: (dictionary["MinStatementSeq"] as? NSNumber)?.int64Value ?? 0)
   }
 
   /// `CFBundleShortVersionString/CFBundleVersion/<executable modification time in seconds>`.

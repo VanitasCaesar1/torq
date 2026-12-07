@@ -39,6 +39,22 @@ final class HybridTorq: HybridTorqSpec {
     MainActor.assumeIsolated { TorqRuntime.store?.resetToEmbedded() }
   }
 
+  static func newLaunchNonce() throws -> String {
+    // No nonce is better than a weak one: a throw makes JavaScript skip this launch check.
+    guard let nonce = TorqVerify.newLaunchNonce() else {
+      throw RuntimeError.error(withMessage: "Torq: the system gave no random bytes")
+    }
+    return nonce
+  }
+
+  static func verifyLaunchAnswer(requestBody: String, status: Double, responseBody: String) throws -> String {
+    MainActor.assumeIsolated {
+      // Out-of-range status: nothing signs it, so it fails the check as any other answer would.
+      guard let store = TorqRuntime.store, let code = Int(exactly: status) else { return "{\"ok\":false,\"reason\":\"unsigned\"}" }
+      return store.verifyLaunchAnswer(requestBody: requestBody, status: code, responseBody: responseBody)
+    }
+  }
+
   static func hasFont(name: String) throws -> Bool {
     MainActor.assumeIsolated { TorqRuntime.store?.env.hasFont(name) ?? false }
   }

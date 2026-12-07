@@ -44,8 +44,24 @@ export interface DeviceOptions {
   images: string[]
   fonts?: string[]
   binaryVersion?: string
+  /** The native config's `SignedAnswers`: the binary acts only on launch answers its server signed. */
+  signedAnswers?: boolean
+  /** The native config's `MinStatementSeq`. */
+  minStatementSeq?: number
+  /**
+   * A binary built with the v1 SDK: its native module has no `newLaunchNonce` and no `verifyLaunchAnswer`, so the
+   * JavaScript sends a v1 request and acts on the unsigned answer. The store behind it is the same real one.
+   */
+  v1Native?: boolean
   name: string
 }
+
+/** What stands between the phone and the server: it gets the request and the real `fetch`, and answers for the server. */
+export type Proxy = (
+  url: string,
+  init: any,
+  forward: (url: string, init: any) => Promise<Response>,
+) => Promise<Response>
 
 export interface LaunchOutcome {
   /** The update id the JavaScript runtime ran; undefined for the embedded bundle. */
@@ -72,6 +88,10 @@ export class Device {
   readonly accepted: EventTally = new Map()
   readonly responses: Array<{ action: string; eventsAccepted: boolean }> = []
   binaryKey = '1.0.0/1/1'
+  /** A man in the middle for the launch request. Answers it counts for nothing in `accepted` and `responses`. */
+  proxy: Proxy | null = null
+  /** Sees the body of each launch request on its way out, without changing anything. */
+  onRequest: ((body: string) => void) | null = null
   today = utcToday()
   private timers: Array<() => void> = []
   private gate: HealthGate | null = null
@@ -152,7 +172,15 @@ export class Device {
   private native(): TorqNative {
     const call = (op: string, args: Record<string, unknown>) => this.bridge.call(op, args)
     const fonts = new Set(this.options.fonts ?? [])
+    const v2 = this.options.v1Native
+      ? {}
+      : {
+          newLaunchNonce: () => this.bridge.call('newLaunchNonce') as string,
+          verifyLaunchAnswer: (requestBody: string, status: number, responseBody: string) =>
+            this.bridge.call('verifyLaunchAnswer', { requestBody, status, responseBody }) as string,
+        }
     return {
+      ...v2,
       getState: () => this.bridge.call('getState'),
       markHealthy: (ran, frameworkId) => {
         call('markHealthy', { ranUpdateId: ran ?? null, frameworkId })
@@ -218,6 +246,8 @@ export class Device {
         platform: options.platform,
         binaryVersion: options.binaryVersion ?? '1.0.0',
         publicKeys: options.publicKeys,
+        signedAnswers: options.signedAnswers ?? false,
+        minStatementSeq: options.minStatementSeq ?? 0,
       },
       binaryKey: this.binaryKey,
       hermesVersion: options.hermesVersion,
@@ -313,10 +343,16 @@ export class Device {
       hasHybridClass: (key) => this.options.classes.includes(key),
       hasImage: (name) => this.options.images.includes(name),
       fetch: async (url, init) => {
+        if (init?.method === 'POST') this.onRequest?.(init.body as string)
+        if (this.proxy && init?.method === 'POST') return this.proxy(url, init, (u, i) => fetch(u, i))
         const response = await fetch(url, init)
         if (init?.method === 'POST') {
-          const clone = response.clone()
-          const answer = (await clone.json()) as { action: string; eventsAccepted: boolean }
+          // A v2 request gets the envelope: the answer is its `answer` string.
+          const body = (await response.clone().json()) as { answer?: unknown }
+          const answer = (typeof body.answer === 'string' ? JSON.parse(body.answer) : body) as {
+            action: string
+            eventsAccepted: boolean
+          }
           actions.push(answer.action)
           this.responses.push({ action: answer.action, eventsAccepted: answer.eventsAccepted })
           if (answer.eventsAccepted) {
