@@ -2,6 +2,7 @@
 // calls it every 15 minutes. It reads the enabled releases and their stats in a handful of queries, decides, and writes
 // every result in one batch.
 import type { CheckKind, ChecksDryRunResponse, Platform, PlannedItem } from 'torq-protocol'
+import { pickPrevious } from '../releases'
 import { SUMMARY_DAYS, windowStart } from '../stats'
 import { evaluate, countsOf, outdatedFinding, type Finding, type LiveRelease, type StatRow } from './evaluate'
 import { changeStatements, planChanges, plannedItem, type Change, type ItemRow } from './lifecycle'
@@ -24,7 +25,10 @@ export interface RunOptions {
   dryRun?: boolean
   /** How many enabled releases to check, newest first. 100: the free plan's CPU allows no more. */
   releaseCap?: number
-  /** How many grouped stats rows to read. 3,000, about 8 per release at the release cap. */
+  /**
+   * How many grouped stats rows to read. 3,000, about 8 per release at the release cap. A read that reaches it is cut
+   * short: the run checks the releases it read in full and skips the rest.
+   */
   statRowCap?: number
   /** What sends a notification. The global `fetch`; a test, or the Docker server's guarded fetch, passes its own. */
   fetch?: typeof fetch
@@ -46,10 +50,18 @@ export const LEASE_SQL = `INSERT INTO lease (name, holder, expires_at) VALUES ('
 export const LIVE_SQL = `SELECT seq, id, app_id, platform, channel, framework_id, enabled, paused, rollout_percent, created_at,
   updated_at FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT ?`
 
-/** The window's counts for the same releases, grouped so a release costs about 8 rows. */
-export const STATS_SQL = `SELECT release_id, event, reason, SUM(count) AS total FROM stats
-  WHERE day >= ? AND release_id IN (SELECT id FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT ?)
-  GROUP BY release_id, event, reason LIMIT ?`
+/**
+ * The window's counts for the same releases, grouped so a release costs about 8 rows. Binds: the release cap, the first
+ * day, the row cap. The rows come newest release first (`seq` is unique), so a read cut short at the row cap holds whole
+ * releases and then part of one: the last release in it, and only that one, may be incomplete.
+ */
+export const STATS_SQL = `WITH live AS (SELECT id, seq FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT ?)
+  SELECT s.release_id, live.seq, s.event, s.reason, SUM(s.count) AS total FROM live
+  JOIN stats s ON s.release_id = live.id WHERE s.day >= ?
+  GROUP BY s.release_id, s.event, s.reason ORDER BY live.seq DESC LIMIT ?`
+
+/** The note on a run that skipped releases because the stats read was cut short. */
+const skippedNote = (n: number) => `Skipped ${n} release${n === 1 ? '' : 's'}: too many stats rows to read at once`
 
 const ITEM_COLUMNS = [
   'id',
@@ -88,9 +100,12 @@ export interface Plan {
   skipped: number
   /** The alerts a dry run would send; empty in a real run, which sends the outbox instead. */
   send: PlannedItem[]
-  /** Something that could not be done, such as an unreachable device Worker; null when all went well. */
+  /**
+   * Something that could not be done or was left out, such as an unreachable device Worker or the releases skipped at the
+   * stats row cap; null when all went well. A note does not make a run fail.
+   */
   error: string | null
-  /** Set when the run could not decide at all (so it writes nothing and counts as failed). */
+  /** Set when the run could not decide at all (so it writes nothing and counts as failed). `error` says why. */
   failed: boolean
 }
 
@@ -108,6 +123,27 @@ async function deviceHealth(device: Fetcher): Promise<DeviceHealth> {
   }
 }
 
+/**
+ * The items a run did not judge, so it leaves them as they are instead of counting a clean run. That is every item of a
+ * held-back release, and the `regression` item of a judged release whose previous release was held back.
+ */
+function leaveAlone(
+  allLive: readonly LiveRelease[],
+  held: readonly LiveRelease[],
+): ((item: ItemRow) => boolean) | undefined {
+  if (held.length === 0) return undefined
+  const heldIds = new Set(held.map((release) => release.id))
+  const regressionHeld = new Set(
+    allLive.flatMap((release) => {
+      const previous = pickPrevious(release, allLive)
+      return !heldIds.has(release.id) && previous !== null && heldIds.has(previous.id) ? [release.id] : []
+    }),
+  )
+  return (item) =>
+    item.release_id !== null &&
+    (heldIds.has(item.release_id) || (item.kind === 'regression' && regressionHeld.has(item.release_id)))
+}
+
 /** Reads what a run needs and decides what it would do. Never writes. */
 export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}): Promise<Plan> {
   const releaseCap = options.releaseCap ?? RELEASE_CAP
@@ -120,17 +156,31 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
       .prepare(LIVE_SQL)
       .bind(releaseCap + 1)
       .all<LiveRelease>(),
-    db.prepare(STATS_SQL).bind(windowStart(now, SUMMARY_DAYS), releaseCap, statRowCap).all<StatRow>(),
+    db.prepare(STATS_SQL).bind(releaseCap, windowStart(now, SUMMARY_DAYS), statRowCap).all<StatRow>(),
     env.DEVICE ? deviceHealth(env.DEVICE) : Promise.resolve(null),
   ])
-  // A cut-short stats read would make some releases look healthy or silent. The run decides nothing instead.
-  if (statRows.results.length >= statRowCap) {
-    return { changes: [], skipped: 0, send: [], error: 'stats_truncated', failed: true }
-  }
 
   const settings = effectiveSettings(settingsRows.results)
   const truncated = liveRows.results.length > releaseCap
-  const live = liveRows.results.slice(0, releaseCap)
+  const allLive = liveRows.results.slice(0, releaseCap)
+
+  // A stats read that reached its row cap was cut short, and its last release may be missing rows. A release judged on
+  // part of its rows would look healthy or silent, so that release and every older one are skipped this run. The newer
+  // ones were read in full, a release with no rows among them simply had no events, and they are judged as usual.
+  let live = allLive
+  let statResults = statRows.results
+  let held: LiveRelease[] = []
+  const last = statResults.at(-1)
+  if (last !== undefined && statResults.length >= statRowCap) {
+    if (statResults.every((row) => row.release_id === last.release_id)) {
+      // Even the newest release's rows fill the read, so there is nothing to judge a release on.
+      const error = `stats_truncated: one release has ${statRowCap} or more stats rows, more than a run can read at once`
+      return { changes: [], skipped: 0, send: [], error, failed: true }
+    }
+    live = allLive.filter((release) => release.seq > last.seq)
+    held = allLive.filter((release) => release.seq <= last.seq)
+    statResults = statResults.filter((row) => row.seq > last.seq)
+  }
   // The releases past the cap are not checked at all. Their number needs one more read, and only a deployment with more
   // than 100 enabled releases pays it.
   const cut = truncated
@@ -140,20 +190,22 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
 
   const evaluation = evaluate({
     live,
-    counts: countsOf(statRows.results),
+    counts: countsOf(statResults),
     settings: settingsByKind(settings),
     now,
-    truncated,
+    // With the older releases held back, a release's previous one may be missing from `live`, as with the release cap.
+    truncated: truncated || held.length > 0,
   })
   const findings: Finding[] = [...evaluation.findings]
   const undecided = new Set<CheckKind>()
-  let error: string | null = null
+  const notes: string[] = []
+  if (held.length > 0) notes.push(skippedNote(held.length))
   const outdated = settingsByKind(settings).get('server_outdated')?.enabled === true
   if (health === null) {
     // Docker: one process serves both, so there is no device Worker to ask. An item already open is left as it is.
     undecided.add('server_outdated')
   } else if (health.status === 'failed') {
-    error = health.error
+    notes.push(health.error)
     undecided.add('server_outdated')
   } else if (outdated && (health.schema === null || health.schema < __TORQ_SCHEMA__)) {
     findings.push(outdatedFinding(health.schema, __TORQ_SCHEMA__))
@@ -169,8 +221,10 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     undecided,
     now,
     autoPause: settingsByKind(settings).get('failure_rate')?.autoPause === true,
+    leave: leaveAlone(allLive, held),
   })
-  return { changes, skipped: cut + evaluation.regressionSkipped, send: [], error, failed: false }
+  const error = notes.length > 0 ? notes.join('; ') : null
+  return { changes, skipped: cut + held.length + evaluation.regressionSkipped, send: [], error, failed: false }
 }
 
 /** The dry run's answer. */

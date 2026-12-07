@@ -81,7 +81,7 @@ describe('a run over the seed', () => {
     expect(steady.queries).toBeLessThanOrEqual(10)
     // The grouped read returns about 5 rows per release, but D1 counts the raw rows it scans to group them: each stats row
     // is read from the primary-key index and from the table, so a run reads about twice the raw rows.
-    const grouped = await env.DB.prepare(STATS_SQL).bind(daysAgo(13), 100, 3000).all()
+    const grouped = await env.DB.prepare(STATS_SQL).bind(100, daysAgo(13), 3000).all()
     expect(grouped.results.length).toBeLessThan(800)
     expect(steady.rows.read).toBeLessThan(2.5 * data.stats.length)
   })

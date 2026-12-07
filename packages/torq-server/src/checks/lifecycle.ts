@@ -51,6 +51,8 @@ export interface PlanInput {
   now: Date
   /** The failure-rate check pauses a live release when it opens an alert. */
   autoPause: boolean
+  /** Items this run did not judge, such as those of a release skipped at the stats row cap. Left as they are. */
+  leave?: (item: ItemRow) => boolean
 }
 
 /**
@@ -59,10 +61,11 @@ export interface PlanInput {
  * - A true condition opens a new item, reopens a resolved one (unless its `quiet_until` is still ahead), wakes an
  *   acknowledged one once `quiet_until` has passed, and otherwise just refreshes the item.
  * - A false condition adds a clean run, and the second in a row resolves the item.
+ * - An item the run did not judge (`undecided` kinds, and what `leave` picks) is left as it is: no clean run.
  * - Auto-pause: an item that is open after the run, whose release is live and which has never paused its release, pauses
  *   it, once. `auto_paused_at` stays set for good, so unpausing never invites a second pause.
  */
-export function planChanges({ findings, items, undecided, now, autoPause }: PlanInput): Change[] {
+export function planChanges({ findings, items, undecided, now, autoPause, leave }: PlanInput): Change[] {
   const at = now.toISOString()
   const byFingerprint = new Map<string, ItemRow>()
   for (const item of items) if (item.fingerprint !== null) byFingerprint.set(item.fingerprint, item)
@@ -88,7 +91,7 @@ export function planChanges({ findings, items, undecided, now, autoPause }: Plan
 
   for (const item of items) {
     if (item.state === 'resolved' || (item.fingerprint !== null && found.has(item.fingerprint))) continue
-    if (undecided.has(item.kind as CheckKind)) continue
+    if (undecided.has(item.kind as CheckKind) || leave?.(item)) continue
     changes.push(item.clean_runs + 1 >= CLEAN_RUNS_TO_RESOLVE ? { type: 'resolve', item } : { type: 'clean', item })
   }
   return changes
