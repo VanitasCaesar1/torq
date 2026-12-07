@@ -33,7 +33,8 @@ func handle(_ request: [String: Any]) throws -> Any {
     let cfg = TorqConfig(
       server: c["server"] as! String, appId: c["appId"] as! String, channel: c["channel"] as! String,
       platform: c["platform"] as! String, binaryVersion: c["binaryVersion"] as! String,
-      publicKeys: c["publicKeys"] as! [String])
+      publicKeys: c["publicKeys"] as! [String], signedAnswers: c["signedAnswers"] as? Bool ?? false,
+      minStatementSeq: (c["minStatementSeq"] as? NSNumber)?.int64Value ?? 0)
     config = cfg
     let fonts = Set(request["fonts"] as? [String] ?? [])
     let version = (request["hermesVersion"] as? Int).map { UInt32($0) }
@@ -102,6 +103,11 @@ func handle(_ request: [String: Any]) throws -> Any {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try (Data(base64Encoded: request["bytesBase64"] as! String) ?? Data()).write(to: url)
     return url.path
+  case "newLaunchNonce": return TorqVerify.newLaunchNonce() as Any? ?? NSNull()
+  case "verifyLaunchAnswer":
+    return store.verifyLaunchAnswer(
+      requestBody: request["requestBody"] as! String, status: (request["status"] as! NSNumber).intValue,
+      responseBody: request["responseBody"] as! String)
   case "getState": return store.stateJson()
   case "inspect": return ["loaded": store.loaded as Any? ?? NSNull(), "launchRan": store.launchRan] as [String: Any]
   default: throw NSError(domain: "torq-device", code: 2, userInfo: [NSLocalizedDescriptionKey: "unknown op"])

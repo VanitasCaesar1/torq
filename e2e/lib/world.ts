@@ -1,6 +1,16 @@
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { canonicalManifest, generateKeyPair, sha256Hex, signManifest, type Manifest, type Release } from 'torq-protocol'
+import {
+  canonicalManifest,
+  generateKeyPair,
+  sha256Hex,
+  signManifest,
+  signStatement,
+  statementText,
+  type Manifest,
+  type Release,
+} from 'torq-protocol'
 import { CLI_BIN } from './paths'
 import type { LocalServer } from './server'
 import { run, type RunResult } from './util'
@@ -141,6 +151,15 @@ export class CliWorld extends HttpWorld implements World {
     return out
   }
 
+  /** `SignedAnswers` and `MinStatementSeq` as `torq deploy` and `torq keys certify` print them: from `torq.json`, read now. */
+  nativeConfig(): { signedAnswers: boolean; minStatementSeq: number } {
+    const config = JSON.parse(readFileSync(join(this.root, 'torq.json'), 'utf8')) as {
+      signedAnswers?: boolean
+      minStatementSeq?: number
+    }
+    return { signedAnswers: config.signedAnswers === true, minStatementSeq: config.minStatementSeq ?? 0 }
+  }
+
   frameworkId(platform: Platform): string {
     return this.ids.get(platform)?.frameworkId as string
   }
@@ -186,6 +205,7 @@ export class SyntheticWorld extends HttpWorld implements World {
     ios: randomBytes(32).toString('hex'),
     android: randomBytes(32).toString('hex'),
   }
+  private lastSeq = 0
 
   private constructor(
     server: LocalServer,
@@ -199,6 +219,29 @@ export class SyntheticWorld extends HttpWorld implements World {
   static async create(server: LocalServer): Promise<SyntheticWorld> {
     const keys = await generateKeyPair()
     return new SyntheticWorld(server, keys, [`${keys.keyId}:${keys.publicSpkiBase64}`])
+  }
+
+  /**
+   * What `torq keys certify` does for a real app, done here with this world's release key: signs a statement for the
+   * server key (a `<keyId>:<base64 SPKI>` line) and uploads it with the admin token. Returns its `seq`.
+   */
+  async certify(serverKeyLine: string): Promise<number> {
+    const seq = Math.max(Math.floor(Date.now() / 1000), this.lastSeq + 1)
+    const statement = statementText({
+      appId: this.appId,
+      key: serverKeyLine.slice(serverKeyLine.indexOf(':') + 1),
+      seq,
+      server: this.server.url,
+      v: 1,
+    })
+    const signature = await signStatement(statement, this.keys.privatePem)
+    await adminJson(this.server, `/v1/admin/server-statements/${this.appId}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ statement, signature }),
+    })
+    this.lastSeq = seq
+    return seq
   }
 
   frameworkId(platform: Platform): string {

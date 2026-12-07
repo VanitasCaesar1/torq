@@ -30,6 +30,8 @@ public protocol HybridTorqSpec_protocol: HybridTorqSpec_base, HybridObject {
   static func dropEvents(idsJson: String) throws -> Void
   static func stageUpdate(manifest: String, signature: String, bundle: ArrayBuffer, frameworkId: String) throws -> String
   static func resetToEmbedded() throws -> Void
+  static func newLaunchNonce() throws -> String
+  static func verifyLaunchAnswer(requestBody: String, status: Double, responseBody: String) throws -> String
   static func hasFont(name: String) throws -> Bool
   static func getAnnouncements() throws -> String
   static func setAnnouncements(json: String) throws -> Void

@@ -57,7 +57,7 @@ On every launch, `beginLaunch()` runs natively before any JavaScript:
 4. If the current update's framework id differs from the binary's, it is marked failed with `incompatible`.
 5. It counts an attempt and returns the file to load: the update, or the embedded bundle.
 
-Then `<TorqProvider>` sends one `POST /v1/launch` request with the device's current update id and its queued events. The server answers `none`, `update` (with the signed manifest and a bundle URL) or `rollBackToEmbedded`. For an update, JavaScript checks compatibility, downloads the bundle, and native verifies and stages it.
+Then `<TorqProvider>` sends one `POST /v1/launch` request with the device's current update id and its queued events. The server answers `none`, `update` (with the signed manifest and a bundle URL) or `rollBackToEmbedded`. For an update, JavaScript checks compatibility (the framework id, and the manifest's `framework`, which is `nitro-ui` unless the manifest says otherwise), downloads the bundle, and native verifies and stages it. A binary built with [signed answers](#signed-launch-answers) checks the answer first.
 
 ### Native verification
 
@@ -70,6 +70,18 @@ A bundle is written to a temporary file and renamed into place, so a crash or po
 ### Launch request details
 
 The request carries `binaryVersion`: on iOS `CFBundleShortVersionString/CFBundleVersion`, on Android `versionName/versionCode`. The server records the first time it sees each binary version and never offers that binary a release created before then. The device sends its oldest 40 queued events and drops them once the server accepted them, or answered 400 or 413 (resending cannot help). On a network error or a 5xx it keeps them for the next launch. The server checks each event on its own, so an event type it does not know (from a newer SDK) is dropped, not refused.
+
+### Signed launch answers
+
+The release in an `update` answer is always signed by you. Without more, the rest of an answer is not: anyone who can read and change the device's HTTPS traffic could send `rollBackToEmbedded`, replay an old `update` for a release you stopped, hide an update with `none`, or add an announcement with a link of their own. A binary built with signed answers (the `SignedAnswers` line in its [config block](/docs/client-setup#config-blocks)) acts only on an answer that its own server signed for the request it just sent.
+
+- **The request.** JavaScript asks native for a fresh random nonce and puts it in the request, with `framework` and the number of the newest statement the device has accepted. It keeps the exact request text.
+- **The answer.** The server wraps it in an envelope: the answer as text, a signature over the request's hash and the answer, and a short statement that your release key signed ("for this app on this server, the server key is K"). The signature covers the HTTP status too, so a signed 400 cannot be replayed as a 200.
+- **The check.** Native checks the statement with the release keys in the binary, then the answer with the key the statement names. A check can fail four ways: `unsigned` (not an envelope, or a part is missing), `bad_statement`, `old_statement` (the statement is older than one the device already accepted, or than the binary's `MinStatementSeq`) and `bad_signature` (including a request that was changed on the way, and an answer replayed from another request).
+- **A failed check.** The device ignores the answer completely. It keeps its bundle, its queued events and its announcements, drops nothing, and queues an `answer_rejected` event with the reason. That event reaches the server with the next launch whose answer verifies. It is queued once per reason, day and running bundle, so a hostile network cannot fill the queue.
+- **A passed check.** The device stores the statement's number if it is the highest so far. After you rotate the server key and run `torq keys certify`, each device refuses the old key from its first answer under the new statement. Binaries built afterwards refuse it from the start, because `torq keys certify` raises the `MinStatementSeq` it prints.
+
+The native module does the cryptography. JavaScript ships inside updates, so it first asks whether the native half supports this (`newLaunchNonce` exists). On a binary built with an older SDK it sends the request the old SDK sent and acts on the plain answer, as before, so an update built with this SDK still runs there. The check covers the launch answer only: it does not cover the bundle download (the manifest you signed already fixes the bundle's hash and size), feedback replies, or a server that is itself compromised.
 
 ## Health and rollback
 

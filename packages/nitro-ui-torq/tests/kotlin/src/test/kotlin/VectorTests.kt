@@ -35,6 +35,8 @@ class VectorTests {
 
   @Test fun feedbackVectors() = run("feedback")
 
+  @Test fun launchAnswerVectors() = run("launch-answer")
+
   private fun run(name: String) {
     val file = JSONObject(File(vectors, "$name.json").readText())
     val defaults = file.getJSONObject("defaults")
@@ -66,12 +68,15 @@ class VectorTests {
         if (it.has("json")) stateFile.writeText(it.getJSONObject("json").toString()) else stateFile.writeText(it.getString("raw"))
       }
 
-      val configJson = defaults.getJSONObject("config")
+      // A case's `config` is merged over the defaults.
+      val configJson = JSONObject(defaults.getJSONObject("config").toString())
+      case.optJSONObject("config")?.let { over -> for (key in over.keySet()) configJson.put(key, over.get(key)) }
       val config =
         TorqConfig(
           configJson.getString("server"), configJson.getString("appId"), configJson.getString("channel"),
           configJson.getString("platform"), configJson.getString("binaryVersion"),
           configJson.getJSONArray("publicKeys").let { keys -> (0 until keys.length()).map { keys.getString(it) } },
+          configJson.optBoolean("signedAnswers", false), configJson.optLong("minStatementSeq", 0),
         )
       val fonts = defaults.getJSONArray("fonts").let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }
       val embeddedVersion = defaults.getInt("embeddedBytecodeVersion")
@@ -99,7 +104,9 @@ class VectorTests {
         val step = steps.getJSONObject(s)
         val result = perform(step, store, directory)
         if (step.has("returnsJson")) {
-          assertEquals("$name: ${step.getString("op")} return value", plain(step.getJSONArray("returnsJson")), plain(JSONArray(result!!)))
+          val expectedJson = step.get("returnsJson")
+          val actualJson = if (expectedJson is JSONArray) JSONArray(result!!) else JSONObject(result!!)
+          assertEquals("$name: ${step.getString("op")} return value", plain(expectedJson), plain(actualJson))
         }
         if (step.has("returns")) {
           val expected = if (step.isNull("returns")) null else step.getString("returns")
@@ -173,6 +180,9 @@ class VectorTests {
       "getSentFeedback" -> return store.sentFeedbackJson()
       "recordFeedbackReplies" ->
         store.recordFeedbackReplies(step.getString("replyToken"), step.getString("state"), step.getInt("seen"), step.getLong("checkedAt"))
+      "verifyLaunchAnswer" ->
+        return store.verifyLaunchAnswer(step.getString("requestBody"), step.getInt("status"), step.getString("responseBody"))
+      "stateConfig" -> return JSONObject(store.stateJson()).getJSONObject("config").toString()
       "stageUpdate" ->
         return store.stageUpdate(
           step.getString("manifest"), step.getString("signature"), Base64.getDecoder().decode(step.getString("bundleBase64")),
@@ -181,6 +191,60 @@ class VectorTests {
       else -> error("unknown op $op")
     }
     return null
+  }
+}
+
+/** The launch answer check, against the vectors `torq-protocol`'s `verifyLaunchEnvelope` is tested with. */
+class LaunchEnvelopeVectorTests {
+  @Test
+  fun sharedLaunchVectors() {
+    val vectors = JSONObject(File(System.getProperty("torq.launchVectors")).readText()).getJSONArray("vectors")
+    assertTrue(vectors.length() >= 25)
+    for (i in 0 until vectors.length()) {
+      val vector = vectors.getJSONObject(i)
+      val name = vector.getString("name")
+      val expected = vector.getJSONObject("expected")
+      val result =
+        TorqVerify.verifyLaunchEnvelope(
+          vector.getJSONArray("releasePublicKeys").let { keys -> (0 until keys.length()).map { keys.getString(it) } },
+          vector.getString("appId"), vector.getString("server"), vector.getLong("statementSeq"), vector.getInt("status"),
+          vector.getString("request").toByteArray(), vector.getString("envelope"),
+        )
+      if (expected.getBoolean("ok")) {
+        assertTrue("$name: should verify", result is TorqVerify.LaunchCheck.Ok)
+        result as TorqVerify.LaunchCheck.Ok
+        assertEquals("$name: answer", expected.getString("answer"), result.answer)
+        assertEquals("$name: seq", expected.getLong("seq"), result.seq)
+      } else {
+        assertTrue("$name: should be rejected", result is TorqVerify.LaunchCheck.Rejected)
+        assertEquals(name, expected.getString("reason"), (result as TorqVerify.LaunchCheck.Rejected).reason)
+      }
+    }
+  }
+
+  @Test
+  fun theNonceIs22Base64UrlCharactersAndFresh() {
+    val first = TorqVerify.newLaunchNonce()
+    val second = TorqVerify.newLaunchNonce()
+    assertTrue(first != second)
+    for (nonce in listOf(first, second)) {
+      assertTrue(nonce, Regex("^[A-Za-z0-9_-]{22}$").matches(nonce))
+      assertEquals(16, TorqVerify.base64UrlDecode(nonce)?.size)
+    }
+  }
+
+  @Test
+  fun aStatementWithABooleanOrFractionalNumberIsNotAStatement() {
+    val key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE63lwCPxC3pjn3piNgstPfevk36fk9QEFjTlNp0HEbwhCoPMBcvtThkb6wmFz1VLOW0DA65IQJmiWtt3CK6jQTA=="
+    fun text(seq: String, v: String = "1") = """{"appId":"my-app","key":"$key","seq":$seq,"server":"https://x.example","v":$v}"""
+    // A real 10-digit MIN_STATEMENT_SEQ must stay exact: it is read as a Long.
+    assertEquals(1_790_000_000L, TorqVerify.parseStatement(text("1790000000"))?.seq)
+    assertNull(TorqVerify.parseStatement(text("true")))
+    assertNull(TorqVerify.parseStatement(text("1.5")))
+    assertNull(TorqVerify.parseStatement(text("0")))
+    assertNull(TorqVerify.parseStatement(text("2147483648")))
+    assertNull(TorqVerify.parseStatement(text("1790000000", v = "true")))
+    assertNull(TorqVerify.parseStatement(text("1790000000", v = "2")))
   }
 }
 

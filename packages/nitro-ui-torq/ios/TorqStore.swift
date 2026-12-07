@@ -96,17 +96,21 @@ struct TorqState: Codable, Equatable {
   /// of the file while empty, and a value that cannot be read counts as empty.
   var feedbackQueue: [QueuedFeedback]
   var sentFeedback: [SentFeedback]
+  /// The highest statement `seq` a verified launch answer carried. Left out of the file while 0. The native config's
+  /// `MinStatementSeq` is a floor on top of it: see `TorqStore.statementSeq`.
+  var statementSeq: Int64
 
   enum CodingKeys: String, CodingKey {
     case v, installId, binaryKey, binaryFrameworkId, current, previous, pending, failed, rejected, events, lastActiveDay
-    case announcements, dismissedAnnouncements, feedbackQueue, sentFeedback
+    case announcements, dismissedAnnouncements, feedbackQueue, sentFeedback, statementSeq
   }
 
   init(
     v: Int, installId: String, binaryKey: String, binaryFrameworkId: String?, current: CurrentBundle?,
     previous: BundleRef?, pending: BundleRef?, failed: [String], rejected: [RejectedUpdate] = [],
     events: [TorqEvent], lastActiveDay: String?, announcements: [Announcement] = [],
-    dismissedAnnouncements: [String] = [], feedbackQueue: [QueuedFeedback] = [], sentFeedback: [SentFeedback] = []
+    dismissedAnnouncements: [String] = [], feedbackQueue: [QueuedFeedback] = [], sentFeedback: [SentFeedback] = [],
+    statementSeq: Int64 = 0
   ) {
     self.v = v
     self.installId = installId
@@ -123,6 +127,7 @@ struct TorqState: Codable, Equatable {
     self.dismissedAnnouncements = dismissedAnnouncements
     self.feedbackQueue = feedbackQueue
     self.sentFeedback = sentFeedback
+    self.statementSeq = statementSeq
   }
 
   /// A state file written before `rejected` existed has no such key: it reads as empty.
@@ -148,6 +153,8 @@ struct TorqState: Codable, Equatable {
     feedbackQueue = Array(queued.compactMap(\.value).suffix(TorqStore.maxFeedbackQueue))
     let sent = (try? container.decodeIfPresent([Lossy<SentFeedback>].self, forKey: .sentFeedback)) ?? []
     sentFeedback = Array(sent.compactMap(\.value).suffix(TorqStore.maxSentFeedback))
+    // A missing or unreadable value is 0: it never decides whether the update fields load.
+    statementSeq = max(0, (try? container.decodeIfPresent(Int64.self, forKey: .statementSeq)) ?? 0)
   }
 
   func encode(to encoder: Encoder) throws {
@@ -167,6 +174,7 @@ struct TorqState: Codable, Equatable {
     if !dismissedAnnouncements.isEmpty { try container.encode(dismissedAnnouncements, forKey: .dismissedAnnouncements) }
     if !feedbackQueue.isEmpty { try container.encode(feedbackQueue, forKey: .feedbackQueue) }
     if !sentFeedback.isEmpty { try container.encode(sentFeedback, forKey: .sentFeedback) }
+    if statementSeq > 0 { try container.encode(statementSeq, forKey: .statementSeq) }
   }
 }
 
@@ -180,11 +188,15 @@ private struct ParsedManifest {
   var sha256: String
   var size: Int
   var fonts: [String]
+  /// `nitro-ui` when the manifest has no `framework`; `?` when it is not text.
+  var framework: String
 }
 
 /// Update state, staging and launch bookkeeping. Foundation only, so tests compile it on its own.
 final class TorqStore {
   static let maxEvents = 200
+  /// The framework this SDK runs, which a manifest's `framework` must equal (absent means this one).
+  static let framework = "nitro-ui"
   static let maxFailed = 50
   static let maxRejected = 10
   static let maxAnnouncements = 3
@@ -384,13 +396,66 @@ final class TorqStore {
     // Feedback is the app user's own text: update checks have no use for it, so it stays out of what JavaScript reads.
     object["feedbackQueue"] = nil
     object["sentFeedback"] = nil
+    object["statementSeq"] = nil
     let config = env.config
     object["config"] = [
       "server": config.server, "appId": config.appId, "channel": config.channel,
       "platform": config.platform, "binaryVersion": config.binaryVersion,
+      "signedAnswers": config.signedAnswers, "statementSeq": statementSeq,
     ]
     guard let out = try? JSONSerialization.data(withJSONObject: object) else { return "{}" }
     return String(decoding: out, as: UTF8.self)
+  }
+
+  // MARK: Signed launch answers
+  //
+  // The check lives in `TorqVerify.verifyLaunchEnvelope`. Here is what the device does with the result: it stores the
+  // statement's `seq` and queues `answer_rejected`. It reads and changes no update field.
+
+  /// The lowest statement `seq` this device accepts: the higher of the stored one and the config's `MinStatementSeq`.
+  var statementSeq: Int64 { max(state.statementSeq, env.config.minStatementSeq) }
+
+  /// Checks a launch answer for JavaScript. `requestBody` is the exact body that was sent. Returns
+  /// `{"ok":true,"answer":"<string>"}` or `{"ok":false,"reason":"<reason>"}`. A binary without signed answers checks
+  /// nothing: the answer is the envelope's `answer`, or the whole body when it is not an envelope (a v1 server).
+  func verifyLaunchAnswer(requestBody: String, status: Int, responseBody: String) -> String {
+    let config = env.config
+    guard config.signedAnswers else {
+      var answer = responseBody
+      if let object = Self.jsonObject(responseBody), let inner = object["answer"] as? String { answer = inner }
+      return Self.json(["ok": true, "answer": answer])
+    }
+    switch TorqVerify.verifyLaunchEnvelope(
+      releasePublicKeys: config.publicKeys, appId: config.appId, server: config.server, statementSeq: statementSeq,
+      status: status, requestBytes: Data(requestBody.utf8), envelopeText: responseBody)
+    {
+    case .ok(let answer, let seq):
+      if seq > state.statementSeq {
+        state.statementSeq = seq
+        save()
+      }
+      return Self.json(["ok": true, "answer": answer])
+    case .rejected(let reason):
+      queueAnswerRejected(reason)
+      save()
+      return Self.json(["ok": false, "reason": reason])
+    }
+  }
+
+  /// Queues `answer_rejected` for the bundle running now, unless one with the same reason, day and update id is already
+  /// queued: a hostile network cannot fill the queue.
+  private func queueAnswerRejected(_ reason: String) {
+    let updateId = loaded ?? "embedded"
+    let day = env.today()
+    if state.events.contains(where: {
+      $0.type == "answer_rejected" && $0.reason == reason && $0.day == day && $0.updateId == updateId
+    }) { return }
+    queueEvent("answer_rejected", updateId: updateId, reason: reason)
+  }
+
+  private static func json(_ object: [String: Any]) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: object) else { return "{\"ok\":false,\"reason\":\"unsigned\"}" }
+    return String(decoding: data, as: UTF8.self)
   }
 
   // MARK: Announcements
@@ -564,7 +629,7 @@ final class TorqStore {
       TorqVerify.verifySignature(manifest: Data(manifest.utf8), signature: signature, spkiBase64: key)
     else { return fail(manifest, "signature") }
     guard parsed.appId == config.appId, parsed.platform == config.platform, parsed.channel == config.channel,
-      parsed.frameworkId == frameworkId
+      parsed.frameworkId == frameworkId, parsed.framework == Self.framework
     else { return fail(manifest, "incompatible") }
     guard parsed.size == bundle.count, parsed.sha256 == TorqVerify.sha256Hex(bundle) else {
       return rejectHash(parsed.id)
@@ -651,6 +716,7 @@ final class TorqStore {
     else { return nil }
     return ParsedManifest(
       id: id, keyId: keyId, appId: appId, platform: platform, channel: channel, frameworkId: frameworkId,
-      sha256: sha256, size: size, fonts: fonts)
+      sha256: sha256, size: size, fonts: fonts,
+      framework: object["framework"] == nil ? Self.framework : (object["framework"] as? String) ?? "?")
   }
 }

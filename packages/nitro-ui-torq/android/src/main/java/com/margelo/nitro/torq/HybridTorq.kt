@@ -77,6 +77,15 @@ class HybridTorq : HybridTorqSpec() {
       TorqRuntime.store?.resetToEmbedded()
     }
 
+    override fun newLaunchNonce(): String = TorqVerify.newLaunchNonce()
+
+    override fun verifyLaunchAnswer(requestBody: String, status: Double, responseBody: String): String {
+      val code = status.takeIf { it.isFinite() && it == Math.rint(it) && it in 0.0..999.0 }?.toInt()
+      val store = TorqRuntime.store
+      if (store == null || code == null) return """{"ok":false,"reason":"unsigned"}"""
+      return store.verifyLaunchAnswer(requestBody, code, responseBody)
+    }
+
     override fun hasFont(name: String): Boolean = TorqRuntime.store?.hasFont(name) ?: false
 
     override fun getAnnouncements(): String = TorqRuntime.store?.announcementsJson() ?: "[]"

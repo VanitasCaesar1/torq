@@ -36,6 +36,17 @@ export interface LocalServer {
    * server holds the private half in slot A. `initTorq` copies this line and runs `torq keys certify`.
    */
   serverKey: string
+  /**
+   * The private half of the server key the server started with (slot A), as the server stores it. It lets the harness
+   * play someone who stole the key. It stays valid after a rotation, which keeps slot A. Never printed or logged.
+   */
+  serverKeySecret: string
+  /**
+   * What `torq keys rotate-server` does to a deployment: a new key goes into slot B and B becomes current, then the
+   * server restarts on the same port and data (a local server has no secret store to write to). `serverKey` becomes the
+   * new key's public half. The caller then copies it to `.torq/server-key.pub` and runs `torq keys certify`.
+   */
+  rotateServerKey(): Promise<void>
   stop(): Promise<void>
   /**
    * Docker only: stops the process and starts it again on the same port and data folder. The Docker entry keeps its
@@ -118,11 +129,19 @@ async function startDocker(options: StartOptions): Promise<LocalServer> {
     consoleUrl: url,
     token,
     serverKey: key.line,
+    serverKeySecret: key.secret,
     stop,
     restart: async () => {
       await stop()
       child = spawn()
       await ready()
+    },
+    rotateServerKey: async () => {
+      const next = await makeServerKey()
+      env.TORQ_SERVER_KEY_B = next.secret
+      env.TORQ_SERVER_KEY_CURRENT = 'B'
+      server.serverKey = next.line
+      await server.restart!()
     },
   }
   try {
@@ -225,44 +244,38 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
   const inspector = await freePort()
   const logFile = Bun.file(join(LOGS, 'wrangler-dev.log'))
   await Bun.write(logFile, '')
-  const child = Bun.spawn(
-    [
-      WRANGLER,
-      'dev',
-      '--local',
-      '--ip',
-      '127.0.0.1',
-      '--port',
-      String(port),
-      '--inspector-port',
-      String(inspector),
-      '--persist-to',
-      persist,
-      '-c',
-      'router.jsonc',
-      '-c',
-      'device.jsonc',
-      '-c',
-      'console.jsonc',
-    ],
-    {
-      cwd: dir,
-      env: { ...process.env, ...env } as Record<string, string>,
-      stdin: 'ignore',
-      stdout: Bun.file(join(LOGS, 'wrangler-dev.log')),
-      stderr: Bun.file(join(LOGS, 'wrangler-dev.err.log')),
-    },
-  )
+  const spawn = () =>
+    Bun.spawn(
+      [
+        WRANGLER,
+        'dev',
+        '--local',
+        '--ip',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '--inspector-port',
+        String(inspector),
+        '--persist-to',
+        persist,
+        '-c',
+        'router.jsonc',
+        '-c',
+        'device.jsonc',
+        '-c',
+        'console.jsonc',
+      ],
+      {
+        cwd: dir,
+        env: { ...process.env, ...env } as Record<string, string>,
+        stdin: 'ignore',
+        stdout: Bun.file(join(LOGS, 'wrangler-dev.log')),
+        stderr: Bun.file(join(LOGS, 'wrangler-dev.err.log')),
+      },
+    )
+  let child = spawn()
   const url = `http://${options.dev ? 'localhost' : '127.0.0.1'}:${port}`
-  const server: LocalServer = {
-    target: 'cloudflare',
-    url,
-    consoleUrl: url,
-    token,
-    serverKey: key.line,
-    stop: async () => killTree(child.pid),
-  }
-  try {
+  const ready = async () => {
     await waitFor('wrangler dev to answer /v1/health', async () => (await fetch(`${url}/v1/health`)).ok, 120_000, 500)
     await waitFor(
       'the console Worker to answer',
@@ -270,6 +283,33 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
       60_000,
       500,
     )
+  }
+  const server: LocalServer = {
+    target: 'cloudflare',
+    url,
+    consoleUrl: url,
+    token,
+    serverKey: key.line,
+    serverKeySecret: key.secret,
+    stop: async () => killTree(child.pid),
+    rotateServerKey: async () => {
+      const next = await makeServerKey()
+      const device = configs['device.jsonc']
+      device.vars = {
+        ...device.vars,
+        TORQ_SERVER_KEY_B: next.secret,
+        TORQ_SERVER_KEY_CURRENT: 'B',
+      } as typeof device.vars
+      await Bun.write(join(dir, 'device.jsonc'), JSON.stringify(device))
+      killTree(child.pid)
+      await sleep(1000)
+      child = spawn()
+      server.serverKey = next.line
+      await ready()
+    },
+  }
+  try {
+    await ready()
   } catch (error) {
     await server.stop()
     throw error

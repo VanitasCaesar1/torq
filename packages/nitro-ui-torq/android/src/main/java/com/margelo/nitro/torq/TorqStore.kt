@@ -18,6 +18,10 @@ data class TorqConfig(
   val binaryVersion: String,
   /** Entries of the form `"<keyId>:<base64 SPKI DER>"`. */
   val publicKeys: List<String>,
+  /** `dev.torq.SIGNED_ANSWERS`: the binary acts only on launch answers its server signed. */
+  val signedAnswers: Boolean = false,
+  /** `dev.torq.MIN_STATEMENT_SEQ`: the oldest server key statement a fresh install accepts. */
+  val minStatementSeq: Long = 0,
 )
 
 class TorqEnvironment(
@@ -155,6 +159,12 @@ private class State(var installId: String, var binaryKey: String) {
   var feedbackQueue = mutableListOf<QueuedFeedback>()
   var sentFeedback = mutableListOf<SentFeedback>()
 
+  /**
+   * The highest statement `seq` a verified launch answer carried. Left out of the file while 0. The config's
+   * `MinStatementSeq` is a floor on top of it: see `TorqStore.statementSeq`.
+   */
+  var statementSeq = 0L
+
   fun toJson(): JSONObject =
     JSONObject()
       .put("v", 1)
@@ -173,6 +183,7 @@ private class State(var installId: String, var binaryKey: String) {
         if (dismissedAnnouncements.isNotEmpty()) json.put("dismissedAnnouncements", JSONArray(dismissedAnnouncements))
         if (feedbackQueue.isNotEmpty()) json.put("feedbackQueue", JSONArray().also { array -> feedbackQueue.forEach { array.put(it.toJson()) } })
         if (sentFeedback.isNotEmpty()) json.put("sentFeedback", JSONArray().also { array -> sentFeedback.forEach { array.put(it.toJson()) } })
+        if (statementSeq > 0) json.put("statementSeq", statementSeq)
       }
 
   companion object {
@@ -227,6 +238,8 @@ private class State(var installId: String, var binaryKey: String) {
       } catch (_: Exception) {
         state.sentFeedback = mutableListOf()
       }
+      // A missing or unreadable value is 0: it never decides whether the update fields load.
+      state.statementSeq = ((json.opt("statementSeq") as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
       return state
     }
   }
@@ -247,6 +260,8 @@ private class ParsedManifest(
   val sha256: String,
   val size: Int,
   val fonts: List<String>,
+  /** `nitro-ui` when the manifest has no `framework`; `?` when it is not text. */
+  val framework: String,
 )
 
 /** Update state, staging and launch bookkeeping. Only `java.*` and `org.json`, so the JVM can test it. */
@@ -430,13 +445,66 @@ class TorqStore(private val env: TorqEnvironment) {
       .also {
         it.remove("feedbackQueue")
         it.remove("sentFeedback")
+        it.remove("statementSeq")
       }
       .put(
         "config",
         JSONObject().put("server", config.server).put("appId", config.appId).put("channel", config.channel)
-          .put("platform", config.platform).put("binaryVersion", config.binaryVersion),
+          .put("platform", config.platform).put("binaryVersion", config.binaryVersion)
+          .put("signedAnswers", config.signedAnswers).put("statementSeq", statementSeq),
       )
       .toString()
+  }
+
+  // Signed launch answers
+  //
+  // The check lives in `TorqVerify.verifyLaunchEnvelope`. Here is what the device does with the result: it stores the
+  // statement's `seq` and queues `answer_rejected`. It reads and changes no update field.
+
+  /** The lowest statement `seq` this device accepts: the higher of the stored one and the config's `MinStatementSeq`. */
+  val statementSeq: Long get() = maxOf(state.statementSeq, env.config.minStatementSeq)
+
+  /**
+   * Checks a launch answer for JavaScript. [requestBody] is the exact body that was sent. Returns
+   * `{"ok":true,"answer":"<string>"}` or `{"ok":false,"reason":"<reason>"}`. A binary without signed answers checks
+   * nothing: the answer is the envelope's `answer`, or the whole body when it is not an envelope (a v1 server).
+   */
+  fun verifyLaunchAnswer(requestBody: String, status: Int, responseBody: String): String {
+    val config = env.config
+    if (!config.signedAnswers) {
+      val inner = try { JSONObject(responseBody).opt("answer") as? String } catch (_: JSONException) { null }
+      return JSONObject().put("ok", true).put("answer", inner ?: responseBody).toString()
+    }
+    return when (
+      val result =
+        TorqVerify.verifyLaunchEnvelope(
+          config.publicKeys, config.appId, config.server, statementSeq, status, requestBody.toByteArray(), responseBody,
+        )
+    ) {
+      is TorqVerify.LaunchCheck.Ok -> {
+        if (result.seq > state.statementSeq) {
+          state.statementSeq = result.seq
+          save()
+        }
+        JSONObject().put("ok", true).put("answer", result.answer).toString()
+      }
+      is TorqVerify.LaunchCheck.Rejected -> {
+        queueAnswerRejected(result.reason)
+        save()
+        JSONObject().put("ok", false).put("reason", result.reason).toString()
+      }
+    }
+  }
+
+  /**
+   * Queues `answer_rejected` for the bundle running now, unless one with the same reason, day and update id is already
+   * queued: a hostile network cannot fill the queue.
+   */
+  private fun queueAnswerRejected(reason: String) {
+    val updateId = loaded ?: "embedded"
+    val day = env.today()
+    if (state.events.any { it.type == "answer_rejected" && it.reason == reason && it.day == day && it.updateId == updateId }) return
+    queueEvent("answer_rejected", updateId, reason)
   }
 
   // Announcements
@@ -623,7 +691,7 @@ class TorqStore(private val env: TorqEnvironment) {
     val key = TorqVerify.parsePublicKeys(config.publicKeys)[parsed.keyId]
     if (key == null || !TorqVerify.verifySignature(manifest.toByteArray(), signature, key)) return fail(manifest, "signature")
     if (parsed.appId != config.appId || parsed.platform != config.platform || parsed.channel != config.channel ||
-      parsed.frameworkId != frameworkId
+      parsed.frameworkId != frameworkId || parsed.framework != FRAMEWORK
     ) return fail(manifest, "incompatible")
     if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) return rejectHash(parsed.id)
     val version = TorqVerify.hermesVersion(bundle)
@@ -695,12 +763,15 @@ class TorqStore(private val env: TorqEnvironment) {
       else ParsedManifest(
         id, json.getString("keyId"), json.getString("appId"), json.getString("platform"), json.getString("channel"),
         json.getString("frameworkId"), bundle.getString("sha256"), bundle.getInt("size"), fonts,
+        if (json.has("framework")) json.opt("framework") as? String ?: "?" else FRAMEWORK,
       )
     } catch (_: JSONException) {
       null
     }
 
   companion object {
+    /** The framework this SDK runs, which a manifest's `framework` must equal (absent means this one). */
+    const val FRAMEWORK = "nitro-ui"
     const val MAX_EVENTS = 200
     const val MAX_FAILED = 50
     const val MAX_REJECTED = 10

@@ -9,7 +9,16 @@ import {
   type LaunchCheckOptions,
 } from '../src/launch'
 import { reportError, setReportSink } from '../src/report'
-import { FRAMEWORK_ID, fakeNative, makeEvents, makeState, manifestText, names, type FakeNative } from './fakes'
+import {
+  FRAMEWORK_ID,
+  fakeNative,
+  fakeV2Native,
+  makeEvents,
+  makeState,
+  manifestText,
+  names,
+  type FakeNative,
+} from './fakes'
 
 function gateFor(native: FakeNative, runningUpdateId: string | undefined) {
   const timers: Array<{ callback: () => void; ms: number }> = []
@@ -487,3 +496,297 @@ describe('announcements in the launch response', () => {
 function update(manifest: string) {
   return { action: 'update', manifest, signature: 'sig', bundleUrl: '/v1/bundles/abc', eventsAccepted: true }
 }
+
+// ---- Protocol v2: signed launch answers (protocol-v2.md, "Device") ------------------------------------------------------
+
+const V1_REQUEST_KEYS = [
+  'appId',
+  'platform',
+  'channel',
+  'installId',
+  'binaryVersion',
+  'frameworkId',
+  'currentUpdateId',
+  'failedUpdateIds',
+  'events',
+]
+
+/** A response as `fetch` gives it: the status and the body text. */
+const reply = (status: number, body: string) => async () => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => body,
+})
+/** The server's envelope. The fake native stands in for the check, so only the `answer` matters here. */
+const envelope = (answer: unknown) =>
+  JSON.stringify({ answer: JSON.stringify(answer), sig: 's', statement: 't', statementSig: 'u' })
+const signedState = (overrides: Partial<ReturnType<typeof makeState>> = {}, seq = 1790000000) => {
+  const state = makeState(overrides)
+  return { ...state, config: { ...state.config, signedAnswers: true, statementSeq: seq } }
+}
+/** Everything the SDK did to the device's data: the calls other than the check itself. */
+const effects = (native: FakeNative) =>
+  native.calls.filter((c) => c.name !== 'newLaunchNonce' && c.name !== 'verifyLaunchAnswer').map((c) => c.name)
+const rejectAll = (reason: string) => () => ({ ok: false, reason })
+
+describe('the launch request', () => {
+  test('a v2 native module gets a request with a nonce and the framework', async () => {
+    const native = fakeV2Native(makeState())
+    const { options, sent } = launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))])
+    await checkForUpdate(options)
+    const body = JSON.parse(sent[0]?.init.body)
+    expect(Object.keys(body)).toEqual([...V1_REQUEST_KEYS, 'nonce', 'framework'])
+    expect(body.nonce).toBe('q83vEjRWeJq83vEjRWeJqg')
+    expect(body.framework).toBe('nitro-ui')
+  })
+
+  test('with signed answers it also sends statementSeq, the native config value', async () => {
+    const native = fakeV2Native(signedState())
+    const { options, sent } = launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))])
+    await checkForUpdate(options)
+    const body = JSON.parse(sent[0]?.init.body)
+    expect(Object.keys(body)).toEqual([...V1_REQUEST_KEYS, 'nonce', 'framework', 'statementSeq'])
+    expect(body.statementSeq).toBe(1790000000)
+  })
+
+  test('the check gets the exact body that was sent, and the response status and text', async () => {
+    const native = fakeV2Native(signedState())
+    const text = envelope({ action: 'none', eventsAccepted: false })
+    const { options, sent } = launchHarness(native, [reply(200, text)])
+    await checkForUpdate(options)
+    const call = native.calls.find((c) => c.name === 'verifyLaunchAnswer')
+    expect(call?.args).toEqual([sent[0]?.init.body, 200, text])
+  })
+
+  test('a fresh nonce is asked for on every launch', async () => {
+    const native = fakeV2Native(makeState())
+    const { options } = launchHarness(native, [
+      reply(200, envelope({ action: 'none', eventsAccepted: false })),
+      reply(200, envelope({ action: 'none', eventsAccepted: false })),
+    ])
+    await checkForUpdate(options)
+    await checkForUpdate(options)
+    expect(names(native).filter((n) => n === 'newLaunchNonce')).toHaveLength(2)
+  })
+
+  const v1Body = (state: ReturnType<typeof makeState>) =>
+    JSON.stringify({
+      appId: state.config.appId,
+      platform: state.config.platform,
+      channel: state.config.channel,
+      installId: state.installId,
+      binaryVersion: state.config.binaryVersion,
+      frameworkId: FRAMEWORK_ID,
+      currentUpdateId: null,
+      failedUpdateIds: [],
+      events: [],
+    })
+
+  test("matrix rows 1 and 2: a native module without newLaunchNonce gets today's request, byte for byte", async () => {
+    const state = makeState()
+    const native = fakeNative(state)
+    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
+    await checkForUpdate(options)
+    expect(sent[0]?.init.body).toBe(v1Body(state))
+  })
+
+  test('matrix rows 1 and 2: a native module whose property access throws counts as v1', async () => {
+    const state = makeState()
+    const native = fakeNative(state)
+    for (const name of ['newLaunchNonce', 'verifyLaunchAnswer']) {
+      Object.defineProperty(native, name, {
+        get() {
+          throw new Error('no such member')
+        },
+      })
+    }
+    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
+    await checkForUpdate(options)
+    expect(sent[0]?.init.body).toBe(v1Body(state))
+    expect(names(native)).toContain('reportEvent')
+  })
+
+  test('a v1 native module acts on the unsigned answer, as the v1 SDK does', async () => {
+    const native = fakeNative()
+    await checkForUpdate(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
+    expect(names(native)).toContain('resetToEmbedded')
+  })
+
+  test('matrix row 6: the v1 request path never calls the native check, so a signed config changes nothing', async () => {
+    // An update built with v1 JavaScript on a v2 binary behaves like this path: it does not check answers.
+    const native = fakeNative(signedState())
+    await checkForUpdate(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
+    expect(names(native)).toContain('resetToEmbedded')
+  })
+})
+
+describe('a verified answer', () => {
+  test('a 200 acts as today: drops the sent events, stores announcements, applies the update', async () => {
+    const events = makeEvents(2)
+    const native = fakeV2Native(signedState({ events }))
+    const bytes = new ArrayBuffer(4)
+    const manifest = manifestText()
+    const list = [{ id: 'a1', title: 'Hello', body: 'World.' }]
+    const { options } = launchHarness(native, [
+      reply(200, envelope({ ...update(manifest), announcements: list })),
+      async () => ({ ok: true, arrayBuffer: async () => bytes }),
+    ])
+    await checkForUpdate(options)
+    expect(JSON.parse(native.calls.find((c) => c.name === 'dropEvents')?.args[0] as string)).toEqual(
+      events.map((e) => e.id),
+    )
+    expect(native.calls.find((c) => c.name === 'setAnnouncements')?.args).toEqual([JSON.stringify(list)])
+    expect(native.calls.find((c) => c.name === 'stageUpdate')?.args).toEqual([manifest, 'sig', bytes, FRAMEWORK_ID])
+  })
+
+  test('a 200 rollBackToEmbedded resets', async () => {
+    const native = fakeV2Native(signedState())
+    await checkForUpdate(
+      launchHarness(native, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
+    )
+    expect(names(native)).toContain('resetToEmbedded')
+  })
+
+  test('eventsAccepted: false keeps the events', async () => {
+    const native = fakeV2Native(signedState({ events: makeEvents(2) }))
+    await checkForUpdate(
+      launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))]).options,
+    )
+    expect(names(native)).not.toContain('dropEvents')
+  })
+
+  test('a signed 400 drops the events that were sent, and nothing else', async () => {
+    const events = makeEvents(3)
+    const native = fakeV2Native(signedState({ events }))
+    const { options } = launchHarness(native, [
+      reply(400, envelope({ error: 'invalid_request', message: 'channel has an invalid format' })),
+    ])
+    await checkForUpdate(options)
+    expect(effects(native)).toEqual(['reportEvent', 'dropEvents'])
+    expect(JSON.parse(native.calls.find((c) => c.name === 'dropEvents')?.args[0] as string)).toEqual(
+      events.map((e) => e.id),
+    )
+  })
+
+  test("without signed answers the answer is the envelope's answer, or the whole body (a v1 server)", async () => {
+    const bare = fakeV2Native(makeState(), (_request, _status, body) => ({ ok: true, answer: body }))
+    await checkForUpdate(
+      launchHarness(bare, [reply(200, JSON.stringify({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
+    )
+    expect(names(bare)).toContain('resetToEmbedded')
+    const wrapped = fakeV2Native(makeState())
+    await checkForUpdate(
+      launchHarness(wrapped, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
+    )
+    expect(names(wrapped)).toContain('resetToEmbedded')
+  })
+})
+
+describe('a rejected answer', () => {
+  // Each forgery is a different answer. The check says no, so the device must change nothing: not the events, not the
+  // announcements, not the bundle.
+  const forged: Array<[string, number, unknown]> = [
+    ['a forged rollBackToEmbedded', 200, { action: 'rollBackToEmbedded', eventsAccepted: true, announcements: [] }],
+    [
+      'a forged update',
+      200,
+      { ...update(manifestText()), announcements: [{ id: 'x', title: 'Phish', body: 'Pay now.' }] },
+    ],
+    ['a forged eventsAccepted', 200, { action: 'none', eventsAccepted: true }],
+    ['a forged 400', 400, { error: 'invalid_request', message: 'x' }],
+  ]
+  for (const [label, status, answer] of forged) {
+    for (const reason of ['unsigned', 'bad_statement', 'old_statement', 'bad_signature']) {
+      test(`${label} (${reason}) leaves the events, announcements and bundle untouched`, async () => {
+        const native = fakeV2Native(signedState({ events: makeEvents(3) }), rejectAll(reason))
+        const { options, sent } = launchHarness(native, [reply(status, envelope(answer))])
+        await checkForUpdate(options)
+        expect(effects(native)).toEqual(['reportEvent']) // only `active`, queued before the request
+        expect(sent).toHaveLength(1) // and no bundle is downloaded
+      })
+    }
+  }
+
+  test('an unreadable verdict changes nothing either', async () => {
+    const native = fakeV2Native(signedState())
+    native.verifyLaunchAnswer = () => 'not json'
+    await checkForUpdate(
+      launchHarness(native, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
+    )
+    expect(effects(native)).toEqual(['reportEvent'])
+  })
+
+  test('a verdict that is not ok: true changes nothing', async () => {
+    const native = fakeV2Native(signedState(), () => ({ ok: 'yes', answer: '{"action":"rollBackToEmbedded"}' }))
+    await checkForUpdate(
+      launchHarness(native, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
+    )
+    expect(effects(native)).toEqual(['reportEvent'])
+  })
+
+  test('other statuses are not checked, and keep the events', async () => {
+    for (const status of [401, 429, 500, 502, 503]) {
+      const native = fakeV2Native(signedState({ events: makeEvents(2) }))
+      await checkForUpdate(launchHarness(native, [reply(status, 'whatever')]).options)
+      expect(effects(native)).toEqual(['reportEvent'])
+      expect(names(native)).not.toContain('verifyLaunchAnswer')
+    }
+  })
+
+  test('a 413 keeps the events with signed answers, and drops them without (as today)', async () => {
+    const events = makeEvents(2)
+    const signed = fakeV2Native(signedState({ events }))
+    await checkForUpdate(launchHarness(signed, [reply(413, 'too big')]).options)
+    expect(effects(signed)).toEqual(['reportEvent'])
+    const unsigned = fakeV2Native(makeState({ events }))
+    await checkForUpdate(launchHarness(unsigned, [reply(413, 'too big')]).options)
+    expect(effects(unsigned)).toEqual(['reportEvent', 'dropEvents'])
+  })
+
+  test('a network error ignores the launch and never reaches the check', async () => {
+    const native = fakeV2Native(signedState())
+    await checkForUpdate(launchHarness(native, [async () => Promise.reject(new Error('offline'))]).options)
+    expect(names(native)).not.toContain('verifyLaunchAnswer')
+  })
+})
+
+describe('the framework in an update', () => {
+  const answerWith = (manifest: string) => reply(200, envelope(update(manifest)))
+
+  test('a manifest for another framework is rejected as incompatible, before any download', async () => {
+    const native = fakeV2Native(signedState())
+    const manifest = manifestText({ framework: 'react-native' })
+    const { options, sent } = launchHarness(native, [answerWith(manifest)])
+    await checkForUpdate(options)
+    expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual([manifest, 'incompatible'])
+    expect(sent).toHaveLength(1)
+    expect(names(native)).not.toContain('stageUpdate')
+  })
+
+  test('a manifest whose framework is not text is rejected as incompatible', async () => {
+    const native = fakeV2Native(signedState())
+    const manifest = manifestText({ framework: 7 })
+    await checkForUpdate(launchHarness(native, [answerWith(manifest)]).options)
+    expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual([manifest, 'incompatible'])
+  })
+
+  test('a manifest without framework, or with nitro-ui, is downloaded and staged', async () => {
+    for (const overrides of [{}, { framework: 'nitro-ui' }]) {
+      const native = fakeV2Native(signedState())
+      const manifest = manifestText(overrides)
+      const { options } = launchHarness(native, [
+        answerWith(manifest),
+        async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }),
+      ])
+      await checkForUpdate(options)
+      expect(names(native)).toContain('stageUpdate')
+    }
+  })
+
+  test('the v1 request path compares the framework too', async () => {
+    const native = fakeNative()
+    const manifest = manifestText({ framework: 'react-native' })
+    await checkForUpdate(launchHarness(native, [json(update(manifest))]).options)
+    expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual([manifest, 'incompatible'])
+  })
+})

@@ -210,6 +210,30 @@ public final class HybridTorqSpec_cxx {
     }
   }
 
+  public class func newLaunchNonce(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.newLaunchNonce()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func verifyLaunchAnswer(requestBody: String, status: Double, responseBody: String, __onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.verifyLaunchAnswer(requestBody: requestBody, status: status, responseBody: responseBody)
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
   public class func hasFont(name: String) -> bridge.Result_bool {
     do {
       let value = try HybridTorq.hasFont(name: name)

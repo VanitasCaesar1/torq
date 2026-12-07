@@ -9,13 +9,13 @@
  *
  * Environment: TORQ_E2E_APP (NitroUI app to copy), TORQ_E2E_WORK (scratch directory), CI.
  */
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { generateKeyPair, inRollout, type Release } from 'torq-protocol'
+import { generateKeyPair, inRollout, signLaunchAnswer, type Release } from 'torq-protocol'
 import type { Announcement } from '../packages/nitro-ui-torq/src/types'
 import { buildDevices, NativeBridge, type DeviceKind } from './lib/bridge'
-import { Device, type DeviceOptions } from './lib/device'
+import { Device, type DeviceOptions, type Proxy } from './lib/device'
 import { CLI_BIN, LOGS, WORK } from './lib/paths'
 import { initTorq, prepareApp } from './lib/scaffold'
 import { buildPackages, parseTarget, startServer, type LocalServer } from './lib/server'
@@ -60,6 +60,8 @@ function newDevice(platform: Platform, name: string, patch: Partial<DeviceOption
     classes: world.classes(platform),
     images: world.images(platform),
     name: `${name}-${platform}`,
+    // The binary's native config, as the CLI printed it. A synthetic app has no statement, so its devices check nothing.
+    ...(world instanceof CliWorld ? world.nativeConfig() : {}),
     ...patch,
   })
   devices.push(device)
@@ -384,6 +386,399 @@ async function platformFlow(platform: Platform): Promise<void> {
   await v4Scenario(platform, d, r2)
   await announcementScenario(platform)
   await feedbackScenario(platform)
+  if (cli) await signedAnswersScenario(platform)
+}
+
+/**
+ * Signed launch answers (protocol-v2.md): the real server signs, the real Swift or Kotlin store checks, the real
+ * JavaScript acts on the result. A man in the middle sits between a phone and the server and tries what CUJ 1 lists.
+ */
+async function signedAnswersScenario(platform: Platform): Promise<void> {
+  setCheckPrefix(platform)
+  section(`${platform} signed launch answers (${KIND[platform]} store, real server signatures, a man in the middle)`)
+  const rs = await world.publish(platform, { message: 'e2e signed answers' })
+  const release = (await world.releases(platform)).find((r) => r.id === rs) as Release
+  const hermesVersion = hermesVersionOf(await bundleOf(server, release))
+  const phone = (name: string, patch: Partial<DeviceOptions> = {}) =>
+    newDevice(platform, name, { hermesVersion, signedAnswers: true, minStatementSeq: 0, ...patch })
+  const statementSeq = async (appId: string) =>
+    (
+      await adminJson<{ statements: { appId: string; seq: number }[] }>(server, '/v1/admin/server-statements')
+    ).statements.find((row) => row.appId === appId)?.seq
+  const rejections = (d: Device) => d.state().events.filter((e) => e.type === 'answer_rejected')
+
+  await check('a request carries a nonce, the framework and statementSeq, and the answer is acted on', async () => {
+    const d = phone('sa-main')
+    const bodies: string[] = []
+    d.onRequest = (body) => bodies.push(body)
+    const out = await d.coldLaunch()
+    assertEqual(out.actions, ['update'], 'actions')
+    assertEqual(d.state().pending?.id, rs, 'the verified update was staged')
+    const request = JSON.parse(bodies[0] as string)
+    assert(/^[A-Za-z0-9_-]{22}$/.test(request.nonce), `nonce ${request.nonce}`)
+    assertEqual([request.framework, request.statementSeq], ['nitro-ui', 0], 'framework and statementSeq')
+    assertEqual(rejections(d).length, 0, 'nothing rejected')
+  })
+
+  await check('the highest statement seq a verified answer carried is stored, and sent next time', async () => {
+    const d = phone('sa-seq')
+    const bodies: string[] = []
+    d.onRequest = (body) => bodies.push(body)
+    await d.coldLaunch()
+    const seq = (await statementSeq(world.appId)) as number
+    const onDisk = JSON.parse(readFileSync(join(d.dir, 'state.json'), 'utf8'))
+    assertEqual(
+      [onDisk.statementSeq, d.state().config.statementSeq, d.state().config.signedAnswers],
+      [seq, seq, true],
+      'stored',
+    )
+    await d.foreground()
+    assertEqual(JSON.parse(bodies[1] as string).statementSeq, seq, 'the next request sends it')
+  })
+
+  // What each man in the middle does. Every one must leave the device as it was, apart from `answer_rejected`.
+  const real = { status: 0, text: '' }
+  const record: Proxy = async (url, init, forward) => {
+    const response = await forward(url, init)
+    real.status = response.status
+    real.text = await response.clone().text()
+    return response
+  }
+  const forgeries: Array<{ label: string; reason: string; running: boolean; proxy: () => Proxy }> = [
+    {
+      label: 'a stripped sig',
+      reason: 'unsigned',
+      running: false,
+      proxy: () => async (url, init, forward) => {
+        const response = await forward(url, init)
+        const envelope = (await response.json()) as Record<string, unknown>
+        delete envelope.sig
+        return new Response(JSON.stringify(envelope), { status: response.status })
+      },
+    },
+    {
+      label: 'a replayed answer',
+      reason: 'bad_signature',
+      running: false,
+      proxy: () => async () => new Response(real.text, { status: real.status }),
+    },
+    {
+      label: 'an edited frameworkId in the request',
+      reason: 'bad_signature',
+      running: false,
+      proxy: () => async (url, init, forward) =>
+        forward(url, { ...init, body: (init.body as string).replace(world.frameworkId(platform), 'f'.repeat(64)) }),
+    },
+    {
+      label: 'an answer changed in transit',
+      reason: 'bad_signature',
+      running: false,
+      proxy: () => async (url, init, forward) => {
+        const response = await forward(url, init)
+        const envelope = (await response.json()) as { answer: string }
+        envelope.answer = ` ${envelope.answer}`
+        return new Response(JSON.stringify(envelope), { status: response.status })
+      },
+    },
+    {
+      label: 'a forged 400',
+      reason: 'unsigned',
+      running: false,
+      proxy: () => async () =>
+        new Response(JSON.stringify({ error: 'invalid_request', message: 'forged' }), { status: 400 }),
+    },
+    {
+      label: 'a forged rollBackToEmbedded',
+      reason: 'unsigned',
+      running: true,
+      proxy: () => async () =>
+        new Response(JSON.stringify({ action: 'rollBackToEmbedded', eventsAccepted: true }), { status: 200 }),
+    },
+  ]
+  await check('the replay needs a real answer: record one', async () => {
+    const d = phone('sa-record')
+    d.proxy = record
+    await d.coldLaunch()
+    assert(real.status === 200 && real.text.includes('"sig"'), `recorded ${real.status}`)
+  })
+  for (const forgery of forgeries) {
+    await check(
+      `${forgery.label}: the device ignores the answer, keeps its events, announcements and bundle, and queues answer_rejected (${forgery.reason})`,
+      async () => {
+        const d = phone(`sa-${forgery.label.replace(/\W+/g, '-')}`)
+        if (forgery.running) {
+          await d.coldLaunch()
+          await d.coldLaunch()
+          assertEqual(d.state().current?.id, rs, 'the update runs')
+        } else {
+          await d.coldLaunch({ check: false })
+        }
+        d.bridge.call('reportEvent', { json: JSON.stringify({ event: 'js_error' }) })
+        const before = d.state()
+        const announcements = d.announcements()
+        d.proxy = forgery.proxy()
+        await d.foreground()
+        d.proxy = null
+        const after = d.state()
+        const kept = new Set(after.events.map((e) => e.id))
+        assert(
+          before.events.every((e) => kept.has(e.id)),
+          'the queued events are still there',
+        )
+        assertEqual(
+          [after.current, after.previous, after.pending],
+          [before.current, before.previous, before.pending],
+          'the bundle',
+        )
+        assertEqual(d.announcements(), announcements, 'announcements')
+        assertEqual(
+          rejections(d).map((e) => [e.reason, e.updateId]),
+          [[forgery.reason, before.current?.id ?? 'embedded']],
+          'one answer_rejected, for the bundle running now',
+        )
+        // From a clean network the next answer verifies, and the events (answer_rejected among them) reach the server.
+        await d.foreground()
+        const left = new Set(d.state().events.map((e) => e.id))
+        assert(
+          after.events.every((e) => !left.has(e.id)),
+          'the events that were waiting were accepted',
+        )
+      },
+    )
+  }
+
+  await check('answer_rejected is queued once per reason, day and update id, however often it happens', async () => {
+    const d = phone('sa-once')
+    await d.coldLaunch({ check: false })
+    d.proxy = forgeries[0]!.proxy()
+    for (let i = 0; i < 3; i++) await d.foreground()
+    assertEqual(rejections(d).length, 1, 'rejections')
+  })
+
+  await check('a v1 binary against the v2 server sends a v1 request and updates as before', async () => {
+    const d = phone('sa-v1', { v1Native: true, signedAnswers: false })
+    const bodies: string[] = []
+    d.onRequest = (body) => bodies.push(body)
+    await d.coldLaunch()
+    assertEqual(
+      Object.keys(JSON.parse(bodies[0] as string)).sort(),
+      [
+        'appId',
+        'binaryVersion',
+        'channel',
+        'currentUpdateId',
+        'events',
+        'failedUpdateIds',
+        'frameworkId',
+        'installId',
+        'platform',
+      ],
+      'the request has the v1 fields only',
+    )
+    assert(!d.responses.some((r) => r.action === 'undefined'), 'answers were plain')
+    assertEqual((await d.coldLaunch()).ran, rs, 'the update runs')
+  })
+
+  await check('a v2 binary without signed answers checks nothing and acts on the plain answer, too', async () => {
+    const d = phone('sa-off', { signedAnswers: false })
+    const bodies: string[] = []
+    d.onRequest = (body) => bodies.push(body)
+    await d.coldLaunch()
+    assertEqual(Object.keys(JSON.parse(bodies[0] as string)).includes('statementSeq'), false, 'no statementSeq')
+    assertEqual((await d.coldLaunch()).ran, rs, 'the update runs')
+    // A forged answer is acted on: this binary does not check. The binary below does.
+    d.proxy = async () =>
+      new Response(JSON.stringify({ action: 'rollBackToEmbedded', eventsAccepted: true }), { status: 200 })
+    await d.foreground()
+    assertEqual(d.state().current, null, 'rolled back by a forged answer, as for any v1 device')
+  })
+}
+
+/**
+ * A server key rotation with two apps on one deployment (CUJ 3). X is the CLI app; Y is a synthetic one that the harness
+ * certifies itself. The harness plays the thief too: it holds the old key's private half.
+ */
+async function rotationScenario(cli: CliWorld): Promise<void> {
+  setCheckPrefix('')
+  section('server key rotation (two apps, one deployment)')
+  const y = await SyntheticWorld.create(server)
+  await y.certify(server.serverKey)
+  const enc = new TextEncoder()
+  const oldKey = await crypto.subtle.importKey(
+    'pkcs8',
+    Buffer.from(server.serverKeySecret, 'base64'),
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign'],
+  )
+  const statementSeq = async (appId: string) =>
+    (
+      await adminJson<{ statements: { appId: string; seq: number }[] }>(server, '/v1/admin/server-statements')
+    ).statements.find((row) => row.appId === appId)?.seq as number
+  const stored = (d: Device) => JSON.parse(readFileSync(join(d.dir, 'state.json'), 'utf8')).statementSeq as number
+  const rejected = (d: Device) =>
+    d
+      .state()
+      .events.filter((e) => e.type === 'answer_rejected')
+      .map((e) => e.reason)
+
+  interface Pair {
+    platform: Platform
+    x: Device
+    y: Device
+    xRelease: string
+    yRelease: string
+    oldX?: { statement: string; statementSig: string }
+    oldY?: { statement: string; statementSig: string }
+  }
+  const pairs: Pair[] = []
+  await check("both apps' devices verify answers under the first key, and store its statement seqs", async () => {
+    for (const platform of PLATFORMS) {
+      setCheckPrefix(platform)
+      const x = newDevice(platform, 'rot-x', { signedAnswers: true, minStatementSeq: 0 })
+      const yDevice = newDevice(platform, 'rot-y', {
+        appId: y.appId,
+        publicKeys: y.publicKeys,
+        frameworkId: y.frameworkId(platform),
+        classes: y.classes(),
+        images: y.images(),
+        signedAnswers: true,
+        minStatementSeq: 0,
+      })
+      // The server never offers a binary a release made before it first saw that binary: Y's binary launches before
+      // its release is published. X's binary was seen by the device flow above.
+      assertEqual((await yDevice.coldLaunch()).actions, ['none'], `${platform} y first launch`)
+      const xRelease = await world.publish(platform, { message: 'e2e rotation x' })
+      const yRelease = await y.publish(platform, { message: 'e2e rotation y' })
+      const xBundle = await bundleOf(server, (await world.releases(platform)).find((r) => r.id === xRelease) as Release)
+      const yBundle = await bundleOf(server, (await y.releases(platform)).find((r) => r.id === yRelease) as Release)
+      x.options.hermesVersion = hermesVersionOf(xBundle)
+      yDevice.options.hermesVersion = hermesVersionOf(yBundle)
+      // The store learns the embedded bytecode version when the process starts, so restart the app once.
+      await x.coldLaunch({ check: false })
+      await yDevice.coldLaunch({ check: false })
+      assertEqual(await x.foreground(), ['update'], `${platform} x actions`)
+      assertEqual(await yDevice.foreground(), ['update'], `${platform} y actions`)
+      assertEqual(
+        [stored(x), stored(yDevice)],
+        [await statementSeq(world.appId), await statementSeq(y.appId)],
+        `${platform} seqs`,
+      )
+      pairs.push({ platform, x, y: yDevice, xRelease, yRelease })
+    }
+    setCheckPrefix('')
+  })
+
+  let firstSeq = { x: 0, y: 0 }
+  await check('rotating the server key changes nothing for an app until it is certified', async () => {
+    firstSeq = { x: await statementSeq(world.appId), y: await statementSeq(y.appId) }
+    const oldLine = server.serverKey
+    await server.rotateServerKey()
+    const health = (await (await fetch(`${server.url}/v1/health`)).json()) as Record<string, unknown>
+    assertEqual(
+      [health.serverKey, health.serverKeySlot, health.previousServerKeySlot],
+      [server.serverKey, 'B', 'A'],
+      'health reports the new key as current and the old one as previous',
+    )
+    assert(oldLine !== server.serverKey, 'a new key')
+    for (const pair of pairs) {
+      for (const device of [pair.x, pair.y]) {
+        const recorded: { statement?: string; statementSig?: string } = {}
+        device.proxy = async (url, init, forward) => {
+          const response = await forward(url, init)
+          Object.assign(recorded, await response.clone().json())
+          return response
+        }
+        await device.foreground()
+        device.proxy = null
+        assertEqual(rejected(device), [], `${pair.platform} ${device.options.appId} rejected nothing`)
+        const old = { statement: recorded.statement as string, statementSig: recorded.statementSig as string }
+        if (device === pair.x) pair.oldX = old
+        else pair.oldY = old
+      }
+    }
+  })
+
+  await check('torq keys certify moves app X to the new key, and says which app is still on the old one', async () => {
+    await Bun.write(join(cli.root, '.torq/server-key.pub'), `${server.serverKey}\n`)
+    const out = await cli.mustTorq(['keys', 'certify'])
+    assert(
+      /synthetic/.test(out.stdout + out.stderr),
+      `certify names the app still on the old key:\n${out.stdout}${out.stderr}`,
+    )
+    assert((await statementSeq(world.appId)) > firstSeq.x, 'a newer statement for X')
+  })
+
+  // A thief holding the old key sends the old statement with an answer for the device's own request.
+  const thief =
+    (old: { statement: string; statementSig: string }, answer: object): Proxy =>
+    async (_url, init) => {
+      const text = JSON.stringify(answer)
+      const sig = await signLaunchAnswer(oldKey, 200, enc.encode(init.body as string), text)
+      return new Response(JSON.stringify({ answer: text, sig, ...old }), { status: 200 })
+    }
+
+  await check(
+    "X's devices accept the new key, then refuse the old statement from the first answer under it",
+    async () => {
+      for (const pair of pairs) {
+        const seqBefore = stored(pair.x)
+        await pair.x.foreground()
+        assertEqual(stored(pair.x), await statementSeq(world.appId), `${pair.platform} the new seq is stored`)
+        assert(stored(pair.x) > seqBefore, `${pair.platform} the seq went up`)
+        assertEqual(rejected(pair.x), [], `${pair.platform} the new statement verified`)
+        pair.x.proxy = thief(pair.oldX!, { action: 'rollBackToEmbedded', eventsAccepted: true })
+        await pair.x.foreground()
+        pair.x.proxy = null
+        assertEqual(rejected(pair.x), ['old_statement'], `${pair.platform} the old statement is refused`)
+        assert(pair.x.state().pending !== null, `${pair.platform} nothing was rolled back`)
+      }
+    },
+  )
+
+  await check(
+    'a build made after the rotation refuses the old statement from its first launch (MinStatementSeq)',
+    async () => {
+      for (const pair of pairs) {
+        const fresh = newDevice(pair.platform, 'rot-fresh', {
+          hermesVersion: pair.x.options.hermesVersion,
+          signedAnswers: true,
+          minStatementSeq: await statementSeq(world.appId),
+        })
+        await fresh.coldLaunch({ check: false })
+        fresh.proxy = thief(pair.oldX!, { action: 'rollBackToEmbedded', eventsAccepted: true })
+        await fresh.foreground()
+        assertEqual(rejected(fresh), ['old_statement'], `${pair.platform} old statement refused`)
+      }
+    },
+  )
+
+  await check(
+    'app Y, not certified yet, keeps working on the old key, and trusts it until it is certified',
+    async () => {
+      for (const pair of pairs) {
+        await pair.y.foreground()
+        assertEqual(stored(pair.y), firstSeq.y, `${pair.platform} Y's seq did not move`)
+        assertEqual(rejected(pair.y), [], `${pair.platform} Y rejected nothing`)
+        pair.y.proxy = thief(pair.oldY!, { action: 'rollBackToEmbedded', eventsAccepted: true })
+        await pair.y.foreground()
+        pair.y.proxy = null
+        assertEqual(pair.y.state().pending, null, `${pair.platform} Y acts on an answer the old key signed`)
+      }
+    },
+  )
+
+  await check("after Y is certified, Y's devices move to the new key and refuse the old one too", async () => {
+    await y.certify(server.serverKey)
+    for (const pair of pairs) {
+      await pair.y.foreground()
+      assertEqual(stored(pair.y), await statementSeq(y.appId), `${pair.platform} Y stored the new seq`)
+      pair.y.proxy = thief(pair.oldY!, { action: 'rollBackToEmbedded', eventsAccepted: true })
+      await pair.y.foreground()
+      pair.y.proxy = null
+      assertEqual(rejected(pair.y), ['old_statement'], `${pair.platform} Y refuses the old statement`)
+    }
+  })
 }
 
 /**
@@ -1350,6 +1745,7 @@ async function main(): Promise<void> {
       world = await SyntheticWorld.create(server)
     }
     for (const platform of PLATFORMS) await platformFlow(platform)
+    if (world instanceof CliWorld) await rotationScenario(world)
     await verifyMatrix()
     if (world instanceof CliWorld && source.kind === 'app') {
       await cliExtras(world, source.how)

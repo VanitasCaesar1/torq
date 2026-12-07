@@ -62,6 +62,18 @@ namespace margelo::nitro::torq {
     __method(JHybridTorqSpec::JavaPart::javaClassStatic());
   }
 
+  jni::local_ref<jni::JString> JHybridTorqSpec::newLaunchNonce() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("newLaunchNonce_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::verifyLaunchAnswer(const jni::local_ref<jni::JString>& requestBody, jdouble status, const jni::local_ref<jni::JString>& responseBody) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>(jni::alias_ref<jni::JString> /* requestBody */, jdouble /* status */, jni::alias_ref<jni::JString> /* responseBody */)>("verifyLaunchAnswer_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), requestBody, status, responseBody);
+    return __result;
+  }
+
   jboolean JHybridTorqSpec::hasFont(const jni::local_ref<jni::JString>& name) {
     static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jboolean(jni::alias_ref<jni::JString> /* name */)>("hasFont_cxx");
     auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), name);
@@ -140,6 +152,8 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("dropEvents", &JHybridTorqSpec::dropEvents);
       clazz.registerStaticHybridMethod("stageUpdate", &JHybridTorqSpec::stageUpdate);
       clazz.registerStaticHybridMethod("resetToEmbedded", &JHybridTorqSpec::resetToEmbedded);
+      clazz.registerStaticHybridMethod("newLaunchNonce", &JHybridTorqSpec::newLaunchNonce);
+      clazz.registerStaticHybridMethod("verifyLaunchAnswer", &JHybridTorqSpec::verifyLaunchAnswer);
       clazz.registerStaticHybridMethod("hasFont", &JHybridTorqSpec::hasFont);
       clazz.registerStaticHybridMethod("getAnnouncements", &JHybridTorqSpec::getAnnouncements);
       clazz.registerStaticHybridMethod("setAnnouncements", &JHybridTorqSpec::setAnnouncements);

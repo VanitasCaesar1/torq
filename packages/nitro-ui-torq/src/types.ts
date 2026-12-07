@@ -23,9 +23,11 @@ export type TorqNative = Pick<
   | 'readQueuedScreenshot'
   | 'getSentFeedback'
   | 'recordFeedbackReplies'
->
+> &
+  /** Protocol v2. A binary built with an older SDK has neither, so they are optional (see `checkForUpdate`). */
+  Partial<Pick<typeof Torq, 'newLaunchNonce' | 'verifyLaunchAnswer'>>
 
-export type EventType = 'downloaded' | 'applied' | 'active' | 'failed' | 'js_error' | 'hook_not_run'
+export type EventType = 'downloaded' | 'applied' | 'active' | 'failed' | 'js_error' | 'hook_not_run' | 'answer_rejected'
 
 export interface TorqEvent {
   id: string
@@ -41,6 +43,10 @@ export interface TorqConfig {
   channel: string
   platform: 'ios' | 'android'
   binaryVersion: string
+  /** The binary accepts only launch answers its server signed. Absent on a binary built with an older SDK. */
+  signedAnswers?: boolean
+  /** The higher of the highest statement `seq` this device accepted and the native config's `MinStatementSeq`. */
+  statementSeq?: number
 }
 
 interface BundleRef {
