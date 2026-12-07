@@ -6,6 +6,8 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-07
+
 ### Added
 
 - Docs site: llms.txt links to the source, the rules and the proof (#10)

@@ -101,13 +101,15 @@ step in full.
 
 ## Verified
 
-Version 0.1.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
-and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). What has been run against it:
+Version 0.2.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
+and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). The tests, the end-to-end harness and the pack
+smoke run on every change. The simulator, emulator and Cloudflare runs below were made with 0.1.0, before signed launch
+answers; they have not been repeated for 0.2.0.
 
 - Unit tests for `torq-protocol`, `torq-server` (Workers runtime), `torq-cli`
   and `nitro-ui-torq`, plus the Swift (XCTest) and Kotlin (JVM) tests of the
   native store and verification code. CI runs them on Linux and macOS.
-- The end-to-end harness (`bun run e2e`): 138 of 138 checks against the built
+- The end-to-end harness (`bun run e2e`): 198 of 198 checks against the built
   Worker under `wrangler dev --local`, the real `torq` CLI on a fresh
   `create-nitro-ui@0.3.0` app, and the Swift and Kotlin native code driven by
   the client's launch JavaScript. See [e2e/RESULTS.md](e2e/RESULTS.md). It
@@ -115,11 +117,11 @@ and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). What has bee
 - Packing: `bun run smoke:pack` installs both tarballs into a fresh NitroUI app
   and runs typecheck, `nitro-ui prepare`, `torq init`, `doctor` and
   `publish --dry-run` for both platforms.
-- iOS Simulator, Release build of a `create-nitro-ui@0.3.0` app with the packed
+- With 0.1.0: iOS Simulator, Release build of a `create-nitro-ui@0.3.0` app with the packed
   tarballs and a local server: embedded launch, update downloaded and run on the
   next launch, a failing update falling back to the previous release, and
   `rollback`, `rollback --to` and `rollback --embedded`.
-- A real Cloudflare account: `torq deploy` from the published tarballs created
+- With 0.1.0: a real Cloudflare account. `torq deploy` from the published tarballs created
   the D1 database and R2 bucket, applied migrations and deployed the Worker.
   Against it, `publish` refused an unseen framework id, a launch registered the
   binary, a published update was served with a valid signature and a bundle
