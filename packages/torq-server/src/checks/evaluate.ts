@@ -16,6 +16,8 @@ export interface LiveRelease extends Positioned {
 /** One row of the grouped stats read: a release's total for an event and reason over the window. */
 export interface StatRow {
   release_id: string
+  /** The release's `seq`: the read returns the newest release first. */
+  seq: number
   event: string
   reason: string
   total: number

@@ -662,7 +662,7 @@ export const copy = {
       lastCheck: 'Last successful check run',
       skipped: 'Releases not checked',
       skippedLine:
-        'Checks cover the newest 100 enabled releases, and a regression check needs a release’s previous release among them.',
+        'Checks cover the newest 100 enabled releases, and a regression check needs a release’s previous release among them. A run that finds too many stats rows to read at once skips the oldest releases too.',
       schema: (n: number) => `schema ${n}`,
       behind: 'Behind the console. Run',
       never: 'Never',

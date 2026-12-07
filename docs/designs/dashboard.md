@@ -1057,7 +1057,7 @@ The free plan allows 10 ms of CPU, 50 database queries and 50 subrequests per in
 | Take the lease | 1 | `INSERT INTO lease VALUES ('checks', ?, ?) ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at WHERE lease.expires_at < ?`. The holder is a random UUID and the lease lasts 5 minutes. If no row changed, stop. |
 | Start the run | 1 | Insert into `check_runs` |
 | Read the live set | 1 | `SELECT … FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100`. Age doesn't matter, so the long-lived release a regression is compared with is included. |
-| Read the stats | 1 | `SELECT release_id, event, reason, SUM(count) FROM stats WHERE day >= ? AND release_id IN (SELECT id FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100) GROUP BY release_id, event, reason LIMIT 3000`. The window is the last 14 UTC days. The subquery avoids D1's 100-parameter limit. Grouping keeps the rows to about 8 per release. If the read returns 3000 rows, it may have been cut short, so the run decides nothing: it writes no item, sends nothing, and ends as a failed run (`check_runs.ok` = 0, `error = 'stats_truncated'`). |
+| Read the stats | 1 | `WITH live AS (SELECT id, seq FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100) SELECT s.release_id, live.seq, s.event, s.reason, SUM(s.count) FROM live JOIN stats s ON s.release_id = live.id WHERE s.day >= ? GROUP BY s.release_id, s.event, s.reason ORDER BY live.seq DESC LIMIT 3000`. The window is the last 14 UTC days. Reading the releases in a CTE avoids D1's 100-parameter limit. Grouping keeps the rows to about 8 per release. The rows come newest release first, so a read cut short holds whole releases and then part of one. If the read returns 3000 rows, it may have been cut short: the last release in it may be missing rows, so the run drops that release and every older one, and judges the rest. A newer release with no rows in the read had no events, and is judged as having none. The run is not a failed one: it opens, updates and resolves items and sends alerts for the releases it judged, and ends `check_runs.ok` = 1. The skipped releases count in `check_runs.skipped`, and `check_runs.error` says "Skipped 3 releases: too many stats rows to read at once". A skipped release's items are left as they are (no clean run), and so is the `regression` item of a judged release whose previous release was skipped. A release is never judged on part of its rows. If the newest release's own rows fill the read (3000 or more distinct `event`, `reason` pairs), nothing can be judged: the run writes nothing, sends nothing and ends as a failed run (`check_runs.ok` = 0, `error` starting `stats_truncated`). |
 | Read open check items | 1 | `state <> 'resolved' AND kind <> 'feedback'` |
 | Check the device Worker | 0 + 1 service call | `env.DEVICE.fetch("https://device/v1/health")` |
 | Write the results | 1 | One `batch`: item writes (each conditional on the state read, see Item lifecycle), auto-pause updates, audit rows (for each auto-pause, and `item.opened` or `item.resolved` for each alert that opened, resolved or reopened from resolved), `clean_runs`, outbox rows |
@@ -1071,7 +1071,9 @@ That is at most 13 queries and 22 subrequests.
 *   **CPU.** The CPU goes mostly to reading about 800 grouped rows. PR 14 measures it with
     `wrangler dev --test-scheduled` and `wrangler tail`, and lowers the caps until the p95 is under 7 ms.
 *   **Skipped releases.** If more than 100 releases are enabled, the oldest are skipped. A release whose previous
-    release isn't among the newest 100 is skipped for the `regression` check only. Each skipped release counts once in
+    release isn't among the newest 100 is skipped for the `regression` check only. A run whose stats read reached its
+    3,000-row cap also skips the releases it did not read in full (see "Read the stats"), and a judged release whose
+    previous release is among them is skipped for `regression` only. Each skipped release counts once in
     `check_runs.skipped`, and the console shows "N releases not checked".
 
 #### The checks
@@ -2206,7 +2208,7 @@ here. Both ship in PR 24.
     | Console version | `0.5.0` in mono, then "schema 9" in muted |
     | Device Worker version | `0.5.0` in mono, then "schema 9" in muted. On Docker: "Same process as the console". |
     | Last successful check run | "10:42 (14 min. ago)", or "Never" |
-    | Releases not checked | Shown only when `skipped` is above 0: "12. Checks cover the newest 100 enabled releases, and a regression check needs a release's previous release among them." |
+    | Releases not checked | Shown only when `skipped` is above 0: "12. Checks cover the newest 100 enabled releases, and a regression check needs a release's previous release among them. A run that finds too many stats rows to read at once skips the oldest releases too." |
 
     *   **On a phone** each row stacks: the term in 12/16 muted above its value, 12 px between rows.
     *   **States.** Each is a 12 px state icon before the value, never a tinted row:

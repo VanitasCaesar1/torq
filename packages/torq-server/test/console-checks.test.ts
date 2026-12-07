@@ -830,19 +830,117 @@ describe('what a run costs', () => {
     expect(await plan(LIVE_SQL, 101)).toMatch(/INDEX releases_enabled/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/SEARCH i USING INDEX sqlite_autoindex_items_\d \(fingerprint=\?\)/)
-    expect(await plan(STATS_SQL, daysAgo(13), 100, 3000)).toMatch(/releases_enabled/)
+    expect(await plan(STATS_SQL, 100, daysAgo(13), 3000)).toMatch(/releases_enabled/)
   })
 
-  it('fails the run, and writes nothing, when the stats read hits its row cap', async () => {
+  it('fails the run, and says why, when the newest release alone fills the stats read', async () => {
     const app = freshApp()
     const id = await release({ appId: app })
     await counts(id, BAD)
     const result = await run(new Date(), { statRowCap: 1 })
-    expect(result).toMatchObject({ ok: false, error: 'stats_truncated' })
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/^stats_truncated: one release has 1 or more/),
+    })
     expect(await itemsOf(app)).toEqual([])
     expect(await env.DB.prepare('SELECT ok, error FROM check_runs').first()).toEqual({
       ok: 0,
-      error: 'stats_truncated',
+      error: result.error,
+    })
+  })
+
+  describe('a stats read cut short at its row cap', () => {
+    /** Five releases on five channels, oldest first. Each release with `BAD` or `GOOD` stats has 2 grouped rows. */
+    async function five() {
+      const app = freshApp()
+      const ids: string[] = []
+      for (const channel of ['c1', 'c2', 'c3', 'c4', 'c5']) ids.push(await release({ appId: app, channel }))
+      return { app, ids: ids as [string, string, string, string, string] }
+    }
+
+    it('judges the releases it read in full, skips the partial one and the older ones, and leaves their items alone', async () => {
+      const { app, ids } = await five()
+      const [r1, r2, r3, r4, r5] = ids
+      // Three items open from an earlier run that read everything: r1 and r2 are about to turn healthy.
+      for (const id of [r1, r2, r3]) await counts(id, BAD)
+      await run()
+      expect((await itemsOf(app)).map((item) => item.release_id)).toEqual([r1, r2, r3])
+      await env.DB.prepare('DELETE FROM stats WHERE release_id IN (?, ?)').bind(r1, r2).run()
+      await counts(r1, GOOD)
+      await counts(r2, GOOD)
+      await counts(r4, BAD)
+      await counts(r5, BAD)
+
+      // Newest first: r5 (2 rows), r4 (2), then one row of r3. So r3 is partial, and r2 and r1 were not read.
+      const result = await run(new Date(Date.now() + 15 * 60_000), { statRowCap: 5 })
+      expect(result).toMatchObject({
+        ok: true,
+        opened: 2,
+        resolved: 0,
+        error: 'Skipped 3 releases: too many stats rows to read at once',
+      })
+      // The 3 skipped releases, and the 2 judged ones that have no previous release among those read.
+      expect(result.skipped).toBe(5)
+      const items = await itemsOf(app)
+      expect(items.map((item) => item.release_id)).toEqual([r1, r2, r3, r4, r5])
+      expect(items.slice(3).map((item) => item.state)).toEqual(['open', 'open'])
+      // A release judged on half its rows is not judged: its item neither counts a clean run nor changes.
+      for (const item of items.slice(0, 3)) expect(item).toMatchObject({ state: 'open', clean_runs: 0 })
+      expect(
+        await env.DB.prepare('SELECT ok, error, skipped FROM check_runs ORDER BY id DESC LIMIT 1').first(),
+      ).toEqual({
+        ok: 1,
+        error: 'Skipped 3 releases: too many stats rows to read at once',
+        skipped: 5,
+      })
+
+      // The next run, with room to read everything, judges them: r1 and r2 are healthy, so they start to clean.
+      await run(new Date(Date.now() + 30 * 60_000))
+      expect((await itemsOf(app)).map((item) => item.clean_runs)).toEqual([1, 1, 0, 0, 0])
+    })
+
+    it('treats a release with no rows among the newer ones as silent, not as skipped', async () => {
+      const { app, ids } = await five()
+      const [, , r3, r4, r5] = ids
+      await counts(r3, BAD)
+      await counts(r4, BAD)
+      // r5 is the newest and has no stats at all. r4 is read in full; r3 is cut.
+      const result = await run(new Date(), { statRowCap: 3 })
+      expect(result).toMatchObject({
+        ok: true,
+        opened: 1,
+        error: 'Skipped 3 releases: too many stats rows to read at once',
+      })
+      expect((await itemsOf(app)).map((item) => item.release_id)).toEqual([r4])
+      expect(r5).toBeDefined()
+    })
+
+    it('leaves a regression item alone when the release it compares with was skipped', async () => {
+      const app = freshApp()
+      const older = await release({ appId: app })
+      const newer = await release({ appId: app })
+      await counts(older, GOOD)
+      await counts(newer, BAD)
+      await run()
+      const before = await itemsOf(app)
+      expect(before.map((item) => item.kind).sort()).toEqual(['failure_rate', 'regression'])
+
+      // The newer release is read in full (2 rows); the older one is cut, so the baseline is gone for this run.
+      const result = await run(new Date(Date.now() + 15 * 60_000), { statRowCap: 3 })
+      expect(result).toMatchObject({ ok: true, error: 'Skipped 1 release: too many stats rows to read at once' })
+      const after = await itemsOf(app)
+      expect(after.find((item) => item.kind === 'regression')).toMatchObject({ state: 'open', clean_runs: 0 })
+      expect(after.find((item) => item.kind === 'failure_rate')).toMatchObject({ state: 'open', clean_runs: 0 })
+    })
+
+    it('reports the skip in a dry run, with the device Worker’s own error after it', async () => {
+      const { ids } = await five()
+      for (const id of ids) await counts(id, BAD)
+      const broken = { fetch: () => Promise.reject(new Error('no route')) } as unknown as Fetcher
+      const plan = await decide({ DB: env.DB, BUNDLES: env.BUNDLES, DEVICE: broken }, new Date(), { statRowCap: 5 })
+      expect(plan.failed).toBe(false)
+      expect(plan.error).toBe('Skipped 3 releases: too many stats rows to read at once; device_health: no route')
+      expect(plan.skipped).toBeGreaterThanOrEqual(3)
     })
   })
 
