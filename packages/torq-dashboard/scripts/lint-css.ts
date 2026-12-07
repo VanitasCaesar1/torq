@@ -104,7 +104,7 @@ export function lintCss(file: string, css: string): Problem[] {
       add(decl, `timing function in "${prop}: ${value}"; use --ease-enter, --ease-exit or --ease-fade`)
     if (prop.startsWith('transition') || prop.startsWith('animation')) {
       for (const part of value.split(/\s+(?![^(]*\))/)) {
-        if (/^var\(--ease-/.test(part) && !ALLOWED_EASE.test(part))
+        if (part.startsWith('var(--ease-') && !ALLOWED_EASE.test(part))
           add(decl, `timing function ${part} is not --ease-enter, --ease-exit or --ease-fade`)
       }
       const spinner =

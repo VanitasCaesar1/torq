@@ -390,7 +390,7 @@ export async function measureFrameworkStability(root: string, how: string): Prom
     `- without the pin: ios \`${plain.baseline.ios}\`, requires ${plain.baseline.requires.ios}; android \`${plain.baseline.android}\`, requires ${plain.baseline.requires.android}`,
     `- with the pin (\`torq pin\`): ios \`${pinned.baseline.ios}\`, requires ${pinned.baseline.requires.ios}; android \`${pinned.baseline.android}\`, requires ${pinned.baseline.requires.android}`,
     '',
-    'Each change below was applied to the baseline app on its own, \`torq doctor\` was run, and the app was restored (the baseline ids came back every time unless a failure is listed under the table). Each "with the pin" cell compares with the pinned baseline.',
+    'Each change below was applied to the baseline app on its own, `torq doctor` was run, and the app was restored (the baseline ids came back every time unless a failure is listed under the table). Each "with the pin" cell compares with the pinned baseline.',
     '',
     '| Change | Kind | iOS, no pin | Android, no pin | iOS, with pin | Android, with pin |',
     '| --- | --- | --- | --- | --- | --- |',

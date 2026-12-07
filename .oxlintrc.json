@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "error" },
+  "ignorePatterns": ["docs/designs/dashboard-mockups/**", "packages/nitro-ui-torq/nitrogen/generated/**"],
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+
+    "typescript/restrict-template-expressions": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/unbound-method": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-meaningless-void-operator": "off",
+
+    "unicorn/no-useless-spread": "off",
+    "eslint/no-control-regex": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-thenable": "off",
+    "typescript/triple-slash-reference": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/test/**", "**/test-bun/**", "**/tests/**", "**/*.test.ts", "**/*.spec.ts"],
+      "rules": {
+        "typescript/await-thenable": "off",
+        "eslint/no-empty-pattern": "off",
+        "eslint/no-unsafe-optional-chaining": "off"
+      }
+    }
+  ]
+}

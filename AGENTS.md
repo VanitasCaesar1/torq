@@ -26,6 +26,7 @@ last good bundle when an update fails in its first 5 seconds.
 ```sh
 bun install
 bun run typecheck                                            # tsc -b across the workspace
+bun run lint                                                 # oxlint, with type information for the promise rules
 bun run test                                                 # unit tests; the server's run in the Workers runtime, then `bun test` for the Docker entry
 bun run --cwd packages/torq-server test:bun-target           # the same server suite on the Bun target (SQLite, a folder, in-memory limits)
 bun run --cwd packages/torq-server size                      # build both Workers; hold worker.js to its size limit
@@ -56,6 +57,8 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
 - TypeScript: single quotes, no semicolons, 120-character lines, set in `.prettierrc.json`. Run `bun run format` before
   you commit; CI runs `bun run format:check`. It covers code (`ts`, `tsx`, `js`, `mjs`, `cjs`, `json`, `css`, `yml`),
   not Markdown or MDX.
+- Lint: `bun run lint` (oxlint, `.oxlintrc.json`) runs its correctness rules and, with type information, refuses a
+  promise nobody awaits or catches. Mark one you mean to leave running with `void`. CI runs it.
 - Server tests (`packages/torq-server/test`) import `env`, `call`, `consoleCall` and `runScheduled` from `test/target.ts`,
   never from `cloudflare:*`, so one suite runs on the Workers runtime and on Bun. A test that needs the Workers runtime
   (D1's `rows_read`, a service binding, the cron trigger) goes in `test/cloudflare-only/`, which the Bun run skips.

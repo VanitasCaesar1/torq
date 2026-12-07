@@ -11,4 +11,4 @@ import '../test-bun/preload'
 if (process.env.TORQ_TEST_TARGET !== 'bun') throw new Error('set TORQ_TEST_TARGET=bun to run the server suite on Bun')
 
 const target = await import('./target.bun')
-mock.module(new URL('./target.ts', import.meta.url).pathname, () => target)
+void mock.module(new URL('./target.ts', import.meta.url).pathname, () => target)

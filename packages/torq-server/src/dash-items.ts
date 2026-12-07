@@ -154,7 +154,7 @@ export async function readItem(
 export async function getItem({ env }: DashContext, match: RegExpExecArray): Promise<Response> {
   const { row, tags } = await readItem(env.DB, itemKey(match))
   const report = row.kind === 'feedback' ? await readFeedback(env.DB, row.id) : null
-  const body: ItemResponse = { item: toItem(row), ...(report ?? {}), tags }
+  const body: ItemResponse = { item: toItem(row), ...report, tags }
   return json(body)
 }
 
