@@ -644,6 +644,11 @@ test.describe('chart events', () => {
       await expect(lastMark(chart)).toHaveAttribute('aria-label', /2 events/)
     }
 
+    // The toast comes as the confirm sheet starts to leave. When the sheet has gone, focus returns to the control that
+    // opened it (release-actions `restoreFocus`), and that takes focus from a mark focused before then. Wait for it.
+    await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
+    await expect(page.locator('body')).not.toBeFocused()
+
     // The keyboard: the first chart's lane is the one tab stop, End goes to the newest mark, and its tooltip reads.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     const first = page.locator('[data-chart="downloads"] .chart-lane button[tabindex="0"]')
