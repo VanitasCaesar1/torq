@@ -1,7 +1,15 @@
 import { HEX64, SLUG, isRecord } from './guards'
 import type { Platform } from './manifest'
 
-export const EVENT_TYPES = ['downloaded', 'applied', 'active', 'failed', 'js_error', 'hook_not_run'] as const
+export const EVENT_TYPES = [
+  'downloaded',
+  'applied',
+  'active',
+  'failed',
+  'js_error',
+  'hook_not_run',
+  'answer_rejected',
+] as const
 export type EventType = (typeof EVENT_TYPES)[number]
 
 /** Reasons Torq itself produces. `reason` on an event is still a free string (at most 128 chars). */
@@ -18,6 +26,14 @@ export const FAILURE_REASONS = [
   'failed_before',
 ] as const
 export type FailureReason = (typeof FAILURE_REASONS)[number]
+
+/** Why a device ignored a launch answer (protocol-v2.md, "Device"). Sent as the `reason` of an `answer_rejected` event. */
+export const ANSWER_REJECTED_REASONS = ['unsigned', 'bad_statement', 'old_statement', 'bad_signature'] as const
+export type AnswerRejectedReason = (typeof ANSWER_REJECTED_REASONS)[number]
+
+/** The frameworks a release or a binary can be for. A launch request may carry a value outside this list. */
+export const FRAMEWORKS = ['nitro-ui', 'react-native'] as const
+export type Framework = (typeof FRAMEWORKS)[number]
 
 export interface LaunchEvent {
   id: string
@@ -39,6 +55,32 @@ export interface LaunchRequest {
   currentUpdateId: string | null
   failedUpdateIds: string[]
   events: LaunchEvent[]
+  /** 22-character base64url. Its presence makes this a v2 request. */
+  nonce?: string
+  /** Absent means `nitro-ui`. An unknown value is kept, and matches no release. */
+  framework?: string
+  /** Sent only by binaries with signed answers: an integer from 0 to 2^31 - 1. */
+  statementSeq?: number
+}
+
+/** The body of a v2 launch response: the answer as a string, and what the device needs to check it. */
+export interface LaunchEnvelope {
+  answer: string
+  sig?: string
+  statement?: string
+  statementSig?: string
+}
+
+/** What the release key vouches for: the server key of one app on one server (protocol-v2.md, "The statement"). */
+export interface ServerStatement {
+  appId: string
+  /** The server key's SPKI DER, base64. */
+  key: string
+  /** The signer's Unix time in seconds, from 1 to 2^31 - 1. */
+  seq: number
+  /** The server origin, with no trailing slash. */
+  server: string
+  v: 1
 }
 
 /** The `ends_at` of an announcement with no end. The launch response leaves `endsAt` out for it. */
@@ -138,7 +180,8 @@ export interface RollbackRequest {
 }
 
 export interface BinariesResponse {
-  binaries: { frameworkId: string; firstSeen: string }[]
+  /** `signedAnswers` is optional until the server sends it (protocol-v2.md PR 2). */
+  binaries: { frameworkId: string; firstSeen: string; signedAnswers?: boolean }[]
 }
 
 export interface InsightsRow {
@@ -158,6 +201,15 @@ export interface HealthResponse {
   version: string
   /** The highest migration number the Worker was built with. A v4.1 server leaves it out, which counts as 2. */
   schema?: number
+  /** The launch protocol version. A server older than v2 leaves it out. */
+  protocol?: number
+  /** The current server key, `<keyId>:<base64 SPKI DER>`, or null when the server holds none. */
+  serverKey?: string | null
+  serverKeySlot?: 'A' | 'B' | null
+  previousServerKeyId?: string | null
+  previousServerKeySlot?: 'A' | 'B' | null
+  /** A short text when a key slot does not parse. */
+  serverKeyError?: string
 }
 
 export const LIMITS = {
@@ -214,6 +266,44 @@ function validateEvent(raw: unknown, index: number): LaunchEvent {
     event.reason = str(raw, 'reason', LIMITS.maxString, where)
   }
   return event
+}
+
+const NONCE = /^[A-Za-z0-9_-]{22}$/
+const MAX_SEQ = 2 ** 31 - 1
+// The 26-byte header of a P-256 SPKI DER, then 0x04 and the 64 bytes of the point.
+const P256_SPKI_PREFIX = '3059301306072a8648ce3d020106082a8648ce3d030107034200'
+
+function isP256Spki(base64: string): boolean {
+  if (!/^[A-Za-z0-9+/]{121}[AQgw]==$/.test(base64)) return false
+  let hex = ''
+  for (const char of atob(base64)) hex += char.charCodeAt(0).toString(16).padStart(2, '0')
+  return hex.length === 182 && hex.startsWith(P256_SPKI_PREFIX + '04')
+}
+
+/**
+ * Validates a statement's text: a JSON object with exactly `appId`, `key`, `seq`, `server` and `v`. The caller compares
+ * `appId` and `server` with its own values. Throws `ValidationError`.
+ */
+export function validateServerStatement(text: string): ServerStatement {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new ValidationError('statement is not valid JSON')
+  }
+  if (!isRecord(raw)) throw new ValidationError('statement must be an object')
+  const keys = Object.keys(raw).sort().join(',')
+  if (keys !== 'appId,key,seq,server,v')
+    throw new ValidationError('statement must have exactly appId, key, seq, server, v')
+  if (raw.v !== 1) throw new ValidationError('statement v must be 1')
+  const { appId, key, seq, server } = raw
+  if (typeof appId !== 'string' || !SLUG.test(appId)) throw new ValidationError('statement appId is invalid')
+  if (typeof key !== 'string' || !isP256Spki(key)) throw new ValidationError('statement key must be a P-256 SPKI')
+  if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1 || seq > MAX_SEQ) {
+    throw new ValidationError('statement seq must be an integer from 1 to 2^31 - 1')
+  }
+  if (typeof server !== 'string' || server.length === 0) throw new ValidationError('statement server is invalid')
+  return { appId, key, seq, server, v: 1 }
 }
 
 export interface ParsedLaunchRequest {
@@ -287,18 +377,33 @@ export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
     }
   })
 
+  const request: LaunchRequest = {
+    appId,
+    platform,
+    channel,
+    installId,
+    binaryVersion,
+    frameworkId,
+    currentUpdateId,
+    failedUpdateIds,
+    events,
+  }
+  if (body.nonce !== undefined) {
+    if (typeof body.nonce !== 'string' || !NONCE.test(body.nonce)) {
+      throw new ValidationError('nonce must be 22 base64url characters')
+    }
+    request.nonce = body.nonce
+  }
+  if (body.framework !== undefined) request.framework = matching(body, 'framework', SLUG, '')
+  if (body.statementSeq !== undefined) {
+    const seq = body.statementSeq
+    if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0 || seq > MAX_SEQ) {
+      throw new ValidationError('statementSeq must be an integer from 0 to 2^31 - 1')
+    }
+    request.statementSeq = seq
+  }
   return {
-    request: {
-      appId,
-      platform,
-      channel,
-      installId,
-      binaryVersion,
-      frameworkId,
-      currentUpdateId,
-      failedUpdateIds,
-      events,
-    },
+    request,
     eventsDropped,
   }
 }

@@ -293,6 +293,7 @@ manifest: canonical JSON (UTF-8, keys sorted at every level, no whitespace,
   "platform": "ios" | "android",
   "channel": "<[a-z0-9-]{1,64}>",
   "frameworkId": "<64 hex>",
+  "framework": "<optional: react-native; left out for nitro-ui>",
   "bundle": { "sha256": "<64 hex>", "size": <integer bytes> },
   "requires": { "classes": [...], "images": [...], "fonts": [...] },
   "createdAt": "<ISO-8601 UTC>",
@@ -302,6 +303,12 @@ signature: base64url (no padding) of the 64-byte IEEE P1363 encoding (r || s,
            32 bytes each) of an ECDSA P-256 / SHA-256 signature over the exact
            UTF-8 bytes of the manifest string.
 ```
+
+`framework` names the framework the release is for. It is left out for `nitro-ui`,
+so a NitroUI manifest's bytes are the same as before the field existed. An
+explicit `"nitro-ui"` and any value outside `nitro-ui` and `react-native` are
+refused. Native parsers read the manifest as a loose JSON object, so older
+devices ignore the field. See `docs/designs/protocol-v2.md`.
 
 ### Publish pipeline
 
