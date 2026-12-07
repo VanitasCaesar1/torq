@@ -1797,7 +1797,18 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 | More than 20 enabled releases exist for one framework id. | The oldest ones are never served. | The launch query reads only the 20 newest enabled releases, which keeps D1 reads bounded; docs tell developers to disable old releases; `torq rollback --to <id>` makes that release the newest enabled one. |
 | Anyone can call `/v1/launch`. | Fake insight counts; the free tier's daily limit can be used up, which pauses update checks until 00:00 UTC. | Events are aggregated and only accepted for real releases; devices keep working without the server; docs explain the Workers rate-limiting binding. |
 | Admin token or server compromised. | An attacker can serve any older release signed by the developer for the same app, platform, channel and framework id, or disable releases. They cannot run unsigned code. | Signature check on device; token is 256-bit random; docs explain rotation with `wrangler secret put`. |
-| Response directives are unsigned. | Anyone who controls the server or the TLS path (a network attacker with a CA the device trusts) can answer `rollBackToEmbedded` or `none`, so devices go back to the embedded bundle or stop getting updates. They still cannot run unsigned code. | HTTPS only (`workers.dev`). Signed directives, as Expo does, are under Future Improvements. |
+| The server key leaks (protocol v2). | Someone with the key and a network position can steer chosen devices among the developer's signed releases, or roll them back, without a trace on the server. They cannot run unsigned code. | `torq keys rotate-server`, then `torq keys certify` in each other app's repo. Each device refuses the old statement from its first answer under the new one, and new builds refuse it from the start (`MinStatementSeq`). |
+| Someone feeds the CLI a server key or a `seq`: a network attacker on the developer's or CI's path, or a compromised Cloudflare account. | If the CLI signed what it was fed, the attacker would hold a release-key statement for their own key. | The CLI signs only the key in `.torq/server-key.pub`, with a `seq` from its own clock and `torq.json`. `publish` never signs. Health and the stored statements are only compared. |
+| The developer's clock is far ahead when they sign a statement. | That statement's `seq` would outrank later honest statements until the clock catches up. | The server refuses a `seq` more than a day ahead of its own clock. |
+| The server cannot sign for an app's binaries: an older CLI redeploys v1 Workers, a key secret is deleted, or `.env` is lost. | That app's binaries with signed answers ignore every answer, so no updates and no rollbacks reach them. | `doctor` and `publish` refuse. `deploy` never replaces a key. The `server_keys` check alerts per app. A full downgrade to v1 Workers cannot alert; the next `publish` refuses. |
+| A statement certified for another deployment, such as a test server, is used against production devices. | Whoever holds the test server's key could forge production answers. | The statement names its server origin, and the device compares it with its native config's `Server`. |
+| A release key leaks. | It can also certify a server key, but whoever holds it can already sign releases. | As for a leaked signing key: the backup release key and a store build. |
+| Someone with the admin token uploads a statement with a bad signature. | That app's devices reject every answer. | The admin token can already stop every release. Uploads are audited. `torq keys certify` repairs it, and the devices' `bad_statement` events show the cause. |
+| Someone on the network path forges a refusal or strips the signatures. | A forged 400 would drop the queued events, `answer_rejected` among them. | The 400 is signed too, and an unverified answer is ignored whole. Events stay queued, up to the 200-event cap. |
+| The server counts events again under tampering. | The device rejects the altered answer and resends its events, so `stats` read high while the attack lasts. | Replaying a raw request to the unauthenticated endpoint can already do this. When the server knows the device will reject its answer, it records nothing. |
+| A proxy changes the response body. | Every answer is rejected as `bad_signature`. | Rejection keeps the device on its bundle. `answer_rejected` arrives from a clean network, and the docs name the cause. |
+| The server's private keys sit in plain `.env` on Docker. | Anyone who can read the host's files can take them. | Mode 600, never baked into the image, and documented beside the admin token, which is held the same way. |
+| Unauthenticated launch calls now cost signing CPU. | More CPU per abusive request. | About 30 µs per signature. The unauthenticated-launch row above covers the rest. |
 | Signing key lost or leaked. | Lost: no more updates until a new binary ships. Leaked: attacker can sign updates. | Every binary trusts a primary and an offline backup key; losing one key does not stop updates. A leaked key stays trusted until a binary without it ships. Docs explain rotation and keeping the key in CI secrets. |
 | A release published for an older store version reaches a newer build with the same framework id, or a fix published during store review is withheld from the new build. | The `min_seq` rule only orders releases against a build. A hotfix for 1.0 published after 1.1's first launch still reaches 1.1 devices; a fix published before 1.1's first launch (at or below its `min_seq`) never does. | Docs: one channel per maintained store version, or disable old-line releases; republish a fix after the build in review ships. |
 | `binaryVersion` is unauthenticated. | Someone could pre-register a future version with a low `min_seq`, which weakens the guard for that version. Only older, still signed code can run. | Docs show how to delete the `binaries` row. |
@@ -1843,12 +1854,10 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
     subscribe, and backed by a CUJ ("app shows restart to update and calls
     `Torq.reload()`"). `lastFailure` is dropped: rollbacks already show in
     `torq insights` by reason.
-*   Signed response directives, so `rollBackToEmbedded` and `none` cannot be
-    forged on the network (Expo signs directives).
 *   Deduplicating events by event id, if the overcount from retries matters.
-*   A launch-request field listing the binary's configured keyIds, checked next
-    to the framework id in step 9, for a binary-accurate key check (changes the
-    protocol and the D1 schema).
+*   From protocol v2 ([protocol-v2.md](protocol-v2.md)): React Native support in
+    Torq 0.3, using the `framework` field; signing feedback replies; and, before
+    2038, a wider statement `seq`.
 *   Ideas from the prior-art audit to consider later, each with the system that
     does it:
     *   Android `ApplicationExitInfo` (API 30+) to refine `not_marked`, with
