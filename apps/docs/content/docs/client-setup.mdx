@@ -229,6 +229,32 @@ function UpdateBanner() {
 
 Torq does not check when the app comes back to the foreground. See [Limitations](/docs/limitations#scope).
 
+### Wait for an update at launch
+
+By default the app starts at once and an update that Torq stages runs at the next restart. When a fix must run on this launch, `TorqProvider` can hold the app for a short time:
+
+```tsx
+<TorqProvider waitOnLaunch={3000} fallback={<Splash />}>
+  <Root />
+</TorqProvider>
+```
+
+`waitOnLaunch` is a number of milliseconds. Torq shows `fallback` instead of your app and checks for an update. If the check stages an update, or finds that the server withdrew every release while an update runs, Torq restarts into it, and the person first sees the new app. If the check ends any other way, or the time runs out first, your app renders as it does without the prop. A check that is still running keeps going, and what it stages runs at the next restart.
+
+| Setting | What it does |
+| --- | --- |
+| `waitOnLaunch` | Off when it is missing, not a number, or 0 or less. Values above 10,000 count as 10,000. The time covers the request, the download and the staging. Torq reads it once, at the first render. |
+| `fallback` | Shown while waiting. The default is nothing, which is a blank screen, so pass a splash that matches your launch screen. |
+
+What to know before you turn it on:
+
+*   **It costs launch time.** Every cold launch on the embedded bundle, or on an update that has run before, waits up to `waitOnLaunch` for the answer. On a good connection the answer takes one request. On a bad one the person sees `fallback` for the whole time. Keep it short: 2000 to 3000 is usually enough.
+*   **It restarts at most once.** The runtime it restarts into does not wait again, so the person never sees `fallback` twice for one update. The same goes for a launch that has just run an update for the first time.
+*   **After a rollback it waits once more.** When an update fails its first 5 seconds and Torq goes back to the previous bundle, or when the wait restarted into the embedded bundle because the server withdrew every release, the new runtime waits again. That second wait is usually one short request, because the server answers `none` for the bundle that is running.
+*   **The first launch after an app store install does nothing.** The server has not seen that binary version yet, so it offers no update (see [Releases and store builds](/docs/publishing#releases-and-store-builds)). The wait ends when the answer arrives.
+*   **Release builds only.** Debug builds render your app at once.
+*   **The health window starts with your app.** Torq's 5-second health window starts when your app first renders, not when `fallback` does, so a long wait does not use it up. An error thrown while waiting, even from `fallback`, counts as a failure of the running update, the same as an error in your app.
+
 ## Announcements
 
 Announcements are short messages for the people who use your app, such as "Maintenance tonight, back at 02:00". Publish one from the terminal:
