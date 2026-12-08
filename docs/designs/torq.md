@@ -5,8 +5,10 @@
     `.egm/goldfish_review_report.md`)
 *   **Date:** 2026-12-03
 *   **Version:** v4.1 (framework pin: `torq pin`, `torq init` pins by default,
-    `torq doctor` checks it; measured in `e2e/RESULTS.md`). v4 was the
-    verified prior-art audit (per-event validation, binary
+    `torq doctor` checks it; measured in `e2e/RESULTS.md`). Protocol v2
+    (`protocol-v2.md`: signed launch answers and a `framework` field) amends it,
+    and shipped in Torq 0.2. The console, in `dashboard.md`, is part of the same
+    design. v4 was the verified prior-art audit (per-event validation, binary
     version guard, 24 h hash-mismatch window, `Torq.reportError`, backup signing
     key, insights math, new risks; see `.egm/research/prior-art-audit.md`).
     v3 was the re-audit (`.egm/reaudit_design_report.md`,
@@ -1594,9 +1596,11 @@ an app set up before 0.2 has neither.
 ### Documentation site
 
 `apps/docs`: Next.js with fumadocs, the same stack as NitroUI's own docs site,
-statically exported for GitHub Pages under the base path `/torq`. Pages: home,
-getting started, client setup, publishing, framework pin, rollouts and rollbacks, insights,
-self-hosting and costs, how it works, CLI reference, limitations. Every page
+statically exported for GitHub Pages under the base path `/torq`. Pages, in the
+order `content/docs/meta.json` lists them: getting started (`index.mdx`), client
+setup, publishing, framework pin, rollouts and rollbacks, insights, console,
+checks and notifications, feedback, self-hosting and costs, self-hosting on
+Docker, how it works, CLI reference, limitations. Every page
 footer says Torq is not affiliated with Margelo. Visual tokens live in the docs
 app's theme file. The pages must also say:
 
@@ -1660,7 +1664,7 @@ data).
 *   **Pros**: MIT, has a Cloudflare plugin, rollouts and rollback.
 *   **Cons**: coupled to React Native; its license adds a "Powered by" notice
     for hosted use.
-*   **Reason for Rejection**: Torq needs 3 public and 6 admin endpoints; writing
+*   **Reason for Rejection**: Torq needs 5 public routes and 7 admin routes; writing
     them costs less than adapting a React Native server.
 
 ### Alternative C: Wait for an upstream NitroUI hook
@@ -1924,30 +1928,46 @@ affiliated with Margelo or NitroUI."
 
 #### 4. `.github/workflows/ci.yml` (Create)
 
-On push and pull request. The workflow began with two jobs, `linux` and `macos`.
-Later work added five, so it now has seven (`.github/workflows/ci.yml` has the
-exact steps):
+On push and pull request. The workflow now has nine jobs. `.github/workflows/ci.yml`
+has the exact steps:
 
-*   `linux`: install Bun 1.4, `bun install`, `bun run typecheck`,
+*   `linux`: `bun run format:check`, `bun run lint`, `bun run typecheck`,
     `bun run test`, and the device Worker's size check (`bun run --cwd
     packages/torq-server size`).
 *   `e2e`: `bun run e2e` with the device and console Workers under `wrangler dev
     --local`, using synthetic releases, so it needs no app, phone or Cloudflare
     account.
-*   `console`: in the pinned Playwright container, the console's tests, build,
-    size budget and WebKit screenshot and accessibility run.
-*   `bun-target`: the server's tests with the Bun target's bindings, then `bun
-    run e2e --target docker`.
+*   `changes`: a path filter that decides whether the console jobs run. A change
+    to none of the console's inputs (`packages/torq-dashboard`,
+    `packages/torq-server`, `packages/torq-protocol`, `packages/nitro-ui-torq`,
+    two files of the CLI, `e2e/lib`, `bun.lock`, the root `package.json` and
+    tsconfig files, and `ci.yml`) skips both console jobs.
+*   `console`: in the pinned Playwright container, the dashboard's tests, its
+    build and its size budget (`bun run --cwd packages/torq-dashboard test`,
+    `build`, `budget`). The browser tests are in `console-e2e`.
+*   `console-e2e`: the same container, split into six shards with Playwright's
+    `--shard`. The shards run the browser tests, and `--update-snapshots
+    missing` writes any screen that has no committed baseline. Each shard uploads
+    its screenshots as `console-screenshots-N`.
+*   `bun-target`: the server's tests on the Bun target (`test:bun-target`), then
+    `bun run e2e --target docker`, with no container.
 *   `docker`: builds the server image, writes the compose folder with `torq init
-    --target docker` and `torq deploy`, starts it, and requests `/v1/health` and
-    an admin route over HTTPS.
-*   `pack-smoke`: packs `torq-cli` and `nitro-ui-torq`, installs them into a
-    fresh app and runs `torq init`, `doctor` and `publish --dry-run` against a
-    local server.
+    --target docker` and `torq deploy`, starts it with `docker compose up`, and
+    requests `/v1/health` over HTTPS through Caddy's own certificate authority.
+    An admin route must answer 401 with no token, and succeed with the token from
+    `.env`.
+*   `pack-smoke`: `bun run smoke:pack` packs `torq-cli` and `nitro-ui-torq`,
+    installs them into a fresh app, and runs `typecheck`, `torq init`, `doctor`,
+    `publish --dry-run` and `nitro-ui prepare`. It uploads the tarballs and logs.
 *   `macos` (added in Phase 4, item 29): a macOS runner with Java 17 runs
     `swift test --package-path packages/nitro-ui-torq/tests/swift` and
     `./gradlew test` in `packages/nitro-ui-torq/tests/kotlin`. `swift test` with
     CryptoKit needs macOS.
+
+`.github/workflows/docs.yml` is a second workflow. It builds the docs site
+(`apps/docs`, a static export) on pull requests and on pushes to `main`. Only a
+push to `main` publishes the build to GitHub Pages, so a pull request's build
+never holds the Pages token.
 
 #### 5. `packages/torq-protocol/package.json`, `tsconfig.json` (Create)
 
