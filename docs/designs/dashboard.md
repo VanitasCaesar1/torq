@@ -2413,6 +2413,11 @@ here. Both ship in PR 24.
     *   Ids show eight characters and "…" in mono. In tables the id is a link in foreground.
     *   A 12 px copy button appears on row hover and on focus, and always on touch. It copies the full id; clicking
         the id itself navigates.
+    *   It is on the release id in the channel table, in each Projects row and in Settings → Audit, and on the
+        framework id in the Binaries table. It is reachable by keyboard while hidden, and its label names the id
+        ("Copy release id 01JG8Q2M…"). Copying shows a check for 1.2 s and the "Copied" toast, as every copy
+        button does. A Projects row is one link, and a button can't sit inside a link, so the button is a sibling
+        laid over the release column on the row's own grid.
     *   `user-select: all`.
 *   **No animated counting.** A changed number changes in place.
 

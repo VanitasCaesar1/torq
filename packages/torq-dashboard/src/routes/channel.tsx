@@ -7,6 +7,7 @@ import { dayLabel } from '@/components/chart/events'
 import { ChartPanel, ChartTable } from '@/components/chart/panel'
 import { failuresPhrase } from '@/components/channel-rows'
 import { CommandChip } from '@/components/command-chip'
+import { CopyId } from '@/components/copy-id'
 import { FailureRate } from '@/components/failure-rate'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
@@ -147,9 +148,12 @@ function ReleaseTable({
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell>
-                  <Link href={`/r/${r.id}`} className="mono" title={r.id}>
-                    {shortId(r.id)}
-                  </Link>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Link href={`/r/${r.id}`} className="mono" title={r.id}>
+                      {shortId(r.id)}
+                    </Link>
+                    <CopyId id={r.id} label={`${copy.ids.copyRelease} ${shortId(r.id)}`} />
+                  </span>
                 </TableCell>
                 <TableCell>
                   <RelTime at={r.createdAt} />
@@ -302,8 +306,11 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
             {binaries.map((b) => (
               <TableRow key={`${b.frameworkId}/${b.binaryVersion}`}>
                 <TableCell>
-                  <span className="mono-12" title={b.frameworkId}>
-                    {shortId(b.frameworkId)}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="mono-12" title={b.frameworkId}>
+                      {shortId(b.frameworkId)}
+                    </span>
+                    <CopyId id={b.frameworkId} label={`${copy.ids.copyFramework} ${shortId(b.frameworkId)}`} />
                   </span>
                 </TableCell>
                 <TableCell>

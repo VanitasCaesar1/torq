@@ -749,6 +749,12 @@ export const copy = {
     empty: '—',
   },
 
+  /** The copy buttons beside ids in tables: each label is followed by the id's first eight characters. */
+  ids: {
+    copyRelease: 'Copy release id',
+    copyFramework: 'Copy framework id',
+  },
+
   toast: {
     copied: 'Copied',
     pausedAt: (percent: number) => `Paused at ${percent}%.`,
