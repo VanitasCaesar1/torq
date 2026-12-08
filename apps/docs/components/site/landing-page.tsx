@@ -31,12 +31,14 @@ function Why() {
     {
       icon: 'update',
       title: 'Updates without a store release',
-      detail: 'Ship a JavaScript fix to iOS and Android with one command. Devices run it on their next launch.',
+      detail:
+        'Ship a JavaScript fix to iOS and Android with one command. Your app picks the moment: the next launch, the launch itself, or a “Restart to update” tap.',
     },
     {
       icon: 'rollout',
       title: 'Rollouts you control',
-      detail: 'Start at 10%, raise it, pause it, stop it. Raising only adds devices, so nobody flips between versions.',
+      detail:
+        'Start at 10%, raise it, pause it, stop it. Raising only adds devices, and a CI step can fail the build when a release turns unhealthy.',
     },
     {
       icon: 'signed',
@@ -92,7 +94,7 @@ const repo = 'https://github.com/VanitasCaesar1/torq'
 function Proof() {
   const facts = [
     {
-      figure: '198/198',
+      figure: '206/206',
       title: 'End-to-end checks pass',
       detail:
         'The built Worker, the real torq CLI on a fresh NitroUI app, and the Swift and Kotlin code that runs on devices.',
@@ -101,7 +103,7 @@ function Proof() {
       figure: 'iOS + Android',
       title: 'Release builds, real server',
       detail:
-        'Updates, crash fallbacks and rollbacks ran on the iOS Simulator (0.2) and the Android Emulator (0.1) against a real Cloudflare server.',
+        'Updates, crash fallbacks and rollbacks ran on the iOS Simulator (0.3) and the Android Emulator (0.1) against a real Cloudflare server.',
     },
     {
       figure: 'MIT',
