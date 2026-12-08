@@ -105,9 +105,9 @@ step in full.
 
 ## Verified
 
-Version 0.2.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
-and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). Its iOS module does not compile in an app
-([#86](https://github.com/VanitasCaesar1/torq/pull/86)); 0.2.1 has the fix. The tests, the end-to-end harness, the pack
+Version 0.2.1 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
+and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). Use it rather than 0.2.0, whose iOS module does not
+compile in an app ([#86](https://github.com/VanitasCaesar1/torq/pull/86)). The tests, the end-to-end harness, the pack
 smoke and a Release build of an Android app with the packed module run in CI on every change.
 
 - Unit tests for `torq-protocol`, `torq-server` (on the Workers runtime and on Bun), `torq-cli`, the console and
@@ -121,7 +121,7 @@ smoke and a Release build of an Android app with the packed module run in CI on 
   `--native ios|android` also makes the client-setup changes and compiles a Release build; CI runs Android, and the
   iOS build is a release step on a Mac with Xcode 27.
 
-On 8 December 2026, with the 0.2.0 packages from npm (and the iOS fix):
+On 8 December 2026, with the 0.2.0 packages from npm and the iOS fix that 0.2.1 ships:
 
 - A real Cloudflare account: `torq deploy` created the database, bucket, both Workers and the server key, and
   certified the app. `publish` refused a framework id no device had reported.
