@@ -6,7 +6,8 @@
     "postinstall": "fumadocs-mdx",
     "dev": "fumadocs-mdx && next dev",
     "build": "fumadocs-mdx && next build",
-    "typecheck": "fumadocs-mdx && tsc --noEmit -p tsconfig.json"
+    "typecheck": "fumadocs-mdx && tsc --noEmit -p tsconfig.json",
+    "test": "bun test lib"
   },
   "dependencies": {
     "fumadocs-core": "16.19.10",

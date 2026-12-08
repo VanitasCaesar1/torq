@@ -5,10 +5,11 @@ import { source } from '@/source'
 
 export const dynamic = 'force-static'
 
-// Every public page: the landing page and each docs page.
+// Every public page: the landing page, the changelog and each docs page.
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${siteUrl}/`, changeFrequency: 'weekly', priority: 1 },
+    { url: `${siteUrl}/changelog/`, changeFrequency: 'weekly', priority: 0.6 },
     ...source.getPages().map((page) => ({
       url: `${siteUrl}${page.url}/`,
       changeFrequency: 'weekly' as const,

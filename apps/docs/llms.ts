@@ -62,6 +62,7 @@ export function llmsIndex() {
     const link = `[${page.data.title}](${siteUrl}${page.url}/)`
     lines.push(page.data.description === undefined ? `- ${link}` : `- ${link}: ${page.data.description}`)
   }
+  lines.push(`- [Changelog](${siteUrl}/changelog/): What changed in each version of torq-cli and nitro-ui-torq.`)
   lines.push(
     '',
     '## Source and proof',

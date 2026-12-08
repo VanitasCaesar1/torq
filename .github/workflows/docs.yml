@@ -2,17 +2,19 @@ name: docs
 
 # Builds the docs site (apps/docs, a static Next.js export) and publishes it to GitHub Pages at
 # https://vanitascaesar1.github.io/torq/. Pull requests build it too, so a page that breaks the build can't reach main;
-# only main publishes.
+# only main publishes. The changelog page is built from CHANGELOG.md, so a change to that file builds and deploys it too.
 on:
   push:
     branches: [main]
     paths:
       - "apps/docs/**"
+      - "CHANGELOG.md"
       - "bun.lock"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "apps/docs/**"
+      - "CHANGELOG.md"
       - "bun.lock"
       - ".github/workflows/docs.yml"
   workflow_dispatch:

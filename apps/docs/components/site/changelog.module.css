@@ -1,0 +1,152 @@
+/* The changelog page: a heading band, then one ruled band per release. Tokens come from .site in site.module.css. */
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 44rem;
+}
+.head h1 {
+  font-size: clamp(40px, 6vw, 60px);
+  line-height: 1.02;
+}
+.head p {
+  color: var(--muted);
+  font-size: 17px;
+}
+
+/* These bands have less to fill than the landing page's, so their column is shorter than a full .col. The child
+   selector outranks .col's padding wherever the two files load. */
+.headBand > div {
+  padding-block: 48px;
+}
+.releaseBand > div {
+  padding-block: 40px;
+}
+@media (min-width: 768px) {
+  .headBand > div {
+    padding-block: 72px;
+  }
+  .releaseBand > div {
+    padding-block: 56px;
+  }
+}
+/* Below the sticky header when a link to #v0-2-1 scrolls here. */
+.releaseBand {
+  scroll-margin-top: 56px;
+}
+
+.release {
+  display: grid;
+  gap: 24px;
+}
+@media (min-width: 900px) {
+  .release {
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 48px;
+    align-items: start;
+  }
+  /* The version stays in view while its long list scrolls past. */
+  .meta {
+    position: sticky;
+    top: 80px;
+  }
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.version {
+  font-size: 32px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.version a:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 4px;
+}
+.date,
+.pending {
+  font-family: var(--font-code);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.pending {
+  color: var(--accent-text);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.group h3 {
+  color: var(--muted);
+  font-family: var(--font-code);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.item {
+  padding-block: 10px;
+  border-top: 1px solid var(--rule);
+  font-size: 15.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.item code {
+  font-size: 0.86em;
+  color: var(--fg);
+  background: var(--strip);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.pull {
+  margin-left: 6px;
+  font-family: var(--font-code);
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pull:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Internal work is not for users of the packages, so it reads quieter. */
+.quiet h3 {
+  opacity: 0.8;
+}
+.quiet .item {
+  color: var(--muted);
+  font-size: 14px;
+}
+.quiet .item code {
+  color: var(--muted);
+}
+
+.head code {
+  font-size: 0.86em;
+  color: var(--fg);
+  background: var(--strip);
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
