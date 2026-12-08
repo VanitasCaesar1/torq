@@ -19,6 +19,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 - Docs site: a changelog page built from CHANGELOG.md, linked from the hero and the docs sidebar (#94)
 - Docs site: the landing page shows the console, alerts and signed answers (#95)
+- Docs site: the landing page shows what 0.3 added (#101)
 
 ### Fixed
 
