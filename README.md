@@ -14,7 +14,7 @@
   <a href="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml"><img src="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/package/torq-cli"><img src="https://img.shields.io/npm/v/torq-cli?label=torq-cli" alt="torq-cli on npm"></a>
   <a href="https://www.npmjs.com/package/nitro-ui-torq"><img src="https://img.shields.io/npm/v/nitro-ui-torq?label=nitro-ui-torq" alt="nitro-ui-torq on npm"></a>
-  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-198%2F198%20passing-brightgreen" alt="End-to-end checks: 198 of 198 passing"></a>
+  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-206%2F206%20passing-brightgreen" alt="End-to-end checks: 206 of 206 passing"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -105,14 +105,14 @@ step in full.
 
 ## Verified
 
-Version 0.2.1 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
-and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). Use it rather than 0.2.0, whose iOS module does not
-compile in an app ([#86](https://github.com/VanitasCaesar1/torq/pull/86)). The tests, the end-to-end harness, the pack
+Version 0.3.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
+and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). Avoid 0.2.0, whose iOS module does not compile in
+an app ([#86](https://github.com/VanitasCaesar1/torq/pull/86)). The tests, the end-to-end harness, the pack
 smoke and a Release build of an Android app with the packed module run in CI on every change.
 
 - Unit tests for `torq-protocol`, `torq-server` (on the Workers runtime and on Bun), `torq-cli`, the console and
   `nitro-ui-torq`, plus the Swift (XCTest) and Kotlin (JVM) tests of the native store and verification code.
-- The end-to-end harness (`bun run e2e`): 198 of 198 checks against the built Workers under `wrangler dev --local`,
+- The end-to-end harness (`bun run e2e`): 206 of 206 checks against the built Workers under `wrangler dev --local`,
   the real `torq` CLI on a fresh `create-nitro-ui@0.3.0` app, and the Swift and Kotlin native code driven by the
   client's launch JavaScript. See [e2e/RESULTS.md](e2e/RESULTS.md). It models the app host and lifecycle; it is not a
   phone.
@@ -144,7 +144,9 @@ On 8 December 2026, with the 0.2.0 packages from npm and the iOS fix that 0.2.1 
 With 0.1.0, an Android Emulator (API 36, arm64) Release APK against a real Cloudflare server ran an update, fell back
 from a crashing one (counted as `js_error`), and followed `rollback --to` and `rollback --embedded`.
 
-Not verified yet: a physical iPhone or Android phone, and the 0.2 Android run on an emulator.
+Not verified yet: a physical iPhone or Android phone, the 0.2 Android run on an emulator, and a device run of what 0.3.0
+adds (`checkForUpdate`, `applyUpdate`, `waitOnLaunch` and `--critical`), which so far has unit and end-to-end tests
+only.
 
 ## What Torq does not do
 

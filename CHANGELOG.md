@@ -6,6 +6,8 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-08
+
 ### Added
 
 - CLI: torq insights --fail-if exits non-zero when a release is unhealthy, for CI gates (#96)
