@@ -306,6 +306,54 @@ What to know before you turn it on:
 *   **Release builds only.** Debug builds render your app at once.
 *   **The health window starts with your app.** Torq's 5-second health window starts when your app first renders, not when `fallback` does, so a long wait does not use it up. An error thrown while waiting, even from `fallback`, counts as a failure of the running update, the same as an error in your app.
 
+### Why an update failed to install
+
+`Torq.checkForUpdate()` says that an update failed, not why. `Torq.getLastInstallReport()` says why. It returns what happened to the last update the server offered this device, or `null` when there is none (see below for when it is cleared):
+
+```tsx
+import { Torq } from 'nitro-ui-torq'
+
+function UpdateStatus() {
+  const report = Torq.getLastInstallReport()
+  if (report === null) return null
+  const version = report.label === null ? '' : ` v${report.label}`
+  if (report.install.outcome === 'failed') {
+    const { step, code } = report.install
+    return <Text>{`Update${version} did not install (${step}: ${code}).`}</Text>
+  }
+  if (report.launch?.outcome === 'failed') return <Text>{`Update${version} failed to start and was rolled back.`}</Text>
+  return <Text>{`Update${version} is installed.`}</Text>
+}
+```
+
+The call is synchronous and not part of `useTorq()`, which would re-render on every change: read it when you show an error or a support screen. A report is about one release:
+
+| Field | Meaning |
+| --- | --- |
+| `releaseId`, `label` | The release that was offered. `releaseId` is `null` only for code `invalid`, when the manifest could not be read. `label` is `null` when the server sent none. |
+| `at` | Epoch milliseconds when the install ended. |
+| `install` | `{ outcome: 'staged' }`, or `{ outcome: 'failed', step, code }`. |
+| `launch` | Whether the staged update then ran. `{ outcome: 'healthy' }`, `{ outcome: 'failed' }`, or `null` when that is not known: it has not started, it is inside its first 5 seconds, or a later update or a rollback replaced it. Show nothing for `null`. It is read when you call `getLastInstallReport()`, and only for a staged update. |
+
+`step` is where the install was when it ended: `download`, `verify` or `stage`. `code` says what went wrong:
+
+| Code | Step | Meaning |
+| --- | --- | --- |
+| `network` | `download` | No connection, the 10-second timeout, or a download that was cut off. |
+| `server` | `download` | The server answered the download with an error status, such as 404 or 500. |
+| `invalid` | `verify` | The manifest could not be read. |
+| `incompatible` | `verify` | The build lacks a class, image or font the update needs, or the update is for another framework. |
+| `signature` | `verify` | The manifest's signature does not match the app's public key. |
+| `hash` | `verify` | The bundle is not the file that was signed. |
+| `bytecode` | `verify` | The bundle was built for another Hermes bytecode version. |
+| `failed_before` | `verify` | This update already failed on this device. |
+| `storage` | `stage` | The device could not write the update to disk. |
+| `unknown` | `verify`, `stage` | Something else went wrong. |
+
+Treat a code you do not know as `unknown`: new codes can be added in a minor version, and none is renamed or removed. A check that ends before an update was offered (no answer, `none`, a rollback) is not an install and leaves the previous report as it was. The reason a launch failed is in `torq insights`.
+
+**Where the report lives.** On an app built with `nitro-ui-torq` 0.4 the native store keeps it, so it survives restarts and is cleared when the app is updated from the store. On a build made with 0.2 or 0.3, an update that brings the new JavaScript still gives you `getLastInstallReport()`, but the report lasts only until the next restart, and its `launch` is always `null`: an update staged in this runtime has not run yet.
+
 ## Announcements
 
 Announcements are short messages for the people who use your app, such as "Maintenance tonight, back at 02:00". Publish one from the terminal:

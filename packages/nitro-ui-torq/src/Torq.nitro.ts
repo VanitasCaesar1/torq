@@ -33,6 +33,13 @@ export declare class Torq extends HybridObject {
   static setAnnouncements(json: string): void
   /** Hides one announcement until the server stops sending it. */
   static dismissAnnouncement(id: string): void
+  /**
+   * Stores the install report JavaScript wrote, as JSON text native never parses. An empty string clears it.
+   * `beginLaunch()` clears it when the binary changed.
+   */
+  static setInstallReport(json: string): void
+  /** The stored install report, or an empty string when there is none. */
+  static getInstallReport(): string
   /** `{ os, model, locale }` as JSON, for a feedback report. Empty strings when unknown. */
   static getDeviceInfo(): string
   /**

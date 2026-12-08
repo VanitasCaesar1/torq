@@ -89,6 +89,8 @@ namespace margelo::nitro::torq {
     static jni::local_ref<jni::JString> getAnnouncements();
     static void setAnnouncements(const jni::local_ref<jni::JString>& json);
     static void dismissAnnouncement(const jni::local_ref<jni::JString>& id);
+    static void setInstallReport(const jni::local_ref<jni::JString>& json);
+    static jni::local_ref<jni::JString> getInstallReport();
     static jni::local_ref<jni::JString> getDeviceInfo();
     static jni::local_ref<jni::JString> captureScreenshot(jdouble maxEdge, jdouble quality);
     static jni::local_ref<jni::JString> queueFeedback(const jni::local_ref<jni::JString>& reportJson, const jni::local_ref<jni::JString>& screenshotPath);

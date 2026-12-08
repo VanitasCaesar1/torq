@@ -71,6 +71,14 @@ final class HybridTorq: HybridTorqSpec {
     MainActor.assumeIsolated { TorqRuntime.store?.dismissAnnouncement(id) }
   }
 
+  static func setInstallReport(json: String) throws {
+    MainActor.assumeIsolated { TorqRuntime.store?.setInstallReport(json) }
+  }
+
+  static func getInstallReport() throws -> String {
+    MainActor.assumeIsolated { TorqRuntime.store?.installReportJson() ?? "" }
+  }
+
   static func getDeviceInfo() throws -> String {
     MainActor.assumeIsolated { TorqScreenshot.deviceInfoJson() }
   }

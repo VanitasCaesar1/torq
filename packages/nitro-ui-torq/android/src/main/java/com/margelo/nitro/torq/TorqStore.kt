@@ -165,6 +165,12 @@ private class State(var installId: String, var binaryKey: String) {
    */
   var statementSeq = 0L
 
+  /**
+   * The last install report, as the JSON text JavaScript gave. Native never parses it. Left out of the file while there
+   * is none, and a value that is not text counts as none.
+   */
+  var installReport: String? = null
+
   fun toJson(): JSONObject =
     JSONObject()
       .put("v", 1)
@@ -184,6 +190,7 @@ private class State(var installId: String, var binaryKey: String) {
         if (feedbackQueue.isNotEmpty()) json.put("feedbackQueue", JSONArray().also { array -> feedbackQueue.forEach { array.put(it.toJson()) } })
         if (sentFeedback.isNotEmpty()) json.put("sentFeedback", JSONArray().also { array -> sentFeedback.forEach { array.put(it.toJson()) } })
         if (statementSeq > 0) json.put("statementSeq", statementSeq)
+        installReport?.let { json.put("installReport", it) }
       }
 
   companion object {
@@ -240,6 +247,7 @@ private class State(var installId: String, var binaryKey: String) {
       }
       // A missing or unreadable value is 0: it never decides whether the update fields load.
       state.statementSeq = ((json.opt("statementSeq") as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
+      state.installReport = (json.opt("installReport") as? String)?.takeIf { it.isNotEmpty() }
       return state
     }
   }
@@ -332,6 +340,8 @@ class TorqStore(private val env: TorqEnvironment) {
       state.binaryFrameworkId = null
       state.failed = mutableListOf()
       state.rejected = mutableListOf()
+      // The report is about an update of the old binary.
+      state.installReport = null
       state.binaryKey = env.binaryKey
     }
     state.pending?.let { pending ->
@@ -437,6 +447,15 @@ class TorqStore(private val env: TorqEnvironment) {
     save()
   }
 
+  /** Stores the install report JavaScript wrote. An empty string clears it. */
+  fun setInstallReport(json: String) {
+    state.installReport = json.ifEmpty { null }
+    save()
+  }
+
+  /** The stored install report, or "" when there is none. */
+  fun installReportJson(): String = state.installReport ?: ""
+
   /** state.json plus the native config, as JSON. */
   fun stateJson(): String {
     val config = env.config
@@ -446,6 +465,7 @@ class TorqStore(private val env: TorqEnvironment) {
         it.remove("feedbackQueue")
         it.remove("sentFeedback")
         it.remove("statementSeq")
+        it.remove("installReport")
       }
       .put(
         "config",

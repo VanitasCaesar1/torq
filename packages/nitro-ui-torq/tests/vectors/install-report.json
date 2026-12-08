@@ -1,0 +1,567 @@
+{
+  "defaults": {
+    "config": {
+      "server": "https://torq.example.workers.dev",
+      "appId": "my-app",
+      "channel": "production",
+      "platform": "ios",
+      "binaryVersion": "1.0.0",
+      "publicKeys": [
+        "c46913d1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECb8+90GZO/Ch8cB/Ll7Bx5fNMKZ8JdtIxLkL2r7hNLwMIDjWHrOu2Ks6FhLvcjFbSqHryMan9aEpsu9roEHhMg=="
+      ]
+    },
+    "binaryKey": "1.0.0/1/100",
+    "today": "2026-12-03",
+    "nowMs": 1796292000000,
+    "embeddedBytecodeVersion": 96,
+    "fonts": [
+      "nitro_font_present"
+    ]
+  },
+  "cases": [
+    {
+      "name": "there is no report until one is set",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "getInstallReport",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a report is stored as the text it was given, and read back",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "setInstallReport",
+          "json": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "native does not parse the text: anything is stored and returned",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "setInstallReport",
+          "json": "not json at all"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": "not json at all"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "not json at all"
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a later report replaces the earlier one",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "setInstallReport",
+          "json": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        },
+        {
+          "op": "setInstallReport",
+          "json": "{\"releaseId\":null,\"label\":null,\"at\":1796292000000,\"install\":{\"outcome\":\"failed\",\"step\":\"verify\",\"code\":\"invalid\"},\"launch\":null}"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": "{\"releaseId\":null,\"label\":null,\"at\":1796292000000,\"install\":{\"outcome\":\"failed\",\"step\":\"verify\",\"code\":\"invalid\"},\"launch\":null}"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":null,\"label\":null,\"at\":1796292000000,\"install\":{\"outcome\":\"failed\",\"step\":\"verify\",\"code\":\"invalid\"},\"launch\":null}"
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "an empty string clears the report, and the file leaves the field out",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      },
+      "steps": [
+        {
+          "op": "setInstallReport",
+          "json": ""
+        },
+        {
+          "op": "getInstallReport",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a report in state.json is still there after a reload",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      },
+      "steps": [
+        {
+          "op": "getInstallReport",
+          "returns": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "a state file without the field loads as before",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "a value that is not text counts as no report and does not reset the update state",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": 7
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "getState does not carry the report",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      },
+      "steps": [
+        {
+          "op": "stateJsonHas",
+          "key": "installReport",
+          "returns": "no"
+        },
+        {
+          "op": "stateJsonHas",
+          "key": "config",
+          "returns": "yes"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    },
+    {
+      "name": "the same binary keeps the report across a launch",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "resetToEmbedded keeps the report",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      },
+      "steps": [
+        {
+          "op": "resetToEmbedded"
+        },
+        {
+          "op": "getInstallReport",
+          "returns": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null,
+          "installReport": "{\"releaseId\":\"0193a5c0-0000-7000-8000-000000000002\",\"label\":13,\"at\":1796292000000,\"install\":{\"outcome\":\"staged\"},\"launch\":null}"
+        },
+        "loaded": null,
+        "launchRan": false
+      }
+    }
+  ]
+}

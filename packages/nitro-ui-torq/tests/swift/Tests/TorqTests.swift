@@ -26,6 +26,7 @@ final class VectorTests: XCTestCase {
   func testStageUpdateVectors() throws { try run("stage-update") }
   func testAnnouncementVectors() throws { try run("announcements") }
   func testFeedbackVectors() throws { try run("feedback") }
+  func testInstallReportVectors() throws { try run("install-report") }
   func testLaunchAnswerVectors() throws { try run("launch-answer") }
 
   private func run(_ name: String) throws {
@@ -197,6 +198,13 @@ final class VectorTests: XCTestCase {
       store.recordFeedbackReplies(
         replyToken: step["replyToken"] as! String, state: step["state"] as! String,
         seen: (step["seen"] as! NSNumber).intValue, checkedAt: (step["checkedAt"] as! NSNumber).int64Value)
+    case "setInstallReport":
+      store.setInstallReport(step["json"] as! String)
+    case "getInstallReport":
+      return store.installReportJson()
+    case "stateJsonHas":
+      let state = try! JSONSerialization.jsonObject(with: Data(store.stateJson().utf8)) as! [String: Any]
+      return state[step["key"] as! String] == nil ? "no" : "yes"
     case "verifyLaunchAnswer":
       return store.verifyLaunchAnswer(
         requestBody: step["requestBody"] as! String, status: (step["status"] as! NSNumber).intValue,

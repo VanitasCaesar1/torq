@@ -63,6 +63,8 @@ private fun handle(request: JSONObject): Any? {
     "getAnnouncements" -> s.announcementsJson()
     "setAnnouncements" -> s.setAnnouncements(request.getString("json"))
     "dismissAnnouncement" -> s.dismissAnnouncement(request.getString("id"))
+    "setInstallReport" -> s.setInstallReport(request.getString("json"))
+    "getInstallReport" -> s.installReportJson()
     "queueFeedback" -> s.queueFeedback(request.getString("json"), request.getString("screenshotPath"))
     "getQueuedFeedback" -> s.queuedFeedbackJson()
     "dropQueuedFeedback" -> s.dropQueuedFeedback(request.getString("id"), request.getInt("number"), request.getString("replyToken"))

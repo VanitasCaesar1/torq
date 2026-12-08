@@ -72,6 +72,8 @@ namespace margelo::nitro::torq {
     static swift::String getAnnouncements();
     static void setAnnouncements(const swift::String& json);
     static void dismissAnnouncement(const swift::String& id);
+    static void setInstallReport(const swift::String& json);
+    static swift::String getInstallReport();
     static swift::String getDeviceInfo();
     static swift::String captureScreenshot(double maxEdge, double quality);
     static swift::String queueFeedback(const swift::String& reportJson, const swift::String& screenshotPath);

@@ -954,13 +954,16 @@ state.json
   "announcements": [ <announcement>, ... ],      // left out while empty; at most 3
   "dismissedAnnouncements": [ "<id>", ... ],     // left out while empty; at most 50, oldest dropped
   "feedbackQueue": [ <queued report>, ... ],     // left out while empty; at most 5, oldest dropped
-  "sentFeedback": [ <sent report>, ... ]         // left out while empty; at most 20, oldest dropped
+  "sentFeedback": [ <sent report>, ... ],        // left out while empty; at most 20, oldest dropped
+  "installReport": "<JSON text>"                 // left out while none; the last install report, as JavaScript
+                                                 // wrote it. Native never parses it. See labels-check-reports.md
 }
 ```
 
 An `<announcement>` is `{ id, title, body, url?, endsAt? }`, as in the launch response. The two announcement fields are
 kept apart from the update fields: see "Announcements on the device". The two feedback fields are too: see
-"Feedback on the device".
+"Feedback on the device". `installReport` is too: a value that is not text reads as none and never decides whether the
+update fields load, and `getState()` leaves it out, as it leaves out feedback.
 
 Two values live in process memory only and are never written to `state.json`:
 
@@ -983,7 +986,8 @@ Amended by [labels-check-reports.md](labels-check-reports.md): a binary change a
 
 1.  If `binaryKey` differs from the running binary: delete `updates/`, set
     `current`, `previous`, `pending`, `binaryFrameworkId` to null and `failed`
-    and `rejected` to empty, store the new key. Keep `installId`, `events`, `lastActiveDay`, `statementSeq`, `announcements`,
+    and `rejected` to empty, `installReport` to none (it describes an update of the old binary), store the new key.
+    Keep `installId`, `events`, `lastActiveDay`, `statementSeq`, `announcements`,
     `dismissedAnnouncements`, `feedbackQueue` and `sentFeedback`.
 2.  If `pending` is set: if `current` is confirmed, `previous = current`. Then
     `current = pending` with `confirmed = false`, `attempts = 0`; clear
@@ -1469,6 +1473,8 @@ static dropQueuedFeedback(id: string, number: number, replyToken: string): void
 static readQueuedScreenshot(id: string): ArrayBuffer
 static getSentFeedback(): string                // [{ number, replyToken, state, seen, checkedAt }]
 static recordFeedbackReplies(replyToken: string, state: string, seen: number, checkedAt: number): void
+static setInstallReport(json: string): void     // stores the text as `installReport`; "" clears it
+static getInstallReport(): string               // the stored text, or "" when there is none
 ```
 
 All methods run on the main thread. `stageUpdate` hashes and verifies the

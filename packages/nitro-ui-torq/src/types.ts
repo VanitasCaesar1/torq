@@ -25,7 +25,35 @@ export type TorqNative = Pick<
   | 'recordFeedbackReplies'
 > &
   /** Protocol v2. A binary built with an older SDK has neither, so they are optional (see `runLaunchCheck`). */
-  Partial<Pick<typeof Torq, 'newLaunchNonce' | 'verifyLaunchAnswer'>>
+  Partial<Pick<typeof Torq, 'newLaunchNonce' | 'verifyLaunchAnswer' | 'setInstallReport' | 'getInstallReport'>>
+
+/**
+ * Why an install ended. `network`, `invalid`, `incompatible`, `signature`, `hash`, `bytecode` and `failed_before` are the
+ * reasons the device sends to the server; `server`, `storage` and `unknown` exist only in reports.
+ */
+export type InstallErrorCode =
+  | 'network'
+  | 'server'
+  | 'invalid'
+  | 'incompatible'
+  | 'signature'
+  | 'hash'
+  | 'bytecode'
+  | 'failed_before'
+  | 'storage'
+  | 'unknown'
+
+/** What happened to the last update the server offered this device: see `Torq.getLastInstallReport()`. */
+export interface InstallReport {
+  /** Null only when the offered manifest did not parse (code `invalid`). */
+  releaseId: string | null
+  label: number | null
+  /** Epoch milliseconds when the install ended. */
+  at: number
+  install: { outcome: 'staged' } | { outcome: 'failed'; step: 'download' | 'verify' | 'stage'; code: InstallErrorCode }
+  /** Read from the device's state: null when not known yet (not started, inside its first 5 seconds, or replaced). */
+  launch: { outcome: 'healthy' } | { outcome: 'failed' } | null
+}
 
 export type EventType = 'downloaded' | 'applied' | 'active' | 'failed' | 'js_error' | 'hook_not_run' | 'answer_rejected'
 

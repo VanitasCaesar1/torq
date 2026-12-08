@@ -354,6 +354,12 @@ describe('update check', () => {
     expect(names(native)).not.toContain('stageUpdate')
   })
 
+  test('an error status on the bundle is still network, and carries the status', async () => {
+    const native = fakeNative()
+    const { options } = launchHarness(native, [json(update(manifestText())), async () => ({ ok: false, status: 404 })])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'network', status: 404 })
+  })
+
   test('update for the current id stages an empty buffer and does not download', async () => {
     const id = '22222222-2222-4222-8222-222222222222'
     const native = fakeNative(makeState({ current: { id, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 } }))

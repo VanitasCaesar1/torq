@@ -1,5 +1,8 @@
 /// <reference path="./globals.d.ts" />
 import { sendTorqFeedback } from './feedbackRuntime'
+import type { InstallReport } from './types'
+import { readInstallReport } from './installReport'
+import { Torq as native } from './Torq.nitro'
 import { reportError } from './report'
 import { applyUpdate, checkForUpdate, reload } from './updateRuntime'
 
@@ -12,6 +15,18 @@ export { TorqFeedbackSheet, type TorqFeedbackSheetProps, type TorqFeedbackLabels
 export { useTorqFeedbackReplies, type TorqFeedbackReplies } from './useTorqFeedbackReplies'
 export { TorqFeedbackError, type FeedbackInput, type FeedbackResult } from './feedback'
 export type { FeedbackMessage, FeedbackThread } from './feedbackReplies'
-export type { Announcement } from './types'
+export type { Announcement, InstallErrorCode, InstallReport } from './types'
 
-export const Torq = { reload, reportError, sendFeedback: sendTorqFeedback, checkForUpdate, applyUpdate }
+/** `Torq.getLastInstallReport()`: what happened to the last update the server offered, or null. */
+function getLastInstallReport(): InstallReport | null {
+  return readInstallReport(native)
+}
+
+export const Torq = {
+  reload,
+  reportError,
+  sendFeedback: sendTorqFeedback,
+  checkForUpdate,
+  applyUpdate,
+  getLastInstallReport,
+}
