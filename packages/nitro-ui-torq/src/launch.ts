@@ -108,6 +108,8 @@ export interface ParsedManifest {
   createdAt: string
   /** The manifest's `framework`; a NitroUI release leaves it out. Any other kind of value is kept as `'?'`. */
   framework: string
+  /** True only when the manifest has `critical: true`; any other value reads as false. */
+  critical: boolean
   requires: { classes: string[]; images: string[] }
 }
 
@@ -121,6 +123,7 @@ function parseManifest(text: string): ParsedManifest | null {
       frameworkId: value.frameworkId,
       ...(typeof value.message === 'string' && value.message !== '' ? { message: value.message } : {}),
       createdAt: typeof value.createdAt === 'string' ? value.createdAt : '',
+      critical: value.critical === true,
       framework:
         value.framework === undefined ? FRAMEWORK : typeof value.framework === 'string' ? value.framework : '?',
       requires: {

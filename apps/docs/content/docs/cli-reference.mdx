@@ -79,10 +79,12 @@ The CLI signs only the key in your local `.torq/server-key.pub`. It never signs 
 
 ```text
 torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
-             [--message <m>] [--force] [--dry-run]
+             [--message <m>] [--critical] [--force] [--dry-run]
 ```
 
 Builds, signs and uploads an update. See [Publishing](/docs/publishing).
+
+`--critical` marks the release as critical in its signed manifest (see [Critical releases](/docs/publishing#critical-releases)). It needs a server upgraded with `torq deploy`: an older server refuses the upload, and the CLI says so. `--dry-run` prints `critical: yes` for each platform when it is set.
 
 ### torq doctor
 
@@ -107,7 +109,7 @@ Neither command signs anything.
 torq releases [--platform ios|android] [--channel <c>] [--limit 20]
 ```
 
-A table of id, platform, created, rollout, state and message, newest first. The state is `live`, `paused` or `stopped`. The limit is at most 100.
+A table of id, platform, created, rollout, state and message, newest first. The state is `live`, `paused` or `stopped`, followed by `, critical` for a release published with `--critical`. The limit is at most 100.
 
 ### torq rollout
 

@@ -312,7 +312,8 @@ manifest: canonical JSON (UTF-8, keys sorted at every level, no whitespace,
   "bundle": { "sha256": "<64 hex>", "size": <integer bytes> },
   "requires": { "classes": [...], "images": [...], "fonts": [...] },
   "createdAt": "<ISO-8601 UTC>",
-  "message": "<optional, at most 200 chars>"
+  "message": "<optional, at most 200 chars>",
+  "critical": "<optional: true; any other value is refused>"
 }
 signature: base64url (no padding) of the 64-byte IEEE P1363 encoding (r || s,
            32 bytes each) of an ECDSA P-256 / SHA-256 signature over the exact
@@ -324,6 +325,12 @@ so a NitroUI manifest's bytes are the same as before the field existed. An
 explicit `"nitro-ui"` and any value outside `nitro-ui` and `react-native` are
 refused. Native parsers read the manifest as a loose JSON object, so older
 devices ignore the field. See `docs/designs/protocol-v2.md`.
+
+`critical` is `true` or left out. `torq publish --critical` sets it, so no other
+manifest changes its bytes, and it is signed with the release. Torq does not act
+on it: the app reads it as `pendingUpdate.critical`. A server from before the key
+existed refuses it as an unknown field before it stores anything. See
+`docs/designs/update-control.md`.
 
 ### Publish pipeline
 
@@ -1569,7 +1576,7 @@ an app set up before 0.2 has neither.
     slot until `certify` finds that no statement names it. On Docker it rewrites
     `.env` and stops: "Copy the folder, restart, then run `torq keys certify`".
 *   `torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
-    [--message <m>] [--force] [--dry-run]`.
+    [--message <m>] [--critical] [--force] [--dry-run]`.
 *   `torq doctor`: same as `torq publish --dry-run`. It also prints
     `framework pin:` current, missing, not imported by the entry, or stale (the
     `// pinned:` header names other versions than the installed ones).
@@ -1585,7 +1592,8 @@ an app set up before 0.2 has neither.
     it says so and exits 0. Neither signs a statement. A NitroUI release's
     manifest carries no `framework`.
 *   `torq releases [--platform] [--channel] [--limit 20]`: a table of id,
-    platform, created, rollout, state (live, paused or stopped), message.
+    platform, created, rollout, state (live, paused or stopped, then `, critical`
+    when the manifest says so), message.
 *   `torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop |
     --resume)`: `--pause` and `--unpause` send `paused`; `--stop` and
     `--resume` keep their meaning, and `--resume` re-enables a stopped release.

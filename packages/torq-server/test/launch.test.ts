@@ -53,6 +53,18 @@ describe('decision table', () => {
     }
   })
 
+  it('a critical release is served with its manifest unchanged', async () => {
+    const app = freshApp()
+    await publish({ appId: app, critical: true })
+    const { body } = await launch({ appId: app })
+    expect(body.action).toBe('update')
+    expect(JSON.parse(body.manifest as string).critical).toBe(true)
+    const plain = freshApp()
+    await publish({ appId: plain })
+    const { body: other } = await launch({ appId: plain })
+    expect(other.manifest as string).not.toContain('critical')
+  })
+
   it('a staged release that was then disabled gives the next eligible release, or rollBackToEmbedded', async () => {
     const app = freshApp()
     const older = await publish({ appId: app })

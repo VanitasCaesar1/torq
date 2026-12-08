@@ -13,6 +13,7 @@ describe('parseCommand', () => {
       '10',
       '--message',
       'fix',
+      '--critical',
       '--force',
       '--dry-run',
     ])
@@ -22,6 +23,7 @@ describe('parseCommand', () => {
       channel: undefined,
       rollout: 10,
       message: 'fix',
+      critical: true,
       force: true,
       dryRun: true,
     })

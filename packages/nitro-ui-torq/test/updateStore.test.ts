@@ -341,6 +341,49 @@ describe('pendingUpdate', () => {
   })
 })
 
+describe('pendingUpdate.critical', () => {
+  test('is true for a critical stage', async () => {
+    const t = setup({ answers: [offer(ID_B, { critical: true }), bundle()] })
+    const result = await t.store.check()
+    expect(result).toMatchObject({ status: 'ready', update: { id: ID_B, critical: true } })
+    expect(t.store.getSnapshot().pendingUpdate?.critical).toBe(true)
+  })
+
+  test('is false for a non-critical stage on its own', async () => {
+    const t = setup({ answers: [offer(ID_B), bundle()] })
+    await t.store.check()
+    expect(t.store.getSnapshot().pendingUpdate?.critical).toBe(false)
+  })
+
+  test('stays true when a non-critical update replaces a critical one', async () => {
+    const t = setup({ answers: [offer(ID_B, { critical: true }), bundle(), offer(ID_C), bundle()] })
+    await t.store.check()
+    t.advance(CHECK_FLOOR_MS)
+    await t.store.check()
+    expect(t.store.getSnapshot().pendingUpdate).toMatchObject({ id: ID_C, critical: true })
+  })
+
+  test('stays true across a rollback in between', async () => {
+    const t = setup({
+      running: ID_A,
+      answers: [offer(ID_B, { critical: true }), bundle(), rollBack, offer(ID_C), bundle()],
+    })
+    await t.store.check()
+    t.advance(CHECK_FLOOR_MS)
+    await t.store.check()
+    expect(t.store.getSnapshot().pendingUpdate).toBeNull()
+    t.advance(CHECK_FLOOR_MS)
+    await t.store.check()
+    expect(t.store.getSnapshot().pendingUpdate).toMatchObject({ id: ID_C, critical: true })
+  })
+
+  test('a critical value that is not true reads as not critical, and the update still stages', async () => {
+    const t = setup({ answers: [offer(ID_B, { critical: 'yes' }), bundle()] })
+    expect(await t.store.check()).toMatchObject({ status: 'ready', update: { id: ID_B, critical: false } })
+    expect(t.native.state.pending?.id).toBe(ID_B)
+  })
+})
+
 describe('the floor', () => {
   test('within 60 seconds of a network failure: the same answer, no request', async () => {
     const t = setup({ answers: [offline, none] })

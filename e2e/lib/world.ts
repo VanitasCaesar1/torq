@@ -44,7 +44,7 @@ export interface World {
   frameworkId(platform: Platform): string
   classes(platform: Platform): string[]
   images(platform: Platform): string[]
-  publish(platform: Platform, options?: { rollout?: number; message?: string }): Promise<string>
+  publish(platform: Platform, options?: { rollout?: number; message?: string; critical?: boolean }): Promise<string>
   rollbackPlain(platform: Platform): Promise<void>
   rollbackTo(platform: Platform, id: string): Promise<void>
   rollbackEmbedded(platform: Platform): Promise<void>
@@ -170,10 +170,14 @@ export class CliWorld extends HttpWorld implements World {
     return this.ids.get(platform)?.images ?? []
   }
 
-  async publish(platform: Platform, options: { rollout?: number; message?: string } = {}): Promise<string> {
+  async publish(
+    platform: Platform,
+    options: { rollout?: number; message?: string; critical?: boolean } = {},
+  ): Promise<string> {
     const args = ['publish', '--platform', platform]
     if (options.rollout !== undefined) args.push('--rollout', String(options.rollout))
     if (options.message) args.push('--message', options.message)
+    if (options.critical) args.push('--critical')
     const out = (await this.mustTorq(args)).stdout
     const id = /Published \w+ release ([0-9a-f-]{36})/.exec(out)?.[1]
     if (!id) throw new Error(`torq publish printed no release id:\n${out}`)
@@ -254,7 +258,10 @@ export class SyntheticWorld extends HttpWorld implements World {
     return []
   }
 
-  async publish(platform: Platform, options: { rollout?: number; message?: string } = {}): Promise<string> {
+  async publish(
+    platform: Platform,
+    options: { rollout?: number; message?: string; critical?: boolean } = {},
+  ): Promise<string> {
     const id = Bun.randomUUIDv7()
     const bundle = new Uint8Array(256)
     bundle.set([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f, 96, 0, 0, 0])
@@ -271,6 +278,7 @@ export class SyntheticWorld extends HttpWorld implements World {
       requires: { classes: this.classes(), images: [], fonts: [] },
       createdAt: new Date().toISOString(),
       ...(options.message ? { message: options.message } : {}),
+      ...(options.critical ? { critical: true as const } : {}),
     }
     const text = canonicalManifest(manifest)
     const form = new FormData()

@@ -16,24 +16,42 @@ const calls: Call[] = []
 let server: ReturnType<typeof Bun.serve>
 let root: string
 
-const release = (id: string, enabled: boolean, seq: number, paused = false) => ({
-  seq,
-  id,
-  appId: 'myapp',
-  platform: 'ios',
-  channel: 'production',
-  frameworkId: 'f',
-  manifest: '{}',
-  signature: 's',
-  bundleSha256: 'h',
-  bundleSize: 1,
-  rolloutPercent: 100,
-  enabled,
-  paused,
-  message: null,
-  createdAt: '2026-12-01T00:00:00.000Z',
-  updatedAt: null,
-})
+interface ReleaseFixture {
+  paused?: boolean
+  critical?: boolean
+  /** Replaces the manifest text, for a manifest the strict parser would refuse. */
+  manifest?: string
+}
+
+const release = (id: string, enabled: boolean, seq: number, options: ReleaseFixture | boolean = false) => {
+  const {
+    paused = false,
+    critical = false,
+    manifest,
+  }: ReleaseFixture = typeof options === 'boolean' ? { paused: options } : options
+  return {
+    seq,
+    id,
+    appId: 'myapp',
+    platform: 'ios',
+    channel: 'production',
+    frameworkId: 'f',
+    manifest: manifest ?? (critical ? '{"critical":true}' : '{}'),
+    signature: 's',
+    bundleSha256: 'h',
+    bundleSize: 1,
+    rolloutPercent: 100,
+    enabled,
+    paused,
+    message: null,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: null,
+  }
+}
+
+/** What `GET /v1/admin/releases` answers; a test replaces it and puts it back. */
+let listed = [release('r3', false, 3, true), release('r2', true, 2), release('r1', true, 1, true)]
+const defaultListed = listed
 
 beforeAll(async () => {
   server = Bun.serve({
@@ -45,9 +63,7 @@ beforeAll(async () => {
       if (request.headers.get('authorization') !== 'Bearer secret')
         return Response.json({ error: 'unauthorized', message: 'no' }, { status: 401 })
       if (request.method === 'GET' && url.pathname === '/v1/admin/releases') {
-        return Response.json({
-          releases: [release('r3', false, 3, true), release('r2', true, 2), release('r1', true, 1, true)],
-        })
+        return Response.json({ releases: listed })
       }
       if (request.method === 'PATCH') return Response.json({ release: release('r2', false, 2) })
       if (url.pathname === '/v1/admin/rollback') return Response.json({ disabled: 2, enabledId: null })
@@ -171,6 +187,49 @@ describe('releases and insights', () => {
     expect(state('r3')).toBe('stopped') // stopped wins over a kept `paused`
     expect(state('r2')).toBe('live')
     expect(state('r1')).toBe('paused')
+  })
+
+  describe('critical releases', () => {
+    const stateOf = (text: string | undefined, id: string) =>
+      text
+        ?.split('\n')
+        .find((line) => line.startsWith(id))
+        ?.match(/\b(live|paused|stopped)\b(, critical)?/)?.[0]
+
+    const cases: [string, ReleaseFixture & { enabled: boolean }, string][] = [
+      ['live', { enabled: true }, 'live'],
+      ['paused', { enabled: true, paused: true }, 'paused'],
+      ['stopped', { enabled: false, paused: true }, 'stopped'],
+    ]
+    for (const [state, fixture, shown] of cases) {
+      for (const critical of [false, true]) {
+        test(`a ${state} release ${critical ? 'shows' : 'does not show'} critical`, async () => {
+          listed = [release('r9', fixture.enabled, 9, { paused: fixture.paused, critical })]
+          try {
+            const { ctx, lines } = makeContext(root, env)
+            await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+            expect(stateOf(lines[0], 'r9')).toBe(critical ? `${shown}, critical` : shown)
+          } finally {
+            listed = defaultListed
+          }
+        })
+      }
+    }
+
+    test('an unreadable or non-true critical gets no suffix', async () => {
+      listed = [
+        release('r7', true, 7, { manifest: 'not json' }),
+        release('r8', true, 8, { manifest: '{"critical":"true"}' }),
+        release('r9', true, 9, { manifest: 'null' }),
+      ]
+      try {
+        const { ctx, lines } = makeContext(root, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        for (const id of ['r7', 'r8', 'r9']) expect(stateOf(lines[0], id)).toBe('live')
+      } finally {
+        listed = defaultListed
+      }
+    })
   })
 
   test('insights prints one table per release with a failure summary', async () => {

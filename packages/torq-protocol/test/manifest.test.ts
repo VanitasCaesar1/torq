@@ -68,6 +68,9 @@ describe('parseManifest', () => {
     ['message too long', (m) => (m.message = 'x'.repeat(201))],
     ['message empty', (m) => (m.message = '')],
     ['message not string', (m) => (m.message = 5)],
+    ['critical false', (m) => (m.critical = false)],
+    ['critical string', (m) => (m.critical = 'true')],
+    ['critical number', (m) => (m.critical = 1)],
     ['unknown field', (m) => (m.extra = 1)],
   ]
   for (const [name, mutate] of bad) {
@@ -81,6 +84,19 @@ describe('parseManifest', () => {
   test('accepts a message of exactly 200 characters', () => {
     const manifest = sampleManifest({ message: 'x'.repeat(200) })
     expect(parseManifest(canonicalManifest(manifest)).message).toHaveLength(200)
+  })
+
+  test('round trips critical: true and signs it', () => {
+    const manifest = sampleManifest({ critical: true })
+    const text = canonicalManifest(manifest)
+    expect(text).toContain('"critical":true')
+    expect(parseManifest(text)).toEqual(manifest)
+  })
+
+  test('a manifest without critical has the bytes it had before', () => {
+    const text = canonicalManifest(sampleManifest())
+    expect(text).not.toContain('critical')
+    expect(canonicalManifest(sampleManifest({ critical: undefined }))).toBe(text)
   })
 
   test('rejects non-JSON and non-objects', () => {

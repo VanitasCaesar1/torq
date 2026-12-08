@@ -202,6 +202,24 @@ describe('POST /v1/admin/releases', () => {
     expect(release?.enabled).toBe(true)
   })
 
+  it('stores a critical release with its manifest as uploaded', async () => {
+    const app = freshApp()
+    const { id } = await publish({ appId: app, critical: true })
+    const response = await admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production`)
+    const { releases } = (await response.json()) as { releases: { id: string; manifest: string }[] }
+    const stored = releases.find((r) => r.id === id)
+    expect(JSON.parse(stored?.manifest as string).critical).toBe(true)
+  })
+
+  it('refuses a critical value other than true with 400 invalid_request', async () => {
+    const app = freshApp()
+    const bytes = new Uint8Array([1])
+    const manifest = { ...(await manifestFor(app, bytes)), critical: false }
+    const response = await postRelease(JSON.stringify(manifest), 'sig', bytes)
+    expect(response.status).toBe(400)
+    expect(((await response.json()) as { error: string }).error).toBe('invalid_request')
+  })
+
   it('rejects a hash mismatch with 400 hash_mismatch', async () => {
     const app = freshApp()
     const bytes = new Uint8Array([1, 2, 3])

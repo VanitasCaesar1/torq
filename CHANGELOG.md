@@ -11,6 +11,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CLI: torq insights --fail-if exits non-zero when a release is unhealthy, for CI gates (#96)
 - SDK: `useTorq()` reports `status`, `pendingUpdate`, `pendingRollback` and `lastCheckedAt`; `Torq.checkForUpdate()` runs the update check on demand (at most once an hour, once a minute after a network failure); `Torq.applyUpdate()` restarts into a waiting update or rollback. They need only the new JavaScript, so apps built with 0.2.x get them from an update (#97)
 - SDK: `<TorqProvider waitOnLaunch={ms} fallback={...}>` holds the app for up to `ms` milliseconds (at most 10,000) at launch and restarts into an update or rollback that arrives in that time. It is off by default, and the restarted runtime does not wait again. The 5-second health window starts when the children first render, so it does not count the wait (#98)
+- CLI: `torq publish --critical` marks a release in its signed manifest, `torq releases` shows `, critical` after its state, and `useTorq().pendingUpdate.critical` is `true` for it until the restart. It needs a server upgraded with `torq deploy`; the app decides what to do with the mark (#99)
 
 ### Changed
 

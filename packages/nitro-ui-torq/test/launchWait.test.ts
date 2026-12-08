@@ -67,6 +67,7 @@ describe('onCheckEnd', () => {
         frameworkId: 'a'.repeat(64),
         createdAt: '',
         framework: 'nitro-ui',
+        critical: false,
         requires: { classes: [], images: [] },
       },
     },
