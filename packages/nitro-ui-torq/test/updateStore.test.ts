@@ -479,3 +479,29 @@ describe('the store never rejects', () => {
     expect(await store.check()).toEqual({ status: 'error', reason: 'failed', detail: 'unexpected' })
   })
 })
+
+describe('checkOutcome', () => {
+  test('answers with what the check did, for waitOnLaunch', async () => {
+    const staged = setup({ answers: [offer(ID_B), bundle()] })
+    expect((await staged.store.checkOutcome()).kind).toBe('staged')
+    const rolled = setup({ running: ID_A, answers: [rollBack] })
+    expect(await rolled.store.checkOutcome()).toEqual({ kind: 'rolledBack' })
+    const nothing = setup({ answers: [none] })
+    expect(await nothing.store.checkOutcome()).toEqual({ kind: 'none' })
+    const down = setup({ answers: [offline] })
+    expect(await down.store.checkOutcome()).toEqual({ kind: 'network' })
+  })
+
+  test('runs one check, the same one check() would', async () => {
+    const t = setup({ answers: [offer(ID_B), bundle()] })
+    await t.store.checkOutcome()
+    expect(requests(t)).toBe(2)
+    expect(t.store.getSnapshot().pendingUpdate?.id).toBe(ID_B)
+  })
+
+  test('is failed unavailable before the provider has started', async () => {
+    const t = setup({ answers: [], started: false })
+    expect(await t.store.checkOutcome()).toEqual({ kind: 'failed', detail: 'unavailable' })
+    expect(requests(t)).toBe(0)
+  })
+})

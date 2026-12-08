@@ -35,6 +35,11 @@ export interface UpdateStore {
   getSnapshot(): UpdateSnapshot
   /** `Torq.checkForUpdate()`. Never rejects. */
   check(): Promise<CheckResult>
+  /**
+   * The same check as `check()`, answered with its `LaunchOutcome` for `waitOnLaunch`, which must tell a staged
+   * update from a rollback and from nothing. `failed` with detail `unavailable` before `setStarted`. Never rejects.
+   */
+  checkOutcome(): Promise<LaunchOutcome>
   /** `Torq.applyUpdate()`: restarts and returns true when an update or a rollback is waiting. */
   applyUpdate(): boolean
   /** `TorqProvider` has run its once-per-runtime start, so the health gate exists. */
@@ -78,6 +83,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
   let lastError = false
   let lastCheckedAt: number | null = null
   let last: { result: CheckResult; at: number } | null = null
+  let lastOutcome: LaunchOutcome | null = null
   let snapshot: UpdateSnapshot = { status: 'idle', pendingUpdate: null, pendingRollback: false, lastCheckedAt: null }
 
   function status(): TorqStatus {
@@ -152,6 +158,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
       outcome = { kind: 'failed', detail: 'unexpected' }
     }
     const result = apply(outcome)
+    lastOutcome = outcome
     running = false
     lastError = result.status === 'error'
     lastCheckedAt = deps.now()
@@ -169,6 +176,18 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     return age >= 0 && age < floor ? last.result : null
   }
 
+  function check(): Promise<CheckResult> {
+    if (gate === null) return Promise.resolve(UNAVAILABLE)
+    if (inflight !== null) return inflight
+    const cached = withinFloor()
+    if (cached !== null) return Promise.resolve(cached)
+    const task = run().finally(() => {
+      inflight = null
+    })
+    inflight = task
+    return task
+  }
+
   return {
     subscribe(listener) {
       listeners.add(listener)
@@ -177,16 +196,11 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
       }
     },
     getSnapshot: () => snapshot,
-    check() {
-      if (gate === null) return Promise.resolve(UNAVAILABLE)
-      if (inflight !== null) return inflight
-      const cached = withinFloor()
-      if (cached !== null) return Promise.resolve(cached)
-      const task = run().finally(() => {
-        inflight = null
-      })
-      inflight = task
-      return task
+    check,
+    async checkOutcome() {
+      await check()
+      // `check()` has just resolved with the answer of the check that produced `lastOutcome`.
+      return lastOutcome ?? { kind: 'failed', detail: 'unavailable' }
     },
     applyUpdate() {
       if (gate === null || (pendingUpdate === null && !pendingRollback)) return false

@@ -737,7 +737,8 @@ merges second rebases its `CHANGELOG.md` line. Each one builds and passes the ch
 #### 14. Docs (Modify)
 
 *   `client-setup.mdx`: `waitOnLaunch`, its cost to launch time, the blank default fallback, the second wait after a
-    rollback, the first launch after an app store install, and the measured restart time.
+    rollback, and the first launch after an app store install. The measured restart time is not in this pull request:
+    it is written into `client-setup.mdx` after the device run (Verification Plan), once a device has measured it.
 *   `docs/designs/torq.md` "JavaScript (`nitro-ui-torq`)": the wait, and that the health window starts at the
     children's first commit.
 *   `CHANGELOG.md`: an Added entry.
@@ -817,4 +818,4 @@ merges second rebases its `CHANGELOG.md` line. Each one builds and passes the ch
         embedded bundle.
     *   A crashing update applied with `applyUpdate()` rolls back to the previous good bundle.
     *   Measure the time from `reload()` to the children's first commit on each platform, and write it into
-        `client-setup.mdx` before pull request 2 merges.
+        `client-setup.mdx` after the device run, not before pull request 2 merges.

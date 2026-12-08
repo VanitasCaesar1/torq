@@ -1131,7 +1131,7 @@ not break compilation. It does depend on the private call order above.
 #### JavaScript (`nitro-ui-torq`)
 
 ```text
-<TorqProvider><App/></TorqProvider>
+<TorqProvider waitOnLaunch?={ms} fallback?={node}><App/></TorqProvider>
 useTorq(): { currentUpdateId, isEmbedded, status, pendingUpdate, pendingRollback, lastCheckedAt }
 useTorqAnnouncements(): { items: Announcement[], dismiss(id: string): void }
 <TorqAnnouncementBanner scheme?="light" | "dark" />   // optional
@@ -1158,6 +1158,17 @@ working update `not_marked`, and so a failing update that replaced it falls back
 to the last confirmed bundle. A runtime schedules at most one restart. The health
 gate's own reload on `js_error` is `reloadNow()`, which is immediate. Before this
 change `Torq.reload()` was always immediate.
+
+`waitOnLaunch` (update-control.md, "`waitOnLaunch`") holds the app at launch, in
+Release builds, for at most `min(waitOnLaunch, 10000)` milliseconds and shows
+`fallback` (default: nothing) inside the error boundary meanwhile. The provider
+starts the step 3 to 6 check at the fallback's first commit. If that check stages
+an update, or rolls back a running update, before the timer fires, the provider
+calls `reloadNow()`; otherwise it renders the children. It does not wait when the
+running bundle is an update on its first run, or when native `pending` is already
+set at startup. The health window of step 2 starts at the children's first commit,
+not the fallback's, so the wait does not use up the 5 seconds. Without
+`waitOnLaunch` that commit is the same one as before.
 
 `Torq.reportError` calls the same capture handler as step 1, so it does exactly
 what an uncaught error does. Before `markHealthy` with an update running:

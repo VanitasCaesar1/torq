@@ -1,10 +1,12 @@
-import { Component, useEffect, type ReactNode } from 'react'
+import { Component, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { installErrorCapture } from './errors'
-import { createHealthGate, type HealthGate } from './launch'
+import { createHealthGate, type HealthGate, type LaunchOutcome } from './launch'
 import { Torq as native } from './Torq.nitro'
 import { reloadNow } from './reload'
 import { flushFeedbackAtLaunch } from './feedbackRuntime'
 import { frameworkId, isRelease, updateStore } from './updateRuntime'
+import { onCheckEnd, shouldWait, waitMs } from './launchWait'
+import type { TorqState } from './types'
 import { feedbackRepliesStore } from './useTorqFeedbackReplies'
 import { setReportSink } from './report'
 
@@ -20,6 +22,8 @@ async function feedbackAtLaunch(): Promise<void> {
 
 let started = false
 let checked = false
+let committed = false
+let waitForMs = 0
 let gate: HealthGate | null = null
 
 /** Once per JavaScript runtime: error capture, the health window and the update check. */
@@ -54,21 +58,111 @@ class ErrorCatcher extends Component<{ children: ReactNode; onError: (error: unk
   }
 }
 
-export function TorqProvider({ children }: { children: ReactNode }) {
+/** Whether this runtime start holds the app: Release, `waitOnLaunch` on, and a start that is not an update's first run. */
+function decideWait(waitOnLaunch: number | undefined): boolean {
+  if (waitMs(waitOnLaunch) === 0) return false
+  try {
+    return shouldWait(JSON.parse(native.getState()) as TorqState, globalThis.__torqUpdateId)
+  } catch {
+    return false
+  }
+}
+
+// The wait belongs to the runtime, not to a mounted provider, so a provider that mounts again neither waits twice nor
+// loses the end of the wait.
+let holding = false
+const holdListeners = new Set<() => void>()
+
+function subscribeHold(listener: () => void): () => void {
+  holdListeners.add(listener)
+  return () => {
+    holdListeners.delete(listener)
+  }
+}
+
+function endHold(): void {
+  holding = false
+  for (const listener of [...holdListeners]) listener()
+}
+
+/**
+ * Ends the wait at the first of two events: the check ending, or the timer. Restarts when the check staged an update or
+ * rolled back a running one before the timer; otherwise it shows the children. Returns what to call when the check ends.
+ */
+function holdApp(ms: number): (outcome: LaunchOutcome) => void {
+  let over = false
+  const settle = (outcome: LaunchOutcome | null, timedOut: boolean) => {
+    if (over) return
+    over = true
+    clearTimeout(timer)
+    if (onCheckEnd(outcome, timedOut, globalThis.__torqUpdateId !== undefined) === 'render') return endHold()
+    try {
+      // The fallback stays up until the new runtime replaces this one.
+      reloadNow()
+    } catch {
+      endHold()
+    }
+  }
+  const timer = setTimeout(() => settle(null, true), ms)
+  return (outcome) => settle(outcome, false)
+}
+
+/** Starts the health window at the children's first commit, once per runtime. */
+function HealthStart() {
+  useEffect(() => {
+    if (gate === null || committed) return
+    committed = true
+    gate.onCommit()
+  }, [])
+  return null
+}
+
+export function TorqProvider({
+  children,
+  waitOnLaunch,
+  fallback,
+}: {
+  children: ReactNode
+  /** Milliseconds to hold the app at startup for an update, at most 10,000. 0 (the default) turns it off. */
+  waitOnLaunch?: number
+  /** Shown instead of the children while waiting. Default: nothing, which is a blank screen. */
+  fallback?: ReactNode
+}) {
   const release = isRelease()
   if (release && !started) {
     started = true
+    // Before the startup check can change `pending`.
+    holding = decideWait(waitOnLaunch)
+    waitForMs = waitMs(waitOnLaunch)
     start()
   }
+
+  const waiting = useSyncExternalStore(subscribeHold, () => holding)
 
   useEffect(() => {
     // Once per JavaScript runtime, even if the provider mounts again.
     if (!release || gate === null || checked) return
     checked = true
-    gate.onCommit()
-    void updateStore().check().then(feedbackAtLaunch)
+    const endOfWait = holding ? holdApp(waitForMs) : undefined
+    void updateStore()
+      .checkOutcome()
+      .then((outcome) => {
+        endOfWait?.(outcome)
+        return feedbackAtLaunch()
+      })
   }, [release])
 
   if (!release) return <>{children}</>
-  return <ErrorCatcher onError={(error) => gate?.onError(error)}>{children}</ErrorCatcher>
+  return (
+    <ErrorCatcher onError={(error) => gate?.onError(error)}>
+      {waiting ? (
+        (fallback ?? null)
+      ) : (
+        <>
+          <HealthStart />
+          {children}
+        </>
+      )}
+    </ErrorCatcher>
+  )
 }
