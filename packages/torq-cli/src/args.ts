@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util'
 import { CliError } from './errors'
 
-type OptionSpec = { type: 'string' | 'boolean' }
+type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean }
 
 export interface CommandSpec {
   usage: string
@@ -139,9 +139,23 @@ export const COMMANDS = {
     positionals: 0,
   },
   insights: {
-    usage: 'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--json]',
+    usage:
+      'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--release <id>] [--fail-if <condition>]... [--min-launches 50] [--json]',
     summary: 'Show per-release daily counts and derived health fields',
-    options: { platform, channel, days: { type: 'string' }, json: { type: 'boolean' } },
+    notes: [
+      '--release <id>        only this release',
+      '--fail-if <cond>      exit with 2 when a release meets the condition; repeat it for more. failure-rate>N (a percentage) or failed>N (a count). Quote it: the shell reads > as a redirect',
+      '--min-launches <n>    a release with fewer launches (applied plus failed) than this is never checked; the default is 50',
+    ],
+    options: {
+      platform,
+      channel,
+      days: { type: 'string' },
+      release: { type: 'string' },
+      'fail-if': { type: 'string', multiple: true },
+      'min-launches': { type: 'string' },
+      json: { type: 'boolean' },
+    },
     positionals: 0,
   },
   login: {
@@ -392,7 +406,8 @@ export interface ParsedCommand {
   /** The subcommand's name, for a command that has them. */
   subcommand: string | null
   help: boolean
-  values: Record<string, string | boolean | undefined>
+  /** A repeatable option (`multiple`) is a list of strings. */
+  values: Record<string, string | boolean | string[] | undefined>
   positionals: string[]
 }
 
@@ -465,7 +480,7 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
 
 /** Parses an integer option within [min, max]. */
 export function intOption(
-  value: string | boolean | undefined,
+  value: string | boolean | string[] | undefined,
   name: string,
   min: number,
   max: number,
@@ -478,13 +493,21 @@ export function intOption(
   return parsed
 }
 
-export function stringOption(value: string | boolean | undefined): string | undefined {
+/** The values of a repeatable option, in the order they were typed. */
+export function stringsOption(value: string | boolean | string[] | undefined): string[] {
+  return Array.isArray(value) ? value : []
+}
+
+export function stringOption(value: string | boolean | string[] | undefined): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
 export type PlatformChoice = 'ios' | 'android' | 'all'
 
-export function platformOption(value: string | boolean | undefined, fallback: PlatformChoice): PlatformChoice {
+export function platformOption(
+  value: string | boolean | string[] | undefined,
+  fallback: PlatformChoice,
+): PlatformChoice {
   if (value === undefined) return fallback
   if (value === 'ios' || value === 'android' || value === 'all') return value
   throw new CliError('--platform must be ios, android or all')

@@ -85,8 +85,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         await runRollback(ctx, parsed)
         break
       case 'insights':
-        await runInsights(ctx, parsed)
-        break
+        return await runInsights(ctx, parsed)
       case 'login':
         await runLogin(ctx, parsed, { open: deps.open })
         break
