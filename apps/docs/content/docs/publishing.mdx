@@ -27,10 +27,23 @@ bunx torq publish
 | `--channel <c>` | Channel to publish to. |
 | `--rollout <1-100>` | Start with a percentage of devices. See [Rollouts and rollbacks](/docs/rollouts-and-rollbacks). |
 | `--message <m>` | A note of up to 200 characters, shown in `torq releases`. |
+| `--critical` | Mark the release as critical in its signed manifest, so the app can tell the person to restart. See [Critical releases](#critical-releases). |
 | `--force` | Publish even if no device has reported the framework id. |
-| `--dry-run` | Stop after the device check and print the id, the requirements and whether devices reported it. |
+| `--dry-run` | Stop after the device check and print the id, the requirements and whether devices reported it. With `--critical` it also prints `critical: yes`. |
 
 `torq doctor` is `torq publish --dry-run`. Besides the framework id, it prints the signing keyId (computed from your private key) and whether `.torq/public-key.txt` has the same keyId. If it says NO, devices would reject your signatures: fix the key before you publish. Also compare the keyId with the `PublicKeys` in the binaries you have shipped.
+
+## Critical releases
+
+```sh
+bunx torq publish --critical
+```
+
+`--critical` adds `"critical": true` to the signed manifest. Torq does nothing different with it: the update is offered, staged and run exactly as before. The mark is for your app, which can read `pendingUpdate.critical` and ask the person to restart. See [Show a critical update](/docs/client-setup#show-a-critical-update).
+
+- The server must be upgraded first. A server older than this version refuses the upload before it stores anything, and `torq publish` says so: run `torq deploy` to upgrade it (on Docker, then restart the container), then publish again.
+- The mark is signed with the release and cannot be changed afterwards. To withdraw an accidental mark, pause or stop the release with `torq rollout`, and publish again without `--critical`.
+- `torq releases` shows `live, critical`, `paused, critical` or `stopped, critical` in its state column.
 
 ## What devices do
 

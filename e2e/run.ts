@@ -444,6 +444,16 @@ async function updateControlScenario(platform: Platform): Promise<void> {
     assertEqual([s.current, s.previous, s.pending], [null, null, null], 'native is back on the embedded bundle')
     assertEqual((await d.coldLaunch()).ran, undefined, 'the next runtime start runs the embedded bundle')
   })
+
+  await check('a critical release reaches pendingUpdate', async () => {
+    const critical = await world.publish(platform, { message: 'e2e critical', critical: true })
+    await d.coldLaunch({ check: false })
+    const found = await d.checkForUpdate()
+    assert(found.result.status === 'ready', `result ${JSON.stringify(found.result)}`)
+    assertEqual([found.result.update.id, found.result.update.critical], [critical, true], 'the critical update')
+    assertEqual(d.updateState().pendingUpdate?.critical, true, 'useTorq state')
+    assertEqual(d.state().pending?.id, critical, 'native staged it')
+  })
 }
 
 /**

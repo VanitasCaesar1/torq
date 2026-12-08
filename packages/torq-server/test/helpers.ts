@@ -55,6 +55,7 @@ export interface PublishOptions extends Target {
   rolloutPercent?: number
   bytes?: Uint8Array
   message?: string
+  critical?: true
 }
 
 const registered = new Set<string>()
@@ -88,6 +89,7 @@ export async function publish(options: PublishOptions): Promise<{ id: string; sh
     requires: { classes: [], images: [], fonts: [] },
     createdAt: new Date().toISOString(),
     ...(options.message ? { message: options.message } : {}),
+    ...(options.critical ? { critical: true as const } : {}),
   }
   const response = await postRelease(canonicalManifest(manifest), 'sig', bytes, options.rolloutPercent)
   if (response.status !== 200) throw new Error(`publish failed: ${response.status} ${await response.text()}`)

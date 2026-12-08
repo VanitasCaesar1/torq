@@ -19,6 +19,8 @@ interface Posted {
 
 let server: ReturnType<typeof Bun.serve>
 let reported: string[] = []
+/** Makes the server answer like a 0.2 one, which does not know the `critical` key. */
+let oldServer = false
 const posted: Posted[] = []
 let root: string
 let publicSpki: string
@@ -54,6 +56,12 @@ beforeAll(async () => {
       }
       if (url.pathname === '/v1/admin/releases' && request.method === 'POST') {
         const form = await request.formData()
+        if (oldServer && (form.get('manifest') as string).includes('"critical"')) {
+          return Response.json(
+            { error: 'invalid_request', message: 'manifest: unknown field "critical"' },
+            { status: 400 },
+          )
+        }
         const bundle = form.get('bundle') as File
         posted.push({
           manifest: form.get('manifest') as string,
@@ -125,6 +133,52 @@ describe('publish', () => {
       expect(compileInputs[index]?.startsWith(`globalThis.__torqUpdateId="${manifest.id}";\n`)).toBe(true)
     }
     expect(lines.filter((l) => l.startsWith('Published'))).toHaveLength(2)
+  })
+
+  test('--critical sets the key and nothing else does', async () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    const plain = makeContext(root, env)
+    await runPublish(plain.ctx, options(['publish', '--platform', 'ios']), deps)
+    expect(posted[0]?.manifest).not.toContain('critical')
+
+    posted.length = 0
+    const { ctx } = makeContext(root, env)
+    await runPublish(ctx, options(['publish', '--critical']), deps)
+    expect(posted).toHaveLength(2)
+    for (const item of posted) {
+      expect(parseManifest(item.manifest).critical).toBe(true)
+      expect(await verifyManifest(item.manifest, item.signature, publicSpki)).toBe(true)
+    }
+  })
+
+  test('--dry-run prints critical: yes only with --critical', async () => {
+    reported = [FRAMEWORK_ID]
+    const critical = makeContext(root, env)
+    await runPublish(critical.ctx, options(['publish', '--critical', '--dry-run']), deps)
+    expect(critical.lines.filter((l) => l === '  critical: yes')).toHaveLength(2)
+
+    const plain = makeContext(root, env)
+    await runPublish(plain.ctx, options(['publish', '--dry-run']), deps)
+    expect(plain.lines.join('\n')).not.toContain('critical')
+  })
+
+  test('an old server refusing the critical key gives the upgrade hint', async () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    oldServer = true
+    try {
+      const { ctx } = makeContext(root, env)
+      await expect(runPublish(ctx, options(['publish', '--platform', 'ios', '--critical']), deps)).rejects.toThrow(
+        'This server is too old for --critical. Run `torq deploy` to upgrade it (on Docker, then restart the container), then publish again.',
+      )
+      expect(posted).toHaveLength(0)
+      // Without the flag the same server publishes as before.
+      await runPublish(makeContext(root, env).ctx, options(['publish', '--platform', 'ios']), deps)
+      expect(posted).toHaveLength(1)
+    } finally {
+      oldServer = false
+    }
   })
 
   test('refuses when no device reported the framework id, unless forced', async () => {

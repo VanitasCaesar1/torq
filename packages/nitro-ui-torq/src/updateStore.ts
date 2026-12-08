@@ -78,6 +78,9 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
   let inflight: Promise<CheckResult> | null = null
   // The update this runtime last staged, if native still has it as `pending`.
   let staged: PendingUpdate | null = null
+  // Set when any update staged in this runtime was critical. Nothing clears it before the restart, so a newer
+  // non-critical update that replaces a critical one still counts as critical.
+  let criticalStaged = false
   let pendingUpdate: PendingUpdate | null = null
   let pendingRollback = false
   let lastError = false
@@ -120,8 +123,14 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
   function apply(outcome: LaunchOutcome): CheckResult {
     switch (outcome.kind) {
       case 'staged': {
-        const { id, message, createdAt } = outcome.manifest
-        const update: PendingUpdate = { id, ...(message === undefined ? {} : { message }), critical: false, createdAt }
+        const { id, message, createdAt, critical } = outcome.manifest
+        if (critical) criticalStaged = true
+        const update: PendingUpdate = {
+          id,
+          ...(message === undefined ? {} : { message }),
+          critical: criticalStaged,
+          createdAt,
+        }
         staged = update
         // The next runtime start runs this update, not the embedded bundle a rollback asked for.
         pendingRollback = false

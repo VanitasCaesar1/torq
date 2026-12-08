@@ -182,7 +182,7 @@ Torq.reload()
 | `currentUpdateId` | The update this runtime runs, or `null` on the embedded bundle. |
 | `isEmbedded` | `currentUpdateId === null`. |
 | `status` | `'idle'`, `'checking'` while a check runs, `'ready'` while a restart would run something new, or `'error'` after a check that failed with nothing waiting. |
-| `pendingUpdate` | The update this runtime downloaded and staged, as `{ id, message?, critical, createdAt }`, or `null`. `message` is the release's `--message`; `createdAt` is the manifest's ISO 8601 time. `critical` is always `false` for now. |
+| `pendingUpdate` | The update this runtime downloaded and staged, as `{ id, message?, critical, createdAt }`, or `null`. `message` is the release's `--message`; `createdAt` is the manifest's ISO 8601 time. `critical` is `true` when this update, or one it replaced in this runtime, was published with `--critical`. |
 | `pendingRollback` | `true` after the server told the device to go back to the embedded bundle while an update runs. The next restart runs the embedded bundle. |
 | `lastCheckedAt` | Epoch milliseconds when the last check finished, or `null` before the first. |
 
@@ -226,6 +226,27 @@ function UpdateBanner() {
 `Torq.applyUpdate()` restarts when an update or a rollback is waiting and returns `true`; otherwise it returns `false` and nothing happens. It is `Torq.reload()` with a check in front, so it follows the same rule on an update's first run. Torq never restarts the app by itself: a restart loses what the person has not saved, and only your app knows a safe moment.
 
 **How often a check goes out.** One check runs at a time, and a second call while one runs gets that check's answer. Within 60 seconds of a check that never reached the server (`network`), or within 60 minutes of any other check, a call returns that check's answer without a request. The startup check counts. `lastCheckedAt` tells you when the answer is from, for "Checked 12 minutes ago". Check when the person asks, not on a timer or in a render loop: each check is one request to your Worker. See [Cost on the free tier](/docs/self-hosting-and-costs#cost-on-the-free-tier).
+
+### Show a critical update
+
+`torq publish --critical` marks a release in its signed manifest. Torq itself does nothing more with the mark: it never restarts the app. Your app reads `pendingUpdate.critical` and decides what to do:
+
+```tsx
+function CriticalUpdateGate() {
+  const { pendingUpdate } = useTorq()
+  if (!pendingUpdate?.critical) return null
+  return (
+    <Modal visible>
+      <Text>An important update is ready.</Text>
+      <Button title="Restart now" onPress={() => Torq.applyUpdate()} />
+    </Modal>
+  )
+}
+```
+
+`critical` lasts until the restart. If a critical update is staged and a newer update that is not critical replaces it in the same runtime, `critical` stays `true`, because the restart runs the newer update and the person should still be asked to restart. It goes back to `false` with the restart, since `pendingUpdate` is `null` then.
+
+**A device that skips a critical release never sees the mark.** The server offers a device the newest release it is eligible for, not each release in turn. If you publish a critical release and then a normal one before a device checks, that device gets the normal one and its `critical` is `false`. Publish the fix as critical too when it must reach everyone.
 
 Torq does not check when the app comes back to the foreground. See [Limitations](/docs/limitations#scope).
 

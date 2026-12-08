@@ -22,7 +22,7 @@ import {
   type TorqConfig,
 } from '../config'
 import type { Context } from '../context'
-import { CliError } from '../errors'
+import { CliError, HttpError } from '../errors'
 import { readHealth } from '../health'
 import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { describePin } from './pin'
@@ -32,6 +32,7 @@ export interface PublishOptions {
   channel?: string
   rollout: number
   message?: string
+  critical: boolean
   force: boolean
   dryRun: boolean
 }
@@ -45,6 +46,7 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
     channel: stringOption(parsed.values.channel),
     rollout: intOption(parsed.values.rollout, 'rollout', 1, 100) ?? 100,
     message,
+    critical: parsed.values.critical === true,
     force: parsed.values.force === true,
     dryRun: isDoctor || parsed.values['dry-run'] === true,
   }
@@ -61,7 +63,20 @@ interface Built extends BuildResult {
 /** The framework this CLI publishes for. Torq 0.3 adds React Native; until then every release is NitroUI. */
 const FRAMEWORK = 'nitro-ui' as Framework
 
-function describe(built: Built): string[] {
+const TOO_OLD_FOR_CRITICAL =
+  'This server is too old for --critical. Run `torq deploy` to upgrade it (on Docker, then restart the container), then publish again.'
+
+/** An older server refuses the manifest before it stores anything, because its parser does not know the key. */
+function isUnknownCriticalField(error: unknown): boolean {
+  return (
+    error instanceof HttpError &&
+    error.status === 400 &&
+    error.code === 'invalid_request' &&
+    error.message.includes('manifest: unknown field "critical"')
+  )
+}
+
+function describe(built: Built, critical: boolean): string[] {
   const { requires } = built
   const reported = built.reported === null ? 'not checked (no server or admin token)' : built.reported ? 'yes' : 'no'
   return [
@@ -70,6 +85,7 @@ function describe(built: Built): string[] {
     `  reported by devices: ${reported}`,
     `  bytecode: ${built.bytecode.byteLength} bytes`,
     `  requires: ${requires.classes.length} classes, ${requires.images.length} images, ${requires.fonts.length} fonts`,
+    ...(critical ? ['  critical: yes'] : []),
     ...requires.classes.map((c) => `    class ${c}`),
     ...requires.images.map((n) => `    image ${n}`),
     ...requires.fonts.map((n) => `    font ${n}`),
@@ -207,7 +223,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       : { problems: [], notes: [] }
 
   if (options.dryRun) {
-    for (const item of built) for (const line of describe(item)) ctx.out(line)
+    for (const item of built) for (const line of describe(item, options.critical)) ctx.out(line)
     for (const line of await describePin(root)) ctx.out(line)
     for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     if (config.signedAnswers === true && !api) {
@@ -252,16 +268,22 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       ...(FRAMEWORK !== 'nitro-ui' ? { framework: FRAMEWORK } : {}),
       createdAt: new Date().toISOString(),
       ...(options.message ? { message: options.message } : {}),
+      ...(options.critical ? { critical: true as const } : {}),
     }
     const text = canonicalManifest(manifest)
     parseManifest(text)
     const signature = await signManifest(text, privatePem as string)
-    await (api as AdminApi).createRelease({
-      manifest: text,
-      signature,
-      bundle: item.bytecode,
-      rolloutPercent: options.rollout,
-    })
+    try {
+      await (api as AdminApi).createRelease({
+        manifest: text,
+        signature,
+        bundle: item.bytecode,
+        rolloutPercent: options.rollout,
+      })
+    } catch (error) {
+      if (options.critical && isUnknownCriticalField(error)) throw new CliError(TOO_OLD_FOR_CRITICAL)
+      throw error
+    }
     ctx.out(`Published ${item.platform} release ${item.releaseId} (channel ${channel}, rollout ${options.rollout}%)`)
     if (item.reported === false)
       ctx.out('  warning: no device has reported this framework id; no device will receive it')

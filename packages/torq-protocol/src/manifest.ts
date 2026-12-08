@@ -22,6 +22,8 @@ export interface Manifest {
   requires: { classes: string[]; images: string[]; fonts: string[] }
   createdAt: string
   message?: string
+  /** Only ever `true`, and left out otherwise, so a manifest without it has the bytes it always had. */
+  critical?: true
 }
 
 const encoder = new TextEncoder()
@@ -126,6 +128,7 @@ export function parseManifest(text: string): Manifest {
       'requires',
       'createdAt',
       'message',
+      'critical',
     ],
     'manifest',
   )
@@ -168,6 +171,7 @@ export function parseManifest(text: string): Manifest {
   if (message !== undefined && (typeof message !== 'string' || message.length === 0 || message.length > MAX_MESSAGE)) {
     throw new ManifestError(`message must be 1 to ${MAX_MESSAGE} characters when present`)
   }
+  if (raw.critical !== undefined && raw.critical !== true) throw new ManifestError('critical must be true when present')
   // Every field is checked and no unknown one is allowed (above), so the parsed object is the manifest.
   return raw as unknown as Manifest
 }

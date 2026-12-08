@@ -89,13 +89,14 @@ export const COMMANDS = {
   },
   publish: {
     usage:
-      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--force] [--dry-run]',
+      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--force] [--dry-run]',
     summary: 'Build, sign and upload an update',
     options: {
       platform,
       channel,
       rollout: { type: 'string' },
       message: { type: 'string' },
+      critical: { type: 'boolean' },
       force: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
     },
