@@ -80,9 +80,12 @@ The CLI signs only the key in your local `.torq/server-key.pub`. It never signs 
 ```text
 torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
              [--message <m>] [--critical] [--force] [--dry-run]
+torq publish --check [--platform ios|android|all] [--channel <c>] [--json]
 ```
 
 Builds, signs and uploads an update. See [Publishing](/docs/publishing).
+
+`--check` publishes nothing and never reads the private key. It exits 0 when every platform can take the code as an update, 10 when a platform needs a store build (no device has reported its framework id), and 1 when it could not answer. `--json` prints one object with `result`, `platforms` and `error`. `--rollout`, `--message` and `--critical` are ignored with it; `--force` and `--dry-run` are refused. See [Check before you publish](/docs/publishing#check-before-you-publish).
 
 `--critical` marks the release as critical in its signed manifest (see [Critical releases](/docs/publishing#critical-releases)). It needs a server upgraded with `torq deploy`: an older server refuses the upload, and the CLI says so. `--dry-run` prints `critical: yes` for each platform when it is set.
 

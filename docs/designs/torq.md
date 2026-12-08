@@ -1631,6 +1631,17 @@ an app set up before 0.2 has neither.
     `.env` and stops: "Copy the folder, restart, then run `torq keys certify`".
 *   `torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
     [--message <m>] [--critical] [--force] [--dry-run]`.
+*   `torq publish --check [--platform ios|android|all] [--channel <c>] [--json]`:
+    builds each platform, reads `/v1/admin/binaries` and runs the signed-answer
+    rules, without the signing key, and signs and uploads nothing. It exits 0
+    when every platform can take the code as an update, 10 when a platform needs
+    a store build (no device of the app and platform has reported the framework
+    id), and 1 when it cannot answer (no server or credential, a network or
+    server error, a failed build, a signed-answer problem). 1 overrides 10.
+    `--json` prints one object with `result`, `platforms` and `error`.
+    `--rollout`, `--message` and `--critical` are ignored; `--force` and
+    `--dry-run` with it are usage errors. Details in
+    [labels-check-reports.md](labels-check-reports.md).
 *   `torq doctor`: same as `torq publish --dry-run`. It also prints
     `framework pin:` current, missing, not imported by the entry, or stale (the
     `// pinned:` header names other versions than the installed ones).

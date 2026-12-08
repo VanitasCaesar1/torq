@@ -6,6 +6,11 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+### Added
+
+- Server: every release gets a label (`v1`, `v2`, ...), counted per app, platform and channel. The admin and console APIs, `torq insights` rows, the launch answer (`label` and `currentLabel`, signed on protocol v2), alert text (`myapp · ios · production · v13`) and the webhook item carry it. It needs `torq deploy`, which numbers the existing releases (#103)
+- CLI: `torq publish --check` says whether the code can ship as an update without publishing or reading the signing key: exit 0 when it can, 10 when a platform needs a store build, 1 when it could not answer, and `--json` prints the result (#106)
+
 ## 0.3.0 - 2026-12-08
 
 ### Added
@@ -14,7 +19,6 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - SDK: `useTorq()` reports `status`, `pendingUpdate`, `pendingRollback` and `lastCheckedAt`; `Torq.checkForUpdate()` runs the update check on demand (at most once an hour, once a minute after a network failure); `Torq.applyUpdate()` restarts into a waiting update or rollback. They need only the new JavaScript, so apps built with 0.2.x get them from an update (#97)
 - SDK: `<TorqProvider waitOnLaunch={ms} fallback={...}>` holds the app for up to `ms` milliseconds (at most 10,000) at launch and restarts into an update or rollback that arrives in that time. It is off by default, and the restarted runtime does not wait again. The 5-second health window starts when the children first render, so it does not count the wait (#98)
 - CLI: `torq publish --critical` marks a release in its signed manifest, `torq releases` shows `, critical` after its state, and `useTorq().pendingUpdate.critical` is `true` for it until the restart. It needs a server upgraded with `torq deploy`; the app decides what to do with the mark (#99)
-- Server: every release gets a label (`v1`, `v2`, ...), counted per app, platform and channel. The admin and console APIs, `torq insights` rows, the launch answer (`label` and `currentLabel`, signed on protocol v2), alert text (`myapp · ios · production · v13`) and the webhook item carry it. It needs `torq deploy`, which numbers the existing releases (#103)
 
 ### Changed
 

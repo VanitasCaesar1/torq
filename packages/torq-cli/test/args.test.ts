@@ -26,6 +26,8 @@ describe('parseCommand', () => {
       critical: true,
       force: true,
       dryRun: true,
+      check: false,
+      json: false,
     })
   })
 
