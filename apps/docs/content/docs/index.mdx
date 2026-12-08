@@ -7,8 +7,8 @@ Torq ships JavaScript-only updates to NitroUI apps without a store release, and 
 
 ## Before you start
 
-- A NitroUI 0.3.x app.
-- A Cloudflare account with R2 enabled.
+- A NitroUI 0.3.x app. Its iOS build needs Xcode 27, because the Swift package NitroUI 0.3 generates uses Swift tools 6.4.
+- A Cloudflare account with R2 enabled. To run the server on your own host instead, see [Self-hosting on Docker](/docs/self-hosting-docker).
 - Bun 1.4 or later, on macOS with Apple Silicon or on Linux x64.
 - `bunx wrangler@4.170.0 login` done.
 
@@ -33,7 +33,7 @@ bun add -d torq-cli
 bunx torq init
 ```
 
-This writes `torq.json` and a P-256 signing key in `.torq/`, and adds `.torq/` to `.gitignore`. Back the key up or keep it in your CI secrets: updates can only be signed with it.
+This writes `torq.json` and two P-256 signing keys in `.torq/`, a primary and a backup, and adds `.torq/` to `.gitignore`. Back both up or keep them in your CI secrets: updates can only be signed with them.
 
 </Step>
 <Step>
@@ -44,7 +44,15 @@ This writes `torq.json` and a P-256 signing key in `.torq/`, and adds `.torq/` t
 bunx torq deploy
 ```
 
-This creates the database, the bucket and two Workers (one for devices, one for the console) in your Cloudflare account, and prints one config block for `Info.plist` and one for `AndroidManifest.xml`, filled with the server URL, app id, channel and public key.
+This creates the database, the bucket and two Workers (one for devices, one for the console) in your Cloudflare account, and the server key that signs launch answers. It prints one config block for `Info.plist` and one for `AndroidManifest.xml`, filled with the server URL, app id, channel, public keys and the signed-answers settings.
+
+Then make yourself the console's owner:
+
+```sh
+bunx torq console claim
+```
+
+See [Console](/docs/console).
 
 </Step>
 <Step>

@@ -12,6 +12,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - Console: the favicon gets a red dot while an alert is open (#90)
 - Console: the channel table shows an Alert badge for a release with an open alert, and the release page shows its Hermes bytecode version (#88)
 - Console: a copy button beside release and framework ids in the channel table, Projects rows, Settings → Audit and Binaries (#87)
+- README and docs: Xcode 27 for NitroUI 0.3's iOS build, the Docker target, the console, feedback and announcements, and the 0.2 verification runs (#92)
 
 ### Fixed
 

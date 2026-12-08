@@ -14,7 +14,7 @@
   <a href="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml"><img src="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/package/torq-cli"><img src="https://img.shields.io/npm/v/torq-cli?label=torq-cli" alt="torq-cli on npm"></a>
   <a href="https://www.npmjs.com/package/nitro-ui-torq"><img src="https://img.shields.io/npm/v/nitro-ui-torq?label=nitro-ui-torq" alt="nitro-ui-torq on npm"></a>
-  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-138%2F138%20passing-brightgreen" alt="End-to-end checks: 138 of 138 passing"></a>
+  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-198%2F198%20passing-brightgreen" alt="End-to-end checks: 198 of 198 passing"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -43,11 +43,13 @@ bunx torq publish --rollout 10
 
 | | |
 | --- | --- |
-| **Signed end to end** | Every bundle is signed with your ECDSA P-256 key. A device runs it only after checking the signature, the SHA-256, the Hermes bytecode version and the framework id, for its own app, platform and channel. |
+| **Signed end to end** | Every bundle is signed with your ECDSA P-256 key. A device runs it only after checking the signature, the SHA-256, the Hermes bytecode version and the framework id, for its own app, platform and channel. The server signs its launch answers too, so a binary built with signed answers ignores a forged rollback or a replayed update. |
 | **Rolls itself back** | An update that throws, or dies before it has run 5 seconds, goes back to the last good bundle, and that device never retries it. Failures come back with a reason: `load_error`, `js_error`, `not_marked`. |
 | **Rollouts you control** | Start at 10%, raise, pause, stop. Raising only adds devices, so nobody flips between versions. `torq rollback` returns everyone to a release or to the embedded bundle. |
 | **Health you can read** | `torq insights` prints downloads, healthy launches, failures and their reasons, failure rate and adoption, per release and per day. |
-| **You own all of it** | Torq hosts nothing. One command deploys a Worker, a D1 database and an R2 bucket to your Cloudflare account. The free tier covers about 25,000 daily active devices on a release day; Workers Paid ($5 a month) goes far past that. |
+| **A console for your team** | A web console with passkey sign-in shows each release, its health and its alerts, and lets members pause, raise, stop or roll back. Background checks open an alert when a release fails too often, and notify Slack, Discord, a webhook or email. |
+| **Hear from your users** | People can send feedback from the app with a screenshot, and your team replies from the console. Announcements reach the app through the launch answer, with a hook and an optional banner. |
+| **You own all of it** | Torq hosts nothing. One command deploys two Workers, a D1 database and an R2 bucket to your Cloudflare account, or writes a Docker Compose folder for your own server. The free tier covers about 25,000 daily active devices on a release day; Workers Paid ($5 a month) goes far past that. |
 | **Open by design** | MIT licensed and typed end to end. The [design doc](docs/designs/torq.md) has a verification plan, and the [end-to-end harness](e2e/README.md) runs every part of it that needs no phone. |
 
 ## How it works
@@ -83,14 +85,16 @@ Four packages, one repo:
 
 ## Set up an existing app
 
-You need a NitroUI 0.3.x app, a Cloudflare account with R2 enabled, Bun 1.4 or later (macOS on Apple Silicon or Linux
-x64), and `bunx wrangler@4.170.0 login` done.
+You need a NitroUI 0.3.x app (its iOS build needs Xcode 27), a Cloudflare account with R2 enabled, Bun 1.4 or later
+(macOS on Apple Silicon or Linux x64), and `bunx wrangler@4.170.0 login` done. To run the server on your own host
+instead, see [Self-hosting on Docker](https://vanitascaesar1.github.io/torq/docs/self-hosting-docker/).
 
 1. `bun add nitro-ui-torq` and `bun add -d torq-cli`.
 2. `bunx torq init` writes `torq.json`, a primary and a backup signing key in `.torq/` (ignored by git), and the
    framework pin.
-3. `bunx torq deploy` creates the database, bucket and two Workers (device and console), then prints a config block for `Info.plist` and one for
-   `AndroidManifest.xml`.
+3. `bunx torq deploy` creates the database, bucket and two Workers (device and console) and the server's signing key,
+   then prints a config block for `Info.plist` and one for `AndroidManifest.xml`. `bunx torq console claim` makes you
+   the console's owner.
 4. Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change `MainActivity` to extend
    `TorqActivity`, and wrap the root component in `<TorqProvider>`.
 5. Ship a store build and launch it once, so the server knows its framework id.
@@ -102,48 +106,50 @@ step in full.
 ## Verified
 
 Version 0.2.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
-and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). The tests, the end-to-end harness and the pack
-smoke run on every change. The simulator, emulator and Cloudflare runs below were made with 0.1.0, before signed launch
-answers; they have not been repeated for 0.2.0.
+and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). Its iOS module does not compile in an app
+([#86](https://github.com/VanitasCaesar1/torq/pull/86)); 0.2.1 has the fix. The tests, the end-to-end harness, the pack
+smoke and a Release build of an Android app with the packed module run in CI on every change.
 
-- Unit tests for `torq-protocol`, `torq-server` (Workers runtime), `torq-cli`
-  and `nitro-ui-torq`, plus the Swift (XCTest) and Kotlin (JVM) tests of the
-  native store and verification code. CI runs them on Linux and macOS.
-- The end-to-end harness (`bun run e2e`): 198 of 198 checks against the built
-  Worker under `wrangler dev --local`, the real `torq` CLI on a fresh
-  `create-nitro-ui@0.3.0` app, and the Swift and Kotlin native code driven by
-  the client's launch JavaScript. See [e2e/RESULTS.md](e2e/RESULTS.md). It
-  models the app host and lifecycle; it is not a phone.
-- Packing: `bun run smoke:pack` installs both tarballs into a fresh NitroUI app
-  and runs typecheck, `nitro-ui prepare`, `torq init`, `doctor` and
-  `publish --dry-run` for both platforms.
-- With 0.1.0: iOS Simulator, Release build of a `create-nitro-ui@0.3.0` app with the packed
-  tarballs and a local server: embedded launch, update downloaded and run on the
-  next launch, a failing update falling back to the previous release, and
-  `rollback`, `rollback --to` and `rollback --embedded`.
-- With 0.1.0: a real Cloudflare account. `torq deploy` from the published tarballs created
-  the D1 database and R2 bucket, applied migrations and deployed the Worker.
-  Against it, `publish` refused an unseen framework id, a launch registered the
-  binary, a published update was served with a valid signature and a bundle
-  whose SHA-256 matched, insights counted the applied and active events, the
-  admin API refused a request without the token, and `rollback --embedded`
-  sent devices back to the embedded bundle.
-- Installing `torq-cli@0.1.0` and `nitro-ui-torq@0.1.0` from npm into a fresh
-  `create-nitro-ui@0.3.0` app: typecheck, `torq init`, `doctor` and
-  `nitro-ui prepare` pass.
-- Android Emulator (API 36, arm64), Release APK of a `create-nitro-ui@0.3.0`
-  app built with `torq-cli@0.1.0` and `nitro-ui-torq@0.1.0` from npm, talking to
-  the real Cloudflare server: embedded launch, an update downloaded and run on
-  the next launch, a crashing update falling back to the previous release (the
-  server counted it as `js_error`), `rollback --to` and `rollback --embedded`.
-  Adding `TorqProvider` and `useTorq` kept the framework id, as `torq pin`
-  intends.
+- Unit tests for `torq-protocol`, `torq-server` (on the Workers runtime and on Bun), `torq-cli`, the console and
+  `nitro-ui-torq`, plus the Swift (XCTest) and Kotlin (JVM) tests of the native store and verification code.
+- The end-to-end harness (`bun run e2e`): 198 of 198 checks against the built Workers under `wrangler dev --local`,
+  the real `torq` CLI on a fresh `create-nitro-ui@0.3.0` app, and the Swift and Kotlin native code driven by the
+  client's launch JavaScript. See [e2e/RESULTS.md](e2e/RESULTS.md). It models the app host and lifecycle; it is not a
+  phone.
+- Packing: `bun run smoke:pack` installs both tarballs into a fresh NitroUI app and runs typecheck,
+  `nitro-ui prepare`, `torq init`, `doctor`, `publish --dry-run` for both platforms and the Docker deploy target.
+  `--native ios|android` also makes the client-setup changes and compiles a Release build; CI runs Android, and the
+  iOS build is a release step on a Mac with Xcode 27.
 
-Not verified yet: a physical iPhone or Android phone.
+On 8 December 2026, with the 0.2.0 packages from npm (and the iOS fix):
+
+- A real Cloudflare account: `torq deploy` created the database, bucket, both Workers and the server key, and
+  certified the app. `publish` refused a framework id no device had reported.
+- iOS Simulator, Release build, against that server:
+  - an update downloaded under a signed answer and ran on the next launch;
+  - a crashing update went back to the last good one and was counted as `js_error`;
+  - `rollback`, `rollback --to` and `rollback --embedded` worked, and a failed update was never retried.
+- Signed answers on that build:
+  - a proxy forged a rollback answer that kept the real signature, and the device ignored it with `bad_signature`;
+  - an unsigned answer was ignored with `unsigned`;
+  - after `torq keys rotate-server`, the device took the new key on its first launch and ran a later update.
+- Announcements showed in the app's banner. Feedback arrived with a screenshot taken on the device, and the reply
+  showed in the app.
+- Upgrading a 0.1.0 deployment: its release survived `torq deploy`, 0.1.0 binaries got the old answer format, and new
+  binaries got signed answers.
+- Docker: the published server image ran with `docker compose up` behind Caddy on HTTPS. Its answers verified, a
+  tampered answer failed with the right reason, and a bundle downloaded with a matching SHA-256.
+- Android: a Release APK with the 0.2.0 module builds.
+
+With 0.1.0, an Android Emulator (API 36, arm64) Release APK against a real Cloudflare server ran an update, fell back
+from a crashing one (counted as `js_error`), and followed `rollback --to` and `rollback --embedded`.
+
+Not verified yet: a physical iPhone or Android phone, and the 0.2 Android run on an emulator.
 
 ## What Torq does not do
 
-It ships JavaScript only: no native code and no new assets. It supports NitroUI 0.3.x and deploys to Cloudflare only.
+It ships JavaScript only: no native code and no new assets. It supports NitroUI 0.3.x, and its server runs on Cloudflare
+or in Docker.
 Launch answers are signed only for binaries built with signed answers; older binaries trust whoever can intercept
 the connection to stop updates or send devices back to the embedded bundle, though never to run unsigned code. Every limit and risk is listed in
 [Limitations](https://vanitascaesar1.github.io/torq/docs/limitations/), because you should know them before you rely
@@ -152,7 +158,8 @@ on it.
 ## Documentation
 
 - [Website and docs](https://vanitascaesar1.github.io/torq/): getting started, client setup, publishing, framework
-  pin, rollouts and rollbacks, insights, self-hosting and costs, how it works, CLI reference and limitations. Also as
+  pin, rollouts and rollbacks, insights, the console, checks and notifications, feedback, self-hosting and costs,
+  self-hosting on Docker, how it works, CLI reference and limitations. Also as
   [llms.txt](https://vanitascaesar1.github.io/torq/llms.txt) for coding agents.
 - [docs/designs/torq.md](docs/designs/torq.md): the design, with the verification plan.
 - [e2e/README.md](e2e/README.md) and [e2e/RESULTS.md](e2e/RESULTS.md): the end-to-end harness and its latest results.

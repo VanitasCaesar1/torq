@@ -62,8 +62,9 @@ function Why() {
     },
     {
       icon: 'cloud',
-      title: 'Your Cloudflare account',
-      detail: 'Torq hosts nothing. The free tier covers about 25,000 daily active devices on a release day.',
+      title: 'Your own server',
+      detail:
+        'Torq hosts nothing. It runs on your Cloudflare account, where the free tier covers about 25,000 daily active devices on a release day, or in Docker on your own host.',
     },
   ] satisfies { icon: Parameters<typeof ReasonIcon>[0]['name']; title: string; detail: ReactNode }[]
   return (
@@ -71,7 +72,7 @@ function Why() {
       <div className={`${styles.col} ${styles.sectionTop}`}>
         <div className={styles.featureHead}>
           <h2>Everything a release needs</h2>
-          <p>Signing, staged rollouts, rollback and counts, deployed to your own Cloudflare account.</p>
+          <p>Signing, staged rollouts, rollback and counts, deployed to your own Cloudflare account or server.</p>
         </div>
         <div className={`${styles.ruled} ${styles.three}`}>
           {reasons.map((reason) => (
@@ -93,7 +94,7 @@ const repo = 'https://github.com/VanitasCaesar1/torq'
 function Proof() {
   const facts = [
     {
-      figure: '138/138',
+      figure: '198/198',
       title: 'End-to-end checks pass',
       detail:
         'The built Worker, the real torq CLI on a fresh NitroUI app, and the Swift and Kotlin code that runs on devices.',
