@@ -60,9 +60,15 @@ jobs:
           set -eu
           docker run --detach --name torq-check --publish 8787:8787 --env TORQ_ADMIN_TOKEN=x --env TORQ_AUTH_SECRET=x \
             --env TORQ_PUBLIC_URL=https://localhost torq-server:check
-          body=$(curl --silent --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8787/v1/health)
-          echo "$body"
+          # The port accepts connections before the server listens, and curl's --retry does not retry a reset.
+          body=''
+          for _ in $(seq 30); do
+            if body=$(curl --silent --fail http://localhost:8787/v1/health); then break; fi
+            sleep 1
+          done
+          docker logs torq-check
           docker rm --force torq-check
+          echo "$body"
           if [ "$(echo "$body" | jq -r .version)" != "$VERSION" ]; then
             echo "::error::/v1/health does not report $VERSION"
             exit 1
