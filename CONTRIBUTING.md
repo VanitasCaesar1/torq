@@ -129,7 +129,8 @@ Both are generated, so change the script and run it again rather than editing th
 - **Logo:** `apps/docs/scripts/logo.py` outlines the wordmark from Saira Expanded Bold Italic and draws the O as a
   wheel. With a variant name it rewrites `apps/docs/components/logo.tsx`, `apps/docs/public/logo*.svg`,
   `assets/logo*.svg` and the favicon, `apps/docs/app/icon.svg`. Run `bun run format` afterwards. The script's
-  docstring lists the fonts and packages it needs.
+  docstring lists the fonts and packages it needs. The console keeps its own copies of the favicon: run
+  `bun scripts/favicon.ts --png` in `packages/torq-dashboard` after it (the script's header says what the PNGs need).
 - **Hero clip:** `apps/docs/scripts/car-loop.py` holds the car still on its wheels and joins the clip into a seamless
   loop, and `apps/docs/scripts/car-lines.py` traces it into line art. The source clip, its licence and the full recipe
   are in [apps/docs/public/video/README.md](apps/docs/public/video/README.md).

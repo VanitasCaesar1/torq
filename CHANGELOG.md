@@ -9,6 +9,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 ### Changed
 
 - Console: each inbox row shows its tags without opening the item, and the console API's items carry `tags` (`torq inbox --json` lists them) (#89)
+- Console: the favicon gets a red dot while an alert is open (#90)
 
 ### Fixed
 

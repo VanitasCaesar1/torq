@@ -2966,9 +2966,12 @@ Each of these is checked in review:
     *   pages are A4 with 16 mm margins.
 13. The document title leads with the open count while an alert is open: "(3) Inbox · Torq".
 14. The favicon:
-    *   there are two versions, the wheel, and the wheel with a 6 px critical dot at its top right;
-    *   they swap while any alert is open;
-    *   both are SVG, with a 32 px PNG fallback.
+    *   there are two versions, the wheel, and the wheel with a 6 px critical dot at its top right (on a 16 px icon);
+    *   they swap while any alert is open: the open inbox count has an alert in it, as the document title's does;
+    *   both are SVG, with a 32 px PNG fallback each (`icon.svg`, `icon-alert.svg`, `icon-32.png`, `icon-alert-32.png`);
+    *   `icon.svg` is the docs site's favicon unchanged, and `icon-alert.svg` is that file with one `<circle>` added in
+        `--tq-crit-fill`. `scripts/favicon.ts` writes both, and `bun run test` fails when they are out of date. The PNGs
+        are drawn from the SVGs by `scripts/favicon.ts --png`, never by hand.
 15. The theme is applied before the first paint, so the page never flashes the wrong theme:
     *   an inline script applies it;
     *   a Vite plugin hashes that script into the CSP in `_headers`, and the Docker server sends the same header.
