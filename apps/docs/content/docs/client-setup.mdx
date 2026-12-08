@@ -225,6 +225,8 @@ function UpdateBanner() {
 
 `Torq.applyUpdate()` restarts when an update or a rollback is waiting and returns `true`; otherwise it returns `false` and nothing happens. It is `Torq.reload()` with a check in front, so it follows the same rule on an update's first run. Torq never restarts the app by itself: a restart loses what the person has not saved, and only your app knows a safe moment.
 
+The restart is quick. On the iOS Simulator (iPhone 17 Pro, iOS 26.5, a Release build of the `create-nitro-ui@0.3.0` app), the time from the `applyUpdate()` call to the update's first render was 22 ms. Only the JavaScript runtime restarts; the app's process keeps running. It has not been measured on Android or on a phone.
+
 **How often a check goes out.** One check runs at a time, and a second call while one runs gets that check's answer. Within 60 seconds of a check that never reached the server (`network`), or within 60 minutes of any other check, a call returns that check's answer without a request. The startup check counts. `lastCheckedAt` tells you when the answer is from, for "Checked 12 minutes ago". Check when the person asks, not on a timer or in a render loop: each check is one request to your Worker. See [Cost on the free tier](/docs/self-hosting-and-costs#cost-on-the-free-tier).
 
 ### Show a critical update
