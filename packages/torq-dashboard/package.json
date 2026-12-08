@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "budget": "bun scripts/budget.ts",
     "tokens": "bun scripts/tokens-ts.ts",
-    "test": "bun scripts/tokens-ts.ts --check && bun scripts/logo.ts --check && bun scripts/check-tokens.ts && bun scripts/contrast.ts && bun scripts/palette.ts && bun scripts/lint-css.ts && bun test scripts src",
+    "test": "bun scripts/tokens-ts.ts --check && bun scripts/logo.ts --check && bun scripts/favicon.ts --check && bun scripts/check-tokens.ts && bun scripts/contrast.ts && bun scripts/palette.ts && bun scripts/lint-css.ts && bun test scripts src",
     "test:e2e": "playwright test",
     "test:e2e:update": "bun scripts/e2e-update.ts"
   },

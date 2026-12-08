@@ -12,6 +12,7 @@ import { shortId } from '@/lib/format'
 import type { AnnouncementSearch, NewAnnouncementSearch } from '@/lib/announcements'
 import { useInboxCount, type FeedbackSearch, type InboxSearch } from '@/lib/items'
 import { useOnline } from '@/lib/online'
+import { useFavicon } from '@/lib/favicon'
 import { OpenCountContext } from '@/lib/page'
 import { useCoarse } from '@/lib/platform'
 import { setShortcutsOn, useGlobalShortcuts, useShortcutsOn, type ShortcutAction } from '@/lib/shortcuts'
@@ -55,6 +56,7 @@ export function Layout({ children }: { children?: ReactNode }) {
   // The list is a view, so the switcher filters it in place. The form and one announcement are pages inside it.
   const announcementPage = onAnnouncements && path !== '/announcements'
   const inbox = useInboxCount(me.data !== undefined)
+  useFavicon(inbox.alert)
   // The release page's trail needs its project and channel, which only the release knows. Its page asks for the same
   // query, so this shares the answer.
   const release = useQuery({ ...releaseQuery(params.releaseId ?? ''), enabled: Boolean(params.releaseId) })
