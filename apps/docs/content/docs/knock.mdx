@@ -1,0 +1,193 @@
+---
+title: Send notifications to Knock
+description: "Forward Torq's alerts and feedback reports to Knock with a signed webhook target, so Knock's workflows and channels deliver them."
+---
+
+[Knock](https://knock.app) is a notification service. You build a workflow in it, with steps for email, SMS, push, chat apps such as Slack or an in-app feed, and Knock sends the messages to the recipients you set up there. If your team already gets its product notifications from Knock, you can route Torq's alerts through it too.
+
+Torq has no Knock code. It uses the [webhook target](/docs/checks-and-notifications#webhooks) it already has: a signed JSON `POST` to a URL you choose. This page shows two ways to point that URL at Knock, and which one to pick.
+
+## Pick a route
+
+| | A. Relay Worker (recommended) | B. Knock custom source |
+| --- | --- | --- |
+| What receives Torq's `POST` | A small Worker you deploy | A URL Knock gives you |
+| Checks `X-Torq-Signature` | Yes, in the Worker | No. See [Route B](#route-b-a-knock-custom-source) |
+| Who gets the message | Recipients you set in the Worker | Recipients must come from a field in the payload, and Torq sends none |
+| Extra code to run | About 45 lines | None |
+
+Route A is the one to use. It checks the signature before anything reaches Knock, so a stranger who finds your Worker's address cannot start your workflow.
+
+## What you need
+
+- A Knock account, with a workflow that has at least one channel step, and the users or objects it should notify.
+- An environment's secret API key from Knock's [API keys page](https://docs.knock.app/developer-tools/api-keys) (it starts with `sk_`). Start with your development environment.
+- Torq's [console](/docs/console), and an owner role in it. Only owners add targets.
+
+## Route A: a relay Worker
+
+The Worker receives Torq's webhook, checks the signature, and calls Knock's [trigger workflow](https://docs.knock.app/api-reference/workflows/trigger) endpoint, `POST https://api.knock.app/v1/workflows/{key}/trigger`, with your secret key as a Bearer token.
+
+### 1. Deploy the Worker
+
+Make a folder with these two files.
+
+`wrangler.jsonc`:
+
+```jsonc
+{
+  "name": "torq-knock-relay",
+  "main": "index.js",
+  "compatibility_date": "2026-11-01",
+  "vars": {
+    // The key of your workflow, as Knock shows it.
+    "KNOCK_WORKFLOW": "torq-alert",
+    // Who to notify: user ids, or objects as { "id": "...", "collection": "..." }.
+    "KNOCK_RECIPIENTS": "[\"oncall\"]"
+  }
+}
+```
+
+`index.js`:
+
+```js
+// Checks Torq's X-Torq-Signature, then starts a Knock workflow for the notice.
+// Settings: TORQ_WEBHOOK_SECRET (the whsec_ text), KNOCK_API_KEY (an sk_ key), KNOCK_WORKFLOW (the workflow's key),
+// KNOCK_RECIPIENTS (JSON, for example ["oncall"]).
+const TOLERANCE_SECONDS = 300
+const encoder = new TextEncoder()
+
+const hex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+
+async function verified(header, rawBody, secret) {
+  const parts = Object.fromEntries((header ?? '').split(',').map((part) => part.trim().split('=')))
+  const { t, v1 } = parts
+  if (!t || !v1 || Math.abs(Date.now() / 1000 - Number(t)) > TOLERANCE_SECONDS) return false
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+  ])
+  const expected = hex(await crypto.subtle.sign('HMAC', key, encoder.encode(`${t}.${rawBody}`)))
+  // Compare the two hex strings without stopping at the first difference.
+  if (v1.length !== expected.length) return false
+  let diff = 0
+  for (let i = 0; i < expected.length; i++) diff |= v1.charCodeAt(i) ^ expected.charCodeAt(i)
+  return diff === 0
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method !== 'POST') return new Response('POST only', { status: 405 })
+    // Without the secret every signature would be checked against an empty key, so refuse instead.
+    if (!env.TORQ_WEBHOOK_SECRET) return new Response('TORQ_WEBHOOK_SECRET is not set', { status: 500 })
+    const rawBody = await request.text()
+    if (!(await verified(request.headers.get('x-torq-signature'), rawBody, env.TORQ_WEBHOOK_SECRET))) {
+      return new Response('bad signature', { status: 401 })
+    }
+    const { type, deployment, sentAt, item } = JSON.parse(rawBody)
+    const url = `https://api.knock.app/v1/workflows/${encodeURIComponent(env.KNOCK_WORKFLOW)}/trigger`
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.KNOCK_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        recipients: JSON.parse(env.KNOCK_RECIPIENTS),
+        data: { type, deployment, sentAt, ...item },
+      }),
+    })
+    // Any non-2xx answer makes Torq retry later. Say why without echoing Knock's answer.
+    return new Response(response.ok ? 'ok' : 'knock refused', { status: response.ok ? 200 : 502 })
+  },
+}
+```
+
+Deploy it, and store your Knock key as a secret:
+
+```sh
+bunx wrangler@4.170.0 deploy
+bunx wrangler@4.170.0 secret put KNOCK_API_KEY
+```
+
+`deploy` prints the Worker's address, such as `https://torq-knock-relay.<your-subdomain>.workers.dev`. Until you set `TORQ_WEBHOOK_SECRET` in step 3, the Worker answers 500 to everything.
+
+What the Worker sends Knock: `recipients` from your setting, and `data` holding `type`, `deployment` and `sentAt` from the webhook body with every field of its `item` beside them. The [fields](#the-fields-your-templates-get) below say what each one is.
+
+### 2. Add the webhook target in Torq
+
+In the console, open **Settings → Notifications** and choose **Add target…**.
+
+1. Pick **Webhook**, give it a name such as `knock`, and paste the Worker's address.
+2. Under **Sends**, leave **Alerts** on. Turn on **Feedback reports** if you want those in Knock too. Reminders are never sent.
+3. Choose **Add target**. The dialog shows the signing secret once, starting with `whsec_`. Copy it, then press **Done**. Torq keeps no copy.
+
+The same call is `POST /v1/dash/alert-targets` with `{ "kind": "webhook", "name": "knock", "url": "...", "severities": ["alert"] }`. See [Notifications](/docs/checks-and-notifications#notifications).
+
+### 3. Give the Worker the secret
+
+Paste the whole `whsec_…` text, `whsec_` included. It is the HMAC key.
+
+```sh
+bunx wrangler@4.170.0 secret put TORQ_WEBHOOK_SECRET
+```
+
+### 4. Build the workflow in Knock
+
+Make a workflow with the key you put in `KNOCK_WORKFLOW`, add a channel step, and write the template from the [fields](#the-fields-your-templates-get) below, for example `{{ data.title }}` and `{{ data.url }}`. [Commit](https://docs.knock.app/version-control/commits) the workflow to the environment whose secret key you stored: Knock does not run a workflow through the API until it is committed there, and an `Inactive` workflow answers with a `workflow_inactive` error. Every recipient in `KNOCK_RECIPIENTS` must exist in Knock already, as a user or an object.
+
+A Knock object can stand for a group: Knock sends to the object's subscribers. See [Triggering workflows via the API](https://docs.knock.app/send-notifications/triggering-workflows/api) for the recipient forms the endpoint takes.
+
+## Route B: a Knock custom source
+
+Knock can receive a webhook itself with a [custom source](https://docs.knock.app/integrations/sources/custom) and map each event to an action, such as triggering a workflow. There is no Worker to run. The cost is that you cannot check Torq's signature, and Torq's payload has no recipient. Read both before you choose it.
+
+1. In Knock, open **Platform** → **Sources**, pick the **Custom HTTP** template and create the source. Copy the event ingestion URL from the setup wizard.
+2. Keep the event type path at its default, `body.type`. Torq's body has `"type": "torq.item"`, so Knock sees events named `torq.item`, and `torq.test` for Send test.
+3. In Torq, add a Webhook target as in step 2 above, with Knock's URL as the link.
+4. Press **Send test** in Torq. The `torq.test` event appears under the source's events.
+5. Open the `torq.item` event type and choose **Create action mapping**. Choose the trigger workflow action, pick your workflow, and map payload fields to its parameters. Paths follow the body: `item.title` for the title, and for example `item.url` and `item.appId` for the data your template uses. Knock's mapping example maps one payload field to **Recipients**.
+
+What Knock's docs say, and what they leave open:
+
+- **The signature.** A custom source can run a script on every request. The script gets `vars`, `body`, `rawBody` and `headers`, and returns an object with a `verified` boolean. With **Enforce verification** on, Knock answers 401 when `verified` is false. The example in Knock's docs calls a `verifySignature` function it does not define, and the docs do not list which crypto functions the script can use. So whether a script can compute Torq's HMAC-SHA256 is not documented, and this page does not claim it can. With the toggle off, anyone who learns the source's URL can fire your mappings. If you cannot confirm the script can verify, use Route A.
+- **The recipient.** Torq sends no field that names a person to notify. The custom source page shows **Recipients** mapped from a payload path, and does not show a fixed value there. The nearest field is `item.appId`, which would work only if you create a Knock user whose id is the app id. Route A sets the recipients in its own settings instead.
+- **Duplicates.** Torq retries a failed send and sends an unacknowledged alert again every 24 hours. Knock's idempotency check needs a unique event id in the payload, which Torq's body does not have.
+
+## The fields your templates get
+
+With Route A, a template reads the webhook's fields as `data.<name>`. With Route B, a field is under `item` in the payload and goes where you map it. A field that is `null` in Torq is `null` in Knock.
+
+| Field | What it is |
+| --- | --- |
+| `type` | `torq.item` for an item, `torq.test` for Send test. |
+| `deployment` | The deployment's name. |
+| `sentAt` | When this message was sent, as an ISO time. A retry has a later one. |
+| `appId`, `platform`, `channel` | The app, `ios` or `android`, and the channel. `appId` is `*` for an item about the whole deployment, and `platform` and `channel` are `null` when the item has none. |
+| `number` | The item's number in its app. |
+| `kind` | `failure_rate`, `regression`, `no_healthy_launches`, `server_outdated`, `server_keys` or `feedback`. |
+| `severity` | `alert` or `report`. |
+| `state` | `open`, `acknowledged` or `resolved`. |
+| `title` | One line, such as "Failure rate is above 5%". It can quote text a device or an app user sent, so a template must not treat it as markup. |
+| `releaseId` | The release the item is about, or `null`. |
+| `url` | The item in the console. `null` until an owner has added a target through the console. |
+| `pauseUrl` | Opens the Pause confirmation. Only on an alert about a release that is rolling out. It changes nothing by itself. |
+| `firstAt`, `lastAt` | When the item was first seen and last updated. |
+| `detail` | The numbers behind the item, or `null`. For `failure_rate` it holds `failed`, `n`, `rate`, `lower` and `threshold`. |
+
+`detail` differs by kind. The message each kind sends to Slack shows which keys it has: see [What a message says](/docs/checks-and-notifications#what-a-message-says). A newer server may add a `label` to the item. Servers before 0.4.0 do not send one, so a template should not need it.
+
+Send test uses `appId` `*`, `number` 0, `kind` `test`, the title "Test message" and `detail` `null`.
+
+## Try it
+
+Press **Send test** on the target in **Settings → Notifications**. Torq sends a `torq.test` webhook, and the toast says "Test sent to knock." when the other side answers with a 2xx. A test creates no item and no audit row.
+
+- **Route A.** Knock starts the workflow for your recipients, and you should see the message on the channel. The Worker answers 401 for a wrong secret, 500 if `TORQ_WEBHOOK_SECRET` is missing, and 502 when Knock refuses the call. Torq shows these as `answered 401`, `answered 500` and `answered 502`. Check the Worker's logs and the workflow's run in Knock.
+- **Route B.** Look for the event in the source's logs, and the action's result in its action log.
+
+Then open an alert in the console if you have one, or wait for the next real one, and check that `url` opens the item.
+
+## Limits
+
+- **Retries.** Torq tries a failed message again on later runs, at least 15, 30, 60 and 120 minutes after the first try, then gives up. After 4 failures the target shows `last_error`. See [Delivery and retries](/docs/checks-and-notifications#delivery-and-retries). Route A answers 2xx only once Knock has accepted the trigger, so a Knock outage becomes a Torq retry.
+- **No delivery reports.** A 2xx answer from the Worker or from Knock means the trigger or the event was accepted. Torq never learns whether Knock then sent the message, or whether anyone received it. Knock's own message logs show that.
+- **A late answer can double a message.** Torq waits 5 seconds. If Knock accepted the trigger but the answer came late, Torq counts a failure and sends it again, and Route A has no idempotency key to stop a second run.
+- **Keys.** The Worker holds your Knock secret key. It can run any request in that Knock environment, so keep it a Worker secret, never a `vars` entry, and rotate it from Knock's API keys page if it leaks.
+- **Torq's own limits stand.** At most 20 messages go out per run, and the link in a target must be `https:` to a public host.
