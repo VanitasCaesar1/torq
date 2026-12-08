@@ -27,6 +27,65 @@ Adoption uses yesterday because today is incomplete. With `--days 1` the window 
 
 If many launches end before the 5 second health check with no JavaScript error caught (`not_marked`), insights prints a warning with the `hook_not_run` count on the embedded bundle. Either the update crashes early or `TorqProvider` is not running; test the release on a device before raising the rollout.
 
+## Gate CI on update health
+
+`--fail-if` makes `torq insights` exit with code 2 when a release is unhealthy, so a CI job can stop there.
+
+```sh
+bunx torq insights --channel production --release "$RELEASE" \
+  --fail-if 'failure-rate>5' --fail-if 'failed>20'
+```
+
+- `failure-rate>N` compares the failure rate in the table, as a percentage, with `N` (`5` or `2.5`). It is the same number, so `incompatible` is left out.
+- `failed>N` compares the count of failed launches in the window with `N`. It leaves out `incompatible` too.
+- Repeat `--fail-if` for more than one condition. The gate trips when any of them is met.
+- Quote each condition. The shell reads an unquoted `>` as a redirect.
+- `--release <id>` checks one release. Without it, every release in the window is checked, on the selected platforms and channel, including releases you already stopped or rolled back: a bad one keeps tripping the gate until it is older than `--days`. The embedded bundle is never checked.
+- `--min-launches <n>` (default 50) protects against a small sample: a release with fewer launches than `n`, counted as applied plus failed, is reported as "too few launches" and never trips. One failure in two launches is 50% and means little. A release nobody has launched yet is the same, so a job that runs right after `torq publish` passes. Run the gate later, once devices have launched the update.
+
+The output is the normal output followed by one line for each release that tripped, or had too few launches to check:
+
+```text
+gate: ios 0193c2a0-7d3e-7c1a-9b0e-5f6a8d2c4e11: failure-rate>5 (measured 8.00% of 100 launches)
+```
+
+The exit code is 0 when no condition is met, 2 when one is, and 1 for an error such as a condition that cannot be read. With `--json`, the output has a `gate` object with the `conditions`, `minLaunches`, `tripped` and, for each release, its `platform`, `releaseId`, `launches`, `status` (`ok`, `tripped` or `too_few_launches`) and the conditions that `tripped` with their measured `value`. Nothing is printed besides the JSON.
+
+`torq publish` has no `--json`. It prints `Published ios release <id> (channel ...)` for each platform, and a release id belongs to one platform. This GitHub Actions step publishes iOS and keeps the id:
+
+```yaml
+- id: publish
+  run: |
+    set -o pipefail
+    bunx torq publish --platform ios --channel production | tee publish.log
+    echo "release=$(sed -n 's/^Published ios release \([^ ]*\) .*/\1/p' publish.log)" >> "$GITHUB_OUTPUT"
+  env:
+    TORQ_ADMIN_TOKEN: ${{ secrets.TORQ_ADMIN_TOKEN }}
+```
+
+`set -o pipefail` keeps a failed publish from passing through `tee`.
+
+Devices need time to launch the update, so run the gate later, not in the same job. This workflow is started by hand, or by a later job, with the release id the `publish` step printed:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        required: true
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bunx torq insights --platform ios --channel production --release "$RELEASE" \
+            --fail-if 'failure-rate>5' --fail-if 'failed>20'
+        env:
+          TORQ_ADMIN_TOKEN: ${{ secrets.TORQ_ADMIN_TOKEN }}
+          RELEASE: ${{ inputs.release }}
+```
+
 ## What each metric tells you
 
 All counts are lower bounds. A device that crashes and is never reopened never reports, so failure rates read low. If the response to a launch request is lost after the server counted the events, the device sends them again and they are counted twice, so counts can read slightly high. Treat small differences as noise.

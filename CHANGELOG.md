@@ -6,6 +6,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+### Added
+
+- CLI: torq insights --fail-if exits non-zero when a release is unhealthy, for CI gates (#96)
+
 ### Changed
 
 - Docs site: a changelog page built from CHANGELOG.md, linked from the hero and the docs sidebar (#94)
