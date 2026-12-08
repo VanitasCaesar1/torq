@@ -86,9 +86,21 @@ interface LaunchAnswer {
   eventsAccepted: boolean
   /** Left out when no announcement matches the device, and by servers older than announcements. */
   announcements?: Announcement[]
+  /**
+   * The label of the release the request named in `currentUpdateId`. Left out for the embedded bundle, an unknown id,
+   * and by servers older than labels. Read only when it is a positive whole number.
+   */
+  currentLabel?: number
 }
 
 export type LaunchResponse =
   | ({ action: 'none' } & LaunchAnswer)
   | ({ action: 'rollBackToEmbedded' } & LaunchAnswer)
-  | ({ action: 'update'; manifest: string; signature: string; bundleUrl: string } & LaunchAnswer)
+  | ({
+      action: 'update'
+      manifest: string
+      signature: string
+      bundleUrl: string
+      /** The offered release's label. Left out by servers older than labels. */
+      label?: number
+    } & LaunchAnswer)

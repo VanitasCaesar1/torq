@@ -10,12 +10,16 @@ import {
 import {
   FRAMEWORK_ID,
   bundle,
+  envelope,
+  fakeV2Native,
   json,
   launchHarness,
   makeState,
   manifestText,
   statefulNative,
+  reply,
   update,
+  type FakeNative,
   type StatefulNative,
 } from './fakes'
 
@@ -30,6 +34,11 @@ const offer = (id: string, overrides: Record<string, unknown> = {}) => json(upda
 const offline = async () => Promise.reject(new Error('offline'))
 const serverError = async () => ({ ok: false, status: 500 })
 
+const signedState = (overrides: Parameters<typeof makeState>[0] = {}) => {
+  const state = makeState(overrides)
+  return { ...state, config: { ...state.config, signedAnswers: true, statementSeq: 1790000000 } }
+}
+
 const gate: HealthGate = { onCommit() {}, onError() {}, whenHealthy() {} }
 
 interface Options {
@@ -39,16 +48,19 @@ interface Options {
   /** Answers, one per request: a launch is one, a download another. */
   answers: Array<() => Promise<any>>
   started?: boolean
+  /** A native module of the test's own, in place of the stateful fake. */
+  native?: FakeNative
 }
 
 function setup(options: Options) {
   const running = options.running
-  const native: StatefulNative = statefulNative(
-    makeState({
-      current: running === undefined ? null : { ...ref(running), confirmed: true, attempts: 0 },
-      ...options.state,
-    }),
-  )
+  const native = (options.native ??
+    statefulNative(
+      makeState({
+        current: running === undefined ? null : { ...ref(running), confirmed: true, attempts: 0 },
+        ...options.state,
+      }),
+    )) as StatefulNative
   const harness = launchHarness(native, options.answers)
   let clock = 1_800_000_000_000
   let reloads = 0
@@ -90,6 +102,7 @@ describe('status', () => {
       pendingUpdate: null,
       pendingRollback: false,
       lastCheckedAt: null,
+      currentLabel: null,
     })
   })
 
@@ -180,7 +193,7 @@ describe('the outcome of a check', () => {
       answers: [offer(ID_B, { message: 'Fix', createdAt: '2026-12-08T10:00:00.000Z' }), bundle(), none],
     })
     const first = await t.store.check()
-    const update = { id: ID_B, message: 'Fix', critical: false, createdAt: '2026-12-08T10:00:00.000Z' }
+    const update = { id: ID_B, message: 'Fix', critical: false, createdAt: '2026-12-08T10:00:00.000Z', label: null }
     expect(first).toEqual({ status: 'ready', update })
     const before = t.store.getSnapshot().pendingUpdate
     t.advance(CHECK_FLOOR_MS)
@@ -202,9 +215,9 @@ describe('the outcome of a check', () => {
   test('an offer that staged: ready with it, and message left out when there is none', async () => {
     const t = setup({ answers: [offer(ID_B), bundle()] })
     const result = await t.store.check()
-    expect(result).toEqual({ status: 'ready', update: { id: ID_B, critical: false, createdAt: '' } })
+    expect(result).toEqual({ status: 'ready', update: { id: ID_B, critical: false, createdAt: '', label: null } })
     expect('message' in (result as { update: object }).update).toBe(false)
-    expect(t.store.getSnapshot().pendingUpdate).toEqual({ id: ID_B, critical: false, createdAt: '' })
+    expect(t.store.getSnapshot().pendingUpdate).toEqual({ id: ID_B, critical: false, createdAt: '', label: null })
   })
 
   test('a rollback: rolled-back, pendingUpdate null, pendingRollback true while an update runs', async () => {
@@ -384,6 +397,129 @@ describe('pendingUpdate.critical', () => {
   })
 })
 
+describe('currentLabel', () => {
+  /** An answer to a request that named the running release, with its label. */
+  const labelled = (currentLabel?: unknown) => json({ action: 'none', eventsAccepted: true, currentLabel })
+
+  test('is null before the first answered check, and after a check that never got an answer', async () => {
+    const t = setup({ running: ID_A, answers: [offline] })
+    expect(t.store.getSnapshot().currentLabel).toBeNull()
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBeNull()
+  })
+
+  test('is the answer value when the request named the running release', async () => {
+    const t = setup({ running: ID_A, answers: [labelled(12)] })
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBe(12)
+    expect(t.seen.at(-1)?.currentLabel).toBe(12)
+  })
+
+  test('becomes null when a later answer to the running release has none', async () => {
+    const t = setup({ running: ID_A, answers: [labelled(12), labelled(undefined)] })
+    await t.store.check()
+    t.advance(CHECK_FLOOR_MS)
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBeNull()
+  })
+
+  test('a label that is not a positive whole number reads as null', async () => {
+    const t = setup({ running: ID_A, answers: [labelled('12')] })
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBeNull()
+  })
+
+  test('stays as it was after an update staged in this runtime, whose later check names the staged one', async () => {
+    // The second request names B, so the server answers with B's label; that is not the running release's.
+    const t = setup({
+      running: ID_A,
+      answers: [json(update(manifestText({ id: ID_B }), { label: 13, currentLabel: 12 })), bundle(), labelled(13)],
+    })
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBe(12)
+    expect(t.store.getSnapshot().pendingUpdate?.label).toBe(13)
+    t.advance(CHECK_FLOOR_MS)
+    await t.store.check()
+    expect(JSON.parse(t.sent[2]?.init.body).currentUpdateId).toBe(ID_B)
+    expect(t.store.getSnapshot().currentLabel).toBe(12)
+    expect(t.store.getSnapshot().pendingUpdate?.label).toBe(13)
+  })
+
+  test('stays null on the embedded bundle, whatever the answer says', async () => {
+    const t = setup({ answers: [labelled(5)] })
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBeNull()
+  })
+
+  test('a known label survives a check that brings no usable answer', async () => {
+    const t = setup({ running: ID_A, answers: [labelled(12), offline, serverError] })
+    await t.store.check()
+    for (let i = 0; i < 2; i++) {
+      t.advance(CHECK_FLOOR_MS)
+      await t.store.check()
+      expect(t.store.getSnapshot().currentLabel).toBe(12)
+    }
+  })
+
+  test('a known label survives an answer the native check rejected', async () => {
+    let checks = 0
+    const native = fakeV2Native(
+      signedState({ current: { ...ref(ID_A), confirmed: true, attempts: 0 } }),
+      (_request, _status, body) =>
+        ++checks === 1 ? { ok: true, answer: JSON.parse(body).answer } : { ok: false, reason: 'bad_signature' },
+    )
+    const t = setup({
+      running: ID_A,
+      native,
+      answers: [
+        reply(200, envelope({ action: 'none', eventsAccepted: true, currentLabel: 12 })),
+        reply(200, envelope({ action: 'none', eventsAccepted: true, currentLabel: 99 })),
+      ],
+    })
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBe(12)
+    t.advance(CHECK_FLOOR_MS)
+    expect(await t.store.check()).toMatchObject({ status: 'error' })
+    expect(t.store.getSnapshot().currentLabel).toBe(12)
+  })
+
+  test('a known label survives a rollback, whose next request names the embedded bundle', async () => {
+    const back = json({ action: 'rollBackToEmbedded', eventsAccepted: true, currentLabel: 12 })
+    const t = setup({ running: ID_A, answers: [back, labelled(undefined)] })
+    await t.store.check()
+    expect(t.store.getSnapshot().currentLabel).toBe(12)
+    t.advance(CHECK_FLOOR_MS)
+    await t.store.check()
+    expect(JSON.parse(t.sent[1]?.init.body).currentUpdateId).toBeNull()
+    expect(t.store.getSnapshot().currentLabel).toBe(12)
+  })
+
+  test('a new label reaches subscribers with the snapshot that carries it', async () => {
+    // The comparison in publish() cannot be isolated here: a check always publishes `checking` first, so the final
+    // snapshot is a new object whatever the comparison says. This pins what an app can see.
+    const t = setup({ running: ID_A, answers: [labelled(12), labelled(14)] })
+    await t.store.check()
+    const first = t.store.getSnapshot()
+    t.advance(CHECK_FLOOR_MS)
+    await t.store.check()
+    const next = t.store.getSnapshot()
+    expect(first.currentLabel).toBe(12)
+    expect(next).toEqual({ ...first, currentLabel: 14, lastCheckedAt: next.lastCheckedAt })
+    expect(t.seen.at(-1)).toBe(next)
+  })
+})
+
+describe('pendingUpdate.label', () => {
+  test('is the label of the answer that offered it, or null', async () => {
+    const labelled = setup({ answers: [json(update(manifestText({ id: ID_B }), { label: 7 })), bundle()] })
+    expect((await labelled.store.check()).status).toBe('ready')
+    expect(labelled.store.getSnapshot().pendingUpdate?.label).toBe(7)
+    const bare = setup({ answers: [offer(ID_B), bundle()] })
+    await bare.store.check()
+    expect(bare.store.getSnapshot().pendingUpdate?.label).toBeNull()
+  })
+})
+
 describe('the floor', () => {
   test('within 60 seconds of a network failure: the same answer, no request', async () => {
     const t = setup({ answers: [offline, none] })
@@ -528,9 +664,9 @@ describe('checkOutcome', () => {
     const staged = setup({ answers: [offer(ID_B), bundle()] })
     expect((await staged.store.checkOutcome()).kind).toBe('staged')
     const rolled = setup({ running: ID_A, answers: [rollBack] })
-    expect(await rolled.store.checkOutcome()).toEqual({ kind: 'rolledBack' })
+    expect(await rolled.store.checkOutcome()).toMatchObject({ kind: 'rolledBack' })
     const nothing = setup({ answers: [none] })
-    expect(await nothing.store.checkOutcome()).toEqual({ kind: 'none' })
+    expect(await nothing.store.checkOutcome()).toMatchObject({ kind: 'none' })
     const down = setup({ answers: [offline] })
     expect(await down.store.checkOutcome()).toEqual({ kind: 'network' })
   })

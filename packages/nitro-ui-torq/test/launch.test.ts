@@ -752,7 +752,9 @@ describe('the outcome of a launch check', () => {
 
     test('the download rejects', async () => {
       const native = fakeNative()
-      expect(await run(native, [offer, async () => Promise.reject(new Error('offline'))])).toEqual({ kind: 'network' })
+      expect(await run(native, [offer, async () => Promise.reject(new Error('offline'))])).toMatchObject({
+        kind: 'network',
+      })
       expect(names(native)).not.toContain('stageUpdate')
     })
 
@@ -776,14 +778,16 @@ describe('the outcome of a launch check', () => {
     test('reading the bundle rejects', async () => {
       const native = fakeNative()
       const broken = async () => ({ ok: true, arrayBuffer: async () => Promise.reject(new Error('reset')) })
-      expect(await run(native, [offer, broken])).toEqual({ kind: 'network' })
+      expect(await run(native, [offer, broken])).toMatchObject({ kind: 'network' })
       expect(names(native)).not.toContain('stageUpdate')
     })
 
     test('a download that is not ok', async () => {
       const native = fakeNative()
       for (const status of [404, 500]) {
-        expect(await run(native, [offer, async () => ({ ok: false, status })])).toEqual({ kind: 'network' })
+        expect(await run(native, [offer, async () => ({ ok: false, status })])).toMatchObject({
+          kind: 'network',
+        })
       }
       expect(names(native)).not.toContain('stageUpdate')
     })
@@ -813,7 +817,7 @@ describe('the outcome of a launch check', () => {
         expect(active).toHaveLength(1)
         expect(active[0]?.ms).toBe(LAUNCH_TIMEOUT_MS)
         active[0]?.callback()
-        expect(await pending).toEqual({ kind: 'network' })
+        expect(await pending).toMatchObject({ kind: 'network' })
         expect(timers.every((timer) => timer.cleared)).toBe(true)
         expect(names(native)).not.toContain('stageUpdate')
       })
@@ -908,27 +912,27 @@ describe('the outcome of a launch check', () => {
 
     test('a manifest that cannot be read is invalid', async () => {
       const native = fakeNative()
-      expect(await run(native, [json(update('not json'))])).toEqual({ kind: 'failed', detail: 'invalid' })
+      expect(await run(native, [json(update('not json'))])).toMatchObject({ kind: 'failed', detail: 'invalid' })
       expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual(['not json', 'invalid'])
     })
 
     test('a manifest this binary cannot run is incompatible', async () => {
       const native = fakeNative()
       const other = manifestText({ frameworkId: 'b'.repeat(64) })
-      expect(await run(native, [json(update(other))])).toEqual({ kind: 'failed', detail: 'incompatible' })
+      expect(await run(native, [json(update(other))])).toMatchObject({ kind: 'failed', detail: 'incompatible' })
     })
 
     test('a reason from stageUpdate is staging:<reason>, and so is a throw', async () => {
       for (const reason of ['signature', 'hash', 'bytecode', 'failed_before']) {
         const native = statefulNative()
         native.reasons.set(JSON.parse(manifest).id, reason)
-        expect(await run(native, [offer, bundle()])).toEqual({ kind: 'failed', detail: `staging:${reason}` })
+        expect(await run(native, [offer, bundle()])).toMatchObject({ kind: 'failed', detail: `staging:${reason}` })
       }
       const throwing = fakeNative()
       throwing.stageUpdate = () => {
         throw new Error('native')
       }
-      expect(await run(throwing, [offer, bundle()])).toEqual({ kind: 'failed', detail: 'staging:threw' })
+      expect(await run(throwing, [offer, bundle()])).toMatchObject({ kind: 'failed', detail: 'staging:threw' })
     })
 
     test('anything unexpected is unexpected', async () => {
@@ -941,7 +945,7 @@ describe('the outcome of a launch check', () => {
       resets.resetToEmbedded = () => {
         throw new Error('native')
       }
-      expect(await run(resets, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })])).toEqual({
+      expect(await run(resets, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })])).toMatchObject({
         kind: 'failed',
         detail: 'unexpected',
       })
@@ -950,7 +954,7 @@ describe('the outcome of a launch check', () => {
 
   describe('answers', () => {
     test('none', async () => {
-      expect(await run(fakeNative(), [json({ action: 'none', eventsAccepted: true })])).toEqual({ kind: 'none' })
+      expect(await run(fakeNative(), [json({ action: 'none', eventsAccepted: true })])).toMatchObject({ kind: 'none' })
     })
 
     test('an update for the running id is sameAsRunning, and native clears pending', async () => {
@@ -961,7 +965,7 @@ describe('the outcome of a launch check', () => {
           pending: { id: 'other', frameworkId: FRAMEWORK_ID },
         }),
       )
-      expect(await run(native, [offer])).toEqual({ kind: 'sameAsRunning' })
+      expect(await run(native, [offer])).toMatchObject({ kind: 'sameAsRunning' })
       expect(native.state.pending).toBeNull()
     })
 
@@ -978,7 +982,7 @@ describe('the outcome of a launch check', () => {
 
     test('rollBackToEmbedded is rolledBack', async () => {
       const native = fakeNative()
-      expect(await run(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })])).toEqual({
+      expect(await run(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })])).toMatchObject({
         kind: 'rolledBack',
       })
       expect(names(native)).toContain('resetToEmbedded')
@@ -1059,5 +1063,152 @@ describe('whenHealthy', () => {
     gate.whenHealthy(() => ran++)
     expect(() => timers[0]?.callback()).toThrow()
     expect(ran).toBe(0)
+  })
+})
+
+describe('labels in the launch answer', () => {
+  const RUNNING = '33333333-3333-4333-8333-333333333333'
+  const running = { id: RUNNING, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 }
+  const offered = manifestText()
+
+  test('a signed answer gives label and currentLabel, and the id the request named', async () => {
+    const native = fakeV2Native(signedState({ current: running }))
+    native.stageUpdate = () => ''
+    const { options } = launchHarness(native, [
+      reply(200, envelope(update(offered, { label: 13, currentLabel: 12 }))),
+      bundle(),
+    ])
+    expect(await runLaunchCheck(options)).toMatchObject({
+      kind: 'staged',
+      label: 13,
+      currentLabel: 12,
+      currentUpdateId: RUNNING,
+    })
+  })
+
+  test('a binary without signed answers reads them from the unsigned answer', async () => {
+    const native = statefulNative(makeState({ current: running }))
+    const { options } = launchHarness(native, [json(update(offered, { label: 4, currentLabel: 3 })), bundle()])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged', label: 4, currentLabel: 3 })
+  })
+
+  test('the request names pending before current', async () => {
+    const pending = { id: '44444444-4444-4444-8444-444444444444', frameworkId: FRAMEWORK_ID }
+    const native = fakeNative(makeState({ current: running, pending }))
+    const { options } = launchHarness(native, [json({ action: 'none', eventsAccepted: true, currentLabel: 9 })])
+    expect(await runLaunchCheck(options)).toEqual({ kind: 'none', currentLabel: 9, currentUpdateId: pending.id })
+  })
+
+  test('the embedded bundle names null', async () => {
+    const native = fakeNative()
+    const { options } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
+    expect(await runLaunchCheck(options)).toEqual({ kind: 'none', currentLabel: null, currentUpdateId: null })
+  })
+
+  test('a none and a rollback answer carry currentLabel too', async () => {
+    const none = { action: 'none', eventsAccepted: true, currentLabel: 5 }
+    const back = { action: 'rollBackToEmbedded', eventsAccepted: true, currentLabel: 5 }
+    expect(await runLaunchCheck(launchHarness(fakeNative(), [json(none)]).options)).toMatchObject({ currentLabel: 5 })
+    expect(await runLaunchCheck(launchHarness(fakeNative(), [json(back)]).options)).toMatchObject({
+      kind: 'rolledBack',
+      currentLabel: 5,
+    })
+  })
+
+  test('a label that is not a positive whole number is ignored, and the update still stages', async () => {
+    for (const bad of ['13', 0, -2, 1.5, null, true, {}, [], Number.NaN]) {
+      const native = statefulNative()
+      const answer = update(offered, { label: bad, currentLabel: bad })
+      const outcome = await runLaunchCheck(launchHarness(native, [json(answer), bundle()]).options)
+      expect(outcome).toMatchObject({ kind: 'staged', label: null, currentLabel: null })
+      expect(native.state.pending?.id).toBe(JSON.parse(offered).id)
+    }
+  })
+
+  test('label is read only from an update answer', async () => {
+    const outcome = await runLaunchCheck(
+      launchHarness(fakeNative(), [json({ action: 'none', eventsAccepted: true, label: 8 })]).options,
+    )
+    expect(outcome).not.toHaveProperty('label')
+  })
+
+  test('an answer verifyLaunchAnswer rejected yields no label', async () => {
+    const native = fakeV2Native(signedState({ current: running }), rejectAll('bad_signature'))
+    const answer = update(offered, { label: 13, currentLabel: 12 })
+    const outcome = await runLaunchCheck(launchHarness(native, [reply(200, envelope(answer))]).options)
+    expect(outcome).toEqual({ kind: 'failed', detail: 'answer' })
+  })
+
+  test('a request that got no answer has no label fields', async () => {
+    const native = fakeNative(makeState({ current: running }))
+    const outcome = await runLaunchCheck(
+      launchHarness(native, [async () => Promise.reject(new Error('offline'))]).options,
+    )
+    expect(outcome).toEqual({ kind: 'network' })
+  })
+
+  test('an install that failed after the answer keeps the label', async () => {
+    const id = JSON.parse(offered).id
+    const answer = update(offered, { label: 13, currentLabel: 12 })
+    const hash = statefulNative(makeState({ current: running }))
+    hash.reasons.set(id, 'hash')
+    expect(await runLaunchCheck(launchHarness(hash, [json(answer), bundle()]).options)).toEqual({
+      kind: 'failed',
+      detail: 'staging:hash',
+      label: 13,
+      currentLabel: 12,
+      currentUpdateId: RUNNING,
+    })
+    const other = manifestText({ framework: 'react-native' })
+    const incompatible = fakeNative(makeState({ current: running }))
+    expect(
+      await runLaunchCheck(launchHarness(incompatible, [json(update(other, { label: 14, currentLabel: 12 }))]).options),
+    ).toMatchObject({ kind: 'failed', detail: 'incompatible', label: 14, currentLabel: 12 })
+    const invalid = fakeNative(makeState({ current: running }))
+    expect(
+      await runLaunchCheck(launchHarness(invalid, [json(update('not json', { label: 15 }))]).options),
+    ).toMatchObject({ kind: 'failed', detail: 'invalid', label: 15 })
+    const down = fakeNative(makeState({ current: running }))
+    expect(
+      await runLaunchCheck(
+        launchHarness(down, [json(answer), async () => Promise.reject(new Error('offline'))]).options,
+      ),
+    ).toEqual({ kind: 'network', label: 13, currentLabel: 12, currentUpdateId: RUNNING })
+  })
+
+  test('a restage of the running id that failed keeps the label', async () => {
+    const same = fakeNative(makeState({ current: { ...running, id: JSON.parse(offered).id } }))
+    same.stageUpdate = () => 'signature'
+    expect(
+      await runLaunchCheck(launchHarness(same, [json(update(offered, { label: 13, currentLabel: 13 }))]).options),
+    ).toEqual({
+      kind: 'failed',
+      detail: 'staging:signature',
+      label: 13,
+      currentLabel: 13,
+      currentUpdateId: JSON.parse(offered).id,
+    })
+  })
+
+  test('a native call that threw after the answer keeps the label and the answer fields', async () => {
+    const invalid = fakeNative(makeState({ current: running }))
+    invalid.rejectUpdate = () => {
+      throw new Error('native')
+    }
+    expect(
+      await runLaunchCheck(launchHarness(invalid, [json(update('not json', { label: 15, currentLabel: 12 }))]).options),
+    ).toEqual({ kind: 'failed', detail: 'unexpected', label: 15, currentLabel: 12, currentUpdateId: RUNNING })
+    const resets = fakeNative(makeState({ current: running }))
+    resets.resetToEmbedded = () => {
+      throw new Error('native')
+    }
+    const back = { action: 'rollBackToEmbedded', eventsAccepted: true, currentLabel: 12 }
+    expect(await runLaunchCheck(launchHarness(resets, [json(back)]).options)).toEqual({
+      kind: 'failed',
+      detail: 'unexpected',
+      label: null,
+      currentLabel: 12,
+      currentUpdateId: RUNNING,
+    })
   })
 })

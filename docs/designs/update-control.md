@@ -234,6 +234,8 @@ export interface PendingUpdate {
   critical: boolean
   /** The manifest's `createdAt`, ISO 8601 text as signed. */
   createdAt: string
+  /** The release's label (`v13` is 13), from the answer that offered it. Null when the server gave none. */
+  label: number | null
 }
 
 export type CheckResult =
@@ -251,6 +253,11 @@ export interface TorqInfo {
   pendingRollback: boolean
   /** Epoch milliseconds when the last check finished, or null before the first. */
   lastCheckedAt: number | null
+  /**
+   * The label of the release this runtime runs. Null on the embedded bundle, with a server that has no labels, and
+   * until this runtime's first answered check.
+   */
+  currentLabel: number | null
 }
 
 export const Torq: {
