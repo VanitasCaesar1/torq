@@ -70,8 +70,21 @@ For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`
 
 `torq deploy` for a Docker app writes a compose file that pulls `ghcr.io/vanitascaesar1/torq-server:<version>`, where
 `<version>` is the version of the `torq-cli` that wrote it. So every npm release needs an image with the same tag, and
-the image must exist before the CLI is published. The owner builds and pushes it; CI only builds it, and publishes
-nothing.
+the image must exist before the CLI is published. The `image` workflow (`.github/workflows/image.yml`) builds it for
+linux/amd64 and linux/arm64, checks that it starts and reports the version, and pushes it. It is the only workflow that
+publishes anything, and only the owner starts it, by hand:
+
+```sh
+# After the full checks in "Every release", and before step 6 (npm publish). <ref> is the release commit.
+gh workflow run image.yml -f version=0.1.0 -f ref=<ref>
+gh run watch "$(gh run list --workflow image.yml --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
+```
+
+It refuses a version that is not `torq-cli`'s at that ref. The repository's token can push only if the package lets it:
+the first time, open the `torq-server` package's settings on GitHub, and under "Manage Actions access" give this
+repository the Write role.
+
+To build and push from a machine instead (it needs Docker):
 
 ```sh
 # 1. On the release commit, after the full checks in "Every release". Needs Docker, and a GitHub token with
@@ -85,7 +98,8 @@ docker run --detach --name torq-check --publish 8787:8787 --env TORQ_ADMIN_TOKEN
 curl --retry 10 --retry-connrefused http://localhost:8787/v1/health      # {"ok":true,"version":"0.1.0",...}
 docker rm --force torq-check
 
-# 3. Push. Do this before step 6 of "Every release", so a CLI that names the tag never exists without it.
+# 3. Push. Do this before step 6 of "Every release", so a CLI that names the tag never exists without it. This pushes
+#    only this machine's platform; the workflow pushes both.
 docker push ghcr.io/vanitascaesar1/torq-server:0.1.0
 
 # 4. In the package's settings on GitHub, make `torq-server` public the first time, so a host can pull it without a login.

@@ -1,0 +1,83 @@
+# Builds the server image for a release, checks that it starts and reports the right version, and pushes it to
+# ghcr.io/vanitascaesar1/torq-server:<version> for linux/amd64 and linux/arm64. The owner starts it by hand
+# (RELEASING.md, "Docker image") before publishing torq-cli, because `torq deploy` for a Docker app pulls the tag that
+# matches the CLI's version. It never tags `latest`, and it refuses a version that differs from the one in
+# packages/torq-cli/package.json at the chosen ref.
+name: image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, the same as torq-cli's (for example 0.3.0)
+        required: true
+      ref:
+        description: Commit, tag or branch to build (the release commit)
+        required: true
+        default: main
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ inputs.version }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/vanitascaesar1/torq-server:${{ inputs.version }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The version matches torq-cli's
+        run: |
+          set -eu
+          cli=$(jq -r .version packages/torq-cli/package.json)
+          if [ "$VERSION" != "$cli" ]; then
+            echo "::error::version $VERSION is not torq-cli's version at this ref ($cli)"
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - run: bun install --frozen-lockfile
+      - name: Build the server bundle
+        run: bun run --cwd packages/torq-server build
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build for this runner, to check it
+        uses: docker/build-push-action@v6
+        with:
+          context: packages/torq-server
+          load: true
+          tags: torq-server:check
+      - name: It starts and reports the version
+        run: |
+          set -eu
+          docker run --detach --name torq-check --publish 8787:8787 --env TORQ_ADMIN_TOKEN=x --env TORQ_AUTH_SECRET=x \
+            --env TORQ_PUBLIC_URL=https://localhost torq-server:check
+          body=$(curl --silent --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8787/v1/health)
+          echo "$body"
+          docker rm --force torq-check
+          if [ "$(echo "$body" | jq -r .version)" != "$VERSION" ]; then
+            echo "::error::/v1/health does not report $VERSION"
+            exit 1
+          fi
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push both platforms
+        uses: docker/build-push-action@v6
+        with:
+          context: packages/torq-server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}
+          # Links the package to this repository on GitHub.
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
