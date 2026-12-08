@@ -1,8 +1,10 @@
 // Adapted from the NitroUI docs site (MIT, Margelo); see apps/docs/THIRD_PARTY_NOTICES.md.
 import Link from 'next/link'
 import hover from './button-hover.module.css'
+import { latestRelease, loadChangelog } from '@/lib/changelog'
 import { CopyCommand } from './copy-command'
 import { carLinesCopyTop, carLinesPlacement, carLinesVideo } from './hero-art'
+import { ArrowIcon } from './icons'
 import styles from './site.module.css'
 import { TintedVideo } from './tinted-video'
 
@@ -13,11 +15,16 @@ export const headline = 'Over-the-air updates for NitroUI apps.'
 export const lede =
   'Torq ships JavaScript fixes to NitroUI apps without a store release, and counts how each update does on devices.'
 
+/** The room the "what's new" link takes above the headline: its height in site.module.css plus the copy's gap. */
+const whatsNewSpace = 48
+
 /**
  * The page's opening: the headline, one line under it and the ways in, over the line-traced car clip.
  * The clip loops while it is on screen; a press anywhere in the `data-hero` band retries play() where Safari refused it.
  */
 export function Hero() {
+  // Read from CHANGELOG.md at build time, so a release that updates it updates the link.
+  const newest = latestRelease(loadChangelog())
   return (
     <section className={`${styles.band} ${styles.hero}`} data-hero="">
       <div className={`${styles.col} ${styles.noCross}`}>
@@ -27,7 +34,19 @@ export function Hero() {
         <svg className={styles.slantLines} aria-hidden>
           <rect width="100%" height="100%" fill="url(#slant)" />
         </svg>
-        <div className={styles.heroCopy} style={{ paddingTop: carLinesCopyTop }}>
+        {/* The link takes its room out of the copy's top padding, so the headline stays where the art expects it. */}
+        <div
+          className={styles.heroCopy}
+          style={{ paddingTop: newest === undefined ? carLinesCopyTop : carLinesCopyTop - whatsNewSpace }}
+        >
+          {newest !== undefined && (
+            <Link className={styles.whatsNew} href={`/changelog/#${newest.id}`}>
+              <span className={styles.whatsNewVersion}>v{newest.version}</span>
+              <span aria-hidden>·</span>
+              <span>What's new</span>
+              <ArrowIcon />
+            </Link>
+          )}
           <h1 className={styles.headline}>{headline}</h1>
           <p className={styles.lede}>{lede}</p>
           <div className={styles.actions}>

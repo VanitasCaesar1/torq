@@ -40,6 +40,20 @@ export function ArrowIcon() {
   )
 }
 
+// Three lines with a bullet each, for the docs sidebar's Changelog link.
+export function ChangelogIcon() {
+  return (
+    <MicroIcon>
+      <line x1="8" y1="5" x2="17" y2="5" />
+      <line x1="8" y1="10" x2="17" y2="10" />
+      <line x1="8" y1="15" x2="17" y2="15" />
+      <line x1="3" y1="5" x2="3.01" y2="5" />
+      <line x1="3" y1="10" x2="3.01" y2="10" />
+      <line x1="3" y1="15" x2="3.01" y2="15" />
+    </MicroIcon>
+  )
+}
+
 // A five-point star in the same outline style, for the header's Star button. CSS can fill it.
 export function StarIcon() {
   return (

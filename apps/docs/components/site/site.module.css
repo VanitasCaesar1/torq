@@ -324,6 +324,55 @@
   padding-top: 96px;
   max-width: 100%;
 }
+/* The link to the changelog above the headline. Its 28px height and the copy's 20px gap are the 48px that
+   whatsNewSpace in hero.tsx takes from the copy's top padding. */
+.whatsNew {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font: 500 12.5px/1 var(--font-code);
+  white-space: nowrap;
+  transition:
+    transform 100ms ease-out,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+/* A taller hit area than the pill's 28px, without a taller pill. */
+.whatsNew::after {
+  content: '';
+  position: absolute;
+  inset: -8px -4px;
+}
+.whatsNewVersion {
+  color: var(--accent-text);
+}
+.whatsNew svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.whatsNew:hover {
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.whatsNew:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .whatsNew {
+    transition: none;
+  }
+  .whatsNew:active {
+    transform: none;
+  }
+}
 .headline {
   max-width: 19ch;
   font-size: clamp(44px, 7.4vw, 76px);

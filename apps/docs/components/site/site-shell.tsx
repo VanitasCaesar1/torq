@@ -66,7 +66,7 @@ function SiteFooter() {
         <FooterColumn title="Project">
           <a href={repositoryUrl}>GitHub</a>
           <a href="https://nitro-ui.com">NitroUI</a>
-          <a href={`${repositoryUrl}/releases`}>Changelog</a>
+          <Link href="/changelog">Changelog</Link>
         </FooterColumn>
       </div>
     </footer>
