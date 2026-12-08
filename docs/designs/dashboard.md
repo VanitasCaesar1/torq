@@ -905,7 +905,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `POST /v1/dash/announcements`, `POST /v1/dash/announcements/:id/end` | releaser | The fields under "Validation when publishing"; end |
 | `GET /v1/dash/members`, `PATCH`/`DELETE /v1/dash/members/:id` | owner, session | `GET` returns `{ members: [{ id, name, role, passkeys, lastSeenAt }] }`. `passkeys` is a count, and `lastSeenAt` is the member's newest session refresh. `PATCH` takes `{ role }`. |
 | `GET`/`POST /v1/dash/invites`, `DELETE /v1/dash/invites/:id` | owner, session | `POST { role }` returns `{ id, url, expiresAt }`, and the `url` is shown once |
-| `GET`/`POST /v1/dash/alert-targets`, `PATCH`/`DELETE /v1/dash/alert-targets/:id`, `POST /v1/dash/alert-targets/:id/test` | owner, session | `POST` returns the webhook secret once. `PATCH` takes `{ enabled?, severities? }` (`severities` is a non-empty subset of `alert` and `report`), returns the target, and writes `alert_target.updated`. Nothing else about a target can be edited. A `PATCH` that changes nothing returns 200 and writes no audit row. |
+| `GET`/`POST /v1/dash/alert-targets`, `PATCH`/`DELETE /v1/dash/alert-targets/:id`, `POST /v1/dash/alert-targets/:id/test`, `POST /v1/dash/alert-targets/:id/resend` | owner, session | `POST` returns the webhook secret once. Each target has `undelivered`, a count (see Notifications → Delivery). `PATCH` takes `{ enabled?, severities? }` (`severities` is a non-empty subset of `alert` and `report`), returns the target, and writes `alert_target.updated`. Nothing else about a target can be edited. A `PATCH` that changes nothing returns 200 and writes no audit row. `resend` is Send again: it takes no body (an empty object is fine, any field is refused), answers `{ queued: n }`, 404 for no such target and 409 `conflict` ("switch the target on first") for one that is off, and writes `alert_target.resent`. It sends nothing itself. |
 | `GET`/`PUT /v1/dash/check-settings` | owner, session | `[{ kind, enabled, threshold, minSample, autoPause }]` |
 | `GET`/`PATCH /v1/dash/settings` | owner, session | `GET` returns `{ name, retentionDays, emailFrom, feedbackDailyReports, feedbackDailyBytes }`. `PATCH` takes any subset of those keys and writes `settings.changed` with the changed keys. |
 | `GET`/`POST`/`DELETE /v1/dash/tokens` | session (own personal tokens); owner (service tokens) | `POST { kind, label, role? }` returns `{ token }` once |
@@ -936,7 +936,8 @@ All types live in `packages/torq-protocol/src/console.ts`.
     as the statement. `target` is the app id and `detail` is `{ seq, keyId }`.
 *   **Settings:** `settings.changed`, `alert_target.changed` (a target added or deleted), `alert_target.updated` (a
     target switched on or off, or its severities changed; `detail` is `{ name, enabled?, severities? }`),
-    `check_settings.changed`.
+    `alert_target.resent` (Send again queued messages; `target` is the target id and `detail` is `{ name, count }`,
+    written only when `count` is at least 1), `check_settings.changed`.
 
 Only changes are logged. Reads aren't, including reads made with the admin token.
 
@@ -1161,6 +1162,24 @@ A steady run makes 11 queries: the lease, the run's row, the settings, the live 
 *   **Delivery.** The run that notices the item creates the outbox rows. A failed send is retried on later runs, at
     least 15, 30, 60 and 120 minutes after the first try. After the 4th failure, the target gets `last_error` and the
     console shows it. The next successful send clears it.
+*   **Send again.** After the 5th failure the row is given up on: `sent_at` and `error` are set and it is never sent
+    again by itself. An owner can send such messages again.
+    *   **Undelivered message.** An outbox row `o` of the target where `o.sent_at` is within the last 7 days,
+        `o.error` is set and is not `target_off` or `item_gone`, the item still exists and the target still takes its
+        severity, and no later row exists for the same item and target (`o2.id > o.id`, sent or not). The last rule
+        keeps a message that was retried, notified again 24 h later or already sent again from counting twice.
+    *   **The count.** `GET /v1/dash/alert-targets` gives each target `undelivered`, 0 when there are none. It is one
+        grouped query beside the list read, and it needs no migration: `outbox_due (sent_at, next_at)` serves the
+        range.
+    *   **`POST …/resend`** needs the target on. In one batch it inserts one new outbox row (`next_at = now`) for each
+        undelivered message, newest first, at most 50, and, only when it inserted at least one, writes
+        `alert_target.resent`. The audit row and the new rows read the same messages, so two requests at once queue
+        each message once and write one audit row: once the new rows exist, the old ones have a later row and no longer
+        count. More than 50 are sent by using it again.
+    *   **New rows, not reset ones.** The email path sends Resend `Idempotency-Key: torq-<target>-<outbox id>`, and
+        Resend drops a repeat of a key for 24 hours. A new row has a new id, so its key is new.
+    *   **Nothing is sent in the request.** The rows go out with the next run, through the normal send step (20 a run)
+        and retry schedule. The message is built then, so it carries the item's current state.
 *   **Payload:** the webhook body is `{ "type": "torq.item", "deployment": name, "sentAt": iso, "item": {…} }`, where
     `item` has:
     *   `appId`, `number`, `kind`, `severity`, `state`, `title`;
@@ -2062,13 +2081,24 @@ here. Both ship in PR 24.
     *   **Action:** `Add target…` (primary).
     *   **Table:** On (a Switch, 64 px), Target (the name, 13/20 500), Kind ("Slack", "Discord", "Webhook",
         "Email"; 104 px), Sends ("Alerts" or "Alerts and reports"; 144 px), Last delivery (rest), then `Send test`
-        (secondary, 28 px) and a `…` menu ("Change what it sends…", "Delete target"). A target that is off shows its
+        (secondary, 28 px) and a `…` menu ("Send again", "Change what it sends…", "Delete target"). A target that is off shows its
         name, kind and what it sends in muted.
     *   **Last delivery.** Empty when nothing has failed. When `last_error` is set: a 12 px critical triangle and
         "Failing. Last error 10:42: <last_error>" in 13/20, one line, ellipsis, full text in a tooltip. The time is
         `last_error_at`, with the date when it isn't today: "Last error 4 Dec, 10:42". There is no count: the server sets `last_error` when one message fails its 4th try, again on
         its 5th and last, and clears it at the next send that works, so "Failing" is true while it is shown.
+    *   **Not delivered.** When `undelivered` is above 0, the cell adds muted text after the last error, or alone when
+        there is no `last_error`: "3 not delivered" ("1 not delivered"), the number in `.num`, on the same 13/20
+        line. The error keeps the ellipsis and the count stays whole. Tooltip and screen reader text: "3 messages in
+        the last 7 days were not delivered." ("1 message in the last 7 days was not delivered.").
     *   **No URL is shown anywhere.** URLs are write-only.
+    *   **Send again** (first item of the `…` menu). On only when `undelivered` is above 0 and the target is on. A
+        target that is off shows it disabled with the hint "Switch the target on first". It asks nothing, because it
+        only queues copies. The toast reads "3 messages queued for #releases. They go out within 15 minutes." ("1
+        message queued for #releases. It goes out within 15 minutes."). Over 20, a run's limit, the second sentence
+        is "They go out 20 at a time, every 15 minutes." It reads "Nothing to send again for #releases." when
+        `queued` is 0. An error toast reads "Couldn't queue the messages. <API message>". The targets are read
+        again after it, so the count shows what is left.
     *   **The On switch** applies at once and saves in the background. If saving fails, the switch goes back and an
         error toast reads "Couldn't update #releases. <API message>". It has no success toast: the switch is the
         feedback. A switched-off target stays in the table and gets nothing until it is switched on (D22).
@@ -2101,7 +2131,8 @@ here. Both ship in PR 24.
     *   **Empty** (joins the empty-state table): title "No targets yet", line "Until you add one, alerts only show
         in the inbox.", button `Add target…`.
     *   **Phone:** each row is a card: the name and the switch on line 1; kind and what it sends on line 2 in 12/16
-        muted; `Send test` and the `…` on line 3.
+        muted; the last error and "3 not delivered", when there are any, wrap below it; `Send test` and the `…`
+        (with the same items) on the last line.
 *   **Checks** (owner; PR 15). One Panel, 720 px wide, with one row per check. Each row has 16 px padding and a 1 px
     rule below it.
     *   Left: a Switch, then 12 px, then the name (13/20 500) and one line below it (12/16 muted).
@@ -2216,6 +2247,7 @@ here. Both ship in PR 24.
         | `server_statement.upload` | "Certified a server key" |
         | `settings.changed`, `check_settings.changed` | "Changed settings", "Changed check settings" |
         | `alert_target.changed` | "Added the target #releases" or "Deleted the target #releases" |
+        | `alert_target.resent` | "Sent 3 messages to #releases again", "Sent 1 message to #releases again" |
         | `alert_target.updated` | "Turned off the target #releases", "Turned on the target #releases", "Changed what #releases sends". A row that did both reads "Turned off the target #releases and changed what it sends". |
 
     *   **Filter.** There is one: `?target=<release id>`, reached from a release's "View all". It shows as a chip above

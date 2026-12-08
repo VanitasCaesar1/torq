@@ -1,6 +1,6 @@
 /**
- * A stand-in for the routes Settings → Notifications uses: `/v1/dash/alert-targets` (list, add, `PATCH`, `DELETE` and
- * Send test) and `GET`/`PATCH /v1/dash/settings` for the email sender. It answers the way the server does: a webhook's
+ * A stand-in for the routes Settings → Notifications uses: `/v1/dash/alert-targets` (list, add, `PATCH`, `DELETE`,
+ * Send test and Send again) and `GET`/`PATCH /v1/dash/settings` for the email sender. It answers the way the server does: a webhook's
  * secret comes back once from the add, no route returns a link or an address, a `PATCH` that changes nothing is a 200,
  * and a test the other side refuses is a 502. Every request it sees is kept in `calls`, and a write can be held until the
  * test lets it go. All the values here are made up.
@@ -19,10 +19,11 @@ const target = (t: Partial<AlertTarget> & Pick<AlertTarget, 'id' | 'kind' | 'nam
   createdBy: 'user:u-sam',
   lastError: null,
   lastErrorAt: null,
+  undelivered: 0,
   ...t,
 })
 
-/** Four targets: a plain one, one that is failing, one that is off, and a webhook. */
+/** Four targets: a plain one, one that is failing, one that is off, and a webhook. None has a message not delivered. */
 export const TARGETS: AlertTarget[] = [
   target({ id: 'tgt-releases', kind: 'slack', name: '#releases' }),
   target({
@@ -36,6 +37,12 @@ export const TARGETS: AlertTarget[] = [
   target({ id: 'tgt-ops', kind: 'discord', name: 'Ops Discord', severities: ['report'], enabled: false }),
   target({ id: 'tgt-pager', kind: 'webhook', name: 'Pager hook' }),
 ]
+
+/** `TARGETS` with some messages not delivered: 3 on #releases, 1 on the failing target, 2 on the one that is off. */
+export const WITH_UNDELIVERED: AlertTarget[] = TARGETS.map((t) => ({
+  ...t,
+  undelivered: ({ 'tgt-releases': 3, 'tgt-oncall': 1, 'tgt-ops': 2 } as Record<string, number>)[t.id] ?? 0,
+}))
 
 export const SETTINGS: DashSettings = {
   name: 'Acme releases',
@@ -51,7 +58,7 @@ export interface Call {
   body: unknown
 }
 
-type Kind = 'list' | 'create' | 'patch' | 'delete' | 'test' | 'settings' | 'save'
+type Kind = 'list' | 'create' | 'patch' | 'delete' | 'test' | 'resend' | 'settings' | 'save'
 
 export interface NotificationsMock {
   calls: Call[]
@@ -60,7 +67,7 @@ export interface NotificationsMock {
   /** What the next request of that kind answers instead, once: a status. */
   fail: Partial<Record<Kind, number>>
   /** Holds the next request of that kind until the returned function is called. */
-  hold: (kind: 'patch' | 'delete' | 'test' | 'create') => () => void
+  hold: (kind: 'patch' | 'delete' | 'test' | 'create' | 'resend') => () => void
 }
 
 const answer = (body: unknown, status = 200) => ({
@@ -83,7 +90,7 @@ export async function mockNotifications(
   page: Page,
   options: { targets?: AlertTarget[]; settings?: Partial<DashSettings> } = {},
 ): Promise<NotificationsMock> {
-  const gates: Partial<Record<'patch' | 'delete' | 'test' | 'create', Promise<void>>> = {}
+  const gates: Partial<Record<'patch' | 'delete' | 'test' | 'create' | 'resend', Promise<void>>> = {}
   const state: NotificationsMock = {
     calls: [],
     targets: (options.targets ?? TARGETS).map((t) => ({ ...t })),
@@ -101,7 +108,7 @@ export async function mockNotifications(
     state.fail[kind] = undefined
     return status ? refuse(status, status === 502 ? 'the target did not take the message: http_500' : undefined) : null
   }
-  const gate = async (kind: 'patch' | 'delete' | 'test' | 'create') => {
+  const gate = async (kind: 'patch' | 'delete' | 'test' | 'create' | 'resend') => {
     const held = gates[kind]
     gates[kind] = undefined
     if (held) await held
@@ -118,7 +125,7 @@ export async function mockNotifications(
   }
   const notFound = () => answer({ error: 'not_found', message: 'no such target' }, 404)
 
-  await page.route(/\/v1\/dash\/alert-targets(\/[^/?]+(\/test)?)?$/, async (route) => {
+  await page.route(/\/v1\/dash\/alert-targets(\/[^/?]+(\/(test|resend))?)?$/, async (route) => {
     const request = route.request()
     const body = note(route)
     const path = new URL(request.url()).pathname.split('/').slice(4)
@@ -133,6 +140,19 @@ export async function mockNotifications(
       const refused = failure('test')
       if (refused) return route.fulfill(refused)
       return route.fulfill(state.targets.some((t) => t.id === id) ? answer({ ok: true }) : notFound())
+    }
+    if (method === 'POST' && path[1] === 'resend') {
+      await gate('resend')
+      const refused = failure('resend')
+      if (refused) return route.fulfill(refused)
+      const found = state.targets.find((t) => t.id === id)
+      if (!found) return route.fulfill(notFound())
+      if (!found.enabled)
+        return route.fulfill(answer({ error: 'conflict', message: 'switch the target on first' }, 409))
+      // At most 50 at a time, as the server queues. What was queued is no longer undelivered.
+      const queued = Math.min(50, found.undelivered)
+      found.undelivered -= queued
+      return route.fulfill(answer({ queued }))
     }
     if (method === 'POST') {
       await gate('create')

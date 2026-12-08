@@ -20,7 +20,7 @@ export const MAX_ATTEMPTS = RETRY_AFTER_MINUTES.length + 1
 export const LAST_ERROR_AFTER = 4
 
 /** An item the target takes: its `severities` is a comma-separated list that holds the item's severity. */
-const TAKES = `instr(',' || t.severities || ',', ',' || i.severity || ',') > 0`
+export const TAKES = `instr(',' || t.severities || ',', ',' || i.severity || ',') > 0`
 
 /**
  * Items that need a message: an alert never sent or last sent 24 hours ago or more, and a report never sent. A member's

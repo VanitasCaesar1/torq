@@ -7,6 +7,7 @@ import type {
   CreateAlertTargetResponse,
   PatchAlertTargetRequest,
   PatchAlertTargetResponse,
+  ResendAlertTargetResponse,
   TargetSeverity,
 } from 'torq-protocol'
 import { copy } from '@/copy'
@@ -179,6 +180,21 @@ export function useTargetWrites() {
     /** `POST /v1/dash/alert-targets/:id/test`. Throws the API's own error. */
     async test(id: string): Promise<void> {
       await api<{ ok: true }>(`/v1/dash/alert-targets/${encodeURIComponent(id)}/test`, { method: 'POST' })
+    },
+    /**
+     * `POST /v1/dash/alert-targets/:id/resend`: Send again. Returns how many messages it queued. The list is fetched
+     * again whatever the answer, so the count shows what is left.
+     */
+    async resend(id: string): Promise<number> {
+      try {
+        const { queued } = await api<ResendAlertTargetResponse>(
+          `/v1/dash/alert-targets/${encodeURIComponent(id)}/resend`,
+          { method: 'POST' },
+        )
+        return queued
+      } finally {
+        refresh()
+      }
     },
     /** A target that isn't there any more (404): fetch the list again. */
     reload: refresh,

@@ -314,6 +314,9 @@ export const copy = {
     targetSends: (name: string | null) => `Changed what ${name ?? 'a notification target'} sends`,
     // The second half of a row that did both: "Turned off the target #releases and changed what it sends".
     targetAlsoSends: 'changed what it sends',
+    /** `alert_target.resent`: "Sent 3 messages to #releases again", "Sent 1 message to #releases again". */
+    targetResent: (name: string | null, count: number) =>
+      `Sent ${count} ${count === 1 ? 'message' : 'messages'} to ${name ?? 'a notification target'} again`,
     empty: 'Nothing has changed on this release.',
     // The rest of the sentences (Settings → Audit). Items, members, tokens and settings come with their own screens, and
     // their rows read as these until then.
@@ -340,6 +343,7 @@ export const copy = {
       'check_settings.changed': 'Changed check settings',
       'alert_target.changed': 'Changed a notification target',
       'alert_target.updated': 'Changed a notification target',
+      'alert_target.resent': 'Sent messages again',
     } as Record<string, string>,
   },
 
@@ -447,6 +451,20 @@ export const copy = {
     /** "Failing. Last error 10:42: <error>". There is no count: the API doesn’t give one. */
     lastDelivery: (time: string | null, error: string) =>
       time === null ? `Failing. Last error: ${error}` : `Failing. Last error ${time}: ${error}`,
+    /** "3 not delivered" after the last error, or alone: messages Torq gave up on in the last 7 days. The number is set apart. */
+    notDelivered: 'not delivered',
+    undeliveredHint: (count: number) =>
+      `${count} ${count === 1 ? 'message' : 'messages'} in the last 7 days ${count === 1 ? 'was' : 'were'} not delivered.`,
+    resendItem: 'Send again',
+    resendOff: 'Switch the target on first',
+    // A run sends 20 messages, so more than 20 take more than one run.
+    resent: (count: number, name: string) =>
+      `${count} ${count === 1 ? 'message' : 'messages'} queued for ${name}. ` +
+      (count > 20
+        ? 'They go out 20 at a time, every 15 minutes.'
+        : `${count === 1 ? 'It goes' : 'They go'} out within 15 minutes.`),
+    resentNothing: (name: string) => `Nothing to send again for ${name}.`,
+    resendFailed: (reason: string) => `Couldn’t queue the messages. ${reason}`,
     reminders: 'Reminders show in the inbox only.',
     gone: 'That target was already deleted.',
     form: {

@@ -39,6 +39,7 @@ describe('who may use the alert target routes', () => {
       ['PATCH', `${PATH}/${id}`, { enabled: false }],
       ['DELETE', `${PATH}/${id}`, undefined],
       ['POST', `${PATH}/${id}/test`, {}],
+      ['POST', `${PATH}/${id}/resend`, {}],
     ]
     for (const [method, path, body] of routes) {
       for (const role of ['viewer', 'releaser'] as const) {
@@ -58,7 +59,7 @@ describe('who may use the alert target routes', () => {
     }
     expect(await outbox()).toEqual([])
     expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM alert_targets').first<{ n: number }>())?.n).toBe(1)
-    expect(await auditRows('alert_target.changed', 'alert_target.updated')).toEqual([])
+    expect(await auditRows('alert_target.changed', 'alert_target.updated', 'alert_target.resent')).toEqual([])
     expect(await sunk()).toEqual([])
   })
 
@@ -95,6 +96,7 @@ describe('POST /v1/dash/alert-targets', () => {
         createdBy: `user:${owner.userId}`,
         lastError: null,
         lastErrorAt: null,
+        undelivered: 0,
       },
     })
     expect(JSON.stringify(made.body)).not.toContain('slack.com')
