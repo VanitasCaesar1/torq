@@ -279,6 +279,8 @@ interface SeedItem {
   first: string
   assignee: string | null
   actedBy?: string
+  /** Tags the inbox row shows, so the list's own answer is what the screens read them from. */
+  tags?: string[]
 }
 
 /** The inbox, oldest first, so a row's id counts up as a real one's does. `#12` is the story's alert. */
@@ -311,6 +313,7 @@ export const ITEMS: SeedItem[] = [
     first: at(-2, '13:00:00'),
     assignee: null,
     actedBy: 'user:u-sam',
+    tags: ['staging', 'cdn'],
   },
   {
     app: 'my-app',
@@ -325,6 +328,7 @@ export const ITEMS: SeedItem[] = [
     detail: { rolloutPercent: 50, hoursWaiting: 31, thresholdHours: 24, failed: 4, n: 1650 },
     first: at(-1, '08:00:00'),
     assignee: 'u-sam',
+    tags: ['android'],
   },
   {
     app: 'my-app',
@@ -389,6 +393,15 @@ const itemRow = (i: SeedItem): Record<string, string | number | null> => ({
   acted_at: i.actedBy ? i.first : null,
 })
 
+/** The seeded items' tags. */
+const tagSql = (): string[] =>
+  ITEMS.flatMap((i) =>
+    (i.tags ?? []).map(
+      (tag) =>
+        `INSERT INTO item_tags (item_id, tag) SELECT id, ${q(tag)} FROM items WHERE app_id = ${q(i.app)} AND number = ${q(i.number)};`,
+    ),
+  )
+
 /** Report #9's rows besides its item: what the app user sent, the thread, and the key its screenshot would have. */
 function reportSql(): string[] {
   // The report's own row: what the app user sent, the thread (the server writes the app user's message with the report)
@@ -427,7 +440,7 @@ export function resetSql(): string {
     ...reportSql(),
   )
   // The inbox as it was seeded: states, assignees and tags; and the run of the checks a test may have changed.
-  out.push('DELETE FROM item_tags;')
+  out.push('DELETE FROM item_tags;', ...tagSql())
   for (const i of ITEMS) {
     out.push(
       `UPDATE items SET state = ${q(i.state)}, assignee = ${q(i.assignee)}, quiet_until = NULL, clean_runs = 0, ` +
@@ -522,6 +535,7 @@ export function seedSql(): string {
     insert('stats', { release_id: release, day: d, event, reason, count })
   }
   for (const i of ITEMS) insert('items', itemRow(i))
+  out.push(...tagSql())
   // The last run finished 15 minutes before the fixed clock, so the checks banner stays away from every screen.
   insert('check_runs', {
     started_at: at(0, '11:45:00'),

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import type { Item } from 'torq-protocol'
+import { QueryClient } from '@tanstack/react-query'
+import type { Item, ItemResponse, ItemsResponse } from 'torq-protocol'
+import { keys } from '@/lib/api'
 import {
   eventItemHref,
   itemHref,
@@ -7,12 +9,14 @@ import {
   newest,
   parseFilter,
   parseShow,
+  patch,
   reportHref,
   sameItem,
   showSearch,
   validateFeedbackSearch,
   validateInboxSearch,
   viewSearch,
+  withTags,
 } from '@/lib/items'
 
 const item = (over: Partial<Item> = {}): Item => ({
@@ -32,6 +36,7 @@ const item = (over: Partial<Item> = {}): Item => ({
   autoPausedAt: null,
   assignee: null,
   assigneeName: null,
+  tags: [],
   actedBy: null,
   actedAt: null,
   ...over,
@@ -133,5 +138,42 @@ describe('the Feedback page', () => {
 
   test('a report has its own address on the page', () => {
     expect(reportHref({ appId: 'my-app', number: 9 })).toBe('/feedback/my-app/9')
+  })
+})
+
+describe('tags on a list row', () => {
+  const key = { appId: 'my-app', number: 12 }
+  const seed = (client: QueryClient, tags: string[]) => {
+    client.setQueryData<ItemsResponse>([...keys.items, 'open'], { items: [item({ tags }), item({ number: 13 })] })
+    client.setQueryData<ItemResponse>(keys.item(key.appId, key.number), { item: item({ tags }), tags })
+  }
+  const row = (client: QueryClient, number = 12) =>
+    client.getQueryData<ItemsResponse>([...keys.items, 'open'])?.items.find((i) => i.number === number)
+
+  test('a tag change edits the row’s own tags, the item’s answer and only that item', () => {
+    const client = new QueryClient()
+    seed(client, ['billing'])
+    patch(
+      client,
+      key,
+      (i) => i,
+      (t) => withTags(t, ['urgent'], ['billing']),
+    )
+    expect(row(client)?.tags).toEqual(['urgent'])
+    expect(row(client, 13)?.tags).toEqual([])
+    const own = client.getQueryData<ItemResponse>(keys.item(key.appId, key.number))
+    expect(own?.tags).toEqual(['urgent'])
+    expect(own?.item.tags).toEqual(['urgent'])
+  })
+
+  test('a change that is not about tags leaves them', () => {
+    const client = new QueryClient()
+    seed(client, ['billing', 'ios'])
+    patch(client, key, (i) => ({ ...i, assignee: 'u-sam', assigneeName: 'Sam' }))
+    expect(row(client)).toMatchObject({ assigneeName: 'Sam', tags: ['billing', 'ios'] })
+  })
+
+  test('the tags come out sorted, without repeats', () => {
+    expect(withTags(['b', 'a'], ['c', 'a'], ['b'])).toEqual(['a', 'c'])
   })
 })

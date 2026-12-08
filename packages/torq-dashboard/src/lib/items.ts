@@ -236,7 +236,7 @@ function applied(item: Item, change: ItemChange): Item {
   }
 }
 
-const withTags = (tags: string[], add: string[], remove: string[]): string[] =>
+export const withTags = (tags: string[], add: string[], remove: string[]): string[] =>
   [...tags.filter((t) => !remove.includes(t)), ...add.filter((t) => !tags.includes(t))].sort()
 
 /**
@@ -244,14 +244,24 @@ const withTags = (tags: string[], add: string[], remove: string[]): string[] =>
  * takes the item or lets it go to match its state: if it did that only when the lists were fetched again, the item
  * would be in neither for a moment, and its row (and the focus on it) would go.
  */
-function patch(client: QueryClient, key: Key, change: (item: Item) => Item, tags?: (tags: string[]) => string[]): void {
+export function patch(
+  client: QueryClient,
+  key: Key,
+  change: (item: Item) => Item,
+  tags?: (tags: string[]) => string[],
+): void {
+  // A tag change moves the item's own `tags` too, so a list row shows it at once.
+  const apply = (i: Item): Item => {
+    const next = change(i)
+    return tags ? { ...next, tags: tags(next.tags) } : next
+  }
   let changed: Item | null = null
   client.setQueriesData<ItemsResponse>({ queryKey: keys.items }, (old) =>
     old
       ? {
           items: old.items.map((i) => {
             if (!sameItem(i, key)) return i
-            changed = change(i)
+            changed = apply(i)
             return changed
           }),
         }
@@ -259,8 +269,8 @@ function patch(client: QueryClient, key: Key, change: (item: Item) => Item, tags
   )
   client.setQueryData<ItemResponse>(keys.item(key.appId, key.number), (old) => {
     if (!old) return old
-    changed ??= change(old.item)
-    return { ...old, item: change(old.item), tags: tags ? tags(old.tags) : old.tags }
+    changed ??= apply(old.item)
+    return { ...old, item: apply(old.item), tags: tags ? tags(old.tags) : old.tags }
   })
   const now = changed as Item | null
   if (now === null) return
@@ -291,7 +301,7 @@ function cached(client: QueryClient, key: Key): { item: Item | null; tags: strin
   const own = client.getQueryData<ItemResponse>(keys.item(key.appId, key.number))
   const lists = client.getQueriesData<ItemsResponse>({ queryKey: keys.items })
   const found = own?.item ?? lists.flatMap(([, data]) => data?.items ?? []).find((i) => sameItem(i, key)) ?? null
-  return { item: found, tags: own?.tags ?? [] }
+  return { item: found, tags: own?.tags ?? found?.tags ?? [] }
 }
 
 const reasonOf = (error: unknown): string =>

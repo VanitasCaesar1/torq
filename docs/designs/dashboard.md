@@ -893,8 +893,8 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET /v1/dash/binaries?appId&platform&channel` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen, getsNow: releaseId \| null }] }`, newest `firstSeen` first, at most 100. `channel` is optional. With it, `getsNow` is the release a new install of that binary gets on the channel (the newest enabled, unpaused release for its framework id above its `min_seq`). Without it, `getsNow` is null on every row. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
-| `GET /v1/dash/items?state&kind&appId&assignee` | viewer | `{ items: Item[] }` |
-| `GET /v1/dash/items/:appId/:number` | viewer | `{ item, feedback?, messages?, tags }` |
+| `GET /v1/dash/items?state&kind&appId&assignee` | viewer | `{ items: Item[] }`. Each item carries its `tags`, sorted, so a list row can show its first two. They come from one more read in the same batch, whatever the page size. |
+| `GET /v1/dash/items/:appId/:number` | viewer | `{ item, feedback?, messages?, tags }` (`item.tags` is the same list as `tags`) |
 | `POST /v1/dash/items/:appId/:number` | releaser | `{ state?, assignee?, addTags?, removeTags? }` |
 | `POST /v1/dash/items/:appId/:number/messages` | releaser | `{ body }` (1-4,000 characters) |
 | `GET /v1/dash/items/:appId/:number/screenshot` | viewer | The image |

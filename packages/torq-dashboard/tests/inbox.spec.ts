@@ -48,6 +48,14 @@ test.describe('the list', () => {
     await expect(row(page, '*/1')).toContainText('Deployment')
   })
 
+  test('a row shows up to two of its tags from the list, before the item is opened', async ({ page }) => {
+    await go(page, '/inbox')
+    await expect(row(page, 'my-app/11')).toContainText('android')
+    await expect(row(page, 'my-app/10')).toContainText('staging')
+    await expect(row(page, 'my-app/10')).toContainText('cdn')
+    await expect(row(page, 'my-app/12')).not.toContainText('android')
+  })
+
   test('each filter narrows the same list', async ({ page }) => {
     await go(page, '/inbox')
     const filter = (name: string) => page.getByRole('radio', { name, exact: true })
@@ -210,7 +218,7 @@ test.describe('changes', () => {
     await layer(page).getByRole('textbox', { name: 'Tags' }).fill('ios')
     await layer(page).getByRole('button', { name: 'Save tags' }).click()
     await expect.poll(async () => (await stored(page, 'my-app', 12)).tags).toEqual(['billing', 'ios'])
-    // The list row shows the tags once the item has been opened.
+    // The list row shows them at once.
     if (!isPhone(page)) await expect(row(page, 'my-app/12')).toContainText('billing')
   })
 

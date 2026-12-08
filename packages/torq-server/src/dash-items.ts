@@ -51,7 +51,7 @@ const ITEM_SELECT = `SELECT i.id, i.app_id, i.number, i.kind, i.severity, i.plat
   i.title, i.detail, i.first_at, i.last_at, i.quiet_until, i.auto_paused_at, i.assignee, i.acted_by, i.acted_at,
   u.name AS assignee_name FROM items i LEFT JOIN users u ON u.id = i.assignee`
 
-export function toItem(row: ItemDbRow): Item {
+export function toItem(row: ItemDbRow, tags: string[]): Item {
   let detail: Item['detail'] = null
   try {
     const parsed: unknown = row.detail === null ? null : JSON.parse(row.detail)
@@ -76,6 +76,7 @@ export function toItem(row: ItemDbRow): Item {
     autoPausedAt: row.auto_paused_at,
     assignee: row.assignee,
     assigneeName: row.assignee_name,
+    tags,
     actedBy: row.acted_by,
     actedAt: row.acted_at,
   }
@@ -117,12 +118,23 @@ export async function listItems({ env, url }: DashContext): Promise<Response> {
     where.push('i.id < ?')
     binds.push(before)
   }
-  const { results } = await env.DB.prepare(
-    `${ITEM_SELECT} ${where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`} ORDER BY i.id DESC LIMIT ?`,
-  )
-    .bind(...binds, limit)
-    .all<ItemDbRow>()
-  const body: ItemsResponse = { items: results.map(toItem) }
+  const filter = where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`
+  // Two reads in one batch: the page of items, and the tags of those same items. The second repeats the first's page in
+  // a subquery, so the cost is one more statement however many rows there are.
+  const [found, tagged] = await env.DB.batch<ItemDbRow | { item_id: number; tag: string }>([
+    env.DB.prepare(`${ITEM_SELECT} ${filter} ORDER BY i.id DESC LIMIT ?`).bind(...binds, limit),
+    env.DB.prepare(
+      `SELECT t.item_id, t.tag FROM item_tags t
+       WHERE t.item_id IN (SELECT i.id FROM items i ${filter} ORDER BY i.id DESC LIMIT ?) ORDER BY t.tag`,
+    ).bind(...binds, limit),
+  ])
+  const tags = new Map<number, string[]>()
+  for (const row of (tagged?.results ?? []) as { item_id: number; tag: string }[]) {
+    tags.set(row.item_id, [...(tags.get(row.item_id) ?? []), row.tag])
+  }
+  const body: ItemsResponse = {
+    items: ((found?.results ?? []) as ItemDbRow[]).map((row) => toItem(row, tags.get(row.id) ?? [])),
+  }
   return json(body)
 }
 
@@ -154,7 +166,7 @@ export async function readItem(
 export async function getItem({ env }: DashContext, match: RegExpExecArray): Promise<Response> {
   const { row, tags } = await readItem(env.DB, itemKey(match))
   const report = row.kind === 'feedback' ? await readFeedback(env.DB, row.id) : null
-  const body: ItemResponse = { item: toItem(row), ...report, tags }
+  const body: ItemResponse = { item: toItem(row, tags), ...report, tags }
   return json(body)
 }
 
@@ -342,6 +354,6 @@ export async function updateItem({ env, request, principal }: DashContext, match
     }
   }
   const fresh = await readItem(db, key)
-  const body: ItemResponse = { item: toItem(fresh.row), tags: fresh.tags }
+  const body: ItemResponse = { item: toItem(fresh.row, fresh.tags), tags: fresh.tags }
   return json(body)
 }

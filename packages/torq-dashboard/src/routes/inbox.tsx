@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import {
   CheckCheck,
@@ -27,7 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { copy } from '@/copy'
-import { itemQuery, useMe, useProjects } from '@/lib/api'
+import { useMe, useProjects } from '@/lib/api'
 import {
   FILTERS,
   SHOWS,
@@ -70,8 +69,8 @@ const rowKey = (item: Pick<Item, 'appId' | 'number'>) => `${item.appId}/${item.n
 /**
  * A 64 px row, padding 10 16. Line 1: a 12 px severity icon, the title (one line) and the age. Line 2: `#12` in mono,
  * the project, up to two tags and the assignee's Initials. An open row has a 600 title, an acknowledged row 500 in
- * foreground. The selected row has the selected fill and a 2 px accent line on its left. Tags come from the item once it
- * has been opened: the list answer doesn't carry them.
+ * foreground. The selected row has the selected fill and a 2 px accent line on its left. The tags are the item's own, as
+ * the list answered them; a tag change edits the cached row, so the row shows it at once.
  */
 function ItemRow({
   item,
@@ -90,7 +89,7 @@ function ItemRow({
   platformTag?: boolean
 }) {
   const { icon, tone } = SEVERITY[item.severity]
-  const tags = useQuery({ ...itemQuery(item.appId, item.number), enabled: false }).data?.tags ?? []
+  const tags = item.tags
   return (
     <li>
       <Link
