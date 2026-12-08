@@ -414,18 +414,24 @@ The JavaScript half of the SDK sends the request, as today. The native module do
     *   `"serverKey"`: the current key, as `"<keyId>:<base64 SPKI DER>"`, or `null`.
     *   `"serverKeySlot"`: `"A"`, `"B"` or `null`.
     *   `"previousServerKeyId"` and `"previousServerKeySlot"`: the other slot's keyId and letter, or `null`.
-    *   `"serverKeyError"`: a short text when a slot does not parse, otherwise absent.
+    *   `"serverKeyError"`: a short text when a slot does not parse, or when `TORQ_SERVER_KEY_CURRENT` is neither `A`
+        nor `B`, or names an empty slot; otherwise absent.
 
-    An empty secret or `.env` value counts as unset.
+    A secret or `.env` value counts as unset when it is empty or only spaces: each value is trimmed first.
 
     `ok` stays `true` and the status stays 200, so existing callers keep working. The CLI only compares these values,
     and never signs them.
 *   **Admin routes.**
-    *   `GET /v1/admin/server-statements` uses the `read` permission row. It lists each app's `seq` and keyId.
+    *   `GET /v1/admin/server-statements` uses the `read` permission row. It lists each app's `appId`, `seq`, `keyId`
+        and `uploadedAt`, sorted by `appId`.
     *   `PUT /v1/admin/server-statements/<appId>` takes the admin token only, through a new `server.certify` row. The
         row is added to `TokenAction` and `TOKEN_ROWS`, and no role and no service token holds it. It is not a console
         `Action`, so `PERMISSIONS` and the permissions grid test do not change. It uploads a statement and its signature, under the rules in "The
-        statement".
+        statement". It refuses with 400 `invalid_request` when the appId, the body, the signature or the
+        statement is malformed, when the statement's appId is not the path's, or when its `seq` is more than a day
+        ahead of the server's clock. It refuses with 409 `conflict` when the server has no current key, when the
+        statement names a key other than the current one, and when its `seq` is lower than the stored one, or equal
+        with different text. On success it answers `{ appId, seq, keyId }`.
 
     Each upload writes an `audit` row, `server_statement.upload`, in the same batch, as `createRelease` does.
 *   **`framework`.** The launch request's `framework` (absent means `nitro-ui`) joins the candidate query and the
@@ -739,7 +745,8 @@ Stacked on nothing. Exit: `bun run typecheck`, `bun run test`, `bun run lint` an
     *   Export `pemToDer(pem, label)`, which is today's private `pemDecode`, and `base64UrlEncode`/`base64UrlDecode`.
     *   Add `statementText(fields): string`, which returns the canonical JSON.
     *   Add `signStatement(text, releasePrivatePem): Promise<string>`, which returns `<keyId>.<base64url>`.
-    *   Add `launchSignedBytes(status, requestBytes, answer): Uint8Array`, which returns `M`.
+    *   Add `launchSignedBytes(status, requestBytes, answer): Promise<Uint8Array<ArrayBuffer>>`, which resolves to `M`.
+        It is async because it hashes the request with `crypto.subtle.digest`.
     *   Add `signLaunchAnswer(serverKey: CryptoKey, status, requestBytes, answer): Promise<string>`, which returns
         base64url r||s.
     *   Add `verifyLaunchEnvelope({ releasePublicKeys, appId, server, statementSeq }, status, requestBytes,
