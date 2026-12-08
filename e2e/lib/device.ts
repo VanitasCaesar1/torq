@@ -8,13 +8,20 @@ import {
 } from '../../packages/nitro-ui-torq/src/feedback'
 import { createFeedbackRepliesStore, type FeedbackRepliesStore } from '../../packages/nitro-ui-torq/src/feedbackReplies'
 import {
-  checkForUpdate,
   createHealthGate,
   HEALTHY_AFTER_MS,
+  runLaunchCheck,
   type HealthGate,
+  type LaunchCheckOptions,
 } from '../../packages/nitro-ui-torq/src/launch'
 import { reportError, setReportSink } from '../../packages/nitro-ui-torq/src/report'
 import type { Announcement, TorqNative, TorqState } from '../../packages/nitro-ui-torq/src/types'
+import {
+  createUpdateStore,
+  type CheckResult,
+  type UpdateSnapshot,
+  type UpdateStore,
+} from '../../packages/nitro-ui-torq/src/updateStore'
 import { NativeBridge, type DeviceKind } from './bridge'
 import { WORK } from './paths'
 import { utcToday } from './util'
@@ -95,6 +102,10 @@ export class Device {
   today = utcToday()
   private timers: Array<() => void> = []
   private gate: HealthGate | null = null
+  /** This runtime's update store, as `TorqProvider` starts it. A new runtime has a new one. */
+  private store: UpdateStore | null = null
+  /** Where the store's launch checks record the server's answers: set by the caller before each check. */
+  private storeActions: string[] = []
   private running: string | undefined
   private reloads = 0
   private lastLoaded: string | undefined
@@ -308,6 +319,15 @@ export class Device {
         this.timers.push(callback)
       },
     })
+    this.store = createUpdateStore({
+      native,
+      now: Date.now,
+      runningUpdateId: this.running,
+      runLaunchCheck: () => runLaunchCheck(this.launchOptions(this.storeActions)),
+      // `Torq.applyUpdate()` is not driven here: the restart itself is `reload`'s unit tests' work.
+      reload: () => {},
+    })
+    this.store.setStarted(this.gate)
     this.gate.onCommit()
     const behavior = this.lastLoaded ? (this.behaviors.get(this.lastLoaded) ?? 'ok') : 'ok'
     if (behavior === 'js_error') this.gate.onError(new Error('boom'))
@@ -325,7 +345,11 @@ export class Device {
       const next = await this.session(opts)
       return { ...next, actions: [...actions, ...next.actions] }
     }
-    if (opts.check !== false) await this.check(actions)
+    if (opts.check !== false) {
+      // The provider's startup check goes through the store, so its floor starts here.
+      this.storeActions = actions
+      await this.store.check()
+    }
     if (opts.healthy !== false) this.advanceHealthWindow()
     return { ran: this.running, crashed: false, actions, reloads: this.reloads }
   }
@@ -336,8 +360,27 @@ export class Device {
     for (const timer of timers) timer()
   }
 
+  /** `Torq.checkForUpdate()` in the running JavaScript runtime: the update store over the real launch code. */
+  async checkForUpdate(): Promise<{ result: CheckResult; actions: string[] }> {
+    if (this.store === null) throw new Error('no runtime is running: cold launch first')
+    const actions: string[] = []
+    this.storeActions = actions
+    const result = await this.store.check()
+    return { result, actions }
+  }
+
+  /** What `useTorq()` reports in the running JavaScript runtime. */
+  updateState(): UpdateSnapshot {
+    if (this.store === null) throw new Error('no runtime is running: cold launch first')
+    return this.store.getSnapshot()
+  }
+
   private async check(actions: string[]): Promise<void> {
-    await checkForUpdate({
+    await runLaunchCheck(this.launchOptions(actions))
+  }
+
+  private launchOptions(actions: string[]): LaunchCheckOptions {
+    return {
       native: this.native(),
       frameworkId: this.options.frameworkId,
       hasHybridClass: (key) => this.options.classes.includes(key),
@@ -370,6 +413,6 @@ export class Device {
         }
         return response
       },
-    })
+    }
   }
 }

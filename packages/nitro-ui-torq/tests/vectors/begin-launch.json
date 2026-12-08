@@ -7,7 +7,7 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "804876e1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE63lwCPxC3pjn3piNgstPfevk36fk9QEFjTlNp0HEbwhCoPMBcvtThkb6wmFz1VLOW0DA65IQJmiWtt3CK6jQTA=="
+        "c46913d1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECb8+90GZO/Ch8cB/Ll7Bx5fNMKZ8JdtIxLkL2r7hNLwMIDjWHrOu2Ks6FhLvcjFbSqHryMan9aEpsu9roEHhMg=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
@@ -464,6 +464,66 @@
             "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "confirmed": false,
             "attempts": 0
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000000",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
+          },
+          "previous": {
+            "id": "0193a5c0-0000-7000-8000-000000000000",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000002",
+        "launchRan": true
+      }
+    },
+    {
+      "name": "pending is promoted over an unconfirmed current that already ran once: previous stays, nothing fails",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 1
           },
           "previous": {
             "id": "0193a5c0-0000-7000-8000-000000000000",

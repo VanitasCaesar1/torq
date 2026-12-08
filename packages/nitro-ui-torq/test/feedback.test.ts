@@ -10,7 +10,7 @@ import {
   TorqFeedbackError,
   type FeedbackDeps,
 } from '../src/feedback'
-import { checkForUpdate } from '../src/launch'
+import { runLaunchCheck } from '../src/launch'
 import { bodyText, feedbackNative, reportOf, scriptedFetch } from './feedbackFakes'
 import { fakeNative, makeState } from './fakes'
 
@@ -371,8 +371,12 @@ describe('feedback and updates stay apart', () => {
         throw new Error('feedback must not run here')
       }
     }
-    const fetch = async () => ({ ok: true, status: 200, json: async () => ({ action: 'none', eventsAccepted: true }) })
-    await checkForUpdate({
+    const fetch = async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ action: 'none', eventsAccepted: true }),
+    })
+    await runLaunchCheck({
       native,
       fetch,
       frameworkId: 'a'.repeat(64),
@@ -394,8 +398,12 @@ describe('feedback and updates stay apart', () => {
         throw new Error('boom')
       },
     })
-    const fetch = async () => ({ ok: true, status: 200, json: async () => ({ action: 'none', eventsAccepted: true }) })
-    await checkForUpdate({
+    const fetch = async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ action: 'none', eventsAccepted: true }),
+    })
+    await runLaunchCheck({
       native,
       fetch,
       frameworkId: 'a'.repeat(64),

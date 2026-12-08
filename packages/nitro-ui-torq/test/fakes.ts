@@ -1,3 +1,4 @@
+import type { LaunchCheckOptions } from '../src/launch'
 import type { TorqConfig, TorqEvent, TorqNative, TorqState } from '../src/types'
 
 export const FRAMEWORK_ID = 'a'.repeat(64)
@@ -113,3 +114,108 @@ export function manifestText(overrides: Record<string, unknown> = {}): string {
     ...overrides,
   })
 }
+
+/** A native module whose store state moves the way the real one does (`TorqStore.swift`, `TorqStore.kt`). */
+export interface StatefulNative extends FakeNative {
+  /** What `stageUpdate` answers for a manifest id instead of staging it: a reason such as `hash` or `bytecode`. */
+  reasons: Map<string, string>
+}
+
+/**
+ * `stageUpdate` sets `pending`, or returns the reason in `reasons` (a `hash` also clears a matching `pending`); an empty
+ * buffer for `current.id` clears `pending`; `resetToEmbedded` clears `current`, `previous` and `pending`; `markHealthy`
+ * confirms `current`. Nothing else is checked: signatures and bytecode are the native tests' work.
+ */
+export function statefulNative(state: TorqState = makeState()): StatefulNative {
+  const native = fakeNative(state) as StatefulNative
+  native.reasons = new Map()
+  native.stageUpdate = (...args: [string, string, ArrayBuffer, string]) => {
+    native.calls.push({ name: 'stageUpdate', args })
+    const [manifest, , bundle, frameworkId] = args
+    const id = (JSON.parse(manifest) as { id: string }).id
+    if (id === state.current?.id) {
+      state.pending = null
+      return ''
+    }
+    const reason = native.reasons.get(id)
+    if (reason !== undefined) {
+      if (reason === 'hash' && state.pending?.id === id) state.pending = null
+      return reason
+    }
+    if (bundle.byteLength === 0) return 'hash'
+    state.pending = { id, frameworkId }
+    return ''
+  }
+  native.resetToEmbedded = () => {
+    native.calls.push({ name: 'resetToEmbedded', args: [] })
+    state.current = null
+    state.previous = null
+    state.pending = null
+  }
+  native.markHealthy = (...args: [string | undefined, string]) => {
+    native.calls.push({ name: 'markHealthy', args })
+    if (args[0] !== undefined && state.current?.id === args[0]) state.current.confirmed = true
+  }
+  return native
+}
+
+export interface Sent {
+  url: string
+  init: any
+}
+
+/** The options of a launch check against `native`, with a `fetch` that answers from `answers`, one per request. */
+export function launchHarness(
+  native: FakeNative,
+  answers: Array<() => Promise<any>>,
+  extra: Partial<LaunchCheckOptions> = {},
+) {
+  const sent: Sent[] = []
+  let i = 0
+  const options: LaunchCheckOptions = {
+    native,
+    frameworkId: FRAMEWORK_ID,
+    hasHybridClass: () => true,
+    hasImage: () => true,
+    fetch: async (url, init) => {
+      sent.push({ url, init })
+      const answer = answers[i++]
+      if (!answer) throw new Error('unexpected fetch')
+      return answer()
+    },
+    ...extra,
+  }
+  return { options, sent }
+}
+
+/** A v1 response: a success with a JSON body. */
+export const json = (value: unknown) => async () => ({
+  ok: true,
+  status: 200,
+  text: async () => JSON.stringify(value),
+})
+
+/** A response as `fetch` gives it: the status and the body text. */
+export const reply = (status: number, body: string) => async () => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => body,
+})
+
+/** The server's envelope. The fake native stands in for the check, so only the `answer` matters here. */
+export const envelope = (answer: unknown) =>
+  JSON.stringify({ answer: JSON.stringify(answer), sig: 's', statement: 't', statementSig: 'u' })
+
+/** A launch answer that offers `manifest`. */
+export function update(manifest: string) {
+  return { action: 'update', manifest, signature: 'sig', bundleUrl: '/v1/bundles/abc', eventsAccepted: true }
+}
+
+/** A successful bundle download. */
+export const bundle =
+  (bytes: ArrayBuffer = new ArrayBuffer(4)) =>
+  async () => ({
+    ok: true,
+    status: 200,
+    arrayBuffer: async () => bytes,
+  })

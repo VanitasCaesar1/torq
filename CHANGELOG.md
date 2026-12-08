@@ -9,11 +9,16 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 ### Added
 
 - CLI: torq insights --fail-if exits non-zero when a release is unhealthy, for CI gates (#96)
+- SDK: `useTorq()` reports `status`, `pendingUpdate`, `pendingRollback` and `lastCheckedAt`; `Torq.checkForUpdate()` runs the update check on demand (at most once an hour, once a minute after a network failure); `Torq.applyUpdate()` restarts into a waiting update or rollback. They need only the new JavaScript, so apps built with 0.2.x get them from an update (#97)
 
 ### Changed
 
 - Docs site: a changelog page built from CHANGELOG.md, linked from the hero and the docs sidebar (#94)
 - Docs site: the landing page shows the console, alerts and signed answers (#95)
+
+### Fixed
+
+- SDK: `Torq.reload()` called in an update's first run no longer makes the next launch mark that update failed (`not_marked`). It now restarts once the update is marked healthy, at most 5 seconds later (#97)
 
 ## 0.2.1 - 2026-12-08
 

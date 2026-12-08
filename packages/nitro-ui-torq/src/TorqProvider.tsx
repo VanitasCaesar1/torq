@@ -1,11 +1,10 @@
 import { Component, useEffect, type ReactNode } from 'react'
 import { installErrorCapture } from './errors'
-import { checkForUpdate, createHealthGate, type HealthGate } from './launch'
+import { createHealthGate, type HealthGate } from './launch'
 import { Torq as native } from './Torq.nitro'
-import { nitroProxy } from './proxy'
-import { reload } from './reload'
+import { reloadNow } from './reload'
 import { flushFeedbackAtLaunch } from './feedbackRuntime'
-import { announcementStore } from './useTorqAnnouncements'
+import { frameworkId, isRelease, updateStore } from './updateRuntime'
 import { feedbackRepliesStore } from './useTorqFeedbackReplies'
 import { setReportSink } from './report'
 
@@ -23,23 +22,17 @@ let started = false
 let checked = false
 let gate: HealthGate | null = null
 
-function isRelease(): boolean {
-  return (globalThis as any).NitroModulesProxy?.buildType === 'release'
-}
-
-function frameworkId(): string {
-  return globalThis.__nitroUIFramework?.id ?? ''
-}
-
 /** Once per JavaScript runtime: error capture, the health window and the update check. */
 function start(): HealthGate {
   gate = createHealthGate({
     native,
     runningUpdateId: globalThis.__torqUpdateId,
     frameworkId: frameworkId(),
-    reload,
+    // The gate restarts at once: it knows the running update just failed. App code goes through `Torq.reload()`.
+    reload: reloadNow,
     schedule: (callback, ms) => setTimeout(callback, ms),
   })
+  updateStore().setStarted(gate)
   installErrorCapture((error) => gate?.onError(error))
   setReportSink((error) => gate?.onError(error))
   return gate
@@ -73,14 +66,7 @@ export function TorqProvider({ children }: { children: ReactNode }) {
     if (!release || gate === null || checked) return
     checked = true
     gate.onCommit()
-    void checkForUpdate({
-      native,
-      fetch: (url, init) => fetch(url, init),
-      frameworkId: frameworkId(),
-      hasHybridClass: (key) => nitroProxy().hasHybridClass(key),
-      hasImage: (name) => nitroProxy().getHybridClass('renderer.ImageFactory').hasResource(name),
-      onAnnouncements: () => announcementStore().refresh(),
-    }).then(feedbackAtLaunch)
+    void updateStore().check().then(feedbackAtLaunch)
   }, [release])
 
   if (!release) return <>{children}</>

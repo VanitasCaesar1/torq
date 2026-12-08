@@ -93,6 +93,8 @@ With 3 launches per device per day:
 | D1 rows written, release day | 3 | about 33,000 |
 | D1 rows read, worst case | about 66 | about 75,000 |
 
+An app that restarts into an update with `Torq.applyUpdate()` makes one more launch request on a release day: 5 per device, so about 20,000 devices. Each call to `Torq.checkForUpdate()` that reaches the server is one more request. Torq allows at most one an hour per device (one a minute after a network failure), so at most 24 a day; an app that checks when a button is pressed adds about 1.
+
 Requests are the limit, so the safe ceiling is about 25,000 daily active devices on a release day. At 15,000 daily active devices a release day already uses about 60,000 of the 100,000 requests. Above about 15,000, use the Workers Paid plan ($5 a month): it leaves room on release days.
 
 Above the limit, Cloudflare answers with errors until 00:00 UTC. Devices treat that like any network error and keep running what they have. The Workers Paid plan ($5 a month) raises the limits beyond any app Torq is designed for.
