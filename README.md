@@ -121,6 +121,20 @@ smoke and a Release build of an Android app with the packed module run in CI on 
   `--native ios|android` also makes the client-setup changes and compiles a Release build; CI runs Android, and the
   iOS build is a release step on a Mac with Xcode 27.
 
+On 9 December 2026, with the 0.3.0 packages on an app store build made with `nitro-ui-torq@0.2.1` from npm (iOS
+Simulator, Release build, against a fresh `torq deploy` of the 0.3.0 server on Cloudflare):
+
+- Moving from 0.2.1 to 0.3.0 kept the framework id, with the pin and without it, so `torq publish` accepted the new
+  JavaScript for the 0.2.1 binary.
+- A release published with `--critical` showed as `critical` in `torq releases` and in `useTorq().pendingUpdate`, and a
+  "Restart to update" banner calling `applyUpdate()` restarted into it in 22 ms.
+- `Torq.reload()` one second into an update's first run waited for the health mark, restarted 5 seconds after the first
+  render, and `torq insights` counted no failure for that update.
+- With `waitOnLaunch={3000}`, the first launch after publishing showed the new release, not the one before it. After
+  `torq rollback --embedded`, the first launch showed the embedded bundle.
+- A crashing update started with `applyUpdate()` went back to the previous update within 40 ms, was counted as
+  `js_error`, and was not tried again.
+
 On 8 December 2026, with the 0.2.0 packages from npm and the iOS fix that 0.2.1 ships:
 
 - A real Cloudflare account: `torq deploy` created the database, bucket, both Workers and the server key, and
@@ -144,9 +158,7 @@ On 8 December 2026, with the 0.2.0 packages from npm and the iOS fix that 0.2.1 
 With 0.1.0, an Android Emulator (API 36, arm64) Release APK against a real Cloudflare server ran an update, fell back
 from a crashing one (counted as `js_error`), and followed `rollback --to` and `rollback --embedded`.
 
-Not verified yet: a physical iPhone or Android phone, the 0.2 Android run on an emulator, and a device run of what 0.3.0
-adds (`checkForUpdate`, `applyUpdate`, `waitOnLaunch` and `--critical`), which so far has unit and end-to-end tests
-only.
+Not verified yet: a physical iPhone or Android phone, and the 0.2 and 0.3 Android runs on an emulator.
 
 ## What Torq does not do
 
