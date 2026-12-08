@@ -6,6 +6,8 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-08
+
 ### Changed
 
 - Console: each inbox row shows its tags without opening the item, and the console API's items carry `tags` (`torq inbox --json` lists them) (#89)
@@ -17,6 +19,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 ### Fixed
 
 - iOS: `nitro-ui-torq` 0.2.0 did not compile in an app, because `HybridTorq.swift` called a `RuntimeError` initializer that NitroUI 0.3 does not have (#86)
+
+### Internal
+
+- CI builds a Release Android app with the packed native module, and RELEASING.md adds the iOS build on a Mac with Xcode 27 (#91)
 
 ## 0.2.0 - 2026-12-07
 
