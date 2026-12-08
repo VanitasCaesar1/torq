@@ -83,8 +83,21 @@ export interface ProjectsResponse {
   projects: { appId: string; name: string | null; feedbackEnabled: boolean; channels: ProjectChannel[] }[]
 }
 
+/**
+ * A release's newest alert that is open or acknowledged. `openedAt` is when the item first opened (the alert strip's
+ * age). `autoPausedAt` is when the failure-rate check paused the release for this alert, or null if it didn't; the
+ * Unpause dialog says so.
+ */
+export interface OpenAlert {
+  number: number
+  openedAt: string
+  autoPausedAt: string | null
+}
+
 export interface ReleaseListItem extends DashRelease {
   summary: ReleaseSummary
+  /** The release's open alert, or null. The channel table's Alert badge links to it. */
+  openAlert: OpenAlert | null
 }
 
 export interface ReleasesResponse {
@@ -127,12 +140,13 @@ export interface PreviousRelease {
 
 export interface ReleaseResponse {
   release: DashRelease
+  /** The release's newest alert that is open or acknowledged, or null. */
+  openAlert: OpenAlert | null
   /**
-   * The release's newest alert that is open or acknowledged, or null. `openedAt` is when the item first opened (the
-   * alert strip's age). `autoPausedAt` is when the failure-rate check paused the release for this alert, or null if it
-   * didn't; the Unpause dialog says so.
+   * The Hermes bytecode version in the header of the release's bundle, or null when the bundle is gone or has no Hermes
+   * header.
    */
-  openAlert: { number: number; openedAt: string; autoPausedAt: string | null } | null
+  bytecodeVersion: number | null
   summary: ReleaseSummary
   days: ReleaseDay[]
   events: AuditEntry[]

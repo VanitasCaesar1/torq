@@ -10,6 +10,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 - Console: each inbox row shows its tags without opening the item, and the console API's items carry `tags` (`torq inbox --json` lists them) (#89)
 - Console: the favicon gets a red dot while an alert is open (#90)
+- Console: the channel table shows an Alert badge for a release with an open alert, and the release page shows its Hermes bytecode version (#88)
 
 ### Fixed
 

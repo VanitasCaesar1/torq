@@ -153,6 +153,7 @@ export const copy = {
     releases: 'Releases',
     columns: { release: 'Release', published: 'Published', state: 'State', adoption: 'Adoption', message: 'Message' },
     storeBuildOf: 'Store build',
+    alertLabel: (number: number) => `Alert #${number}`,
     embeddedLine: 'Embedded in the app',
     published: (when: string) => `Published ${when}`,
     sortBy: (column: string) => `Sort by ${column}`,

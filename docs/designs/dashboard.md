@@ -887,9 +887,9 @@ All types live in `packages/torq-protocol/src/console.ts`.
 |-----------------|------|-------------------|
 | `GET /v1/dash/me` | viewer | `{ member: { id, name, role }, deployment: { name, version, schema, target: 'cloudflare' \| 'docker' }, checks: { lastOk, skipped }, deviceWorker: { version, schema } \| null, thresholds: [{ kind, threshold }] }`. `thresholds` is empty until PR 14. |
 | `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
-| `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary }], activeOnDay: { day, total, embedded } }` |
+| `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary, openAlert }], activeOnDay: { day, total, embedded } }`. `openAlert` is the release's open alert, the same `{ number, openedAt, autoPausedAt }` as on the release page, or null. One read of the channel's open alerts serves the whole page. |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
-| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n }, rejectedReasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. |
+| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, bytecodeVersion, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n }, rejectedReasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. `bytecodeVersion` is the Hermes bytecode version, read from the first 12 bytes of the release's stored bundle (the magic, then a little-endian uint32), or null when the bundle is missing or has no Hermes header. |
 | `GET /v1/dash/binaries?appId&platform&channel` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen, getsNow: releaseId \| null }] }`, newest `firstSeen` first, at most 100. `channel` is optional. With it, `getsNow` is the release a new install of that binary gets on the channel (the newest enabled, unpaused release for its framework id above its `min_seq`). Without it, `getsNow` is null on every row. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
@@ -1724,7 +1724,7 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     | State | 168 | Badge |
     | Adoption | 96 | Right-aligned |
     | Failure rate | 176 | Rate and interval (see Numbers) |
-    | Alert | 88 | Alert badge, or empty |
+    | Alert | 88 | Alert badge linking to the item, or empty |
     | Message | rest | Muted, one line, ellipsis, full text in a tooltip |
 
 *   **Binaries.** A table with Framework id (mono), Version (`2.3.0/41`, mono), First seen, and Gets. Gets reads

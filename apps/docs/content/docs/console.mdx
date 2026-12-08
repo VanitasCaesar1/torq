@@ -37,7 +37,7 @@ An expired or used link shows one sentence and the command to run again. It does
 
 ## Read a release
 
-Open a project, then a channel such as `ios/production`, then a release. The channel page lists its releases, newest first, with the store build last, then the binaries it has seen and the adoption chart.
+Open a project, then a channel such as `ios/production`, then a release. The channel page lists its releases, newest first, with the store build last, then the binaries it has seen and the adoption chart. A release with an open alert has an **Alert** badge in its row that opens the alert.
 
 A release page has four numbers at the top and four charts under them.
 
@@ -49,6 +49,8 @@ A release page has four numbers at the top and four charts under them.
 | Active devices | Devices that launched the release on that same day. |
 
 These are the numbers `torq insights --days 14` prints, not a second estimate.
+
+The release's details list its size, signing key, framework id, Hermes bytecode version and message. The console reads the bytecode version from the first 12 bytes of the stored bundle, the same header the device compares. It shows a dash when the bundle is gone or has no Hermes header.
 
 A release published today has no count yet: no device has reported it on a complete day. Its tiles read **No count yet** instead of a zero. With fewer than 20 first launches the failure rate reads as counts, such as `3 of 11`, and says **Small sample**. A rate from so few launches would look exact and mean little.
 
