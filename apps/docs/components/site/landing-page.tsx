@@ -42,7 +42,7 @@ function Why() {
       icon: 'signed',
       title: 'Signed end to end',
       detail:
-        'Every bundle is signed with your P-256 key. Devices check the signature, the SHA-256 and the bytecode version before it runs.',
+        'Every bundle is signed with your P-256 key and checked on the device before it runs. The server signs its answers too, so a forged rollback is ignored.',
     },
     {
       icon: 'rollback',
@@ -52,13 +52,9 @@ function Why() {
     },
     {
       icon: 'health',
-      title: 'Health you can read',
-      detail: (
-        <>
-          Downloads, healthy launches, failures and their reasons, per release and per day, from{' '}
-          <code>torq insights</code>.
-        </>
-      ),
+      title: 'A console for your team',
+      detail:
+        'Sign in with a passkey to see each release, its health and its alerts, and pause or roll back. Checks notify Slack, Discord, a webhook or email.',
     },
     {
       icon: 'cloud',
@@ -72,7 +68,9 @@ function Why() {
       <div className={`${styles.col} ${styles.sectionTop}`}>
         <div className={styles.featureHead}>
           <h2>Everything a release needs</h2>
-          <p>Signing, staged rollouts, rollback and counts, deployed to your own Cloudflare account or server.</p>
+          <p>
+            Signing, staged rollouts, rollback and a console for your team, on your own Cloudflare account or server.
+          </p>
         </div>
         <div className={`${styles.ruled} ${styles.three}`}>
           {reasons.map((reason) => (
@@ -103,7 +101,7 @@ function Proof() {
       figure: 'iOS + Android',
       title: 'Release builds, real server',
       detail:
-        'Updates, crash fallbacks and rollbacks run on the iOS Simulator and the Android Emulator against a live Cloudflare deployment.',
+        'Updates, crash fallbacks and rollbacks ran on the iOS Simulator (0.2) and the Android Emulator (0.1) against a real Cloudflare server.',
     },
     {
       figure: 'MIT',
