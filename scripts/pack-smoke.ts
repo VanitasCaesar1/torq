@@ -4,7 +4,13 @@
  * writes a Docker target's folder with `torq init --target docker` and `torq deploy`.
  * Nothing is published; a local `wrangler dev` server stands in for the user's Worker.
  *
- *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack]
+ *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
+ *
+ * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
+ * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
+ * store and verification files; the rest of the native module (HybridTorq, TorqLoader, TorqActivity, TorqScreenshot)
+ * is compiled only inside an app, so this is the check that it still builds against NitroUI. iOS needs macOS and
+ * Xcode; Android needs JDK 17 and the Android SDK.
  *
  * Without --no-pack it first runs scripts/pack.ts into --packs (default dist/packs).
  * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
@@ -17,8 +23,15 @@ import { parseArgs } from 'node:util'
 
 const REPO = resolve(import.meta.dir, '..')
 const { values } = parseArgs({
-  options: { packs: { type: 'string' }, work: { type: 'string' }, 'no-pack': { type: 'boolean' } },
+  options: {
+    packs: { type: 'string' },
+    work: { type: 'string' },
+    'no-pack': { type: 'boolean' },
+    native: { type: 'string' },
+  },
 })
+const NATIVE = values.native
+if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
 const WORK = resolve(values.work ?? join(tmpdir(), 'torq-pack-smoke'))
 process.env.TORQ_E2E_WORK = WORK // e2e/lib/paths.ts reads it when it is imported below.
@@ -143,7 +156,7 @@ export const Wrapped = TorqProvider;
   // What `torq deploy` does for a real server: the local server holds a key, so copy its public half and certify the
   // app. `doctor` refuses an app with signed answers until the server holds a statement for it.
   await writeFile(join(APP, '.torq/server-key.pub'), `${server.serverKey}\n`)
-  await sh('torq keys certify', [torq, 'keys', 'certify'], { cwd: APP, env })
+  const certifyOutput = await sh('torq keys certify', [torq, 'keys', 'certify'], { cwd: APP, env })
   const certified = JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as Record<string, unknown>
   assert(
     certified.signedAnswers === true && typeof certified.minStatementSeq === 'number' && certified.minStatementSeq > 0,
@@ -184,8 +197,70 @@ export const Wrapped = TorqProvider;
     'torq.json keeps target and console',
   )
 
+  if (NATIVE) await nativeBuild(NATIVE, certifyOutput)
+
   console.log('\npack smoke test passed')
 } finally {
   server?.stop()
   await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
+}
+
+/** Client setup as `client-setup.mdx` describes it, then a Release build of the app for one platform. */
+async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): Promise<void> {
+  const edit = async (path: string, change: (text: string) => string) => {
+    const before = await readFile(path, 'utf8')
+    const after = change(before)
+    assert(after !== before, `client setup changed ${path}`)
+    await writeFile(path, after)
+  }
+  // The root component wrapped in TorqProvider, so the embedded bundle has Torq's JavaScript too.
+  await edit(join(APP, 'src/index.tsx'), (text) =>
+    text
+      .replace(/registerApp\(App\)/, 'registerApp(Root)')
+      .replace(
+        /(import \{ App \} from '\.\/App'\n)/,
+        `$1import { TorqProvider } from 'nitro-ui-torq'\n\nfunction Root() {\n  return (\n    <TorqProvider>\n      <App />\n    </TorqProvider>\n  )\n}\n`,
+      ),
+  )
+  if (platform === 'ios') {
+    const block = /(<key>Torq<\/key>\n<dict>[\s\S]*?\n<\/dict>)/.exec(certifyOutput)?.[1]
+    assert(block, 'torq keys certify printed the Info.plist block')
+    await edit(join(APP, 'ios/NitroUI/Info.plist'), (text) => {
+      const end = text.lastIndexOf('</dict>')
+      return `${text.slice(0, end)}${block}\n${text.slice(end)}`
+    })
+    await edit(join(APP, 'ios/NitroUI/AppDelegate.swift'), (text) =>
+      text
+        .replace('import UIKit\n', 'import Torq\nimport UIKit\n')
+        .replace(/( *)registerDevLoader\(\)\n/, '$1registerDevLoader()\n$1registerTorqLoader()\n'),
+    )
+    const out = await sh(
+      'nitro-ui ios --build-only --release',
+      ['bun', 'run', 'nitro-ui', 'ios', '--build-only', '--release'],
+      {
+        cwd: APP,
+      },
+    )
+    assert(out.includes('BUILD SUCCEEDED'), 'xcodebuild reported BUILD SUCCEEDED')
+  } else {
+    const lines = certifyOutput.match(/^<meta-data android:name="dev\.torq\.[^\n]*\/>$/gm) ?? []
+    assert(lines.length >= 5, 'torq keys certify printed the AndroidManifest.xml entries')
+    await edit(join(APP, 'android/app/src/main/AndroidManifest.xml'), (text) =>
+      text.replace(/(<application[^>]*>)/, `$1\n${lines.map((line) => `        ${line}`).join('\n')}`),
+    )
+    const activity = (await Array.fromAsync(new Bun.Glob('android/app/src/main/java/**/MainActivity.kt').scan(APP)))[0]
+    assert(activity, 'the app has a MainActivity.kt')
+    await edit(join(APP, activity), (text) =>
+      text
+        .replace('import com.margelo.nitroui.runtime.NitroActivity', 'import com.margelo.nitro.torq.TorqActivity')
+        .replace(': NitroActivity()', ': TorqActivity()'),
+    )
+    const out = await sh(
+      'nitro-ui android --build-only --release',
+      ['bun', 'run', 'nitro-ui', 'android', '--build-only', '--release', '--abi', 'arm64-v8a'],
+      { cwd: APP },
+    )
+    assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
+    assert(existsSync(join(APP, 'android/app/build/outputs/apk/release/app-release.apk')), 'the release APK exists')
+  }
 }
