@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 
 export const siteName = 'Torq'
 export const siteDescription =
-  'Over-the-air JavaScript updates and update health counts for NitroUI apps, on your own Cloudflare account.'
+  'Over-the-air JavaScript updates and update health counts for NitroUI apps, on your own Cloudflare account or server.'
 export const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
 
 /** Where the site is served, with its base path and without a trailing slash. */

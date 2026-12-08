@@ -5,6 +5,8 @@ description: "The changes an existing NitroUI app needs: two config blocks, the 
 
 `nitro-ui-torq` is a NitroUI native module. In Debug builds NitroUI loads from its dev server and Torq does not change which bundle loads. Everything below applies to Release builds.
 
+A NitroUI 0.3 app builds for iOS with Xcode 27: the Swift package NitroUI generates uses Swift tools 6.4, and Xcode 26 stops with `package 'app' is using Swift tools version 6.4.0`.
+
 ## Install
 
 ```sh
