@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ChevronDown, ChevronUp, Package, Smartphone } from 'lucide-react'
+import { ChevronDown, ChevronUp, Package, Smartphone, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { ChannelDaysResponse, DashBinary, ReleaseListItem } from 'torq-protocol'
 import { Chart, ChartSkeleton, useChartGroup, type ChartLine } from '@/components/chart/chart'
@@ -18,6 +18,7 @@ import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
 import { SkeletonRows } from '@/components/skeletons'
 import { StateBadge, badgeOf } from '@/components/state-badge'
+import { Badge } from '@/components/ui/badge'
 import { Empty } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -27,7 +28,7 @@ import { sentence } from '@/lib/audit'
 import { niceAxis } from '@/lib/chart-math'
 import { counts, noCount } from '@/lib/compare'
 import { EMPTY, NBSP, formatRate, shortId } from '@/lib/format'
-import { eventItemHref } from '@/lib/items'
+import { eventItemHref, itemHref } from '@/lib/items'
 import { usePage } from '@/lib/page'
 import { useIsPhone } from '@/lib/platform'
 import { RANGES, eventsIn, lastDays, parseRange } from '@/lib/series'
@@ -162,7 +163,20 @@ function ReleaseTable({
                 <TableCell>
                   <FailureRate summary={r.summary} />
                 </TableCell>
-                <TableCell />
+                <TableCell>
+                  {r.openAlert ? (
+                    <Link
+                      href={itemHref({ appId: r.appId, number: r.openAlert.number })}
+                      aria-label={copy.channel.alertLabel(r.openAlert.number)}
+                      className="inline-flex rounded-4 hover:no-underline"
+                    >
+                      <Badge tone="crit">
+                        <Icon icon={TriangleAlert} size={12} />
+                        {copy.state.alert}
+                      </Badge>
+                    </Link>
+                  ) : null}
+                </TableCell>
                 <TableCell className="truncate-1 text-muted-foreground" title={r.message ?? undefined}>
                   {r.message}
                 </TableCell>

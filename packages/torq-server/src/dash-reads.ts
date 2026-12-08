@@ -7,6 +7,7 @@ import {
   type ChannelRelease,
   type DashBinariesResponse,
   type InsightsRow,
+  type OpenAlert,
   type Platform,
   type PreviousRelease,
   type ProjectChannel,
@@ -16,6 +17,7 @@ import {
   type ReleaseSummary,
   type ReleasesResponse,
 } from 'torq-protocol'
+import { bundleBytecodeVersion } from './bytecode'
 import { requestNow } from './clock'
 import type { DashContext } from './dash'
 import { HttpError, json } from './http'
@@ -262,11 +264,33 @@ export async function projects({ env, request }: DashContext): Promise<Response>
   return json(body)
 }
 
+interface AlertRow {
+  release_id: string | null
+  number: number
+  first_at: string
+  auto_paused_at: string | null
+}
+
+const toOpenAlert = (row: Omit<AlertRow, 'release_id'>): OpenAlert => ({
+  number: row.number,
+  openedAt: row.first_at,
+  autoPausedAt: row.auto_paused_at,
+})
+
+/** Each release's newest alert, from rows already ordered newest first. */
+function newestAlerts(rows: AlertRow[]): Map<string, OpenAlert> {
+  const byRelease = new Map<string, OpenAlert>()
+  for (const row of rows) {
+    if (row.release_id !== null && !byRelease.has(row.release_id)) byRelease.set(row.release_id, toOpenAlert(row))
+  }
+  return byRelease
+}
+
 export async function releases({ env, request, url }: DashContext): Promise<Response> {
   const channel = channelQuery(url)
   const { before, limit } = pageQuery(url)
   const now = requestNow(env, request)
-  const [listed, rows] = await Promise.all([
+  const [listed, rows, alerts] = await Promise.all([
     env.DB.prepare(
       `SELECT * FROM releases WHERE app_id = ? AND platform = ? AND channel = ?${before === null ? '' : ' AND seq < ?'}
        ORDER BY seq DESC LIMIT ?`,
@@ -274,7 +298,17 @@ export async function releases({ env, request, url }: DashContext): Promise<Resp
       .bind(channel.appId, channel.platform, channel.channel, ...(before === null ? [] : [before]), limit)
       .all<ReleaseRow>(),
     channelRows(env.DB, channel, windowStart(now, SUMMARY_DAYS)),
+    // One read for the whole page: the channel's open or acknowledged alerts, newest first, so the first one seen for a
+    // release is its newest. Reads `items_state`, then filters, so its cost follows the open items, not the releases.
+    env.DB.prepare(
+      `SELECT release_id, number, first_at, auto_paused_at FROM items
+       WHERE state IN ('open', 'acknowledged') AND severity = 'alert' AND app_id = ? AND platform = ? AND channel = ?
+       ORDER BY number DESC`,
+    )
+      .bind(channel.appId, channel.platform, channel.channel)
+      .all<AlertRow>(),
   ])
+  const alertOf = newestAlerts(alerts.results)
   const summaries = summariesOf(
     rows,
     listed.results.map((r) => r.id),
@@ -284,6 +318,7 @@ export async function releases({ env, request, url }: DashContext): Promise<Resp
     releases: listed.results.map((row) => ({
       ...toDashRelease(row),
       summary: summaries.get(row.id) as ReleaseSummary,
+      openAlert: alertOf.get(row.id) ?? null,
     })),
     activeOnDay: activeTotals(rows, channel, now),
   }
@@ -352,7 +387,7 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
 
   const before = await previousRelease(env.DB, row)
   const ids = before ? [row.id, before.id] : [row.id]
-  const [summaries, series, marked, alert] = await Promise.all([
+  const [summaries, series, marked, alert, bytecodeVersion] = await Promise.all([
     releaseSummaries(env.DB, channel, ids, now),
     env.DB.prepare('SELECT day, event, reason, count FROM stats WHERE release_id = ? AND day >= ?')
       .bind(row.id, windowStart(now, days))
@@ -364,14 +399,16 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
        AND release_id = ? ORDER BY number DESC LIMIT 1`,
     )
       .bind(row.id)
-      .first<{ number: number; first_at: string; auto_paused_at: string | null }>(),
+      .first<Omit<AlertRow, 'release_id'>>(),
+    bundleBytecodeVersion(env.BUNDLES, row.bundle_sha256),
   ])
   const previous: PreviousRelease | null = before
     ? { id: before.id, state: releaseState(before), summary: summaries.get(before.id) as ReleaseSummary }
     : null
   const body: ReleaseResponse = {
     release: toDashRelease(row),
-    openAlert: alert ? { number: alert.number, openedAt: alert.first_at, autoPausedAt: alert.auto_paused_at } : null,
+    openAlert: alert ? toOpenAlert(alert) : null,
+    bytecodeVersion,
     summary: summaries.get(row.id) as ReleaseSummary,
     days: releaseDays(series.results, now, days),
     ...marked,

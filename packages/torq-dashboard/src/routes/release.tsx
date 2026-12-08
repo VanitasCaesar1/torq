@@ -531,12 +531,18 @@ function Details({ data }: { data: ReleaseResponse }) {
         {shortId(release.frameworkId)}
       </span>,
     ],
-    // The API doesn't carry the Hermes bytecode version, so the row says so rather than guess.
+    // Null when the bundle has no Hermes header the server could read.
     [
       terms.bytecode,
-      <span key="b" className="text-subtle">
-        {EMPTY}
-      </span>,
+      typeof data.bytecodeVersion === 'number' ? (
+        <span key="b" className="mono">
+          {data.bytecodeVersion}
+        </span>
+      ) : (
+        <span key="b" className="text-subtle">
+          {EMPTY}
+        </span>
+      ),
     ],
     [
       terms.message,

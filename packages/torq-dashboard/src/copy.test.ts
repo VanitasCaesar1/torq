@@ -63,3 +63,10 @@ describe('the server’s message as a sentence', () => {
     expect(serverSentence('')).toBe('')
   })
 })
+
+describe('the channel table’s Alert badge', () => {
+  test('names the alert by its number, as the release page’s strip does', () => {
+    expect(copy.channel.alertLabel(12)).toBe('Alert #12')
+    expect(copy.release.alertStrip(12)).toStartWith(copy.channel.alertLabel(12))
+  })
+})

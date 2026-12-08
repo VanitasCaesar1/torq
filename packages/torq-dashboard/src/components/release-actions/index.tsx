@@ -114,6 +114,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     const item: ReleaseListItem = basis.releases.find((r) => r.id === release.id) ?? {
       ...release,
       summary: data.summary,
+      openAlert: data.openAlert,
     }
     return {
       channel,

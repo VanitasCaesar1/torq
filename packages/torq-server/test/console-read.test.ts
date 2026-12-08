@@ -1,6 +1,7 @@
 import { env, TARGET, type TestEnv } from './target'
 import { summarize, type InsightsRow } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
+import { hermesVersion } from '../src/bytecode'
 import { AUDIT_SQL, EVENTS_SQL } from '../src/dash-reads'
 import { PREVIOUS_SQL, pickPrevious, previousRelease, type ReleaseRow } from '../src/releases'
 import { adminHeaders, consoleCall, seedMember, type SeededMember } from './console-helpers'
@@ -15,6 +16,7 @@ interface SeedRelease {
   paused?: boolean
   percent?: number
   createdAt?: string
+  bundleSha256?: string
 }
 
 /** Inserts a release row directly, so a test controls its state. Releases get rising `seq`s in insert order. */
@@ -31,7 +33,7 @@ async function release(options: SeedRelease): Promise<string> {
       options.platform ?? 'ios',
       options.channel ?? 'production',
       options.frameworkId ?? FRAMEWORK,
-      'a'.repeat(64),
+      options.bundleSha256 ?? 'a'.repeat(64),
       options.percent ?? 100,
       options.enabled === false ? 0 : 1,
       options.paused ? 1 : 0,
@@ -40,6 +42,29 @@ async function release(options: SeedRelease): Promise<string> {
     .run()
   return id
 }
+
+/** A Hermes file's start: the 8-byte magic, then the version as a little-endian uint32. */
+function hermesBytes(version: number, length = 12): Uint8Array {
+  const bytes = new Uint8Array(length)
+  bytes.set([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f])
+  new DataView(bytes.buffer).setUint32(8, version, true)
+  return bytes
+}
+
+describe('hermesVersion', () => {
+  it('reads the little-endian version after the magic', () => {
+    expect(hermesVersion(hermesBytes(96))).toBe(96)
+    expect(hermesVersion(hermesBytes(0x01020304))).toBe(0x01020304)
+    expect(hermesVersion(hermesBytes(0xffffffff))).toBe(0xffffffff)
+  })
+
+  it('is null for a short head and a wrong magic', () => {
+    expect(hermesVersion(hermesBytes(96).subarray(0, 11))).toBeNull()
+    const wrong = hermesBytes(96)
+    wrong[0] = 0
+    expect(hermesVersion(wrong)).toBeNull()
+  })
+})
 
 async function stat(releaseId: string, day: string, event: string, count: number, reason = ''): Promise<void> {
   await env.DB.prepare(
@@ -252,6 +277,33 @@ describe('GET /v1/dash/releases', () => {
     expect(next.every((r: { seq: number }) => r.seq < first[1].seq)).toBe(true)
   })
 
+  it('gives each release its own open alert, from one read of the channel’s items', async () => {
+    const appId = freshApp()
+    const quiet = await release({ appId })
+    const alerting = await release({ appId })
+    const resolved = await release({ appId })
+    const insert = (releaseId: string, state: string, severity: string, channel = 'production') =>
+      env.DB.prepare(
+        `INSERT INTO items (app_id, number, kind, severity, fingerprint, platform, channel, release_id, state, title,
+           first_at, last_at, auto_paused_at)
+         VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?), 'failure_rate', ?, ?, 'ios', ?, ?, ?,
+           'A title', '2026-12-01T00:00:00.000Z', '2026-12-01T01:00:00.000Z', ?)`,
+      )
+        .bind(appId, appId, severity, crypto.randomUUID(), channel, releaseId, state, state === 'open' ? 'p' : null)
+        .run()
+    await insert(alerting, 'acknowledged', 'alert')
+    await insert(alerting, 'open', 'alert')
+    await insert(resolved, 'resolved', 'alert')
+    await insert(quiet, 'open', 'reminder')
+    await insert(quiet, 'open', 'alert', 'beta')
+    const list = (await get(`/v1/dash/releases?appId=${appId}&platform=ios&channel=production`)).body.releases
+    const byId = Object.fromEntries(list.map((r: { id: string; openAlert: unknown }) => [r.id, r.openAlert]))
+    // The newest open alert wins, with the strip's fields. A resolved alert, a reminder and another channel's don't count.
+    expect(byId[alerting]).toEqual({ number: 2, openedAt: '2026-12-01T00:00:00.000Z', autoPausedAt: 'p' })
+    expect(byId[resolved]).toBeNull()
+    expect(byId[quiet]).toBeNull()
+  })
+
   it('keeps one channel and platform apart from another', async () => {
     const appId = freshApp()
     await release({ appId, channel: 'beta' })
@@ -377,6 +429,31 @@ describe('GET /v1/dash/releases/:id', () => {
     expect(body.events).toEqual([])
     expect(body.eventsTruncated).toBe(false)
     expect(body.previous).toBeNull()
+  })
+
+  it('reads the Hermes bytecode version from the stored bundle’s header', async () => {
+    const appId = freshApp()
+    const sha = crypto.randomUUID().replaceAll('-', '').repeat(2)
+    await env.BUNDLES.put(sha, hermesBytes(96, 4096))
+    const id = await release({ appId, bundleSha256: sha })
+    expect((await get(`/v1/dash/releases/${id}`)).body.bytecodeVersion).toBe(96)
+  })
+
+  it('has no bytecode version when the bundle is missing, too short or not Hermes, and still answers', async () => {
+    const appId = freshApp()
+    const sha = () => crypto.randomUUID().replaceAll('-', '').repeat(2)
+    const missing = await release({ appId, bundleSha256: sha() })
+    const short = sha()
+    await env.BUNDLES.put(short, hermesBytes(96).subarray(0, 11))
+    const notHermes = sha()
+    await env.BUNDLES.put(notHermes, new Uint8Array(64).fill(7))
+    for (const bundleSha256 of [undefined, short, notHermes]) {
+      const id = await release({ appId, bundleSha256 })
+      const { status, body } = await get(`/v1/dash/releases/${id}`)
+      expect(status).toBe(200)
+      expect(body.bytecodeVersion).toBeNull()
+    }
+    expect((await get(`/v1/dash/releases/${missing}`)).body.bytecodeVersion).toBeNull()
   })
 
   it('answers an unknown release, and the store build, with 404, and days over 90 with 400', async () => {
