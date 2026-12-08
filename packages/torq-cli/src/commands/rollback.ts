@@ -1,6 +1,7 @@
 import { platformOption, stringOption, type ParsedCommand } from '../args'
 import type { Context } from '../context'
 import { CliError } from '../errors'
+import { resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
 
 export async function runRollback(ctx: Context, parsed: ParsedCommand): Promise<void> {
@@ -19,7 +20,7 @@ export async function runRollback(ctx: Context, parsed: ParsedCommand): Promise<
     return
   }
   if (to !== undefined) {
-    const result = await api.rollback({ ...target, to })
+    const result = await api.rollback({ ...target, to: await resolveRelease(api, { ...target, ref: to }) })
     ctx.out(`Release ${to} is now the newest enabled release; disabled ${result.disabled} newer release(s).`)
     return
   }

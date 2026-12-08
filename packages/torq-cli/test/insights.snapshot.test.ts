@@ -132,3 +132,21 @@ test('--json output carries the answer_rejected rows as they are', async () => {
   const out = JSON.parse(await run(['--json', '--platform', 'ios', '--days', '14'], { ios: REJECTED_ROWS }))
   expect(out.platforms[0].rows.filter((r: InsightsRow) => r.event === 'answer_rejected')).toHaveLength(3)
 })
+
+// A 0.4 server labels every release row and gives the embedded bundle null. A block is headed `ios v2 <id>`; the
+// embedded bundle keeps its id. The snapshots above have no labels and print as they always did.
+const LABELS: Record<string, number | null> = { r2: 2, r1: 1, [EMB_IOS]: null }
+const LABELLED_ROWS: InsightsRow[] = IOS_ROWS.map((r) => ({ ...r, label: LABELS[r.releaseId] ?? null }))
+
+test('text output heads each labelled release with its platform and label', async () => {
+  expect(await run(['--platform', 'ios', '--days', '14'], { ios: LABELLED_ROWS })).toMatchSnapshot()
+})
+
+test('text output for both platforms keeps the platform header over the labelled heads', async () => {
+  const text = await run(['--days', '14'], { ios: LABELLED_ROWS, android: ANDROID_ROWS })
+  expect(text).toMatchSnapshot()
+})
+
+test('--json output carries the label on every row, and the release summaries are as before', async () => {
+  expect(await run(['--json', '--platform', 'ios', '--days', '14'], { ios: LABELLED_ROWS })).toMatchSnapshot()
+})

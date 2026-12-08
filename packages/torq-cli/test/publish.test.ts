@@ -21,6 +21,8 @@ let server: ReturnType<typeof Bun.serve>
 let reported: string[] = []
 /** Makes the server answer like a 0.2 one, which does not know the `critical` key. */
 let oldServer = false
+/** The label the server numbers the next release with; null answers like a 0.3 server, which sends none. */
+let nextLabel: number | null = null
 const posted: Posted[] = []
 let root: string
 let publicSpki: string
@@ -69,7 +71,7 @@ beforeAll(async () => {
           rolloutPercent: form.get('rolloutPercent') as string,
           bundle: new Uint8Array(await bundle.arrayBuffer()),
         })
-        return Response.json({ release: {} })
+        return Response.json({ release: nextLabel === null ? {} : { label: nextLabel++ } })
       }
       return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
     },
@@ -133,6 +135,36 @@ describe('publish', () => {
       expect(compileInputs[index]?.startsWith(`globalThis.__torqUpdateId="${manifest.id}";\n`)).toBe(true)
     }
     expect(lines.filter((l) => l.startsWith('Published'))).toHaveLength(2)
+  })
+
+  test('prints the label with the full id, per platform, when the server numbers the release', async () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    nextLabel = 13
+    try {
+      const { ctx, lines } = makeContext(root, env)
+      await runPublish(ctx, options(['publish', '--message', 'x']), deps)
+      const ids = posted.map((p) => parseManifest(p.manifest).id)
+      expect(lines.filter((l) => l.startsWith('Published'))).toEqual([
+        `Published ios release v13 (${ids[0]}) on channel production, rollout 100%`,
+        `Published android release v14 (${ids[1]}) on channel production, rollout 100%`,
+      ])
+      // Scripts read the id from the parentheses, and it is the whole id.
+      expect(/Published ios release v13 \(([0-9a-f-]{36})\)/.exec(lines.join('\n'))?.[1]).toBe(ids[0])
+    } finally {
+      nextLabel = null
+    }
+  })
+
+  test('prints the line it always did when the server sends no label', async () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    const { ctx, lines } = makeContext(root, env)
+    await runPublish(ctx, options(['publish', '--platform', 'ios']), deps)
+    const id = parseManifest(posted[0]?.manifest as string).id
+    expect(lines.filter((l) => l.startsWith('Published'))).toEqual([
+      `Published ios release ${id} (channel production, rollout 100%)`,
+    ])
   })
 
   test('--critical sets the key and nothing else does', async () => {
@@ -355,7 +387,7 @@ describe('signed answers', () => {
       if (url.pathname === '/v1/admin/binaries') return Response.json({ binaries })
       if (url.pathname === '/v1/admin/releases') {
         uploaded.push(url.pathname)
-        return Response.json({ release: {} })
+        return Response.json({ release: nextLabel === null ? {} : { label: nextLabel++ } })
       }
       return answer(input, init)
     }) as typeof fetch

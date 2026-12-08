@@ -81,7 +81,7 @@ describe('subcommands in args', () => {
   test('a command without subcommands is unchanged', () => {
     expect(parseCommand(['rollout', 'abc', '--stop'])).toMatchObject({ command: 'rollout', subcommand: null })
     expect(commandHelp('rollback')).toBe(
-      'Roll devices back to an earlier release or to the embedded bundle\n\nUsage: torq rollback --platform ios|android [--channel <c>] [--to <releaseId> | --embedded]',
+      'Roll devices back to an earlier release or to the embedded bundle\n\nUsage: torq rollback --platform ios|android [--channel <c>] [--to <releaseId|vN> | --embedded]',
     )
   })
 })

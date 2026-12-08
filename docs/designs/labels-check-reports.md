@@ -232,8 +232,8 @@ Nothing is stored natively (Alternative D).
 
 **Where people see it.** Output that can span platforms names the platform with the label:
 
-*   `torq publish` prints `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76)`, with the full id so
-    scripts can still read it. Against a server without labels it prints today's line.
+*   `torq publish` prints `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production,
+    rollout 100%`, with the full id in the parentheses so scripts can still read it. Against a server without labels it prints today's line.
 *   `torq releases` gets a first column `label` (empty when the server has none).
 *   `torq insights` heads each block with `ios v13 <id>`; a row without `label` (an older server) shows the id only.
     `--json` gate results gain `label` (null when unknown).
@@ -698,8 +698,8 @@ schema 11 and `torq deploy`'s "server is older" check uses it as is.
     headed `ios v13 <id>` from the rows' `label` (the id alone when null); `--json` gate results gain `label`;
     `--release v13` resolves from the rows, then falls back to `resolveRelease`.
 5.  `packages/torq-cli/src/commands/releases.ts` (Modify): a first `label` column (`v13`, empty when missing).
-6.  `packages/torq-cli/src/commands/publish.ts` (Modify): `Published ios release v13 (<full id>)` when the response
-    has a label, today's line when it doesn't.
+6.  `packages/torq-cli/src/commands/publish.ts` (Modify): `Published ios release v13 (<full id>) on channel <c>, rollout <n>%`
+    when the response has a label, today's line when it doesn't.
 7.  `e2e/lib/world.ts` (Modify): the publish regex accepts an optional `v<N>` and reads the id from the parentheses.
     `e2e/run.ts` (Modify): the `torq releases` matcher (around line 1425) and the insights block matcher (around line
     1570) find the id anywhere in the line, not at its start.

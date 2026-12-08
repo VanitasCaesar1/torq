@@ -14,6 +14,7 @@ import { Panel } from '@/components/panel'
 import { useReleaseActions } from '@/components/release-actions'
 import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
+import { ReleaseLabel } from '@/components/release-label'
 import { RolloutMeter } from '@/components/rollout-meter'
 import { Bar } from '@/components/skeletons'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -633,6 +634,7 @@ export function Release() {
             <span className="mono-title" title={releaseId}>
               {shortId(releaseId)}
             </span>
+            <ReleaseLabel label={data?.release.label} size="title" />
             {data ? <StateBadge state={badgeOf(data.release.state)} percent={data.release.rolloutPercent} /> : null}
           </>
         }

@@ -43,6 +43,18 @@ describe('parseCommand', () => {
     expect(() => parseCommand(['rollout', '--percent', '50'])).toThrow(CliError)
   })
 
+  test('rollout takes a label with --platform and --channel', () => {
+    const parsed = parseCommand(['rollout', 'v13', '--platform', 'ios', '--channel', 'beta', '--pause'])
+    expect(parsed).toMatchObject({
+      command: 'rollout',
+      positionals: ['v13'],
+      values: { platform: 'ios', channel: 'beta', pause: true },
+    })
+    expect(commandHelp('rollout')).toContain('vN')
+    expect(commandHelp('rollback')).toContain('--to <releaseId|vN>')
+    expect(commandHelp('insights')).toContain('--release <id|vN>')
+  })
+
   test('unknown command and unknown option are errors', () => {
     expect(() => parseCommand(['bogus'])).toThrow(/unknown command/)
     expect(() => parseCommand(['publish', '--nope'])).toThrow(CliError)

@@ -22,7 +22,7 @@ import { copy } from '@/copy'
 import { useMe, useReleases, type ChannelKey } from '@/lib/api'
 import { actionsFor, barFor, type ActionId } from '@/lib/actions'
 import { basisOf, type Basis } from '@/lib/estimates'
-import { shortId } from '@/lib/format'
+import { idWithLabel } from '@/lib/format'
 import { useOnline } from '@/lib/online'
 import { useIsPhone } from '@/lib/platform'
 import { toast } from '@/lib/toast'
@@ -311,7 +311,10 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
         <ActionsSheet
           open={sheet && phone}
           onOpenChange={setSheet}
-          target={[shortId(data.release.id), `${data.release.platform}/${data.release.channel}`]}
+          target={[
+            idWithLabel(data.release.id, data.release.label),
+            `${data.release.platform}/${data.release.channel}`,
+          ]}
           ids={bar.sheet}
           note={note}
           blocked={blocked}

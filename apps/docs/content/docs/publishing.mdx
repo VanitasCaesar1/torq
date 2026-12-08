@@ -17,7 +17,7 @@ bunx torq publish
 4. Reads the framework id from the app code and scans for the native classes and bundled images and fonts the app needs.
 5. Compiles the app code to Hermes bytecode with NitroUI's own `hermesc` and flags.
 6. Asks the server whether devices have reported that framework id for this app and platform. If none has, it stops and names the id.
-7. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. It prints the release id.
+7. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. The server gives the release its label (`v13`, counted per platform and channel, see [Release labels](/docs/how-it-works#release-labels)), and the CLI prints one line per platform: `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`. The id in parentheses is the whole id, for scripts. Against a server older than 0.4 there is no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
 
 ## Options
 

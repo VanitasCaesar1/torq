@@ -121,9 +121,11 @@ export const COMMANDS = {
     positionals: 0,
   },
   rollout: {
-    usage: 'torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop | --resume)',
+    usage:
+      'torq rollout <releaseId|vN> [--platform ios|android] [--channel <c>] (--percent <n> | --pause | --unpause | --stop | --resume)',
     summary: 'Raise a rollout, pause or unpause it, or stop or re-enable a release',
     notes: [
+      'vN              a release label such as v13. A label is counted per platform and channel, so it needs --platform; --channel defaults to torq.json',
       '--percent <n>   raise the rollout (it can only go up)',
       '--pause         offer the release to no new device; devices that run or staged it keep it',
       '--unpause       offer a paused release to its rollout again',
@@ -131,6 +133,8 @@ export const COMMANDS = {
       '--resume        re-enable a stopped release',
     ],
     options: {
+      platform,
+      channel,
       percent: { type: 'string' },
       pause: { type: 'boolean' },
       unpause: { type: 'boolean' },
@@ -140,17 +144,17 @@ export const COMMANDS = {
     positionals: 1,
   },
   rollback: {
-    usage: 'torq rollback --platform ios|android [--channel <c>] [--to <releaseId> | --embedded]',
+    usage: 'torq rollback --platform ios|android [--channel <c>] [--to <releaseId|vN> | --embedded]',
     summary: 'Roll devices back to an earlier release or to the embedded bundle',
     options: { platform, channel, to: { type: 'string' }, embedded: { type: 'boolean' } },
     positionals: 0,
   },
   insights: {
     usage:
-      'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--release <id>] [--fail-if <condition>]... [--min-launches 50] [--json]',
+      'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--json]',
     summary: 'Show per-release daily counts and derived health fields',
     notes: [
-      '--release <id>        only this release',
+      '--release <id|vN>     only this release; a label such as v13 needs one --platform',
       '--fail-if <cond>      exit with 2 when a release meets the condition; repeat it for more. failure-rate>N (a percentage) or failed>N (a count). Quote it: the shell reads > as a redirect',
       '--min-launches <n>    a release with fewer launches (applied plus failed) than this is never checked; the default is 50',
     ],

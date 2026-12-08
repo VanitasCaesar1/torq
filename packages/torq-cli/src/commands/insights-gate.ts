@@ -23,6 +23,8 @@ export interface GateResult {
   /** Null when `--release` names a release that has no events on any selected platform. */
   platform: Platform | null
   releaseId: string
+  /** The release's label (`v13`); null when the server sent none or the release has no rows yet. */
+  label: number | null
   /** Applied plus failed, not counting `incompatible`: the failure rate's denominator. */
   launches: number
   status: GateStatus
@@ -58,6 +60,12 @@ export function parseConditions(values: readonly string[]): GateCondition[] {
   })
 }
 
+/** `ios v13 <id>`, or `ios <id>` when the server sent no label. A null platform is left out. */
+export function releaseHeading(platform: Platform | null, label: number | null, releaseId: string): string {
+  const where = platform === null ? '' : `${platform} `
+  return `${where}${label === null ? '' : `v${label} `}${releaseId}`
+}
+
 /** Applied plus failed, not counting `incompatible`: what the failure rate is a share of. */
 export function launchesOf(s: ReleaseSummary): number {
   return s.applied + s.failed - s.incompatible
@@ -76,24 +84,25 @@ export function evaluateRelease(
   platform: Platform | null,
   releaseId: string,
   summary: ReleaseSummary | null,
+  label: number | null = null,
 ): GateResult {
   const launches = summary === null ? 0 : launchesOf(summary)
   if (summary === null || launches < minLaunches) {
-    return { platform, releaseId, launches, status: 'too_few_launches', tripped: [] }
+    return { platform, releaseId, label, launches, status: 'too_few_launches', tripped: [] }
   }
   const tripped: GateResult['tripped'] = []
   for (const condition of conditions) {
     const value = condition.metric === 'failed' ? summary.failed - summary.incompatible : failureRatePercent(summary)
     if (value !== null && value > condition.limit) tripped.push({ condition: condition.text, value })
   }
-  return { platform, releaseId, launches, status: tripped.length > 0 ? 'tripped' : 'ok', tripped }
+  return { platform, releaseId, label, launches, status: tripped.length > 0 ? 'tripped' : 'ok', tripped }
 }
 
 /** The lines printed after the normal output: one per release that tripped or had too few launches to check. */
 export function gateLines(results: readonly GateResult[], minLaunches: number): string[] {
   const lines: string[] = []
   for (const r of results) {
-    const where = `${r.platform === null ? '' : `${r.platform} `}${r.releaseId}`
+    const where = releaseHeading(r.platform, r.label, r.releaseId)
     if (r.status === 'too_few_launches') {
       lines.push(`gate: ${where}: too few launches (${r.launches} of ${minLaunches}), not checked`)
     }

@@ -34,6 +34,9 @@ const ROWS: Record<string, InsightsRow[]> = {
   android: [row('r-droid', 'applied', 80), row('r-droid', 'failed', 20, 'load_error')],
 }
 
+/** When set, the server sends a `label` per release (null for ids not listed), like a 0.4 server; else none, like 0.3. */
+let labels: Record<string, number> | null = null
+
 let server: ReturnType<typeof Bun.serve>
 let root: string
 
@@ -44,7 +47,10 @@ beforeAll(async () => {
       const url = new URL(request.url)
       if (url.pathname !== '/v1/admin/insights')
         return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
-      return Response.json({ rows: ROWS[url.searchParams.get('platform') ?? ''] ?? [] })
+      const rows = ROWS[url.searchParams.get('platform') ?? ''] ?? []
+      return Response.json({
+        rows: labels === null ? rows : rows.map((r) => ({ ...r, label: labels?.[r.releaseId] ?? null })),
+      })
     },
   })
   root = await makeApp()
@@ -237,6 +243,7 @@ describe('the gate', () => {
     expect(byId.get('r-bad')).toEqual({
       platform: 'ios',
       releaseId: 'r-bad',
+      label: null,
       launches: 100,
       status: 'tripped',
       tripped: [
@@ -250,6 +257,48 @@ describe('the gate', () => {
     expect(
       out.platforms[0].releases.find((r: { releaseId: string }) => r.releaseId === 'r-bad').failureRate,
     ).toBeCloseTo(0.08)
+  })
+
+  describe('with labels', () => {
+    const withLabels = async (run: () => Promise<void>) => {
+      labels = { 'r-bad': 13, 'r-good': 12, 'r-tiny': 14, 'r-many': 11 }
+      try {
+        await run()
+      } finally {
+        labels = null
+      }
+    }
+
+    test('a gate line heads the release with its platform, label and id; one without a label keeps platform and id', async () => {
+      await withLabels(async () => {
+        const { text } = await insights('--fail-if', 'failure-rate>7')
+        expect(text).toContain('gate: ios v13 r-bad: failure-rate>7 (measured 8.00% of 100 launches)')
+        expect(text).toContain('gate: ios v14 r-tiny: too few launches (2 of 50), not checked')
+      })
+      const { text } = await insights('--fail-if', 'failure-rate>7')
+      expect(text).toContain('gate: ios r-bad: failure-rate>7')
+    })
+
+    test('--json gate results carry the label, null when the server sent none', async () => {
+      await withLabels(async () => {
+        const out = JSON.parse((await insights('--fail-if', 'failed>0', '--json')).text)
+        const byId = new Map(out.gate.releases.map((r: { releaseId: string }) => [r.releaseId, r]))
+        expect(byId.get('r-bad')).toMatchObject({ platform: 'ios', label: 13, status: 'tripped' })
+        expect(byId.get('r-tiny')).toMatchObject({ label: 14 })
+      })
+      const out = JSON.parse((await insights('--fail-if', 'failed>0', '--json')).text)
+      expect(out.gate.releases.every((r: { label: number | null }) => r.label === null)).toBe(true)
+    })
+
+    test('--release v13 gates that release alone, from the rows', async () => {
+      await withLabels(async () => {
+        const { code, text } = await insights('--release', 'v13', '--fail-if', 'failure-rate>7')
+        expect(code).toBe(GATE_EXIT_CODE)
+        expect(text.split('\n')[0]).toBe('ios v13 r-bad')
+        expect(text).not.toContain('r-good')
+        expect(text).toContain('gate: ios v13 r-bad: failure-rate>7')
+      })
+    })
   })
 
   test('--json without a tripped condition has tripped false, and without --fail-if no gate key', async () => {

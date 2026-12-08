@@ -365,7 +365,8 @@ async function platformFlow(platform: Platform): Promise<void> {
   })
 
   await check('rollback --to re-enables the chosen release and disables newer ones', async () => {
-    await world.rollbackTo(platform, r2)
+    // A CLI run names r2 by its label, so the label has to resolve to r2 through the real releases list.
+    await world.rollbackTo(platform, world instanceof CliWorld ? await world.labelRef(platform, r2) : r2)
     const releases = await world.releases(platform)
     const enabled = releases.filter((r) => r.enabled).map((r) => r.id)
     assertEqual(enabled, [r2], 'only r2 is enabled (r1 stayed disabled by --embedded)')
@@ -1445,12 +1446,20 @@ async function rolloutScenario(platform: Platform, baseline: string): Promise<vo
       )
       if (world instanceof CliWorld) {
         const table = (await world.mustTorq(['releases', '--platform', platform])).stdout
-        const line = table.split('\n').find((l) => l.startsWith(r6)) ?? ''
+        const line = table.split('\n').find((l) => l.includes(r6)) ?? ''
         assert(/\bpaused\b/.test(line), `torq releases shows paused: ${line}`)
       }
       await world.rollout(r6, 'unpause')
       assertEqual((await offered()).size, N, 'unpaused: all at 100%')
-      await world.rollout(r6, 'pause')
+      if (world instanceof CliWorld) {
+        // The same pause, named by the release's label: it must reach r6 and no other release.
+        const ref = await world.labelRef(platform, r6)
+        await world.mustTorq(['rollout', ref, '--platform', platform, '--pause'])
+        const byLabel = (await world.releases(platform)).find((r) => r.id === r6) as Release
+        assert(byLabel.paused, `rollout ${ref} --pause paused r6`)
+      } else {
+        await world.rollout(r6, 'pause')
+      }
       await world.rollout(r6, 'stop')
       const stopped = await launchBody(platform, ids[0] as string, { currentUpdateId: r6 })
       assertEqual(stopped.body.action, 'rollBackToEmbedded', 'a stopped release moves its devices off, paused or not')
@@ -1590,13 +1599,28 @@ async function insightsScenario(
       const releases = (await cli.mustTorq(['releases', '--platform', platform])).stdout
       for (const id of Object.values(ids)) assert(releases.includes(id), `releases lacks ${id}`)
       const out = (await cli.mustTorq(['insights', '--platform', platform])).stdout
-      const block = out.split(/\n\n/).find((b) => b.startsWith(ids.r1)) ?? ''
+      const block = out.split(/\n\n/).find((b) => b.split('\n')[0]?.includes(ids.r1)) ?? ''
       const row = block.split('\n').find((l) => l.startsWith(utcToday())) ?? ''
       const cols = row.trim().split(/\s+/)
       assertEqual(cols.slice(1, 6), ['1', '1', '0', '0', '0'], 'r1 day row: downloaded applied active failed js_error')
       assert(
         new RegExp(`${ids.r3}[\\s\\S]*${platform === 'ios' ? 'load_error' : 'not_marked'}:1`).test(out),
         'r3 failure reason printed',
+      )
+    })
+    await check('a release is named by its label in torq releases, insights and rollout', async () => {
+      const releases = (await cli.mustTorq(['releases', '--platform', platform, '--limit', '100'])).stdout
+      const line = releases.split('\n').find((l) => l.includes(ids.r1)) ?? ''
+      const label = /^v(\d+)\s/.exec(line)?.[1]
+      assert(label !== undefined, `torq releases starts the row with the label: ${line}`)
+      const out = (await cli.mustTorq(['insights', '--platform', platform, '--release', `v${label}`])).stdout
+      assert(out.startsWith(`${platform} v${label} ${ids.r1}\n`), `insights heads the block with the label:\n${out}`)
+      const noPlatform = await cli.torq(['rollout', `v${label}`, '--pause'])
+      assert(noPlatform.code !== 0 && /--platform/.test(noPlatform.stderr), 'a label needs --platform')
+      const missing = await cli.torq(['rollout', 'v99999', '--platform', platform, '--pause'])
+      assert(
+        missing.code !== 0 && /no release v99999/.test(missing.stderr),
+        `an unknown label is refused: ${missing.stderr}`,
       )
     })
   }
@@ -1761,7 +1785,7 @@ async function cliExtras(cli: CliWorld, source: string): Promise<void> {
     await cli.rollbackEmbedded('ios').catch(() => {})
     const out = (await cli.mustTorq(['publish', '--message', 'e2e both'])).stdout
     for (const p of ['ios', 'android'])
-      assert(new RegExp(`Published ${p} release [0-9a-f-]{36}`).test(out), `published ${p}:\n${out}`)
+      assert(new RegExp(`Published ${p} release (?:v\\d+ \\()?[0-9a-f-]{36}`).test(out), `published ${p}:\n${out}`)
   })
 }
 

@@ -17,6 +17,7 @@ import { ChannelRollback } from '@/components/release-actions'
 import { Panel } from '@/components/panel'
 import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
+import { ReleaseLabel } from '@/components/release-label'
 import { SkeletonRows } from '@/components/skeletons'
 import { StateBadge, badgeOf } from '@/components/state-badge'
 import { Badge } from '@/components/ui/badge'
@@ -28,7 +29,7 @@ import { useBinaries, useChannelDays, useProjects, useReleases, type ChannelKey 
 import { sentence } from '@/lib/audit'
 import { niceAxis } from '@/lib/chart-math'
 import { counts, noCount } from '@/lib/compare'
-import { EMPTY, NBSP, formatRate, shortId } from '@/lib/format'
+import { EMPTY, NBSP, formatRate, idWithLabel, shortId } from '@/lib/format'
 import { eventItemHref, itemHref } from '@/lib/items'
 import { usePage } from '@/lib/page'
 import { useIsPhone } from '@/lib/platform'
@@ -152,6 +153,7 @@ function ReleaseTable({
                     <Link href={`/r/${r.id}`} className="mono" title={r.id}>
                       {shortId(r.id)}
                     </Link>
+                    <ReleaseLabel label={r.label} size={13} />
                     <CopyId id={r.id} label={`${copy.ids.copyRelease} ${shortId(r.id)}`} />
                   </span>
                 </TableCell>
@@ -219,7 +221,9 @@ function ReleaseTable({
             return (
               <Link key={r.id} href={`/r/${r.id}`} className="block px-4 py-2.5 hover:bg-accent hover:no-underline">
                 <span className="flex items-center justify-between gap-2">
-                  <span className="mono font-medium">{shortId(r.id)}</span>
+                  <span className="mono font-medium">
+                    {shortId(r.id)} <ReleaseLabel label={r.label} size={13} className="font-normal" />
+                  </span>
                   <StateBadge state={badgeOf(r.state)} percent={r.rolloutPercent} />
                 </span>
                 <span className="t-secondary num mt-0.5 block">
@@ -495,7 +499,7 @@ function AdoptionChart({
           events={model.names.map((day) =>
             events
               .filter((e) => e.at.slice(0, 10) === day)
-              .map((e) => `${e.target ? `${shortId(e.target)} ` : ''}${sentence(e)}`),
+              .map((e) => `${e.target ? `${idWithLabel(e.target, e.label)} ` : ''}${sentence(e)}`),
           )}
           truncated={data.eventsTruncated}
         />
