@@ -27,6 +27,7 @@ function release(
   return {
     seq,
     id: `release-${seq}`,
+    label: seq,
     appId: 'my-app',
     platform: 'ios',
     channel: 'production',

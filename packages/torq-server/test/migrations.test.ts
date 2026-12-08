@@ -675,7 +675,7 @@ describe('0010_protocol_v2 over the earlier migrations', () => {
         .bind('a'.repeat(64)),
     ])
 
-    await migrateBefore()
+    await migrateBefore('0011')
 
     expect(await db.prepare("SELECT framework FROM releases WHERE id = 'v1-release'").first('framework')).toBe(
       'nitro-ui',
@@ -698,7 +698,7 @@ describe('0010_protocol_v2 over the earlier migrations', () => {
   })
 
   it('applies again with no effect', async () => {
-    await migrateBefore()
+    await migrateBefore('0011')
     expect(await db.prepare("SELECT framework FROM releases WHERE id = 'v1-release'").first('framework')).toBe(
       'nitro-ui',
     )
@@ -711,5 +711,115 @@ describe('0010_protocol_v2 over the earlier migrations', () => {
       )
     await insert().run()
     await expect(insert().run()).rejects.toThrow(/UNIQUE|PRIMARY/i)
+  })
+})
+
+describe('0011_release_labels over the earlier migrations', () => {
+  const labelsOf = async (app: string, platform: string, channel: string) => {
+    const { results } = await db
+      .prepare('SELECT id, label FROM releases WHERE app_id = ? AND platform = ? AND channel = ? ORDER BY seq')
+      .bind(app, platform, channel)
+      .all<{ id: string; label: number }>()
+    return results.map((r) => r.label)
+  }
+  const idsAndLabels = async (app: string, platform: string, channel: string) => {
+    const { results } = await db
+      .prepare('SELECT id, label FROM releases WHERE app_id = ? AND platform = ? AND channel = ? ORDER BY seq')
+      .bind(app, platform, channel)
+      .all<{ id: string; label: number }>()
+    return results.map((r) => [r.id, r.label])
+  }
+  const insertOld = (id: string, app: string, platform = 'ios', channel = 'production') =>
+    db
+      .prepare(
+        `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
+           bundle_sha256, bundle_size, created_at)
+         VALUES (?, ?, ?, ?, ?, '{}', 'sig', ?, 5, '2026-12-01T00:00:00.000Z')`,
+      )
+      .bind(id, app, platform, channel, 'a'.repeat(64), 'b'.repeat(64))
+
+  it('numbers the rows earlier cases left, in the order they were published', async () => {
+    expect((await columns('releases')).map((c) => c.name)).not.toContain('label')
+    // One app on three channels and platforms, interleaved in publish order. The ids sort the other way round, so a
+    // backfill that numbered by id, or that dropped the platform or the channel from its partition, would be caught.
+    await db.batch([
+      insertOld('zz-1', 'multi-app', 'ios', 'production'),
+      insertOld('yy-1', 'multi-app', 'android', 'production'),
+      insertOld('xx-1', 'multi-app', 'ios', 'beta'),
+      insertOld('ww-2', 'multi-app', 'ios', 'production'),
+      insertOld('vv-2', 'multi-app', 'android', 'production'),
+      insertOld('uu-3', 'multi-app', 'ios', 'production'),
+    ])
+    await migrateBefore()
+
+    expect(await labelsOf('upgrade-app', 'ios', 'production')).toEqual([1, 2, 3, 4])
+    expect(await labelsOf('accounts-app', 'android', 'production')).toEqual([1, 2])
+    expect(await labelsOf('v1-app', 'ios', 'production')).toEqual([1])
+    expect(await idsAndLabels('multi-app', 'ios', 'production')).toEqual([
+      ['zz-1', 1],
+      ['ww-2', 2],
+      ['uu-3', 3],
+    ])
+    expect(await idsAndLabels('multi-app', 'android', 'production')).toEqual([
+      ['yy-1', 1],
+      ['vv-2', 2],
+    ])
+    expect(await idsAndLabels('multi-app', 'ios', 'beta')).toEqual([['xx-1', 1]])
+    const label = (await columns('releases')).find((c) => c.name === 'label')
+    expect(label).toMatchObject({ notnull: 0, dflt_value: null })
+  })
+
+  it('gives an insert that names no label (the old Worker publishing) the next number', async () => {
+    await insertOld('old-worker-1', 'v1-app').run()
+    await insertOld('old-worker-2', 'v1-app').run()
+    expect(await labelsOf('v1-app', 'ios', 'production')).toEqual([1, 2, 3])
+    // A new platform or channel starts its own count.
+    await insertOld('old-worker-3', 'v1-app', 'android').run()
+    await insertOld('old-worker-4', 'v1-app', 'ios', 'beta').run()
+    expect(await labelsOf('v1-app', 'android', 'production')).toEqual([1])
+    expect(await labelsOf('v1-app', 'ios', 'beta')).toEqual([1])
+  })
+
+  it('keeps an explicit label, and refuses a second release with the same one', async () => {
+    await db
+      .prepare(
+        `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
+           bundle_sha256, bundle_size, created_at, label)
+         VALUES ('explicit', 'label-app', 'ios', 'production', ?, '{}', 'sig', ?, 5, '2026-12-01T00:00:00.000Z', 7)`,
+      )
+      .bind('a'.repeat(64), 'b'.repeat(64))
+      .run()
+    expect(await labelsOf('label-app', 'ios', 'production')).toEqual([7])
+    await insertOld('next', 'label-app').run()
+    expect(await labelsOf('label-app', 'ios', 'production')).toEqual([7, 8])
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature,
+             bundle_sha256, bundle_size, created_at, label)
+           VALUES ('clash', 'label-app', 'ios', 'production', ?, '{}', 'sig', ?, 5, '2026-12-01T00:00:00.000Z', 7)`,
+        )
+        .bind('a'.repeat(64), 'b'.repeat(64))
+        .run(),
+    ).rejects.toThrow(/UNIQUE/i)
+  })
+
+  it('creates the trigger and the unique index', async () => {
+    const { results } = await db
+      .prepare("SELECT type, name FROM sqlite_master WHERE name IN ('releases_label', 'releases_label_assign')")
+      .all<{ type: string; name: string }>()
+    expect(results.map((r) => `${r.type}:${r.name}`).sort()).toEqual([
+      'index:releases_label',
+      'trigger:releases_label_assign',
+    ])
+    const unique = await db
+      .prepare("SELECT \"unique\" AS u FROM pragma_index_list('releases') WHERE name = 'releases_label'")
+      .first('u')
+    expect(unique).toBe(1)
+  })
+
+  it('applies again with no effect', async () => {
+    await migrateBefore()
+    expect(await labelsOf('upgrade-app', 'ios', 'production')).toEqual([1, 2, 3, 4])
   })
 })

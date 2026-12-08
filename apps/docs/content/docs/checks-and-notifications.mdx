@@ -126,10 +126,12 @@ For Slack and Discord:
 
 ```text
 *[Torq] Failure rate is above 5%*
-my-app · ios · production
+my-app · ios · production · v13
 20 of 100 (20%) launches failed. Lower bound 13.4%, threshold 5%. Device counts are not authenticated.
 <https://console.example/inbox/my-app/12|Open alert> · <https://console.example/inbox/my-app/12?confirm=pause|Pause rollout>
 ```
+
+The second line names where the alert is from: the app, the platform, the channel and, for an alert about a release, the release's label (`v13`). Labels count per app, platform and channel, so the platform and channel always come with them. An alert that names no release, such as `server_keys`, has no label.
 
 The Pause link is only on an alert about a release that is rolling out. It opens the Pause confirmation in the console and changes nothing by itself.
 
@@ -152,7 +154,7 @@ The subject is `[Torq] <title>`, cut to 200 characters. The body is plain text w
 
 ```text
 [Torq] Failure rate is above 5%
-my-app · ios · production
+my-app · ios · production · v13
 20 of 100 (20%) launches failed. Lower bound 13.4%, threshold 5%. Device counts are not authenticated.
 Open alert: https://console.example/inbox/my-app/12 · Pause rollout: https://console.example/inbox/my-app/12?confirm=pause
 ```
@@ -172,7 +174,7 @@ A webhook gets this body:
   "sentAt": "2026-12-05T10:15:00.000Z",
   "item": {
     "appId": "my-app", "number": 12, "kind": "failure_rate", "severity": "alert", "state": "open",
-    "title": "Failure rate is above 5%", "platform": "ios", "channel": "production", "releaseId": "01JF8K3P…",
+    "title": "Failure rate is above 5%", "platform": "ios", "channel": "production", "releaseId": "01JF8K3P…", "label": 13,
     "url": "https://console.example/inbox/my-app/12",
     "pauseUrl": "https://console.example/inbox/my-app/12?confirm=pause",
     "firstAt": "2026-12-05T10:15:00.000Z", "lastAt": "2026-12-05T10:15:00.000Z",
@@ -181,7 +183,7 @@ A webhook gets this body:
 }
 ```
 
-`url` is `null` until an owner has added a target through the console, which is when the console's address is recorded.
+`label` is the release's number on its app, platform and channel (`13` for `v13`), or `null` for an item that names no release. `url` is `null` until an owner has added a target through the console, which is when the console's address is recorded.
 
 It also carries `X-Torq-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA256 of `<t>.<body>` with the target's secret (the whole text you were shown, including `whsec_`) as the key. To check it, rebuild the string from the header's `t` and the raw body, compute the HMAC, compare it in constant time, and refuse a `t` that is too old:
 

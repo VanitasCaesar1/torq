@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { queryCandidates, readStatement } from '../../src/launch'
 import { env } from '../target'
-import { freshApp, launchBody, patchRelease, publish } from '../helpers'
+import { freshApp, launchBody, patchRelease, publish, uuidv4 } from '../helpers'
 
 describe('launch query cost (A7)', () => {
   it('reads about 21 rows for a known binary with 25 enabled releases, and few for an unknown one', async () => {
@@ -31,6 +31,44 @@ describe('launch query cost (A7)', () => {
     expect(result.results).toHaveLength(20)
     expect(result.results.filter((r) => pausedIds.includes(r.id))).toEqual([])
     expect(result.meta.rows_read).toBeLessThanOrEqual(23)
+  })
+})
+
+describe('launch query cost with a current release and its label', () => {
+  /** What the primary-key read of the current release adds, by its `rows_read`, over a launch that names none. */
+  async function extraRows(app: string, currentUpdateId: string | null): Promise<number> {
+    const base = await queryCandidates(env as never, launchBody({ appId: app }))
+    const named = await queryCandidates(env as never, launchBody({ appId: app }, { currentUpdateId }))
+    return named.meta.rows_read - base.meta.rows_read
+  }
+
+  it('adds the same few rows whether the current release is a candidate, older than the candidates or stopped', async () => {
+    const app = freshApp()
+    const ids: string[] = []
+    for (let i = 0; i < 25; i++) ids.push((await publish({ appId: app })).id)
+    const newest = ids[24] as string
+    const oldest = ids[0] as string
+    const stopped = ids[10] as string
+    expect((await patchRelease(stopped, { enabled: false })).status).toBe(200)
+
+    const unknown = await extraRows(app, uuidv4())
+    const candidate = await extraRows(app, newest)
+    const older = await extraRows(app, oldest)
+    const disabled = await extraRows(app, stopped)
+    // One unique-index entry and one row, at most: the same cost as before labels, whatever state the row is in.
+    expect(candidate).toBeLessThanOrEqual(2)
+    expect(older).toBeLessThanOrEqual(2)
+    expect(disabled).toBeLessThanOrEqual(2)
+    expect(older).toBe(candidate)
+    expect(disabled).toBe(candidate)
+    expect(unknown).toBeLessThanOrEqual(1)
+
+    // The stopped release is read, labelled and still not offered.
+    const result = await queryCandidates(env as never, launchBody({ appId: app }, { currentUpdateId: stopped }))
+    expect(result.currentLabel).toBe(11)
+    expect(result.results.map((r) => r.id)).not.toContain(stopped)
+    expect(result.results).toHaveLength(20)
+    expect(result.meta.rows_read).toBeLessThanOrEqual(25)
   })
 })
 

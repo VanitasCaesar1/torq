@@ -17,6 +17,8 @@ export interface Notice {
   platform: string | null
   channel: string | null
   releaseId: string | null
+  /** The release's label; null when the item names no release. */
+  label: number | null
   /** The console's address; null when no one has added a target through the console yet (so no link can be made). */
   consoleUrl: string | null
   /** The release is rolling out: live and under 100%. Only then does an alert carry a Pause link. */
@@ -55,6 +57,7 @@ export function webhookBody(notice: Notice): WebhookBody {
       platform: notice.platform,
       channel: notice.channel,
       releaseId: notice.releaseId,
+      label: notice.label,
       url: itemUrl(notice),
       ...(pause === null ? {} : { pauseUrl: pause }),
       firstAt: notice.firstAt,
@@ -115,13 +118,15 @@ function numbersLine(notice: Notice): string | null {
   }
 }
 
-/** The app, platform and channel, as one line. The deployment-wide item has no app of its own. */
+/**
+ * The app, platform, channel and release label, as one line. The deployment-wide item has no app of its own. The label
+ * is a number, so it needs no escaping.
+ */
 function whereLine(notice: Notice, escape: (text: string) => string): string {
   const parts = [notice.appId === '*' ? 'Whole deployment' : notice.appId, notice.platform, notice.channel]
-  return parts
-    .filter((part): part is string => part !== null)
-    .map(escape)
-    .join(' · ')
+  const where = parts.filter((part): part is string => part !== null).map(escape)
+  if (notice.label !== null) where.push(`v${notice.label}`)
+  return where.join(' · ')
 }
 
 /** What a chat message is made of: the title, where, the numbers, and the links. The two chats write them differently. */
@@ -222,6 +227,7 @@ export function testNotice(deployment: string, consoleUrl: string | null, now: D
     platform: null,
     channel: null,
     releaseId: null,
+    label: null,
     consoleUrl,
     rollingOut: false,
     firstAt: now.toISOString(),

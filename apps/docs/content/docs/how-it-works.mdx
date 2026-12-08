@@ -30,6 +30,16 @@ device                                               │ POST launch   │ GET b
 - `torq-server`: two Cloudflare Workers that share a D1 database and an R2 bucket. The device Worker is the one in the diagram and the one apps call. The console Worker serves the Torq Console.
 - `torq-cli`: the `torq` command.
 
+## Release labels
+
+Every release has a label, `v1`, `v2`, `v3` and so on, so people can say which release they mean. The count is separate for each app, platform and channel: one publish can be iOS `v13` and Android `v9`, and labels never compare across platforms or channels. A label is given when the server stores the release, in publish order, and it is never given to a second release, including after the release is stopped. A rollback makes an older release live again, and it keeps its own label.
+
+The release id (a UUID) is still the release's identity, and it is what the manifest and the signature name. The label is a name for people. Output that can span platforms names the platform with it, such as `ios v13`.
+
+A server has labels once `torq deploy` has applied the migration that adds them. The migration numbers the releases the server already holds, oldest first, and numbers every later release too, whichever server version stored it.
+
+The server's launch answer carries two labels: `label` for the release it offers, and `currentLabel` for the release the device says it runs, which the server finds with the read it already makes. They cost no extra request or database read. On a binary built with [signed answers](#signed-launch-answers) the labels are inside the signed answer.
+
 ## Compatibility
 
 An update runs on a binary only if all of these hold:

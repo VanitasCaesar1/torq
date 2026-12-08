@@ -21,6 +21,8 @@ export interface ReleaseRow {
   message: string | null
   created_at: string
   updated_at: string | null
+  /** The release's number within its app, platform and channel; the migration's trigger sets it on insert. */
+  label: number
 }
 
 /** What `pickPrevious` needs of a release: where it is, and where it sits in the order. */
@@ -47,6 +49,7 @@ export function toDashRelease(row: ReleaseRow): DashRelease {
   return {
     seq: row.seq,
     id: row.id,
+    label: row.label,
     appId: row.app_id,
     platform: row.platform,
     channel: row.channel,

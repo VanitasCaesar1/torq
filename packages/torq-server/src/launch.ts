@@ -23,6 +23,12 @@ interface CandidateRow {
   seq: number
   bundle_sha256: string
   rollout_percent: number
+  label: number
+}
+
+/** The device's current release, read by primary key. `enabled` is kept so a stopped release still gives its label. */
+interface CurrentRow extends CandidateRow {
+  enabled: number
 }
 
 /** What `server_statements` holds for an app: the latest statement as uploaded, and what the device needs to check it. */
@@ -61,7 +67,7 @@ export function embeddedReleaseId(req: Pick<LaunchRequest, 'appId' | 'platform' 
   return `embedded:${req.appId}:${req.platform}:${req.channel}`
 }
 
-const COLUMNS = 'id, seq, manifest, signature, bundle_sha256, rollout_percent'
+const COLUMNS = 'id, seq, manifest, signature, bundle_sha256, rollout_percent, label'
 
 /**
  * The first read: the newest live (enabled, not paused) releases newer than the binary's `min_seq`. It names its
@@ -77,9 +83,11 @@ export const NEWER_CANDIDATES_SQL = `SELECT ${COLUMNS} FROM releases INDEXED BY 
 
 /**
  * The one launch query: the newest live releases newer than the binary's `min_seq`,
- * plus, in a parallel read, the device's current release if it is still enabled (one primary-key read), so the
- * `min_seq` floor never rolls back an update the device already runs. That second read does not look at `paused`,
- * so a paused release stays the answer for a device that runs it or has it staged. Exported for the cost test.
+ * plus, in a parallel read, the device's current release (one primary-key read), so the `min_seq` floor never rolls
+ * back an update the device already runs. That second read does not look at `paused`, so a paused release stays the
+ * answer for a device that runs it or has it staged. It does not filter `enabled` either: a stopped current release is
+ * left out of the candidates in JavaScript, and its label still comes back as `currentLabel`. Exported for the cost
+ * test.
  */
 export async function queryCandidates(env: Env, req: LaunchRequest) {
   const [newer, current] = await Promise.all([
@@ -97,9 +105,8 @@ export async function queryCandidates(env: Env, req: LaunchRequest) {
       )
       .all<CandidateRow>(),
     env.DB.prepare(
-      `SELECT ${COLUMNS} FROM releases
-       WHERE id = ? AND app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND framework = ?
-         AND enabled = 1`,
+      `SELECT ${COLUMNS}, enabled FROM releases
+       WHERE id = ? AND app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND framework = ?`,
     )
       .bind(
         req.currentUpdateId ?? '',
@@ -109,28 +116,37 @@ export async function queryCandidates(env: Env, req: LaunchRequest) {
         req.frameworkId,
         req.framework ?? DEFAULT_FRAMEWORK,
       )
-      .all<CandidateRow>(),
+      .all<CurrentRow>(),
   ])
   const rows = [...(newer?.results ?? [])]
-  for (const row of current?.results ?? []) if (!rows.some((r) => r.id === row.id)) rows.push(row)
+  const currentRow = current?.results[0]
+  if (currentRow?.enabled === 1 && !rows.some((r) => r.id === currentRow.id)) rows.push(currentRow)
   rows.sort((x, y) => y.seq - x.seq)
-  return { results: rows, meta: { rows_read: (newer?.meta.rows_read ?? 0) + (current?.meta.rows_read ?? 0) } }
+  return {
+    results: rows,
+    // The label of the release the request names, whether or not it is still enabled; undefined for none.
+    currentLabel: currentRow?.label ?? undefined,
+    meta: { rows_read: (newer?.meta.rows_read ?? 0) + (current?.meta.rows_read ?? 0) },
+  }
 }
 
-async function findTarget(env: Env, req: LaunchRequest): Promise<CandidateRow | null> {
-  const { results } = await queryCandidates(env, req)
+async function findTarget(
+  env: Env,
+  req: LaunchRequest,
+): Promise<{ target: CandidateRow | null; currentLabel: number | undefined }> {
+  const { results, currentLabel } = await queryCandidates(env, req)
   const failed = new Set(req.failedUpdateIds)
   for (const row of results) {
     if (failed.has(row.id)) continue
-    if (await inRollout(req.installId, row.id, row.rollout_percent)) return row
+    if (await inRollout(req.installId, row.id, row.rollout_percent)) return { target: row, currentLabel }
   }
-  return null
+  return { target: null, currentLabel }
 }
 
 /** The decision table from "Choosing the response". */
 type Decision =
   | { action: 'none' | 'rollBackToEmbedded' }
-  | { action: 'update'; manifest: string; signature: string; bundleUrl: string }
+  | { action: 'update'; manifest: string; signature: string; bundleUrl: string; label?: number }
 
 function decide(target: CandidateRow | null, currentUpdateId: string | null): Decision {
   if (!target) return currentUpdateId === null ? { action: 'none' } : { action: 'rollBackToEmbedded' }
@@ -140,6 +156,8 @@ function decide(target: CandidateRow | null, currentUpdateId: string | null): De
     manifest: target.manifest,
     signature: target.signature,
     bundleUrl: `/v1/bundles/${target.bundle_sha256}`,
+    // A row the migration has not numbered would give null; the field is left out then.
+    ...(typeof target.label === 'number' ? { label: target.label } : {}),
   }
 }
 
@@ -275,7 +293,7 @@ export async function handleLaunch(env: DeviceEnv, request: Request): Promise<Re
     })
   }
   // The announcements and statement reads run beside the release reads. Neither rejects: a failed read gives none.
-  const [target, announcements, { row: statement }] = await Promise.all([
+  const [{ target, currentLabel }, announcements, { row: statement }] = await Promise.all([
     findTarget(env, req),
     announcementsFor(env, req),
     readStatement(env, req.appId),
@@ -290,6 +308,7 @@ export async function handleLaunch(env: DeviceEnv, request: Request): Promise<Re
   const eventsDropped = invalidEvents + dropped
   const answerBody = {
     ...answer,
+    ...(currentLabel === undefined ? {} : { currentLabel }),
     eventsAccepted,
     ...(eventsDropped > 0 ? { eventsDropped } : {}),
     ...(announcements.length > 0 ? { announcements } : {}),

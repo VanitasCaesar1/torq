@@ -1,7 +1,7 @@
 import { env } from './target'
 import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
-import { admin, call, freshApp, launch, postRelease, publish, uuidv4, uuidv7 } from './helpers'
+import { admin, call, event, freshApp, insightRows, launch, postRelease, publish, uuidv4, uuidv7 } from './helpers'
 import { newServerKey, withKeys } from './server-key-helpers'
 
 function patch(id: string, body: unknown): Promise<Response> {
@@ -853,6 +853,128 @@ describe('POST /v1/admin/rollback', () => {
   })
 })
 
+describe('release labels', () => {
+  const labelsOf = async (app: string, platform = 'ios', channel = 'production'): Promise<number[]> => {
+    const response = await admin(`/v1/admin/releases?appId=${app}&platform=${platform}&channel=${channel}`)
+    const { releases } = (await response.json()) as { releases: { label: number }[] }
+    return releases.map((r) => r.label).reverse()
+  }
+  const auditCount = async (releaseId: string): Promise<number> =>
+    (await env.DB.prepare('SELECT COUNT(*) AS n FROM audit WHERE target = ?').bind(releaseId).first<{ n: number }>())!.n
+
+  it('counts from 1 for each app, platform and channel, and the answers carry the label', async () => {
+    const app = freshApp()
+    const first = await postRelease(
+      canonicalManifest(await manifestFor(app, new Uint8Array([1]))),
+      'sig',
+      new Uint8Array([1]),
+    )
+    expect(((await first.json()) as { release: { label: number } }).release.label).toBe(1)
+    await publish({ appId: app })
+    await publish({ appId: app })
+    expect(await labelsOf(app)).toEqual([1, 2, 3])
+    // Another platform and another channel each start their own count, and so does another app.
+    await publish({ appId: app, platform: 'android' })
+    await publish({ appId: app, channel: 'beta' })
+    await publish({ appId: freshApp() })
+    expect(await labelsOf(app, 'android')).toEqual([1])
+    expect(await labelsOf(app, 'ios', 'beta')).toEqual([1])
+    await publish({ appId: app, platform: 'android' })
+    expect(await labelsOf(app, 'android')).toEqual([1, 2])
+  })
+
+  it('does not reuse the label of a stopped release, and a rollback keeps the old labels', async () => {
+    const app = freshApp()
+    const a = await publish({ appId: app })
+    const b = await publish({ appId: app })
+    expect((await patch(b.id, { enabled: false })).status).toBe(200)
+    await publish({ appId: app })
+    expect(await labelsOf(app)).toEqual([1, 2, 3])
+    expect((await rollbackCall({ appId: app, platform: 'ios', channel: 'production', to: a.id })).status).toBe(200)
+    expect(await labelsOf(app)).toEqual([1, 2, 3])
+    const patched = await patch(a.id, { rolloutPercent: 100 })
+    expect(((await patched.json()) as { release: { label: number } }).release.label).toBe(1)
+  })
+
+  it('gives two publishes sent together different labels', async () => {
+    const app = freshApp()
+    await Promise.all(Array.from({ length: 8 }, () => publish({ appId: app })))
+    expect(await labelsOf(app)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  })
+
+  it('still answers duplicate_release for a repeated id, also when both uploads race', async () => {
+    const app = freshApp()
+    const bytes = new Uint8Array([9, 9])
+    const manifest = canonicalManifest(await manifestFor(app, bytes))
+    const [x, y] = await Promise.all([postRelease(manifest, 'sig', bytes), postRelease(manifest, 'sig', bytes)])
+    expect([x.status, y.status].sort()).toEqual([200, 409])
+    const refused = x.status === 409 ? x : y
+    expect(await errorCode(refused)).toBe('duplicate_release')
+    expect(await labelsOf(app)).toEqual([1])
+  })
+
+  it('answers duplicate_release when the id clashes only at the insert', async () => {
+    // The up-front read finds no row, so the insert is what meets the clash: a trigger puts a row with the new id in
+    // just before it. This sends the real `releases.id` failure of the running target through the catch.
+    const app = freshApp()
+    const bytes = new Uint8Array([7, 7, 7])
+    const made = await manifestFor(app, bytes)
+    const manifest = canonicalManifest(made)
+    await env.DB.prepare(
+      `CREATE TRIGGER releases_test_id_clash BEFORE INSERT ON releases
+       WHEN NEW.app_id = '${app}' AND NOT EXISTS (SELECT 1 FROM releases WHERE id = NEW.id)
+       BEGIN
+         INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature, bundle_sha256,
+           bundle_size, created_at)
+         VALUES (NEW.id, NEW.app_id, NEW.platform, NEW.channel, NEW.framework_id, '{}', 'sig', NEW.bundle_sha256, 1,
+           NEW.created_at);
+       END`,
+    ).run()
+    try {
+      const response = await postRelease(manifest, 'sig', bytes)
+      expect(response.status).toBe(409)
+      expect(await errorCode(response)).toBe('duplicate_release')
+    } finally {
+      await env.DB.prepare('DROP TRIGGER releases_test_id_clash').run()
+    }
+    // The batch rolled back: neither the trigger's row nor an audit row is left.
+    expect(await labelsOf(app)).toEqual([])
+    expect(await auditCount(made.id)).toBe(0)
+  })
+
+  it('does not call a label clash a duplicate release', async () => {
+    // Two releases can only share a label when someone has edited the rows by hand. Force it with a trigger that gives
+    // every new row of this app the label 1, then put the real trigger back.
+    const app = freshApp()
+    const original = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE name = 'releases_label_assign'").first<{
+      sql: string
+    }>()
+    if (!original) throw new Error('the labels trigger is missing')
+    await publish({ appId: app })
+    const bytes = new Uint8Array([5, 5, 5])
+    const made = await manifestFor(app, bytes)
+    const manifest = canonicalManifest(made)
+    await env.DB.prepare('DROP TRIGGER releases_label_assign').run()
+    try {
+      await env.DB.prepare(
+        `CREATE TRIGGER releases_label_assign AFTER INSERT ON releases WHEN NEW.label IS NULL
+         BEGIN UPDATE releases SET label = 1 WHERE id = NEW.id; END`,
+      ).run()
+      const response = await postRelease(manifest, 'sig', bytes)
+      expect(response.status).toBe(500)
+      expect(await errorCode(response)).toBe('internal')
+    } finally {
+      await env.DB.prepare('DROP TRIGGER releases_label_assign').run()
+      await env.DB.prepare(original.sql).run()
+    }
+    // The refused publish left no release and no audit row behind.
+    expect(await labelsOf(app)).toEqual([1])
+    expect(await auditCount(made.id)).toBe(0)
+    await publish({ appId: app })
+    expect(await labelsOf(app)).toEqual([1, 2])
+  })
+})
+
 describe('GET /v1/admin/binaries and insights', () => {
   it('lists reported framework ids with the first day seen', async () => {
     const app = freshApp()
@@ -902,6 +1024,21 @@ describe('GET /v1/admin/binaries and insights', () => {
     const response = await admin(`/v1/admin/insights?appId=${app}&platform=ios&channel=production&days=14`)
     const { rows } = (await response.json()) as { rows: { day: string }[] }
     expect(rows.map((r) => r.day)).toEqual([today])
+  })
+
+  it('insights rows carry the release label, and null for the embedded bundle', async () => {
+    const app = freshApp()
+    const first = await publish({ appId: app })
+    const second = await publish({ appId: app })
+    await launch(
+      { appId: app },
+      {
+        events: [event(first.id, 'active'), event(second.id, 'active'), event('embedded', 'active')],
+      },
+    )
+    const rows = (await insightRows({ appId: app })) as { releaseId: string; label: number | null }[]
+    const labels = Object.fromEntries(rows.map((r) => [r.releaseId, r.label]))
+    expect(labels).toEqual({ [first.id]: 1, [second.id]: 2, [`embedded:${app}:ios:production`]: null })
   })
 })
 

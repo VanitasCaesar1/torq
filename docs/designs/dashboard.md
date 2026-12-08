@@ -1167,6 +1167,7 @@ Amended by [labels-check-reports.md](labels-check-reports.md): alert and notific
     `item` has:
     *   `appId`, `number`, `kind`, `severity`, `state`, `title`;
     *   `platform`, `channel`, `releaseId`;
+    *   `label`: the release's label (`13` for `v13`), or null when the item names no release;
     *   `url`: `<console URL>/inbox/<appId>/<number>`;
     *   `pauseUrl`: `url` plus `?confirm=pause`, only on an alert about a release that is rolling out. It opens the
         Pause confirmation and changes nothing by itself;
@@ -1174,7 +1175,7 @@ Amended by [labels-check-reports.md](labels-check-reports.md): alert and notific
     *   `detail` (the numbers).
 *   **Signing:** webhooks carry `X-Torq-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">` under the
     target's secret. The server generates the secret and shows it once.
-*   **Slack:** text `*[Torq] <title>*`, then a line with app, platform and channel, then a line of numbers, then
+*   **Slack:** text `*[Torq] <title>*`, then a line with app, platform and channel (and ` · v13` when the item names a release), then a line of numbers, then
     `<url|Open alert>`, and `<pauseUrl|Pause rollout>` when there is one. Device-supplied text is escaped: `&` → `&amp;`, `<` → `&lt;`, `>` → `&gt;`.
 *   **Discord:** the same lines, sent with `allowed_mentions: { parse: [] }` and backticks escaped.
 *   **Email:**

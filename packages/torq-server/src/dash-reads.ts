@@ -88,11 +88,12 @@ interface AuditRow {
   detail: string | null
   actor_name: string | null
   channel: string | null
+  label: number | null
 }
 
 // `channel` is `ios/production` when the row's target is a release, so the audit log can say where a change was made.
 const AUDIT_SELECT = `SELECT a.id, a.at, a.actor, a.action, a.target, a.detail, u.name AS actor_name,
-    r.platform || '/' || r.channel AS channel FROM audit a
+    r.platform || '/' || r.channel AS channel, r.label AS label FROM audit a
   LEFT JOIN users u ON u.id = substr(a.actor, 6) AND a.actor LIKE 'user:%'
   LEFT JOIN releases r ON r.id = a.target`
 
@@ -112,6 +113,7 @@ function toEntry(row: AuditRow): AuditEntry {
     action: row.action,
     target: row.target,
     channel: row.channel,
+    label: row.label,
     detail,
   }
 }
@@ -165,7 +167,7 @@ async function events(
 // ---- Projects, releases, charts -----------------------------------------------------------------------------------
 
 function channelRelease(row: ReleaseRow, summary: ReleaseSummary): ChannelRelease {
-  return { ...summary, state: releaseState(row), rolloutPercent: row.rollout_percent }
+  return { ...summary, label: row.label, state: releaseState(row), rolloutPercent: row.rollout_percent }
 }
 
 /**
@@ -176,7 +178,7 @@ export async function projects({ env, request }: DashContext): Promise<Response>
   const now = requestNow(env, request)
   const [releases, names, stats, open] = await env.DB.batch<unknown>([
     env.DB.prepare(
-      'SELECT seq, id, app_id, platform, channel, enabled, paused, rollout_percent FROM releases ORDER BY seq DESC',
+      'SELECT seq, id, label, app_id, platform, channel, enabled, paused, rollout_percent FROM releases ORDER BY seq DESC',
     ),
     env.DB.prepare('SELECT app_id, name, feedback_enabled FROM project_settings'),
     env.DB.prepare('SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?').bind(

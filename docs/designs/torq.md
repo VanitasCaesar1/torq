@@ -460,6 +460,18 @@ Amended by [labels-check-reports.md](labels-check-reports.md): the launch answer
     caught, and the answer simply leaves the field out: it never fails a launch.
     "Handling a launch request" says which announcements match.
 
+    Two more optional fields carry release labels
+    ([labels-check-reports.md](labels-check-reports.md)). `"label": <n>` is on an
+    `update` answer: the offered release's label. `"currentLabel": <n>` may be on
+    any answer: the label of the release the request names in `currentUpdateId`,
+    when that id is a release on this server for the same app, platform, channel,
+    framework id and framework, enabled or not. It is left out for the embedded
+    bundle and for an unknown id. Protocol v2 signs both with the rest of the
+    answer. The read of the current release is still one read by primary key. It
+    no longer filters `enabled`: a stopped row is dropped from the candidates in
+    JavaScript, so the target is chosen as before, and its label is still named.
+    An older SDK ignores both fields.
+
     The device resolves `bundleUrl` against its configured server URL.
 
     **A v2 request** is one whose body carries a string `nonce`. Its answer, on
@@ -568,9 +580,15 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     and size, puts the bundle in R2 under its hash if absent, and inserts the
     release, with the manifest's `framework` (`nitro-ui` when it is left out).
     It does not verify the signature: it does not hold the public key, and
-    devices verify.
+    devices verify. The release gets its label (below) from a trigger, and the
+    server reads the row back to return it. Only a repeated release id is
+    `duplicate_release`; any other constraint error is a 500 `internal`.
 *   `GET /v1/admin/releases?appId&platform&channel&limit` (limit default 20,
-    max 100), newest first.
+    max 100), newest first. Every release the admin API returns has `label`: its
+    number within its app id, platform and channel (`v13`), counted from 1 in
+    publish order. A label never repeats on a channel, and it is never reused
+    after a release is stopped. There is no query by label: the CLI finds one in
+    this list.
 *   `PATCH /v1/admin/releases/:id` with `{ "rolloutPercent"?: int, "enabled"?:
     bool, "paused"?: bool }`. `rolloutPercent` may only increase: a raise is one conditional
     `UPDATE ... WHERE rollout_percent < ?`, so overlapping requests leave the
@@ -635,8 +653,10 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     row and its `server_statement.upload` audit row (`target` the app, `detail`
     `{ seq, keyId }`) are written in one `batch`.
 *   `GET /v1/admin/insights?appId&platform&channel&days` (days default 14, max
-    90) returns rows `{ releaseId, day, event, reason, count }` for the channel,
-    including the synthetic embedded id below.
+    90) returns rows `{ releaseId, label, day, event, reason, count }` for the
+    channel, including the synthetic embedded id below. `label` comes from a
+    join on `releases` and is null for the embedded id. A server older than 0.4
+    leaves it out.
 
 Errors are `{ "error": "<code>", "message": "<text>" }` with status 400
 (`invalid_request`, `hash_mismatch`, `size_mismatch`), 401 (`unauthorized`),
@@ -650,7 +670,7 @@ such as pausing a stopped release. `payload_too_large` and `rate_limited` come
 from the feedback routes. `bad_gateway` is an alert target that did not take a
 message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
-#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql` and `0010_protocol_v2.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql`, `0010_protocol_v2.sql` and `0011_release_labels.sql`)
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `0011_release_labels.sql` adds the `label` column, its trigger and its unique index.
 
@@ -680,10 +700,28 @@ NULL)`, one row per app: the latest statement exactly as uploaded, its
 signature, its `seq` and the keyId it names. It only adds, so a running Worker
 keeps working while it is applied, and every existing row keeps its meaning.
 
+`0011` adds `releases.label` (INTEGER, a release's number within its app id,
+platform and channel), numbers the existing rows in the order they were
+published (`ROW_NUMBER() OVER (PARTITION BY app_id, platform, channel ORDER BY
+seq)`), adds the trigger `releases_label_assign` and the unique index
+`releases_label` on `(app_id, platform, channel, label)`. The trigger runs after
+an insert that names no label and sets it to the channel's highest label plus
+one. It is there because `torq deploy` applies migrations before it deploys the
+new Worker, so for a while the old Worker publishes into the new schema: the
+trigger numbers its inserts too, whichever Worker made them. D1 runs one
+statement at a time, and the Docker target's SQLite has one writer, so two
+publishes never read the same maximum. Torq never deletes a release row
+(rollback and pause only disable releases), so a number is never given twice
+unless someone deletes rows by hand; the unique index is a backstop for that,
+not a path the code handles. The column is nullable in SQL only because `ALTER
+TABLE` cannot add a `NOT NULL` column without a default. This is the schema's
+first trigger; later migrations should not take it as licence to move logic into
+SQL. `releases.label` is not in the listing below.
+
 The listing below is the shape after `0001` and `0002`. `0003` and `0004` are
 described above. `0005` to `0009` add the console's checks, notifications,
 tokens, feedback and announcements; their tables are in
-[dashboard.md](dashboard.md) ("Data model"). `0010` is described above.
+[dashboard.md](dashboard.md) ("Data model"). `0010` and `0011` are described above.
 
 ```text
 CREATE TABLE releases (
@@ -748,9 +786,11 @@ platform and channel.
     nothing extra, so the query reads at most 20 release rows plus the one
     `binaries` row, for a known and an unknown binary version alike, and the
     read cost of a launch does not grow as releases pile up. The second reads the device's `currentUpdateId` by primary key (with the
-    same app, platform, channel, framework id and framework, and `enabled = 1`,
-    and no check of `paused`), so a running update below the floor, or a paused one, stays a
-    candidate. Together they read at most about
+    same app, platform, channel, framework id and framework, and no check of
+    `paused`), so a running update below the floor, or a paused one, stays a
+    candidate. It reads the row whether or not it is enabled: a stopped row is
+    left out of the candidates in JavaScript, and the read also supplies
+    `currentLabel`. Together they read at most about
     22 rows.
 3.  In parallel with those two reads, read the app's announcements:
     `SELECT id, platform, channel, min_binary_version, title, body, url,
