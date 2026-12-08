@@ -14,6 +14,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { generateKeyPair, inRollout, signLaunchAnswer, type Release } from 'torq-protocol'
 import type { Announcement } from '../packages/nitro-ui-torq/src/types'
+import type { CheckResult } from '../packages/nitro-ui-torq/src/updateStore'
 import { buildDevices, NativeBridge, type DeviceKind } from './lib/bridge'
 import { Device, type DeviceOptions, type Proxy } from './lib/device'
 import { CLI_BIN, LOGS, WORK } from './lib/paths'
@@ -385,8 +386,64 @@ async function platformFlow(platform: Platform): Promise<void> {
   await insightsScenario(platform, d, { r1, r2, r3, r3b })
   await v4Scenario(platform, d, r2)
   await announcementScenario(platform)
+  await updateControlScenario(platform)
   await feedbackScenario(platform)
   if (cli) await signedAnswersScenario(platform)
+}
+
+/**
+ * Update control (update-control.md): the update store behind `Torq.checkForUpdate()` and `useTorq()` runs on the real
+ * launch code, the real server and the real Swift or Kotlin store. Each runtime start has its own store, as in the app.
+ */
+async function updateControlScenario(platform: Platform): Promise<void> {
+  section(`${platform} update control`)
+  const message = 'e2e update control'
+  const id = await world.publish(platform, { message })
+  const release = (await world.releases(platform)).find((r) => r.id === id) as Release
+  const hermesVersion = hermesVersionOf(await bundleOf(server, release))
+  const d = newDevice(platform, 'control', { hermesVersion })
+  let first: { result: CheckResult; actions: string[] } | undefined
+  let requests = 0
+  d.onRequest = () => requests++
+
+  await check('on-demand check stages an update', async () => {
+    await d.coldLaunch({ check: false })
+    assertEqual(d.updateState().status, 'idle', 'idle before any check')
+    first = await d.checkForUpdate()
+    assertEqual(first.actions, ['update'], 'one launch request, answered with the update')
+    assert(first.result.status === 'ready', `result ${JSON.stringify(first.result)}`)
+    const { createdAt } = first.result.update
+    assertEqual(first.result, { status: 'ready', update: { id, message, critical: false, createdAt } }, 'result')
+    assert(createdAt !== '', 'createdAt is the manifest text')
+    assertEqual(d.state().pending?.id, id, 'native staged it')
+    const state = d.updateState()
+    assertEqual([state.status, state.pendingUpdate?.id, state.pendingRollback], ['ready', id, false], 'useTorq state')
+    assert(typeof state.lastCheckedAt === 'number', 'lastCheckedAt is set')
+  })
+
+  await check('a second check within the floor sends no request', async () => {
+    const before = [requests, d.responses.length]
+    const second = await d.checkForUpdate()
+    assertEqual(second.actions, [], 'no launch request')
+    assertEqual([requests, d.responses.length], before, 'nothing went out')
+    assertEqual(second.result, first?.result, 'the same answer again')
+  })
+
+  await check('a server rollback sets pendingRollback', async () => {
+    // A restart promotes the staged update and the health window confirms it: now an update runs. The startup check is
+    // left out, because it would count: a call right after it gets its answer again.
+    const out = await d.coldLaunch({ check: false })
+    assertEqual(out.ran, id, 'the update runs')
+    assertEqual(d.updateState().pendingRollback, false, 'a new runtime starts with nothing waiting')
+    await world.rollbackEmbedded(platform)
+    const rolled = await d.checkForUpdate()
+    assertEqual(rolled, { result: { status: 'rolled-back' }, actions: ['rollBackToEmbedded'] }, 'result')
+    const state = d.updateState()
+    assertEqual([state.status, state.pendingUpdate, state.pendingRollback], ['ready', null, true], 'useTorq state')
+    const s = d.state()
+    assertEqual([s.current, s.previous, s.pending], [null, null, null], 'native is back on the embedded bundle')
+    assertEqual((await d.coldLaunch()).ran, undefined, 'the next runtime start runs the embedded bundle')
+  })
 }
 
 /**

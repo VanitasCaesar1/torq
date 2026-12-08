@@ -782,6 +782,12 @@ platform and channel.
 Per launch: 1 Worker request. Per device per new update: 1 more request for the
 bundle download.
 
+An app that restarts into an update with `Torq.applyUpdate()` makes one more
+launch request on a release day (5, so about 20,000 devices). Each
+`Torq.checkForUpdate()` that reaches the server adds one request, at most 24 a
+device a day (the floor is 60 minutes, 60 seconds after a network failure); an
+app that checks on a button adds about 1. See [update-control.md](update-control.md).
+
 D1 rows written per device per day:
 
 *   An upsert that only raises `count` writes 1 row. The index entry is written
@@ -1126,19 +1132,36 @@ not break compilation. It does depend on the private call order above.
 
 ```text
 <TorqProvider><App/></TorqProvider>
-useTorq(): { currentUpdateId: string | null, isEmbedded: boolean }
+useTorq(): { currentUpdateId, isEmbedded, status, pendingUpdate, pendingRollback, lastCheckedAt }
 useTorqAnnouncements(): { items: Announcement[], dismiss(id: string): void }
 <TorqAnnouncementBanner scheme?="light" | "dark" />   // optional
 Torq.sendFeedback({ message, email?, screen?, screenshot? }): Promise<{ number: number | null }>
 useTorqFeedbackReplies(): { threads, unread, refresh(), markSeen(number) }
 <TorqFeedbackSheet scheme? screen? labels? onClose? onSent? />   // optional
-Torq.reload(): void      // NitroModulesProxy.getHybridClass('renderer.Application').reloadRuntime()
+Torq.reload(): void      // reloadRuntime(), but waits for the health mark on an update's first run
+Torq.checkForUpdate(): Promise<CheckResult>   // the launch check on demand; see update-control.md
+Torq.applyUpdate(): boolean   // Torq.reload() when an update or rollback waits
 Torq.reportError(error: unknown): void   // for the app's own error boundaries
 ```
 
+[update-control.md](update-control.md) defines the update state in `useTorq()`
+(`status`, `pendingUpdate`, `pendingRollback`, `lastCheckedAt`), `Torq.checkForUpdate()`
+and `Torq.applyUpdate()`. The update store (`updateStore.ts`) holds that state per
+JavaScript runtime, and `Torq.checkForUpdate()` runs step 3 to 6 below on demand
+(the code calls it `runLaunchCheck`), at most once in 60 minutes, or in 60 seconds
+after a network failure.
+
+`Torq.reload()` restarts the runtime at once, except when the running bundle is an
+update on its first run (`current` is the running update and is not confirmed).
+Then it restarts once `markHealthy` has run, so `beginLaunch()` does not mark a
+working update `not_marked`, and so a failing update that replaced it falls back
+to the last confirmed bundle. A runtime schedules at most one restart. The health
+gate's own reload on `js_error` is `reloadNow()`, which is immediate. Before this
+change `Torq.reload()` was always immediate.
+
 `Torq.reportError` calls the same capture handler as step 1, so it does exactly
 what an uncaught error does. Before `markHealthy` with an update running:
-`reportFailure("js_error")`, then `Torq.reload()`. Before `markHealthy` with the
+`reportFailure("js_error")`, then `reloadNow()`. Before `markHealthy` with the
 embedded bundle running: a `js_error` event, and `markHealthy` is skipped for
 this run. After the launch is healthy: a `js_error` event. It does nothing
 outside Release builds and before `TorqProvider` has installed capture. It is
@@ -1161,10 +1184,10 @@ does this once per JavaScript runtime:
     passes `null`. If an error is captured first, what happens depends on the
     running bundle:
     *   An update is running (`globalThis.__torqUpdateId !== undefined`): calls
-        `reportFailure("js_error")`, then `Torq.reload()`, which loads the
-        previous good bundle.
+        `reportFailure("js_error")`, then `reloadNow()` (the immediate reload,
+        not the app's `Torq.reload()`), which loads the previous good bundle.
     *   The embedded bundle is running: calls `reportEvent` with a `js_error`
-        event and keeps running. It does not call `Torq.reload()`, because that
+        event and keeps running. It does not reload, because that
         would run the same bundle again and loop. It skips `markHealthy` for
         this run.
 
@@ -1173,7 +1196,8 @@ does this once per JavaScript runtime:
 3.  Reads native config and state with `getState()` and calls
     `reportEvent({ "event": "active" })`. Native ignores it if `lastActiveDay`
     is already today (UTC).
-4.  Sends `POST /v1/launch` with a 10-second timeout. It sends
+4.  Sends `POST /v1/launch` with a 10-second timeout that also covers reading the
+    response body. It sends
     `currentUpdateId` as `pending?.id ?? current?.id ?? null` from the state,
     `failedUpdateIds` as `failed` plus the `rejected` ids younger than 24 h (age
     `0 <= now - at < 24 h`, at most 50 in all), and the oldest 40 queued events;
@@ -1289,7 +1313,7 @@ The running session keeps its bytecode; the next load uses the embedded bundle.
 
 An app user's report, with a screenshot if they choose, waits in a queue in `state.json` until the server has it. The
 server side is in the console design (`dashboard.md`, "Feedback"). Like the announcements, this code reads and writes no
-update field, nothing in it throws, `checkForUpdate` never calls it, and an error in it never changes an update check, a
+update field, nothing in it throws, `runLaunchCheck` never calls it, and an error in it never changes an update check, a
 verification or a rollback. A message, an email address and a screenshot are the user's: nothing logs them.
 
 *   **`feedbackQueue`** holds `{ id, at, report, screenshot }`: `at` is epoch milliseconds, `report` is an object of
@@ -1853,11 +1877,9 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 *   Source maps and symbolicated errors.
 *   Automatic server-side rollback when a release's failure rate passes a
     threshold; an opt-in automatic pause is in [dashboard.md](dashboard.md).
-*   `pendingUpdateId` in `useTorq()` (v1.1): set from `TorqProvider`'s own React
-    state right after `stageUpdate` succeeds, not read once from `getState()` on
-    subscribe, and backed by a CUJ ("app shows restart to update and calls
-    `Torq.reload()`"). `lastFailure` is dropped: rollbacks already show in
-    `torq insights` by reason.
+*   `pendingUpdateId` in `useTorq()`: replaced by `pendingUpdate` and the rest of
+    the update state in [update-control.md](update-control.md). `lastFailure` is
+    dropped: rollbacks already show in `torq insights` by reason.
 *   Deduplicating events by event id, if the overcount from retries matters.
 *   From protocol v2 ([protocol-v2.md](protocol-v2.md)): React Native support in
     Torq 0.3, using the `framework` field; signing feedback replies; and, before

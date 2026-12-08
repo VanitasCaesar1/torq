@@ -10,6 +10,7 @@ description: "What Torq does not do, and what can stop an update from reaching a
 - **NitroUI 0.3.x.** `torq publish` refuses other versions.
 - **Cloudflare or Docker.** The server runs on your Cloudflare account or, with [Docker](/docs/self-hosting-docker), on your own host. There are no other deploy targets.
 - **Your own deployment.** There is no hosted Torq service, and one deployment serves your own apps.
+- **No check on foreground.** Torq checks at each runtime start and when the app calls `Torq.checkForUpdate()`. NitroUI 0.3 gives JavaScript no foreground or background events, so Torq cannot check when the app comes back, or pick a safe moment to restart. An app that stays open for days calls `Torq.checkForUpdate()` itself.
 - **Release builds.** In Debug builds NitroUI loads from its dev server and Torq does not change which bundle loads.
 - **Counts, not errors.** Torq does not collect stack traces or source maps and does not symbolicate.
 

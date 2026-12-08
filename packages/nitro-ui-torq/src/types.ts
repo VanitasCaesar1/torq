@@ -24,7 +24,7 @@ export type TorqNative = Pick<
   | 'getSentFeedback'
   | 'recordFeedbackReplies'
 > &
-  /** Protocol v2. A binary built with an older SDK has neither, so they are optional (see `checkForUpdate`). */
+  /** Protocol v2. A binary built with an older SDK has neither, so they are optional (see `runLaunchCheck`). */
   Partial<Pick<typeof Torq, 'newLaunchNonce' | 'verifyLaunchAnswer'>>
 
 export type EventType = 'downloaded' | 'applied' | 'active' | 'failed' | 'js_error' | 'hook_not_run' | 'answer_rejected'

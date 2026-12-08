@@ -34,7 +34,7 @@ bunx torq publish
 
 ## What devices do
 
-A device downloads a published update on one launch and runs it from the next cold launch. If the app calls `Torq.reload()`, it runs right away.
+A device downloads a published update on one launch and runs it from the next cold launch. If the app calls `Torq.reload()` or `Torq.applyUpdate()`, it runs right away. The one exception is an update on its first run: a reload then waits until the update is marked healthy, at most 5 seconds, so a working update is never counted as failed. See [Control updates from the app](/docs/client-setup#control-updates-from-the-app).
 
 Before it stages an update, the device checks the signature against the keys in its binary, the app id, platform, channel and framework id, the bundle hash and size, and the Hermes bytecode version. It also checks that every native class, image and font the update needs exists in the binary.
 

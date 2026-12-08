@@ -175,7 +175,59 @@ function Version() {
 Torq.reload()
 ```
 
-`useTorq()` returns `{ currentUpdateId: string | null, isEmbedded: boolean }`. `Torq.reload()` calls NitroUI's `Application.reloadRuntime()`. `Torq.reportError(error)` is described [above](#report-errors-from-your-error-boundaries).
+`useTorq()` returns what is running and the state of updates, and your component renders again when any of it changes:
+
+| Field | Meaning |
+| --- | --- |
+| `currentUpdateId` | The update this runtime runs, or `null` on the embedded bundle. |
+| `isEmbedded` | `currentUpdateId === null`. |
+| `status` | `'idle'`, `'checking'` while a check runs, `'ready'` while a restart would run something new, or `'error'` after a check that failed with nothing waiting. |
+| `pendingUpdate` | The update this runtime downloaded and staged, as `{ id, message?, critical, createdAt }`, or `null`. `message` is the release's `--message`; `createdAt` is the manifest's ISO 8601 time. `critical` is always `false` for now. |
+| `pendingRollback` | `true` after the server told the device to go back to the embedded bundle while an update runs. The next restart runs the embedded bundle. |
+| `lastCheckedAt` | Epoch milliseconds when the last check finished, or `null` before the first. |
+
+`pendingUpdate` shows only an update that this JavaScript runtime staged. It goes back to `null` when a newer update replaces it, when the server stops offering it, after a rollback, and when native refuses it. After a restart it is `null` again, because the restart already ran the update. In Debug builds the hook reports `status: 'idle'` and nothing else.
+
+`Torq.reload()` calls NitroUI's `Application.reloadRuntime()`, with one rule: if the running bundle is an update on its first run, `Torq.reload()` waits until Torq marks that update healthy (within 5 seconds), then restarts. Restarting before the mark would make the next launch count the update as failed, and a restart that does not wait can send a failing next update back past the one that was running. If the update fails its first 5 seconds instead, Torq reloads into the previous good bundle itself. A runtime restarts at most once: a second call while a restart is scheduled does nothing.
+
+`Torq.reportError(error)` is described [above](#report-errors-from-your-error-boundaries).
+
+## Control updates from the app
+
+By default Torq asks the server once at each runtime start, stages an update in the background, and the update runs at the next runtime start. Three calls let the app take part:
+
+```tsx
+import { Torq, useTorq } from 'nitro-ui-torq'
+
+// A button in settings.
+async function onCheck() {
+  const result = await Torq.checkForUpdate()
+  if (result.status === 'error' && result.reason === 'network') showToast('Offline. Try again in a minute.')
+  if (result.status === 'none') showToast('You are up to date.')
+}
+
+// A "Restart to update" banner.
+function UpdateBanner() {
+  const { status } = useTorq()
+  if (status !== 'ready') return null
+  return <Button title="Restart to update" onPress={() => Torq.applyUpdate()} />
+}
+```
+
+`Torq.checkForUpdate()` runs the same check as the startup one, once, and resolves with one of:
+
+| Result | Meaning |
+| --- | --- |
+| `{ status: 'ready', update }` | An update is staged and waiting (`update` is a `pendingUpdate`). It is also what you get when nothing newer is offered but this runtime already staged one. |
+| `{ status: 'none' }` | The server has nothing new for this device. |
+| `{ status: 'rolled-back' }` | The server withdrew every release. `useTorq().pendingRollback` is `true`. |
+| `{ status: 'error', reason }` | `'network'`: the request or the download did not complete, or the download got an error status. Try again later. `'unavailable'`: not in a Release build, or before `<TorqProvider>` has started; nothing was sent. `'failed'`: anything else. `detail` names the step, for your logs only, and may change in any release. |
+
+`Torq.applyUpdate()` restarts when an update or a rollback is waiting and returns `true`; otherwise it returns `false` and nothing happens. It is `Torq.reload()` with a check in front, so it follows the same rule on an update's first run. Torq never restarts the app by itself: a restart loses what the person has not saved, and only your app knows a safe moment.
+
+**How often a check goes out.** One check runs at a time, and a second call while one runs gets that check's answer. Within 60 seconds of a check that never reached the server (`network`), or within 60 minutes of any other check, a call returns that check's answer without a request. The startup check counts. `lastCheckedAt` tells you when the answer is from, for "Checked 12 minutes ago". Check when the person asks, not on a timer or in a render loop: each check is one request to your Worker. See [Cost on the free tier](/docs/self-hosting-and-costs#cost-on-the-free-tier).
+
+Torq does not check when the app comes back to the foreground. See [Limitations](/docs/limitations#scope).
 
 ## Announcements
 

@@ -1,22 +1,30 @@
 import { describe, expect, test } from 'bun:test'
 import { installErrorCapture } from '../src/errors'
 import {
-  checkForUpdate,
   createHealthGate,
   failedUpdateIdsFor,
   HEALTHY_AFTER_MS,
+  LAUNCH_TIMEOUT_MS,
   REJECTED_WINDOW_MS,
+  runLaunchCheck,
   type LaunchCheckOptions,
 } from '../src/launch'
 import { reportError, setReportSink } from '../src/report'
 import {
   FRAMEWORK_ID,
+  bundle,
+  envelope,
   fakeNative,
   fakeV2Native,
+  json,
+  launchHarness,
   makeEvents,
   makeState,
   manifestText,
   names,
+  reply,
+  statefulNative,
+  update,
   type FakeNative,
 } from './fakes'
 
@@ -173,41 +181,11 @@ describe('error capture', () => {
   })
 })
 
-interface Sent {
-  url: string
-  init: any
-}
-
-function launchHarness(
-  native: FakeNative,
-  answers: Array<() => Promise<any>>,
-  extra: Partial<LaunchCheckOptions> = {},
-) {
-  const sent: Sent[] = []
-  let i = 0
-  const options: LaunchCheckOptions = {
-    native,
-    frameworkId: FRAMEWORK_ID,
-    hasHybridClass: () => true,
-    hasImage: () => true,
-    fetch: async (url, init) => {
-      sent.push({ url, init })
-      const answer = answers[i++]
-      if (!answer) throw new Error('unexpected fetch')
-      return answer()
-    },
-    ...extra,
-  }
-  return { options, sent }
-}
-
-const json = (value: unknown) => async () => ({ ok: true, json: async () => value })
-
 describe('update check', () => {
   test('queues active, then sends the launch request', async () => {
     const native = fakeNative(makeState({ failed: ['bad'] }))
     const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(JSON.parse(native.calls[0]?.args[0] as string)).toEqual({ event: 'active' })
     expect(sent[0]?.url).toBe('https://torq.example.workers.dev/v1/launch')
     const body = JSON.parse(sent[0]?.init.body)
@@ -233,7 +211,7 @@ describe('update check', () => {
     for (const [overrides, expected] of cases) {
       const native = fakeNative(makeState(overrides))
       const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: false })])
-      await checkForUpdate(options)
+      await runLaunchCheck(options)
       expect(JSON.parse(sent[0]?.init.body).currentUpdateId).toBe(expected)
     }
   })
@@ -241,18 +219,18 @@ describe('update check', () => {
   test('network failure is ignored', async () => {
     const native = fakeNative()
     const { options } = launchHarness(native, [async () => Promise.reject(new Error('offline'))])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(names(native)).toEqual(['reportEvent'])
   })
 
   test('eventsAccepted: false keeps the events; true drops the ones sent', async () => {
     const events = makeEvents(3)
     const kept = fakeNative(makeState({ events }))
-    await checkForUpdate(launchHarness(kept, [json({ action: 'none', eventsAccepted: false })]).options)
+    await runLaunchCheck(launchHarness(kept, [json({ action: 'none', eventsAccepted: false })]).options)
     expect(names(kept)).not.toContain('dropEvents')
 
     const dropped = fakeNative(makeState({ events }))
-    await checkForUpdate(launchHarness(dropped, [json({ action: 'none', eventsAccepted: true })]).options)
+    await runLaunchCheck(launchHarness(dropped, [json({ action: 'none', eventsAccepted: true })]).options)
     const call = dropped.calls.find((c) => c.name === 'dropEvents')
     expect(JSON.parse(call?.args[0] as string)).toEqual(events.map((e) => e.id))
   })
@@ -261,7 +239,7 @@ describe('update check', () => {
     const events = makeEvents(60)
     const native = fakeNative(makeState({ events }))
     const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     const body = JSON.parse(sent[0]?.init.body)
     expect(body.events.map((e: { id: string }) => e.id)).toEqual(events.slice(0, 40).map((e) => e.id))
     const call = native.calls.find((c) => c.name === 'dropEvents')
@@ -272,24 +250,24 @@ describe('update check', () => {
     const events = makeEvents(3)
     for (const status of [400, 413]) {
       const native = fakeNative(makeState({ events }))
-      await checkForUpdate(launchHarness(native, [async () => ({ ok: false, status })]).options)
+      await runLaunchCheck(launchHarness(native, [async () => ({ ok: false, status })]).options)
       const call = native.calls.find((c) => c.name === 'dropEvents')
       expect(JSON.parse(call?.args[0] as string)).toEqual(events.map((e) => e.id))
     }
     for (const status of [500, 502, 503, 429]) {
       const native = fakeNative(makeState({ events }))
-      await checkForUpdate(launchHarness(native, [async () => ({ ok: false, status })]).options)
+      await runLaunchCheck(launchHarness(native, [async () => ({ ok: false, status })]).options)
       expect(names(native)).not.toContain('dropEvents')
     }
     const offline = fakeNative(makeState({ events }))
-    await checkForUpdate(launchHarness(offline, [async () => Promise.reject(new Error('offline'))]).options)
+    await runLaunchCheck(launchHarness(offline, [async () => Promise.reject(new Error('offline'))]).options)
     expect(names(offline)).not.toContain('dropEvents')
   })
 
   test('a 400 drops only the events that were sent (the oldest 40 of 60)', async () => {
     const events = makeEvents(60)
     const native = fakeNative(makeState({ events }))
-    await checkForUpdate(launchHarness(native, [async () => ({ ok: false, status: 400 })]).options)
+    await runLaunchCheck(launchHarness(native, [async () => ({ ok: false, status: 400 })]).options)
     const call = native.calls.find((c) => c.name === 'dropEvents')
     expect(JSON.parse(call?.args[0] as string)).toEqual(events.slice(0, 40).map((e) => e.id))
   })
@@ -311,7 +289,7 @@ describe('update check', () => {
     const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: false })], {
       now: () => now,
     })
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(JSON.parse(sent[0]?.init.body).failedUpdateIds).toEqual(['f1', 'fresh', 'edge'])
   })
 
@@ -329,27 +307,16 @@ describe('update check', () => {
 
   test('rollBackToEmbedded resets', async () => {
     const native = fakeNative()
-    await checkForUpdate(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
+    await runLaunchCheck(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
     expect(names(native)).toContain('resetToEmbedded')
-  })
-
-  const update = (manifest: string) => ({
-    action: 'update',
-    manifest,
-    signature: 'sig',
-    bundleUrl: '/v1/bundles/abc',
-    eventsAccepted: true,
   })
 
   test('update downloads the bundle against the server URL and stages it', async () => {
     const native = fakeNative()
     const bytes = new ArrayBuffer(4)
     const manifest = manifestText()
-    const { options, sent } = launchHarness(native, [
-      json(update(manifest)),
-      async () => ({ ok: true, arrayBuffer: async () => bytes }),
-    ])
-    await checkForUpdate(options)
+    const { options, sent } = launchHarness(native, [json(update(manifest)), bundle(bytes)])
+    await runLaunchCheck(options)
     expect(sent[1]?.url).toBe('https://torq.example.workers.dev/v1/bundles/abc')
     const call = native.calls.find((c) => c.name === 'stageUpdate')
     expect(call?.args).toEqual([manifest, 'sig', bytes, FRAMEWORK_ID])
@@ -372,7 +339,7 @@ describe('update check', () => {
     test(`update with ${label} is rejected as incompatible, not downloaded or staged`, async () => {
       const native = fakeNative()
       const { options, sent } = launchHarness(native, [json(update(manifest))], extra)
-      await checkForUpdate(options)
+      await runLaunchCheck(options)
       const call = native.calls.find((c) => c.name === 'rejectUpdate')
       expect(call?.args).toEqual([manifest, 'incompatible'])
       expect(sent).toHaveLength(1)
@@ -383,7 +350,7 @@ describe('update check', () => {
   test('a non-2xx bundle response stages nothing', async () => {
     const native = fakeNative()
     const { options } = launchHarness(native, [json(update(manifestText())), async () => ({ ok: false, status: 404 })])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(names(native)).not.toContain('stageUpdate')
   })
 
@@ -392,7 +359,7 @@ describe('update check', () => {
     const native = fakeNative(makeState({ current: { id, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 } }))
     const manifest = manifestText({ id })
     const { options, sent } = launchHarness(native, [json(update(manifest))])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(sent).toHaveLength(1)
     const call = native.calls.find((c) => c.name === 'stageUpdate')
     expect((call?.args[2] as ArrayBuffer).byteLength).toBe(0)
@@ -418,29 +385,29 @@ describe('announcements in the launch response', () => {
     const { options } = launchHarness(native, [json({ action: 'none', eventsAccepted: true, announcements: list })], {
       onAnnouncements: () => told++,
     })
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(setCalls(native).map((c) => JSON.parse(c.args[0] as string))).toEqual([list])
     expect(told).toBe(1)
   })
 
   test('a response without the field stores an empty list, so ended announcements go', async () => {
     const native = fakeNative()
-    await checkForUpdate(launchHarness(native, [json({ action: 'none', eventsAccepted: true })]).options)
+    await runLaunchCheck(launchHarness(native, [json({ action: 'none', eventsAccepted: true })]).options)
     expect(setCalls(native).map((c) => c.args)).toEqual([['[]']])
   })
 
   test('a failed launch leaves the stored announcements alone', async () => {
     const offline = fakeNative()
-    await checkForUpdate(launchHarness(offline, [async () => Promise.reject(new Error('offline'))]).options)
+    await runLaunchCheck(launchHarness(offline, [async () => Promise.reject(new Error('offline'))]).options)
     const refused = fakeNative()
-    await checkForUpdate(launchHarness(refused, [async () => ({ ok: false, status: 500 })]).options)
+    await runLaunchCheck(launchHarness(refused, [async () => ({ ok: false, status: 500 })]).options)
     expect(setCalls(offline)).toEqual([])
     expect(setCalls(refused)).toEqual([])
   })
 
   test('a field that is not a list changes nothing', async () => {
     const native = fakeNative()
-    await checkForUpdate(
+    await runLaunchCheck(
       launchHarness(native, [json({ action: 'none', eventsAccepted: true, announcements: 'x' })]).options,
     )
     expect(setCalls(native)).toEqual([])
@@ -452,7 +419,7 @@ describe('announcements in the launch response', () => {
       json({ ...update(manifestText()), announcements: list }),
       async () => ({ ok: false, status: 500 }),
     ])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(names(native).indexOf('setAnnouncements')).toBeGreaterThan(-1)
     expect(names(native)).not.toContain('stageUpdate')
   })
@@ -464,16 +431,12 @@ describe('announcements in the launch response', () => {
     }
     const bytes = new ArrayBuffer(4)
     const manifest = manifestText()
-    const { options } = launchHarness(
-      native,
-      [json({ ...update(manifest), announcements: list }), async () => ({ ok: true, arrayBuffer: async () => bytes })],
-      {
-        onAnnouncements: () => {
-          throw new Error('listener')
-        },
+    const { options } = launchHarness(native, [json({ ...update(manifest), announcements: list }), bundle(bytes)], {
+      onAnnouncements: () => {
+        throw new Error('listener')
       },
-    )
-    await checkForUpdate(options)
+    })
+    await runLaunchCheck(options)
     expect(native.calls.find((c) => c.name === 'stageUpdate')?.args).toEqual([manifest, 'sig', bytes, FRAMEWORK_ID])
   })
 
@@ -488,14 +451,10 @@ describe('announcements in the launch response', () => {
         },
       },
     )
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(names(native)).toContain('resetToEmbedded')
   })
 })
-
-function update(manifest: string) {
-  return { action: 'update', manifest, signature: 'sig', bundleUrl: '/v1/bundles/abc', eventsAccepted: true }
-}
 
 // ---- Protocol v2: signed launch answers (protocol-v2.md, "Device") ------------------------------------------------------
 
@@ -511,15 +470,6 @@ const V1_REQUEST_KEYS = [
   'events',
 ]
 
-/** A response as `fetch` gives it: the status and the body text. */
-const reply = (status: number, body: string) => async () => ({
-  ok: status >= 200 && status < 300,
-  status,
-  text: async () => body,
-})
-/** The server's envelope. The fake native stands in for the check, so only the `answer` matters here. */
-const envelope = (answer: unknown) =>
-  JSON.stringify({ answer: JSON.stringify(answer), sig: 's', statement: 't', statementSig: 'u' })
 const signedState = (overrides: Partial<ReturnType<typeof makeState>> = {}, seq = 1790000000) => {
   const state = makeState(overrides)
   return { ...state, config: { ...state.config, signedAnswers: true, statementSeq: seq } }
@@ -533,7 +483,7 @@ describe('the launch request', () => {
   test('a v2 native module gets a request with a nonce and the framework', async () => {
     const native = fakeV2Native(makeState())
     const { options, sent } = launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     const body = JSON.parse(sent[0]?.init.body)
     expect(Object.keys(body)).toEqual([...V1_REQUEST_KEYS, 'nonce', 'framework'])
     expect(body.nonce).toBe('q83vEjRWeJq83vEjRWeJqg')
@@ -543,7 +493,7 @@ describe('the launch request', () => {
   test('with signed answers it also sends statementSeq, the native config value', async () => {
     const native = fakeV2Native(signedState())
     const { options, sent } = launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     const body = JSON.parse(sent[0]?.init.body)
     expect(Object.keys(body)).toEqual([...V1_REQUEST_KEYS, 'nonce', 'framework', 'statementSeq'])
     expect(body.statementSeq).toBe(1790000000)
@@ -553,7 +503,7 @@ describe('the launch request', () => {
     const native = fakeV2Native(signedState())
     const text = envelope({ action: 'none', eventsAccepted: false })
     const { options, sent } = launchHarness(native, [reply(200, text)])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     const call = native.calls.find((c) => c.name === 'verifyLaunchAnswer')
     expect(call?.args).toEqual([sent[0]?.init.body, 200, text])
   })
@@ -564,8 +514,8 @@ describe('the launch request', () => {
       reply(200, envelope({ action: 'none', eventsAccepted: false })),
       reply(200, envelope({ action: 'none', eventsAccepted: false })),
     ])
-    await checkForUpdate(options)
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
+    await runLaunchCheck(options)
     expect(names(native).filter((n) => n === 'newLaunchNonce')).toHaveLength(2)
   })
 
@@ -586,7 +536,7 @@ describe('the launch request', () => {
     const state = makeState()
     const native = fakeNative(state)
     const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(sent[0]?.init.body).toBe(v1Body(state))
   })
 
@@ -601,21 +551,21 @@ describe('the launch request', () => {
       })
     }
     const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(sent[0]?.init.body).toBe(v1Body(state))
     expect(names(native)).toContain('reportEvent')
   })
 
   test('a v1 native module acts on the unsigned answer, as the v1 SDK does', async () => {
     const native = fakeNative()
-    await checkForUpdate(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
+    await runLaunchCheck(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
     expect(names(native)).toContain('resetToEmbedded')
   })
 
   test('matrix row 6: the v1 request path never calls the native check, so a signed config changes nothing', async () => {
     // An update built with v1 JavaScript on a v2 binary behaves like this path: it does not check answers.
     const native = fakeNative(signedState())
-    await checkForUpdate(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
+    await runLaunchCheck(launchHarness(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })]).options)
     expect(names(native)).toContain('resetToEmbedded')
   })
 })
@@ -629,9 +579,9 @@ describe('a verified answer', () => {
     const list = [{ id: 'a1', title: 'Hello', body: 'World.' }]
     const { options } = launchHarness(native, [
       reply(200, envelope({ ...update(manifest), announcements: list })),
-      async () => ({ ok: true, arrayBuffer: async () => bytes }),
+      bundle(bytes),
     ])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(JSON.parse(native.calls.find((c) => c.name === 'dropEvents')?.args[0] as string)).toEqual(
       events.map((e) => e.id),
     )
@@ -641,7 +591,7 @@ describe('a verified answer', () => {
 
   test('a 200 rollBackToEmbedded resets', async () => {
     const native = fakeV2Native(signedState())
-    await checkForUpdate(
+    await runLaunchCheck(
       launchHarness(native, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
     )
     expect(names(native)).toContain('resetToEmbedded')
@@ -649,7 +599,7 @@ describe('a verified answer', () => {
 
   test('eventsAccepted: false keeps the events', async () => {
     const native = fakeV2Native(signedState({ events: makeEvents(2) }))
-    await checkForUpdate(
+    await runLaunchCheck(
       launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))]).options,
     )
     expect(names(native)).not.toContain('dropEvents')
@@ -661,7 +611,7 @@ describe('a verified answer', () => {
     const { options } = launchHarness(native, [
       reply(400, envelope({ error: 'invalid_request', message: 'channel has an invalid format' })),
     ])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(effects(native)).toEqual(['reportEvent', 'dropEvents'])
     expect(JSON.parse(native.calls.find((c) => c.name === 'dropEvents')?.args[0] as string)).toEqual(
       events.map((e) => e.id),
@@ -670,12 +620,12 @@ describe('a verified answer', () => {
 
   test("without signed answers the answer is the envelope's answer, or the whole body (a v1 server)", async () => {
     const bare = fakeV2Native(makeState(), (_request, _status, body) => ({ ok: true, answer: body }))
-    await checkForUpdate(
+    await runLaunchCheck(
       launchHarness(bare, [reply(200, JSON.stringify({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
     )
     expect(names(bare)).toContain('resetToEmbedded')
     const wrapped = fakeV2Native(makeState())
-    await checkForUpdate(
+    await runLaunchCheck(
       launchHarness(wrapped, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
     )
     expect(names(wrapped)).toContain('resetToEmbedded')
@@ -700,7 +650,7 @@ describe('a rejected answer', () => {
       test(`${label} (${reason}) leaves the events, announcements and bundle untouched`, async () => {
         const native = fakeV2Native(signedState({ events: makeEvents(3) }), rejectAll(reason))
         const { options, sent } = launchHarness(native, [reply(status, envelope(answer))])
-        await checkForUpdate(options)
+        await runLaunchCheck(options)
         expect(effects(native)).toEqual(['reportEvent']) // only `active`, queued before the request
         expect(sent).toHaveLength(1) // and no bundle is downloaded
       })
@@ -710,7 +660,7 @@ describe('a rejected answer', () => {
   test('an unreadable verdict changes nothing either', async () => {
     const native = fakeV2Native(signedState())
     native.verifyLaunchAnswer = () => 'not json'
-    await checkForUpdate(
+    await runLaunchCheck(
       launchHarness(native, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
     )
     expect(effects(native)).toEqual(['reportEvent'])
@@ -718,7 +668,7 @@ describe('a rejected answer', () => {
 
   test('a verdict that is not ok: true changes nothing', async () => {
     const native = fakeV2Native(signedState(), () => ({ ok: 'yes', answer: '{"action":"rollBackToEmbedded"}' }))
-    await checkForUpdate(
+    await runLaunchCheck(
       launchHarness(native, [reply(200, envelope({ action: 'rollBackToEmbedded', eventsAccepted: true }))]).options,
     )
     expect(effects(native)).toEqual(['reportEvent'])
@@ -727,7 +677,7 @@ describe('a rejected answer', () => {
   test('other statuses are not checked, and keep the events', async () => {
     for (const status of [401, 429, 500, 502, 503]) {
       const native = fakeV2Native(signedState({ events: makeEvents(2) }))
-      await checkForUpdate(launchHarness(native, [reply(status, 'whatever')]).options)
+      await runLaunchCheck(launchHarness(native, [reply(status, 'whatever')]).options)
       expect(effects(native)).toEqual(['reportEvent'])
       expect(names(native)).not.toContain('verifyLaunchAnswer')
     }
@@ -736,16 +686,16 @@ describe('a rejected answer', () => {
   test('a 413 keeps the events with signed answers, and drops them without (as today)', async () => {
     const events = makeEvents(2)
     const signed = fakeV2Native(signedState({ events }))
-    await checkForUpdate(launchHarness(signed, [reply(413, 'too big')]).options)
+    await runLaunchCheck(launchHarness(signed, [reply(413, 'too big')]).options)
     expect(effects(signed)).toEqual(['reportEvent'])
     const unsigned = fakeV2Native(makeState({ events }))
-    await checkForUpdate(launchHarness(unsigned, [reply(413, 'too big')]).options)
+    await runLaunchCheck(launchHarness(unsigned, [reply(413, 'too big')]).options)
     expect(effects(unsigned)).toEqual(['reportEvent', 'dropEvents'])
   })
 
   test('a network error ignores the launch and never reaches the check', async () => {
     const native = fakeV2Native(signedState())
-    await checkForUpdate(launchHarness(native, [async () => Promise.reject(new Error('offline'))]).options)
+    await runLaunchCheck(launchHarness(native, [async () => Promise.reject(new Error('offline'))]).options)
     expect(names(native)).not.toContain('verifyLaunchAnswer')
   })
 })
@@ -757,7 +707,7 @@ describe('the framework in an update', () => {
     const native = fakeV2Native(signedState())
     const manifest = manifestText({ framework: 'react-native' })
     const { options, sent } = launchHarness(native, [answerWith(manifest)])
-    await checkForUpdate(options)
+    await runLaunchCheck(options)
     expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual([manifest, 'incompatible'])
     expect(sent).toHaveLength(1)
     expect(names(native)).not.toContain('stageUpdate')
@@ -766,7 +716,7 @@ describe('the framework in an update', () => {
   test('a manifest whose framework is not text is rejected as incompatible', async () => {
     const native = fakeV2Native(signedState())
     const manifest = manifestText({ framework: 7 })
-    await checkForUpdate(launchHarness(native, [answerWith(manifest)]).options)
+    await runLaunchCheck(launchHarness(native, [answerWith(manifest)]).options)
     expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual([manifest, 'incompatible'])
   })
 
@@ -774,11 +724,8 @@ describe('the framework in an update', () => {
     for (const overrides of [{}, { framework: 'nitro-ui' }]) {
       const native = fakeV2Native(signedState())
       const manifest = manifestText(overrides)
-      const { options } = launchHarness(native, [
-        answerWith(manifest),
-        async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }),
-      ])
-      await checkForUpdate(options)
+      const { options } = launchHarness(native, [answerWith(manifest), bundle()])
+      await runLaunchCheck(options)
       expect(names(native)).toContain('stageUpdate')
     }
   })
@@ -786,7 +733,331 @@ describe('the framework in an update', () => {
   test('the v1 request path compares the framework too', async () => {
     const native = fakeNative()
     const manifest = manifestText({ framework: 'react-native' })
-    await checkForUpdate(launchHarness(native, [json(update(manifest))]).options)
+    await runLaunchCheck(launchHarness(native, [json(update(manifest))]).options)
     expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual([manifest, 'incompatible'])
+  })
+})
+
+describe('the outcome of a launch check', () => {
+  const run = (native: FakeNative, answers: Array<() => Promise<any>>, extra: Partial<LaunchCheckOptions> = {}) =>
+    runLaunchCheck(launchHarness(native, answers, extra).options)
+  const manifest = manifestText()
+  const offer = json(update(manifest))
+
+  describe('network', () => {
+    test('the launch request rejects', async () => {
+      const native = fakeNative()
+      expect(await run(native, [async () => Promise.reject(new Error('offline'))])).toEqual({ kind: 'network' })
+    })
+
+    test('the download rejects', async () => {
+      const native = fakeNative()
+      expect(await run(native, [offer, async () => Promise.reject(new Error('offline'))])).toEqual({ kind: 'network' })
+      expect(names(native)).not.toContain('stageUpdate')
+    })
+
+    test('reading the launch body rejects', async () => {
+      const native = fakeNative()
+      const broken = async () => ({
+        ok: true,
+        status: 200,
+        text: async () => Promise.reject(new Error('reset')),
+      })
+      expect(await run(native, [broken])).toEqual({ kind: 'network' })
+    })
+
+    test('reading the v2 body rejects', async () => {
+      const native = fakeV2Native(signedState())
+      const broken = async () => ({ ok: true, status: 200, text: async () => Promise.reject(new Error('reset')) })
+      expect(await run(native, [broken])).toEqual({ kind: 'network' })
+      expect(names(native)).not.toContain('verifyLaunchAnswer')
+    })
+
+    test('reading the bundle rejects', async () => {
+      const native = fakeNative()
+      const broken = async () => ({ ok: true, arrayBuffer: async () => Promise.reject(new Error('reset')) })
+      expect(await run(native, [offer, broken])).toEqual({ kind: 'network' })
+      expect(names(native)).not.toContain('stageUpdate')
+    })
+
+    test('a download that is not ok', async () => {
+      const native = fakeNative()
+      for (const status of [404, 500]) {
+        expect(await run(native, [offer, async () => ({ ok: false, status })])).toEqual({ kind: 'network' })
+      }
+      expect(names(native)).not.toContain('stageUpdate')
+    })
+
+    for (const [label, answers] of [
+      ['a launch body that stalls', (stall: any) => [async () => ({ ok: true, status: 200, text: stall })]],
+      ['a bundle body that stalls', (stall: any) => [offer, async () => ({ ok: true, arrayBuffer: stall })]],
+    ] as const) {
+      test(`${label} past 10 seconds`, async () => {
+        const native = fakeNative()
+        const timers: Array<{ callback: () => void; ms: number; cleared: boolean }> = []
+        const stall = () => new Promise<never>(() => {})
+        const pending = run(native, [...answers(stall)], {
+          setTimeout: (callback, ms) => {
+            const timer = { callback, ms, cleared: false }
+            timers.push(timer)
+            return timer
+          },
+          clearTimeout: (timer: { cleared: boolean }) => {
+            timer.cleared = true
+          },
+        })
+        // The timer of the request that is stalled is the last one set, and it is still running.
+        await Promise.resolve()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        const active = timers.filter((timer) => !timer.cleared)
+        expect(active).toHaveLength(1)
+        expect(active[0]?.ms).toBe(LAUNCH_TIMEOUT_MS)
+        active[0]?.callback()
+        expect(await pending).toEqual({ kind: 'network' })
+        expect(timers.every((timer) => timer.cleared)).toBe(true)
+        expect(names(native)).not.toContain('stageUpdate')
+      })
+    }
+
+    test('the timer is cleared only after the body was read', async () => {
+      const native = fakeNative()
+      const steps: string[] = []
+      const slow = async () => ({
+        ok: true,
+        status: 200,
+        text: async () => {
+          steps.push('read')
+          return JSON.stringify({ action: 'none', eventsAccepted: true })
+        },
+      })
+      await run(native, [slow], { clearTimeout: () => steps.push('clear') })
+      expect(steps).toEqual(['read', 'clear'])
+    })
+  })
+
+  describe('failed', () => {
+    test('v1: 400 and 413 are server, and drop the events; any other non-2xx is server and keeps them', async () => {
+      for (const status of [400, 413, 401, 404, 429, 500, 503]) {
+        const native = fakeNative(makeState({ events: makeEvents(1) }))
+        expect(await run(native, [async () => ({ ok: false, status })])).toEqual({ kind: 'failed', detail: 'server' })
+        expect(names(native).includes('dropEvents')).toBe(status === 400 || status === 413)
+      }
+    })
+
+    test('v2: a status other than 200 and 400 is server', async () => {
+      for (const status of [201, 204, 401, 413, 500]) {
+        const native = fakeV2Native(signedState())
+        expect(await run(native, [reply(status, 'x')])).toEqual({ kind: 'failed', detail: 'server' })
+        expect(names(native)).not.toContain('verifyLaunchAnswer')
+      }
+    })
+
+    test('v2: a verdict that is unreadable, or not ok: true, is answer', async () => {
+      const unreadable = fakeV2Native(signedState())
+      unreadable.verifyLaunchAnswer = () => 'not json'
+      expect(await run(unreadable, [reply(200, envelope({ action: 'none' }))])).toEqual({
+        kind: 'failed',
+        detail: 'answer',
+      })
+      const throwing = fakeV2Native(signedState())
+      throwing.verifyLaunchAnswer = () => {
+        throw new Error('native')
+      }
+      expect(await run(throwing, [reply(200, envelope({ action: 'none' }))])).toEqual({
+        kind: 'failed',
+        detail: 'answer',
+      })
+      const refused = fakeV2Native(signedState(), () => ({ ok: false, reason: 'bad_signature' }))
+      expect(await run(refused, [reply(200, envelope({ action: 'none' }))])).toEqual({
+        kind: 'failed',
+        detail: 'answer',
+      })
+    })
+
+    test('v2: a verified 400 is server, and drops the events', async () => {
+      const native = fakeV2Native(signedState({ events: makeEvents(1) }))
+      expect(await run(native, [reply(400, envelope({ error: 'invalid_request' }))])).toEqual({
+        kind: 'failed',
+        detail: 'server',
+      })
+      expect(names(native)).toContain('dropEvents')
+    })
+
+    test('an answer body that cannot be read is answer, in v1 and in v2', async () => {
+      const v1 = fakeNative()
+      expect(await run(v1, [reply(200, 'not json')])).toEqual({ kind: 'failed', detail: 'answer' })
+      const v1Null = fakeNative()
+      expect(await run(v1Null, [reply(200, 'null')])).toEqual({ kind: 'failed', detail: 'answer' })
+      const v2 = fakeV2Native(signedState(), () => ({ ok: true, answer: 'not json' }))
+      expect(await run(v2, [reply(200, 'whatever')])).toEqual({ kind: 'failed', detail: 'answer' })
+    })
+
+    test('a state that native cannot give, or that is not a state, is state', async () => {
+      const throwing = fakeNative()
+      throwing.getState = () => {
+        throw new Error('native')
+      }
+      expect(await run(throwing, [offer])).toEqual({ kind: 'failed', detail: 'state' })
+      const unreadable = fakeNative()
+      unreadable.getState = () => 'not json'
+      expect(await run(unreadable, [offer])).toEqual({ kind: 'failed', detail: 'state' })
+      const empty = fakeNative()
+      empty.getState = () => '{}'
+      expect(await run(empty, [offer])).toEqual({ kind: 'failed', detail: 'state' })
+    })
+
+    test('a manifest that cannot be read is invalid', async () => {
+      const native = fakeNative()
+      expect(await run(native, [json(update('not json'))])).toEqual({ kind: 'failed', detail: 'invalid' })
+      expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual(['not json', 'invalid'])
+    })
+
+    test('a manifest this binary cannot run is incompatible', async () => {
+      const native = fakeNative()
+      const other = manifestText({ frameworkId: 'b'.repeat(64) })
+      expect(await run(native, [json(update(other))])).toEqual({ kind: 'failed', detail: 'incompatible' })
+    })
+
+    test('a reason from stageUpdate is staging:<reason>, and so is a throw', async () => {
+      for (const reason of ['signature', 'hash', 'bytecode', 'failed_before']) {
+        const native = statefulNative()
+        native.reasons.set(JSON.parse(manifest).id, reason)
+        expect(await run(native, [offer, bundle()])).toEqual({ kind: 'failed', detail: `staging:${reason}` })
+      }
+      const throwing = fakeNative()
+      throwing.stageUpdate = () => {
+        throw new Error('native')
+      }
+      expect(await run(throwing, [offer, bundle()])).toEqual({ kind: 'failed', detail: 'staging:threw' })
+    })
+
+    test('anything unexpected is unexpected', async () => {
+      const native = fakeNative()
+      native.reportEvent = () => {
+        throw new Error('native')
+      }
+      expect(await run(native, [offer])).toEqual({ kind: 'failed', detail: 'unexpected' })
+      const resets = fakeNative()
+      resets.resetToEmbedded = () => {
+        throw new Error('native')
+      }
+      expect(await run(resets, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })])).toEqual({
+        kind: 'failed',
+        detail: 'unexpected',
+      })
+    })
+  })
+
+  describe('answers', () => {
+    test('none', async () => {
+      expect(await run(fakeNative(), [json({ action: 'none', eventsAccepted: true })])).toEqual({ kind: 'none' })
+    })
+
+    test('an update for the running id is sameAsRunning, and native clears pending', async () => {
+      const id = JSON.parse(manifest).id
+      const native = statefulNative(
+        makeState({
+          current: { id, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 },
+          pending: { id: 'other', frameworkId: FRAMEWORK_ID },
+        }),
+      )
+      expect(await run(native, [offer])).toEqual({ kind: 'sameAsRunning' })
+      expect(native.state.pending).toBeNull()
+    })
+
+    test('an update that staged is staged, with the manifest details', async () => {
+      const native = statefulNative()
+      const text = manifestText({ message: 'Fix the cart', createdAt: '2026-12-08T10:00:00.000Z' })
+      const outcome = await run(native, [json(update(text)), bundle()])
+      expect(outcome).toMatchObject({
+        kind: 'staged',
+        manifest: { id: JSON.parse(text).id, message: 'Fix the cart', createdAt: '2026-12-08T10:00:00.000Z' },
+      })
+      expect(native.state.pending?.id).toBe(JSON.parse(text).id)
+    })
+
+    test('rollBackToEmbedded is rolledBack', async () => {
+      const native = fakeNative()
+      expect(await run(native, [json({ action: 'rollBackToEmbedded', eventsAccepted: true })])).toEqual({
+        kind: 'rolledBack',
+      })
+      expect(names(native)).toContain('resetToEmbedded')
+    })
+  })
+
+  describe('the manifest details', () => {
+    const staged = async (overrides: Record<string, unknown>) => {
+      const outcome = await run(statefulNative(), [json(update(manifestText(overrides))), bundle()])
+      if (outcome.kind !== 'staged') throw new Error(`not staged: ${JSON.stringify(outcome)}`)
+      return outcome.manifest
+    }
+
+    test('message is kept only when it is a non-empty string; createdAt is text or empty', async () => {
+      expect((await staged({ message: 'hi' })).message).toBe('hi')
+      for (const message of ['', 7, null, {}]) expect('message' in (await staged({ message }))).toBe(false)
+      expect((await staged({})).createdAt).toBe('')
+      expect((await staged({ createdAt: 5 })).createdAt).toBe('')
+    })
+  })
+})
+
+describe('whenHealthy', () => {
+  test('runs once the gate marks the bundle healthy, after native was told', () => {
+    const native = fakeNative()
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    const seen: string[][] = []
+    gate.whenHealthy(() => seen.push(names(native)))
+    expect(seen).toEqual([])
+    timers[0]?.callback()
+    expect(seen).toEqual([['markHealthy']])
+  })
+
+  test('runs at once when the gate already marked the bundle healthy', () => {
+    const native = fakeNative()
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    timers[0]?.callback()
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    expect(ran).toBe(1)
+  })
+
+  test('runs once, and also on the embedded bundle', () => {
+    const native = fakeNative()
+    const { gate, timers } = gateFor(native, undefined)
+    gate.onCommit()
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    timers[0]?.callback()
+    timers[0]?.callback()
+    expect(ran).toBe(1)
+  })
+
+  test('never runs when the window fails: the gate reloads instead', () => {
+    const native = fakeNative()
+    const { gate, timers, reloads } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    gate.onError(new Error('boom'))
+    timers[0]?.callback()
+    expect(ran).toBe(0)
+    expect(reloads()).toBe(1)
+    gate.whenHealthy(() => ran++)
+    expect(ran).toBe(0)
+  })
+
+  test('does not run when native could not mark the bundle healthy', () => {
+    const native = fakeNative()
+    native.markHealthy = () => {
+      throw new Error('native')
+    }
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    expect(() => timers[0]?.callback()).toThrow()
+    expect(ran).toBe(0)
   })
 })

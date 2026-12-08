@@ -1,7 +1,7 @@
 import type { TorqNative } from './types'
 
 // Feedback: a report an app user writes, with a screenshot if they choose. It waits in native's queue until the server
-// has it. This file is apart from the update logic: it reads no update field, it is never called by `checkForUpdate`,
+// has it. This file is apart from the update logic: it reads no update field, it is never called by `runLaunchCheck`,
 // and every error in it is caught, so feedback cannot change an update check, a verification or a rollback.
 // Messages, emails and screenshots are the user's: nothing here logs them.
 

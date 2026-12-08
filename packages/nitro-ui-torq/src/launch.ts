@@ -35,6 +35,11 @@ export interface HealthGate {
   onCommit(): void
   /** An uncaught JavaScript error reached Torq. */
   onError(error: unknown): void
+  /**
+   * Runs `callback` once the gate has marked the running bundle healthy, or at once if it already has. If the bundle
+   * fails its window instead, the callback never runs: the gate's own reload does.
+   */
+  whenHealthy(callback: () => void): void
 }
 
 /** Decides when a launch counts as healthy, and what an early error does. */
@@ -42,7 +47,9 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
   const { native, runningUpdateId, frameworkId, reload, schedule } = options
   let errored = false
   let healthy = false
+  let confirmed = false
   let failureHandled = false
+  const waiting: Array<() => void> = []
 
   return {
     onCommit() {
@@ -51,7 +58,13 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
         healthy = true
         // Nitro's optional converter accepts undefined and rejects null.
         native.markHealthy(runningUpdateId ?? undefined, frameworkId)
+        confirmed = true
+        for (const callback of waiting.splice(0)) callback()
       }, HEALTHY_AFTER_MS)
+    },
+    whenHealthy(callback) {
+      if (confirmed) callback()
+      else waiting.push(callback)
     },
     onError() {
       if (healthy) {
@@ -86,9 +99,13 @@ export interface LaunchCheckOptions {
   onAnnouncements?: () => void
 }
 
-interface ParsedManifest {
+export interface ParsedManifest {
   id: string
   frameworkId: string
+  /** The manifest's `message`, kept only when it is a non-empty string. */
+  message?: string
+  /** The manifest's `createdAt` as signed, `''` when missing. */
+  createdAt: string
   /** The manifest's `framework`; a NitroUI release leaves it out. Any other kind of value is kept as `'?'`. */
   framework: string
   requires: { classes: string[]; images: string[] }
@@ -102,6 +119,8 @@ function parseManifest(text: string): ParsedManifest | null {
     return {
       id: value.id,
       frameworkId: value.frameworkId,
+      ...(typeof value.message === 'string' && value.message !== '' ? { message: value.message } : {}),
+      createdAt: typeof value.createdAt === 'string' ? value.createdAt : '',
       framework:
         value.framework === undefined ? FRAMEWORK : typeof value.framework === 'string' ? value.framework : '?',
       requires: {
@@ -119,13 +138,38 @@ function eventForRequest(event: TorqEvent): TorqEvent {
   return reason === undefined || reason === null ? { id, type, updateId, day } : { id, type, updateId, reason, day }
 }
 
-async function fetchWithTimeout(options: LaunchCheckOptions, url: string, init: any): Promise<any> {
+/** A failure of `fetch`, or of reading a body: offline, a timeout, a body that stalled. */
+class NetworkFailure extends Error {}
+
+/**
+ * Sends the request and runs `read` on the response, all inside one 10-second timer: a body that stalls counts too. Any
+ * failure of the request or of `read` rejects with `NetworkFailure`, so `read` must only read, never judge.
+ */
+async function fetchWithTimeout<T>(
+  options: LaunchCheckOptions,
+  url: string,
+  init: any,
+  read: (response: any) => Promise<T>,
+): Promise<T> {
   const set: (callback: () => void, ms: number) => unknown = options.setTimeout ?? globalThis.setTimeout
   const clear: (handle: any) => void = options.clearTimeout ?? globalThis.clearTimeout
   const controller = new AbortController()
-  const timer = set(() => controller.abort(), LAUNCH_TIMEOUT_MS)
+  let expire: (error: Error) => void = () => {}
+  const expired = new Promise<never>((_, reject) => {
+    expire = reject
+  })
+  const timer = set(() => {
+    controller.abort()
+    // A body that ignores the abort must still end the check.
+    expire(new NetworkFailure('timeout'))
+  }, LAUNCH_TIMEOUT_MS)
   try {
-    return await options.fetch(url, { ...init, signal: controller.signal })
+    return await Promise.race([
+      (async () => read(await options.fetch(url, { ...init, signal: controller.signal })))(),
+      expired,
+    ])
+  } catch {
+    throw new NetworkFailure('network')
   } finally {
     clear(timer)
   }
@@ -144,12 +188,36 @@ function hasSignedLaunch(native: TorqNative): boolean {
   }
 }
 
-/** Queues `active`, sends the launch request and applies its answer. Network errors are ignored. */
-export async function checkForUpdate(options: LaunchCheckOptions): Promise<void> {
+/** What one launch check did. The update store turns it into the app's `CheckResult`. */
+export type LaunchOutcome =
+  | { kind: 'none' }
+  /** `update` for the running id: native cleared `pending`. */
+  | { kind: 'sameAsRunning' }
+  /** This check's `stageUpdate` returned ''. */
+  | { kind: 'staged'; manifest: ParsedManifest }
+  | { kind: 'rolledBack' }
+  /** The request or a download did not complete, or the download got an error status. */
+  | { kind: 'network' }
+  /** Anything else that went wrong. `detail` names the step, for logs only. */
+  | { kind: 'failed'; detail: string }
+
+const failed = (detail: string): LaunchOutcome => ({ kind: 'failed', detail })
+
+/**
+ * Queues `active`, sends the launch request and applies its answer. It never rejects and never blocks a launch: what
+ * went wrong comes back as the outcome.
+ */
+export async function runLaunchCheck(options: LaunchCheckOptions): Promise<LaunchOutcome> {
   const { native } = options
   try {
     native.reportEvent(JSON.stringify({ event: 'active' }))
-    const state = JSON.parse(native.getState()) as TorqState
+    let state: TorqState
+    try {
+      state = JSON.parse(native.getState()) as TorqState
+      if (typeof state.config?.server !== 'string') return failed('state')
+    } catch {
+      return failed('state')
+    }
     const { config } = state
     const server = config.server.replace(/\/+$/, '')
     const sent = state.events.slice(0, MAX_EVENTS_PER_LAUNCH)
@@ -174,51 +242,74 @@ export async function checkForUpdate(options: LaunchCheckOptions): Promise<void>
     // The exact bytes sent: the native check hashes them.
     const requestBody = JSON.stringify(fields)
 
-    const response = await fetchWithTimeout(options, `${server}/v1/launch`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: requestBody,
-    })
+    const response = await fetchWithTimeout(
+      options,
+      `${server}/v1/launch`,
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: requestBody },
+      async (reply) => {
+        const status: number = reply.status
+        // Only an answer the device will read is read: v2 reads 200 and 400, v1 any success.
+        const ok = reply.ok === true
+        const readable = v2 ? status === 200 || status === 400 : ok
+        return { status, ok, text: readable ? ((await reply.text()) as string) : '' }
+      },
+    )
     const dropSent = () => {
       if (sent.length > 0) native.dropEvents(JSON.stringify(sent.map((event) => event.id)))
     }
 
     let answer: LaunchResponse
     if (v2) {
-      const status: number = response.status
+      const { status } = response
       if (status !== 200 && status !== 400) {
         // Not an answer the server signs. A 413 comes from the platform: with signed answers a forged one must not
         // drop the events, so they stay. Without, it is today's behaviour.
         if (status === 413 && !config.signedAnswers) dropSent()
-        return
+        return failed('server')
       }
-      const checked = JSON.parse(native.verifyLaunchAnswer!(requestBody, status, await response.text()))
+      let checked: { ok?: unknown; answer?: string }
+      try {
+        checked = JSON.parse(native.verifyLaunchAnswer!(requestBody, status, response.text))
+      } catch {
+        return failed('answer')
+      }
       // A rejected answer is ignored whole: no events dropped, no announcements changed, nothing rolled back or staged.
-      if (checked.ok !== true) return
+      if (checked?.ok !== true) return failed('answer')
       if (status === 400) {
         dropSent()
-        return
+        return failed('server')
       }
-      answer = JSON.parse(checked.answer) as LaunchResponse
+      try {
+        answer = JSON.parse(checked.answer as string) as LaunchResponse
+      } catch {
+        return failed('answer')
+      }
     } else {
       if (!response.ok) {
         // The server refused the request (400) or the body (413): resending the same events cannot help.
         // Network errors and 5xx keep them for the next launch.
         if (response.status === 400 || response.status === 413) dropSent()
-        return
+        return failed('server')
       }
-      answer = (await response.json()) as LaunchResponse
+      try {
+        answer = JSON.parse(response.text) as LaunchResponse
+      } catch {
+        return failed('answer')
+      }
     }
+    if (typeof answer !== 'object' || answer === null) return failed('answer')
 
     if (answer.eventsAccepted) dropSent()
     storeAnnouncements(options, answer)
     if (answer.action === 'rollBackToEmbedded') {
       native.resetToEmbedded()
-    } else if (answer.action === 'update') {
-      await applyUpdate(options, state, server, answer)
+      return { kind: 'rolledBack' }
     }
-  } catch {
+    if (answer.action === 'update') return await stageOffered(options, state, server, answer)
+    return { kind: 'none' }
+  } catch (error) {
     // Network and server errors never block a launch.
+    return error instanceof NetworkFailure ? { kind: 'network' } : failed('unexpected')
   }
 }
 
@@ -238,21 +329,21 @@ function storeAnnouncements(options: LaunchCheckOptions, answer: LaunchResponse)
   }
 }
 
-async function applyUpdate(
+async function stageOffered(
   options: LaunchCheckOptions,
   state: TorqState,
   server: string,
   answer: Extract<LaunchResponse, { action: 'update' }>,
-): Promise<void> {
+): Promise<LaunchOutcome> {
   const { native } = options
   const manifest = parseManifest(answer.manifest)
   if (manifest === null) {
     native.rejectUpdate(answer.manifest, 'invalid')
-    return
+    return failed('invalid')
   }
   if (manifest.id === state.current?.id) {
-    native.stageUpdate(answer.manifest, answer.signature, new ArrayBuffer(0), options.frameworkId)
-    return
+    const reason = stage(options, answer, new ArrayBuffer(0))
+    return reason === '' ? { kind: 'sameAsRunning' } : failed(`staging:${reason}`)
   }
   const compatible =
     manifest.frameworkId === options.frameworkId &&
@@ -261,10 +352,32 @@ async function applyUpdate(
     manifest.requires.images.every(options.hasImage)
   if (!compatible) {
     native.rejectUpdate(answer.manifest, 'incompatible')
-    return
+    return failed('incompatible')
   }
-  const download = await fetchWithTimeout(options, `${server}${answer.bundleUrl}`, { method: 'GET' })
-  if (!download.ok) return
-  const bundle = (await download.arrayBuffer()) as ArrayBuffer
-  native.stageUpdate(answer.manifest, answer.signature, bundle, options.frameworkId)
+  const download = await fetchWithTimeout(
+    options,
+    `${server}${answer.bundleUrl}`,
+    { method: 'GET' },
+    async (reply) => ({
+      ok: reply.ok === true,
+      bundle: reply.ok === true ? ((await reply.arrayBuffer()) as ArrayBuffer) : null,
+    }),
+  )
+  // torq.md counts an error status on the download as a network error.
+  if (download.bundle === null) return { kind: 'network' }
+  const reason = stage(options, answer, download.bundle)
+  return reason === '' ? { kind: 'staged', manifest } : failed(`staging:${reason}`)
+}
+
+/** Native `stageUpdate`: '' when it staged, otherwise the reason. A throw is the reason `threw`. */
+function stage(
+  options: LaunchCheckOptions,
+  answer: Extract<LaunchResponse, { action: 'update' }>,
+  bundle: ArrayBuffer,
+): string {
+  try {
+    return options.native.stageUpdate(answer.manifest, answer.signature, bundle, options.frameworkId)
+  } catch {
+    return 'threw'
+  }
 }
