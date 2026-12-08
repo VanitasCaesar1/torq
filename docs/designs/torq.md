@@ -391,6 +391,8 @@ dependencies and none of the console's code.
 
 #### Public endpoints
 
+Amended by [labels-check-reports.md](labels-check-reports.md): the launch answer gains `label` and `currentLabel`, and the current-release read no longer filters `enabled`.
+
 *   `GET /v1/health` returns `{ "ok": true, "version": "<package version>",
     "schema": <n>, "protocol": 2 }`. `schema` is the highest migration number
     the Worker was built with. Both Workers answer it. A v4.1 server leaves
@@ -546,6 +548,8 @@ not write for that exact request.
 
 #### Admin endpoints
 
+Amended by [labels-check-reports.md](labels-check-reports.md): releases and insights rows carry `label`.
+
 All need `Authorization: Bearer <token>`: the admin token (`TORQ_ADMIN_TOKEN`),
 or a personal or service token made in the console. Cookies are never read
 here. A personal or service token acts only within its role, and a route its
@@ -647,6 +651,8 @@ from the feedback routes. `bad_gateway` is an alert target that did not take a
 message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
 #### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql` and `0010_protocol_v2.sql`)
+
+Amended by [labels-check-reports.md](labels-check-reports.md): `0011_release_labels.sql` adds the `label` column, its trigger and its unique index.
 
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
@@ -873,6 +879,8 @@ device picks one by `keyId`.
 
 #### Storage
 
+Amended by [labels-check-reports.md](labels-check-reports.md): `state.json` gains an optional `installReport` string.
+
 Files live in `Application Support/torq/` (excluded from iCloud backup) on iOS
 and in `noBackupFilesDir/torq/` on Android, so a restored backup does not copy
 the install id or updates to another device.
@@ -930,6 +938,8 @@ A missing, unreadable or unknown-version `state.json` is replaced by a fresh
 state with a new `installId`, and the embedded bundle loads.
 
 #### `beginLaunch()`: once per load, before any JavaScript
+
+Amended by [labels-check-reports.md](labels-check-reports.md): a binary change also clears `installReport`.
 
 1.  If `binaryKey` differs from the running binary: delete `updates/`, set
     `current`, `previous`, `pending`, `binaryFrameworkId` to null and `failed`
@@ -1387,6 +1397,8 @@ verification or a rollback. A message, an email address and a screenshot are the
 
 #### Native module spec (`src/Torq.nitro.ts`)
 
+Amended by [labels-check-reports.md](labels-check-reports.md): `setInstallReport` and `getInstallReport`.
+
 A static Nitro class, the same form as `nitro-ui-dev`'s `DevBundles`
 (`export declare class X extends HybridObject` with `static` methods, Swift
 `static func`, Kotlin `companion object`), registered as `torq.Torq`:
@@ -1423,6 +1435,8 @@ All methods run on the main thread. `stageUpdate` hashes and verifies the
 bundle synchronously; for a 1-3 MB bundle this is estimated at under 20 ms.
 
 ### CLI
+
+Amended by [labels-check-reports.md](labels-check-reports.md): `torq publish --check`, `v<N>` labels wherever a release id is taken, `rollout --platform/--channel`, and labels in the output.
 
 Package `torq-cli`, command `torq`, runs on Bun. `torq.json`:
 `{ "appId": string, "channel": string, "server": string | null, "workerName":
@@ -1889,6 +1903,8 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
     checked against the published 0.3.0 packages.
 
 ## Future Improvements
+
+See also [labels-check-reports.md](labels-check-reports.md), which adds `torq binaries register` to close `--check`'s first-release gap.
 
 *   Ship new images and fonts in updates (`ImageLoader` with `ArrayBuffer`
     sources, `Fonts.registerFont`); needs a bundler plugin and therefore a copy
