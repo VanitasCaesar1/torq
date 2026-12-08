@@ -82,7 +82,7 @@ const reasonPaths = {
     'M8.47 1.72a.75.75 0 0 1 1.06 0l3.5 3.5a.75.75 0 0 1-1.06 1.06L9.75 4.06V11a.75.75 0 0 1-1.5 0V4.06L6.03 6.28a.75.75 0 0 1-1.06-1.06l3.5-3.5Z',
     'M2.5 10.75a.75.75 0 0 1 1.5 0v2.5c0 .41.34.75.75.75h8.5c.41 0 .75-.34.75-.75v-2.5a.75.75 0 0 1 1.5 0v2.5a2.25 2.25 0 0 1-2.25 2.25h-8.5A2.25 2.25 0 0 1 2.5 13.25v-2.5Z',
   ],
-  // Three bars of different heights, for health you can read.
+  // Three bars of different heights, for the console's release health.
   health: [
     'M7.5 3a1.5 1.5 0 0 1 3 0v11.5a1.5 1.5 0 0 1-3 0V3Z',
     'M2 9.5a1.5 1.5 0 0 1 3 0v5a1.5 1.5 0 0 1-3 0v-5ZM13 6.5a1.5 1.5 0 0 1 3 0v8a1.5 1.5 0 0 1-3 0v-8Z',
