@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import type { AuditEntry } from 'torq-protocol'
 import { Icon } from '@/components/icon'
+import { CopyId } from '@/components/copy-id'
 import { Initials } from '@/components/initials'
 import { Link } from '@/components/link'
 import { PanelError } from '@/components/notices'
@@ -34,14 +35,30 @@ function Who({ entry }: { entry: AuditEntry }) {
 }
 
 /** What the row is on: a release (its id and where it lives), another target's name, or nothing. */
-function On({ entry }: { entry: AuditEntry }) {
-  if (entry.channel !== null && entry.target)
+/**
+ * The release a row is about. The table gives it a copy button. The phone card does not: at 375 px the button pushes the
+ * id and channel onto a line of their own, and the card's whole point is one short line.
+ */
+function On({ entry, copyButton = true }: { entry: AuditEntry; copyButton?: boolean }) {
+  if (entry.channel !== null && entry.target && !copyButton)
     return (
       <span className="inline-flex items-baseline gap-2">
         <Link href={`/r/${entry.target}`} className="mono-12 font-medium" title={entry.target}>
           {shortId(entry.target)}
         </Link>
         <span className="mono-12 text-muted-foreground">{entry.channel}</span>
+      </span>
+    )
+  if (entry.channel !== null && entry.target)
+    return (
+      <span className="inline-flex max-w-full items-center gap-2">
+        <Link href={`/r/${entry.target}`} className="mono-12 flex-none font-medium" title={entry.target}>
+          {shortId(entry.target)}
+        </Link>
+        <CopyId id={entry.target} label={`${copy.ids.copyRelease} ${shortId(entry.target)}`} />
+        <span className="mono-12 min-w-0 truncate-1 text-muted-foreground" title={entry.channel}>
+          {entry.channel}
+        </span>
       </span>
     )
   if (entry.target) return <span className="min-w-0 truncate-1">{entry.target}</span>
@@ -163,7 +180,7 @@ export function Audit({ target, onClear }: { target: string | undefined; onClear
                       <WhoCard entry={entry} />
                       {entry.target ? <span className="text-subtle">·</span> : null}
                     </span>
-                    {entry.target ? <On entry={entry} /> : null}
+                    {entry.target ? <On entry={entry} copyButton={false} /> : null}
                   </div>
                 </li>
               ))}

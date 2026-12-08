@@ -1,3 +1,4 @@
+import { CopyId } from '@/components/copy-id'
 import { Link } from '@/components/link'
 import { Panel, PanelHeader } from '@/components/panel'
 import { FailureRate } from '@/components/failure-rate'
@@ -72,46 +73,62 @@ export function ChannelRow({ appId, channel }: { appId: string; channel: Project
   const none = noCount(live)
   const adoption = none ? copy.release.noCount : formatRate(live.adoptionPercent ?? 0)
   return (
-    <Link
-      href={href}
-      data-alert={alert || undefined}
-      className="relative block px-4 py-2.5 hover:bg-accent hover:no-underline data-[alert]:shadow-[inset_2px_0_0_var(--tq-crit-fill)] sm:grid sm:h-11 sm:items-center sm:py-0"
-    >
-      <span className={`${GRID} items-center max-sm:flex max-sm:justify-between max-sm:gap-2`}>
-        <span className="mono truncate-1 font-medium">{name}</span>
-        <span className="mono-12 truncate-1 max-sm:hidden" title={live.releaseId}>
-          {shortId(live.releaseId)}
+    // The copy button can't sit inside the link (a button in an `<a>` is invalid), so it is a sibling over the release
+    // column: an overlay with the row's own grid. The group's hover, not the link's, tints the row.
+    <div className="group/row relative">
+      <Link
+        href={href}
+        data-alert={alert || undefined}
+        className="relative block px-4 py-2.5 group-hover/row:bg-accent hover:no-underline data-[alert]:shadow-[inset_2px_0_0_var(--tq-crit-fill)] sm:grid sm:h-11 sm:items-center sm:py-0"
+      >
+        <span className={`${GRID} items-center max-sm:flex max-sm:justify-between max-sm:gap-2`}>
+          <span className="mono truncate-1 font-medium">{name}</span>
+          <span className="mono-12 truncate-1 max-sm:hidden" title={live.releaseId}>
+            {shortId(live.releaseId)}
+          </span>
+          <span>
+            <StateBadge state={badgeOf(live.state)} percent={live.rolloutPercent} />
+          </span>
+          <span className="t-cell num text-right max-sm:hidden">
+            {none ? <span className="text-subtle">{adoption}</span> : adoption}
+          </span>
+          <span className="t-cell max-sm:hidden">
+            <FailureRate summary={live} />
+          </span>
+          <span className="max-sm:hidden">
+            {alert ? (
+              <Badge tone="crit">
+                <Icon icon={TriangleAlert} size={12} />
+                {copy.state.alert}
+              </Badge>
+            ) : (
+              <span className="t-cell text-subtle">{copy.projects.noOpen}</span>
+            )}
+          </span>
         </span>
-        <span>
-          <StateBadge state={badgeOf(live.state)} percent={live.rolloutPercent} />
+        <span className="t-secondary num mt-0.5 block sm:hidden">
+          {[
+            shortId(live.releaseId),
+            none ? adoption : `${adoption}${NBSP}${copy.projects.adoptionWord}`,
+            failuresPhrase(f, n),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
-        <span className="t-cell num text-right max-sm:hidden">
-          {none ? <span className="text-subtle">{adoption}</span> : adoption}
+      </Link>
+      <div className={`${GRID} pointer-events-none absolute inset-0 hidden items-center px-4 sm:grid`}>
+        <span />
+        <span className="mono-12 flex min-w-0 items-center gap-1.5">
+          {/* The width of the id the link shows: eight characters and an ellipsis. */}
+          <span aria-hidden="true" className="inline-block w-[9ch] flex-none" />
+          <CopyId
+            id={live.releaseId}
+            label={`${copy.ids.copyRelease} ${shortId(live.releaseId)}`}
+            className="pointer-events-auto"
+          />
         </span>
-        <span className="t-cell max-sm:hidden">
-          <FailureRate summary={live} />
-        </span>
-        <span className="max-sm:hidden">
-          {alert ? (
-            <Badge tone="crit">
-              <Icon icon={TriangleAlert} size={12} />
-              {copy.state.alert}
-            </Badge>
-          ) : (
-            <span className="t-cell text-subtle">{copy.projects.noOpen}</span>
-          )}
-        </span>
-      </span>
-      <span className="t-secondary num mt-0.5 block sm:hidden">
-        {[
-          shortId(live.releaseId),
-          none ? adoption : `${adoption}${NBSP}${copy.projects.adoptionWord}`,
-          failuresPhrase(f, n),
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-      </span>
-    </Link>
+      </div>
+    </div>
   )
 }
 

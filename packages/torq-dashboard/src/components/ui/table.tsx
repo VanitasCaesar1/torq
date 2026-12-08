@@ -71,7 +71,7 @@ export function TableRow({ className, ...props }: ComponentProps<'tr'>) {
     <tr
       data-slot="table-row"
       className={cn(
-        'h-10 coarse:h-11 hover:bg-accent',
+        'group/row h-10 coarse:h-11 hover:bg-accent',
         'data-[state=selected]:bg-selected data-[state=selected]:shadow-[inset_2px_0_0_var(--primary)]',
         className,
       )}
