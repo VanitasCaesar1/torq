@@ -42,7 +42,7 @@ final class HybridTorq: HybridTorqSpec {
   static func newLaunchNonce() throws -> String {
     // No nonce is better than a weak one: a throw makes JavaScript skip this launch check.
     guard let nonce = TorqVerify.newLaunchNonce() else {
-      throw RuntimeError.error(withMessage: "Torq: the system gave no random bytes")
+      throw RuntimeError("Torq: the system gave no random bytes")
     }
     return nonce
   }
