@@ -369,6 +369,8 @@ export interface Item {
   autoPausedAt: string | null
   assignee: string | null
   assigneeName: string | null
+  /** The item's tags, sorted. The list carries them so a row can show its first two without opening the item. */
+  tags: string[]
   /** `user:<id>`, `admin-token`, `pat:<id>`, `svc:<id>` or `check:<kind>`. */
   actedBy: string | null
   actedAt: string | null

@@ -212,7 +212,7 @@ export async function exportFeedback({ env, url }: DashContext, match: RegExpExe
   const report = row.kind === 'feedback' ? await readFeedback(env.DB, row.id) : null
   if (!report) throw new HttpError('not_found', 'no such report')
   const body: FeedbackExport = {
-    item: toItem(row),
+    item: toItem(row, tags),
     ...report,
     tags,
     screenshotUrl: report.feedback.hasScreenshot

@@ -154,9 +154,40 @@ describe('GET /v1/dash/items', () => {
       autoPausedAt: null,
       assignee: null,
       assigneeName: null,
+      tags: [],
       actedBy: null,
       actedAt: null,
     })
+  })
+
+  it('carries each item’s tags, sorted, from one extra read however many items there are', async () => {
+    const app = freshApp()
+    const bare = await item({ appId: app })
+    const one = await item({ appId: app, kind: 'regression' })
+    const many = await item({ appId: app, kind: 'rollout_waiting', severity: 'reminder' })
+    const elsewhere = freshApp()
+    const other = await item({ appId: elsewhere })
+    const tag = (appId: string, number: number, name: string) =>
+      env.DB.prepare(
+        'INSERT INTO item_tags (item_id, tag) SELECT id, ? FROM items WHERE app_id = ? AND number = ?',
+      ).bind(name, appId, number)
+    await env.DB.batch([
+      tag(app, one, 'solo'),
+      tag(app, many, 'zeta'),
+      tag(app, many, 'alpha'),
+      tag(app, many, 'mid'),
+      tag(elsewhere, other, 'elsewhere'),
+    ])
+    const tagsOf = async (query: string) =>
+      Object.fromEntries(
+        (await get('admin', `/v1/dash/items?appId=${app}${query}`)).body.items.map((i: any) => [i.number, i.tags]),
+      )
+    expect(await tagsOf('')).toEqual({ [bare]: [], [one]: ['solo'], [many]: ['alpha', 'mid', 'zeta'] })
+    // A page and a filter keep to their own items: the tags are of the rows returned, not of the whole table.
+    expect(await tagsOf('&limit=1')).toEqual({ [many]: ['alpha', 'mid', 'zeta'] })
+    expect(await tagsOf('&kind=regression')).toEqual({ [one]: ['solo'] })
+    // The item's own answer and a list row agree.
+    expect((await get('admin', path(app, many))).body.item.tags).toEqual(['alpha', 'mid', 'zeta'])
   })
 
   it('needs a credential', async () => {
