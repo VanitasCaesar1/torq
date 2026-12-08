@@ -41,6 +41,11 @@ bun run pack -- --release         # writes dist/packs/nitro-ui-torq-0.1.0.tgz an
 #    doctor, publish --dry-run for ios and android, nitro-ui prepare). Publishes nothing.
 bun run smoke:pack -- --no-pack
 
+# 5b. Release-build that app for iOS with the client setup done, on a Mac with Xcode 27. CI builds the Android app
+#     (the `native` job) but cannot build the iOS one: GitHub's macOS images have Xcode 26 at most, and NitroUI 0.3
+#     needs Xcode 27. 0.2.0 shipped an iOS module that did not compile because this step did not exist.
+bun run smoke:pack -- --no-pack --native ios
+
 # 6. Dry run of the upload, then publish the tarballs (never the package directories: their prepublishOnly stops that).
 #    Publish nitro-ui-torq first, torq-cli second. They do not depend on each other; this order is only so the
 #    docs' `bun add nitro-ui-torq` works the moment `bun add -d torq-cli` does.

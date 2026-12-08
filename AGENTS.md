@@ -33,6 +33,7 @@ bun run --cwd packages/torq-server size                      # build both Worker
 swift test --package-path packages/nitro-ui-torq/tests/swift # iOS native store and verification
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android native store and verification
 bun run smoke:pack                                           # pack both packages and install them into a fresh app
+bun run smoke:pack -- --native ios                           # also a Release build of that app (or android); after native changes
 bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
 bun run e2e --target docker                                  # the same harness against `bun dist/bun.js`, no container
 docker build --tag torq-server:ci packages/torq-server       # the image, after `bun run --cwd packages/torq-server build`; needs Docker (CI's `docker` job runs it)

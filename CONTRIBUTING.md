@@ -65,6 +65,12 @@ swift test --package-path packages/nitro-ui-torq/tests/swift
 
 # pack-smoke: packs both packages, installs them into a fresh NitroUI app and runs init, doctor and publish --dry-run
 bun run smoke:pack
+
+# native: the same, then the client-setup changes and a Release build of the app (iOS needs Xcode, Android the SDK).
+# Run it when you change packages/nitro-ui-torq/ios or android: the Swift and Kotlin tests don't compile HybridTorq,
+# TorqLoader, TorqActivity or TorqScreenshot.
+bun run smoke:pack -- --native ios
+bun run smoke:pack -- --native android
 ```
 
 For changes to the protocol, the server, the CLI or the launch code, also run the end-to-end harness. It needs no phone

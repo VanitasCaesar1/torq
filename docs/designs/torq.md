@@ -1928,7 +1928,7 @@ affiliated with Margelo or NitroUI."
 
 #### 4. `.github/workflows/ci.yml` (Create)
 
-On push and pull request. The workflow now has nine jobs. `.github/workflows/ci.yml`
+On push and pull request. The workflow now has ten jobs. `.github/workflows/ci.yml`
 has the exact steps:
 
 *   `linux`: `bun run format:check`, `bun run lint`, `bun run typecheck`,
@@ -1963,6 +1963,16 @@ has the exact steps:
     `swift test --package-path packages/nitro-ui-torq/tests/swift` and
     `./gradlew test` in `packages/nitro-ui-torq/tests/kotlin`. `swift test` with
     CryptoKit needs macOS.
+*   `native`: when `changes` sees a change to the native module (its `ios`,
+    `android` and `nitrogen` folders, `nitro.json`, `Package.swift`, its
+    `package.json`), the pack scripts or `ci.yml`,
+    a Linux runner with Java 17 runs `bun run smoke:pack -- --native android`.
+    That does the client setup of `client-setup.mdx` in the packed app and
+    builds it in Release, so the files only an app compiles (`HybridTorq` and
+    its neighbours) are compiled before a release. It uploads its logs as
+    `native-android`. The iOS build (`--native ios`) needs Xcode 27, which
+    GitHub's macOS images do not have yet, so it is step 5b of `RELEASING.md`
+    on a Mac until they do.
 
 `.github/workflows/docs.yml` is a second workflow. It builds the docs site
 (`apps/docs`, a static export) on pull requests and on pushes to `main`. Only a
