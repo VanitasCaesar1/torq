@@ -2,7 +2,7 @@
 // requests add the rest.
 import type { Release } from './api'
 import type { Platform } from './manifest'
-import type { ReleaseSummary } from './metrics'
+import type { CompareResult, ReleaseSummary, SplitReason } from './metrics'
 
 export type Role = 'viewer' | 'releaser' | 'owner'
 
@@ -155,6 +155,58 @@ export interface ReleaseResponse {
   events: AuditEntry[]
   eventsTruncated: boolean
   previous: PreviousRelease | null
+}
+
+/** An experiment: arms of one channel that devices are split between (experiments.md, "Types"). */
+export interface Experiment {
+  id: string
+  appId: string
+  platform: Platform
+  channel: string
+  frameworkId: string
+  name: string
+  state: 'running' | 'ended'
+  percent: number
+  arms: { releaseId: string; label: number | null; weight: number; enabled: boolean; paused: boolean }[]
+  outcome: 'winner' | 'none' | null
+  winnerReleaseId: string | null
+  createdBy: string
+  startedAt: string
+  endedAt: string | null
+  endedBy: string | null
+}
+
+/** One release's numbers over a window. */
+export interface ArmCounts {
+  /** Failures, not counting `incompatible`. */
+  f: number
+  /** First launches: `applied` plus `f`. */
+  n: number
+  downloads: number
+  /** `js_error` events. */
+  jsErrors: number
+  activeDeviceDays: number
+  notMarked: number
+}
+
+/** What the server returns for one experiment. */
+export interface ExperimentData {
+  experiment: Experiment
+  /** UTC days, inclusive. */
+  since: string
+  until: string
+  /** The release devices outside the experiment run: the release id, or `'embedded'` when there is none. */
+  outside: { releaseId: string; label: number | null }
+  arms: { releaseId: string; counts: ArmCounts }[]
+  /** For the Activity charts. */
+  days: { day: string; releases: Record<string, ArmCounts> }[]
+}
+
+/** What the CLI and the console show: the data plus what the shared functions compute from it. */
+export interface ExperimentView extends ExperimentData {
+  /** Release ids: `a` is compared against `b`. */
+  verdicts: { a: string; b: string; result: CompareResult }[]
+  split: { ran: false; reason: SplitReason } | { ran: true; even: boolean; shares: number[] }
 }
 
 export interface DashBinary {

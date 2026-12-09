@@ -1,4 +1,6 @@
 import type { InsightsRow } from './api'
+import type { ArmCounts, Experiment, ExperimentData, ExperimentView } from './console'
+import { pickPrevious, type Positioned } from './releases'
 
 /** Failure reasons after a successful download that never became a healthy run. */
 export const NOT_RUN_REASONS: ReadonlySet<string> = new Set(['not_marked', 'hook_miss', 'js_error'])
@@ -134,4 +136,170 @@ export function wilson(f: number, n: number): { lower: number; upper: number } |
   const half = (Z * Math.sqrt((p * (1 - p)) / n + (Z * Z) / (4 * n * n))) / scale
   // Rounding can leave 1e-17 outside [0, 1] at f = 0 or f = n.
   return { lower: Math.max(0, centre - half), upper: Math.min(1, centre + half) }
+}
+
+/** A release is compared only as far as its samples allow: under 20 first launches there is no difference to state. */
+export const MIN_SAMPLE = 20
+
+/** One side of a comparison: failures (not counting `incompatible`) and first launches. */
+export interface FailureCounts {
+  f: number
+  n: number
+}
+
+export interface CompareResult {
+  verdict: 'higher' | 'lower' | 'same' | 'too_few_a' | 'too_few_b'
+  /** |a's rate - b's rate| in percentage points; null unless higher or lower. */
+  points: number | null
+  /** `points` rounds to 0.0, so the text says "less than 0.1 points". */
+  tiny: boolean
+}
+
+/**
+ * Whether a fails more often than b: `too_few_a` when a has fewer than `minSample` launches (checked first),
+ * `too_few_b` when b has; `higher` when a's 95% Wilson interval lies wholly above b's, `lower` when wholly below,
+ * otherwise `same`. The console, the CLI and the `regression` check all use this one rule.
+ */
+export function compareReleases(a: FailureCounts, b: FailureCounts, minSample: number): CompareResult {
+  const none = { points: null, tiny: false }
+  if (a.n < minSample) return { verdict: 'too_few_a', ...none }
+  if (b.n < minSample) return { verdict: 'too_few_b', ...none }
+  const bandA = wilson(a.f, a.n)
+  const bandB = wilson(b.f, b.n)
+  if (!bandA || !bandB) return { verdict: a.n < 1 ? 'too_few_a' : 'too_few_b', ...none }
+  if (bandA.lower > bandB.upper || bandA.upper < bandB.lower) {
+    const points = Math.abs((a.f / a.n - b.f / b.n) * 100)
+    return { verdict: bandA.lower > bandB.upper ? 'higher' : 'lower', points, tiny: points < 0.05 }
+  }
+  return { verdict: 'same', ...none }
+}
+
+export type SplitReason =
+  | { kind: 'arm_paused'; label: string }
+  | { kind: 'arm_stopped'; label: string }
+  | { kind: 'too_few'; expected: number }
+  | { kind: 'ended' }
+
+/** Pearson's chi-squared critical values at p = 0.001, by the number of arms (k - 1 degrees of freedom). */
+export const SPLIT_CRITICAL: Readonly<Record<number, number>> = { 2: 10.828, 3: 13.816 }
+
+/** An arm's expected download count below this and the split check does not run. */
+const SPLIT_MIN_EXPECTED = 8
+
+/**
+ * Whether each arm got its weight's share of downloads. Downloads, not launches: a bad arm loses devices to rollback,
+ * which is a result and not a split error.
+ */
+export function splitCheck(
+  arms: { label: string; weight: number; downloads: number; enabled: boolean; paused: boolean }[],
+  ended = false,
+): { ran: true; even: boolean; shares: number[] } | { ran: false; reason: SplitReason } {
+  const critical = SPLIT_CRITICAL[arms.length]
+  if (critical === undefined) throw new RangeError(`splitCheck needs 2 or 3 arms, got ${arms.length}`)
+  if (ended) return { ran: false, reason: { kind: 'ended' } }
+  for (const arm of arms) {
+    if (!arm.enabled) return { ran: false, reason: { kind: 'arm_stopped', label: arm.label } }
+    if (arm.paused) return { ran: false, reason: { kind: 'arm_paused', label: arm.label } }
+  }
+  const total = arms.reduce((n, arm) => n + arm.downloads, 0)
+  const weights = arms.reduce((n, arm) => n + arm.weight, 0)
+  const expected = arms.map((arm) => (total * arm.weight) / weights)
+  const lowest = Math.min(...expected)
+  if (lowest < SPLIT_MIN_EXPECTED) return { ran: false, reason: { kind: 'too_few', expected: lowest } }
+  const chi = arms.reduce(
+    (sum, arm, i) => sum + (arm.downloads - (expected[i] as number)) ** 2 / (expected[i] as number),
+    0,
+  )
+  return { ran: true, even: chi <= critical, shares: arms.map((arm) => arm.downloads / total) }
+}
+
+/**
+ * One release's counts over the UTC days `since` to `until` inclusive, from per-day rows (the `/v1/admin/insights`
+ * shape). Launches and failures count as `summarize` counts them; `jsErrors` are `js_error` events, not
+ * `summarize`'s `failedJsError`.
+ */
+export function armCounts(rows: InsightsRow[], releaseId: string, since: string, until: string): ArmCounts {
+  const own = rows.filter((r) => r.releaseId === releaseId && r.day >= since && r.day <= until)
+  const failed = sum(own, 'failed')
+  const f = failed - sum(own, 'failed', (r) => r === 'incompatible')
+  return {
+    f,
+    n: sum(own, 'applied') + f,
+    downloads: sum(own, 'downloaded'),
+    jsErrors: sum(own, 'js_error'),
+    activeDeviceDays: sum(own, 'active'),
+    notMarked: sum(own, 'failed', (r) => r === 'not_marked'),
+  }
+}
+
+/** A release as `experimentData` needs it: its place in the order and its label. */
+export interface ExperimentRelease extends Positioned {
+  id: string
+  label: number | null
+}
+
+const DAY_MS = 86_400_000
+
+function daysBetween(since: string, until: string): string[] {
+  const days: string[] = []
+  const end = Date.parse(until)
+  for (let t = Date.parse(since); t <= end; t += DAY_MS) days.push(new Date(t).toISOString().slice(0, 10))
+  return days
+}
+
+/**
+ * Builds an experiment's data from the experiment, its channel's releases and the insights rows. The window runs from
+ * the day it started (or 89 days before `until`, if later) to `until`: `today` (a UTC day), or the day it ended. Rows
+ * after `until` are dropped. The outside release is `pickPrevious` below the newest arm, with other arms skipped.
+ */
+export function experimentData(
+  experiment: Experiment,
+  releases: readonly ExperimentRelease[],
+  rows: InsightsRow[],
+  today: string,
+): ExperimentData {
+  const until = experiment.endedAt ? experiment.endedAt.slice(0, 10) : today
+  const floor = new Date(Date.parse(until) - 89 * DAY_MS).toISOString().slice(0, 10)
+  const started = experiment.startedAt.slice(0, 10)
+  const since = started > floor ? started : floor
+  const ids = experiment.arms.map((arm) => arm.releaseId)
+
+  const newestArm = releases.filter((r) => ids.includes(r.id)).sort((x, y) => y.seq - x.seq)[0]
+  const outside = newestArm ? pickPrevious({ ...newestArm, experiment_id: experiment.id }, releases) : null
+
+  return {
+    experiment,
+    since,
+    until,
+    outside: outside ? { releaseId: outside.id, label: outside.label } : { releaseId: 'embedded', label: null },
+    arms: ids.map((releaseId) => ({ releaseId, counts: armCounts(rows, releaseId, since, until) })),
+    days: daysBetween(since, until).map((day) => ({
+      day,
+      releases: Object.fromEntries(ids.map((id) => [id, armCounts(rows, id, day, day)])),
+    })),
+  }
+}
+
+/** The data plus the verdicts (each later arm against the first, or the later of two against the earlier) and the split check. */
+export function experimentView(data: ExperimentData, minSample: number): ExperimentView {
+  const { experiment, arms } = data
+  const first = arms[0]
+  const verdicts = first
+    ? arms.slice(1).map((arm) => ({
+        a: arm.releaseId,
+        b: first.releaseId,
+        result: compareReleases(arm.counts, first.counts, minSample),
+      }))
+    : []
+  const split = splitCheck(
+    experiment.arms.map((arm, i) => ({
+      label: arm.label === null ? arm.releaseId : `v${arm.label}`,
+      weight: arm.weight,
+      downloads: arms[i]?.counts.downloads ?? 0,
+      enabled: arm.enabled,
+      paused: arm.paused,
+    })),
+    experiment.state === 'ended',
+  )
+  return { ...data, verdicts, split }
 }
