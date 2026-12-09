@@ -221,6 +221,8 @@ because something is still waiting.
 
 ### Public API
 
+Amended by [labels-check-reports.md](labels-check-reports.md): `useTorq()` gains `currentLabel`, `PendingUpdate` gains `label`, and `Torq.getLastInstallReport()` is added.
+
 ```ts
 export type TorqStatus = 'idle' | 'checking' | 'ready' | 'error'
 

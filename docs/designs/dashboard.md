@@ -1149,6 +1149,8 @@ A steady run makes 11 queries: the lease, the run's row, the settings, the live 
 
 #### Notifications
 
+Amended by [labels-check-reports.md](labels-check-reports.md): alert and notification text and webhook items carry the release label.
+
 *   **When a notification goes out:**
     *   an alert, when it opens or a check reopens it (a member's reopen doesn't notify), and again every 24 h while
         it is open and not acknowledged;
@@ -1711,6 +1713,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
 
 **Channel (`/p/:appId/:platform/:channel`).**
 
+Amended by [labels-check-reports.md](labels-check-reports.md): the channel table and the activity list show each release's label beside its id.
+
 *   **Title:** `ios/production` in mono 20/28 500, written exactly as the CLI and type-to-confirm write it. The action is `Roll back…` (secondary).
 *   **Order:** the release table, then the binaries, then the adoption chart. The table comes first because the
     actions live there.
@@ -1733,6 +1737,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     toggle sits at its top right, with a "Show as table" ghost button beside it.
 
 **Release (`/r/:releaseId`).**
+
+Amended by [labels-check-reports.md](labels-check-reports.md): the release page shows the label beside the id, and the confirm dialogs name it ("Roll back to v12?").
 
 *   **Header.**
     *   The title is "Release" in Inter followed by the id in mono (20/28). The state badge sits 12 px to its right.
