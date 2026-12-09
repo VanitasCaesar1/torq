@@ -1,6 +1,13 @@
 // What the five checks decide, as pure functions of the rows a run has read: no queries, no clock but `now`. The run
 // (`run.ts`) reads the rows and the lifecycle (`lifecycle.ts`) turns the findings into item changes.
-import { wilson, type CheckKind, type CheckSetting, type ItemSeverity, type Platform } from 'torq-protocol'
+import {
+  compareReleases,
+  wilson,
+  type CheckKind,
+  type CheckSetting,
+  type ItemSeverity,
+  type Platform,
+} from 'torq-protocol'
 import { pickPrevious, type Positioned } from '../releases'
 
 /** The columns of an enabled release that the checks use. */
@@ -201,7 +208,9 @@ export function evaluate({ live, counts, settings, now, truncated }: EvaluateInp
       } else {
         const before = rateOf(counts.get(previous.id) ?? ZERO)
         const min = regression.minSample as number
-        if (rate && before && rate.n >= min && before.n >= min && rate.lower > before.upper) {
+        const prior = counts.get(previous.id) ?? ZERO
+        const { verdict } = compareReleases({ f: mine.failed, n: mine.n }, { f: prior.failed, n: prior.n }, min)
+        if (rate && before && verdict === 'higher') {
           findings.push({
             ...where,
             kind: 'regression',

@@ -1,7 +1,6 @@
-import { wilson, type PreviousRelease, type ReleaseSummary } from 'torq-protocol'
+import { MIN_SAMPLE, compareReleases, wilson, type PreviousRelease, type ReleaseSummary } from 'torq-protocol'
 
-/** A release is compared only as far as its samples allow: under 20 first launches there is no difference to state. */
-export const MIN_SAMPLE = 20
+export { MIN_SAMPLE }
 
 /** Failures (not counting `incompatible`) and first launches, the numbers behind a failure rate. */
 export function counts(summary: ReleaseSummary): { f: number; n: number } {
@@ -22,7 +21,7 @@ export type Sentence =
   | { kind: 'same'; id: string }
   | { kind: 'higher' | 'lower'; id: string; points: number; tiny: boolean }
 
-export interface Comparison {
+export interface TileComparison {
   /** The tile's fourth line. */
   sentence: Sentence
   /** The previous release's level on the chart: drawn when it has at least 20 first launches. */
@@ -30,28 +29,24 @@ export interface Comparison {
 }
 
 /**
- * The comparison table from "Numbers the console shows". It is the `regression` check's rule: non-overlapping 95%
- * intervals, and the difference of the two unrounded rates in percentage points.
+ * The comparison table from "Numbers the console shows". The rule is `compareReleases`'s, which the `regression` check
+ * shares; this adds the tile's text and the chart line.
  */
-export function compare(own: ReleaseSummary, previous: PreviousRelease | null): Comparison {
+export function compare(own: ReleaseSummary, previous: PreviousRelease | null): TileComparison {
   if (!previous) return { sentence: { kind: 'none' }, line: null }
   const id = previous.id
   const before = counts(previous.summary)
   const beforeBand = rateOf(before.f, before.n)
   const line = beforeBand && before.n >= MIN_SAMPLE ? { id, ...beforeBand, f: before.f, n: before.n } : null
 
-  const mine = counts(own)
-  const mineBand = rateOf(mine.f, mine.n)
-  if (!mineBand || mine.n < MIN_SAMPLE) return { sentence: { kind: 'none' }, line }
-  if (!line) return { sentence: { kind: 'too-few', id }, line: null }
-  if (mineBand.lower > line.upper || mineBand.upper < line.lower) {
-    const diff = mineBand.rate - line.rate
-    return {
-      sentence: { kind: diff > 0 ? 'higher' : 'lower', id, points: Math.abs(diff), tiny: Math.abs(diff) < 0.05 },
-      line,
-    }
+  const result = compareReleases(counts(own), before, MIN_SAMPLE)
+  if (result.verdict === 'too_few_a') return { sentence: { kind: 'none' }, line }
+  if (result.verdict === 'too_few_b' || !line) return { sentence: { kind: 'too-few', id }, line: null }
+  if (result.verdict === 'same') return { sentence: { kind: 'same', id }, line }
+  return {
+    sentence: { kind: result.verdict, id, points: result.points as number, tiny: result.tiny },
+    line,
   }
-  return { sentence: { kind: 'same', id }, line }
 }
 
 /**

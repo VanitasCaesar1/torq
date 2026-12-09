@@ -170,6 +170,13 @@ export interface Release {
   createdAt: string
   /** When a rollout, enabled or paused change last took effect; null if it never changed. */
   updatedAt: string | null
+  /** The experiment this release is an arm of; kept after the end. Absent from a server older than 0.4.1. */
+  experimentId?: string | null
+  /** The experiment's name, from a join. Absent from a server older than 0.4.1. */
+  experimentName?: string | null
+  /** The arm's range `[armLo, armHi)` of 0 to 100 while it is hashed by an experiment; null otherwise. */
+  armLo?: number | null
+  armHi?: number | null
 }
 
 export interface CreateReleaseResponse {
