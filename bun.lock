@@ -36,14 +36,14 @@
     },
     "e2e": {
       "name": "torq-e2e",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "devDependencies": {
         "torq-protocol": "workspace:*",
       },
     },
     "packages/nitro-ui-torq": {
       "name": "nitro-ui-torq",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "devDependencies": {
         "@types/react": "19.2.2",
         "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
@@ -58,7 +58,7 @@
     },
     "packages/torq-cli": {
       "name": "torq-cli",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "torq": "dist/bin.js",
       },
@@ -68,7 +68,7 @@
     },
     "packages/torq-dashboard": {
       "name": "torq-dashboard",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@simplewebauthn/browser": "13.3.0",
         "@tanstack/react-query": "5.108.4",
@@ -100,11 +100,11 @@
     },
     "packages/torq-protocol": {
       "name": "torq-protocol",
-      "version": "0.3.0",
+      "version": "0.4.0",
     },
     "packages/torq-server": {
       "name": "torq-server",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@simplewebauthn/server": "13.3.2",
       },

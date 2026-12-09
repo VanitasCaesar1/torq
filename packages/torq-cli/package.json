@@ -1,6 +1,6 @@
 {
   "name": "torq-cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "CLI for Torq: deploy the server, publish, roll out and roll back over-the-air updates for NitroUI apps.",
   "license": "MIT",
   "keywords": [

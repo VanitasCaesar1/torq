@@ -6,6 +6,8 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-10
+
 ### Added
 
 - Server: every release gets a label (`v1`, `v2`, ...), counted per app, platform and channel. The admin and console APIs, `torq insights` rows, the launch answer (`label` and `currentLabel`, signed on protocol v2), alert text (`myapp · ios · production · v13`) and the webhook item carry it. It needs `torq deploy`, which numbers the existing releases (#103)

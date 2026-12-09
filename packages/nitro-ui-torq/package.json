@@ -1,6 +1,6 @@
 {
   "name": "nitro-ui-torq",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Over-the-air updates for NitroUI apps: a NitroUI native module and <TorqProvider>.",
   "license": "MIT",
   "keywords": [
