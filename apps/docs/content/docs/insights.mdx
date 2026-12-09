@@ -88,6 +88,34 @@ jobs:
           RELEASE: ${{ inputs.release }}
 ```
 
+## Compare two releases
+
+```sh
+bunx torq insights --compare v23 --platform ios
+bunx torq insights --compare v23 v21 --platform ios --days 7
+```
+
+`--compare` puts two releases side by side. Each is a release id or a label such as `v23`, and a label needs `--platform`. The second one is optional: left out, it is the release before the first one, which is the newest earlier release on the same framework id that is not stopped. If there is none among the newest 100 releases on the channel, the command stops and asks you to name one.
+
+Both releases are counted over the same UTC days, from `--days` ago (14 by default, 1 to 90) up to and including today. The output has one column per release:
+
+- launches, which are applied plus failures other than `incompatible`
+- failures, and the failure rate with its 95% interval
+- JavaScript errors per 1,000 active device-days, or `—` when no device was active
+- `not_marked` failures
+
+Under the table is one verdict line:
+
+- `v23 fails more often than v22: 5.7 points higher.` The interval of v23 lies wholly above the interval of v22. Its mirror reads `fails less often`, and a gap under 0.05 points reads `less than 0.1 points`.
+- `No clear difference between v23 and v22.` The intervals overlap.
+- `Too few launches on v22 to compare (12 of 20).` A release needs 20 launches in the window before it is compared.
+
+JavaScript errors get no verdict. They count events, not devices, and your own `Torq.reportError` calls add to them.
+
+Comparing a rollout with its previous release compares people who updated with people who did not yet, so a difference can come from who they are and not from the code. To test a change against the current code, run an experiment.
+
+`--json` prints `{ since, until, a, b, result }`, where `a` and `b` hold the release's `id`, `label` and `counts`, and `result` holds the `verdict`, `points` and `tiny`. The command exits 0 whatever the verdict. It does not combine with `--release` or `--fail-if`; use `--fail-if` to gate CI. It works against a server from 0.4.0.
+
 ## What each metric tells you
 
 All counts are lower bounds. A device that crashes and is never reopened never reports, so failure rates read low. If the response to a launch request is lost after the server counted the events, the device sends them again and they are counted twice, so counts can read slightly high. Treat small differences as noise.

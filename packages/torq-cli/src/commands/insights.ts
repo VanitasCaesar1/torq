@@ -4,6 +4,7 @@ import type { Context } from '../context'
 import { CliError } from '../errors'
 import { labelNeedsPlatform, parseReleaseRef, resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
+import { runCompare } from './insights-compare'
 import { formatTable } from '../table'
 import {
   DEFAULT_MIN_LAUNCHES,
@@ -91,6 +92,8 @@ export function formatInsights(
 
 /** Runs `torq insights`. Returns the exit code: 0, or `GATE_EXIT_CODE` when a `--fail-if` condition was met. */
 export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date = new Date()): Promise<number> {
+  if (parsed.values.compare !== undefined) return runCompare(ctx, parsed, now)
+  if (parsed.positionals.length > 0) throw new CliError('expected 0 argument(s); a second release goes with --compare')
   const platforms = platformsOf(platformOption(parsed.values.platform, 'all'))
   const days = intOption(parsed.values.days, 'days', 1, 90) ?? 14
   const releaseArg = stringOption(parsed.values.release)
