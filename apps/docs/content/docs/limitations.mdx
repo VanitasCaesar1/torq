@@ -20,6 +20,7 @@ description: "What Torq does not do, and what can stop an update from reaching a
 - **Native modules.** A missing native class is found on the device, not at publish time.
 - **Bytecode version.** An update compiled for a different Hermes bytecode version is rejected.
 - **20 releases.** Only the 20 newest live releases (enabled and not paused) for one framework id are ever served. Stop old releases.
+- **Experiments.** Two or three arms; one running experiment per app, platform, channel and framework id; a reinstall draws its arm again. See [Experiments](/docs/experiments#limits).
 - **Cloudflare limits.** Above about 25,000 daily active devices on a release day, the free tier answers with errors until 00:00 UTC. Devices keep what they have.
 
 ## Risks to know
