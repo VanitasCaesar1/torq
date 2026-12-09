@@ -123,6 +123,16 @@ The points are the difference of the two unrounded rates, shown with one decimal
 
 The failure rate chart draws the previous release as a thin grey line across the same 14 days. It is a level, not a daily series, because the previous release's daily counts are too small to draw. Its label above the chart gives its rate and links to it.
 
+## Compare two releases
+
+`Compare…` on the Release page (next to the published line) opens two releases side by side. It starts with the release and the one before it, the same pair the failure rate tile compares. Each column has a picker for any other release of the same app, platform and channel.
+
+The table counts both releases over the same UTC days, today included: launches, failures, the failure rate with its 95% interval, JavaScript errors per 1,000 active device-days ("—" when no device was active) and the launches that were not marked healthy. The range toggle takes 7, 14, 30 or 90 days; the default is 14, as on the Release page. Two charts under it draw each release's daily failure rate and healthy first launches.
+
+A sentence under the table gives the verdict, by the same rule as the tile: "v22 fails more often than v21: 5.7 points higher.", "No clear difference between v22 and v21." or "Too few launches on v21 to compare (12 of 20)." JavaScript errors get no verdict: they count events, not devices.
+
+A rollout compares people updating with people installing, so a difference can come from who each group is, not only from the code.
+
 ## Inbox
 
 The inbox is where the [background checks](/docs/checks-and-notifications) and feedback reports land. Open it from **Inbox** in the top bar. The number beside it counts the items that still need someone: open and acknowledged. It is red while one of them is an alert, and the page title leads with it, such as `(3) Inbox · Torq`. The tab's icon, Torq's wheel, gets a red dot while an alert is open.

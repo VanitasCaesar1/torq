@@ -13,6 +13,7 @@ import { ApiError, api, keys, type ChannelKey } from '@/lib/api'
 function refresh(client: QueryClient, channel: ChannelKey, releaseId?: string): void {
   const stale = [
     ...(releaseId ? [keys.release(releaseId)] : [['release']]),
+    ['compare'],
     keys.releases(channel),
     keys.channelDays(channel),
     keys.projects,

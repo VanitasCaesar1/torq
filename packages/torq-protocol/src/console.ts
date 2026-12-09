@@ -191,6 +191,17 @@ export interface ArmCounts {
   notMarked: number
 }
 
+/** `GET /v1/dash/compare`: two releases of one channel, counted over the same UTC days (experiments.md, section 5). */
+export interface CompareResponse {
+  /** UTC days, inclusive. `until` is today. */
+  since: string
+  until: string
+  a: { release: DashRelease; counts: ArmCounts }
+  b: { release: DashRelease; counts: ArmCounts }
+  /** For the Activity charts: one entry per day of the window, with both releases' counts. */
+  days: { day: string; releases: Record<string, ArmCounts> }[]
+}
+
 /** What the server returns for one experiment. */
 export interface ExperimentData {
   experiment: Experiment

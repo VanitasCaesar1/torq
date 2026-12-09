@@ -1,10 +1,12 @@
 // The console's read routes (dashboard.md, "Console API"). A GET handler changes no release, member, item or setting.
 import {
   EVENT_ACTIONS,
+  armCounts,
   type AuditEntry,
   type AuditResponse,
   type ChannelDaysResponse,
   type ChannelRelease,
+  type CompareResponse,
   type DashBinariesResponse,
   type InsightsRow,
   type OpenAlert,
@@ -425,6 +427,46 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
     days: releaseDays(series.results, now, days),
     ...marked,
     previous,
+  }
+  return json(body)
+}
+
+/** Two releases of one channel, counted over the same days with the same function as the CLI (experiments.md, section 5). */
+export async function compare({ env, request, url }: DashContext): Promise<Response> {
+  const aId = requireQuery(url, 'a')
+  const bId = requireQuery(url, 'b')
+  const days = intQuery(url, 'days', 14, 90)
+  const now = requestNow(env, request)
+  const since = windowStart(now, days)
+  const until = windowDays(now, 1)[0] as string
+  const [listed, series] = await Promise.all([
+    env.DB.prepare('SELECT * FROM releases WHERE id IN (?, ?)').bind(aId, bId).all<ReleaseRow>(),
+    env.DB.prepare('SELECT release_id, day, event, reason, count FROM stats WHERE release_id IN (?, ?) AND day >= ?')
+      .bind(aId, bId, since)
+      .all<{ release_id: string; day: string; event: string; reason: string; count: number }>(),
+  ])
+  const a = listed.results.find((r) => r.id === aId)
+  const b = listed.results.find((r) => r.id === bId)
+  if (!a || !b) throw new HttpError('not_found', 'no such release')
+  if (a.app_id !== b.app_id || a.platform !== b.platform || a.channel !== b.channel) {
+    throw new HttpError('invalid_request', 'a and b must be releases of the same app, platform and channel')
+  }
+  const rows: InsightsRow[] = series.results.map((r) => ({
+    releaseId: r.release_id,
+    day: r.day,
+    event: r.event,
+    reason: r.reason,
+    count: r.count,
+  }))
+  const body: CompareResponse = {
+    since,
+    until,
+    a: { release: toDashRelease(a), counts: armCounts(rows, aId, since, until) },
+    b: { release: toDashRelease(b), counts: armCounts(rows, bId, since, until) },
+    days: windowDays(now, days).map((day) => ({
+      day,
+      releases: { [aId]: armCounts(rows, aId, day, day), [bId]: armCounts(rows, bId, day, day) },
+    })),
   }
   return json(body)
 }
