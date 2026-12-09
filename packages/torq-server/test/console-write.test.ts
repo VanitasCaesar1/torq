@@ -272,7 +272,7 @@ describe('POST /v1/dash/rollback', () => {
     const { ids, body } = await channel([{ enabled: false, paused: true }, {}, { paused: true }, {}])
     const [r1, r2, r3, r4] = ids as [string, string, string, string]
     const answer = await rollback(owner, { ...body, to: r1 })
-    expect([answer.status, answer.body]).toEqual([200, { disabled: 3, enabledId: r1 }])
+    expect([answer.status, answer.body]).toEqual([200, { disabled: 3, enabledId: r1, endedExperiments: [] }])
     for (const id of [r1]) expect(await rowOf(id)).toMatchObject({ enabled: 1, paused: 0 })
     for (const id of [r2, r3, r4]) expect((await rowOf(id)).enabled).toBe(0)
     const actor = `user:${owner.userId}`
@@ -299,7 +299,7 @@ describe('POST /v1/dash/rollback', () => {
     const { ids, body } = await channel([{}, {}])
     await rollback('admin', { ...body, to: ids[0] })
     const answer = await rollback('admin', { ...body, to: ids[0] })
-    expect([answer.status, answer.body]).toEqual([200, { disabled: 0, enabledId: ids[0] }])
+    expect([answer.status, answer.body]).toEqual([200, { disabled: 0, enabledId: ids[0], endedExperiments: [] }])
     expect(await rowsFor(...ids)).toHaveLength(1)
   })
 
@@ -308,7 +308,7 @@ describe('POST /v1/dash/rollback', () => {
     const { ids, body } = await channel([{}, {}, { paused: true }, { enabled: false }])
     const [r1, r2, r3, r4] = ids as [string, string, string, string]
     const answer = await rollback('admin', { ...body, newest: true })
-    expect([answer.status, answer.body]).toEqual([200, { disabled: 1, enabledId: null }])
+    expect([answer.status, answer.body]).toEqual([200, { disabled: 1, enabledId: null, endedExperiments: [] }])
     expect([
       (await rowOf(r1)).enabled,
       (await rowOf(r2)).enabled,
@@ -350,7 +350,7 @@ describe('POST /v1/dash/rollback', () => {
     const { ids, body } = await channel([{ enabled: false }, { paused: true }, {}])
     const [r1, r2, r3] = ids as [string, string, string]
     const answer = await rollback('admin', { ...body, embedded: true })
-    expect([answer.status, answer.body]).toEqual([200, { disabled: 2, enabledId: null }])
+    expect([answer.status, answer.body]).toEqual([200, { disabled: 2, enabledId: null, endedExperiments: [] }])
     for (const id of ids) expect((await rowOf(id)).enabled).toBe(0)
     expect(await rowsFor(r1)).toEqual([])
     for (const id of [r2, r3]) {
@@ -359,7 +359,11 @@ describe('POST /v1/dash/rollback', () => {
       ])
     }
     // Nothing left to stop: 200, no rows.
-    expect((await rollback('admin', { ...body, embedded: true })).body).toEqual({ disabled: 0, enabledId: null })
+    expect((await rollback('admin', { ...body, embedded: true })).body).toEqual({
+      disabled: 0,
+      enabledId: null,
+      endedExperiments: [],
+    })
     expect(await rowsFor(...ids)).toHaveLength(2)
   })
 

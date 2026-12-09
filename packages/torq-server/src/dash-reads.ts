@@ -21,7 +21,7 @@ import { bundleBytecodeVersion } from './bytecode'
 import { requestNow } from './clock'
 import type { DashContext } from './dash'
 import { HttpError, json } from './http'
-import { previousRelease, releaseState, toDashRelease, type ReleaseRow } from './releases'
+import { previousRelease, releaseState, toDashRelease, type ReleaseReadRow, type ReleaseRow } from './releases'
 import {
   SUMMARY_DAYS,
   activeTotals,
@@ -91,11 +91,12 @@ interface AuditRow {
   label: number | null
 }
 
-// `channel` is `ios/production` when the row's target is a release, so the audit log can say where a change was made.
+// `channel` is `ios/production` when the row's target is a release or an experiment, so the audit log can say where a change was made.
 const AUDIT_SELECT = `SELECT a.id, a.at, a.actor, a.action, a.target, a.detail, u.name AS actor_name,
-    r.platform || '/' || r.channel AS channel, r.label AS label FROM audit a
+    COALESCE(r.platform || '/' || r.channel, e.platform || '/' || e.channel) AS channel, r.label AS label FROM audit a
   LEFT JOIN users u ON u.id = substr(a.actor, 6) AND a.actor LIKE 'user:%'
-  LEFT JOIN releases r ON r.id = a.target`
+  LEFT JOIN releases r ON r.id = a.target
+  LEFT JOIN experiments e ON e.id = a.target`
 
 function toEntry(row: AuditRow): AuditEntry {
   let detail: AuditEntry['detail'] = null
@@ -135,6 +136,15 @@ export async function audit({ env, url }: DashContext): Promise<Response> {
   const body: AuditResponse = { entries: results.map(toEntry) }
   return json(body)
 }
+
+/**
+ * A release row with what the console shows beside it: its experiment's name, and whether a device has ever run it (a
+ * `downloaded` stats row exists). The `EXISTS` reads the release's own `stats` rows in key order and stops at the first
+ * `downloaded` one.
+ */
+export const RELEASE_READ_SQL = `SELECT r.*, e.name AS experiment_name,
+    EXISTS (SELECT 1 FROM stats s WHERE s.release_id = r.id AND s.event = 'downloaded') AS ever_run
+  FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id`
 
 const EVENT_MARKS = EVENT_ACTIONS.map(() => '?').join(',')
 
@@ -294,11 +304,11 @@ export async function releases({ env, request, url }: DashContext): Promise<Resp
   const now = requestNow(env, request)
   const [listed, rows, alerts] = await Promise.all([
     env.DB.prepare(
-      `SELECT * FROM releases WHERE app_id = ? AND platform = ? AND channel = ?${before === null ? '' : ' AND seq < ?'}
-       ORDER BY seq DESC LIMIT ?`,
+      `${RELEASE_READ_SQL} WHERE r.app_id = ? AND r.platform = ? AND r.channel = ?${before === null ? '' : ' AND r.seq < ?'}
+       ORDER BY r.seq DESC LIMIT ?`,
     )
       .bind(channel.appId, channel.platform, channel.channel, ...(before === null ? [] : [before]), limit)
-      .all<ReleaseRow>(),
+      .all<ReleaseReadRow>(),
     channelRows(env.DB, channel, windowStart(now, SUMMARY_DAYS)),
     // One read for the whole page: the channel's open or acknowledged alerts, newest first, so the first one seen for a
     // release is its newest. Reads `items_state`, then filters, so its cost follows the open items, not the releases.
@@ -383,7 +393,7 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
   const id = decodeURIComponent(match[1] ?? '')
   const days = intQuery(url, 'days', 30, 90)
   const now = requestNow(env, request)
-  const row = await env.DB.prepare('SELECT * FROM releases WHERE id = ?').bind(id).first<ReleaseRow>()
+  const row = await env.DB.prepare(`${RELEASE_READ_SQL} WHERE r.id = ?`).bind(id).first<ReleaseReadRow>()
   if (!row) throw new HttpError('not_found', 'no such release')
   const channel: Channel = { appId: row.app_id, platform: row.platform, channel: row.channel }
 

@@ -1,4 +1,9 @@
 import {
+  adminEndExperiment,
+  adminGetExperiment,
+  adminListExperiments,
+  adminRaiseExperiment,
+  adminStartExperiment,
   createRelease,
   insights,
   listBinaries,
@@ -47,6 +52,21 @@ async function route(request: Request, env: DeviceEnv): Promise<Response> {
     if (release) {
       if (method !== 'PATCH') return methodNotAllowed()
       return refused('release.act') ?? patchRelease(env, request, release[1] ?? '', actorOf(principal))
+    }
+    if (path === '/v1/admin/experiments') {
+      if (method === 'POST') return refused('release.act') ?? adminStartExperiment(env, request, actorOf(principal))
+      if (method === 'GET') return refused('read') ?? adminListExperiments(env, url)
+      return methodNotAllowed()
+    }
+    const experiment = /^\/v1\/admin\/experiments\/([^/]+)(?:\/(raise|end))?$/.exec(path)
+    if (experiment) {
+      const id = decodeURIComponent(experiment[1] ?? '')
+      if (experiment[2] === undefined) {
+        return method === 'GET' ? (refused('read') ?? adminGetExperiment(env, id)) : methodNotAllowed()
+      }
+      if (method !== 'POST') return methodNotAllowed()
+      const act = experiment[2] === 'raise' ? adminRaiseExperiment : adminEndExperiment
+      return refused('release.act') ?? act(env, request, id, actorOf(principal))
     }
     if (path === '/v1/admin/rollback') {
       if (method !== 'POST') return methodNotAllowed()

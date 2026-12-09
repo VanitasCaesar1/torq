@@ -823,3 +823,46 @@ describe('0011_release_labels over the earlier migrations', () => {
     expect(await labelsOf('upgrade-app', 'ios', 'production')).toEqual([1, 2, 3, 4])
   })
 })
+
+describe('0012_experiments over the earlier migrations', () => {
+  const experiment = (id: string, name: string, state = 'running', frameworkId = 'f1') =>
+    db
+      .prepare(
+        `INSERT INTO experiments (id, app_id, platform, channel, framework_id, framework, name, state, percent, weights,
+           op, created_by, started_at)
+         VALUES (?, 'exp-app', 'ios', 'production', ?, 'nitro-ui', ?, ?, 10, '[]', 'op', 'admin-token', 'now')`,
+      )
+      .bind(id, frameworkId, name, state)
+
+  it('adds the three nullable columns and leaves every earlier release without an experiment', async () => {
+    await migrateBefore()
+    const names = (await columns('releases')).filter((c) => ['experiment_id', 'arm_lo', 'arm_hi'].includes(c.name))
+    expect(names.map((c) => c.name).sort()).toEqual(['arm_hi', 'arm_lo', 'experiment_id'])
+    expect(names.every((c) => c.notnull === 0 && c.dflt_value === null)).toBe(true)
+    const { results } = await db
+      .prepare('SELECT COUNT(*) AS n FROM releases WHERE experiment_id IS NOT NULL OR arm_lo IS NOT NULL')
+      .all<{ n: number }>()
+    expect(results[0]?.n).toBe(0)
+  })
+
+  it('allows one running experiment per framework id, and any number of ended ones', async () => {
+    await experiment('e1', 'one').run()
+    await expect(experiment('e2', 'two').run()).rejects.toThrow(/UNIQUE/i)
+    await experiment('e3', 'three', 'running', 'f2').run()
+    await experiment('e4', 'four', 'ended').run()
+    await experiment('e5', 'five', 'ended').run()
+  })
+
+  it('refuses a state other than running or ended, and an outcome other than winner or none', async () => {
+    await expect(experiment('e6', 'six', 'paused').run()).rejects.toThrow(/CHECK/i)
+    await expect(db.prepare("UPDATE experiments SET outcome = 'loser' WHERE id = 'e4'").run()).rejects.toThrow(/CHECK/i)
+  })
+
+  it('creates the running index as a partial unique index, and the channel index', async () => {
+    const { results } = await db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name LIKE 'experiments_%'")
+      .all<{ name: string; sql: string }>()
+    expect(results.map((r) => r.name).sort()).toEqual(['experiments_by_channel', 'experiments_running'])
+    expect(results.find((r) => r.name === 'experiments_running')?.sql).toMatch(/UNIQUE[\s\S]*WHERE state = 'running'/)
+  })
+})

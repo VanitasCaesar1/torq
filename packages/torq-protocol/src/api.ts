@@ -1,4 +1,5 @@
 import { HEX64, SLUG, isRecord } from './guards'
+import type { Experiment } from './console'
 import type { Platform } from './manifest'
 
 export const EVENT_TYPES = [
@@ -136,6 +137,12 @@ export const ERROR_CODES = {
   duplicate_release: 409,
   rollout_decrease: 409,
   conflict: 409,
+  experiment_running: 409,
+  experiment_arm: 409,
+  experiment_arms: 400,
+  experiment_split: 400,
+  experiment_not_found: 404,
+  experiment_winner: 409,
   payload_too_large: 413,
   unsupported_media_type: 415,
   rate_limited: 429,
@@ -198,6 +205,54 @@ export interface RollbackRequest {
   platform: Platform
   channel: string
   to?: string
+}
+
+/** `POST /v1/admin/experiments`: Start. Weights pair with `arms` in the order given; `split` defaults to even. */
+export interface StartExperimentRequest {
+  appId: string
+  platform: Platform
+  channel: string
+  name: string
+  /** Two or three releases, by id or label (`v21` or `21`). */
+  arms: string[]
+  split?: number[]
+  /** 1 to 100; default 100. */
+  percent?: number
+}
+
+export interface StartExperimentResponse {
+  experiment: Experiment
+  /** Set when a binary's `min_seq` lies between the arms' `seq`s; null otherwise. */
+  warning: string | null
+}
+
+export interface ExperimentResponse {
+  experiment: Experiment
+}
+
+export interface ListExperimentsResponse {
+  experiments: Experiment[]
+}
+
+export interface RaiseExperimentRequest {
+  percent: number
+}
+
+/** `POST /v1/admin/experiments/:id/end`: exactly one of `winner` and `none`; `rollback` marks the cause. */
+export type EndExperimentRequest = { winner: string } | { none: true; rollback?: true }
+
+export interface EndExperimentResponse {
+  experiment: Experiment
+  /** The arms that were live and are stopped now. */
+  stopped: { id: string; label: number | null }[]
+  /** Where the experiment's devices go: the winner, or the outside release (`'embedded'` when there is none). */
+  next: { id: string; label: number | null } | 'embedded'
+}
+
+/** An experiment a rollback ended. */
+export interface EndedExperiment {
+  id: string
+  name: string
 }
 
 export interface BinariesResponse {

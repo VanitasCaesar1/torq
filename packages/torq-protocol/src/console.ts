@@ -1,6 +1,6 @@
 // The console API's types (dashboard.md, "Console API"). Only the routes that exist so far are here; later pull
 // requests add the rest.
-import type { Release } from './api'
+import type { EndedExperiment, Release } from './api'
 import type { Platform } from './manifest'
 import type { CompareResult, ReleaseSummary, SplitReason } from './metrics'
 
@@ -15,6 +15,8 @@ export interface DashRelease extends Release {
   paused: boolean
   /** Null until the rollout, pause, stop or enable flag changes. */
   updatedAt: string | null
+  /** A `downloaded` stats row exists: some device has run it, so it can no longer start an experiment. */
+  everRun?: boolean
 }
 
 /** The audit actions that mark a release's charts. */
@@ -255,6 +257,8 @@ export type DashRollbackRequest = { appId: string; platform: Platform; channel: 
 export interface DashRollbackResponse {
   disabled: number
   enabledId: string | null
+  /** The running experiments a rollback to a point ended (`to` and `embedded`); empty for `newest`. */
+  endedExperiments: EndedExperiment[]
 }
 
 /** One row of Settings → Members. `lastSeenAt` is the member's newest session refresh, or null with no session. */

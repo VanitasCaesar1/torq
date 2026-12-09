@@ -61,8 +61,9 @@ export const SIGNED_APPS_SQL = `SELECT b.app_id, s.key_id FROM (SELECT DISTINCT 
   LEFT JOIN server_statements s ON s.app_id = b.app_id`
 
 /** The newest enabled releases. One more than the cap is read, to know whether older ones were left out. */
-export const LIVE_SQL = `SELECT seq, id, app_id, platform, channel, framework_id, enabled, paused, rollout_percent, created_at,
-  updated_at FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT ?`
+export const LIVE_SQL = `SELECT r.seq, r.id, r.app_id, r.platform, r.channel, r.framework_id, r.enabled, r.paused,
+  r.rollout_percent, r.created_at, r.updated_at, r.experiment_id, COALESCE(e.state = 'running', 0) AS arm_running
+  FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id WHERE r.enabled = 1 ORDER BY r.seq DESC LIMIT ?`
 
 /**
  * The window's counts for the same releases, grouped so a release costs about 8 rows. Binds: the release cap, the first

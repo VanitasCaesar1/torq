@@ -18,6 +18,8 @@ export interface LiveRelease extends Positioned {
   paused: number
   created_at: string
   updated_at: string | null
+  /** 1 while the release is an arm of a running experiment: its rollout is the experiment's, so no reminder. */
+  arm_running?: number
 }
 
 /** One row of the grouped stats read: a release's total for an event and reason over the window. */
@@ -249,7 +251,7 @@ export function evaluate({ live, counts, settings, now, truncated }: EvaluateInp
       }
     }
 
-    if (on('rollout_waiting') && isLive && release.rollout_percent < 100) {
+    if (on('rollout_waiting') && isLive && release.rollout_percent < 100 && release.arm_running !== 1) {
       const age = hoursSince(since, now)
       if (
         age > (waiting.threshold as number) &&

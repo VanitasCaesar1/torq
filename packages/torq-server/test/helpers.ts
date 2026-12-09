@@ -56,6 +56,8 @@ export interface PublishOptions extends Target {
   bytes?: Uint8Array
   message?: string
   critical?: true
+  /** Publish with `stopped: "1"`: the release is stored with `enabled = 0`, offered to no device. */
+  stopped?: true
 }
 
 const registered = new Set<string>()
@@ -91,7 +93,7 @@ export async function publish(options: PublishOptions): Promise<{ id: string; sh
     ...(options.message ? { message: options.message } : {}),
     ...(options.critical ? { critical: true as const } : {}),
   }
-  const response = await postRelease(canonicalManifest(manifest), 'sig', bytes, options.rolloutPercent)
+  const response = await postRelease(canonicalManifest(manifest), 'sig', bytes, options.rolloutPercent, options.stopped)
   if (response.status !== 200) throw new Error(`publish failed: ${response.status} ${await response.text()}`)
   return { id, sha256 }
 }
@@ -101,12 +103,14 @@ export function postRelease(
   signature: string,
   bytes: Uint8Array,
   rolloutPercent?: number,
+  stopped?: true,
 ): Promise<Response> {
   const form = new FormData()
   form.set('manifest', manifest)
   form.set('signature', signature)
   form.set('bundle', new File([bytes], 'main.hbc'))
   if (rolloutPercent !== undefined) form.set('rolloutPercent', String(rolloutPercent))
+  if (stopped) form.set('stopped', '1')
   return admin('/v1/admin/releases', { method: 'POST', body: form })
 }
 
