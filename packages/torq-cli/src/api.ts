@@ -7,18 +7,26 @@ import type {
   CreateAnnouncementRequest,
   CreateReleaseResponse,
   DashAnnouncement,
+  EndExperimentRequest,
+  EndExperimentResponse,
+  EndedExperiment,
   EraseFeedbackResponse,
+  Experiment,
+  ExperimentResponse,
   FeedbackExport,
   InsightsResponse,
   ItemResponse,
   ItemsResponse,
   LinkResponse,
+  ListExperimentsResponse,
   ListReleasesResponse,
   MeResponse,
   PatchReleaseRequest,
   Platform,
   Release,
   RollbackRequest,
+  StartExperimentRequest,
+  StartExperimentResponse,
 } from 'torq-protocol'
 import { CliError, HttpError } from './errors'
 
@@ -216,11 +224,14 @@ export class AdminApi {
     signature: string
     bundle: Uint8Array<ArrayBuffer>
     rolloutPercent: number
+    /** Stored stopped (`stopped: "1"`), offered to no device: an arm of an experiment. It sends no rollout percent. */
+    stopped?: boolean
   }): Promise<Release> {
     const form = new FormData()
     form.set('manifest', input.manifest)
     form.set('signature', input.signature)
-    form.set('rolloutPercent', String(input.rolloutPercent))
+    if (input.stopped === true) form.set('stopped', '1')
+    else form.set('rolloutPercent', String(input.rolloutPercent))
     form.set('bundle', new Blob([input.bundle]), 'main.hbc')
     const result = await this.call<CreateReleaseResponse>('/v1/admin/releases', { method: 'POST', body: form })
     return result.release
@@ -245,7 +256,10 @@ export class AdminApi {
     return result.release
   }
 
-  rollback(request: RollbackRequest): Promise<{ disabled: number; enabledId: string | null }> {
+  /** `endedExperiments` is absent from a server older than 0.4.1. */
+  rollback(
+    request: RollbackRequest,
+  ): Promise<{ disabled: number; enabledId: string | null; endedExperiments?: EndedExperiment[] }> {
     return this.call('/v1/admin/rollback', this.json('POST', request))
   }
 
@@ -277,5 +291,37 @@ export class AdminApi {
       days: String(query.days),
     })
     return (await this.call<InsightsResponse>(`/v1/admin/insights?${params}`)).rows
+  }
+
+  /** A channel's experiments, newest first, at most 50. `running` keeps the running ones. */
+  async listExperiments(query: {
+    appId: string
+    channel: string
+    platform?: Platform
+    name?: string
+    running?: boolean
+  }): Promise<Experiment[]> {
+    const params = new URLSearchParams({ appId: query.appId, channel: query.channel })
+    if (query.platform !== undefined) params.set('platform', query.platform)
+    if (query.name !== undefined) params.set('name', query.name)
+    if (query.running === true) params.set('running', '1')
+    return (await this.call<ListExperimentsResponse>(`/v1/admin/experiments?${params}`)).experiments
+  }
+
+  async getExperiment(id: string): Promise<Experiment> {
+    return (await this.call<ExperimentResponse>(`/v1/admin/experiments/${encodeURIComponent(id)}`)).experiment
+  }
+
+  startExperiment(request: StartExperimentRequest): Promise<StartExperimentResponse> {
+    return this.call('/v1/admin/experiments', this.json('POST', request))
+  }
+
+  async raiseExperiment(id: string, percent: number): Promise<Experiment> {
+    const path = `/v1/admin/experiments/${encodeURIComponent(id)}/raise`
+    return (await this.call<ExperimentResponse>(path, this.json('POST', { percent }))).experiment
+  }
+
+  endExperiment(id: string, request: EndExperimentRequest): Promise<EndExperimentResponse> {
+    return this.call(`/v1/admin/experiments/${encodeURIComponent(id)}/end`, this.json('POST', request))
   }
 }

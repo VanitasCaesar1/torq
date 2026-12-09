@@ -24,6 +24,7 @@ describe('parseCommand', () => {
       rollout: 10,
       message: 'fix',
       critical: true,
+      stopped: false,
       force: true,
       dryRun: true,
       check: false,

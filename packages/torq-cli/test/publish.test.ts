@@ -11,6 +11,7 @@ import { cloudFetch, newCloud, type Cloud } from './cloud'
 import { FRAMEWORK_ID, makeApp, makeContext, sampleAppCode } from './helpers'
 
 interface Posted {
+  stopped: string | null
   manifest: string
   signature: string
   rolloutPercent: string
@@ -23,6 +24,8 @@ let reported: string[] = []
 let oldServer = false
 /** The label the server numbers the next release with; null answers like a 0.3 server, which sends none. */
 let nextLabel: number | null = null
+/** The schema `/v1/health` reports; 11 answers like a 0.4.0 server, which does not know `stopped`. */
+let healthSchema = 12
 const posted: Posted[] = []
 let root: string
 let publicSpki: string
@@ -51,6 +54,7 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const url = new URL(request.url)
+      if (url.pathname === '/v1/health') return Response.json({ ok: true, version: 'x', schema: healthSchema })
       if (request.headers.get('authorization') !== 'Bearer secret')
         return Response.json({ error: 'unauthorized', message: 'no' }, { status: 401 })
       if (url.pathname === '/v1/admin/binaries') {
@@ -66,6 +70,7 @@ beforeAll(async () => {
         }
         const bundle = form.get('bundle') as File
         posted.push({
+          stopped: form.get('stopped') as string | null,
           manifest: form.get('manifest') as string,
           signature: form.get('signature') as string,
           rolloutPercent: form.get('rolloutPercent') as string,
@@ -520,6 +525,69 @@ describe('signed answers', () => {
   })
 })
 
+describe('publish --stopped', () => {
+  test('sends stopped=1 and no rollout percent, and says the release is stopped', async () => {
+    reported = [FRAMEWORK_ID]
+    healthSchema = 12
+    posted.length = 0
+    nextLabel = 21
+    const { ctx, lines } = makeContext(root, env)
+    await runPublish(ctx, options(['publish', '--stopped', '--platform', 'ios']), deps)
+    nextLabel = null
+    expect(posted).toHaveLength(1)
+    expect(posted[0]?.stopped).toBe('1')
+    expect(posted[0]?.rolloutPercent).toBeNull()
+    expect(lines.filter((l) => l.startsWith('Published'))[0]).toMatch(
+      /^Published ios release v21 \(.+\) on channel production, stopped$/,
+    )
+  })
+
+  test('without --stopped, no stopped field is sent', async () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    const { ctx } = makeContext(root, env)
+    await runPublish(ctx, options(['publish', '--platform', 'ios']), deps)
+    expect(posted[0]?.stopped).toBeNull()
+    expect(posted[0]?.rolloutPercent).toBe('100')
+  })
+
+  test('with --rollout is a usage error', () => {
+    expect(() => options(['publish', '--stopped', '--rollout', '10'])).toThrow(
+      '--stopped cannot be used with --rollout',
+    )
+  })
+
+  test('on a server older than 0.4.1 it stops before building or uploading anything', async () => {
+    reported = [FRAMEWORK_ID]
+    healthSchema = 11
+    posted.length = 0
+    splitCalls.length = 0
+    const { ctx } = makeContext(root, env)
+    try {
+      await expect(runPublish(ctx, options(['publish', '--stopped']), deps)).rejects.toThrow(
+        'This server is too old for experiments. Run `torq deploy` to upgrade it, then try again.',
+      )
+    } finally {
+      healthSchema = 12
+    }
+    expect(posted).toHaveLength(0)
+    expect(splitCalls).toHaveLength(0)
+  })
+
+  test('a plain publish does not read health', async () => {
+    reported = [FRAMEWORK_ID]
+    healthSchema = 11
+    posted.length = 0
+    const { ctx } = makeContext(root, env)
+    try {
+      await runPublish(ctx, options(['publish', '--platform', 'ios']), deps)
+    } finally {
+      healthSchema = 12
+    }
+    expect(posted).toHaveLength(1)
+  })
+})
+
 describe('publish --check', () => {
   const SERVER = 'https://torq.test'
   const OTHER_ID = 'b'.repeat(64)
@@ -595,8 +663,14 @@ describe('publish --check', () => {
       result: 'ota',
       error: null,
       platforms: [
-        { platform: 'ios', ota: true, frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-08T18:20:01Z' },
-        { platform: 'android', ota: true, frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-08T18:20:01Z' },
+        { platform: 'ios', ota: true, frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-08T18:20:01Z', experiment: null },
+        {
+          platform: 'android',
+          ota: true,
+          frameworkId: FRAMEWORK_ID,
+          firstSeen: '2026-12-08T18:20:01Z',
+          experiment: null,
+        },
       ],
     })
     expect(r.asked.every((a) => a.startsWith('GET'))).toBe(true)
@@ -746,5 +820,81 @@ describe('publish --check', () => {
       `android: needs a store build (no device has reported framework id ${FRAMEWORK_ID})`,
     ])
     expect(r.lines.filter((l) => !l.startsWith('Building'))).toMatchSnapshot()
+  })
+
+  /** A fake for the routes `--check` asks after binaries: health, and each platform's running experiments. */
+  function experimentRoutes(schema: number, running: Partial<Record<'ios' | 'android', object>>): typeof fetch {
+    return (async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/v1/health') return Response.json({ ok: true, version: 'x', schema })
+      if (url.pathname === '/v1/admin/experiments') {
+        const experiment = running[url.searchParams.get('platform') as 'ios' | 'android']
+        return Response.json({ experiments: experiment ? [experiment] : [] })
+      }
+      return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
+    }) as typeof fetch
+  }
+
+  const checkout = (frameworkId = FRAMEWORK_ID) => ({
+    id: 'e1',
+    name: 'checkout',
+    frameworkId,
+    state: 'running',
+    arms: [
+      { releaseId: 'r21', label: 21, weight: 50, enabled: true, paused: false },
+      { releaseId: 'r22', label: 22, weight: 50, enabled: true, paused: false },
+    ],
+  })
+
+  test('names the running experiment of each platform, and null for one without; exit codes keep their meaning', async () => {
+    const r = await check(
+      ['--json'],
+      { ios: seen(), android: seen() },
+      { fallback: experimentRoutes(12, { ios: checkout() }) },
+    )
+    expect(r.code).toBe(0)
+    const report = JSON.parse(r.stdout)
+    expect(report.result).toBe('ota')
+    expect(report.platforms.map((p: { experiment: unknown }) => p.experiment)).toEqual([
+      { name: 'checkout', arms: ['v21', 'v22'] },
+      null,
+    ])
+    expect(r.asked.some((a) => a.startsWith('POST'))).toBe(false)
+    expect(r.asked.filter((a) => a === 'GET /v1/admin/experiments')).toHaveLength(2)
+  })
+
+  test('an experiment on another framework id is not reported', async () => {
+    const r = await check(
+      ['--json', '--platform', 'ios'],
+      { ios: seen() },
+      { fallback: experimentRoutes(12, { ios: checkout(OTHER_ID) }) },
+    )
+    expect(JSON.parse(r.stdout).platforms[0].experiment).toBeNull()
+  })
+
+  test('the text output adds a line for each platform with a running experiment', async () => {
+    const r = await check([], { ios: seen(), android: seen() }, { fallback: experimentRoutes(12, { ios: checkout() }) })
+    expect(r.code).toBe(0)
+    expect(r.lines.filter((l) => !l.startsWith('Building'))).toEqual([
+      `ios: can ship as an update (framework id ${FRAMEWORK_ID} reported since 8 Dec)`,
+      'ios: experiment checkout is running (v21, v22); publishing is refused until it ends.',
+      `android: can ship as an update (framework id ${FRAMEWORK_ID} reported since 8 Dec)`,
+    ])
+  })
+
+  test('on a server older than 0.4.1 the experiment is null and no experiment is asked for', async () => {
+    const r = await check(['--json'], { ios: seen() }, { fallback: experimentRoutes(11, { ios: checkout() }) })
+    expect(JSON.parse(r.stdout).platforms.map((p: { experiment: unknown }) => p.experiment)).toEqual([null, null])
+    expect(r.asked).not.toContain('GET /v1/admin/experiments')
+  })
+
+  test('with --stopped the experiment is null and none is asked for', async () => {
+    const r = await check(
+      ['--json', '--stopped'],
+      { ios: seen(), android: seen() },
+      { fallback: experimentRoutes(12, { ios: checkout() }) },
+    )
+    expect(JSON.parse(r.stdout).platforms.map((p: { experiment: unknown }) => p.experiment)).toEqual([null, null])
+    expect(r.asked).not.toContain('GET /v1/admin/experiments')
   })
 })
