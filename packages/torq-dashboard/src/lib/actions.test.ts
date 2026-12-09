@@ -40,6 +40,21 @@ describe('Release actions by state', () => {
     expect(actionsFor(stopped, on)).toMatchObject({ row: ['enable'], primary: null })
   })
 
+  test('an arm of a running experiment has no Raise: its percent is the experiment’s', () => {
+    expect(actionsFor(rolling, { ...on, arm: true })).toEqual({
+      row: ['stop', 'pause'],
+      primary: null,
+      menu: ['rollback', 'copy'],
+    })
+    expect(actionsFor(rolling, { ...alert, arm: true })).toEqual({
+      row: ['stop', 'pause'],
+      primary: 'pause',
+      menu: ['rollback', 'copy'],
+    })
+    expect(actionsFor(paused, { ...on, arm: true })).toMatchObject({ row: ['stop', 'unpause'], primary: 'unpause' })
+    expect(actionsFor(rolling, { ...on, arm: false }).row).toEqual(['stop', 'pause', 'raise'])
+  })
+
   test('the menu holds Roll back only when the channel has another enabled release, and always Copy', () => {
     expect(actionsFor(rolling, on).menu).toEqual(['rollback', 'copy'])
     expect(actionsFor(rolling, { alert: false, canRollBack: false }).menu).toEqual(['copy'])

@@ -1,6 +1,6 @@
 import { Check, Info, TriangleAlert } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ReleaseListItem } from 'torq-protocol'
+import type { Experiment, ReleaseListItem } from 'torq-protocol'
 import { dayLabel } from '@/components/chart/events'
 import { Icon } from '@/components/icon'
 import { ActionLayer, Estimate, type Confirm } from '@/components/release-actions/layer'
@@ -10,7 +10,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { copy } from '@/copy'
-import { ApiError, type ChannelKey } from '@/lib/api'
+import { ApiError, useExperiments, type ChannelKey } from '@/lib/api'
 import {
   needsTyping,
   newestEnabled,
@@ -19,6 +19,7 @@ import {
   rollbackToEstimate,
   rollbackToStoreEstimate,
   stopEstimate,
+  sumDevices,
   stopTarget,
   unpauseEstimate,
   enableEstimate,
@@ -26,6 +27,15 @@ import {
   type Estimate as Count,
 } from '@/lib/estimates'
 import { counts, rateOf } from '@/lib/compare'
+import {
+  armName,
+  endedByRollbackTo,
+  nameList,
+  outsideName,
+  outsideOf,
+  runningOf,
+  useExperimentWrites,
+} from '@/lib/experiments'
 import { formatInt, formatInterval, formatRate, idWithLabel, releaseName, shortId } from '@/lib/format'
 import { isConflict, useReleaseWrites } from '@/lib/release-writes'
 import { formatRelative } from '@/lib/time'
@@ -545,24 +555,45 @@ export function StopDialog(props: LayerProps) {
 
 type Choice = 'newest' | 'specific' | 'store'
 
-/** Roll back: nothing is chosen at first, the button names the choice, and typing works as for Stop. */
+/**
+ * Roll back: nothing is chosen at first, the button names the choice, and typing works as for Stop. While the newest
+ * enabled release is an arm of a running experiment, the first option stops the experiment (every arm, in one request)
+ * instead of that one release, and the other two options name the experiments they will end.
+ */
 export function RollbackDialog(props: LayerProps) {
   const { snap } = props
   const { basis } = snap
   const writes = useReleaseWrites(snap.channel)
+  const experimentWrites = useExperimentWrites(snap.channel)
+  const experiments = useExperiments(snap.channel)
+  const running = useMemo(() => runningOf(experiments.data?.experiments), [experiments.data])
   const { busy, failure, run, clear } = useRunner(props, copy.act.rollback.failed)
   const newest = newestEnabled(basis)
   const older = useMemo(
     () => (newest ? basis.releases.filter((r) => r.enabled && r.seq < newest.seq) : []),
     [basis, newest],
   )
+  // The newest release is one arm of a running experiment: stopping "it" means ending the experiment.
+  const armOf = (newest?.experimentId ? running.find((e) => e.id === newest.experimentId) : null) ?? null
+  const armNames = armOf ? armOf.arms.map(armName) : []
+  const outside = armOf ? outsideOf(basis.releases, armOf) : null
   const [choice, setChoice] = useState<Choice | null>(null)
   const [pick, setPick] = useState('')
   const [typed, setTyped] = useState('')
 
   const picked = older.find((r) => r.id === pick) ?? null
+  // The experiments the other two options end, from the running ones the channel has.
+  const endsTo = picked ? endedByRollbackTo(basis.releases, running, picked) : []
+  const endsStore = running
   const estimates: { newest: Count | null; specific: Count | null; store: Count } = {
-    newest: newest ? stopEstimate(basis, newest) : null,
+    newest: newest
+      ? armOf
+        ? sumDevices(
+            basis,
+            basis.releases.filter((r) => r.enabled && armOf.arms.some((a) => a.releaseId === r.id)),
+          )
+        : stopEstimate(basis, newest)
+      : null,
     specific: picked ? rollbackToEstimate(basis, picked) : null,
     store: rollbackToStoreEstimate(basis),
   }
@@ -574,7 +605,9 @@ export function RollbackDialog(props: LayerProps) {
 
   const label =
     choice === 'newest' && newest
-      ? copy.act.rollback.confirmNewest(releaseName(newest))
+      ? armOf
+        ? copy.act.rollback.confirmStopExperiment(armOf.name)
+        : copy.act.rollback.confirmNewest(releaseName(newest))
       : choice === 'specific' && picked
         ? copy.act.rollback.confirmTo(releaseName(picked))
         : choice === 'store'
@@ -583,20 +616,31 @@ export function RollbackDialog(props: LayerProps) {
 
   const go = () => {
     if (!ready || choice === null) return
-    // Stopping the newest names its release: a release published while the dialog is open is not the one stopped.
+    // The experiments the server ended, for the toast (`to` and `embedded` answer with them).
+    let ended: string[] = []
+    // Stopping the newest names its release: a release published while the dialog is open is not the one stopped. An
+    // experiment's arm goes through End, which stops every arm whatever its state, so it needs no such check.
     const request =
       choice === 'newest'
-        ? () => writes.patch(newest!.id, { enabled: false }).then(() => undefined)
-        : () => writes.rollback(choice === 'store' ? { embedded: true } : { to: picked!.id }).then(() => undefined)
-    const after = () =>
-      toast.show(
+        ? armOf
+          ? () => experimentWrites.end(armOf.id, { none: true, rollback: true }).then(() => undefined)
+          : () => writes.patch(newest!.id, { enabled: false }).then(() => undefined)
+        : async () => {
+            const answer = await writes.rollback(choice === 'store' ? { embedded: true } : { to: picked!.id })
+            ended = answer.endedExperiments.map((e) => e.name)
+          }
+    const after = () => {
+      const base =
         choice === 'newest'
-          ? copy.toast.stoppedId(releaseName(newest!))
+          ? armOf
+            ? copy.toast.experimentRolledBack(armOf.name)
+            : copy.toast.stoppedId(releaseName(newest!))
           : choice === 'store'
             ? copy.toast.rolledBackToStore
-            : copy.toast.rolledBackTo(releaseName(picked!)),
-      )
-    void run(request, after, () => writes.reload(choice === 'newest' ? newest!.id : undefined))
+            : copy.toast.rolledBackTo(releaseName(picked!))
+      toast.show(ended.length > 0 ? `${base} ${copy.toast.endedExperiments(ended)}` : base)
+    }
+    void run(request, after, () => writes.reload(choice === 'newest' && !armOf ? newest!.id : undefined))
   }
 
   const row = (value: Choice, title: ReactNode, lines: ReactNode[], extra?: ReactNode, disabled?: boolean) => (
@@ -627,6 +671,8 @@ export function RollbackDialog(props: LayerProps) {
     estimates.newest?.n === null
       ? [copy.act.noCount(day(basis))]
       : [copy.act.rollback.aboutDevices(estimates.newest?.n ?? 0)]
+  const endsLine = (names: Experiment[]) =>
+    names.length > 0 ? [copy.act.rollback.endsExperiments(names.map((e) => e.name))] : []
   return (
     <ActionLayer
       open={props.open}
@@ -666,10 +712,25 @@ export function RollbackDialog(props: LayerProps) {
         {newest
           ? row(
               'newest',
-              <>
-                {copy.act.rollback.newest} (<span className="mono">{idWithLabel(newest.id, newest.label)}</span>)
-              </>,
-              [...newestLines, copy.act.rollback.newestLine],
+              armOf ? (
+                <span data-slot="stop-experiment">
+                  {copy.act.rollback.stopExperiment(armOf.name, armNames.join(', '))}
+                </span>
+              ) : (
+                <>
+                  {copy.act.rollback.newest} (<span className="mono">{idWithLabel(newest.id, newest.label)}</span>)
+                </>
+              ),
+              armOf
+                ? [
+                    ...newestLines,
+                    copy.act.rollback.stopExperimentLine(
+                      nameList(armNames),
+                      armOf.name,
+                      outsideName(outside ? { releaseId: outside.id, label: outside.label } : null),
+                    ),
+                  ]
+                : [...newestLines, copy.act.rollback.newestLine],
             )
           : null}
         {row(
@@ -681,6 +742,7 @@ export function RollbackDialog(props: LayerProps) {
                 ? copy.act.noCountMany(day(basis))
                 : copy.act.rollback.aboutDevicesTo(estimates.specific?.n ?? 0)
               : copy.act.rollback.specificLine,
+            ...endsLine(endsTo),
           ],
           choice === 'specific' ? (
             <NativeSelect
@@ -709,6 +771,7 @@ export function RollbackDialog(props: LayerProps) {
           estimates.store.n === null
             ? copy.act.noCountMany(day(basis))
             : copy.act.rollback.storeLine(estimates.store.n),
+          ...endsLine(endsStore),
         ])}
       </RadioGroup>
       {unknown ? null : <p className="t-secondary mt-3">{copy.act.footnote(day(basis))}</p>}

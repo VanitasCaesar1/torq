@@ -14,9 +14,11 @@ import type {
   CheckSettingsResponse,
   DashBinariesResponse,
   DashSettings,
+  ExperimentData,
   InvitesResponse,
   ItemResponse,
   ItemsResponse,
+  ListExperimentsResponse,
   MeResponse,
   MembersResponse,
   PasskeysResponse,
@@ -129,6 +131,8 @@ export const keys = {
   channelDays: (c: ChannelKey) => ['channel-days', c.appId, c.platform, c.channel] as const,
   release: (id: string) => ['release', id] as const,
   compare: (a: string, b: string, days: number) => ['compare', a, b, days] as const,
+  experiments: (c: ChannelKey) => ['experiments', c.appId, c.platform, c.channel] as const,
+  experiment: (id: string) => ['experiment', id] as const,
   binaries: (c: ChannelKey) => ['binaries', c.appId, c.platform, c.channel] as const,
   audit: (target: string) => ['audit', target] as const,
   tokens: ['tokens'] as const,
@@ -175,6 +179,21 @@ export const useCompare = (a: string, b: string, days: number): UseQueryResult<C
   useQuery({
     queryKey: keys.compare(a, b, days),
     queryFn: () => api<CompareResponse>(`/v1/dash/compare?${qs({ a, b, days })}`),
+  })
+
+/** The channel's experiments, newest first (at most 50): the running one, then the past ones. */
+export const useExperiments = (c: ChannelKey, enabled = true): UseQueryResult<ListExperimentsResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.experiments(c),
+    queryFn: () => api<ListExperimentsResponse>(`/v1/dash/experiments?${qs(c)}`),
+    enabled,
+  })
+
+/** One experiment's numbers: its arms' counts over its window and a row for each day. */
+export const useExperiment = (id: string): UseQueryResult<ExperimentData, ApiError> =>
+  useQuery({
+    queryKey: keys.experiment(id),
+    queryFn: () => api<ExperimentData>(`/v1/dash/experiments/${encodeURIComponent(id)}`),
   })
 
 export const useBinaries = (c: ChannelKey): UseQueryResult<DashBinariesResponse, ApiError> =>

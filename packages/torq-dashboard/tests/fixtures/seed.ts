@@ -54,7 +54,7 @@ export const LINKS = {
 
 const framework = (name: string) => createHash('sha256').update(`screens-framework-${name}`).digest('hex')
 /** The framework (React Native and Nitro) a binary was built with: 2.3.0 and 2.2.1 were built with different ones. */
-const FRAMEWORK = framework('current')
+export const FRAMEWORK = framework('current')
 const OLD_FRAMEWORK = framework('previous')
 const KEY_ID = '7a1c4e90b2d3f4a5'
 

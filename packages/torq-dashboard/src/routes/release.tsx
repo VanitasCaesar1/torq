@@ -6,6 +6,7 @@ import { Chart, ChartSkeleton, useChartGroup, type ChartLine, type ChartProps } 
 import { dayLabel } from '@/components/chart/events'
 import { ChartPanel, ChartTable } from '@/components/chart/panel'
 import { BarList } from '@/components/bar-list'
+import { ArmTag } from '@/components/experiment-badge'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { PanelError, StaleRow } from '@/components/notices'
@@ -636,6 +637,7 @@ export function Release() {
             </span>
             <ReleaseLabel label={data?.release.label} size="title" />
             {data ? <StateBadge state={badgeOf(data.release.state)} percent={data.release.rolloutPercent} /> : null}
+            {data ? <ArmTag experimentId={data.release.experimentId} name={data.release.experimentName} /> : null}
           </>
         }
         actions={actions.header}

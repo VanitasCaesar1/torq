@@ -16,6 +16,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CLI: `torq experiment list|status|start|raise|end` runs an A/B test between two or three releases published with `torq publish --stopped`; `torq publish --check` names a running experiment per platform, and `torq rollback` ends one when the newest release is an arm. They need a server upgraded with `torq deploy`
 - CLI: `torq insights --compare <a> [<b>] --platform ios|android` puts two releases side by side over the same days, with launches, failures, the failure rate and its 95% interval, JavaScript errors per 1,000 active device-days and a verdict line. `<b>` defaults to the release before `<a>`. It works against a 0.4.0 server
 - Console: `Compare…` on the Release page opens `/compare/:a/:b`, two releases side by side over the same days: launches, failures, failure rate with its interval, JavaScript errors per 1,000 active device-days and not-marked launches, a verdict line, a release picker on each side and two activity charts. The server gains `GET /v1/dash/compare`
+- Console: experiments on the channel page (a running row, past experiments and `Start experiment…`) and their own screen with `Raise…` and `End experiment…`; the Roll back dialog stops a running experiment.
 
 ## 0.3.0 - 2026-12-08
 

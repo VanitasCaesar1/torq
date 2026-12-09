@@ -75,6 +75,12 @@ export function sentence(entry: AuditEntry): string {
       const to = text(d.to)
       return to === null || to === 'embedded' ? copy.audit.rollbackToStore : copy.audit.rollbackTo(shortId(to))
     }
+    case 'experiment.started':
+      return copy.audit.experimentStarted(kept(d.name))
+    case 'experiment.raised':
+      return copy.audit.experimentRaised(num(d.from), num(d.to))
+    case 'experiment.ended':
+      return copy.audit.experimentEnded(kept(d.name), text(d.outcome), d.cause === 'rolled_back')
     case 'item.opened':
       return copy.audit.alertOpened(num(d.number), d.reopened === true)
     case 'item.resolved':

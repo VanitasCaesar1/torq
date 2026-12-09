@@ -1,32 +1,34 @@
 import { Copy, Ellipsis, Pause, Play, Square, TrendingUp, Undo2, type LucideIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ReleaseListItem, ReleaseResponse } from 'torq-protocol'
 import { ActionBar } from '@/components/action-bar'
 import { Icon } from '@/components/icon'
-import {
-  EnableDialog,
-  PauseDialog,
-  RaiseDialog,
-  RollbackDialog,
-  StopDialog,
-  UnpauseDialog,
-  type LayerProps,
-  type Snapshot,
-} from '@/components/release-actions/dialogs'
+import type { LayerProps, Snapshot } from '@/components/release-actions/dialogs'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHandle, SheetTitle } from '@/components/ui/sheet'
 import { DialogTarget } from '@/components/ui/dialog'
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
-import { useMe, useReleases, type ChannelKey } from '@/lib/api'
+import { useExperiments, useMe, useReleases, type ChannelKey } from '@/lib/api'
 import { actionsFor, barFor, type ActionId } from '@/lib/actions'
 import { basisOf, type Basis } from '@/lib/estimates'
+import { runningArmOf } from '@/lib/experiments'
 import { idWithLabel } from '@/lib/format'
+import { useIdleLoad } from '@/lib/idle-load'
 import { useOnline } from '@/lib/online'
 import { useIsPhone } from '@/lib/platform'
 import { toast } from '@/lib/toast'
 import { motion } from '@/motion.generated'
+
+/** The dialogs load after the page, when it goes idle (`useIdleLoad`), to keep the first load under the size budget. */
+const loadDialogs = () => import('@/components/release-actions/dialogs')
+const RaiseDialog = lazy(() => loadDialogs().then((m) => ({ default: m.RaiseDialog })))
+const PauseDialog = lazy(() => loadDialogs().then((m) => ({ default: m.PauseDialog })))
+const UnpauseDialog = lazy(() => loadDialogs().then((m) => ({ default: m.UnpauseDialog })))
+const EnableDialog = lazy(() => loadDialogs().then((m) => ({ default: m.EnableDialog })))
+const StopDialog = lazy(() => loadDialogs().then((m) => ({ default: m.StopDialog })))
+const RollbackDialog = lazy(() => loadDialogs().then((m) => ({ default: m.RollbackDialog })))
 
 const ICONS: Record<ActionId, LucideIcon> = {
   stop: Square,
@@ -79,6 +81,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     channel: data?.release.channel ?? '',
   }
   const releases = useReleases(channel, data !== undefined)
+  const experiments = useExperiments(channel, data?.release.experimentId != null)
   const me = useMe()
   const online = useOnline()
   const phone = useIsPhone()
@@ -86,6 +89,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
   const role = me.data?.member?.role ?? 'owner'
   const allowed = role !== 'viewer'
 
+  useIdleLoad(loadDialogs)
   const [layer, setLayer] = useState<Layer | null>(null)
   const [sheet, setSheet] = useState(false)
   // A sheet belongs to the phone layout: leaving it (a window made wider) closes the sheet, so it can't open later.
@@ -153,6 +157,12 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     ? actionsFor(data.release, {
         alert: data.openAlert !== null,
         canRollBack: basis !== null && basis.releases.some((r) => r.enabled && r.id !== data.release.id),
+        // An arm's percent is its experiment's. While the experiments load, an arm is taken to be running.
+        arm: data.release.experimentId
+          ? experiments.data
+            ? runningArmOf(data.release, experiments.data.experiments) !== null
+            : !experiments.isError
+          : false,
       })
     : null
 
@@ -325,7 +335,11 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
           }}
         />
       ) : null}
-      {current ? <div key={count}>{dialogs[current.kind](common(current))}</div> : null}
+      {current ? (
+        <Suspense key={count} fallback={null}>
+          <div>{dialogs[current.kind](common(current))}</div>
+        </Suspense>
+      ) : null}
     </>
   )
 
@@ -418,6 +432,7 @@ export function ChannelRollback({ channel }: { channel: ChannelKey }) {
   const online = useOnline()
   const basis = basisOf(releases.data)
   const allowed = (me.data?.member?.role ?? 'owner') !== 'viewer'
+  useIdleLoad(loadDialogs)
   const [open, setOpen] = useState(false)
   const [count, setCount] = useState(0)
   const snap = useRef<Snapshot | null>(null)
@@ -446,7 +461,7 @@ export function ChannelRollback({ channel }: { channel: ChannelKey }) {
         </Button>
       </Tooltip>
       {snap.current ? (
-        <div key={count}>
+        <Suspense key={count} fallback={null}>
           <RollbackDialog
             snap={snap.current}
             open={open}
@@ -463,7 +478,7 @@ export function ChannelRollback({ channel }: { channel: ChannelKey }) {
             onUnpause={() => undefined}
             track={() => undefined}
           />
-        </div>
+        </Suspense>
       ) : null}
     </>
   )

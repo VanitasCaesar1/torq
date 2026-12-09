@@ -8,6 +8,9 @@ import { ChartPanel, ChartTable } from '@/components/chart/panel'
 import { failuresPhrase } from '@/components/channel-rows'
 import { CommandChip } from '@/components/command-chip'
 import { CopyId } from '@/components/copy-id'
+import { StartExperiment } from '@/components/experiment-actions'
+import { ArmTag } from '@/components/experiment-badge'
+import { PastExperiments, RunningExperiments } from '@/components/experiment-rows'
 import { FailureRate } from '@/components/failure-rate'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
@@ -25,7 +28,7 @@ import { Empty } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { copy } from '@/copy'
-import { useBinaries, useChannelDays, useProjects, useReleases, type ChannelKey } from '@/lib/api'
+import { useBinaries, useChannelDays, useExperiments, useProjects, useReleases, type ChannelKey } from '@/lib/api'
 import { sentence } from '@/lib/audit'
 import { niceAxis } from '@/lib/chart-math'
 import { counts, noCount } from '@/lib/compare'
@@ -183,8 +186,11 @@ function ReleaseTable({
                     </Link>
                   ) : null}
                 </TableCell>
-                <TableCell className="truncate-1 text-muted-foreground" title={r.message ?? undefined}>
-                  {r.message}
+                <TableCell className="text-muted-foreground" title={r.message ?? undefined}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <ArmTag experimentId={r.experimentId} name={r.experimentName} className="flex-none" />
+                    <span className="truncate-1 min-w-0">{r.message}</span>
+                  </span>
                 </TableCell>
               </TableRow>
             ))}
@@ -226,6 +232,11 @@ function ReleaseTable({
                   </span>
                   <StateBadge state={badgeOf(r.state)} percent={r.rolloutPercent} />
                 </span>
+                {r.experimentId && r.experimentName ? (
+                  <span className="mt-1 block">
+                    <ArmTag experimentId={r.experimentId} name={r.experimentName} link={false} />
+                  </span>
+                ) : null}
                 <span className="t-secondary num mt-0.5 block">
                   <RelTime at={r.createdAt} /> ·{' '}
                   {[
@@ -519,6 +530,7 @@ export function Channel() {
   const releases = useReleases(key)
   const binaries = useBinaries(key)
   const days = useChannelDays(key)
+  const experiments = useExperiments(key)
   const status = usePageStatus([releases, binaries, days])
   const name = `${platform}/${channel}`
   usePage(name)
@@ -529,9 +541,12 @@ export function Channel() {
 
   const list = releases.data?.releases ?? []
   const embedded = list.find((r) => r.summary.embedded)
+  // Start needs releases; a channel with none shows only its empty state's action. The box is held while they load.
+  const startable = releases.data === undefined || list.some((r) => !r.summary.embedded)
   const newestBinary = [...(binaries.data?.binaries ?? [])].sort((a, b) => b.firstSeen.localeCompare(a.firstSeen))[0]
   const [r0, r1, r2] = revealOrder([
-    releases.data !== undefined || releases.isError,
+    // The experiments arrive with the table, so the row above it doesn't push it down.
+    (releases.data !== undefined || releases.isError) && (experiments.data !== undefined || experiments.isError),
     binaries.data !== undefined || binaries.isError,
     days.data !== undefined || days.isError,
   ]) as [boolean, boolean, boolean]
@@ -555,7 +570,20 @@ export function Channel() {
   return (
     <>
       <BackLink href={`/p/${appId}`} label={project?.name ?? appId} />
-      <PageHeader title={<span className="mono-title">{name}</span>} actions={<ChannelRollback channel={key} />} />
+      <PageHeader
+        title={<span className="mono-title">{name}</span>}
+        actions={
+          <>
+            <StartExperiment channel={key} className="max-sm:hidden" />
+            <ChannelRollback channel={key} />
+          </>
+        }
+      />
+      {startable ? (
+        <div className="-mt-3 mb-6 min-h-8 sm:hidden coarse:min-h-11">
+          <StartExperiment channel={key} className="w-full" />
+        </div>
+      ) : null}
       {status.stale ? <StaleRow since={status.since} onRetry={status.retry} retrying={status.retrying} /> : null}
 
       <Region
@@ -588,12 +616,16 @@ export function Channel() {
             </Empty>
           </Panel>
         ) : (
-          <ReleaseTable
-            releases={list}
-            embedded={embedded}
-            storeVersion={newestBinary?.binaryVersion ?? null}
-            activeOnDay={releases.data!.activeOnDay}
-          />
+          <>
+            <RunningExperiments experiments={experiments.data?.experiments ?? []} />
+            <ReleaseTable
+              releases={list}
+              embedded={embedded}
+              storeVersion={newestBinary?.binaryVersion ?? null}
+              activeOnDay={releases.data!.activeOnDay}
+            />
+            <PastExperiments experiments={experiments.data?.experiments ?? []} />
+          </>
         )}
       </Region>
 
