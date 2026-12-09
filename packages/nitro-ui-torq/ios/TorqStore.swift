@@ -99,10 +99,13 @@ struct TorqState: Codable, Equatable {
   /// The highest statement `seq` a verified launch answer carried. Left out of the file while 0. The native config's
   /// `MinStatementSeq` is a floor on top of it: see `TorqStore.statementSeq`.
   var statementSeq: Int64
+  /// The last install report, as the JSON text JavaScript gave. Native never parses it. Left out of the file while
+  /// there is none, and a value that is not text counts as none.
+  var installReport: String?
 
   enum CodingKeys: String, CodingKey {
     case v, installId, binaryKey, binaryFrameworkId, current, previous, pending, failed, rejected, events, lastActiveDay
-    case announcements, dismissedAnnouncements, feedbackQueue, sentFeedback, statementSeq
+    case announcements, dismissedAnnouncements, feedbackQueue, sentFeedback, statementSeq, installReport
   }
 
   init(
@@ -110,7 +113,7 @@ struct TorqState: Codable, Equatable {
     previous: BundleRef?, pending: BundleRef?, failed: [String], rejected: [RejectedUpdate] = [],
     events: [TorqEvent], lastActiveDay: String?, announcements: [Announcement] = [],
     dismissedAnnouncements: [String] = [], feedbackQueue: [QueuedFeedback] = [], sentFeedback: [SentFeedback] = [],
-    statementSeq: Int64 = 0
+    statementSeq: Int64 = 0, installReport: String? = nil
   ) {
     self.v = v
     self.installId = installId
@@ -128,6 +131,7 @@ struct TorqState: Codable, Equatable {
     self.feedbackQueue = feedbackQueue
     self.sentFeedback = sentFeedback
     self.statementSeq = statementSeq
+    self.installReport = installReport
   }
 
   /// A state file written before `rejected` existed has no such key: it reads as empty.
@@ -155,6 +159,8 @@ struct TorqState: Codable, Equatable {
     sentFeedback = Array(sent.compactMap(\.value).suffix(TorqStore.maxSentFeedback))
     // A missing or unreadable value is 0: it never decides whether the update fields load.
     statementSeq = max(0, (try? container.decodeIfPresent(Int64.self, forKey: .statementSeq)) ?? 0)
+    let report = (try? container.decodeIfPresent(String.self, forKey: .installReport)) ?? nil
+    installReport = report?.isEmpty == false ? report : nil
   }
 
   func encode(to encoder: Encoder) throws {
@@ -175,6 +181,7 @@ struct TorqState: Codable, Equatable {
     if !feedbackQueue.isEmpty { try container.encode(feedbackQueue, forKey: .feedbackQueue) }
     if !sentFeedback.isEmpty { try container.encode(sentFeedback, forKey: .sentFeedback) }
     if statementSeq > 0 { try container.encode(statementSeq, forKey: .statementSeq) }
+    if let installReport { try container.encode(installReport, forKey: .installReport) }
   }
 }
 
@@ -273,6 +280,8 @@ final class TorqStore {
       state.binaryFrameworkId = nil
       state.failed = []
       state.rejected = []
+      // The report is about an update of the old binary.
+      state.installReport = nil
       state.binaryKey = env.binaryKey
     }
     if let pending = state.pending {
@@ -388,6 +397,15 @@ final class TorqStore {
     save()
   }
 
+  /// Stores the install report JavaScript wrote. An empty string clears it.
+  func setInstallReport(_ json: String) {
+    state.installReport = json.isEmpty ? nil : json
+    save()
+  }
+
+  /// The stored install report, or "" when there is none.
+  func installReportJson() -> String { state.installReport ?? "" }
+
   /// state.json plus the native config, as JSON.
   func stateJson() -> String {
     guard let data = try? JSONEncoder().encode(state),
@@ -397,6 +415,7 @@ final class TorqStore {
     object["feedbackQueue"] = nil
     object["sentFeedback"] = nil
     object["statementSeq"] = nil
+    object["installReport"] = nil
     let config = env.config
     object["config"] = [
       "server": config.server, "appId": config.appId, "channel": config.channel,

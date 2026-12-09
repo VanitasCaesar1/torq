@@ -94,6 +94,12 @@ class HybridTorq : HybridTorqSpec() {
       TorqRuntime.store?.setAnnouncements(json)
     }
 
+    override fun setInstallReport(json: String) {
+      TorqRuntime.store?.setInstallReport(json)
+    }
+
+    override fun getInstallReport(): String = TorqRuntime.store?.installReportJson() ?: ""
+
     override fun dismissAnnouncement(id: String) {
       TorqRuntime.store?.dismissAnnouncement(id)
     }

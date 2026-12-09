@@ -56,6 +56,26 @@ export function fakeV2Native(
   return native
 }
 
+export interface ReportingNative extends FakeNative {
+  /** What native holds: the text `setInstallReport` was given, `''` when none. */
+  storedReport: string
+}
+
+/**
+ * A native module of a 0.4 binary: `setInstallReport` and `getInstallReport` keep an opaque string, as the real store
+ * does. Without this, the fake is a 0.2 or 0.3 binary that has neither method.
+ */
+export function withInstallReport<T extends FakeNative>(native: T): T & ReportingNative {
+  const reporting = native as T & ReportingNative
+  reporting.storedReport = ''
+  reporting.setInstallReport = (json: string) => {
+    reporting.calls.push({ name: 'setInstallReport', args: [json] })
+    reporting.storedReport = json
+  }
+  reporting.getInstallReport = () => reporting.storedReport
+  return reporting
+}
+
 export function makeEvents(count: number): TorqEvent[] {
   return Array.from({ length: count }, (_, i) => ({
     id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,

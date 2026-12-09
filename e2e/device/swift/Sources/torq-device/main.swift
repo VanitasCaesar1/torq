@@ -82,6 +82,8 @@ func handle(_ request: [String: Any]) throws -> Any {
   case "getAnnouncements": return store.announcementsJson()
   case "setAnnouncements": store.setAnnouncements(request["json"] as! String); return NSNull()
   case "dismissAnnouncement": store.dismissAnnouncement(request["id"] as! String); return NSNull()
+  case "setInstallReport": store.setInstallReport(request["json"] as! String); return NSNull()
+  case "getInstallReport": return store.installReportJson()
   case "queueFeedback":
     return store.queueFeedback(request["json"] as! String, screenshotPath: request["screenshotPath"] as! String)
   case "getQueuedFeedback": return store.queuedFeedbackJson()

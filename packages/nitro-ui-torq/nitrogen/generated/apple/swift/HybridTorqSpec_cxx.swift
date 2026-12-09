@@ -273,6 +273,27 @@ public final class HybridTorqSpec_cxx {
     }
   }
 
+  public class func setInstallReport(json: String) -> bridge.Result_void {
+    do {
+      try HybridTorq.setInstallReport(json: json)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func getInstallReport(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.getInstallReport()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
   public class func getDeviceInfo(__onResult: UnsafeRawPointer) -> bridge.Result_void {
     do {
       let value = try HybridTorq.getDeviceInfo()

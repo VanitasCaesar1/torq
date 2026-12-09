@@ -6,6 +6,7 @@ import {
   type FeedbackInput,
   type FeedbackResult,
 } from '../../packages/nitro-ui-torq/src/feedback'
+import { readInstallReport, resetInstallReportMemory } from '../../packages/nitro-ui-torq/src/installReport'
 import { createFeedbackRepliesStore, type FeedbackRepliesStore } from '../../packages/nitro-ui-torq/src/feedbackReplies'
 import {
   createHealthGate,
@@ -15,7 +16,7 @@ import {
   type LaunchCheckOptions,
 } from '../../packages/nitro-ui-torq/src/launch'
 import { reportError, setReportSink } from '../../packages/nitro-ui-torq/src/report'
-import type { Announcement, TorqNative, TorqState } from '../../packages/nitro-ui-torq/src/types'
+import type { Announcement, InstallReport, TorqNative, TorqState } from '../../packages/nitro-ui-torq/src/types'
 import {
   createUpdateStore,
   type CheckResult,
@@ -99,6 +100,8 @@ export class Device {
   proxy: Proxy | null = null
   /** Sees the body of each launch request on its way out, without changing anything. */
   onRequest: ((body: string) => void) | null = null
+  /** Changes the bytes of every bundle download on its way in, to play a damaged or swapped file. */
+  tamperBundle: ((bytes: Uint8Array) => Uint8Array) | null = null
   today = utcToday()
   private timers: Array<() => void> = []
   private gate: HealthGate | null = null
@@ -124,6 +127,16 @@ export class Device {
 
   state(): TorqState {
     return JSON.parse(this.bridge.call('getState')) as TorqState
+  }
+
+  /** `Torq.getLastInstallReport()` in the running runtime: the real JavaScript over the real store. */
+  installReport(): InstallReport | null {
+    return readInstallReport(this.native())
+  }
+
+  /** The text the real store holds for the install report, `''` when none: what `getInstallReport` answers. */
+  storedInstallReport(): string {
+    return this.bridge.call('getInstallReport') as string
   }
 
   /** The announcements the app would show (not dismissed), as the real store answers. */
@@ -183,6 +196,15 @@ export class Device {
   private native(): TorqNative {
     const call = (op: string, args: Record<string, unknown>) => this.bridge.call(op, args)
     const fonts = new Set(this.options.fonts ?? [])
+    // A binary built before install reports has neither method (`v1Native` stands for any such binary).
+    const reports = this.options.v1Native
+      ? {}
+      : {
+          setInstallReport: (json: string) => {
+            call('setInstallReport', { json })
+          },
+          getInstallReport: () => call('getInstallReport', {}) as string,
+        }
     const v2 = this.options.v1Native
       ? {}
       : {
@@ -192,6 +214,7 @@ export class Device {
         }
     return {
       ...v2,
+      ...reports,
       getState: () => this.bridge.call('getState'),
       markHealthy: (ran, frameworkId) => {
         call('markHealthy', { ranUpdateId: ran ?? null, frameworkId })
@@ -269,6 +292,8 @@ export class Device {
 
   /** A fresh process: the store reads state.json from disk, then the platform loads a bundle. */
   async coldLaunch(opts: { check?: boolean; healthy?: boolean } = {}): Promise<LaunchOutcome> {
+    // A new process has a new JavaScript runtime: what it kept in memory is gone.
+    resetInstallReportMemory()
     this.initStore()
     this.reloads = 0
     const loaded = this.load()
@@ -389,6 +414,10 @@ export class Device {
         if (init?.method === 'POST') this.onRequest?.(init.body as string)
         if (this.proxy && init?.method === 'POST') return this.proxy(url, init, (u, i) => fetch(u, i))
         const response = await fetch(url, init)
+        if (init?.method !== 'POST' && this.tamperBundle !== null && response.ok) {
+          const bytes = this.tamperBundle(new Uint8Array(await response.arrayBuffer()))
+          return new Response(bytes, { status: response.status })
+        }
         if (init?.method === 'POST') {
           // A v2 request gets the envelope: the answer is its `answer` string.
           const body = (await response.clone().json()) as { answer?: unknown }

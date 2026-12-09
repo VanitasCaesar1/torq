@@ -1,3 +1,10 @@
+import {
+  installForStageReason,
+  installForThrow,
+  failedInstall,
+  writeInstallReport,
+  type InstallEnding,
+} from './installReport'
 import type { LaunchResponse, TorqEvent, TorqNative, TorqState } from './types'
 
 export const HEALTHY_AFTER_MS = 5000
@@ -211,10 +218,10 @@ export type LaunchOutcome =
   | ({ kind: 'staged'; manifest: ParsedManifest; label: number | null } & AnswerInfo)
   | ({ kind: 'rolledBack' } & AnswerInfo)
   /**
-   * The request or a download did not complete, or the download got an error status. A failed download came after an
-   * answer, so it carries the answer's fields; a failed request has none.
+   * The request or a download did not complete, or the download got an error status (kept in `status`). A failed
+   * download came after an answer, so it carries the answer's fields; a failed request has none.
    */
-  | ({ kind: 'network'; label?: number | null } & Partial<AnswerInfo>)
+  | ({ kind: 'network'; label?: number | null; status?: number } & Partial<AnswerInfo>)
   /**
    * Anything else that went wrong. `detail` names the step, for logs only. A failure after the answer was read also
    * carries the answer's fields, and `label` when the answer offered an update.
@@ -337,7 +344,7 @@ export async function runLaunchCheck(options: LaunchCheckOptions): Promise<Launc
         native.resetToEmbedded()
         return { kind: 'rolledBack', ...info }
       }
-      if (answer.action === 'update') return { ...(await stageOffered(options, state, server, answer, label)), ...info }
+      if (answer.action === 'update') return { ...(await offer(options, state, server, answer, label)), ...info }
       return { kind: 'none', ...info }
     } catch (error) {
       return {
@@ -372,8 +379,47 @@ function storeAnnouncements(options: LaunchCheckOptions, answer: LaunchResponse)
 type StagingOutcome =
   | { kind: 'sameAsRunning' }
   | { kind: 'staged'; manifest: ParsedManifest; label: number | null }
-  | { kind: 'network'; label: number | null }
+  | { kind: 'network'; label: number | null; status?: number }
   | { kind: 'failed'; detail: string; label: number | null }
+
+/** What `stageOffered` returns: the outcome, and what the install report says (null when nothing was installed). */
+interface Offered {
+  outcome: StagingOutcome
+  install: InstallEnding['install'] | null
+}
+
+/** Where `stageOffered` is, so a throw can still be reported. */
+interface Progress {
+  step: 'download' | 'verify' | 'stage'
+  releaseId: string | null
+}
+
+/**
+ * Runs `stageOffered` and writes the install report: one for every return or throw, except a successful
+ * `sameAsRunning`. A throw is rethrown after the write, so `runLaunchCheck` handles it as it always did.
+ */
+async function offer(
+  options: LaunchCheckOptions,
+  state: TorqState,
+  server: string,
+  answer: Extract<LaunchResponse, { action: 'update' }>,
+  label: number | null,
+): Promise<StagingOutcome> {
+  const progress: Progress = { step: 'verify', releaseId: null }
+  const at = () => (options.now ?? Date.now)()
+  let offered: Offered
+  try {
+    offered = await stageOffered(options, state, server, answer, label, progress)
+  } catch (error) {
+    const install = installForThrow(progress.step, error instanceof NetworkFailure)
+    writeInstallReport(options.native, { releaseId: progress.releaseId, label, install }, at())
+    throw error
+  }
+  if (offered.install !== null) {
+    writeInstallReport(options.native, { releaseId: progress.releaseId, label, install: offered.install }, at())
+  }
+  return offered.outcome
+}
 
 async function stageOffered(
   options: LaunchCheckOptions,
@@ -381,16 +427,20 @@ async function stageOffered(
   server: string,
   answer: Extract<LaunchResponse, { action: 'update' }>,
   label: number | null,
-): Promise<StagingOutcome> {
+  progress: Progress,
+): Promise<Offered> {
   const { native } = options
   const manifest = parseManifest(answer.manifest)
   if (manifest === null) {
     native.rejectUpdate(answer.manifest, 'invalid')
-    return { ...failed('invalid'), label }
+    return { outcome: { ...failed('invalid'), label }, install: failedInstall('verify', 'invalid') }
   }
+  progress.releaseId = manifest.id
   if (manifest.id === state.current?.id) {
+    progress.step = 'stage'
     const reason = stage(options, answer, new ArrayBuffer(0))
-    return reason === '' ? { kind: 'sameAsRunning' } : { ...failed(`staging:${reason}`), label }
+    if (reason === '') return { outcome: { kind: 'sameAsRunning' }, install: null }
+    return { outcome: { ...failed(`staging:${reason}`), label }, install: installForStageReason(reason) }
   }
   const compatible =
     manifest.frameworkId === options.frameworkId &&
@@ -399,21 +449,28 @@ async function stageOffered(
     manifest.requires.images.every(options.hasImage)
   if (!compatible) {
     native.rejectUpdate(answer.manifest, 'incompatible')
-    return { ...failed('incompatible'), label }
+    return { outcome: { ...failed('incompatible'), label }, install: failedInstall('verify', 'incompatible') }
   }
+  progress.step = 'download'
   const download = await fetchWithTimeout(
     options,
     `${server}${answer.bundleUrl}`,
     { method: 'GET' },
     async (reply) => ({
       ok: reply.ok === true,
+      status: reply.status as unknown,
       bundle: reply.ok === true ? ((await reply.arrayBuffer()) as ArrayBuffer) : null,
     }),
   )
-  // torq.md counts an error status on the download as a network error.
-  if (download.bundle === null) return { kind: 'network', label }
+  if (download.bundle === null) {
+    // torq.md counts an error status on the download as a network error; only the report tells it apart.
+    const status = typeof download.status === 'number' ? { status: download.status } : {}
+    return { outcome: { kind: 'network', label, ...status }, install: failedInstall('download', 'server') }
+  }
+  progress.step = 'stage'
   const reason = stage(options, answer, download.bundle)
-  return reason === '' ? { kind: 'staged', manifest, label } : { ...failed(`staging:${reason}`), label }
+  if (reason === '') return { outcome: { kind: 'staged', manifest, label }, install: { outcome: 'staged' } }
+  return { outcome: { ...failed(`staging:${reason}`), label }, install: installForStageReason(reason) }
 }
 
 /** Native `stageUpdate`: '' when it staged, otherwise the reason. A throw is the reason `threw`. */

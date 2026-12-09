@@ -35,6 +35,8 @@ class VectorTests {
 
   @Test fun feedbackVectors() = run("feedback")
 
+  @Test fun installReportVectors() = run("install-report")
+
   @Test fun launchAnswerVectors() = run("launch-answer")
 
   private fun run(name: String) {
@@ -180,6 +182,9 @@ class VectorTests {
       "getSentFeedback" -> return store.sentFeedbackJson()
       "recordFeedbackReplies" ->
         store.recordFeedbackReplies(step.getString("replyToken"), step.getString("state"), step.getInt("seen"), step.getLong("checkedAt"))
+      "setInstallReport" -> store.setInstallReport(step.getString("json"))
+      "getInstallReport" -> return store.installReportJson()
+      "stateJsonHas" -> return if (JSONObject(store.stateJson()).has(step.getString("key"))) "yes" else "no"
       "verifyLaunchAnswer" ->
         return store.verifyLaunchAnswer(step.getString("requestBody"), step.getInt("status"), step.getString("responseBody"))
       "stateConfig" -> return JSONObject(store.stateJson()).getJSONObject("config").toString()

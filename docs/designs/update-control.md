@@ -268,6 +268,11 @@ export const Torq: {
   checkForUpdate(): Promise<CheckResult>
   /** `Torq.reload()` when an update or rollback is waiting, and true; otherwise false and nothing happens. */
   applyUpdate(): boolean
+  /**
+   * What happened to the last update the server offered this device, or null. Synchronous. Not in `useTorq()`: an app
+   * reads it when it shows an error or a support screen. See labels-check-reports.md, "Install reports".
+   */
+  getLastInstallReport(): InstallReport | null
 }
 
 export function TorqProvider(props: {

@@ -96,6 +96,17 @@ namespace margelo::nitro::torq {
     __method(JHybridTorqSpec::JavaPart::javaClassStatic(), id);
   }
 
+  void JHybridTorqSpec::setInstallReport(const jni::local_ref<jni::JString>& json) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<jni::JString> /* json */)>("setInstallReport_cxx");
+    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), json);
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::getInstallReport() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getInstallReport_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
   jni::local_ref<jni::JString> JHybridTorqSpec::getDeviceInfo() {
     static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getDeviceInfo_cxx");
     auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
@@ -158,6 +169,8 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("getAnnouncements", &JHybridTorqSpec::getAnnouncements);
       clazz.registerStaticHybridMethod("setAnnouncements", &JHybridTorqSpec::setAnnouncements);
       clazz.registerStaticHybridMethod("dismissAnnouncement", &JHybridTorqSpec::dismissAnnouncement);
+      clazz.registerStaticHybridMethod("setInstallReport", &JHybridTorqSpec::setInstallReport);
+      clazz.registerStaticHybridMethod("getInstallReport", &JHybridTorqSpec::getInstallReport);
       clazz.registerStaticHybridMethod("getDeviceInfo", &JHybridTorqSpec::getDeviceInfo);
       clazz.registerStaticHybridMethod("captureScreenshot", &JHybridTorqSpec::captureScreenshot);
       clazz.registerStaticHybridMethod("queueFeedback", &JHybridTorqSpec::queueFeedback);

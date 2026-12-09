@@ -412,6 +412,7 @@ async function platformFlow(platform: Platform): Promise<void> {
   await announcementScenario(platform)
   await updateControlScenario(platform)
   await feedbackScenario(platform)
+  await installReportScenario(platform)
   if (cli) await signedAnswersScenario(platform)
 }
 
@@ -481,6 +482,78 @@ async function updateControlScenario(platform: Platform): Promise<void> {
     assertEqual([found.result.update.id, found.result.update.critical], [critical, true], 'the critical update')
     assertEqual(d.updateState().pendingUpdate?.critical, true, 'useTorq state')
     assertEqual(d.state().pending?.id, critical, 'native staged it')
+  })
+}
+
+/**
+ * Install reports (labels-check-reports.md, "Install reports"): the real JavaScript writes them, the real Swift or
+ * Kotlin store keeps the text, and a binary without the native methods keeps them in memory.
+ */
+async function installReportScenario(platform: Platform): Promise<void> {
+  section(`${platform} install reports`)
+  const bad = await world.publish(platform, { message: 'e2e install report: damaged bundle' })
+  const release = (await world.releases(platform)).find((r) => r.id === bad) as Release
+  const hermesVersion = hermesVersionOf(await bundleOf(server, release))
+  const d = newDevice(platform, 'reports', { hermesVersion })
+  const damaged = (bytes: Uint8Array) => {
+    const copy = bytes.slice()
+    copy[copy.length - 5] = (copy[copy.length - 5] as number) ^ 0xff
+    return copy
+  }
+
+  await check('a device that has never installed anything has no report', async () => {
+    await d.coldLaunch({ check: false })
+    assertEqual([d.installReport(), d.storedInstallReport()], [null, ''], 'report and stored text')
+  })
+
+  await check(
+    'a bundle that fails its hash is reported as verify/hash, and the report survives a restart',
+    async () => {
+      d.tamperBundle = damaged
+      const found = await d.checkForUpdate()
+      assertEqual(found.result, { status: 'error', reason: 'failed', detail: 'staging:hash' }, 'checkForUpdate')
+      const report = d.installReport()
+      assert(report !== null, 'a report was written')
+      assertEqual(report?.install, { outcome: 'failed', step: 'verify', code: 'hash' }, 'install')
+      assertEqual([report?.releaseId, report?.label, report?.launch], [bad, release.label, null], 'fields')
+      assert(typeof report?.at === 'number' && Math.abs(Date.now() - (report?.at ?? 0)) < 60_000, 'at is now')
+      assert(d.storedInstallReport() !== '', 'native holds the text')
+      assertEqual(JSON.parse(d.storedInstallReport()).releaseId, bad, 'the stored text is the report')
+      assert(!('installReport' in (d.state() as object)), 'getState does not carry it')
+      d.tamperBundle = null
+      await d.coldLaunch({ check: false })
+      assertEqual(d.installReport()?.install, { outcome: 'failed', step: 'verify', code: 'hash' }, 'after a restart')
+    },
+  )
+
+  await check('a staged update is reported, and its launch is read from the device state', async () => {
+    const good = await world.publish(platform, { message: 'e2e install report: good bundle' })
+    const found = await d.checkForUpdate()
+    assert(found.result.status === 'ready', `result ${JSON.stringify(found.result)}`)
+    const staged = d.installReport()
+    assertEqual([staged?.install, staged?.releaseId, staged?.launch], [{ outcome: 'staged' }, good, null], 'staged')
+    // The restart runs it and the health window confirms it.
+    assertEqual((await d.coldLaunch({ check: false })).ran, good, 'the update runs')
+    assertEqual(d.installReport()?.launch, { outcome: 'healthy' }, 'healthy')
+    d.behaviors.set(good, 'ok')
+    const stored = JSON.parse(d.storedInstallReport())
+    assertEqual(stored.launch, null, 'the stored text has no launch: it is derived')
+    await world.rollbackEmbedded(platform)
+  })
+
+  await check('a binary without the native methods keeps the report until the next restart', async () => {
+    const old = newDevice(platform, 'reports-old', { hermesVersion, v1Native: true, signedAnswers: false })
+    await old.coldLaunch({ check: false })
+    old.tamperBundle = damaged
+    const id = await world.publish(platform, { message: 'e2e install report: old binary' })
+    await old.checkForUpdate()
+    const report = old.installReport()
+    assertEqual(report?.install, { outcome: 'failed', step: 'verify', code: 'hash' }, 'install')
+    assertEqual([report?.releaseId, report?.launch], [id, null], 'fields')
+    assertEqual(old.storedInstallReport(), '', 'native holds nothing')
+    await old.coldLaunch({ check: false })
+    assertEqual(old.installReport(), null, 'gone after a restart')
+    await world.rollbackEmbedded(platform)
   })
 }
 

@@ -136,6 +136,23 @@ namespace margelo::nitro::torq {
     }
   }
 
+  void HybridTorqSpecSwift::setInstallReport(const swift::String& json) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::setInstallReport(json);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+  }
+
+  swift::String HybridTorqSpecSwift::getInstallReport() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::getInstallReport(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
   swift::String HybridTorqSpecSwift::getDeviceInfo() {
     auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
       return ::Torq::HybridTorqSpec_cxx::getDeviceInfo(__onResult);
@@ -224,6 +241,8 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("getAnnouncements", &HybridTorqSpecSwift::getAnnouncements);
       clazz.registerStaticHybridMethod("setAnnouncements", &HybridTorqSpecSwift::setAnnouncements);
       clazz.registerStaticHybridMethod("dismissAnnouncement", &HybridTorqSpecSwift::dismissAnnouncement);
+      clazz.registerStaticHybridMethod("setInstallReport", &HybridTorqSpecSwift::setInstallReport);
+      clazz.registerStaticHybridMethod("getInstallReport", &HybridTorqSpecSwift::getInstallReport);
       clazz.registerStaticHybridMethod("getDeviceInfo", &HybridTorqSpecSwift::getDeviceInfo);
       clazz.registerStaticHybridMethod("captureScreenshot", &HybridTorqSpecSwift::captureScreenshot);
       clazz.registerStaticHybridMethod("queueFeedback", &HybridTorqSpecSwift::queueFeedback);

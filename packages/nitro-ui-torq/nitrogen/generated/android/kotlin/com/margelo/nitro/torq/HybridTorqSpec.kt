@@ -90,6 +90,10 @@ abstract class HybridTorqSpec: HybridObject() {
 
     fun dismissAnnouncement(id: String): Unit
 
+    fun setInstallReport(json: String): Unit
+
+    fun getInstallReport(): String
+
     fun getDeviceInfo(): String
 
     fun captureScreenshot(maxEdge: Double, quality: Double): String
@@ -210,6 +214,20 @@ abstract class HybridTorqSpec: HybridObject() {
     @Keep
     private fun dismissAnnouncement_cxx(id: String): Unit {
       HybridTorq.dismissAnnouncement(id)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun setInstallReport_cxx(json: String): Unit {
+      HybridTorq.setInstallReport(json)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun getInstallReport_cxx(): String {
+      return HybridTorq.getInstallReport()
     }
 
     @JvmStatic
