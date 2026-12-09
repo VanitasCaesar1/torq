@@ -556,10 +556,42 @@ describe('previous release', () => {
     expect(pickPrevious(byId.get(ids[0] as string) as ReleaseRow, rows)).toBeNull()
   })
 
+  it('skips arms of the same experiment like pickPrevious(): arms, a winner and the release after the experiment', async () => {
+    const appId = freshApp()
+    const ids: string[] = []
+    // base, then two arms and a third arm of one experiment, a release in between that is stopped, then a winner kept by
+    // a later release, and a second experiment's arm.
+    const plan: Partial<SeedRelease>[] = [{}, {}, {}, {}, { enabled: false }, {}, {}, { paused: true }, {}]
+    for (const options of plan) ids.push(await release({ appId, ...options }))
+    const mark = (experiment: string, ...at: number[]) =>
+      Promise.all(
+        at.map((i) =>
+          env.DB.prepare('UPDATE releases SET experiment_id = ? WHERE id = ?')
+            .bind(experiment, ids[i] as string)
+            .run(),
+        ),
+      )
+    await mark('x1', 1, 2, 3)
+    await mark('x2', 6, 7)
+    const rows = (
+      await env.DB.prepare('SELECT * FROM releases WHERE app_id = ? ORDER BY seq').bind(appId).all<ReleaseRow>()
+    ).results
+    for (const row of rows) {
+      const viaRule = pickPrevious(row, rows)
+      const viaQuery = await previousRelease(env.DB, row)
+      expect(viaQuery?.id ?? null, `previous of seq ${row.seq}`).toBe(viaRule?.id ?? null)
+    }
+    const byId = new Map(rows.map((r) => [r.id, r]))
+    // The last arm of x1 skips the other two and finds the base; the release after the experiment finds an arm (the winner).
+    expect((await previousRelease(env.DB, byId.get(ids[3] as string) as ReleaseRow))?.id).toBe(ids[0])
+    expect((await previousRelease(env.DB, byId.get(ids[5] as string) as ReleaseRow))?.id).toBe(ids[3])
+    expect((await previousRelease(env.DB, byId.get(ids[7] as string) as ReleaseRow))?.id).toBe(ids[5])
+  })
+
   it('reads two entries of releases_target_v2, not the channel', async () => {
     for (const paused of [0, 1] as const) {
       const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${PREVIOUS_SQL(paused)}`)
-        .bind('a', 'ios', 'production', FRAMEWORK, 10)
+        .bind('a', 'ios', 'production', FRAMEWORK, 10, null)
         .all<{ detail: string }>()
       const text = plan.results.map((r) => r.detail).join('\n')
       expect(text).toContain('releases_target_v2')

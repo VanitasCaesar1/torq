@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { queryCandidates, readStatement } from '../../src/launch'
 import { env } from '../target'
+import { arms, started } from '../experiments-helpers'
 import { freshApp, launchBody, patchRelease, publish, uuidv4 } from '../helpers'
 
 describe('launch query cost (A7)', () => {
@@ -30,6 +31,24 @@ describe('launch query cost (A7)', () => {
     const result = await queryCandidates(env as never, launchBody({ appId: app }))
     expect(result.results).toHaveLength(20)
     expect(result.results.filter((r) => pausedIds.includes(r.id))).toEqual([])
+    expect(result.meta.rows_read).toBeLessThanOrEqual(23)
+  })
+})
+
+describe('launch query cost with a running experiment', () => {
+  it('still reads at most 23 rows with two arms on top, and returns their experiment columns', async () => {
+    const app = freshApp()
+    for (let i = 0; i < 25; i++) await publish({ appId: app })
+    const ids = await arms(app)
+    const { experiment } = await started(app, ids, { percent: 40 })
+    const result = await queryCandidates(env as never, launchBody({ appId: app }))
+    expect(result.results).toHaveLength(20)
+    expect(
+      result.results.slice(0, 2).map((r) => [r.id, r.experiment_id, r.arm_lo, r.arm_hi, r.rollout_percent]),
+    ).toEqual([
+      [ids[1], experiment.id, 50, 100, 40],
+      [ids[0], experiment.id, 0, 50, 40],
+    ])
     expect(result.meta.rows_read).toBeLessThanOrEqual(23)
   })
 })

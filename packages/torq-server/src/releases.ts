@@ -12,6 +12,7 @@ import {
 
 export { pickPrevious, type Positioned }
 import { HttpError, badRequest } from './http'
+import { randomToken } from './encoding'
 
 export interface ReleaseRow {
   seq: number
@@ -20,6 +21,8 @@ export interface ReleaseRow {
   platform: Platform
   channel: string
   framework_id: string
+  /** The framework (`nitro-ui`, …) the bundle is for; `framework_id` names the binary. */
+  framework: string
   manifest: string
   signature: string
   bundle_sha256: string
@@ -32,6 +35,17 @@ export interface ReleaseRow {
   updated_at: string | null
   /** The release's number within its app, platform and channel; the migration's trigger sets it on insert. */
   label: number
+  /** The experiment this release is an arm of; kept after the end. Null before 0012 and for an ordinary release. */
+  experiment_id: string | null
+  /** The arm's range `[arm_lo, arm_hi)` of 0 to 100 while hashed by an experiment; null otherwise. */
+  arm_lo: number | null
+  arm_hi: number | null
+}
+
+/** A release row with what the console's reads join to it. */
+export interface ReleaseReadRow extends ReleaseRow {
+  experiment_name?: string | null
+  ever_run?: number
 }
 
 /**
@@ -44,7 +58,7 @@ export function releaseState(row: Pick<ReleaseRow, 'enabled' | 'paused' | 'rollo
   return row.rollout_percent < 100 ? 'rolling_out' : 'live'
 }
 
-export function toDashRelease(row: ReleaseRow): DashRelease {
+export function toDashRelease(row: ReleaseReadRow): DashRelease {
   return {
     seq: row.seq,
     id: row.id,
@@ -64,6 +78,11 @@ export function toDashRelease(row: ReleaseRow): DashRelease {
     state: releaseState(row),
     paused: row.paused === 1,
     updatedAt: row.updated_at,
+    experimentId: row.experiment_id ?? null,
+    experimentName: row.experiment_name ?? null,
+    armLo: row.arm_lo ?? null,
+    armHi: row.arm_hi ?? null,
+    ...(row.ever_run === undefined ? {} : { everRun: row.ever_run === 1 }),
   }
 }
 
@@ -79,22 +98,105 @@ export interface PreviousRow {
 export const PREVIOUS_SQL = (paused: 0 | 1): string =>
   `SELECT id, seq, enabled, paused, rollout_percent FROM releases
    WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND enabled = 1 AND paused = ${paused}
-     AND seq < ?
+     AND seq < ? AND (experiment_id IS NULL OR experiment_id IS NOT ?)
    ORDER BY seq DESC LIMIT 1`
 
 /**
  * `pickPrevious` as two reads of `releases_target_v2`: the newest unpaused and the newest paused enabled release below
- * this one, then the higher of the two. One index entry each, however long the channel's history is.
+ * this one, then the higher of the two. One index entry each, however long the channel's history is. An arm of the same
+ * experiment is skipped, as in `pickPrevious`; bound to NULL the condition keeps every row.
  */
 export async function previousRelease(db: D1Database, release: Positioned): Promise<PreviousRow | null> {
   const bind = (paused: 0 | 1) =>
     db
       .prepare(PREVIOUS_SQL(paused))
-      .bind(release.app_id, release.platform, release.channel, release.framework_id, release.seq)
+      .bind(
+        release.app_id,
+        release.platform,
+        release.channel,
+        release.framework_id,
+        release.seq,
+        release.experiment_id ?? null,
+      )
   const [unpaused, paused] = await db.batch<PreviousRow>([bind(0), bind(1)])
   const rows = [unpaused?.results[0], paused?.results[0]].filter((row): row is PreviousRow => row !== undefined)
   return rows.sort((a, b) => b.seq - a.seq)[0] ?? null
 }
+
+// ---- Experiments the release rules look at -------------------------------------------------------------------------
+
+/** A running experiment, with its arms' labels in `seq` order, for an error message. */
+export interface RunningExperiment {
+  id: string
+  name: string
+  labels: (number | null)[]
+}
+
+/** "experiment checkout (v21, v22)", as the errors name it. */
+export const experimentWords = (e: RunningExperiment): string =>
+  `experiment ${e.name} (${e.labels.map((l) => (l === null ? '?' : `v${l}`)).join(', ')})`
+
+async function withLabels(db: D1Database, row: { id: string; name: string } | null): Promise<RunningExperiment | null> {
+  if (!row) return null
+  const { results } = await db
+    .prepare('SELECT label FROM releases WHERE experiment_id = ? ORDER BY seq')
+    .bind(row.id)
+    .all<{ label: number | null }>()
+  return { id: row.id, name: row.name, labels: results.map((r) => r.label) }
+}
+
+/** The running experiment on this framework id of a channel, or null. One read of `experiments_running`. */
+export async function runningExperimentOn(
+  db: D1Database,
+  channel: ChannelKey,
+  frameworkId: string,
+): Promise<RunningExperiment | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, name FROM experiments
+       WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND state = 'running'`,
+    )
+    .bind(channel.appId, channel.platform, channel.channel, frameworkId)
+    .first<{ id: string; name: string }>()
+  return withLabels(db, row)
+}
+
+/** The running experiment this release is an arm of, or null. */
+export async function runningArmOf(db: D1Database, row: Pick<ReleaseRow, 'experiment_id'>) {
+  if (!row.experiment_id) return null
+  const found = await db
+    .prepare("SELECT id, name FROM experiments WHERE id = ? AND state = 'running'")
+    .bind(row.experiment_id)
+    .first<{ id: string; name: string }>()
+  return withLabels(db, found)
+}
+
+/**
+ * The running experiment that making this release live would put it in front of: one on its framework id with an arm
+ * of a lower `seq`, unless the release is one of its arms. `blockedByExperiment` is the same test as SQL, for the
+ * `WHERE` of the write, written against the `releases` row being updated.
+ */
+export async function blockingExperiment(db: D1Database, row: ReleaseRow): Promise<RunningExperiment | null> {
+  const found = await db
+    .prepare(
+      `SELECT e.id, e.name FROM experiments e
+       WHERE e.app_id = ? AND e.platform = ? AND e.channel = ? AND e.framework_id = ? AND e.state = 'running'
+         AND e.id IS NOT ? AND EXISTS (SELECT 1 FROM releases a WHERE a.experiment_id = e.id AND a.seq < ?)`,
+    )
+    .bind(row.app_id, row.platform, row.channel, row.framework_id, row.experiment_id ?? null, row.seq)
+    .first<{ id: string; name: string }>()
+  return withLabels(db, found)
+}
+
+const blockedByExperiment = `NOT EXISTS (SELECT 1 FROM experiments e
+  WHERE e.app_id = releases.app_id AND e.platform = releases.platform AND e.channel = releases.channel
+    AND e.framework_id = releases.framework_id AND e.state = 'running' AND e.id IS NOT releases.experiment_id
+    AND EXISTS (SELECT 1 FROM releases a WHERE a.experiment_id = e.id AND a.seq < releases.seq))`
+
+const label = (n: number | null): string => (n === null ? '?' : `v${n}`)
+
+const runningWriteError = (what: RunningExperiment, action: string) =>
+  new HttpError('experiment_running', `${experimentWords(what)} is running; ${action}`)
 
 // ---- Writes -------------------------------------------------------------------------------------------------------
 //
@@ -163,10 +265,10 @@ export function parseChannelKey(body: unknown): ChannelKey {
   return { appId, platform, channel }
 }
 
-const AUDIT_INSERT = 'INSERT INTO audit (at, actor, action, target, detail)'
+export const AUDIT_INSERT = 'INSERT INTO audit (at, actor, action, target, detail)'
 
 /** A piece of SQL and the values it binds, in order. */
-interface Sql {
+export interface Sql {
   sql: string
   binds: unknown[]
 }
@@ -186,7 +288,7 @@ function audited(db: D1Database, at: string, actor: string, action: string, deta
   ]
 }
 
-const NONE: Sql = { sql: 'NULL', binds: [] }
+export const NONE: Sql = { sql: 'NULL', binds: [] }
 
 /**
  * Raise, pause, unpause, stop and re-enable, in the order a combined body is applied: rollout, `enabled`, `paused`.
@@ -210,6 +312,16 @@ export async function changeRelease(
   const { rolloutPercent, enabled, paused } = change
   const row = await releaseById(db, id)
   if (!row) throw new HttpError('not_found', 'no such release')
+  // A running arm's percent is the experiment's: it moves with Raise, never alone.
+  if (rolloutPercent !== undefined) {
+    const arm = await runningArmOf(db, row)
+    if (arm) throw armError(row, arm)
+  }
+  // Making a release live in front of a running experiment's arms would take their devices first.
+  if (enabled === true && (row.enabled === 0 || row.paused === 1)) {
+    const blocking = await blockingExperiment(db, row)
+    if (blocking) throw runningWriteError(blocking, 'end it before making this release live')
+  }
   // The early checks refuse an obvious decrease or a pause of a stopped release without a write. The conditional
   // statements below decide races.
   if (rolloutPercent !== undefined && rolloutPercent < row.rollout_percent) {
@@ -231,12 +343,18 @@ export async function changeRelease(
   const percent = { sql: "json_object('percent', rollout_percent)", binds: [] }
 
   let raise = -1
+  let enable = -1
   if (rolloutPercent !== undefined) {
     raise = write(
       'release.rollout',
       { sql: "json_object('from', rollout_percent, 'to', ?)", binds: [rolloutPercent] },
       { sql: 'rollout_percent = ?', binds: [rolloutPercent] },
-      { sql: 'id = ? AND rollout_percent < ?', binds: [id, rolloutPercent] },
+      {
+        // An experiment that started since the read owns the percent.
+        sql: `id = ? AND rollout_percent < ? AND NOT EXISTS (SELECT 1 FROM experiments e
+          WHERE e.id = releases.experiment_id AND e.state = 'running')`,
+        binds: [id, rolloutPercent],
+      },
     )
   }
   if (enabled === false) {
@@ -248,11 +366,11 @@ export async function changeRelease(
     )
   } else if (enabled === true) {
     const live = paused === undefined ? 'enabled = 0 OR paused = 1' : 'enabled = 0'
-    write(
+    enable = write(
       'release.enabled',
       percent,
       { sql: 'enabled = 1, paused = 0', binds: [] },
-      { sql: `id = ? AND (${live})${guard}`, binds: [id, ...guardBind] },
+      { sql: `id = ? AND (${live}) AND ${blockedByExperiment}${guard}`, binds: [id, ...guardBind] },
     )
   }
   if (paused !== undefined) {
@@ -268,6 +386,15 @@ export async function changeRelease(
 
   const updated = await releaseById(db, id)
   if (!updated) throw new Error('release missing after update')
+  // A Start committed between the read and the write: the raise, or the enable, was refused by its own `WHERE`.
+  if (raise >= 0 && results[raise]?.meta.changes === 0) {
+    const arm = await runningArmOf(db, updated)
+    if (arm) throw armError(updated, arm)
+  }
+  if (enable >= 0 && results[enable]?.meta.changes === 0 && (updated.enabled === 0 || updated.paused === 1)) {
+    const blocking = await blockingExperiment(db, updated)
+    if (blocking) throw runningWriteError(blocking, 'end it before making this release live')
+  }
   // The raise wrote nothing. Rollouts only rise, so a stored value above the request means another request got there
   // first; an equal value is a no-op.
   if (raise >= 0 && results[raise]?.meta.changes === 0 && updated.rollout_percent > (rolloutPercent as number)) {
@@ -279,6 +406,13 @@ export async function changeRelease(
   }
   return updated
 }
+
+/** The refusal of a percent change on a running arm. */
+const armError = (row: Pick<ReleaseRow, 'label'>, experiment: RunningExperiment) =>
+  new HttpError(
+    'experiment_arm',
+    `${label(row.label)} is an arm of experiment ${experiment.name}. Raise the experiment instead.`,
+  )
 
 /**
  * The two statements that pause a live release for a check: the `release.paused` audit row, then the update. They share
@@ -317,6 +451,8 @@ export interface RollbackResult {
   disabled: number
   /** The release it made live: `to`, or null. */
   enabledId: string | null
+  /** The running experiments it ended: `to` and `embedded` end the ones in the way; `newest` ends none. */
+  endedExperiments: { id: string; name: string }[]
 }
 
 /**
@@ -326,6 +462,9 @@ export interface RollbackResult {
  *   `effect: enabled` row for the release it makes live, which is written only if that release was stopped or paused.
  *   A release made live by this is unpaused too.
  * - `embedded`: the same stopped rows, with `to: embedded`.
+ * - `to` and `embedded` also end, in the same batch, every running experiment on the channel that has an arm newer than
+ *   the target or is on the target's framework id (`embedded`: all of them): all their arms are stopped, whatever each
+ *   arm's `seq`, and their ranges cleared. A `to` that is a running arm is refused (`experiment_arm`).
  * - `newest`: the newest enabled release is read, then stopped only while it is still enabled. If another request
  *   stopped it first, this one stops nothing and gets 409 `conflict`, so two members who both click "stop the newest"
  *   never stop two releases. It writes a plain `release.stopped` row: no release is named as the one rolled back to.
@@ -353,19 +492,26 @@ export async function rollBack(
       audited(db, at, actor, 'release.stopped', NONE, { sql: 'enabled = 0', binds: [] }, stopNewest),
     )
     if (stop?.meta.changes === 0) throw new HttpError('conflict', 'the newest release changed; reload and try again')
-    return { disabled: 1, enabledId: null }
+    return { disabled: 1, enabledId: null, endedExperiments: [] }
   }
 
   const to = 'to' in mode ? mode.to : 'embedded'
   let above = ''
   const aboveBinds: unknown[] = []
-  let target: { seq: number } | null = null
+  let target: Pick<ReleaseRow, 'seq' | 'framework_id' | 'experiment_id' | 'label'> | null = null
   if ('to' in mode) {
     target = await db
-      .prepare(`SELECT seq FROM releases WHERE id = ? AND ${onChannel}`)
+      .prepare(`SELECT seq, framework_id, experiment_id, label FROM releases WHERE id = ? AND ${onChannel}`)
       .bind(mode.to, ...channelBinds)
-      .first<{ seq: number }>()
+      .first<Pick<ReleaseRow, 'seq' | 'framework_id' | 'experiment_id' | 'label'>>()
     if (!target) throw new HttpError('not_found', 'no such release on this channel and platform')
+    const arm = await runningArmOf(db, target)
+    if (arm) {
+      throw new HttpError(
+        'experiment_arm',
+        `${label(target.label)} is an arm of experiment ${arm.name}. To keep it, end the experiment with ${label(target.label)} as the winner.`,
+      )
+    }
     above = ' AND seq > ?'
     aboveBinds.push(target.seq)
   }
@@ -393,6 +539,53 @@ export async function rollBack(
       ),
     )
   }
+  // The experiments in the way. One claim marks them all with one token, and the statements after it find them by it, so
+  // an experiment that started since the read is ended too, and one another request just ended is left alone.
+  const token = randomToken(12)
+  const reach = target
+    ? ` AND (framework_id = ? OR EXISTS (SELECT 1 FROM releases a WHERE a.experiment_id = experiments.id AND a.seq > ?))`
+    : ''
+  const marked = 'SELECT id FROM experiments WHERE op = ?'
+  const claim =
+    statements.push(
+      db
+        .prepare(
+          `UPDATE experiments SET state = 'ended', outcome = 'none', ended_at = ?, ended_by = ?, op = ?
+           WHERE ${onChannel} AND state = 'running'${reach}`,
+        )
+        .bind(at, actor, token, ...channelBinds, ...(target ? [target.framework_id, target.seq] : [])),
+      // The rollback's own rows above cover the arms it stopped. An arm it left live is stopped here.
+      db
+        .prepare(
+          `${AUDIT_INSERT} SELECT ?, ?, 'release.stopped', id, NULL FROM releases
+           WHERE enabled = 1 AND experiment_id IN (${marked})`,
+        )
+        .bind(at, actor, token),
+      db
+        .prepare(
+          `${AUDIT_INSERT} SELECT ?, ?, 'experiment.ended', id,
+             json_object('name', name, 'outcome', 'none', 'winner', NULL, 'cause', 'rolled_back')
+           FROM experiments WHERE op = ?`,
+        )
+        .bind(at, actor, token),
+      db
+        .prepare(
+          `UPDATE releases SET enabled = 0, arm_lo = NULL, arm_hi = NULL, updated_at = ?
+           WHERE experiment_id IN (${marked}) AND (enabled = 1 OR arm_lo IS NOT NULL)`,
+        )
+        .bind(at, token),
+    ) - 4
   const results = await db.batch(statements)
-  return { disabled: results[1]?.meta.changes ?? 0, enabledId: 'to' in mode ? mode.to : null }
+  let endedExperiments: { id: string; name: string }[] = []
+  if ((results[claim]?.meta.changes ?? 0) > 0) {
+    endedExperiments = (
+      await db
+        .prepare('SELECT id, name FROM experiments WHERE op = ? ORDER BY started_at')
+        .bind(token)
+        .all<{ id: string; name: string }>()
+    ).results
+  }
+  // The arms an ended experiment left live and this stopped count too: one `release.stopped` row each.
+  const disabled = (results[1]?.meta.changes ?? 0) + (results[claim + 1]?.meta.changes ?? 0)
+  return { disabled, enabledId: 'to' in mode ? mode.to : null, endedExperiments }
 }

@@ -2,6 +2,8 @@ import {
   ERROR_CODES,
   SLUG,
   ValidationError,
+  experimentDraw,
+  inExperiment,
   inRollout,
   parseLaunchRequest,
   signLaunchAnswer,
@@ -24,6 +26,10 @@ interface CandidateRow {
   bundle_sha256: string
   rollout_percent: number
   label: number
+  /** Set on an arm, and on a winner, which keeps its range at full width: such a row is tested with `inExperiment`. */
+  experiment_id: string | null
+  arm_lo: number | null
+  arm_hi: number | null
 }
 
 /** The device's current release, read by primary key. `enabled` is kept so a stopped release still gives its label. */
@@ -67,7 +73,7 @@ export function embeddedReleaseId(req: Pick<LaunchRequest, 'appId' | 'platform' 
   return `embedded:${req.appId}:${req.platform}:${req.channel}`
 }
 
-const COLUMNS = 'id, seq, manifest, signature, bundle_sha256, rollout_percent, label'
+const COLUMNS = 'id, seq, manifest, signature, bundle_sha256, rollout_percent, label, experiment_id, arm_lo, arm_hi'
 
 /**
  * The first read: the newest live (enabled, not paused) releases newer than the binary's `min_seq`. It names its
@@ -136,9 +142,23 @@ async function findTarget(
 ): Promise<{ target: CandidateRow | null; currentLabel: number | undefined }> {
   const { results, currentLabel } = await queryCandidates(env, req)
   const failed = new Set(req.failedUpdateIds)
+  // One draw per experiment id seen. A device has one bucket and the arms' ranges don't overlap, so it matches at most one
+  // arm. When it failed that one, no other arm matches and it gets what it would run outside the experiment.
+  const draws = new Map<string, Awaited<ReturnType<typeof experimentDraw>>>()
   for (const row of results) {
     if (failed.has(row.id)) continue
-    if (await inRollout(req.installId, row.id, row.rollout_percent)) return { target: row, currentLabel }
+    let matched: boolean
+    if (row.arm_lo !== null && row.arm_hi !== null && row.experiment_id !== null) {
+      let draw = draws.get(row.experiment_id)
+      if (!draw) {
+        draw = await experimentDraw(req.installId, row.experiment_id)
+        draws.set(row.experiment_id, draw)
+      }
+      matched = inExperiment(draw, row.rollout_percent, row.arm_lo, row.arm_hi)
+    } else {
+      matched = await inRollout(req.installId, row.id, row.rollout_percent)
+    }
+    if (matched) return { target: row, currentLabel }
   }
   return { target: null, currentLabel }
 }

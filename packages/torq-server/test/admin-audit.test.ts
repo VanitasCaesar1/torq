@@ -201,7 +201,7 @@ describe('audit rows for rollback', () => {
     await patch(r1, { enabled: false }) // the target is stopped, so it comes back
     const before = (await rowsFor(r1, r2, r3, r4)).length
     const response = await rollbackCall({ ...body, to: r1 })
-    expect(await response.json()).toEqual({ disabled: 2, enabledId: r1 })
+    expect(await response.json()).toEqual({ disabled: 2, enabledId: r1, endedExperiments: [] })
     const rows = (await rowsFor(r1, r2, r3, r4)).slice(before)
     // The stopped rows come first, then the target's own.
     expect(byTarget(rows.slice(0, 2)).map((r) => [r.target, r.action, r.detail])).toEqual([
@@ -235,12 +235,20 @@ describe('audit rows for rollback', () => {
   it('to a release that is already live writes only the rows for the releases it stops', async () => {
     const { ids, body } = await channel([100, 100, 100])
     const [r1, r2, r3] = ids as [string, string, string]
-    expect(await (await rollbackCall({ ...body, to: r2 })).json()).toEqual({ disabled: 1, enabledId: r2 })
+    expect(await (await rollbackCall({ ...body, to: r2 })).json()).toEqual({
+      disabled: 1,
+      enabledId: r2,
+      endedExperiments: [],
+    })
     expect(await log(r1)).toEqual([])
     expect(await log(r2)).toEqual([])
     expect(await log(r3)).toHaveLength(1)
     // Again: nothing newer is enabled and the target is live, so nothing is written.
-    expect(await (await rollbackCall({ ...body, to: r2 })).json()).toEqual({ disabled: 0, enabledId: r2 })
+    expect(await (await rollbackCall({ ...body, to: r2 })).json()).toEqual({
+      disabled: 0,
+      enabledId: r2,
+      endedExperiments: [],
+    })
     expect(await log(r1, r2, r3)).toHaveLength(1)
   })
 
@@ -250,7 +258,7 @@ describe('audit rows for rollback', () => {
     await patch(r2, { paused: true })
     await patch(r1, { enabled: false })
     const before = (await rowsFor(r1, r2, r3)).length
-    expect(await (await rollbackCall(body)).json()).toEqual({ disabled: 2, enabledId: null })
+    expect(await (await rollbackCall(body)).json()).toEqual({ disabled: 2, enabledId: null, endedExperiments: [] })
     const rows = (await rowsFor(r1, r2, r3)).slice(before)
     expect(byTarget(rows).map((r) => [r.target, r.action, r.detail])).toEqual([
       [r2, 'release.rollback', { to: 'embedded', effect: 'stopped' }],
@@ -258,7 +266,7 @@ describe('audit rows for rollback', () => {
     ])
     for (const id of ids) expect((await state(id)).enabled).toBe(0)
     // Nothing left to stop: no rows.
-    expect(await (await rollbackCall(body)).json()).toEqual({ disabled: 0, enabledId: null })
+    expect(await (await rollbackCall(body)).json()).toEqual({ disabled: 0, enabledId: null, endedExperiments: [] })
     expect((await rowsFor(r1, r2, r3)).length).toBe(before + 2)
   })
 
@@ -310,8 +318,12 @@ describe("the v4.1 CLI's calls against the audit-writing server", () => {
 
     // `--resume`, then `--to` and `--embedded`.
     expect((await patch(r3, { enabled: true })).status).toBe(200)
-    expect(await (await rollbackCall({ ...key, to: r1 })).json()).toEqual({ disabled: 2, enabledId: r1 })
-    expect(await (await rollbackCall(key)).json()).toEqual({ disabled: 1, enabledId: null })
+    expect(await (await rollbackCall({ ...key, to: r1 })).json()).toEqual({
+      disabled: 2,
+      enabledId: r1,
+      endedExperiments: [],
+    })
+    expect(await (await rollbackCall(key)).json()).toEqual({ disabled: 1, enabledId: null, endedExperiments: [] })
     expect([(await state(r1)).enabled, (await state(r2)).enabled, (await state(r3)).enabled]).toEqual([0, 0, 0])
   })
 })

@@ -12,7 +12,19 @@ import type { DeviceEnv, Env } from './env'
 import { HttpError, badRequest, json, readJson } from './http'
 import { serverKeys } from './server-key'
 import {
+  endExperiment,
+  getExperiment,
+  listExperiments,
+  parseEndBody,
+  parseRaiseBody,
+  parseStartBody,
+  raiseExperiment,
+  startExperiment,
+} from './experiments'
+import {
   changeRelease,
+  experimentWords,
+  runningExperimentOn,
   isPercent,
   parseChannelKey,
   parseReleaseChange,
@@ -79,6 +91,13 @@ export async function createRelease(env: Env, request: Request, actor: string): 
     rolloutPercent = parsed
   }
 
+  // A stopped release is offered to no device, so it is safe at any time: the arms of an experiment are published so.
+  const stopped = form.get('stopped') === '1'
+  if (stopped && rawPercent !== null && rawPercent !== '') {
+    throw badRequest('stopped can not be combined with rolloutPercent')
+  }
+  const published = stopped ? 1 : rolloutPercent
+
   let manifest
   try {
     manifest = parseManifest(manifestText)
@@ -98,17 +117,34 @@ export async function createRelease(env: Env, request: Request, actor: string): 
   const existing = await env.DB.prepare('SELECT 1 AS found FROM releases WHERE id = ?').bind(manifest.id).first()
   if (existing) throw new HttpError('duplicate_release', 'a release with this id exists')
 
+  // A live release in front of a running experiment's arms would take their devices, so it is refused before the bundle is
+  // stored. The insert below checks again, for a Start that commits in between.
+  const channel = { appId: manifest.appId, platform: manifest.platform, channel: manifest.channel }
+  if (!stopped) {
+    const running = await runningExperimentOn(env.DB, channel, manifest.frameworkId)
+    if (running) throw publishRefused(running)
+  }
+
+  let storedHere = false
   if (!(await env.BUNDLES.head(manifest.bundle.sha256))) {
     await env.BUNDLES.put(manifest.bundle.sha256, bytes)
+    storedHere = true
   }
   const createdAt = new Date().toISOString()
+  let results: D1Result[]
   try {
     // The release and its `release.created` audit row commit together: a duplicate id writes neither.
-    await env.DB.batch([
+    results = await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO releases (id, app_id, platform, channel, framework_id, framework, manifest, signature,
            bundle_sha256, bundle_size, rollout_percent, enabled, message, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE ${
+           stopped
+             ? '1'
+             : `NOT EXISTS (SELECT 1 FROM experiments WHERE app_id = ? AND platform = ? AND channel = ?
+                  AND framework_id = ? AND state = 'running')`
+         }`,
       ).bind(
         manifest.id,
         manifest.appId,
@@ -121,14 +157,18 @@ export async function createRelease(env: Env, request: Request, actor: string): 
         signature,
         manifest.bundle.sha256,
         manifest.bundle.size,
-        rolloutPercent,
+        published,
+        stopped ? 0 : 1,
         manifest.message ?? null,
         createdAt,
+        ...(stopped ? [] : [manifest.appId, manifest.platform, manifest.channel, manifest.frameworkId]),
       ),
-      // The actor is who made the request: `admin-token`, `pat:<id>` or `svc:<id>`.
+      // The actor is who made the request: `admin-token`, `pat:<id>` or `svc:<id>`. It selects the release, so a
+      // refused insert writes no row.
       env.DB.prepare(
         `INSERT INTO audit (at, actor, action, target, detail)
-         SELECT ?, ?, 'release.created', id, json_object('percent', rollout_percent) FROM releases WHERE id = ?`,
+         SELECT ?, ?, 'release.created', id, json_object('percent', rollout_percent${stopped ? ", 'stopped', json('true')" : ''})
+         FROM releases WHERE id = ?`,
       ).bind(createdAt, actor, manifest.id),
     ])
   } catch (error) {
@@ -138,6 +178,18 @@ export async function createRelease(env: Env, request: Request, actor: string): 
     }
     throw error
   }
+  if (results[0]?.meta.changes === 0) {
+    // A Start committed since the read. Delete the bundle this request stored, unless a release uses it.
+    if (storedHere) {
+      const used = await env.DB.prepare('SELECT 1 AS found FROM releases WHERE bundle_sha256 = ? LIMIT 1')
+        .bind(manifest.bundle.sha256)
+        .first()
+      if (!used) await env.BUNDLES.delete(manifest.bundle.sha256)
+    }
+    const running = await runningExperimentOn(env.DB, channel, manifest.frameworkId)
+    if (running) throw publishRefused(running)
+    throw new HttpError('conflict', 'the release was not stored; try again')
+  }
   // Read the row back: the `releases_label_assign` trigger sets `label` after the insert. `RETURNING` would report the
   // values from before the trigger ran, so it would show no label.
   const row = await releaseById(env.DB, manifest.id)
@@ -145,16 +197,23 @@ export async function createRelease(env: Env, request: Request, actor: string): 
   return json({ release: toRelease(row) })
 }
 
+const publishRefused = (running: Parameters<typeof experimentWords>[0]): HttpError =>
+  new HttpError(
+    'experiment_running',
+    `${experimentWords(running)} is running on this framework id; publishing is refused until it ends. Publish with --stopped, or end the experiment first`,
+  )
+
 export async function listReleases(env: Env, url: URL): Promise<Response> {
   const appId = requireQuery(url, 'appId')
   const platform = requirePlatform(url)
   const channel = requireQuery(url, 'channel')
   const limit = intParam(url, 'limit', 20, 100)
   const { results } = await env.DB.prepare(
-    'SELECT * FROM releases WHERE app_id = ? AND platform = ? AND channel = ? ORDER BY seq DESC LIMIT ?',
+    `SELECT r.*, e.name AS experiment_name FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id
+     WHERE r.app_id = ? AND r.platform = ? AND r.channel = ? ORDER BY r.seq DESC LIMIT ?`,
   )
     .bind(appId, platform, channel, limit)
-    .all<ReleaseRow>()
+    .all<ReleaseRow & { experiment_name: string | null }>()
   return json({ releases: results.map(toRelease) })
 }
 
@@ -173,6 +232,44 @@ export async function rollback(env: Env, request: Request, actor: string): Promi
   // With no `to` this stops every enabled release, as the v4.1 CLI's `--embedded` expects.
   const result = await rollBack(env.DB, actor, new Date(), channel, to === undefined ? { embedded: true } : { to })
   return json(result)
+}
+
+// ---- Experiments (experiments.md, "Admin API"). The numbers come from the insights rows, so these carry metadata only.
+
+export async function adminListExperiments(env: Env, url: URL): Promise<Response> {
+  const platform = url.searchParams.get('platform')
+  if (platform !== null && platform !== 'ios' && platform !== 'android') {
+    throw badRequest('platform must be ios or android')
+  }
+  const experiments = await listExperiments(env.DB, {
+    appId: requireQuery(url, 'appId'),
+    channel: requireQuery(url, 'channel'),
+    ...(platform === null ? {} : { platform }),
+    ...(url.searchParams.get('name') ? { name: url.searchParams.get('name') as string } : {}),
+    running: url.searchParams.get('running') === '1',
+  })
+  return json({ experiments })
+}
+
+export async function adminGetExperiment(env: Env, id: string): Promise<Response> {
+  const experiment = await getExperiment(env.DB, id)
+  if (!experiment) throw new HttpError('experiment_not_found', 'no such experiment')
+  return json({ experiment })
+}
+
+export async function adminStartExperiment(env: Env, request: Request, actor: string): Promise<Response> {
+  const input = parseStartBody(await readJson(request, { requireJsonType: true }))
+  return json(await startExperiment(env.DB, actor, new Date(), input))
+}
+
+export async function adminRaiseExperiment(env: Env, request: Request, id: string, actor: string): Promise<Response> {
+  const percent = parseRaiseBody(await readJson(request, { requireJsonType: true }))
+  return json(await raiseExperiment(env.DB, actor, new Date(), id, percent))
+}
+
+export async function adminEndExperiment(env: Env, request: Request, id: string, actor: string): Promise<Response> {
+  const input = parseEndBody(await readJson(request, { requireJsonType: true }))
+  return json(await endExperiment(env.DB, actor, new Date(), id, input))
 }
 
 export async function listBinaries(env: Env, url: URL): Promise<Response> {

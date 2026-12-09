@@ -7,6 +7,13 @@ import { createAnnouncement, endAnnouncement, getAnnouncement, listAnnouncements
 import { eraseFeedback, exportFeedback, putProject, reply, screenshot } from './dash-feedback'
 import { getItem, listItems, updateItem } from './dash-items'
 import { createTarget, deleteTarget, listTargets, patchTarget, resendTarget, testTarget } from './dash-targets'
+import {
+  createExperiment,
+  endDashExperiment,
+  getDashExperiment,
+  listDashExperiments,
+  raiseDashExperiment,
+} from './dash-experiments'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
 import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
@@ -42,7 +49,7 @@ interface Route {
 /** What a v4.1 server, which has no `schema` in /v1/health, counts as. */
 const V41_SCHEMA = 2
 
-async function deviceWorker(env: ConsoleEnv): Promise<MeResponse['deviceWorker']> {
+export async function deviceWorker(env: ConsoleEnv): Promise<MeResponse['deviceWorker']> {
   // Docker has no device Worker to ask: one process serves both.
   if (!env.DEVICE) return null
   try {
@@ -174,6 +181,21 @@ export const ROUTES: Route[] = [
     pattern: /^\/v1\/dash\/alert-targets\/([^/]+)\/resend$/,
     action: 'owner.settings',
     handler: resendTarget,
+  },
+  { method: 'GET', pattern: /^\/v1\/dash\/experiments$/, action: 'read', handler: listDashExperiments },
+  { method: 'GET', pattern: /^\/v1\/dash\/experiments\/([^/]+)$/, action: 'read', handler: getDashExperiment },
+  { method: 'POST', pattern: /^\/v1\/dash\/experiments$/, action: 'release.act', handler: createExperiment },
+  {
+    method: 'POST',
+    pattern: /^\/v1\/dash\/experiments\/([^/]+)\/raise$/,
+    action: 'release.act',
+    handler: raiseDashExperiment,
+  },
+  {
+    method: 'POST',
+    pattern: /^\/v1\/dash\/experiments\/([^/]+)\/end$/,
+    action: 'release.act',
+    handler: endDashExperiment,
   },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },
