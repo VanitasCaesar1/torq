@@ -206,9 +206,9 @@ export const reply = (status: number, body: string) => async () => ({
 export const envelope = (answer: unknown) =>
   JSON.stringify({ answer: JSON.stringify(answer), sig: 's', statement: 't', statementSig: 'u' })
 
-/** A launch answer that offers `manifest`. */
-export function update(manifest: string) {
-  return { action: 'update', manifest, signature: 'sig', bundleUrl: '/v1/bundles/abc', eventsAccepted: true }
+/** A launch answer that offers `manifest`; `extra` adds fields such as `label` and `currentLabel`. */
+export function update(manifest: string, extra: Record<string, unknown> = {}) {
+  return { action: 'update', manifest, signature: 'sig', bundleUrl: '/v1/bundles/abc', eventsAccepted: true, ...extra }
 }
 
 /** A successful bundle download. */

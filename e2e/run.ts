@@ -433,16 +433,19 @@ async function updateControlScenario(platform: Platform): Promise<void> {
   await check('on-demand check stages an update', async () => {
     await d.coldLaunch({ check: false })
     assertEqual(d.updateState().status, 'idle', 'idle before any check')
+    assertEqual(d.updateState().currentLabel, null, 'the embedded bundle has no label')
     first = await d.checkForUpdate()
     assertEqual(first.actions, ['update'], 'one launch request, answered with the update')
     assert(first.result.status === 'ready', `result ${JSON.stringify(first.result)}`)
     const { createdAt } = first.result.update
-    assertEqual(first.result, { status: 'ready', update: { id, message, critical: false, createdAt } }, 'result')
+    const { label } = release
+    assertEqual(first.result, { status: 'ready', update: { id, message, critical: false, createdAt, label } }, 'result')
     assert(createdAt !== '', 'createdAt is the manifest text')
     assertEqual(d.state().pending?.id, id, 'native staged it')
     const state = d.updateState()
     assertEqual([state.status, state.pendingUpdate?.id, state.pendingRollback], ['ready', id, false], 'useTorq state')
     assert(typeof state.lastCheckedAt === 'number', 'lastCheckedAt is set')
+    assertEqual(state.currentLabel, null, 'a staged update is not the running one')
   })
 
   await check('a second check within the floor sends no request', async () => {
@@ -463,6 +466,7 @@ async function updateControlScenario(platform: Platform): Promise<void> {
     const rolled = await d.checkForUpdate()
     assertEqual(rolled, { result: { status: 'rolled-back' }, actions: ['rollBackToEmbedded'] }, 'result')
     const state = d.updateState()
+    assertEqual(d.updateState().currentLabel, release.label, 'the running update keeps its label in this runtime')
     assertEqual([state.status, state.pendingUpdate, state.pendingRollback], ['ready', null, true], 'useTorq state')
     const s = d.state()
     assertEqual([s.current, s.previous, s.pending], [null, null, null], 'native is back on the embedded bundle')

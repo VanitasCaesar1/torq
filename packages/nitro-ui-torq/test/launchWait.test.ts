@@ -57,9 +57,10 @@ describe('shouldWait', () => {
 })
 
 describe('onCheckEnd', () => {
+  const answered = { currentLabel: null, currentUpdateId: null }
   const outcomes: Record<string, LaunchOutcome> = {
-    none: { kind: 'none' },
-    sameAsRunning: { kind: 'sameAsRunning' },
+    none: { kind: 'none', ...answered },
+    sameAsRunning: { kind: 'sameAsRunning', ...answered },
     staged: {
       kind: 'staged',
       manifest: {
@@ -70,8 +71,10 @@ describe('onCheckEnd', () => {
         critical: false,
         requires: { classes: [], images: [] },
       },
+      label: null,
+      ...answered,
     },
-    rolledBack: { kind: 'rolledBack' },
+    rolledBack: { kind: 'rolledBack', ...answered },
     network: { kind: 'network' },
     failed: { kind: 'failed', detail: 'hash' },
   }

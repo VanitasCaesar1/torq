@@ -181,8 +181,9 @@ Torq.reload()
 | --- | --- |
 | `currentUpdateId` | The update this runtime runs, or `null` on the embedded bundle. |
 | `isEmbedded` | `currentUpdateId === null`. |
+| `currentLabel` | The label of the release this runtime runs, such as `13` for `v13`, or `null`. See [Show the version in a support screen](#show-the-version-in-a-support-screen). |
 | `status` | `'idle'`, `'checking'` while a check runs, `'ready'` while a restart would run something new, or `'error'` after a check that failed with nothing waiting. |
-| `pendingUpdate` | The update this runtime downloaded and staged, as `{ id, message?, critical, createdAt }`, or `null`. `message` is the release's `--message`; `createdAt` is the manifest's ISO 8601 time. `critical` is `true` when this update, or one it replaced in this runtime, was published with `--critical`. |
+| `pendingUpdate` | The update this runtime downloaded and staged, as `{ id, message?, critical, createdAt, label }`, or `null`. `message` is the release's `--message`; `createdAt` is the manifest's ISO 8601 time. `label` is the release's label, such as `13`, or `null` when the server gave none. `critical` is `true` when this update, or one it replaced in this runtime, was published with `--critical`. |
 | `pendingRollback` | `true` after the server told the device to go back to the embedded bundle while an update runs. The next restart runs the embedded bundle. |
 | `lastCheckedAt` | Epoch milliseconds when the last check finished, or `null` before the first. |
 
@@ -191,6 +192,33 @@ Torq.reload()
 `Torq.reload()` calls NitroUI's `Application.reloadRuntime()`, with one rule: if the running bundle is an update on its first run, `Torq.reload()` waits until Torq marks that update healthy (within 5 seconds), then restarts. Restarting before the mark would make the next launch count the update as failed, and a restart that does not wait can send a failing next update back past the one that was running. If the update fails its first 5 seconds instead, Torq reloads into the previous good bundle itself. A runtime restarts at most once: a second call while a restart is scheduled does nothing.
 
 `Torq.reportError(error)` is described [above](#report-errors-from-your-error-boundaries).
+
+### Show the version in a support screen
+
+Every release has a label, counted per app, platform and channel: `v1`, `v2`, and so on. `useTorq().currentLabel` is the label of the release this runtime runs, so a person reading it out to support can name the update:
+
+```tsx
+import { Text } from 'react-native'
+import { useTorq } from 'nitro-ui-torq'
+
+function VersionLine() {
+  const { isEmbedded, currentLabel, pendingUpdate } = useTorq()
+  const update = isEmbedded || currentLabel === null ? '' : `, update v${currentLabel}`
+  const waiting = pendingUpdate?.label ? ` (v${pendingUpdate.label} is ready)` : ''
+  return <Text>{`Version 2.4.0${update}${waiting}`}</Text>
+}
+```
+
+`currentLabel` is `null` when:
+
+- the app runs the embedded bundle, which has no release;
+- your server is older than 0.4 and does not number releases (run `torq deploy`);
+- this runtime has not had an answer yet: the launch check goes out after the first render, and in an update's first run `waitOnLaunch` does not wait for it;
+- the server does not know the release for this app, platform, channel and framework.
+
+`currentLabel` belongs to the release that runs, not the one that waits. After an update stages, a later check names the staged release, so Torq ignores that answer for `currentLabel` and keeps the value it has. `pendingUpdate.label` is the label of the update that waits, or `null` when the server gave none. After the restart, `pendingUpdate` is `null`, and `currentLabel` becomes that label once the new runtime's launch check is answered.
+
+The label arrives in the signed launch answer. An app whose binary checks signed answers reads it only from an answer that passed the check, so a proxy cannot show a false label. Nothing is stored on the device: it needs only the new JavaScript, so apps built with 0.2.x and 0.3.x get it from an update.
 
 ## Control updates from the app
 

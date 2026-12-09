@@ -191,20 +191,42 @@ function hasSignedLaunch(native: TorqNative): boolean {
   }
 }
 
+/**
+ * What an outcome that has an answer says about the running release. `currentUpdateId` is the id the request named,
+ * `pending ?? current`, so it is the running release only when nothing was staged in this runtime.
+ */
+export interface AnswerInfo {
+  /** The answer's `currentLabel` when it is a positive whole number, else null. */
+  currentLabel: number | null
+  /** The `currentUpdateId` the request carried. */
+  currentUpdateId: string | null
+}
+
 /** What one launch check did. The update store turns it into the app's `CheckResult`. */
 export type LaunchOutcome =
-  | { kind: 'none' }
+  | ({ kind: 'none' } & AnswerInfo)
   /** `update` for the running id: native cleared `pending`. */
-  | { kind: 'sameAsRunning' }
-  /** This check's `stageUpdate` returned ''. */
-  | { kind: 'staged'; manifest: ParsedManifest }
-  | { kind: 'rolledBack' }
-  /** The request or a download did not complete, or the download got an error status. */
-  | { kind: 'network' }
-  /** Anything else that went wrong. `detail` names the step, for logs only. */
-  | { kind: 'failed'; detail: string }
+  | ({ kind: 'sameAsRunning' } & AnswerInfo)
+  /** This check's `stageUpdate` returned ''. `label` is the offered release's label, or null. */
+  | ({ kind: 'staged'; manifest: ParsedManifest; label: number | null } & AnswerInfo)
+  | ({ kind: 'rolledBack' } & AnswerInfo)
+  /**
+   * The request or a download did not complete, or the download got an error status. A failed download came after an
+   * answer, so it carries the answer's fields; a failed request has none.
+   */
+  | ({ kind: 'network'; label?: number | null } & Partial<AnswerInfo>)
+  /**
+   * Anything else that went wrong. `detail` names the step, for logs only. A failure after the answer was read also
+   * carries the answer's fields, and `label` when the answer offered an update.
+   */
+  | ({ kind: 'failed'; detail: string; label?: number | null } & Partial<AnswerInfo>)
 
-const failed = (detail: string): LaunchOutcome => ({ kind: 'failed', detail })
+const failed = (detail: string) => ({ kind: 'failed' as const, detail })
+
+/** A label as the SDK keeps it: a positive whole number, else null. A value of another kind is never an error. */
+function readLabel(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+}
 
 /**
  * Queues `active`, sends the launch request and applies its answer. It never rejects and never blocks a launch: what
@@ -302,14 +324,28 @@ export async function runLaunchCheck(options: LaunchCheckOptions): Promise<Launc
     }
     if (typeof answer !== 'object' || answer === null) return failed('answer')
 
-    if (answer.eventsAccepted) dropSent()
-    storeAnnouncements(options, answer)
-    if (answer.action === 'rollBackToEmbedded') {
-      native.resetToEmbedded()
-      return { kind: 'rolledBack' }
+    // From here on the answer is read, and every outcome says what it told about the running release.
+    const info: AnswerInfo = {
+      currentLabel: readLabel(answer.currentLabel),
+      currentUpdateId: fields.currentUpdateId as string | null,
     }
-    if (answer.action === 'update') return await stageOffered(options, state, server, answer)
-    return { kind: 'none' }
+    const label = answer.action === 'update' ? readLabel(answer.label) : null
+    try {
+      if (answer.eventsAccepted) dropSent()
+      storeAnnouncements(options, answer)
+      if (answer.action === 'rollBackToEmbedded') {
+        native.resetToEmbedded()
+        return { kind: 'rolledBack', ...info }
+      }
+      if (answer.action === 'update') return { ...(await stageOffered(options, state, server, answer, label)), ...info }
+      return { kind: 'none', ...info }
+    } catch (error) {
+      return {
+        ...(error instanceof NetworkFailure ? { kind: 'network' as const } : failed('unexpected')),
+        label,
+        ...info,
+      }
+    }
   } catch (error) {
     // Network and server errors never block a launch.
     return error instanceof NetworkFailure ? { kind: 'network' } : failed('unexpected')
@@ -332,21 +368,29 @@ function storeAnnouncements(options: LaunchCheckOptions, answer: LaunchResponse)
   }
 }
 
+/** What `stageOffered` decides: a `LaunchOutcome` without the answer's own fields, which the caller adds. */
+type StagingOutcome =
+  | { kind: 'sameAsRunning' }
+  | { kind: 'staged'; manifest: ParsedManifest; label: number | null }
+  | { kind: 'network'; label: number | null }
+  | { kind: 'failed'; detail: string; label: number | null }
+
 async function stageOffered(
   options: LaunchCheckOptions,
   state: TorqState,
   server: string,
   answer: Extract<LaunchResponse, { action: 'update' }>,
-): Promise<LaunchOutcome> {
+  label: number | null,
+): Promise<StagingOutcome> {
   const { native } = options
   const manifest = parseManifest(answer.manifest)
   if (manifest === null) {
     native.rejectUpdate(answer.manifest, 'invalid')
-    return failed('invalid')
+    return { ...failed('invalid'), label }
   }
   if (manifest.id === state.current?.id) {
     const reason = stage(options, answer, new ArrayBuffer(0))
-    return reason === '' ? { kind: 'sameAsRunning' } : failed(`staging:${reason}`)
+    return reason === '' ? { kind: 'sameAsRunning' } : { ...failed(`staging:${reason}`), label }
   }
   const compatible =
     manifest.frameworkId === options.frameworkId &&
@@ -355,7 +399,7 @@ async function stageOffered(
     manifest.requires.images.every(options.hasImage)
   if (!compatible) {
     native.rejectUpdate(answer.manifest, 'incompatible')
-    return failed('incompatible')
+    return { ...failed('incompatible'), label }
   }
   const download = await fetchWithTimeout(
     options,
@@ -367,9 +411,9 @@ async function stageOffered(
     }),
   )
   // torq.md counts an error status on the download as a network error.
-  if (download.bundle === null) return { kind: 'network' }
+  if (download.bundle === null) return { kind: 'network', label }
   const reason = stage(options, answer, download.bundle)
-  return reason === '' ? { kind: 'staged', manifest } : failed(`staging:${reason}`)
+  return reason === '' ? { kind: 'staged', manifest, label } : { ...failed(`staging:${reason}`), label }
 }
 
 /** Native `stageUpdate`: '' when it staged, otherwise the reason. A throw is the reason `threw`. */

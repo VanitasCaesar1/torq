@@ -11,6 +11,8 @@ export interface PendingUpdate {
   critical: boolean
   /** The manifest's `createdAt`, ISO 8601 text as signed. */
   createdAt: string
+  /** The release's label, such as 13 for `v13`, from the answer that offered it. Null when the server gave none. */
+  label: number | null
 }
 
 export type CheckResult =
@@ -27,6 +29,11 @@ export interface UpdateSnapshot {
   pendingRollback: boolean
   /** Epoch milliseconds when the last check finished, or null before the first. */
   lastCheckedAt: number | null
+  /**
+   * The label of the release this runtime runs, such as 13 for `v13`. Null on the embedded bundle, with a server that
+   * has no labels, and until this runtime's first answered check.
+   */
+  currentLabel: number | null
 }
 
 export interface UpdateStore {
@@ -85,9 +92,16 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
   let pendingRollback = false
   let lastError = false
   let lastCheckedAt: number | null = null
+  let currentLabel: number | null = null
   let last: { result: CheckResult; at: number } | null = null
   let lastOutcome: LaunchOutcome | null = null
-  let snapshot: UpdateSnapshot = { status: 'idle', pendingUpdate: null, pendingRollback: false, lastCheckedAt: null }
+  let snapshot: UpdateSnapshot = {
+    status: 'idle',
+    pendingUpdate: null,
+    pendingRollback: false,
+    lastCheckedAt: null,
+    currentLabel: null,
+  }
 
   function status(): TorqStatus {
     if (running) return 'checking'
@@ -96,12 +110,13 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
   }
 
   function publish(): void {
-    const next: UpdateSnapshot = { status: status(), pendingUpdate, pendingRollback, lastCheckedAt }
+    const next: UpdateSnapshot = { status: status(), pendingUpdate, pendingRollback, lastCheckedAt, currentLabel }
     if (
       next.status === snapshot.status &&
       next.pendingUpdate === snapshot.pendingUpdate &&
       next.pendingRollback === snapshot.pendingRollback &&
-      next.lastCheckedAt === snapshot.lastCheckedAt
+      next.lastCheckedAt === snapshot.lastCheckedAt &&
+      next.currentLabel === snapshot.currentLabel
     )
       return
     snapshot = next
@@ -130,6 +145,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
           ...(message === undefined ? {} : { message }),
           critical: criticalStaged,
           createdAt,
+          label: outcome.label,
         }
         staged = update
         // The next runtime start runs this update, not the embedded bundle a rollback asked for.
@@ -157,6 +173,16 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     }
   }
 
+  /**
+   * `currentLabel` describes the release this runtime runs. An answer names the running release only when the request
+   * did: after an update staged in this runtime the request names the staged one, and that answer is ignored. The
+   * embedded bundle has no id, so the request's `null` never matches and the label stays null.
+   */
+  function syncCurrentLabel(outcome: LaunchOutcome): void {
+    if (outcome.currentLabel === undefined || outcome.currentUpdateId !== deps.runningUpdateId) return
+    currentLabel = outcome.currentLabel
+  }
+
   async function run(): Promise<CheckResult> {
     running = true
     publish()
@@ -166,6 +192,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     } catch {
       outcome = { kind: 'failed', detail: 'unexpected' }
     }
+    syncCurrentLabel(outcome)
     const result = apply(outcome)
     lastOutcome = outcome
     running = false
