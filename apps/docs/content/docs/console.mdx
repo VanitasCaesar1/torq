@@ -56,6 +56,16 @@ A release published today has no count yet: no device has reported it on a compl
 
 The charts show downloads, healthy first launches, active devices and the failure rate. Pick 7, 14, 30 or 90 days; the page opens on 7, and the address keeps your choice. Days are UTC. The last two days are drawn dashed on a hatched band labelled **Still arriving**: devices report late, so those counts keep growing. Hover or tap a day to see its numbers, and press **Show as table** to read them as text.
 
+## Experiments
+
+An [experiment](/docs/experiments) runs two or three releases side by side. The console shows one in three places.
+
+- **The channel page.** While an experiment runs, a row above the release table reads "Experiment checkout · Running · 20% · v21 50% / v22 50%", with its state badge, and links to the Experiment screen. Ended experiments are under **Past experiments**: name, dates and outcome ("Winner v22" or "No winner"). Each arm carries an **Arm of checkout** tag wherever a release row appears, and a running arm has no rollout action, because the experiment sets its percent.
+- **Start experiment….** In the channel's actions. The dialog lists the channel's stopped releases that no device has run, each with a weight field (an even split, with the remainder on the first), and a percent field (100 by default). It shows the same warning as the CLI when a store build was first seen between the arms' publish times. Start and Raise need the device Worker to be on 0.4.1: otherwise the console says "The device Worker is older than this console. Run `torq deploy` first."
+- **The Experiment screen.** The header has the name, the state badge, a rollout meter for the percent, and "Devices outside the experiment run v20". **Raise…** takes a percent above the current one. **End experiment…** opens a list of the arms and **No winner**. A paused or stopped arm is disabled with the reason. A sentence says what will happen: "v22 takes over v21's devices and stays at 20%. Raise it from its Release page." or "Both arms are stopped. Their devices go back to v20." Under the header, one panel has a column per arm: launches, failure rate with its interval, JavaScript errors per 1,000 active device-days and `not_marked`. The verdict lines and the split check's message follow, and a chart shows one line per arm. See [Read the verdict](/docs/experiments#read-the-verdict).
+
+A release page's **Compare…** and the Compare screen are described in [Insights](/docs/insights#compare-two-releases).
+
 ## Chart events
 
 Changes to the release appear above the charts as small marks on the day they happened: a rollout raised, a pause, an unpause, a stop, a re-enable, a rollback, an alert opened or resolved. The marks come from the audit log, so a change made from the console, the CLI or a check shows the same way. Marks that sit close together merge into a count. Hover one to see what changed, who did it and when. The tooltip lists up to five events and says how many more there are.
@@ -85,7 +95,7 @@ Every action opens a dialog (a sheet from the bottom on a phone) that says what 
 | Unpause rollout | Lets new devices get the release again. The dialog opens on **Cancel**. When an alert is open it says so, and when the failure-rate check paused the release it says that the check won't pause it again. |
 | Stop release | Turns the release off. Devices move off it on their next launch, to the next release they qualify for or to the bundle in the store build. |
 | Re-enable release | Turns a stopped release back on at its stored percentage. Re-enabling a paused release also unpauses it. |
-| Roll back | Stops the newest release, or makes a specific release live, or sends every device back to the store build. Nothing is chosen at first and the button stays off until you choose. Stopping the newest release stops the one the button names, even if a newer release is published while the dialog is open. |
+| Roll back | Stops the newest release, or makes a specific release live, or sends every device back to the store build. Nothing is chosen at first and the button stays off until you choose. Stopping the newest release stops the one the button names, even if a newer release is published while the dialog is open. When the newest enabled release is an arm of a running experiment, the first option reads **Stop experiment checkout (v21, v22)**, its confirmation says "Stops v21 and v22 and ends experiment checkout. Their devices go back to v20.", and it ends the experiment with no winner. The other two options name the experiments they will end. |
 
 ### The estimates
 

@@ -6,6 +6,7 @@
     "publishing",
     "framework-pin",
     "rollouts-and-rollbacks",
+    "experiments",
     "insights",
     "console",
     "checks-and-notifications",

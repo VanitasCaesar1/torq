@@ -24,6 +24,8 @@ A device is in a release's rollout when a stable hash of its install id and the 
 | `torq rollout <id> --stop` | Stop the release. |
 | `torq rollout <id> --resume` | Re-enable a stopped release. |
 
+An arm of a running [experiment](/docs/experiments) has its percent set by the experiment. `torq rollout <arm> --percent n` is refused for it (`experiment_arm`); raise the experiment with `torq experiment raise` instead.
+
 ## Pause or stop
 
 A release is live, paused or stopped. `torq releases` shows the state.
@@ -38,7 +40,7 @@ Pause is for holding a rollout while you look at the numbers. Nothing is taken a
 
 - A rollout raise works in every state. It does not unpause: while the release is paused, the new percentage applies once you unpause.
 - `--pause` on a paused release and `--unpause` on a live one change nothing. `--pause` on a stopped release is refused (`conflict`); re-enable it first.
-- `--resume` makes a stopped or paused release live.
+- `--resume` makes a stopped or paused release live. It is refused (`experiment_running`) when a running [experiment](/docs/experiments) on the release's framework id has an arm older than it, because the release would take the arms' devices.
 - A stopped release that was paused stays marked as paused, but the mark has no effect.
 
 ## Roll back
@@ -55,6 +57,8 @@ bunx torq rollback --platform ios --embedded
 | `torq rollback` | Disables the newest enabled release. Devices go to the next eligible release, or to the embedded bundle if there is none. |
 | `torq rollback --to <id>` | Disables every release newer than `<id>`, paused or not, and makes `<id>` live (enabled and not paused). `<id>` can be a label such as `v12`. The release keeps its label: a rollback makes no new one. |
 | `torq rollback --embedded` | Disables every release on the channel and platform. Every device goes to the embedded bundle. |
+
+When the newest enabled release is a running arm of an [experiment](/docs/experiments), plain `torq rollback` ends the experiment with no winner instead: every arm stops and the devices go back to the release they ran before, in one request. `--to` and `--embedded` also end every running experiment they would overshadow, and the output lists them. `--to` a running arm is refused (`experiment_arm`). See [Roll back during an experiment](/docs/experiments#roll-back-during-an-experiment).
 
 `--platform` is required. `--channel` defaults to the one in `torq.json`. A label is looked up among the newest 100 releases of that platform and channel. If the release is older, the command says so and asks for the id. If the server is older than 0.4, it says to run `torq deploy`.
 
@@ -73,6 +77,7 @@ Your server records every release it receives, and every change to one, in an au
 | Pause, unpause | `release.paused`, `release.unpaused`, with the rollout percentage at the time |
 | Stop | `release.stopped` |
 | Re-enable | `release.enabled`, with the rollout percentage at the time |
+| Start, raise or end an experiment | `experiment.started`, `experiment.raised`, `experiment.ended`, on the experiment. Each arm also gets its own `release.enabled`, `release.rollout` or `release.stopped` entry. |
 | Roll back | `release.rollback` on each release it stops, and on the release it makes live. Each says which release you rolled back to, or `embedded`, and whether it stopped or enabled that release. |
 
 Only changes are logged. Raising to the percentage a release already has, pausing a paused release or stopping a stopped one writes no entry, and neither does a request the server refuses. A request that changes several things at once, such as `torq rollback --to`, writes one entry for each release it changes.

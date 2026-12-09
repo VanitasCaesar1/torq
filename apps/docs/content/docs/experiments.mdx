@@ -1,0 +1,210 @@
+---
+title: Experiments
+description: "Run two or three versions of your JavaScript side by side on a fixed share of devices, and pick one."
+---
+
+An experiment starts two or three releases together, each on its own share of devices, and counts launches and failures for each. Use one when you have two ways to build something, or a refactor you want to check against the current code, and you want to compare them on real devices before everyone gets one.
+
+Torq measures launches and failures. For conversion, retention or revenue, send the release label with your own analytics events and split by it (see [Split your own analytics by arm](#split-your-own-analytics-by-arm)).
+
+An experiment needs a server and CLI at 0.4.1 or later. Run `torq deploy` first: the device Worker must be upgraded before you start one. Nothing changes for a deployment that never starts an experiment.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| Arm | One release in the experiment. It keeps its id and its label. |
+| Control | An arm built from the code devices run now, published again so it reaches devices the same way the other arms do. Torq stores no flag for it; the word is for you. |
+| Split | The arms' weights, such as `50,50`: whole numbers from 1 that add up to 100. |
+| Percent | The share of the channel's devices that are in the experiment at all. It only goes up. |
+| Outside release | What devices outside the experiment run: the previous release of the first arm (skipping the other arms), or the embedded bundle. |
+
+## Walk through one
+
+Your `production` iOS channel runs `v20`. The new checkout screen is on a branch.
+
+### 1. Publish the arms stopped
+
+```sh
+git checkout main
+bunx torq publish --platform ios --stopped
+git checkout checkout-redesign
+bunx torq publish --platform ios --stopped
+```
+
+`--stopped` stores the release switched off, so no device is offered it. It is safe to do at any time. Each one gets a label: the first is `v21`, the code on `main` (the control), and the second is `v22`. Publish all the arms before you start, and publish the control from the code devices run now.
+
+### 2. Start the experiment
+
+```sh
+bunx torq experiment start checkout --platform ios --arms v21,v22 --split 50,50 --percent 20
+```
+
+About 10% of iOS devices get `v21`, 10% get `v22`, and the other 80% stay on `v20`. Without `--split` the arms get an even split, with the remainder on the first. Without `--percent` the experiment covers every device. Start puts all the arms live in one step. It refuses (`experiment_arms`) unless every arm:
+
+- is stopped, is not in another experiment, and has never been run by a device (publish it again as a new release if it has);
+- is on the same app, platform, channel and framework id as the others, and agrees with them on `--critical`;
+- is not older than a live release on that framework id, which would take the arms' devices first.
+
+It also refuses (`experiment_running`) when an experiment is already running on that framework id, or a running experiment on the channel has that name. A name is 1 to 40 characters of `a-z`, `0-9` and `-`.
+
+If a store build was first seen between the arms' publish times, Start prints a warning, such as "Store build 2.3.0 was first seen after v21 was published: its devices can get v22 but not v21. The split check will show the skew." See [Limits](#limits).
+
+### 3. Watch it
+
+```sh
+bunx torq experiment status checkout --platform ios
+```
+
+It shows the arms side by side, names the outside release (`v20`) and prints a verdict line, `v22` against `v21`, plus the split check. `torq experiment list --platform ios` lists the channel's experiments, newest first. `--json` on `status` prints the same data for scripts.
+
+If `v22` throws at start, each device that ran it rolls back on its own to `v20`, never to `v21`. If the `failure_rate` check has auto-pause on, it pauses `v22`. Pausing or stopping one arm is allowed, with `torq rollout v22 --pause` or `--stop`. Devices assigned to it that do not have it yet run what they would run outside the experiment, and its share is not given to the other arm, which would move devices between arms. A paused arm cannot be the winner.
+
+### 4. Raise it, or end it
+
+```sh
+bunx torq experiment raise checkout --platform ios --percent 50
+bunx torq experiment end checkout --platform ios --winner v22
+bunx torq experiment end checkout --platform ios --none
+```
+
+`end` takes exactly one of `--winner` and `--none`. See [Raise](#raise-the-percent) and [End](#end-an-experiment).
+
+### 5. If something goes wrong
+
+```sh
+bunx torq rollback --platform ios
+```
+
+When the newest release is an arm, rollback ends the experiment. See [Roll back during an experiment](#roll-back-during-an-experiment).
+
+## Raise the percent
+
+`torq experiment raise <name|id> --percent n` raises the experiment's percent and every arm's rollout percent with it, paused and stopped arms included, so an arm you resume later is not behind. A lower percent is refused (`rollout_decrease`). The same percent changes nothing. You cannot change the weights after the start.
+
+`torq rollout v21 --percent 30` on a running arm is refused (`experiment_arm`): "v21 is an arm of experiment checkout. Raise the experiment instead."
+
+## How devices are picked
+
+Each experiment has its own random id. A device's install id and that id give one hash. Part of the hash decides whether the device is in the experiment (it is when the part is below the percent), and another part decides which arm.
+
+- A device keeps its arm across launches.
+- Raising the percent adds devices to every arm in proportion and moves none from one arm to another.
+- A new experiment draws again, so the same devices are not always in the first arm.
+- A reinstall is a new install id, so it draws again and may land in another arm.
+- A device that fails its arm in the first 5 seconds rolls back and runs what it would run outside the experiment, never another arm. It never retries that arm.
+
+## Why a control arm
+
+Arms that start together reach the same kind of devices at the same time: people updating from what they run now. The outside release does not. While a new release rolls out, the old one gets first launches only from fresh installs, which have no saved data, and a fresh install fails differently from an update. A difference between an arm and the outside release can come from that, not from your code.
+
+So Torq compares arms with each other, shows no numbers for the outside release on the experiment, and names it instead. To test a change against the current code, publish the current code again as an arm and make it the first one. With three arms, each later arm is compared with the first. To see the outside release's numbers anyway, use [Compare two releases](/docs/insights#compare-two-releases), which notes the caveat.
+
+## End an experiment
+
+**With a winner.** `torq experiment end checkout --platform ios --winner v22` stops every other arm. At their next launch, the devices that ran them get the winner, and the winner keeps its percent: it covers 20% of the channel, as the experiment did, and devices outside stay outside. It does not jump to 100%. Raise it like any rollout:
+
+```sh
+bunx torq rollout v22 --platform ios --percent 100
+```
+
+The winner must be an arm that is live and not paused (`experiment_winner`). To pick a paused arm, unpause it first.
+
+**With no winner.** `--none` stops every arm, and every device in the experiment goes back to the outside release at its next launch. The command says where: "Stops v21 and v22 and ends experiment checkout. Their devices go back to v20."
+
+After either end, a stopped arm is an ordinary stopped release. If you resume it or roll back to it later, it is tested at its own rollout percent like any release, not limited to its old slice. An ended experiment keeps its numbers: `torq experiment status` and `list` still show it, and a name used again means the newest experiment with that name. You can also use an id.
+
+## Roll back during an experiment
+
+`torq rollback --platform ios` stops the newest enabled release. When that release is a running arm, it ends the experiment with no winner instead, in one request, and prints what it did. The person on call does not need to know an experiment was running. The console's **Roll back…** does the same with its first option, and its confirmation says what will happen.
+
+`--to <id>` and `--embedded` also end every running experiment on the channel they would overshadow: all of its arms stop. The answer lists them. `--to` a running arm is refused (`experiment_arm`): "v21 is an arm of experiment checkout. To keep it, end the experiment with v21 as the winner."
+
+## Read the verdict
+
+```text
+v22 fails more often than v21: 5.7 points higher.
+v22 fails less often than v21: 1.2 points lower.
+No clear difference between v22 and v21.
+Too few launches on v21 to compare (12 of 20).
+```
+
+The verdict is about failure rate only. It compares each arm's 95% interval with the other's: "more often" or "less often" means the two intervals do not overlap. With fewer than 20 launches on either side it says too few. JavaScript errors are shown per 1,000 active device-days and get no verdict, because they count events, not devices, and your own `Torq.reportError` calls add to them.
+
+Numbers cover the days from the one the experiment started (at most the last 90) to today, or to the day it ended. Today's partial day counts, so a new experiment shows numbers in its first hour. Nothing acts on the verdict: Torq never stops an arm for it, because a fixed 95% rule checked many times reports a difference by chance more often than 1 time in 20. The per-release `failure_rate` auto-pause still applies to each arm.
+
+### The split check
+
+Torq also tests whether the arms' downloads match the weights. A bad arm loses devices to rollback, which is a result, so the test counts downloads, not launches. If the split looks uneven, the screen says so and shows no verdict until you look: "The split looks uneven: v21 has 61% of downloads for a 50% weight. A store build first seen during the experiment can cause this." When the check does not run, it says why and still shows the verdict.
+
+| Message | Why |
+| --- | --- |
+| Split check not run: v22 is paused. | An arm is paused. |
+| Split check not run: v22 is stopped. | An arm is stopped while the experiment runs. |
+| Split check not run: too few downloads yet. | An arm is expected to have fewer than 8 downloads. |
+| (nothing) | The experiment has ended. |
+
+## How many launches you need
+
+An arm needs enough launches before the two intervals can separate. Roughly:
+
+| Failure rates compared | Launches per arm |
+| --- | --- |
+| 1% against 3% | about 650 |
+| 1% against 2% | about 2,200 |
+
+A small app may never get there. "No clear difference" then means: decide by your own metrics.
+
+## Split your own analytics by arm
+
+`useTorq().currentLabel` is the label of the release the app runs, such as `22` for `v22`. Send it with your events and split by it:
+
+```tsx
+import { useTorq } from 'nitro-ui-torq'
+
+function useTrack() {
+  const { currentLabel } = useTorq()
+  return (event: string, props: Record<string, unknown> = {}) =>
+    analytics.track(event, { ...props, torqLabel: currentLabel })
+}
+```
+
+`currentLabel` is `null` on the embedded bundle and until the runtime's first answered check, so keep `null` as its own group. See [Show the version in a support screen](/docs/client-setup#show-the-version-in-a-support-screen).
+
+## CI while an experiment runs
+
+While an experiment runs, `torq publish` for its framework id is refused with `experiment_running`, and nothing is stored. A pipeline that publishes from `main` on every merge needs to skip that platform. `torq publish --check --json` reports it: each platform's entry has `experiment`, which is `{ "name": "checkout", "arms": ["v21", "v22"] }` while an experiment runs on its framework id and `null` otherwise. `ota` keeps its meaning, and the exit code is unchanged: a running experiment is not an error. Without `--json`, the text output has a line such as `ios: experiment checkout is running (v21, v22); publishing is refused until it ends.`
+
+Publish each platform whose entry has `ota: true` and `experiment: null`, and print a notice for the rest:
+
+```sh
+set +e
+bunx torq publish --check --json > check.json
+code=$?
+set -e
+if [ "$code" != 0 ]; then exit 1; fi   # 10 needs a store build; handle it as in Publishing
+
+node -e '
+  const { platforms } = JSON.parse(require("fs").readFileSync("check.json", "utf8"))
+  for (const p of platforms) {
+    if (p.ota && p.experiment === null) console.log(p.platform)
+    else if (p.experiment) console.error(`::notice::${p.platform} skipped: experiment ${p.experiment.name} is running`)
+  }
+' | while read -r platform; do
+  bunx torq publish --platform "$platform"
+done
+```
+
+The `::notice::` lines show in GitHub Actions; print whatever your CI reads. A job that runs `torq publish` without reading `--json` fails with `experiment_running`, which names the experiment. To publish over an experiment, end it first (`torq experiment end --none`). A CLI older than 0.4.1 does not know about experiments: its publish is refused the same way, and plain `torq rollback` stops only the newest arm and leaves the experiment running on the others. Update the CLI everywhere before you start an experiment. The console's **Roll back…** always ends it.
+
+## Limits
+
+- **Two or three arms.** More arms need more launches each before any verdict.
+- **One running experiment per app, platform, channel and framework id.** iOS and Android are separate experiments, and a hotfix for another store build (another framework id) on the same channel is not blocked.
+- **No other release can go live in front of the arms.** Publishing live, resuming a release that would sit in front of them, and `rollback --to` a running arm are refused with `experiment_running` or `experiment_arm`.
+- **Reinstalls draw again.** A reinstall is a new install id, so it may land in another arm.
+- **Store builds first seen during an experiment.** A binary only gets releases created after Torq first saw it. One first seen between two arms' publish times sees only the later arms, so the split is skewed (the split check shows it). One first seen after the last arm was published sees no arm and never gets the winner. Publish all arms first, and do not ship a store build while an experiment runs.
+- **Small apps.** See [How many launches you need](#how-many-launches-you-need).
+- **No targeting, no business metrics, no changing the split.** An arm cannot change its weight, and the percent cannot go down.
+- **Deploy order.** Run `torq deploy` before you start one: the device Worker must be on 0.4.1. A CLI with an older server stops with "This server is too old for experiments. Run `torq deploy` to upgrade it, then try again." In the console, Start and Raise refuse with `conflict` when the device Worker is older: "The device Worker is older than this console. Run `torq deploy` first."
+- **End every experiment before deploying an older version.** A 0.4.0 Worker tests each arm as an ordinary rollout, so at 100% every device gets the newest arm.

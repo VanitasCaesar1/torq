@@ -80,12 +80,15 @@ The CLI signs only the key in your local `.torq/server-key.pub`. It never signs 
 ```text
 torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
              [--message <m>] [--critical] [--force] [--dry-run]
+torq publish --stopped [--platform ios|android|all] [--channel <c>] [--message <m>] [--critical]
 torq publish --check [--platform ios|android|all] [--channel <c>] [--json]
 ```
 
 Builds, signs and uploads an update. See [Publishing](/docs/publishing). For each platform it prints one line, such as `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`: the label, then the full release id in parentheses. A server older than 0.4 sends no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
 
 `--check` publishes nothing and never reads the private key. It exits 0 when every platform can take the code as an update, 10 when a platform needs a store build (no device has reported its framework id), and 1 when it could not answer. `--json` prints one object with `result`, `platforms` and `error`. `--rollout`, `--message` and `--critical` are ignored with it; `--force` and `--dry-run` are refused. See [Check before you publish](/docs/publishing#check-before-you-publish).
+
+`--stopped` stores the release switched off, offered to no device, for use as an arm of an [experiment](/docs/experiments). It cannot be combined with `--rollout` (exit 1), and a server older than 0.4.1 stops it before the upload. While an experiment runs on a framework id, a live publish for it is refused with `experiment_running`. See [Stopped releases and experiments](/docs/publishing#stopped-releases-and-experiments). With `--check`, each platform entry also has `experiment`: `{ name, arms }` or `null`.
 
 `--critical` marks the release as critical in its signed manifest (see [Critical releases](/docs/publishing#critical-releases)). It needs a server upgraded with `torq deploy`: an older server refuses the upload, and the CLI says so. `--dry-run` prints `critical: yes` for each platform when it is set.
 
@@ -136,7 +139,38 @@ Name the release by its id or by its label, such as `v13`. A label is counted pe
 torq rollback --platform ios|android [--channel <c>] [--to <releaseId|vN> | --embedded]
 ```
 
-With no flag, disables the newest enabled release. `--to` makes that release the newest enabled one; it takes an id or a label such as `v12`, found in `--platform` and `--channel`. `--embedded` disables every release on the channel and platform.
+With no flag, disables the newest enabled release. When that release is a running arm of an [experiment](/docs/experiments), it ends the experiment with no winner instead, and prints "Stops v21 and v22 and ends experiment checkout. Their devices go back to v20." `--to` makes that release the newest enabled one; it takes an id or a label such as `v12`, found in `--platform` and `--channel`. `--embedded` disables every release on the channel and platform. Both of those also end every running experiment they would overshadow, and print which. `--to` a running arm is refused with `experiment_arm`.
+
+### torq experiment
+
+```text
+torq experiment list [--platform ios|android] [--channel <c>]
+torq experiment status <name|id> --platform ios|android [--channel <c>] [--json]
+torq experiment start <name> --platform ios|android --arms <a>,<b>[,<c>] [--split 50,50] [--percent <1-100>] [--channel <c>]
+torq experiment raise <name|id> --platform ios|android --percent <n> [--channel <c>]
+torq experiment end <name|id> --platform ios|android (--winner <arm> | --none) [--channel <c>]
+```
+
+Runs and reads [experiments](/docs/experiments). `--channel` defaults to the one in `torq.json`. They need a server at 0.4.1 or later; an older one stops the command with "This server is too old for experiments. Run `torq deploy` to upgrade it, then try again." (exit 1).
+
+- `list`: both platforms unless one is named, newest first, with state, percent, arms and outcome.
+- `status`: the arms' numbers, the outside release, the split check and the verdict lines. `--json` prints the experiment, its window (`since`, `until`), the outside release, each arm's counts, the daily counts, the verdicts and the split check.
+- `start`: turns two or three stopped releases, named by id or label, into arms. `--split` takes one whole number from 1 per arm, in the order the arms are given, adding up to 100; the default is even, with the remainder on the first arm. `--percent` defaults to 100. Prints a warning when a store build was first seen between the arms' publish times.
+- `raise`: raises the percent of the experiment and of every arm. It can only go up.
+- `end`: exactly one of `--winner <arm>` and `--none`, otherwise exit 1. The winner stays at the experiment's percent; raise it with `torq rollout`. Every other arm is stopped.
+
+Refusals, each exit 1, with the code the server sends:
+
+| Code | When |
+| --- | --- |
+| `experiment_running` | A live publish, or a resume, in front of a running experiment; Start while one runs on that framework id or with that name on the channel. The message names the experiment and its arms. |
+| `experiment_arm` | `torq rollout <arm> --percent` on a running arm; `torq rollback --to` a running arm. |
+| `experiment_arms` | Start with arms that are not two or three, not all stopped, already in an experiment, already run by a device, on different framework ids, different on `critical`, or older than a live release on that framework id. The message says which. |
+| `experiment_split` | Weights that do not add up to 100, are not whole numbers from 1, or do not match the arms; a percent outside 1 to 100. |
+| `experiment_not_found` | No experiment with that name or id on the app, platform and channel. |
+| `experiment_winner` | `--winner` that is not an arm, or is paused or stopped. |
+| `rollout_decrease` | `raise` with a lower percent. |
+| `conflict` | A change lost a race with another one, or the experiment has already ended. |
 
 ### torq insights
 

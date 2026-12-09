@@ -27,6 +27,7 @@ bunx torq publish
 | `--channel <c>` | Channel to publish to. |
 | `--rollout <1-100>` | Start with a percentage of devices. See [Rollouts and rollbacks](/docs/rollouts-and-rollbacks). |
 | `--message <m>` | A note of up to 200 characters, shown in `torq releases`. |
+| `--stopped` | Store the release switched off, offered to no device, so it can be an arm of an [experiment](/docs/experiments). It cannot be combined with `--rollout`. |
 | `--critical` | Mark the release as critical in its signed manifest, so the app can tell the person to restart. See [Critical releases](#critical-releases). |
 | `--force` | Publish even if no device has reported the framework id. |
 | `--dry-run` | Stop after the device check and print the id, the requirements and whether devices reported it. With `--critical` it also prints `critical: yes`. |
@@ -44,6 +45,16 @@ bunx torq publish --critical
 - The server must be upgraded first. A server older than this version refuses the upload before it stores anything, and `torq publish` says so: run `torq deploy` to upgrade it (on Docker, then restart the container), then publish again.
 - The mark is signed with the release and cannot be changed afterwards. To withdraw an accidental mark, pause or stop the release with `torq rollout`, and publish again without `--critical`.
 - `torq releases` shows `live, critical`, `paused, critical` or `stopped, critical` in its state column.
+
+## Stopped releases and experiments
+
+```sh
+bunx torq publish --platform ios --stopped
+```
+
+`--stopped` stores the release with `enabled` off. No device is offered it, so it is safe to publish at any time, and it gets a label like any release. Use it to publish the arms of an [experiment](/docs/experiments). `--stopped` with `--rollout` is a usage error. Against a server older than 0.4.1 the command stops before uploading: "This server is too old for experiments. Run `torq deploy` to upgrade it, then try again."
+
+While an experiment runs, a live `torq publish` for the framework id it covers is refused with `experiment_running`, and nothing is stored. The message names the experiment and its arms, such as "experiment checkout (v21, v22) is running on this framework id; publishing is refused until it ends. Publish with --stopped, or end the experiment first". Other framework ids on the channel, and `--stopped`, are not blocked. End the experiment first, or in an emergency use `torq rollback`, which ends it.
 
 ## What devices do
 
@@ -87,6 +98,8 @@ ios: can ship as an update (framework id 3751… reported since 8 Dec)
 android: needs a store build (no device has reported framework id df5c…)
 ```
 
+When an experiment runs on a platform's framework id, its line adds `ios: experiment checkout is running (v21, v22); publishing is refused until it ends.` A running experiment is not an error: the exit code is unchanged and it needs no store build. A CI job that publishes each platform should skip the ones with an experiment. See [CI while an experiment runs](/docs/experiments#ci-while-an-experiment-runs).
+
 With `--json`, stdout holds exactly one object and progress lines go to stderr. The keys are the same in every outcome:
 
 | Field | Meaning |
@@ -96,6 +109,7 @@ With `--json`, stdout holds exactly one object and progress lines go to stderr. 
 | `platforms[].platform` | `ios` or `android`. |
 | `platforms[].ota` | `true` when a device has reported the framework id. `false` always means none has. |
 | `platforms[].frameworkId` | The bundle's framework id, 64 hex characters. |
+| `platforms[].experiment` | `{ "name": "checkout", "arms": ["v21", "v22"] }` when an [experiment](/docs/experiments) is running on that platform's framework id, else `null` (always `null` with `--stopped`, and against a server older than 0.4.1). `ota` keeps its meaning. |
 | `platforms[].firstSeen` | When a device first reported that id (the earliest across binary versions), or `null`. |
 | `error` | `{ "message": "..." }` when `result` is `error`, else `null`. The message is for people; scripts should branch on `result`. |
 
