@@ -206,6 +206,8 @@ function verify(header, rawBody, secret, toleranceSeconds = 300) {
 }
 ```
 
+To forward these messages to Knock, see [Send notifications to Knock](/docs/knock).
+
 ### Send test
 
 `POST /v1/dash/alert-targets/<id>/test` sends a test message now, to a target that is on or off. A webhook gets `"type": "torq.test"`, and an email gets the subject `[Torq] Test message`. It answers `{ "ok": true }`, or `502` with a short reason if the other side did not take it. A test creates no item, no outbox row and no audit row.
