@@ -833,6 +833,9 @@ Let `/v1/admin/rollback` accept `{ newest: true }` and end the experiment when t
 
 *   **Cost:** launch `rows_read` and query count unchanged (cost test). Experiment and compare reads are console reads
     on pages people open, each at most two queries beside the existing summary reads.
+*   **Size:** Start, Raise, End, their admin routes and the guards add about 19 KB to the device Worker
+    (`worker.js`), which every launch loads. Its budget in `scripts/size-check.ts` rises by 20 KB, as it did by 7 KB
+    for protocol v2. Moving the admin routes out of the launch path's bundle is a separate change.
 *   **Correctness:** with 10,000 fixed install ids, a 50/50 experiment at 100% puts each arm within 48–52% (test), and
     raising 20 → 50 moves no id between arms (test).
 *   **Security:** experiment writes need the same permission as rollouts; names are `[a-z0-9-]`, so no escaping issues
