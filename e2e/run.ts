@@ -12,7 +12,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { generateKeyPair, inRollout, signLaunchAnswer, type Release } from 'torq-protocol'
+import {
+  experimentDraw,
+  generateKeyPair,
+  inExperiment,
+  inRollout,
+  signLaunchAnswer,
+  type Experiment,
+  type Release,
+} from 'torq-protocol'
 import type { Announcement } from '../packages/nitro-ui-torq/src/types'
 import type { CheckResult } from '../packages/nitro-ui-torq/src/updateStore'
 import { buildDevices, NativeBridge, type DeviceKind } from './lib/bridge'
@@ -413,6 +421,7 @@ async function platformFlow(platform: Platform): Promise<void> {
   await updateControlScenario(platform)
   await feedbackScenario(platform)
   await installReportScenario(platform)
+  await experimentScenario(platform)
   if (cli) await signedAnswersScenario(platform)
 }
 
@@ -483,6 +492,174 @@ async function updateControlScenario(platform: Platform): Promise<void> {
     assertEqual(d.updateState().pendingUpdate?.critical, true, 'useTorq state')
     assertEqual(d.state().pending?.id, critical, 'native staged it')
   })
+}
+
+/**
+ * Experiments (experiments.md): 2,000 fixed install ids against a 50/50 experiment at 20%. Each id gets the release the
+ * protocol's draw predicts, an arm that fails sends its devices outside (never to the other arm), a plain rollback ends
+ * the experiment, and a second one ends with a winner that takes over the losing arm's devices.
+ */
+async function experimentScenario(platform: Platform): Promise<void> {
+  section(`${platform} experiments`)
+  const N = 2000
+  const PERCENT = 20
+  const ids = Array.from({ length: N }, (_, i) => installIdFor(i, 'experiments'))
+
+  /** The release a launch is offered: its id, or `none` / `embedded` for the other two answers. */
+  const served = async (i: number, patch: Record<string, unknown> = {}): Promise<string> => {
+    const { body } = await launchBody(platform, ids[i] as string, patch)
+    if (body.action === 'update') return (JSON.parse(body.manifest) as { id: string }).id
+    return body.action === 'rollBackToEmbedded' ? 'embedded' : 'none'
+  }
+  const serveAll = (patch: (i: number) => Record<string, unknown> = () => ({})) =>
+    pool(N, 40, (i) => served(i, patch(i)))
+
+  /** The arm index a fixed id lands in under this experiment (null: outside), from the protocol's draw and ranges. */
+  const armsOf = async (experiment: Experiment): Promise<(number | null)[]> => {
+    const ranges: [number, number][] = []
+    let lo = 0
+    for (const arm of experiment.arms) {
+      ranges.push([lo, lo + arm.weight])
+      lo += arm.weight
+    }
+    return Promise.all(
+      ids.map(async (id) => {
+        const draw = await experimentDraw(id, experiment.id)
+        const found = ranges.findIndex(([a, b]) => inExperiment(draw, experiment.percent, a, b))
+        return found === -1 ? null : found
+      }),
+    )
+  }
+  const count = (list: (string | number | null)[], value: string | number | null) =>
+    list.filter((x) => x === value).length
+
+  await world.rollbackEmbedded(platform)
+  const outside = await world.publish(platform, { message: 'e2e experiment outside' })
+  const a1 = await world.publish(platform, { stopped: true, message: 'e2e experiment arm A' })
+  const b1 = await world.publish(platform, { stopped: true, message: 'e2e experiment arm B' })
+  let first!: Experiment
+  let placed: (number | null)[] = []
+  let current: string[] = []
+
+  await check('two stopped arms offer nothing: every id still gets the outside release', async () => {
+    const out = await pool(200, 40, (i) => served(i))
+    assertEqual(count(out, outside), 200, 'ids on the outside release')
+  })
+
+  await check('start 50/50 at 20%: each arm gets 200 +/- 45 of 2000 ids, the rest the outside release', async () => {
+    first = await world.startExperiment(platform, `e2e-${platform}-one`, [a1, b1], PERCENT)
+    assertEqual(
+      first.arms.map((a) => [a.releaseId, a.weight]),
+      [
+        [a1, 50],
+        [b1, 50],
+      ],
+      'arms and weights',
+    )
+    assertEqual(first.percent, PERCENT, 'percent')
+    placed = await armsOf(first)
+    current = await serveAll()
+    const inA = count(current, a1)
+    const inB = count(current, b1)
+    assert(Math.abs(inA - 200) <= 45, `arm A got ${inA}`)
+    assert(Math.abs(inB - 200) <= 45, `arm B got ${inB}`)
+    assertEqual(count(current, outside), N - inA - inB, 'the rest get the outside release')
+    return `A ${inA}, B ${inB}, outside ${N - inA - inB}`
+  })
+
+  await check('every id gets exactly the arm the protocol predicts (experimentDraw and inExperiment)', async () => {
+    const arms = [a1, b1]
+    const wrong: string[] = []
+    for (let i = 0; i < N; i++) {
+      const want = placed[i] === null ? outside : (arms[placed[i] as number] as string)
+      if (current[i] !== want) wrong.push(`${ids[i]}: got ${current[i]}, want ${want}`)
+    }
+    assertEqual(wrong.slice(0, 3), [], `${wrong.length} ids differ`)
+  })
+
+  await check(
+    'an id keeps its arm on a second launch, and on the release it already runs it offers nothing',
+    async () => {
+      const again = await serveAll((i) => ({ currentUpdateId: current[i] === outside ? null : current[i] }))
+      for (let i = 0; i < N; i++) {
+        if (current[i] === outside) assertEqual(again[i], outside, `outside id ${ids[i]}`)
+        else assertEqual(again[i], 'none', `id ${ids[i]} on its arm`)
+      }
+    },
+  )
+
+  await check('a failed arm sends its devices to the outside release, and none to the other arm', async () => {
+    const onB = ids.flatMap((_, i) => (current[i] === b1 ? [i] : []))
+    assert(onB.length > 0, 'arm B has devices')
+    const after = await pool(onB.length, 20, (k) => served(onB[k] as number, { failedUpdateIds: [b1] }))
+    assertEqual(count(after, outside), onB.length, `of ${onB.length} devices of the failed arm, on the outside release`)
+    assertEqual(count(after, a1), 0, 'none of them got arm A')
+    // Devices on arm A are not affected by B failing elsewhere.
+    const onA = ids.flatMap((_, i) => (current[i] === a1 ? [i] : [])).slice(0, 50)
+    const stay = await pool(onA.length, 20, (k) => served(onA[k] as number, { failedUpdateIds: [b1] }))
+    assertEqual(count(stay, a1), onA.length, 'devices on arm A still get arm A')
+  })
+
+  await check(
+    'plain rollback ends the experiment (outcome none), stops both arms, and every device goes outside',
+    async () => {
+      await world.rollbackPlain(platform)
+      const ended = (await world.experiments(platform)).find((e) => e.id === first.id) as Experiment
+      assertEqual(ended.state, 'ended', 'state')
+      assertEqual(ended.outcome, 'none', 'outcome')
+      assertEqual(ended.winnerReleaseId, null, 'no winner')
+      assert(
+        ended.arms.every((a) => !a.enabled),
+        'both arms stopped',
+      )
+      const out = await serveAll()
+      assertEqual(count(out, outside), N, 'ids on the outside release')
+      const onArm = await pool(200, 20, (i) =>
+        served(i, { currentUpdateId: current[i] === outside ? null : current[i] }),
+      )
+      for (let i = 0; i < 200; i++) {
+        if (current[i] === outside) assertEqual(onArm[i], outside, `outside id ${ids[i]}`)
+        else assertEqual(onArm[i], outside, `device on a stopped arm moves to the outside release (${ids[i]})`)
+      }
+    },
+  )
+
+  await check('an experiment ended with a winner moves the losing arm to it and leaves the rest', async () => {
+    const c1 = await world.publish(platform, { stopped: true, message: 'e2e experiment arm C' })
+    const d1 = await world.publish(platform, { stopped: true, message: 'e2e experiment arm D' })
+    const second = await world.startExperiment(platform, `e2e-${platform}-two`, [c1, d1], PERCENT)
+    const arms = [c1, d1]
+    const where = await armsOf(second)
+    const before = await serveAll()
+    for (let i = 0; i < N; i++) {
+      const want = where[i] === null ? outside : (arms[where[i] as number] as string)
+      assertEqual(before[i], want, `second experiment, ${ids[i]}`)
+    }
+    assert(Math.abs(count(where, 0) - 200) <= 45 && Math.abs(count(where, 1) - 200) <= 45, 'second split near 200 each')
+    // The winner is arm D (the second arm); arm C's devices lose their release.
+    await world.endExperiment(platform, second, { winner: d1 })
+    const ended = (await world.experiments(platform)).find((e) => e.id === second.id) as Experiment
+    assertEqual([ended.state, ended.outcome, ended.winnerReleaseId], ['ended', 'winner', d1], 'ended with the winner')
+    const state = Object.fromEntries(ended.arms.map((a) => [a.releaseId, a.enabled]))
+    assertEqual(state, { [c1]: false, [d1]: true }, 'the loser is stopped, the winner stays live')
+    const after = await serveAll((i) => ({ currentUpdateId: before[i] === outside ? null : before[i] }))
+    let moved = 0
+    for (let i = 0; i < N; i++) {
+      if (where[i] === null) assertEqual(after[i], outside, `outside id ${ids[i]} stays outside`)
+      else if (where[i] === 1) assertEqual(after[i], 'none', `id ${ids[i]} already on the winner keeps it`)
+      else {
+        assertEqual(after[i], d1, `id ${ids[i]} of the losing arm moves to the winner`)
+        moved++
+      }
+    }
+    assertEqual(moved, count(where, 0), 'losing-arm devices moved')
+    // A new install inside the experiment's 20% gets the winner whichever arm it drew; the others stay outside.
+    const fresh = await serveAll()
+    for (let i = 0; i < N; i++) assertEqual(fresh[i], where[i] === null ? outside : d1, `fresh install ${ids[i]}`)
+    return `${moved} devices moved to the winner`
+  })
+
+  await world.rollbackEmbedded(platform)
 }
 
 /**

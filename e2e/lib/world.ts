@@ -8,6 +8,8 @@ import {
   signManifest,
   signStatement,
   statementText,
+  type EndExperimentResponse,
+  type Experiment,
   type Manifest,
   type Release,
 } from 'torq-protocol'
@@ -44,11 +46,19 @@ export interface World {
   frameworkId(platform: Platform): string
   classes(platform: Platform): string[]
   images(platform: Platform): string[]
-  publish(platform: Platform, options?: { rollout?: number; message?: string; critical?: boolean }): Promise<string>
+  publish(
+    platform: Platform,
+    options?: { rollout?: number; message?: string; critical?: boolean; stopped?: boolean },
+  ): Promise<string>
   rollbackPlain(platform: Platform): Promise<void>
   rollbackTo(platform: Platform, id: string): Promise<void>
   rollbackEmbedded(platform: Platform): Promise<void>
   rollout(id: string, change: RolloutChange): Promise<void>
+  /** Starts an experiment on two or three stopped releases; returns it as the server holds it. */
+  startExperiment(platform: Platform, name: string, arms: string[], percent: number): Promise<Experiment>
+  /** Ends a running experiment: with a winner (a release id) or with none. */
+  endExperiment(platform: Platform, experiment: Experiment, change: { winner: string } | 'none'): Promise<void>
+  experiments(platform: Platform): Promise<Experiment[]>
   releases(platform: Platform): Promise<Release[]>
   insights(platform: Platform): Promise<InsightRow[]>
 }
@@ -82,6 +92,11 @@ abstract class HttpWorld {
   async releases(platform: Platform): Promise<Release[]> {
     const query = new URLSearchParams({ appId: this.appId, platform, channel: this.channel, limit: '100' })
     return (await adminJson<{ releases: Release[] }>(this.server, `/v1/admin/releases?${query}`)).releases
+  }
+
+  async experiments(platform: Platform): Promise<Experiment[]> {
+    const query = new URLSearchParams({ appId: this.appId, platform, channel: this.channel })
+    return (await adminJson<{ experiments: Experiment[] }>(this.server, `/v1/admin/experiments?${query}`)).experiments
   }
 
   async insights(platform: Platform): Promise<InsightRow[]> {
@@ -196,9 +211,10 @@ export class CliWorld extends HttpWorld implements World {
 
   async publish(
     platform: Platform,
-    options: { rollout?: number; message?: string; critical?: boolean } = {},
+    options: { rollout?: number; message?: string; critical?: boolean; stopped?: boolean } = {},
   ): Promise<string> {
     const args = ['publish', '--platform', platform]
+    if (options.stopped) args.push('--stopped')
     if (options.rollout !== undefined) args.push('--rollout', String(options.rollout))
     if (options.message) args.push('--message', options.message)
     if (options.critical) args.push('--critical')
@@ -229,6 +245,26 @@ export class CliWorld extends HttpWorld implements World {
   async rollout(id: string, change: RolloutChange): Promise<void> {
     const flag = typeof change === 'string' ? [`--${change}`] : ['--percent', String(change.percent)]
     await this.mustTorq(['rollout', id, ...flag])
+  }
+  async startExperiment(platform: Platform, name: string, arms: string[], percent: number): Promise<Experiment> {
+    await this.mustTorq([
+      'experiment',
+      'start',
+      name,
+      '--platform',
+      platform,
+      '--arms',
+      arms.join(','),
+      '--percent',
+      String(percent),
+    ])
+    const found = (await this.experiments(platform)).find((e) => e.name === name && e.state === 'running')
+    if (!found) throw new Error(`experiment ${name} is not running after torq experiment start`)
+    return found
+  }
+  async endExperiment(platform: Platform, experiment: Experiment, change: { winner: string } | 'none'): Promise<void> {
+    const flag = change === 'none' ? ['--none'] : ['--winner', change.winner]
+    await this.mustTorq(['experiment', 'end', experiment.name, '--platform', platform, ...flag])
   }
 }
 
@@ -293,7 +329,7 @@ export class SyntheticWorld extends HttpWorld implements World {
 
   async publish(
     platform: Platform,
-    options: { rollout?: number; message?: string; critical?: boolean } = {},
+    options: { rollout?: number; message?: string; critical?: boolean; stopped?: boolean } = {},
   ): Promise<string> {
     const id = Bun.randomUUIDv7()
     const bundle = new Uint8Array(256)
@@ -317,7 +353,8 @@ export class SyntheticWorld extends HttpWorld implements World {
     const form = new FormData()
     form.set('manifest', text)
     form.set('signature', await signManifest(text, this.keys.privatePem))
-    form.set('rolloutPercent', String(options.rollout ?? 100))
+    if (options.stopped) form.set('stopped', '1')
+    else form.set('rolloutPercent', String(options.rollout ?? 100))
     form.set('bundle', new Blob([bundle]), 'main.hbc')
     await adminJson(this.server, '/v1/admin/releases', { method: 'POST', body: form })
     return id
@@ -335,7 +372,34 @@ export class SyntheticWorld extends HttpWorld implements World {
   }
   async rollbackPlain(platform: Platform): Promise<void> {
     const newest = (await this.releases(platform)).find((r) => r.enabled)
-    if (newest) await this.patch(newest.id, { enabled: false })
+    if (!newest) return
+    // The newest release is an arm of a running experiment: end it, stopping every arm, as `torq rollback` does.
+    if (typeof newest.experimentId === 'string') {
+      const experiment = (await this.experiments(platform)).find((e) => e.id === newest.experimentId)
+      if (experiment?.state === 'running') {
+        await this.end(experiment.id, { none: true, rollback: true })
+        return
+      }
+    }
+    await this.patch(newest.id, { enabled: false })
+  }
+  private end(id: string, body: object): Promise<EndExperimentResponse> {
+    return adminJson(this.server, `/v1/admin/experiments/${id}/end`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+  async startExperiment(platform: Platform, name: string, arms: string[], percent: number): Promise<Experiment> {
+    const answer = await adminJson<{ experiment: Experiment }>(this.server, '/v1/admin/experiments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...this.target(platform), name, arms, percent }),
+    })
+    return answer.experiment
+  }
+  async endExperiment(_platform: Platform, experiment: Experiment, change: { winner: string } | 'none'): Promise<void> {
+    await this.end(experiment.id, change === 'none' ? { none: true } : change)
   }
   async rollbackTo(platform: Platform, id: string): Promise<void> {
     await this.post({ ...this.target(platform), to: id })
