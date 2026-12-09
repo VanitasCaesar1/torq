@@ -781,3 +781,46 @@ describe('GET /v1/dash/binaries', () => {
     expect(noChannel).toHaveLength(3)
   })
 })
+
+describe('release labels in the console reads', () => {
+  it('number each platform and channel from 1, on the release list and the release page', async () => {
+    const appId = freshApp()
+    const first = await release({ appId })
+    const second = await release({ appId })
+    const android = await release({ appId, platform: 'android' })
+    const beta = await release({ appId, channel: 'beta' })
+    const list = (await get(`/v1/dash/releases?appId=${appId}&platform=ios&channel=production`)).body
+    expect(list.releases.map((r: { id: string; label: number }) => [r.id, r.label])).toEqual([
+      [second, 2],
+      [first, 1],
+    ])
+    expect((await get(`/v1/dash/releases/${second}`)).body.release.label).toBe(2)
+    expect((await get(`/v1/dash/releases/${android}`)).body.release.label).toBe(1)
+    expect((await get(`/v1/dash/releases/${beta}`)).body.release.label).toBe(1)
+  })
+
+  it('are on the live and rolling-out releases of a channel', async () => {
+    const appId = freshApp()
+    await release({ appId })
+    const rolling = await release({ appId, percent: 20 })
+    const project = (await get('/v1/dash/projects')).body.projects.find((p: { appId: string }) => p.appId === appId)
+    const channel = project.channels[0]
+    expect(channel.live).toMatchObject({ releaseId: rolling, label: 2 })
+    expect(channel.rollingOut.map((r: { label: number }) => r.label)).toEqual([2])
+  })
+
+  it('are on audit entries about a release, and null on any other entry', async () => {
+    const appId = freshApp()
+    await release({ appId })
+    const second = await release({ appId })
+    await auditRow(second, 'release.paused', undefined, 'admin-token', { percent: 10 })
+    await auditRow(null, 'settings.changed')
+    expect((await get(`/v1/dash/audit?target=${second}`)).body.entries.map((e: { label: number }) => e.label)).toEqual([
+      2,
+    ])
+    expect((await get('/v1/dash/audit?limit=1')).body.entries[0].label).toBeNull()
+    const channel = (await get(`/v1/dash/channel-days?appId=${appId}&platform=ios&channel=production`)).body
+    expect(channel.events.map((e: { label: number | null }) => e.label)).toEqual([2])
+    expect((await get(`/v1/dash/releases/${second}`)).body.events.map((e: { label: number }) => e.label)).toEqual([2])
+  })
+})

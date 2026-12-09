@@ -132,11 +132,14 @@ export async function createRelease(env: Env, request: Request, actor: string): 
       ).bind(createdAt, actor, manifest.id),
     ])
   } catch (error) {
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
+    // Only the id's own unique constraint is a duplicate. Any other one, such as `releases_label`, is a fault.
+    if (error instanceof Error && /UNIQUE constraint failed: releases\.id\b/i.test(error.message)) {
       throw new HttpError('duplicate_release', 'a release with this id exists')
     }
     throw error
   }
+  // Read the row back: the `releases_label_assign` trigger sets `label` after the insert. `RETURNING` would report the
+  // values from before the trigger ran, so it would show no label.
   const row = await releaseById(env.DB, manifest.id)
   if (!row) throw new Error('release missing after insert')
   return json({ release: toRelease(row) })
@@ -196,13 +199,14 @@ export async function insights(env: Env, url: URL): Promise<Response> {
   const days = intParam(url, 'days', 14, 90)
   const since = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10)
   const { results } = await env.DB.prepare(
-    `SELECT release_id, day, event, reason, count FROM stats
-     WHERE day >= ? AND (release_id = ? OR release_id IN
+    `SELECT stats.release_id, stats.day, stats.event, stats.reason, stats.count, r.label FROM stats
+     LEFT JOIN releases r ON r.id = stats.release_id
+     WHERE stats.day >= ? AND (stats.release_id = ? OR stats.release_id IN
        (SELECT id FROM releases WHERE app_id = ? AND platform = ? AND channel = ?))
-     ORDER BY release_id, day, event, reason`,
+     ORDER BY stats.release_id, stats.day, stats.event, stats.reason`,
   )
     .bind(since, `embedded:${appId}:${platform}:${channel}`, appId, platform, channel)
-    .all<{ release_id: string; day: string; event: string; reason: string; count: number }>()
+    .all<{ release_id: string; day: string; event: string; reason: string; count: number; label: number | null }>()
   return json({ rows: results.map((row) => camel(row)) })
 }
 

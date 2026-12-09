@@ -108,7 +108,7 @@ describe('the Resend call', () => {
     const url = `${CONSOLE}/inbox/${app}/1`
     const [title, where, numbers, links] = (body.text as string).split('\n')
     expect(title).toBe('[Torq] Failure rate is above 5%')
-    expect(where).toBe(`${app} · ios · production`)
+    expect(where).toBe(`${app} · ios · production · v1`)
     expect(numbers).toMatch(/^20 of 100 \(20%\) launches failed\. .* Device counts are not authenticated\.$/)
     expect(links).toBe(`Open alert: ${url} · Pause rollout: ${url}?confirm=pause`)
     expect(body.text).not.toMatch(/[*<>]/)

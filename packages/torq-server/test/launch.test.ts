@@ -291,7 +291,7 @@ describe('events', () => {
     await launch({ appId: app }, { events: [event(release.id, 'active'), event(release.id, 'active')] })
     await launch({ appId: app }, { events: [event(release.id, 'active')] })
     const rows = await insightRows({ appId: app })
-    expect(rows).toEqual([{ releaseId: release.id, day: daysAgo(0), event: 'active', reason: '', count: 3 }])
+    expect(rows).toEqual([{ releaseId: release.id, label: 1, day: daysAgo(0), event: 'active', reason: '', count: 3 }])
   })
 
   it('accepts and counts hook_not_run', async () => {
@@ -300,7 +300,14 @@ describe('events', () => {
     expect(body.eventsAccepted).toBe(true)
     const rows = await insightRows({ appId: app })
     expect(rows).toEqual([
-      { releaseId: `embedded:${app}:ios:production`, day: daysAgo(0), event: 'hook_not_run', reason: '', count: 1 },
+      {
+        releaseId: `embedded:${app}:ios:production`,
+        label: null,
+        day: daysAgo(0),
+        event: 'hook_not_run',
+        reason: '',
+        count: 1,
+      },
     ])
   })
 
@@ -324,7 +331,14 @@ describe('events', () => {
     await launch({ appId: app, platform: 'android' }, { events: [event('embedded', 'active')] })
     await launch({ appId: app, channel: 'staging' }, { events: [event('embedded', 'active')] })
     expect(await insightRows({ appId: app })).toEqual([
-      { releaseId: `embedded:${app}:ios:production`, day: daysAgo(0), event: 'active', reason: '', count: 1 },
+      {
+        releaseId: `embedded:${app}:ios:production`,
+        label: null,
+        day: daysAgo(0),
+        event: 'active',
+        reason: '',
+        count: 1,
+      },
     ])
     const { results } = await env.DB.prepare('SELECT release_id FROM stats WHERE release_id LIKE ?')
       .bind(`embedded:${app}:%`)
@@ -666,6 +680,113 @@ describe('protocol v2: signed answers', () => {
       { binary_version: '1.0.0', signed_answers: 0 },
       { binary_version: '2.0.0', signed_answers: 1 },
     ])
+  })
+})
+
+describe('release labels', () => {
+  it('puts the offered release label on an update answer', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    const second = await publish({ appId: app })
+    const { body } = await launch({ appId: app })
+    expect(body).toMatchObject({ action: 'update', bundleUrl: `/v1/bundles/${second.sha256}`, label: 2 })
+    // No release is current, so there is no currentLabel.
+    expect(body).not.toHaveProperty('currentLabel')
+  })
+
+  it('names the label of a current release that is the candidate, an older one, or a stopped one', async () => {
+    const app = freshApp()
+    const first = await publish({ appId: app })
+    const second = await publish({ appId: app })
+    const third = await publish({ appId: app })
+    // On the newest: nothing to do, and the label says which one.
+    expect((await launch({ appId: app }, { currentUpdateId: third.id })).body).toEqual({
+      action: 'none',
+      currentLabel: 3,
+      eventsAccepted: true,
+    })
+    // On an older one: offered the newest, and both labels are named.
+    expect((await launch({ appId: app }, { currentUpdateId: first.id })).body).toMatchObject({
+      action: 'update',
+      label: 3,
+      currentLabel: 1,
+    })
+    // On a stopped one: it is still not offered, but its label is named.
+    expect((await patchRelease(second.id, { enabled: false })).status).toBe(200)
+    const stopped = (await launch({ appId: app }, { currentUpdateId: second.id })).body
+    expect(stopped).toMatchObject({ action: 'update', label: 3, currentLabel: 2 })
+    expect(stopped.bundleUrl).toBe(`/v1/bundles/${third.sha256}`)
+    // Stopped with nothing else enabled: back to the embedded bundle, and the label is still named.
+    expect((await patchRelease(first.id, { enabled: false })).status).toBe(200)
+    expect((await patchRelease(third.id, { enabled: false })).status).toBe(200)
+    expect((await launch({ appId: app }, { currentUpdateId: second.id })).body).toEqual({
+      action: 'rollBackToEmbedded',
+      currentLabel: 2,
+      eventsAccepted: true,
+    })
+  })
+
+  it('names a paused current release', async () => {
+    const app = freshApp()
+    const first = await publish({ appId: app })
+    expect((await patchRelease(first.id, { paused: true })).status).toBe(200)
+    expect((await launch({ appId: app }, { currentUpdateId: first.id })).body).toEqual({
+      action: 'none',
+      currentLabel: 1,
+      eventsAccepted: true,
+    })
+  })
+
+  it('names no label for the embedded bundle, an unknown id, or a release of another target', async () => {
+    const app = freshApp()
+    const mine = await publish({ appId: app })
+    const otherApp = await publish({ appId: freshApp() })
+    const android = await publish({ appId: app, platform: 'android' })
+    const beta = await publish({ appId: app, channel: 'beta' })
+    for (const currentUpdateId of [null, uuidv4(), otherApp.id, android.id, beta.id]) {
+      const { body } = await launch({ appId: app }, { currentUpdateId })
+      expect(body).not.toHaveProperty('currentLabel')
+    }
+    // Another framework id is another binary: its release does not name a label either.
+    const { body } = await launch({ appId: app }, { currentUpdateId: mine.id, frameworkId: 'b'.repeat(64) })
+    expect(body).not.toHaveProperty('currentLabel')
+    expect(body).not.toHaveProperty('label')
+  })
+
+  it('counts labels per platform and channel in the answers', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    await publish({ appId: app })
+    await publish({ appId: app, platform: 'android' })
+    expect((await launch({ appId: app, platform: 'android' })).body).toMatchObject({ label: 1 })
+    expect((await launch({ appId: app })).body).toMatchObject({ label: 2 })
+  })
+
+  it('signs both fields, and a v1 request gets them unsigned in the plain body', async () => {
+    const app = freshApp()
+    const [a, release] = await Promise.all([newServerKey(), newReleaseKey()])
+    await withKeys({ TORQ_SERVER_KEY_A: a.secret, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const statement = await certify(app, a, release)
+      expect((await putStatement(app, statement.text, statement.signature)).status).toBe(200)
+      const first = await publish({ appId: app })
+      await publish({ appId: app })
+      const body = v2Body({ appId: app }, { statementSeq: 0, currentUpdateId: first.id })
+      const response = await call('/v1/launch', { method: 'POST', body })
+      const text = await response.text()
+      const result = await check(release, app, 200, body, text)
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(JSON.parse(result.answer)).toMatchObject({ action: 'update', label: 2, currentLabel: 1 })
+      // Changing the labels in the envelope breaks the signature, so a proxy cannot forge them.
+      const forged = JSON.stringify({
+        ...(JSON.parse(text) as Record<string, string>),
+        answer: result.answer.replace('"currentLabel":1', '"currentLabel":9'),
+      })
+      expect((await check(release, app, 200, body, forged)).ok).toBe(false)
+    })
+    // A v1 request has no envelope; the fields sit in the plain body.
+    const second = await launch({ appId: app }, { currentUpdateId: null })
+    expect(second.body).toMatchObject({ action: 'update', label: 2 })
   })
 })
 

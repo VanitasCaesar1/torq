@@ -1,7 +1,7 @@
 import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DUE_SQL, SEND_LIMIT } from '../src/checks/notify'
-import { slackBody, testNotice } from '../src/notify/message'
+import { slackBody, testNotice, webhookBody } from '../src/notify/message'
 import { dryRunResponse, runChecks } from '../src/checks/run'
 import { browserCall, seedMember } from './console-helpers'
 import { auditRows, clearChecks, counting, counts, itemOf, itemsOf, markPruned, release, run } from './checks-helpers'
@@ -89,6 +89,7 @@ describe('what a run sends', () => {
         platform: 'ios',
         channel: 'production',
         releaseId: id,
+        label: 1,
         url,
         pauseUrl: `${url}?confirm=pause`,
         firstAt: now.toISOString(),
@@ -101,7 +102,7 @@ describe('what a run sends', () => {
     const slack = JSON.parse(sent.find((request) => request.url.endsWith('/slack'))!.body) as { text: string }
     const [title, where, numbers, links] = slack.text.split('\n')
     expect(title).toBe('*[Torq] Failure rate is above 5%*')
-    expect(where).toBe(`${app} · ios · production`)
+    expect(where).toBe(`${app} · ios · production · v1`)
     expect(numbers).toMatch(
       /^20 of 100 \(20%\) launches failed\. Lower bound 1\d(\.\d)?%, threshold 5%\. Device counts are not authenticated\.$/,
     )
@@ -114,7 +115,7 @@ describe('what a run sends', () => {
     expect(discord.allowed_mentions).toEqual({ parse: [] })
     expect(discord.content.split('\n')).toEqual([
       '**[Torq] Failure rate is above 5%**',
-      `${app} · ios · production`,
+      `${app} · ios · production · v1`,
       numbers,
       `[Open alert](${url}) · [Pause rollout](${url}?confirm=pause)`,
     ])
@@ -616,5 +617,58 @@ describe('the server_keys message', () => {
       "The app's statement names a server key this server does not hold. Run torq keys certify.",
     )
     expect(slackBody(notice({ reason: '<@everyone>' })).text).not.toContain('everyone')
+  })
+})
+
+describe('the release label in a message', () => {
+  it('names the failing release by its label on the where line and in the webhook item', async () => {
+    await remember('Studio')
+    const app = freshApp()
+    // The first release is healthy; the second, the one that fails, is v2.
+    await counts(await release({ appId: app }), GOOD)
+    const failing = await release({ appId: app })
+    await counts(failing, BAD)
+    await release({ appId: app, platform: 'android' })
+    await target({ kind: 'webhook', url: 'https://hooks.example/wh' })
+    await target({ kind: 'slack', url: 'https://hooks.example/slack' })
+    await run(base())
+
+    const sent = await sunk()
+    const webhook = JSON.parse(sent.find((request) => request.url.endsWith('/wh'))!.body)
+    expect(webhook.item).toMatchObject({ releaseId: failing, label: 2 })
+    const slack = JSON.parse(sent.find((request) => request.url.endsWith('/slack'))!.body) as { text: string }
+    expect(slack.text.split('\n')[1]).toBe(`${app} · ios · production · v2`)
+  })
+
+  it('sends label null in the webhook item of a report that names no release', async () => {
+    await remember('Studio')
+    const app = freshApp()
+    await report(app, 'The checkout button does nothing')
+    await target({ kind: 'webhook', url: 'https://hooks.example/wh', severities: 'alert,report' })
+    await run(base())
+
+    const sent = await sunk()
+    const item = JSON.parse(sent.find((request) => request.url.endsWith('/wh'))!.body).item
+    expect(item).toMatchObject({ appId: app, kind: 'feedback', releaseId: null, label: null })
+    expect(Object.hasOwn(item, 'label')).toBe(true)
+  })
+
+  it('leaves the label off an item that names no release', () => {
+    const notice = {
+      ...testNotice('Studio', CONSOLE, new Date()),
+      type: 'torq.item' as const,
+      appId: '*',
+      number: 1,
+      kind: 'server_outdated',
+      title: 'The device Worker is out of date',
+      detail: { deviceSchema: 10, consoleSchema: 11 },
+    }
+    expect(slackBody(notice).text.split('\n')[1]).toBe('Whole deployment')
+    // The webhook item always has the field: null when no release is named.
+    expect(webhookBody(notice).item).toMatchObject({ releaseId: null, label: null })
+    // A label is a number, so it needs no escaping and shows only when the item names a release.
+    expect(slackBody({ ...notice, appId: 'my-app', platform: 'ios', channel: 'beta', label: 13 }).text).toContain(
+      '\nmy-app · ios · beta · v13\n',
+    )
   })
 })

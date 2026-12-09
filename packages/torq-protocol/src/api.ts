@@ -105,11 +105,23 @@ interface LaunchResponseBase {
   eventsAccepted: boolean
   eventsDropped?: number
   announcements?: Announcement[]
+  /**
+   * The label of the release the request's `currentUpdateId` names, when it is a release on this server for the same
+   * app, platform, channel and framework id (enabled or not). Left out for the embedded bundle and an unknown id.
+   */
+  currentLabel?: number
 }
 
 export type LaunchResponse =
   | ({ action: 'none' } & LaunchResponseBase)
-  | ({ action: 'update'; manifest: string; signature: string; bundleUrl: string } & LaunchResponseBase)
+  | ({
+      action: 'update'
+      manifest: string
+      signature: string
+      bundleUrl: string
+      /** The offered release's label. */
+      label?: number
+    } & LaunchResponseBase)
   | ({ action: 'rollBackToEmbedded' } & LaunchResponseBase)
 
 export const ERROR_CODES = {
@@ -140,6 +152,8 @@ export interface ApiError {
 export interface Release {
   seq: number
   id: string
+  /** The release's number within its app, platform and channel (`v13`); labels never compare across them. */
+  label: number
   appId: string
   platform: Platform
   channel: string
@@ -190,6 +204,11 @@ export interface InsightsRow {
   event: string
   reason: string
   count: number
+  /**
+   * The release's label; null for the embedded bundle. Absent from a server older than 0.4, and from rows the
+   * summaries are computed from, which do not need it.
+   */
+  label?: number | null
 }
 
 export interface InsightsResponse {

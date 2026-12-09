@@ -98,6 +98,8 @@ export interface DueRow {
   platform: string | null
   channel: string | null
   release_id: string | null
+  /** The release's label; null when the item names no release. */
+  label: number | null
   detail: string | null
   first_at: string
   last_at: string
@@ -113,7 +115,7 @@ export interface DueRow {
  * it no longer takes, or of an item that is gone, are not read: the finishing batch closes them.
  */
 export const DUE_SQL = `SELECT o.id, o.target_id, o.attempts, t.kind AS target_kind, t.url, t.secret, t.addresses, i.app_id, i.number,
-    i.kind AS item_kind, i.severity, i.state, i.title, i.platform, i.channel, i.release_id, i.detail, i.first_at, i.last_at,
+    i.kind AS item_kind, i.severity, i.state, i.title, i.platform, i.channel, i.release_id, r.label, i.detail, i.first_at, i.last_at,
     CASE WHEN r.enabled = 1 AND r.paused = 0 AND r.rollout_percent < 100 THEN 1 ELSE 0 END AS live,
     (SELECT value FROM settings WHERE key = 'name') AS deployment,
     (SELECT value FROM settings WHERE key = 'console_url') AS console_url,
@@ -160,6 +162,7 @@ export function noticeOf(row: DueRow, now: Date): Notice {
     platform: row.platform,
     channel: row.channel,
     releaseId: row.release_id,
+    label: row.label,
     consoleUrl: row.console_url,
     rollingOut: row.live === 1,
     firstAt: row.first_at,

@@ -82,6 +82,8 @@ export interface WebhookItem {
   platform: string | null
   channel: string | null
   releaseId: string | null
+  /** The release's label, or null when the item names no release. */
+  label: number | null
   /** `<console URL>/inbox/<appId>/<number>`; null only if the console's address is not known yet. */
   url: string | null
   /** `url` plus `?confirm=pause`; only on an alert about a release that is rolling out. It changes nothing by itself. */

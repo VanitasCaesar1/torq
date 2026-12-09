@@ -41,6 +41,8 @@ export interface AuditEntry {
   target: string | null
   /** `ios/production`, when `target` is a release: where the change was made. Null for any other target. */
   channel: string | null
+  /** The label of the release `target` names; null when `target` is not a release. */
+  label: number | null
   detail: Record<string, unknown> | null
 }
 
@@ -62,6 +64,7 @@ export interface MeResponse {
 
 /** A channel's release with the numbers a row needs. `ReleaseSummary` has no state, so the row carries it. */
 export interface ChannelRelease extends ReleaseSummary {
+  label: number
   state: ReleaseState
   rolloutPercent: number
 }
