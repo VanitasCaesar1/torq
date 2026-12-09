@@ -334,6 +334,8 @@ existed refuses it as an unknown field before it stores anything. See
 
 ### Publish pipeline
 
+Amended by [experiments.md](experiments.md): `torq publish --stopped` stores a release switched off, and a live publish is refused while an experiment runs on its framework id.
+
 `torq publish` runs these steps for each platform (`--platform` defaults to
 `all`; `--channel` defaults to `torq.json` `channel`):
 
@@ -492,6 +494,8 @@ Amended by [labels-check-reports.md](labels-check-reports.md): the launch answer
 
 #### Choosing the response
 
+Amended by [experiments.md](experiments.md): a release row with an arm range is tested with `inExperiment` instead of `inRollout`.
+
 The **target** is the first eligible release among the 20 newest live releases
 (enabled and not paused, highest `seq` first) for (appId, platform, channel,
 frameworkId, framework). The request's `framework` (absent means `nitro-ui`)
@@ -547,6 +551,8 @@ announcements), so a device with signed answers acts on nothing the server did
 not write for that exact request.
 
 #### Admin endpoints
+
+Amended by [experiments.md](experiments.md): the `/v1/admin/experiments` routes, and `/v1/admin/rollback` ends the experiments a rollback to a point would overshadow.
 
 Amended by [labels-check-reports.md](labels-check-reports.md): releases and insights rows carry `label`.
 
@@ -1435,6 +1441,8 @@ All methods run on the main thread. `stageUpdate` hashes and verifies the
 bundle synchronously; for a 1-3 MB bundle this is estimated at under 20 ms.
 
 ### CLI
+
+Amended by [experiments.md](experiments.md): the `torq experiment` commands, `publish --stopped`, `insights --compare`, and `torq rollback` ending an experiment whose arm is newest.
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `torq publish --check`, `v<N>` labels wherever a release id is taken, `rollout --platform/--channel`, and labels in the output.
 
