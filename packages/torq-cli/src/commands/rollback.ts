@@ -3,6 +3,12 @@ import type { Context } from '../context'
 import { CliError } from '../errors'
 import { resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
+import { endSentence } from './experiment'
+
+/** The experiments a rollback to a point ended; a server older than 0.4.1 sends none. */
+function printEnded(ctx: Context, ended: { name: string }[] | undefined): void {
+  for (const experiment of ended ?? []) ctx.out(`Ended experiment ${experiment.name}.`)
+}
 
 export async function runRollback(ctx: Context, parsed: ParsedCommand): Promise<void> {
   const platform = platformOption(parsed.values.platform, 'all')
@@ -17,11 +23,13 @@ export async function runRollback(ctx: Context, parsed: ParsedCommand): Promise<
   if (embedded) {
     const result = await api.rollback(target)
     ctx.out(`Disabled ${result.disabled} release(s). Devices go to the embedded bundle.`)
+    printEnded(ctx, result.endedExperiments)
     return
   }
   if (to !== undefined) {
     const result = await api.rollback({ ...target, to: await resolveRelease(api, { ...target, ref: to }) })
     ctx.out(`Release ${to} is now the newest enabled release; disabled ${result.disabled} newer release(s).`)
+    printEnded(ctx, result.endedExperiments)
     return
   }
   const releases = await api.listReleases({ ...target, limit: 100 })
@@ -29,6 +37,14 @@ export async function runRollback(ctx: Context, parsed: ParsedCommand): Promise<
   if (!newest) {
     ctx.out('No enabled release to roll back.')
     return
+  }
+  // The newest release is an arm of a running experiment: stop every arm in one request, so no arm stays live.
+  if (typeof newest.experimentId === 'string') {
+    const experiment = await api.getExperiment(newest.experimentId)
+    if (experiment.state === 'running') {
+      ctx.out(endSentence(await api.endExperiment(experiment.id, { none: true, rollback: true })))
+      return
+    }
   }
   await api.patchRelease(newest.id, { enabled: false })
   ctx.out(`Disabled release ${newest.id}. Devices go to the next eligible release, or to the embedded bundle.`)

@@ -44,3 +44,16 @@ export async function waitForHealth(
   if (last === null) throw failure instanceof Error ? failure : new CliError('could not read /v1/health')
   return last
 }
+
+/** The first migration with experiments (`0012`). A server on an earlier schema does not know the routes or `stopped`. */
+export const EXPERIMENTS_SCHEMA = 12
+
+/** The schema a health answer reports. A v4.1 server leaves it out, which counts as 2. */
+export const schemaOf = (health: HealthResponse): number => health.schema ?? 2
+
+/** Stops, before anything is uploaded or written, when the server is too old for experiments. */
+export async function requireExperimentServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
+  if (schemaOf(await readHealth(ctx, server)) < EXPERIMENTS_SCHEMA) {
+    throw new CliError('This server is too old for experiments. Run `torq deploy` to upgrade it, then try again.')
+  }
+}

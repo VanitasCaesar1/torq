@@ -24,7 +24,7 @@ import {
 } from '../config'
 import type { Context } from '../context'
 import { CliError, HttpError } from '../errors'
-import { readHealth } from '../health'
+import { EXPERIMENTS_SCHEMA, readHealth, requireExperimentServer, schemaOf } from '../health'
 import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { describePin } from './pin'
 
@@ -34,6 +34,8 @@ export interface PublishOptions {
   rollout: number
   message?: string
   critical: boolean
+  /** Store each release stopped, offered to no device: an arm for `torq experiment start`. */
+  stopped: boolean
   force: boolean
   dryRun: boolean
   /** Answer "can this code ship as an update?" with an exit code, and publish nothing. */
@@ -50,12 +52,15 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
   if (check && (parsed.values.force === true || parsed.values['dry-run'] === true))
     throw new CliError('--check cannot be used with --force or --dry-run')
   if (json && !check) throw new CliError('--json needs --check')
+  const stopped = parsed.values.stopped === true
+  if (stopped && parsed.values.rollout !== undefined) throw new CliError('--stopped cannot be used with --rollout')
   return {
     platform: platformOption(parsed.values.platform, 'all'),
     channel: stringOption(parsed.values.channel),
     rollout: intOption(parsed.values.rollout, 'rollout', 1, 100) ?? 100,
     message,
     critical: parsed.values.critical === true,
+    stopped,
     force: parsed.values.force === true,
     dryRun: isDoctor || parsed.values['dry-run'] === true,
     check,
@@ -269,13 +274,67 @@ function checkLine(item: Built): string {
   return `${item.platform}: can ship as an update (framework id ${item.frameworkId} reported${since ? ` since ${since}` : ''})`
 }
 
+/** The running experiment on a platform's framework id: its name and its arms' labels. */
+interface CheckExperiment {
+  name: string
+  arms: string[]
+}
+
 interface CheckReport {
   result: 'ota' | 'store_build' | 'error'
-  platforms: { platform: Platform; ota: boolean; frameworkId: string; firstSeen: string | null }[]
+  platforms: {
+    platform: Platform
+    ota: boolean
+    frameworkId: string
+    firstSeen: string | null
+    /** Null when none runs, with `--stopped`, and on a server older than 0.4.1. */
+    experiment: CheckExperiment | null
+  }[]
   error: { message: string } | null
 }
 
-function checkReport(built: Built[], message: string | null): CheckReport {
+/**
+ * The running experiment for each built platform's framework id. A server older than 0.4.1 (schema below 12), or one
+ * whose health can't be read, gives none and is asked nothing more. `--stopped` publishes an arm, which no experiment
+ * refuses, so it asks nothing either.
+ */
+async function runningExperiments(
+  ctx: Context,
+  config: TorqConfig,
+  api: AdminApi,
+  channel: string,
+  built: Built[],
+  stopped: boolean,
+): Promise<Map<Platform, CheckExperiment>> {
+  const found = new Map<Platform, CheckExperiment>()
+  if (stopped || built.length === 0) return found
+  try {
+    if (schemaOf(await readHealth(ctx, config.server as string)) < EXPERIMENTS_SCHEMA) return found
+  } catch {
+    return found
+  }
+  for (const item of built) {
+    const list = await api.listExperiments({ appId: config.appId, channel, platform: item.platform, running: true })
+    const running = list.find((e) => e.frameworkId === item.frameworkId)
+    if (running) {
+      found.set(item.platform, {
+        name: running.name,
+        arms: running.arms.map((arm) => (arm.label === null ? arm.releaseId : `v${arm.label}`)),
+      })
+    }
+  }
+  return found
+}
+
+function experimentLine(platform: Platform, experiment: CheckExperiment): string {
+  return `${platform}: experiment ${experiment.name} is running (${experiment.arms.join(', ')}); publishing is refused until it ends.`
+}
+
+function checkReport(
+  built: Built[],
+  message: string | null,
+  experiments: Map<Platform, CheckExperiment> = new Map(),
+): CheckReport {
   return {
     result: message !== null ? 'error' : built.some((b) => b.reported !== true) ? 'store_build' : 'ota',
     platforms: built.map((b) => ({
@@ -283,6 +342,7 @@ function checkReport(built: Built[], message: string | null): CheckReport {
       ota: b.reported === true,
       frameworkId: b.frameworkId,
       firstSeen: b.firstSeen,
+      experiment: experiments.get(b.platform) ?? null,
     })),
     error: message !== null ? { message } : null,
   }
@@ -311,9 +371,23 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps):
       onBuilt: (item) => checked.push(item),
     })
     if (answerProblems.length === 0) {
-      const report = checkReport(built, null)
+      const experiments = await runningExperiments(
+        ctx,
+        config,
+        api,
+        options.channel ?? config.channel,
+        built,
+        options.stopped,
+      )
+      const report = checkReport(built, null, experiments)
       if (options.json) ctx.out(JSON.stringify(report))
-      else for (const item of built) ctx.out(checkLine(item))
+      else {
+        for (const item of built) {
+          ctx.out(checkLine(item))
+          const running = experiments.get(item.platform)
+          if (running) ctx.out(experimentLine(item.platform, running))
+        }
+      }
       return report.result === 'ota' ? 0 : 10
     }
     message =
@@ -348,6 +422,9 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   } else if (!options.dryRun) {
     throw new CliError('torq.json has no server yet. Run `torq deploy` first')
   }
+
+  // An older server would ignore `stopped` and store a live release, so ask before building or uploading anything.
+  if (options.stopped && !options.dryRun) await requireExperimentServer(ctx, config.server as string)
 
   const { built, answerProblems, answerNotes } = await collectFindings(root, config, api, ctx, {
     platform: options.platform,
@@ -415,6 +492,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
         signature,
         bundle: item.bytecode,
         rolloutPercent: options.rollout,
+        stopped: options.stopped,
       })
     } catch (error) {
       if (options.critical && isUnknownCriticalField(error)) throw new CliError(TOO_OLD_FOR_CRITICAL)
@@ -422,7 +500,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     }
     // A server older than 0.4 sends no label, so the line is the one it always was.
     const label = (created as { label?: unknown }).label
-    const where = `channel ${channel}, rollout ${options.rollout}%`
+    const where = options.stopped ? `channel ${channel}, stopped` : `channel ${channel}, rollout ${options.rollout}%`
     ctx.out(
       typeof label === 'number'
         ? `Published ${item.platform} release v${label} (${item.releaseId}) on ${where}`

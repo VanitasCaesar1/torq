@@ -2,6 +2,7 @@ import { commandHelp, parseCommand, topLevelHelp } from './args'
 import { realBuildDeps, type BuildDeps } from './bundle/build'
 import { runAnnounce } from './commands/announce'
 import { runChecks } from './commands/checks'
+import { runExperiment } from './commands/experiment'
 import { runFeedback } from './commands/feedback'
 import { runInbox } from './commands/inbox'
 import { runKeys } from './commands/keys'
@@ -82,6 +83,9 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break
       case 'rollback':
         await runRollback(ctx, parsed)
+        break
+      case 'experiment':
+        await runExperiment(ctx, parsed)
         break
       case 'insights':
         return await runInsights(ctx, parsed)

@@ -89,11 +89,12 @@ export const COMMANDS = {
   },
   publish: {
     usage:
-      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--force] [--dry-run] [--check] [--json]',
+      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--force] [--dry-run] [--check] [--json]',
     summary: 'Build, sign and upload an update',
     notes: [
+      '--stopped            store the release stopped, offered to no device, as an arm for `torq experiment start`. It takes no --rollout and needs a server upgraded with `torq deploy`',
       '--check              publish nothing; exit 0 when the code can ship as an update, 10 when a platform needs a store build (no device has reported its framework id), 1 when the check could not answer. It needs no signing key.',
-      '--json               with --check, print one JSON object instead of a line per platform',
+      '--json               with --check, print one JSON object instead of a line per platform. Each platform has `experiment`: the running experiment on its framework id ({ name, arms }), or null. A running experiment is not an error: publishing is refused until it ends',
     ],
     options: {
       platform,
@@ -101,6 +102,7 @@ export const COMMANDS = {
       rollout: { type: 'string' },
       message: { type: 'string' },
       critical: { type: 'boolean' },
+      stopped: { type: 'boolean' },
       force: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       check: { type: 'boolean' },
@@ -168,6 +170,74 @@ export const COMMANDS = {
       json: { type: 'boolean' },
     },
     positionals: 0,
+  },
+  experiment: {
+    usage: 'torq experiment <list|status|start|raise|end>',
+    summary: 'Test two or three releases against each other on a share of devices',
+    options: {},
+    positionals: 0,
+    notes: [
+      'An arm is a release published with `torq publish --stopped`. Start splits devices between the arms by a fixed hash, so a device keeps its arm.',
+      'Devices outside the percent run the release they would have run without the experiment.',
+      '--channel defaults to the channel in torq.json. <name|id> is the name given to start, or the experiment id.',
+      '`torq rollback` stops every arm and ends the experiment with no winner when the newest release is one of its arms; `--to` and `--embedded` end the experiments they would leave in front of the target.',
+      'The commands need a server upgraded with `torq deploy`.',
+    ],
+    subcommands: {
+      list: {
+        usage: 'torq experiment list [--platform ios|android] [--channel <c>] [--json]',
+        summary: 'List experiments, newest first, with state, percent, arms and outcome',
+        notes: ['--platform   one platform; without it both are listed', '--json       print the experiments as JSON'],
+        options: { platform, channel, json: { type: 'boolean' } },
+        positionals: 0,
+      },
+      status: {
+        usage: 'torq experiment status <name|id> --platform ios|android [--channel <c>] [--json]',
+        summary: "Show each arm's launches, failure rate and errors, the split check and the verdict",
+        notes: [
+          "--json   print the experiment view as JSON: the experiment, its window, the outside release, each arm's counts, the verdicts and the split check",
+          'The numbers cover the days from the start to today (or to the end), at most the last 90.',
+        ],
+        options: { platform, channel, json: { type: 'boolean' } },
+        positionals: 1,
+      },
+      start: {
+        usage:
+          'torq experiment start <name> --platform ios|android --arms <a>,<b>[,<c>] [--split 50,50] [--percent <1-100>] [--channel <c>]',
+        summary: 'Start an experiment between two or three stopped releases',
+        notes: [
+          '<name>        1 to 40 characters of a-z, 0-9 and -',
+          '--arms        two or three releases by label (v21) or id. Each must be published with --stopped and never run by a device',
+          '--split       one whole number from 1 per arm, adding up to 100; the default is an even split',
+          '--percent     the share of the channel in the experiment, 1 to 100 (default 100); it can be raised, never lowered',
+        ],
+        options: {
+          platform,
+          channel,
+          arms: { type: 'string' },
+          split: { type: 'string' },
+          percent: { type: 'string' },
+        },
+        positionals: 1,
+      },
+      raise: {
+        usage: 'torq experiment raise <name|id> --platform ios|android --percent <1-100> [--channel <c>]',
+        summary: "Raise a running experiment's percent (it can only go up)",
+        options: { platform, channel, percent: { type: 'string' } },
+        positionals: 1,
+      },
+      end: {
+        usage: 'torq experiment end <name|id> --platform ios|android (--winner <vN|id> | --none) [--channel <c>]',
+        summary: 'End an experiment with a winner, or with none',
+        notes: [
+          '--winner <ref>   the arm that takes over. It must be live and not paused. It keeps the percent; raise it with `torq rollout`',
+          '--none           stop every arm; their devices go back to the release outside the experiment',
+          'Give exactly one of --winner and --none.',
+        ],
+        options: { platform, channel, winner: { type: 'string' }, none: { type: 'boolean' } },
+        positionals: 1,
+      },
+    },
   },
   login: {
     usage: 'torq login [--token-stdin]',
