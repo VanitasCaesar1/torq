@@ -6,6 +6,19 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-10
+
+A patch release with new commands and screens, an exception to the usual rule of putting those in minor releases, so the experiments and comparison work ships on top of 0.4.0. Experiments need the server upgraded with `torq deploy`.
+
+### Added
+
+- CLI: `torq experiment list|status|start|raise|end` runs an A/B test between two or three releases published with `torq publish --stopped`; `torq publish --check` names a running experiment per platform, and `torq rollback` ends one when the newest release is an arm. They need a server upgraded with `torq deploy`
+- CLI: `torq insights --compare <a> [<b>] --platform ios|android` puts two releases side by side over the same days, with launches, failures, the failure rate and its 95% interval, JavaScript errors per 1,000 active device-days and a verdict line. `<b>` defaults to the release before `<a>`. It works against a 0.4.0 server
+- Console: `Compare…` on the Release page opens `/compare/:a/:b`, two releases side by side over the same days: launches, failures, failure rate with its interval, JavaScript errors per 1,000 active device-days and not-marked launches, a verdict line, a release picker on each side and two activity charts. The server gains `GET /v1/dash/compare`
+- Console: experiments on the channel page (a running row, past experiments and `Start experiment…`) and their own screen with `Raise…` and `End experiment…`; the Roll back dialog stops a running experiment.
+
+## 0.4.0 - 2026-12-10
+
 ### Added
 
 - Server: every release gets a label (`v1`, `v2`, ...), counted per app, platform and channel. The admin and console APIs, `torq insights` rows, the launch answer (`label` and `currentLabel`, signed on protocol v2), alert text (`myapp · ios · production · v13`) and the webhook item carry it. It needs `torq deploy`, which numbers the existing releases (#103)
@@ -13,10 +26,6 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CLI and console: `torq rollout`, `torq rollback --to` and `torq insights --release` take a label such as `v13` (with `--platform`; `rollout` gains `--platform` and `--channel`). `torq publish` prints `Published ios release v13 (<id>) ...`, `torq releases` has a label column, and `torq insights` heads each block `ios v13 <id>`, with `label` in its `--json` gate results. The console shows the label beside the release id on the release page, the channel table and its activity list, and in the roll back and stop dialogs. A server older than 0.4 sends no labels, and the CLI says to run `torq deploy` instead of guessing (#104)
 - SDK: `useTorq().currentLabel` is the label of the release the app runs (`13` for `v13`), and `pendingUpdate.label` the label of the update that waits, for a support screen that says which update a person has. They come from the launch answer, so they need only the new JavaScript and a server upgraded with `torq deploy`; `currentLabel` is `null` on the embedded bundle, with an older server and until the runtime's first answered check, and `label` is `null` with an older server (#105)
 - SDK: `Torq.getLastInstallReport()` says what happened to the last update the server offered: staged, or failed with the step (`download`, `verify`, `stage`) and a code (`network`, `server`, `hash`, `signature` and others), the release's id and label, and whether the staged update then started healthy. It is synchronous and not part of `useTorq()`. The JavaScript writes it, so an update brings it to apps built with 0.2.x and 0.3.x, where it lasts until the restart; `nitro-ui-torq` 0.4 builds keep it in `state.json` and clear it when the app binary changes (#107)
-- CLI: `torq experiment list|status|start|raise|end` runs an A/B test between two or three releases published with `torq publish --stopped`; `torq publish --check` names a running experiment per platform, and `torq rollback` ends one when the newest release is an arm. They need a server upgraded with `torq deploy`
-- CLI: `torq insights --compare <a> [<b>] --platform ios|android` puts two releases side by side over the same days, with launches, failures, the failure rate and its 95% interval, JavaScript errors per 1,000 active device-days and a verdict line. `<b>` defaults to the release before `<a>`. It works against a 0.4.0 server
-- Console: `Compare…` on the Release page opens `/compare/:a/:b`, two releases side by side over the same days: launches, failures, failure rate with its interval, JavaScript errors per 1,000 active device-days and not-marked launches, a verdict line, a release picker on each side and two activity charts. The server gains `GET /v1/dash/compare`
-- Console: experiments on the channel page (a running row, past experiments and `Start experiment…`) and their own screen with `Raise…` and `End experiment…`; the Roll back dialog stops a running experiment.
 
 ## 0.3.0 - 2026-12-08
 
