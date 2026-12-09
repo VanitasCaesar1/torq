@@ -288,6 +288,7 @@ describe('the address limit', () => {
         createdBy: `user:${member.userId}`,
         lastError: null,
         lastErrorAt: null,
+        undelivered: 0,
       },
     })
     const stored = await env.DB.prepare('SELECT url, secret, addresses FROM alert_targets').first()

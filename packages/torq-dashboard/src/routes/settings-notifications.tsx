@@ -71,6 +71,38 @@ function LastDelivery({ target, wrap }: { target: AlertTarget; wrap?: boolean })
   )
 }
 
+/**
+ * "3 not delivered": the messages Torq gave up on in the last 7 days and has not sent again, muted, after the last error
+ * or alone. The sentence is in the tooltip and read out; on a phone there is no tooltip, so only the short text shows.
+ */
+function Undelivered({ target }: { target: AlertTarget }) {
+  if (target.undelivered <= 0) return null
+  return (
+    <Tooltip content={words.undeliveredHint(target.undelivered)} side="top">
+      <span data-slot="undelivered" className="t-cell flex-none whitespace-nowrap text-muted-foreground">
+        <span aria-hidden="true">
+          <span className="num">{target.undelivered}</span> {words.notDelivered}
+        </span>
+        <span className="sr-only">{words.undeliveredHint(target.undelivered)}</span>
+      </span>
+    </Tooltip>
+  )
+}
+
+/** What the Last delivery cell and the phone card show: the last error, then the count not delivered. */
+function Delivery({ target, wrap }: { target: AlertTarget; wrap?: boolean }) {
+  if (target.lastError === null && target.undelivered <= 0) return null
+  return (
+    <span
+      data-slot="delivery"
+      className={cn('flex min-w-0 gap-x-3', wrap ? 'flex-wrap items-start gap-y-1' : 'items-center')}
+    >
+      <LastDelivery target={target} wrap={wrap} />
+      <Undelivered target={target} />
+    </span>
+  )
+}
+
 function TargetSwitch({
   target,
   why,
@@ -123,18 +155,25 @@ function TestButton({
   )
 }
 
-/** The `…` menu: `Change what it sends…` and `Delete target`. */
+/**
+ * The `…` menu: `Send again`, `Change what it sends…` and `Delete target`. `Send again` needs messages Torq gave up on and
+ * a target that is on, and only queues copies, so it asks nothing first.
+ */
 function RowMenu({
   target,
   why,
+  onResend,
   onChange,
   onDelete,
 }: {
   target: AlertTarget
   why: string | null
+  onResend: () => void
   onChange: (from: HTMLElement | null) => void
   onDelete: () => void
 }) {
+  const resendWhy = why ?? (target.enabled ? null : words.resendOff)
+  const nothing = target.undelivered <= 0
   const trigger = useRef<HTMLButtonElement | null>(null)
   // A menu that opened a dialog leaves focus to it; one that was only dismissed gives focus back to its button. A
   // deleted row has no button to go back to, so focus goes to the page's heading.
@@ -163,6 +202,19 @@ function RowMenu({
           if (what === 'delete') document.getElementById('page-title')?.focus({ preventScroll: true })
         }}
       >
+        <Tooltip content={resendWhy} side="left">
+          <DropdownMenuItem
+            data-target-resend={target.id}
+            className="aria-disabled:text-disabled aria-disabled:data-[highlighted]:bg-transparent"
+            aria-disabled={resendWhy !== null || nothing || undefined}
+            onSelect={(event) => {
+              if (resendWhy !== null || nothing) return event.preventDefault()
+              onResend()
+            }}
+          >
+            {words.resendItem}
+          </DropdownMenuItem>
+        </Tooltip>
         <Tooltip content={why} side="left">
           <DropdownMenuItem
             aria-disabled={why !== null || undefined}
@@ -317,7 +369,7 @@ function EmailSender() {
 
 /**
  * Settings → Notifications (owner). The targets that get alerts and reports: a table with the On switch, what each
- * sends, its last failure, `Send test` and a `…` menu. `Add target…` is the action. A link, an address or a secret is
+ * sends, its last failure and the messages not delivered, `Send test` and a `…` menu. `Add target…` is the action. A link, an address or a secret is
  * never shown after the target is made. Under 640 px each row is a card.
  *
  * The On switch and Delete apply at once: the switch goes back with an error toast if saving fails, and a deleted row
@@ -330,6 +382,8 @@ export function Notifications() {
   const layers = useLayers<Layer>()
   const [testing, setTesting] = useState<ReadonlySet<string>>(new Set())
   const names = useRef(new Map<string, string>())
+  // One Send again at a time for a target, so a second tap while the first is on its way queues nothing twice.
+  const resending = useRef(new Set<string>())
   const deferred = useDeferredRemoval({
     message: copy.toast.targetDeleted,
     send: writes.remove,
@@ -357,6 +411,18 @@ export function Notifications() {
       })
     }
   }
+  const resend = async (target: AlertTarget) => {
+    if (resending.current.has(target.id)) return
+    resending.current.add(target.id)
+    try {
+      const queued = await writes.resend(target.id)
+      toast.show(queued === 0 ? words.resentNothing(target.name) : words.resent(queued, target.name))
+    } catch (error) {
+      toast.error(words.resendFailed(reason(error)))
+    } finally {
+      resending.current.delete(target.id)
+    }
+  }
   const remove = (target: AlertTarget) => {
     names.current.set(target.id, target.name)
     deferred.remove(target.id)
@@ -373,7 +439,13 @@ export function Notifications() {
     </Tooltip>
   )
   const menu = (target: AlertTarget) => (
-    <RowMenu target={target} why={why} onChange={change(target)} onDelete={() => remove(target)} />
+    <RowMenu
+      target={target}
+      why={why}
+      onResend={() => void resend(target)}
+      onChange={change(target)}
+      onDelete={() => remove(target)}
+    />
   )
 
   return (
@@ -439,7 +511,7 @@ export function Notifications() {
                       {sendsLabel(target.severities)}
                     </TableCell>
                     <TableCell>
-                      <LastDelivery target={target} />
+                      <Delivery target={target} />
                     </TableCell>
                     <TableCell align="right" className="last:pr-2">
                       <span className="inline-flex items-center gap-1">
@@ -480,9 +552,9 @@ export function Notifications() {
                   <p className="t-secondary pr-3">
                     {words.kinds[target.kind]} · {sendsLabel(target.severities)}
                   </p>
-                  {target.lastError !== null ? (
+                  {target.lastError !== null || target.undelivered > 0 ? (
                     <p className="mt-1 pr-3">
-                      <LastDelivery target={target} wrap />
+                      <Delivery target={target} wrap />
                     </p>
                   ) : null}
                   <div className="mt-1 flex items-center justify-between">

@@ -20,6 +20,11 @@ export interface AlertTarget {
   /** Why the last sends failed, once one has failed 4 times; null after the next send that works. */
   lastError: string | null
   lastErrorAt: string | null
+  /**
+   * Messages Torq gave up on in the last 7 days and has not sent again: the ones `POST …/resend` would queue, before its
+   * limit of 50. 0 when there are none.
+   */
+  undelivered: number
 }
 
 /** `GET /v1/dash/alert-targets`, in the order they were added. */
@@ -59,6 +64,11 @@ export interface PatchAlertTargetRequest {
 
 export interface PatchAlertTargetResponse {
   target: AlertTarget
+}
+
+/** `POST /v1/dash/alert-targets/:id/resend`: how many messages it queued, at most 50. 0 when nothing was left to send. */
+export interface ResendAlertTargetResponse {
+  queued: number
 }
 
 /** What a webhook receives for an item (`type: 'torq.item'`), and for Send test (`type: 'torq.test'`). */

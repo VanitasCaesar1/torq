@@ -6,7 +6,7 @@ import { getCheckSettings, putCheckSettings, runChecksNow } from './dash-checks'
 import { createAnnouncement, endAnnouncement, getAnnouncement, listAnnouncements } from './dash-announcements'
 import { eraseFeedback, exportFeedback, putProject, reply, screenshot } from './dash-feedback'
 import { getItem, listItems, updateItem } from './dash-items'
-import { createTarget, deleteTarget, listTargets, patchTarget, testTarget } from './dash-targets'
+import { createTarget, deleteTarget, listTargets, patchTarget, resendTarget, testTarget } from './dash-targets'
 import { audit, binaries, channelDays, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
 import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
@@ -168,6 +168,12 @@ export const ROUTES: Route[] = [
     pattern: /^\/v1\/dash\/alert-targets\/([^/]+)\/test$/,
     action: 'owner.settings',
     handler: testTarget,
+  },
+  {
+    method: 'POST',
+    pattern: /^\/v1\/dash\/alert-targets\/([^/]+)\/resend$/,
+    action: 'owner.settings',
+    handler: resendTarget,
   },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },

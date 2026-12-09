@@ -6,8 +6,8 @@
  * address and secret in the tests is made up, and the tests look for each one where it must not be.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { resetDb } from './fixtures/reset'
-import { FAKE_HOOK, FAKE_SECRET, TARGETS, mockNotifications, written } from './notifications-mock'
+import { resetDb, sql } from './fixtures/reset'
+import { FAKE_HOOK, FAKE_SECRET, TARGETS, WITH_UNDELIVERED, mockNotifications, written } from './notifications-mock'
 import { NOW, ORIGIN, fixClock, layer, settle, signIn } from './screens'
 
 const confirm = (page: Page) => layer(page).locator('[data-slot="confirm"]')
@@ -17,6 +17,8 @@ const row = (page: Page, id: string): Locator => page.locator(`[data-target="${i
 const toggle = (page: Page, id: string) => page.locator(`[data-target-switch="${id}"]:visible`)
 const sendTest = (page: Page, id: string) => page.locator(`[data-target-test="${id}"]:visible`)
 const menu = (page: Page, id: string) => page.locator(`[data-target-actions="${id}"]:visible`)
+const undelivered = (page: Page, id: string) => row(page, id).locator('[data-slot="undelivered"]')
+const sendAgain = (page: Page) => page.getByRole('menuitem', { name: 'Send again' })
 const headerAdd = (page: Page) => page.locator('[data-action="add-target"]:visible')
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 640
 
@@ -423,6 +425,136 @@ test.describe('with the API mocked', () => {
     await expect(sendTest(page, 'tgt-releases')).not.toHaveAttribute('aria-busy', 'true')
   })
 
+  test('Last delivery adds "3 not delivered" after the last error, or shows it alone, and says nothing when there are none', async ({
+    page,
+  }) => {
+    await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await go(page)
+    // Alone: no error, so no triangle and no "Failing."
+    await expect(undelivered(page, 'tgt-releases')).toContainText('3 not delivered')
+    await expect(undelivered(page, 'tgt-releases').locator('.num')).toHaveText('3')
+    await expect(row(page, 'tgt-releases').locator('[data-slot="last-delivery"]')).toHaveCount(0)
+    // The sentence is read out, with the number in it.
+    await expect(undelivered(page, 'tgt-releases')).toContainText('3 messages in the last 7 days were not delivered.')
+    // After the error, one message reads in the singular. The error keeps its own line, text and ellipsis.
+    await expect(row(page, 'tgt-oncall').locator('[data-slot="last-delivery"]')).toHaveText(
+      'Failing. Last error 10:42: http_500',
+    )
+    await expect(undelivered(page, 'tgt-oncall')).toContainText('1 not delivered')
+    await expect(undelivered(page, 'tgt-oncall')).toContainText('1 message in the last 7 days was not delivered.')
+    const error = await row(page, 'tgt-oncall').locator('[data-slot="last-delivery"]').boundingBox()
+    const count = await undelivered(page, 'tgt-oncall').boundingBox()
+    if (!phone(page)) expect(count!.x).toBeGreaterThan(error!.x + error!.width - 1)
+    // A target that is off still says so, and one with none says nothing.
+    await expect(undelivered(page, 'tgt-ops')).toContainText('2 not delivered')
+    await expect(undelivered(page, 'tgt-pager')).toHaveCount(0)
+    if (!phone(page)) {
+      await undelivered(page, 'tgt-releases').hover()
+      await expect(
+        page.getByRole('tooltip').filter({ hasText: '3 messages in the last 7 days were not delivered.' }),
+      ).toBeVisible()
+    }
+  })
+
+  test('Send again is the first item of the menu, on only for a target that is on and has messages to send', async ({
+    page,
+  }) => {
+    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await go(page)
+    await menu(page, 'tgt-releases').click()
+    await expect(page.getByRole('menuitem').first()).toHaveText('Send again')
+    await expect(sendAgain(page)).not.toHaveAttribute('aria-disabled', 'true')
+    await page.keyboard.press('Escape')
+
+    // Nothing to send: off, and nothing said about it.
+    await menu(page, 'tgt-pager').click()
+    await expect(sendAgain(page)).toHaveAttribute('aria-disabled', 'true')
+    await sendAgain(page).click({ force: true })
+    await page.keyboard.press('Escape')
+
+    // Off: disabled, with the hint.
+    await menu(page, 'tgt-ops').click()
+    await expect(sendAgain(page)).toHaveAttribute('aria-disabled', 'true')
+    if (!phone(page)) {
+      await sendAgain(page).hover()
+      await expect(page.getByRole('tooltip').filter({ hasText: 'Switch the target on first' })).toBeVisible()
+    }
+    await sendAgain(page).click({ force: true })
+    await expect(sendAgain(page)).toBeVisible()
+    expect(written(api)).toEqual([])
+  })
+
+  test('Send again queues the messages with no question first, says how many, and the count goes', async ({ page }) => {
+    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await go(page)
+    await menu(page, 'tgt-releases').click()
+    await sendAgain(page).click()
+    // No dialog: it only queues copies.
+    await expect(layer(page)).toHaveCount(0)
+    await expect(toast(page, '3 messages queued for #releases. They go out within 15 minutes.')).toBeVisible()
+    expect(written(api)).toEqual([{ method: 'POST', path: '/v1/dash/alert-targets/tgt-releases/resend', body: null }])
+    // The list is read again, so the count is what is left.
+    await expect(undelivered(page, 'tgt-releases')).toHaveCount(0)
+    await expect(menu(page, 'tgt-releases')).toBeFocused()
+
+    await menu(page, 'tgt-oncall').click()
+    await sendAgain(page).click()
+    await expect(toast(page, '1 message queued for On-call. It goes out within 15 minutes.')).toBeVisible()
+    await expect(undelivered(page, 'tgt-oncall')).toHaveCount(0)
+    // The error stays: Send again doesn't clear what the target last said.
+    await expect(row(page, 'tgt-oncall').locator('[data-slot="last-delivery"]')).toBeVisible()
+  })
+
+  test('Send again says so when nothing was left to send, and the list catches up', async ({ page }) => {
+    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await go(page)
+    // Another owner already sent them again: the server has none, the page doesn't know yet.
+    api.targets.find((t) => t.id === 'tgt-releases')!.undelivered = 0
+    await menu(page, 'tgt-releases').click()
+    await sendAgain(page).click()
+    await expect(toast(page, 'Nothing to send again for #releases.')).toBeVisible()
+    await expect(undelivered(page, 'tgt-releases')).toHaveCount(0)
+  })
+
+  test('a Send again the server refuses shows the API’s message in an error toast', async ({ page }) => {
+    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await go(page)
+    api.fail.resend = 500
+    await menu(page, 'tgt-releases').click()
+    await sendAgain(page).click()
+    await expect(toast(page, 'Couldn’t queue the messages. The database is busy.')).toBeVisible()
+    await expect(undelivered(page, 'tgt-releases')).toContainText('3 not delivered')
+  })
+
+  test('a second Send again while the first is on its way sends nothing more', async ({ page }) => {
+    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await go(page)
+    const release = api.hold('resend')
+    await menu(page, 'tgt-releases').click()
+    await sendAgain(page).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await menu(page, 'tgt-releases').click()
+    await sendAgain(page).click()
+    release()
+    await expect(toast(page, '3 messages queued for #releases. They go out within 15 minutes.')).toBeVisible()
+    expect(written(api)).toHaveLength(1)
+  })
+
+  test('a target that is switched on again can send again', async ({ page }) => {
+    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await go(page)
+    await toggle(page, 'tgt-ops').click()
+    await expect(toggle(page, 'tgt-ops')).toBeChecked()
+    await menu(page, 'tgt-ops').click()
+    await expect(sendAgain(page)).not.toHaveAttribute('aria-disabled', 'true')
+    await sendAgain(page).click()
+    await expect(toast(page, '2 messages queued for Ops Discord. They go out within 15 minutes.')).toBeVisible()
+    expect(written(api).map((call) => call.path)).toEqual([
+      '/v1/dash/alert-targets/tgt-ops',
+      '/v1/dash/alert-targets/tgt-ops/resend',
+    ])
+  })
+
   test('Delete target takes the row away at once, and Undo brings it back without a request', async ({ page }) => {
     const api = await mockNotifications(page)
     await go(page)
@@ -446,6 +578,8 @@ test.describe('with the API mocked', () => {
     await page.getByRole('menuitem', { name: 'Delete target' }).click()
     await expect(row(page, 'tgt-pager')).toHaveCount(0)
     expect(written(api)).toHaveLength(0)
+    // A toast stays while it is hovered, and the menu's last click can leave the pointer over it.
+    await page.mouse.move(2, 2)
     await expect.poll(() => written(api).length, { timeout: 15_000 }).toBe(1)
     expect(written(api)[0]).toEqual({ method: 'DELETE', path: '/v1/dash/alert-targets/tgt-pager', body: null })
     await expect(row(page, 'tgt-pager')).toHaveCount(0)
@@ -540,6 +674,7 @@ test.describe('with the API mocked', () => {
     await expect(toggle(page, 'tgt-releases')).toHaveAttribute('aria-disabled', 'true')
     await expect(sendTest(page, 'tgt-releases')).toHaveAttribute('aria-disabled', 'true')
     await menu(page, 'tgt-releases').click()
+    await expect(sendAgain(page)).toHaveAttribute('aria-disabled', 'true')
     await expect(page.getByRole('menuitem', { name: 'Change what it sends…' })).toHaveAttribute('aria-disabled', 'true')
     await expect(page.getByRole('menuitem', { name: 'Delete target' })).toHaveAttribute('aria-disabled', 'true')
     await context.setOffline(false)
@@ -699,6 +834,26 @@ test.describe('against the real server', () => {
     ]) {
       await expect(page.getByText(sentence).locator('visible=true').first()).toBeVisible()
     }
+  })
+
+  test('Send again queues a new row for a message Torq gave up on, and the audit log says so', async ({ page }) => {
+    const at = (ms: number) => new Date(Date.parse(NOW) - ms).toISOString()
+    sql(`
+      INSERT INTO alert_targets (id, kind, name, url, severities, created_by)
+        VALUES ('tgt-again', 'slack', '#releases', 'https://hooks.example/again', 'alert', 'user:test');
+      INSERT INTO outbox (item_id, target_id, attempts, next_at, sent_at, error)
+        SELECT id, 'tgt-again', 5, '${at(3_600_000)}', '${at(1_800_000)}', 'answered 500' FROM items WHERE severity = 'alert' LIMIT 1;`)
+    await go(page)
+    const card = page.locator('[data-target="tgt-again"]:visible')
+    await expect(card.locator('[data-slot="undelivered"]')).toContainText('1 not delivered')
+    await card.locator('[data-target-actions]').click()
+    await sendAgain(page).click()
+    await expect(toast(page, '1 message queued for #releases. It goes out within 15 minutes.')).toBeVisible()
+    await expect(card.locator('[data-slot="undelivered"]')).toHaveCount(0)
+
+    await page.goto(`${ORIGIN}/settings/audit`)
+    await settle(page)
+    await expect(page.getByText('Sent 1 message to #releases again').locator('visible=true').first()).toBeVisible()
   })
 
   test('the server refuses a link that isn’t public, and the dialog shows its words', async ({ page }) => {

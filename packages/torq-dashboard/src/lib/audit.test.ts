@@ -125,6 +125,16 @@ describe('chart events', () => {
     })
   })
 
+  test('sent again names the target and counts the messages', () => {
+    const resent = (detail?: Record<string, unknown>) => sentence(entry('alert_target.resent', detail))
+    expect(resent({ name: '#releases', count: 3 })).toBe('Sent 3 messages to #releases again')
+    expect(resent({ name: '#releases', count: 1 })).toBe('Sent 1 message to #releases again')
+    expect(resent({ name: '#releases', count: 50 })).toBe('Sent 50 messages to #releases again')
+    expect(resent({ count: 2 })).toBe('Sent 2 messages to a notification target again')
+    expect(resent({ name: '#releases' })).toBe('Sent messages again')
+    expect(resent()).toBe('Sent messages again')
+  })
+
   test('feedback sentences name the replied report and the erased count', () => {
     expect(sentence(entry('item.reply', { number: 9 }))).toBe('Replied to #9')
     expect(sentence(entry('feedback.erased', { appId: 'my-app', installId: 'abc', erased: 3 }))).toBe(

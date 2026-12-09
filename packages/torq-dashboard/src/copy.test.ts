@@ -70,3 +70,23 @@ describe('the channel table’s Alert badge', () => {
     expect(copy.release.alertStrip(12)).toStartWith(copy.channel.alertLabel(12))
   })
 })
+
+describe('Send again reads right for one message', () => {
+  const words = copy.notifications
+
+  test('the hint for the count in the Last delivery cell', () => {
+    expect(words.undeliveredHint(1)).toBe('1 message in the last 7 days was not delivered.')
+    expect(words.undeliveredHint(3)).toBe('3 messages in the last 7 days were not delivered.')
+  })
+
+  test('the toasts agree with their number', () => {
+    expect(words.resent(3, '#releases')).toBe('3 messages queued for #releases. They go out within 15 minutes.')
+    expect(words.resent(1, '#releases')).toBe('1 message queued for #releases. It goes out within 15 minutes.')
+    expect(words.resent(20, '#releases')).toBe('20 messages queued for #releases. They go out within 15 minutes.')
+    expect(words.resent(50, '#releases')).toBe(
+      '50 messages queued for #releases. They go out 20 at a time, every 15 minutes.',
+    )
+    expect(words.resentNothing('#releases')).toBe('Nothing to send again for #releases.')
+    expect(words.resendFailed('the database is busy')).toBe('Couldn’t queue the messages. the database is busy')
+  })
+})

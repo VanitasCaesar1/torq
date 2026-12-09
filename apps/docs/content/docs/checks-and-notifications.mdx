@@ -114,6 +114,14 @@ A run sends at most 20 messages, oldest first, so it stays inside the free plan'
 
 A message that fails is tried again on later runs, at least 15, 30, 60 and 120 minutes after the first try, and then given up on. The runs are 15 minutes apart, so a retry can come a little later than that. After a message has failed 4 times, the target shows its `last_error` (a short reason such as `answered 500`, `timed out` or `could not connect`, never the address). The console shows it in **Last delivery** as "Failing. Last error 10:42:" and the reason. The next message that is delivered clears it. Any 2xx answer is delivery. A redirect is not followed and counts as a failure.
 
+#### Send again
+
+A message that fails 5 times is given up on and never sent again by itself. After you fix the cause, such as a Slack link that was revoked, **Send again** in the target's `…` menu sends those messages once more. It counts a message as not delivered when Torq gave up on it in the last 7 days, the item still exists, the target still takes its severity, and nothing was sent for that item to that target after it. A message that was already sent again, or that went out again 24 hours later because the alert stayed open, is not counted twice. The **Last delivery** column shows the count, such as "3 not delivered".
+
+Send again queues at most 50 messages, the newest first, and a second use sends the rest. Each is a new outbox row that goes out with the next run, through the same send step and retry schedule as any message, so a run sends 20 of them and the others follow 15 minutes later. It sends nothing while you wait. The message is built when it is sent, so it shows the item as it is then, which may be resolved by now. It needs the target switched on, and it writes `alert_target.resent` to the audit log with the target and the number queued.
+
+`POST /v1/dash/alert-targets/<id>/resend` does the same. It takes no body and answers `{ "queued": 3 }`, with `0` when nothing was left to send. `GET /v1/dash/alert-targets` gives each target an `undelivered` count. A target that is off answers `409`.
+
 ### Switching a target off
 
 `PATCH /v1/dash/alert-targets/<id>` takes `{ "enabled": false }` to silence a target without losing its settings, and `{ "severities": ["alert", "report"] }` to change what it takes. It takes nothing else, and `severities` is never empty. It writes `alert_target.updated` to the audit log. A request that changes nothing answers 200 and writes nothing.

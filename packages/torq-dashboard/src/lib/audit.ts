@@ -116,6 +116,10 @@ export function sentence(entry: AuditEntry): string {
       }
       return parts.length === 0 ? copy.audit.other['alert_target.updated']! : parts.join(' and ')
     }
+    case 'alert_target.resent': {
+      const count = num(d.count)
+      return count === null ? copy.audit.other['alert_target.resent']! : copy.audit.targetResent(kept(d.name), count)
+    }
     case 'member.removed': {
       const name = text(d.name)
       return name ? copy.audit.removedMember(name) : copy.audit.other['member.removed']!
