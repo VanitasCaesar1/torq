@@ -644,16 +644,23 @@ export function Release() {
         className="sm:min-h-8 sm:coarse:min-h-11"
       />
       {data ? (
-        <p className="t-cell -mt-6 mb-6 h-5 text-muted-foreground">
-          {copy.release.published}
-          <RelTime at={data.release.createdAt} />
-          {created ? (
-            <>
-              {copy.release.publishedBy}
-              {/* Top-aligned: a mono box on the baseline can stand 1 px out of Inter's 20 px line (it did on Linux),
+        <p className="t-cell -mt-6 mb-6 flex h-5 items-center justify-between gap-3 text-muted-foreground">
+          <span className="min-w-0 truncate-1">
+            {copy.release.published}
+            <RelTime at={data.release.createdAt} />
+            {created ? (
+              <>
+                {copy.release.publishedBy}
+                {/* Top-aligned: a mono box on the baseline can stand 1 px out of Inter's 20 px line (it did on Linux),
                   which would grow this line past the 20 px its placeholder holds. */}
-              <span className={created.actor.startsWith('user:') ? '' : 'mono-12 align-top'}>{whoText(created)}</span>
-            </>
+                <span className={created.actor.startsWith('user:') ? '' : 'mono-12 align-top'}>{whoText(created)}</span>
+              </>
+            ) : null}
+          </span>
+          {data.previous ? (
+            <Link href={`/compare/${data.release.id}/${data.previous.id}`} className="t-cell flex-none text-link">
+              {copy.compare.open}
+            </Link>
           ) : null}
         </p>
       ) : query.isError ? null : (

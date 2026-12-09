@@ -1850,6 +1850,28 @@ Amended by [labels-check-reports.md](labels-check-reports.md): the release page 
         is painted. Ignored taps show no press and aren't queued. After Pause on a release with an open alert, the
         button changes from `Pause rollout…` to `Actions…`, and a quick second tap meant for Pause opens nothing.
 
+**Compare (`/compare/:a/:b`).** Two releases of one channel, counted over the same UTC days
+(experiments.md, section 5). `Compare…` is a link at the right of the Release page's "Published" line, shown when
+the release has a previous release; it opens this screen with that release and the tile's 14 days.
+*   **Header.** "Compare" and the two names (`v22 · v21`, or the short ids) in the title; under 640 px a back link
+    to the channel. A line "Counted over 22 Nov to 5 Dec (UTC)." at the left, and the range toggle (7, 14, 30, 90
+    days, `?days=`, default 14) at the right. The toggle asks the server for that many days.
+*   **Table.** One Panel with a row-label column and a column per release, 40% and 30% each (34% on a phone). A
+    column header holds the release id (a link) and its label, a native select of the channel's releases (the other
+    side's choice is disabled) and the state badge. Rows: Launches, Failures, Failure rate (the rate, and "95%
+    interval 4.3–8.5" under it; "3 of 11" and "Small sample" under 20 launches; "—" with none), JavaScript errors per
+    1,000 active device-days ("—" when no device was active), Not marked healthy.
+*   **Verdict.** A 14/20 sentence under the Panel, `role="status"`: "v22 fails more often than v21: 5.7 points
+    higher." / "…less often than…: 1.2 points lower." / "No clear difference between v22 and v21." / "Too few
+    launches on v21 to compare (12 of 20)." It never changes colour. Two muted lines follow: "A rollout compares
+    people updating with people installing." and "JavaScript errors count events, not devices, so they get no
+    verdict."
+*   **Activity.** Under the section title, two chart Panels (Failure rate, Healthy first launches) with a line per
+    release (series 1 and 2, keyed in the header, a table view as on the Release page), no events lane.
+*   **States.** The table's skeleton while loading; a Panel error with `Try again`; a 404 for an unknown release; "Can’t
+    compare these releases" with a way back when the two are on different channels (400). Changing a side or the range
+    keeps the page and replaces the URL.
+
 **Inbox.**
 
 *   **From 1,024 px:** a split inside one Panel, `calc(100dvh - 188px)` high (48 top bar, 24, 28 title,

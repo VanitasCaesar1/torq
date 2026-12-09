@@ -10,6 +10,7 @@ import type {
   AlertTargetsResponse,
   AuditResponse,
   ChannelDaysResponse,
+  CompareResponse,
   CheckSettingsResponse,
   DashBinariesResponse,
   DashSettings,
@@ -127,6 +128,7 @@ export const keys = {
   releases: (c: ChannelKey) => ['releases', c.appId, c.platform, c.channel] as const,
   channelDays: (c: ChannelKey) => ['channel-days', c.appId, c.platform, c.channel] as const,
   release: (id: string) => ['release', id] as const,
+  compare: (a: string, b: string, days: number) => ['compare', a, b, days] as const,
   binaries: (c: ChannelKey) => ['binaries', c.appId, c.platform, c.channel] as const,
   audit: (target: string) => ['audit', target] as const,
   tokens: ['tokens'] as const,
@@ -167,6 +169,13 @@ export const releaseQuery = (id: string) => ({
 })
 
 export const useRelease = (id: string): UseQueryResult<ReleaseResponse, ApiError> => useQuery(releaseQuery(id))
+
+/** Two releases of one channel, counted over the same days (`days` is the range toggle's choice). */
+export const useCompare = (a: string, b: string, days: number): UseQueryResult<CompareResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.compare(a, b, days),
+    queryFn: () => api<CompareResponse>(`/v1/dash/compare?${qs({ a, b, days })}`),
+  })
 
 export const useBinaries = (c: ChannelKey): UseQueryResult<DashBinariesResponse, ApiError> =>
   useQuery({

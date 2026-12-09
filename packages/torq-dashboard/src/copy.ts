@@ -102,6 +102,7 @@ export const copy = {
       projects: 'projects',
       releases: 'releases',
       release: 'this release',
+      compare: 'this comparison',
       binaries: 'binaries',
       activity: 'the charts',
       audit: 'the audit log',
@@ -232,6 +233,44 @@ export const copy = {
       tooFewAfter: ' to compare',
       aria: (words: string, id: string, rate: string, f: number, n: number) =>
         `${words} release ${id}, which is at ${rate}, ${f} of ${n}.`,
+    },
+  },
+
+  /** The Compare screen (docs/designs/dashboard.md, Screens → Compare). */
+  compare: {
+    title: 'Compare',
+    open: 'Compare…',
+    back: 'Compare releases',
+    range: 'Range',
+    /** "Counted over 22 Nov to 5 Dec (UTC)." */
+    window: (since: string, until: string) => `Counted over ${since} to ${until} (UTC).`,
+    table: 'Compare two releases',
+    left: 'Release on the left',
+    right: 'Release on the right',
+    rows: {
+      launches: 'Launches',
+      failures: 'Failures',
+      failureRate: 'Failure rate',
+      jsErrors: 'JavaScript errors per 1,000 active device-days',
+      jsErrorsShort: 'JS errors per 1,000 active device-days',
+      notMarked: 'Not marked healthy',
+    },
+    intervalFact: (text: string) => `95% interval ${text}`,
+    smallSample: 'Small sample',
+    /** The verdict, "v22 fails more often than v21: 5.7 points higher." */
+    higher: (a: string, b: string, points: string) => `${a} fails more often than ${b}: ${points} points higher.`,
+    lower: (a: string, b: string, points: string) => `${a} fails less often than ${b}: ${points} points lower.`,
+    tiny: 'less than 0.1',
+    same: (a: string, b: string) => `No clear difference between ${a} and ${b}.`,
+    tooFew: (name: string, n: number, min: number) => `Too few launches on ${name} to compare (${n} of ${min}).`,
+    note: 'A rollout compares people updating with people installing.',
+    jsNote: 'JavaScript errors count events, not devices, so they get no verdict.',
+    charts: { failureRate: 'Failure rate', healthy: 'Healthy first launches' },
+    noData: 'No launches in this range',
+    notComparable: {
+      title: 'Can’t compare these releases',
+      line: 'Both must be on the same app, platform and channel.',
+      action: 'Go to the channel',
     },
   },
 

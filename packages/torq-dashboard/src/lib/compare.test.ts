@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { PreviousRelease, ReleaseSummary } from 'torq-protocol'
-import { compare, counts, rateOf } from './compare'
+import { compare, counts, dayRateOf, jsErrorsPer1000, pickerOptions, rateOf, verdictOf, verdictText } from './compare'
 
 function summary(applied: number, failed: number, incompatible = 0): ReleaseSummary {
   return {
@@ -87,5 +87,71 @@ describe('the comparison table (Numbers the console shows)', () => {
   test('a stopped or paused release is still compared', () => {
     const result = compare(summary(477, 31), { ...previous(5490, 22), state: 'paused' })
     expect(result.sentence.kind).toBe('higher')
+  })
+})
+
+describe('jsErrorsPer1000', () => {
+  test('is errors times 1,000 over active device-days', () => {
+    expect(jsErrorsPer1000({ jsErrors: 3, activeDeviceDays: 2000 })).toBe(1.5)
+  })
+  test('is null when nobody was active', () => {
+    expect(jsErrorsPer1000({ jsErrors: 3, activeDeviceDays: 0 })).toBeNull()
+  })
+})
+
+describe('verdictOf', () => {
+  test('is too_few_a under 20 launches on the first side, before the second is looked at', () => {
+    expect(verdictOf({ f: 1, n: 12 }, { f: 1, n: 5 }).verdict).toBe('too_few_a')
+  })
+  test('is too_few_b under 20 launches on the second', () => {
+    expect(verdictOf({ f: 1, n: 500 }, { f: 1, n: 12 }).verdict).toBe('too_few_b')
+  })
+  test('is higher when the intervals do not overlap and a is worse', () => {
+    const result = verdictOf({ f: 31, n: 508 }, { f: 22, n: 5512 })
+    expect(result.verdict).toBe('higher')
+    expect(result.points).toBeCloseTo(5.7, 1)
+  })
+  test('is lower the other way round, and same when the intervals overlap', () => {
+    expect(verdictOf({ f: 22, n: 5512 }, { f: 31, n: 508 }).verdict).toBe('lower')
+    expect(verdictOf({ f: 5, n: 100 }, { f: 6, n: 100 }).verdict).toBe('same')
+  })
+})
+
+describe('dayRateOf', () => {
+  test('is a percentage, or null without launches', () => {
+    expect(dayRateOf({ f: 1, n: 4 })).toBe(25)
+    expect(dayRateOf({ f: 0, n: 0 })).toBeNull()
+  })
+})
+
+describe('pickerOptions', () => {
+  test('keeps the current release in the list when the channel list does not hold it', () => {
+    expect(pickerOptions([{ id: 'x' }], { id: 'y' }).map((r) => r.id)).toEqual(['y', 'x'])
+    expect(pickerOptions([{ id: 'x' }], { id: 'x' }).map((r) => r.id)).toEqual(['x'])
+    expect(pickerOptions([{ id: 'x' }], undefined).map((r) => r.id)).toEqual(['x'])
+  })
+})
+
+describe('verdictText', () => {
+  const rel = (id: string, label: number | null) => ({ id, label }) as never
+  const c = (f: number, n: number) => ({ f, n, downloads: 0, jsErrors: 0, activeDeviceDays: 0, notMarked: 0 })
+  test('names each release by its label and says the difference in points', () => {
+    expect(verdictText(rel('a', 22), c(31, 508), rel('b', 21), c(22, 5512))).toBe(
+      'v22 fails more often than v21: 5.7 points higher.',
+    )
+    expect(verdictText(rel('a', 21), c(22, 5512), rel('b', 22), c(31, 508))).toMatch(
+      /fails less often than v22: 5\.7 points lower/,
+    )
+  })
+  test('says there is no clear difference, and names the side with too few launches', () => {
+    expect(verdictText(rel('a', 22), c(5, 100), rel('b', 21), c(6, 100))).toBe(
+      'No clear difference between v22 and v21.',
+    )
+    expect(verdictText(rel('01JG8Q2MXXXX', null), c(1, 12), rel('b', 21), c(1, 500))).toBe(
+      'Too few launches on 01JG8Q2M… to compare (12 of 20).',
+    )
+    expect(verdictText(rel('a', 22), c(1, 500), rel('b', 21), c(1, 12))).toBe(
+      'Too few launches on v21 to compare (12 of 20).',
+    )
   })
 })

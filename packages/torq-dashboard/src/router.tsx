@@ -79,6 +79,15 @@ const releaseRoute = createRoute({
   },
   component: lazyRouteComponent(() => import('@/routes/release'), 'Release'),
 })
+const compareRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/compare/$a/$b',
+  validateSearch: (search: Record<string, unknown>): { days?: number } => {
+    const days = Number(search.days)
+    return [7, 14, 30, 90].includes(days) ? { days } : {}
+  },
+  component: lazyRouteComponent(() => import('@/routes/compare'), 'Compare'),
+})
 const inboxRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/inbox',
@@ -147,6 +156,7 @@ const routes: AnyRoute[] = [
     projectRoute,
     channelRoute,
     releaseRoute,
+    compareRoute,
     inboxRoute,
     inboxItemRoute,
     feedbackRoute,
