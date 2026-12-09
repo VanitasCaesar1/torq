@@ -260,6 +260,8 @@ see after a rollback is the old one, which is what they asked for.
 
 ### 2. `torq publish --check`
 
+Amended by [experiments.md](experiments.md): each platform entry gains `experiment`, and the text output names a running experiment; the exit codes are unchanged.
+
 The brief called this `torq check`. The CLI already has `torq checks` (alert checks), and two commands one letter
 apart would be mixed up, so it is a flag on the command whose refusal it predicts (Alternative F).
 

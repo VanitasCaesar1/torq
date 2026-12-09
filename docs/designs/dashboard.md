@@ -261,6 +261,8 @@ Code references are to commit `f91b853`.
 
 ### Terms
 
+Amended by [experiments.md](experiments.md): the previous release of an experiment arm skips the other arms of that experiment.
+
 | Term | Meaning |
 |------|---------|
 | **Deployment** | One Torq server. On Cloudflare: two Workers sharing one D1 database and one R2 bucket. On Docker: one container. One deployment is one team. |
@@ -292,6 +294,8 @@ Code references are to commit `f91b853`.
 | **Previous release** | For a release: the newest enabled release with a lower `seq` on the same app, platform, channel and framework id, paused or not. The `regression` check's baseline. |
 
 ### Decisions
+
+Amended by [experiments.md](experiments.md): D21's rule moves to `compareReleases` in torq-protocol, shared by the CLI, the console and the `regression` check.
 
 | # | Decision | Choice | Reason | Alternatives |
 |---|----------|--------|--------|--------------|
@@ -746,6 +750,8 @@ CREATE INDEX announcements_live ON announcements (app_id, ends_at);
 
 #### Pause (PR 10)
 
+Amended by [experiments.md](experiments.md): Resume is refused for a release that would go live in front of a running experiment, and rolling back to a point ends the experiments it would overshadow.
+
 The launch query's first read uses `releases_target_v2` and adds `AND paused = 0`. The second read, which fetches
 the device's own `currentUpdateId`, doesn't check `paused`. So a paused release stays the answer for devices that
 already run it or have it staged. A newer live release still reaches everyone in its rollout, including devices on
@@ -876,6 +882,8 @@ never serve it. The reply token is 32 random bytes, and only its SHA-256 is stor
 shows the feedback screen, and otherwise at most once an hour per open report, at launch.
 
 ### Console API
+
+Amended by [experiments.md](experiments.md): the experiment and compare routes, and the `experiment.*` audit actions.
 
 All types live in `packages/torq-protocol/src/console.ts`.
 
@@ -1095,6 +1103,8 @@ A steady run makes 11 queries: the lease, the run's row, the settings, the live 
     `check_runs.skipped`, and the console shows "N releases not checked".
 
 #### The checks
+
+Amended by [experiments.md](experiments.md): `regression` skips arms of the same experiment, and `rollout_waiting` skips running arms.
 
 | Kind | Raises an item when | Defaults | Severity |
 |------|---------------------|----------|----------|
@@ -1695,6 +1705,8 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
     *   **Phone:** not offered. Touch has no keyboard, and no entry leads to it.
 
 #### Screens
+
+Amended by [experiments.md](experiments.md): the Experiment and Compare screens, the channel page's experiment row, and the Roll back dialog during an experiment.
 
 **Projects (`/`).**
 
