@@ -2,11 +2,12 @@ import { CopyId } from '@/components/copy-id'
 import { Link } from '@/components/link'
 import { Panel, PanelHeader } from '@/components/panel'
 import { FailureRate } from '@/components/failure-rate'
+import { ReleaseLabel } from '@/components/release-label'
 import { StateBadge, badgeOf } from '@/components/state-badge'
 import { Badge } from '@/components/ui/badge'
 import { copy } from '@/copy'
 import { counts, noCount } from '@/lib/compare'
-import { NBSP, formatRate, shortId } from '@/lib/format'
+import { NBSP, formatRate, idWithLabel, shortId } from '@/lib/format'
 import { Icon } from '@/components/icon'
 import { TriangleAlert } from 'lucide-react'
 import type { ProjectChannel, ProjectsResponse } from 'torq-protocol'
@@ -84,7 +85,7 @@ export function ChannelRow({ appId, channel }: { appId: string; channel: Project
         <span className={`${GRID} items-center max-sm:flex max-sm:justify-between max-sm:gap-2`}>
           <span className="mono truncate-1 font-medium">{name}</span>
           <span className="mono-12 truncate-1 max-sm:hidden" title={live.releaseId}>
-            {shortId(live.releaseId)}
+            {shortId(live.releaseId)} <ReleaseLabel label={live.label} />
           </span>
           <span>
             <StateBadge state={badgeOf(live.state)} percent={live.rolloutPercent} />
@@ -108,7 +109,7 @@ export function ChannelRow({ appId, channel }: { appId: string; channel: Project
         </span>
         <span className="t-secondary num mt-0.5 block sm:hidden">
           {[
-            shortId(live.releaseId),
+            idWithLabel(live.releaseId, live.label),
             none ? adoption : `${adoption}${NBSP}${copy.projects.adoptionWord}`,
             failuresPhrase(f, n),
           ]
@@ -119,8 +120,10 @@ export function ChannelRow({ appId, channel }: { appId: string; channel: Project
       <div className={`${GRID} pointer-events-none absolute inset-0 hidden items-center px-4 sm:grid`}>
         <span />
         <span className="mono-12 flex min-w-0 items-center gap-1.5">
-          {/* The width of the id the link shows: eight characters and an ellipsis. */}
-          <span aria-hidden="true" className="inline-block w-[9ch] flex-none" />
+          {/* The width of the id and label the link shows, set in the same type so the button follows them. */}
+          <span aria-hidden="true" className="invisible flex-none whitespace-pre">
+            {idWithLabel(live.releaseId, live.label)}
+          </span>
           <CopyId
             id={live.releaseId}
             label={`${copy.ids.copyRelease} ${shortId(live.releaseId)}`}

@@ -1,6 +1,7 @@
 import { Check, Pause, Play, Square, TriangleAlert, Undo2, type LucideIcon } from 'lucide-react'
 import type { AuditEntry } from 'torq-protocol'
 import { Icon } from '@/components/icon'
+import { ReleaseLabel } from '@/components/release-label'
 import { RolloutRing } from '@/components/state-badge'
 import { copy } from '@/copy'
 import { clock, eventKind, sentence, whoOf, type EventKind } from '@/lib/audit'
@@ -114,7 +115,15 @@ export function TipEvents({ entries, withDay, prefix }: { entries: AuditEntry[];
             <div className="min-w-0">
               <div className="ev-s">
                 {prefix && entry.target ? (
-                  <span className="mono-12 mr-1.5 text-muted-foreground">{shortId(entry.target)}</span>
+                  <span className="mono-12 mr-1.5 text-muted-foreground">
+                    {shortId(entry.target)}
+                    {entry.label != null ? (
+                      <>
+                        {' '}
+                        <ReleaseLabel label={entry.label} />
+                      </>
+                    ) : null}
+                  </span>
                 ) : null}
                 {sentence(entry)}
               </div>

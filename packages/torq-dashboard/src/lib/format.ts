@@ -42,3 +42,19 @@ export function formatInterval(lower: number, upper: number, locale?: string): s
 export function shortId(id: string): string {
   return id.length > 8 ? `${id.slice(0, 8)}${ELLIPSIS}` : id
 }
+
+/** A release's label as people say it: `v13`. Null for a server that sends none, and for the embedded bundle. */
+export function labelText(label: number | null | undefined): string | null {
+  return typeof label === 'number' ? `v${label}` : null
+}
+
+/** What names a release in a sentence or a button: its label when it has one, else its short id. */
+export function releaseName(release: { id: string; label?: number | null }): string {
+  return labelText(release.label) ?? shortId(release.id)
+}
+
+/** The short id and its label for plain text, `01JG8Q2M… v13`; the short id alone when there is no label. */
+export function idWithLabel(id: string, label: number | null | undefined): string {
+  const text = labelText(label)
+  return text === null ? shortId(id) : `${shortId(id)} ${text}`
+}

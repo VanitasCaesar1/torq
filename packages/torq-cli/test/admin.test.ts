@@ -32,6 +32,7 @@ const release = (id: string, enabled: boolean, seq: number, options: ReleaseFixt
   return {
     seq,
     id,
+    label: seq,
     appId: 'myapp',
     platform: 'ios',
     channel: 'production',
@@ -53,6 +54,17 @@ const release = (id: string, enabled: boolean, seq: number, options: ReleaseFixt
 let listed = [release('r3', false, 3, true), release('r2', true, 2), release('r1', true, 1, true)]
 const defaultListed = listed
 
+/** What a 0.3 server answers: the same releases with no `label`. */
+const unlabelled = (list: ReturnType<typeof release>[]) => list.map(({ label: _label, ...rest }) => rest)
+
+/** What `GET /v1/admin/insights` answers. The default has no labels, like a 0.3 server's. */
+const defaultRows = [
+  { releaseId: 'r2', day: '2026-12-01', event: 'downloaded', reason: '', count: 5 },
+  { releaseId: 'r2', day: '2026-12-01', event: 'failed', reason: 'load_error', count: 2 },
+  { releaseId: 'embedded:myapp:ios:production', day: '2026-12-01', event: 'active', reason: '', count: 9 },
+]
+let insightRows: object[] = defaultRows
+
 beforeAll(async () => {
   server = Bun.serve({
     port: 0,
@@ -68,13 +80,7 @@ beforeAll(async () => {
       if (request.method === 'PATCH') return Response.json({ release: release('r2', false, 2) })
       if (url.pathname === '/v1/admin/rollback') return Response.json({ disabled: 2, enabledId: null })
       if (url.pathname === '/v1/admin/insights') {
-        return Response.json({
-          rows: [
-            { releaseId: 'r2', day: '2026-12-01', event: 'downloaded', reason: '', count: 5 },
-            { releaseId: 'r2', day: '2026-12-01', event: 'failed', reason: 'load_error', count: 2 },
-            { releaseId: 'embedded:myapp:ios:production', day: '2026-12-01', event: 'active', reason: '', count: 9 },
-          ],
-        })
+        return Response.json({ rows: insightRows })
       }
       return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
     },
@@ -121,6 +127,38 @@ describe('rollback', () => {
     ])
   })
 
+  test('--to v1 looks the label up and sends the release id', async () => {
+    calls.length = 0
+    const { ctx, lines } = makeContext(root, env)
+    await runRollback(ctx, parse(['rollback', '--platform', 'ios', '--to', 'v1']))
+    expect(calls).toEqual([
+      { method: 'GET', path: '/v1/admin/releases?appId=myapp&platform=ios&channel=production&limit=100', body: null },
+      {
+        method: 'POST',
+        path: '/v1/admin/rollback',
+        body: { appId: 'myapp', platform: 'ios', channel: 'production', to: 'r1' },
+      },
+    ])
+    expect(lines.join('\n')).toContain('v1')
+  })
+
+  test('--to with a label that no release has, or on a server without labels, rolls nothing back', async () => {
+    const { ctx } = makeContext(root, env)
+    calls.length = 0
+    await expect(runRollback(ctx, parse(['rollback', '--platform', 'ios', '--to', 'v9']))).rejects.toThrow(
+      'no release v9 on ios/production',
+    )
+    listed = unlabelled(defaultListed) as typeof listed
+    try {
+      await expect(runRollback(ctx, parse(['rollback', '--platform', 'ios', '--to', 'v1']))).rejects.toThrow(
+        'this server is too old for labels; run `torq deploy`',
+      )
+    } finally {
+      listed = defaultListed
+    }
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+  })
+
   test('--embedded calls the admin rollback without `to`', async () => {
     calls.length = 0
     const { ctx } = makeContext(root, env)
@@ -160,6 +198,37 @@ describe('rollout', () => {
     await expect(runRollout(ctx, parse(['rollout', 'r2', '--pause', '--unpause']))).rejects.toThrow(/exactly one/)
   })
 
+  test('a label with --platform is looked up in that platform and channel', async () => {
+    const { ctx } = makeContext(root, env)
+    calls.length = 0
+    await runRollout(ctx, parse(['rollout', 'v2', '--platform', 'ios', '--pause']))
+    await runRollout(ctx, parse(['rollout', 'v3', '--platform', 'android', '--channel', 'beta', '--percent', '20']))
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /v1/admin/releases?appId=myapp&platform=ios&channel=production&limit=100',
+      'PATCH /v1/admin/releases/r2',
+      'GET /v1/admin/releases?appId=myapp&platform=android&channel=beta&limit=100',
+      'PATCH /v1/admin/releases/r3',
+    ])
+    expect(calls[3]?.body).toEqual({ rolloutPercent: 20 })
+  })
+
+  test('a label with no platform, or with `all`, is a usage error that names the flag, and sends nothing', async () => {
+    const { ctx } = makeContext(root, env)
+    calls.length = 0
+    await expect(runRollout(ctx, parse(['rollout', 'v2', '--pause']))).rejects.toThrow(/--platform/)
+    await expect(runRollout(ctx, parse(['rollout', 'v2', '--platform', 'all', '--pause']))).rejects.toThrow(
+      /--platform/,
+    )
+    expect(calls).toEqual([])
+  })
+
+  test('an id needs no platform and is not looked up', async () => {
+    const { ctx } = makeContext(root, env)
+    calls.length = 0
+    await runRollout(ctx, parse(['rollout', 'r2', '--platform', 'ios', '--pause']))
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['PATCH /v1/admin/releases/r2'])
+  })
+
   test('prints the state the server answered with', async () => {
     const { ctx, lines } = makeContext(root, env)
     await runRollout(ctx, parse(['rollout', 'r2', '--stop']))
@@ -178,22 +247,39 @@ describe('releases and insights', () => {
   test('releases prints a table', async () => {
     const { ctx, lines } = makeContext(root, env)
     await runReleases(ctx, parse(['releases', '--platform', 'ios', '--limit', '5']))
-    expect(lines[0]).toMatch(/^id\s+platform\s+created\s+rollout\s+state\s+message/)
+    expect(lines[0]).toMatch(/^label\s+id\s+platform\s+created\s+rollout\s+state\s+message/)
     const state = (id: string) =>
       lines[0]
         ?.split('\n')
-        .find((line) => line.startsWith(id))
+        .find((line) => line.split(/\s+/)[1] === id)
         ?.match(/\b(live|paused|stopped)\b/)?.[1]
     expect(state('r3')).toBe('stopped') // stopped wins over a kept `paused`
     expect(state('r2')).toBe('live')
     expect(state('r1')).toBe('paused')
+    expect(lines[0]?.split('\n').map((line) => line.split(/\s+/).slice(0, 2).join(' '))).toEqual([
+      'label id',
+      'v3 r3',
+      'v2 r2',
+      'v1 r1',
+    ])
+  })
+
+  test('releases leaves the label empty for a server that sends none', async () => {
+    listed = unlabelled(defaultListed) as typeof listed
+    try {
+      const { ctx, lines } = makeContext(root, env)
+      await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+      expect(lines[0]?.split('\n').map((line) => line.trim().split(/\s+/)[0])).toEqual(['label', 'r3', 'r2', 'r1'])
+    } finally {
+      listed = defaultListed
+    }
   })
 
   describe('critical releases', () => {
     const stateOf = (text: string | undefined, id: string) =>
       text
         ?.split('\n')
-        .find((line) => line.startsWith(id))
+        .find((line) => line.split(/\s+/)[1] === id)
         ?.match(/\b(live|paused|stopped)\b(, critical)?/)?.[0]
 
     const cases: [string, ReleaseFixture & { enabled: boolean }, string][] = [
@@ -240,6 +326,98 @@ describe('releases and insights', () => {
     expect(text).toMatch(/2026-12-01\s+5\s+0\s+0\s+2\s+0\s+load_error:2/)
     expect(text).toContain('embedded:myapp:ios:production')
     expect(calls.at(-1)?.path).toContain('days=7')
+  })
+
+  describe('insights with labels', () => {
+    const labelled = [
+      { releaseId: 'r2', day: '2026-12-01', event: 'downloaded', reason: '', count: 5, label: 2 },
+      { releaseId: 'r2', day: '2026-12-01', event: 'failed', reason: 'load_error', count: 2, label: 2 },
+      {
+        releaseId: 'embedded:myapp:ios:production',
+        day: '2026-12-01',
+        event: 'active',
+        reason: '',
+        count: 9,
+        label: null,
+      },
+    ]
+    const withLabels = async (run: () => Promise<void>) => {
+      insightRows = labelled
+      try {
+        await run()
+      } finally {
+        insightRows = defaultRows
+      }
+    }
+
+    test('heads a block with the platform, the label and the id; the embedded bundle keeps its id', async () => {
+      await withLabels(async () => {
+        const { ctx, lines } = makeContext(root, env)
+        await runInsights(ctx, parse(['insights', '--platform', 'ios']))
+        const heads = lines
+          .join('\n')
+          .split('\n\n')
+          .map((block) => block.split('\n')[0])
+        expect(heads).toEqual(['ios v2 r2', 'embedded:myapp:ios:production'])
+      })
+    })
+
+    test('an empty --release is refused, so a gate never passes for want of an id', async () => {
+      await withLabels(async () => {
+        const { ctx } = makeContext(root, env)
+        await expect(runInsights(ctx, parse(['insights', '--platform', 'ios', '--release', '']))).rejects.toThrow(
+          '--release needs',
+        )
+      })
+    })
+
+    test('--release v2 is read from the rows already loaded, without asking for the releases list', async () => {
+      await withLabels(async () => {
+        calls.length = 0
+        const { ctx, lines } = makeContext(root, env)
+        await runInsights(ctx, parse(['insights', '--platform', 'ios', '--release', 'v2']))
+        expect(lines.join('\n').split('\n')[0]).toBe('ios v2 r2')
+        expect(calls.map((c) => c.path.split('?')[0])).toEqual(['/v1/admin/insights'])
+      })
+    })
+
+    test('--release v1 has no events, so the releases list names it, and the gate result carries the label', async () => {
+      await withLabels(async () => {
+        calls.length = 0
+        const { ctx, lines } = makeContext(root, env)
+        await runInsights(
+          ctx,
+          parse(['insights', '--platform', 'ios', '--release', 'v1', '--fail-if', 'failed>1', '--json']),
+        )
+        const out = JSON.parse(lines.join('\n'))
+        expect(out.gate.releases).toEqual([
+          { platform: 'ios', releaseId: 'r1', label: 1, launches: 0, status: 'too_few_launches', tripped: [] },
+        ])
+        expect(calls.map((c) => c.path.split('?')[0])).toEqual(['/v1/admin/insights', '/v1/admin/releases'])
+      })
+    })
+
+    test('--release v9 is refused when no release has it, and a label needs one platform', async () => {
+      await withLabels(async () => {
+        const { ctx } = makeContext(root, env)
+        await expect(runInsights(ctx, parse(['insights', '--platform', 'ios', '--release', 'v9']))).rejects.toThrow(
+          'no release v9 on ios/production',
+        )
+        await expect(runInsights(ctx, parse(['insights', '--release', 'v2']))).rejects.toThrow(/--platform/)
+      })
+    })
+
+    test('--release v2 on a server without labels says the server is too old', async () => {
+      listed = unlabelled(defaultListed) as typeof listed
+      try {
+        const { ctx } = makeContext(root, env)
+        await expect(runInsights(ctx, parse(['insights', '--platform', 'ios', '--release', 'v2']))).rejects.toThrow(
+          'this server is too old for labels; run `torq deploy`',
+        )
+      } finally {
+        listed = defaultListed
+      }
+    })
   })
 
   test('insights --json carries the derived fields', async () => {

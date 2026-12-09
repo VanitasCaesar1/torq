@@ -1656,22 +1656,47 @@ an app set up before 0.2 has neither.
     `doctor` prints every problem and exits 1; with no server or no credential
     it says so and exits 0. Neither signs a statement. A NitroUI release's
     manifest carries no `framework`.
-*   `torq releases [--platform] [--channel] [--limit 20]`: a table of id,
-    platform, created, rollout, state (live, paused or stopped, then `, critical`
-    when the manifest says so), message.
-*   `torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop |
-    --resume)`: `--pause` and `--unpause` send `paused`; `--stop` and
-    `--resume` keep their meaning, and `--resume` re-enables a stopped release.
-*   `torq rollback --platform <p> [--channel <c>] [--to <releaseId> | --embedded]`:
+*   Release labels ([labels-check-reports.md](labels-check-reports.md)).
+    `torq publish` prints `Published ios release v13 (<full id>) on channel
+    production, rollout 100%` when the response has a `label`, and the line it
+    always printed (`Published ios release <id> (channel ..., rollout ...%)`)
+    when it has none. Output that can span platforms names the platform with the
+    label. A release argument is `v<N>` (`^v[1-9][0-9]*$`) or an id; anything else
+    is an id. A label needs one platform and one channel, so `rollout` has
+    `--platform` and `--channel` (the channel defaults to `torq.json`), and a
+    label with no `--platform`, or with `all`, is a usage error that names the
+    flag. The CLI finds a label in `GET /v1/admin/releases?limit=100` for that
+    app, platform and channel (`src/releaseRef.ts`). Rows with no `label` field
+    mean a server older than 0.4: the CLI refuses with "this server is too old for
+    labels; run `torq deploy`" and never falls back to another row. A label below
+    the lowest of 100 rows is "not among the newest 100 releases; pass the
+    release id"; any other miss is "no release v13 on ios/production". An id is
+    passed through without a lookup.
+*   `torq releases [--platform] [--channel] [--limit 20]`: a table of label
+    (`v13`, empty when the server sends none), id, platform, created, rollout,
+    state (live, paused or stopped, then `, critical` when the manifest says so),
+    message.
+*   `torq rollout <releaseId|vN> [--platform] [--channel] (--percent <n> |
+    --pause | --unpause | --stop | --resume)`: `--pause` and `--unpause` send
+    `paused`; `--stop` and `--resume` keep their meaning, and `--resume`
+    re-enables a stopped release.
+*   `torq rollback --platform <p> [--channel <c>] [--to <releaseId|vN> | --embedded]`:
     *   With no flag, disables the newest enabled release for the channel and
         platform (`PATCH` with `enabled: false`), so devices fall to the next
         eligible release, or to the embedded bundle if there is none.
-    *   `--to` calls the admin rollback with `to`.
+    *   `--to` calls the admin rollback with `to`, the release id (a label is
+        resolved first).
     *   `--embedded` calls the admin rollback without `to`, which disables every
         release on the channel and platform.
-*   `torq insights [--platform] [--channel] [--days 14]`: one table per release
-    with columns day, downloaded, applied, active, failed, js_error, and a
-    failure-reason summary. A release that has `answer_rejected` events also gets
+*   `torq insights [--platform] [--channel] [--days 14] [--release <id|vN>]`: one
+    table per release, headed `ios v13 <id>` from the rows' `label` (the id alone
+    when it is null: the embedded bundle, or a server older than 0.4), with
+    columns day, downloaded, applied, active, failed, js_error, and a
+    failure-reason summary. `--release v13` needs one `--platform`; it takes the
+    id from the rows already loaded, so it is not limited to the newest 100
+    releases, and when no row in the window has that label (a release with no
+    events yet) it asks the releases list. `--fail-if` results are headed the
+    same way, and `--json` gate results gain `label` (null when unknown). A release that has `answer_rejected` events also gets
     a `rejected reasons` column, beside the failure reasons. Over the window it also prints, per release:
     *   **failure rate** = failed (excluding reason `incompatible`) / (applied +
         failed excluding `incompatible`). The `incompatible` count is shown on a

@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { latestCompleteDay, summarize, type InsightsRow } from 'torq-protocol'
 import { formatInsights } from '../src/commands/insights'
 
@@ -112,4 +112,31 @@ test('--days 1 explains why adoption is n/a', () => {
   const text = formatInsights([], new Date('2026-12-04T10:00:00Z'), 1)
   expect(text).toContain('--days 1 covers only today')
   expect(formatInsights([], new Date('2026-12-04T10:00:00Z'), 2)).not.toContain('--days 1')
+})
+
+describe('formatInsights headings with labels', () => {
+  const labelled = (releaseId: string, label: number | null, day = '2026-12-02'): InsightsRow => ({
+    ...row(releaseId, day, 'downloaded', 3),
+    label,
+  })
+  const rows = [labelled('r2', 2), labelled('r3', 3), labelled(EMB, null)]
+  const heads = (text: string) => text.split('\n\n').map((block) => block.split('\n')[0])
+
+  test('with a platform, a labelled release is headed `ios v2 r2`', () => {
+    expect(heads(formatInsights(rows, NOW, undefined, undefined, 'ios'))).toEqual(['ios v2 r2', 'ios v3 r3', EMB])
+  })
+
+  test('without a platform, the heading is `v2 r2`', () => {
+    expect(heads(formatInsights(rows, NOW))).toEqual(['v2 r2', 'v3 r3', EMB])
+  })
+
+  test('a row with label null, like the embedded bundle, keeps its id alone', () => {
+    expect(heads(formatInsights([labelled(EMB, null)], NOW, undefined, undefined, 'ios'))).toEqual([EMB])
+  })
+
+  test('`only` prints one block and it keeps its label', () => {
+    const text = formatInsights(rows, NOW, undefined, 'r3', 'ios')
+    expect(heads(text)).toEqual(['ios v3 r3'])
+    expect(text).not.toContain('r2')
+  })
 })

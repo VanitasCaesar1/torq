@@ -21,7 +21,10 @@ export async function runReleases(ctx: Context, parsed: ParsedCommand): Promise<
   const rows: string[][] = []
   for (const platform of platforms) {
     for (const r of await api.listReleases({ appId: config.appId, platform, channel, limit })) {
+      // A server older than 0.4 sends no label; the column stays empty.
+      const label = (r as { label?: unknown }).label
       rows.push([
+        typeof label === 'number' ? `v${label}` : '',
         r.id,
         r.platform,
         r.createdAt,
@@ -35,5 +38,5 @@ export async function runReleases(ctx: Context, parsed: ParsedCommand): Promise<
     ctx.out(`No releases on channel ${channel}.`)
     return
   }
-  ctx.out(formatTable(['id', 'platform', 'created', 'rollout', 'state', 'message'], rows))
+  ctx.out(formatTable(['label', 'id', 'platform', 'created', 'rollout', 'state', 'message'], rows))
 }

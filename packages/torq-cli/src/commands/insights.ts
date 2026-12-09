@@ -2,6 +2,7 @@ import { groupByRelease, summarize, type InsightsRow, type Platform, type Releas
 import { intOption, platformOption, platformsOf, stringOption, stringsOption, type ParsedCommand } from '../args'
 import type { Context } from '../context'
 import { CliError } from '../errors'
+import { labelNeedsPlatform, parseReleaseRef, resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
 import { formatTable } from '../table'
 import {
@@ -10,6 +11,7 @@ import {
   evaluateRelease,
   gateLines,
   parseConditions,
+  releaseHeading,
   type GateResult,
 } from './insights-gate'
 
@@ -32,11 +34,25 @@ function summaryLines(s: ReleaseSummary): string[] {
   return lines
 }
 
+/** The label the rows carry for each release. Embedded rows and rows from a server older than 0.4 give none. */
+function labelsOf(rows: InsightsRow[]): Map<string, number> {
+  const labels = new Map<string, number>()
+  for (const row of rows) if (typeof row.label === 'number') labels.set(row.releaseId, row.label)
+  return labels
+}
+
 /**
  * One table per release; one row per day, then the derived fields. `only` keeps one release's table: the fields are
  * still worked out from every row, because adoption is a share of all the releases.
  */
-export function formatInsights(rows: InsightsRow[], now: Date = new Date(), days?: number, only?: string): string {
+export function formatInsights(
+  rows: InsightsRow[],
+  now: Date = new Date(),
+  days?: number,
+  only?: string,
+  platform?: Platform,
+): string {
+  const labels = labelsOf(rows)
   const summaries = new Map(summarize(rows, now).map((s) => [s.releaseId, s]))
   const byRelease = groupByRelease(rows)
   const blocks: string[] = []
@@ -59,8 +75,10 @@ export function formatInsights(rows: InsightsRow[], now: Date = new Date(), days
       return [day, ...COUNTED.map((e) => String(total(e))), reasons, ...(hasRejected ? [rejected] : [])]
     })
     const summary = summaries.get(releaseId) as ReleaseSummary
+    const label = labels.get(releaseId)
+    const heading = label === undefined ? releaseId : releaseHeading(platform ?? null, label, releaseId)
     blocks.push(
-      `${releaseId}\n${formatTable(['day', ...COUNTED, 'failure reasons', ...(hasRejected ? ['rejected reasons'] : [])], table)}\n${summaryLines(summary).join('\n')}`,
+      `${heading}\n${formatTable(['day', ...COUNTED, 'failure reasons', ...(hasRejected ? ['rejected reasons'] : [])], table)}\n${summaryLines(summary).join('\n')}`,
     )
   }
   if (days === 1) {
@@ -75,35 +93,59 @@ export function formatInsights(rows: InsightsRow[], now: Date = new Date(), days
 export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date = new Date()): Promise<number> {
   const platforms = platformsOf(platformOption(parsed.values.platform, 'all'))
   const days = intOption(parsed.values.days, 'days', 1, 90) ?? 14
-  const release = stringOption(parsed.values.release)
+  const releaseArg = stringOption(parsed.values.release)
   const failIf = stringsOption(parsed.values['fail-if'])
   const conditions = parseConditions(failIf)
   const minLaunchesFlag = intOption(parsed.values['min-launches'], 'min-launches', 0, 1_000_000)
   if (minLaunchesFlag !== undefined && conditions.length === 0) throw new CliError('--min-launches needs --fail-if')
   const minLaunches = minLaunchesFlag ?? DEFAULT_MIN_LAUNCHES
-  if (release?.startsWith('embedded:')) throw new CliError('--release names a release, not the embedded bundle')
+  if (releaseArg === '') throw new CliError('--release needs a release id or a label such as v13')
+  if (releaseArg?.startsWith('embedded:')) throw new CliError('--release names a release, not the embedded bundle')
+  const releaseRef = releaseArg === undefined ? undefined : parseReleaseRef(releaseArg)
+  if (releaseRef?.kind === 'label' && platforms.length !== 1) throw labelNeedsPlatform(releaseArg as string)
   const { config, api } = await openSession(ctx)
   const channel = stringOption(parsed.values.channel) ?? config.channel
   // Per platform: the adoption denominator is that platform's releases plus its embedded id.
   const byPlatform = new Map<Platform, InsightsRow[]>()
   for (const platform of platforms)
     byPlatform.set(platform, await api.insights({ appId: config.appId, platform, channel, days }))
+  // A label is read from the rows already loaded, so it reaches back the whole window. A release with no events in it
+  // is not in the rows, so the releases list is asked.
+  let release = releaseRef?.kind === 'id' ? releaseRef.id : undefined
+  if (releaseRef?.kind === 'label') {
+    const platform = platforms[0] as Platform
+    const named = (byPlatform.get(platform) ?? []).find((r) => r.label === releaseRef.label)
+    release =
+      named?.releaseId ??
+      (await resolveRelease(api, { appId: config.appId, platform, channel, ref: releaseArg as string }))
+  }
   const keep = (row: InsightsRow): boolean => release === undefined || row.releaseId === release
 
   // Every release the output reports, apart from the embedded bundle, which is not an update.
   const results: GateResult[] = []
   if (conditions.length > 0) {
     for (const platform of platforms) {
-      for (const summary of summarize(byPlatform.get(platform) ?? [], now)) {
+      const rows = byPlatform.get(platform) ?? []
+      const labels = labelsOf(rows)
+      for (const summary of summarize(rows, now)) {
         if (summary.embedded || (release !== undefined && summary.releaseId !== release)) continue
-        results.push(evaluateRelease(conditions, minLaunches, platform, summary.releaseId, summary))
+        results.push(
+          evaluateRelease(
+            conditions,
+            minLaunches,
+            platform,
+            summary.releaseId,
+            summary,
+            labels.get(summary.releaseId) ?? null,
+          ),
+        )
       }
     }
     // A release that was just published has no events yet. That is too few launches, not an error.
     if (release !== undefined && results.length === 0) {
-      results.push(
-        evaluateRelease(conditions, minLaunches, platforms.length === 1 ? (platforms[0] ?? null) : null, release, null),
-      )
+      const platform = platforms.length === 1 ? (platforms[0] ?? null) : null
+      const label = releaseRef?.kind === 'label' ? releaseRef.label : null
+      results.push(evaluateRelease(conditions, minLaunches, platform, release, null, label))
     }
   }
   const exitCode = results.some((r) => r.status === 'tripped') ? GATE_EXIT_CODE : 0
@@ -134,10 +176,10 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
   for (const platform of platforms) {
     const rows = byPlatform.get(platform) ?? []
     if (!rows.some(keep)) continue
-    const text = formatInsights(rows, now, days, release)
+    const text = formatInsights(rows, now, days, release, platform)
     blocks.push(platforms.length > 1 ? `== ${platform} ==\n${text}` : text)
   }
-  const none = release === undefined ? '' : ` for release ${release}`
+  const none = releaseArg === undefined ? '' : ` for release ${releaseArg}`
   ctx.out(
     blocks.length === 0 ? `No events${none} in the last ${days} days on channel ${channel}.` : blocks.join('\n\n'),
   )

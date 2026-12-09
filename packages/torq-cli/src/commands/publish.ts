@@ -7,6 +7,7 @@ import {
   type Framework,
   type Manifest,
   type Platform,
+  type Release,
 } from 'torq-protocol'
 import { AdminApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
@@ -407,8 +408,9 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     const text = canonicalManifest(manifest)
     parseManifest(text)
     const signature = await signManifest(text, privatePem as string)
+    let created: Release
     try {
-      await (api as AdminApi).createRelease({
+      created = await (api as AdminApi).createRelease({
         manifest: text,
         signature,
         bundle: item.bytecode,
@@ -418,7 +420,14 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       if (options.critical && isUnknownCriticalField(error)) throw new CliError(TOO_OLD_FOR_CRITICAL)
       throw error
     }
-    ctx.out(`Published ${item.platform} release ${item.releaseId} (channel ${channel}, rollout ${options.rollout}%)`)
+    // A server older than 0.4 sends no label, so the line is the one it always was.
+    const label = (created as { label?: unknown }).label
+    const where = `channel ${channel}, rollout ${options.rollout}%`
+    ctx.out(
+      typeof label === 'number'
+        ? `Published ${item.platform} release v${label} (${item.releaseId}) on ${where}`
+        : `Published ${item.platform} release ${item.releaseId} (${where})`,
+    )
     if (item.reported === false)
       ctx.out('  warning: no device has reported this framework id; no device will receive it')
   }

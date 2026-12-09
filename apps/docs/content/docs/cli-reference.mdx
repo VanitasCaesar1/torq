@@ -83,7 +83,7 @@ torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
 torq publish --check [--platform ios|android|all] [--channel <c>] [--json]
 ```
 
-Builds, signs and uploads an update. See [Publishing](/docs/publishing).
+Builds, signs and uploads an update. See [Publishing](/docs/publishing). For each platform it prints one line, such as `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`: the label, then the full release id in parentheses. A server older than 0.4 sends no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
 
 `--check` publishes nothing and never reads the private key. It exits 0 when every platform can take the code as an update, 10 when a platform needs a store build (no device has reported its framework id), and 1 when it could not answer. `--json` prints one object with `result`, `platforms` and `error`. `--rollout`, `--message` and `--critical` are ignored with it; `--force` and `--dry-run` are refused. See [Check before you publish](/docs/publishing#check-before-you-publish).
 
@@ -112,15 +112,18 @@ Neither command signs anything.
 torq releases [--platform ios|android] [--channel <c>] [--limit 20]
 ```
 
-A table of id, platform, created, rollout, state and message, newest first. The state is `live`, `paused` or `stopped`, followed by `, critical` for a release published with `--critical`. The limit is at most 100.
+A table of label, id, platform, created, rollout, state and message, newest first. The label is `v13`; it is empty when the server is older than 0.4 and sends none. The state is `live`, `paused` or `stopped`, followed by `, critical` for a release published with `--critical`. The limit is at most 100.
 
 ### torq rollout
 
 ```text
-torq rollout <releaseId> (--percent <n> | --pause | --unpause | --stop | --resume)
+torq rollout <releaseId|vN> [--platform ios|android] [--channel <c>]
+             (--percent <n> | --pause | --unpause | --stop | --resume)
 ```
 
-Raises a rollout, pauses or unpauses it, or stops or re-enables the release. Give exactly one flag. The percentage can only increase.
+Raises a rollout, pauses or unpauses it, or stops or re-enables the release. Give exactly one action flag. The percentage can only increase.
+
+Name the release by its id or by its label, such as `v13`. A label is counted per platform and channel, so it needs `--platform ios` or `--platform android`; `--channel` defaults to the one in `torq.json`. A label with no `--platform` is an error that names the flag. The CLI looks the label up among the newest 100 releases of that platform and channel. If the server is older than 0.4 it says so and does nothing, and if the release is older than the newest 100 it asks for the id.
 
 - `--pause`: offer the release to no new device. Devices that already run it or have it staged keep it. A stopped release can't be paused.
 - `--unpause`: offer a paused release to its rollout again.
@@ -130,20 +133,20 @@ Raises a rollout, pauses or unpauses it, or stops or re-enables the release. Giv
 ### torq rollback
 
 ```text
-torq rollback --platform ios|android [--channel <c>] [--to <releaseId> | --embedded]
+torq rollback --platform ios|android [--channel <c>] [--to <releaseId|vN> | --embedded]
 ```
 
-With no flag, disables the newest enabled release. `--to` makes that release the newest enabled one. `--embedded` disables every release on the channel and platform.
+With no flag, disables the newest enabled release. `--to` makes that release the newest enabled one; it takes an id or a label such as `v12`, found in `--platform` and `--channel`. `--embedded` disables every release on the channel and platform.
 
 ### torq insights
 
 ```text
-torq insights [--platform ios|android|all] [--channel <c>] [--days 14] [--release <id>] [--fail-if <condition>]... [--min-launches 50] [--json]
+torq insights [--platform ios|android|all] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--json]
 ```
 
-One table per release with the columns day, downloaded, applied, active, failed, js_error and a failure-reason summary, then the derived fields (failure rate, incompatible, not yet run, adoption, active). A release whose devices ignored a launch answer also gets a `rejected reasons` column, beside the failure reasons: `unsigned`, `bad_statement`, `old_statement` or `bad_signature`, with their counts. The two lists are never added together. `--json` prints the rows and derived fields per platform. See [Insights](/docs/insights).
+One table per release, headed with the platform, label and id (`ios v13 <id>`; the id alone for the embedded bundle and for a server older than 0.4), with the columns day, downloaded, applied, active, failed, js_error and a failure-reason summary, then the derived fields (failure rate, incompatible, not yet run, adoption, active). A release whose devices ignored a launch answer also gets a `rejected reasons` column, beside the failure reasons: `unsigned`, `bad_statement`, `old_statement` or `bad_signature`, with their counts. The two lists are never added together. `--json` prints the rows and derived fields per platform. See [Insights](/docs/insights).
 
-- `--release <id>`: only that release, in the tables and in the JSON. Adoption is still a share of every release.
+- `--release <id|vN>`: only that release, in the tables and in the JSON. Adoption is still a share of every release. A label such as `v13` needs one `--platform`. It is read from the rows of the window, so any release with events in it resolves; one with no events yet is looked up in the newest 100 releases.
 - `--fail-if <condition>`: exit with code 2 when a release meets the condition. Repeat it for more than one. A condition is `failure-rate>N` (a percentage from 0 to 100, such as `5` or `2.5`) or `failed>N` (a whole number of failed launches, not counting `incompatible`). Quote it, because the shell reads `>` as a redirect. Every release in the window is checked, including stopped and rolled-back ones, but not the embedded bundle. After the normal output, one line per release names the condition and the measured value. With `--json`, the output gets a `gate` object instead.
 - `--min-launches <n>`: a release with fewer launches than `n` (applied plus failed, not counting `incompatible`) is printed as "too few launches" and never meets a condition. The default is 50, the same as the background checks. It needs `--fail-if`.
 

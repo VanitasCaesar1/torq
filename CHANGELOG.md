@@ -10,6 +10,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 - Server: every release gets a label (`v1`, `v2`, ...), counted per app, platform and channel. The admin and console APIs, `torq insights` rows, the launch answer (`label` and `currentLabel`, signed on protocol v2), alert text (`myapp · ios · production · v13`) and the webhook item carry it. It needs `torq deploy`, which numbers the existing releases (#103)
 - CLI: `torq publish --check` says whether the code can ship as an update without publishing or reading the signing key: exit 0 when it can, 10 when a platform needs a store build, 1 when it could not answer, and `--json` prints the result (#106)
+- CLI and console: `torq rollout`, `torq rollback --to` and `torq insights --release` take a label such as `v13` (with `--platform`; `rollout` gains `--platform` and `--channel`). `torq publish` prints `Published ios release v13 (<id>) ...`, `torq releases` has a label column, and `torq insights` heads each block `ios v13 <id>`, with `label` in its `--json` gate results. The console shows the label beside the release id on the release page, the channel table and its activity list, and in the roll back and stop dialogs. A server older than 0.4 sends no labels, and the CLI says to run `torq deploy` instead of guessing (#104)
 
 ## 0.3.0 - 2026-12-08
 

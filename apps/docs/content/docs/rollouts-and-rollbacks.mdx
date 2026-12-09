@@ -9,7 +9,10 @@ description: "Roll an update out to a percentage of devices, pause it, stop it, 
 bunx torq publish --rollout 10
 bunx torq insights
 bunx torq rollout <releaseId> --percent 100
+bunx torq rollout v13 --platform ios --percent 100
 ```
+
+A release is named by its id or by its label. `torq publish` prints both. A label, such as `v13`, is counted per platform and channel, so `torq rollout` needs `--platform` with it (and `--channel` when it is not the one in `torq.json`). Without a platform, or with `--platform all`, the command stops and names the flag.
 
 A device is in a release's rollout when a stable hash of its install id and the release id, modulo 100, is below the rollout percentage. Raising the percentage only adds devices. Each release picks its own independent subset, so the same devices are not always first.
 
@@ -43,16 +46,17 @@ Pause is for holding a rollout while you look at the numbers. Nothing is taken a
 ```sh
 bunx torq rollback --platform ios
 bunx torq rollback --platform ios --to <releaseId>
+bunx torq rollback --platform ios --to v12
 bunx torq rollback --platform ios --embedded
 ```
 
 | Command | Result |
 | --- | --- |
 | `torq rollback` | Disables the newest enabled release. Devices go to the next eligible release, or to the embedded bundle if there is none. |
-| `torq rollback --to <id>` | Disables every release newer than `<id>`, paused or not, and makes `<id>` live (enabled and not paused). |
+| `torq rollback --to <id>` | Disables every release newer than `<id>`, paused or not, and makes `<id>` live (enabled and not paused). `<id>` can be a label such as `v12`. The release keeps its label: a rollback makes no new one. |
 | `torq rollback --embedded` | Disables every release on the channel and platform. Every device goes to the embedded bundle. |
 
-`--platform` is required. `--channel` defaults to the one in `torq.json`.
+`--platform` is required. `--channel` defaults to the one in `torq.json`. A label is looked up among the newest 100 releases of that platform and channel. If the release is older, the command says so and asks for the id. If the server is older than 0.4, it says to run `torq deploy`.
 
 Each release records when its rollout, enabled or paused state last changed. A request that changes nothing, such as stopping a release that is already stopped, leaves that time alone.
 

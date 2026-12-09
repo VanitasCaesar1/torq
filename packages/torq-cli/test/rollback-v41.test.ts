@@ -150,4 +150,14 @@ describe("the new CLI's rollback against a v4.1 server", () => {
     ])
     for (const body of bodies) expect(body).not.toHaveProperty('newest')
   })
+
+  test('`--to v2` is refused: this server sends no labels, so no release is guessed', async () => {
+    reset()
+    const { ctx } = makeContext(root, env)
+    await expect(runRollback(ctx, parse(['rollback', '--platform', 'ios', '--to', 'v2']))).rejects.toThrow(
+      'this server is too old for labels; run `torq deploy`',
+    )
+    expect(enabled()).toEqual(['r1', 'r2', 'r3', 'r4'])
+    expect(calls.map((c) => `${c.method} ${c.path.split('?')[0]}`)).toEqual(['GET /v1/admin/releases'])
+  })
 })

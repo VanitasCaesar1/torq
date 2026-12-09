@@ -203,9 +203,18 @@ export class CliWorld extends HttpWorld implements World {
     if (options.message) args.push('--message', options.message)
     if (options.critical) args.push('--critical')
     const out = (await this.mustTorq(args)).stdout
-    const id = /Published \w+ release ([0-9a-f-]{36})/.exec(out)?.[1]
+    const id = /Published \w+ release (?:v\d+ \()?([0-9a-f-]{36})/.exec(out)?.[1]
     if (!id) throw new Error(`torq publish printed no release id:\n${out}`)
     return id
+  }
+
+  /** A release's label as `torq releases` prints it (`v13`), to name it in rollout and rollback. */
+  async labelRef(platform: Platform, id: string): Promise<string> {
+    const table = (await this.mustTorq(['releases', '--platform', platform, '--limit', '100'])).stdout
+    const line = table.split('\n').find((l) => l.includes(id)) ?? ''
+    const label = /^v(\d+)\s/.exec(line)?.[1]
+    if (label === undefined) throw new Error(`torq releases printed no label for ${id}:\n${table}`)
+    return `v${label}`
   }
 
   async rollbackPlain(platform: Platform): Promise<void> {

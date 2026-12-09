@@ -26,7 +26,7 @@ import {
   type Estimate as Count,
 } from '@/lib/estimates'
 import { counts, rateOf } from '@/lib/compare'
-import { formatInt, formatInterval, formatRate, shortId } from '@/lib/format'
+import { formatInt, formatInterval, formatRate, idWithLabel, releaseName, shortId } from '@/lib/format'
 import { isConflict, useReleaseWrites } from '@/lib/release-writes'
 import { formatRelative } from '@/lib/time'
 import { toast } from '@/lib/toast'
@@ -61,7 +61,7 @@ export interface LayerProps {
 
 const day = (basis: Basis) => dayLabel(basis.day)
 const when = (iso: string) => formatRelative(new Date(iso), new Date())
-const targetOf = (item: ReleaseListItem, name: string) => [shortId(item.id), name]
+const targetOf = (item: ReleaseListItem, name: string) => [idWithLabel(item.id, item.label), name]
 
 /** The sentence with its number in 600, found by its text. */
 function Sentence({ text, bold }: { text: string; bold: string }) {
@@ -77,9 +77,10 @@ function Sentence({ text, bold }: { text: string; bold: string }) {
 }
 
 /** A short code chip for a release id inside a sentence. */
-const IdChip = ({ id }: { id: string }) => (
+const IdChip = ({ id, label }: { id: string; label?: number | null }) => (
   <code className="mono rounded-4 bg-muted px-[5px] py-px text-[0.86em] text-foreground" title={id}>
     {shortId(id)}
+    {label === undefined || label === null ? null : <span className="text-muted-foreground"> v{label}</span>}
   </code>
 )
 
@@ -402,7 +403,7 @@ export function EnableDialog(props: LayerProps) {
       </div>
       {newer ? (
         <p className="t-secondary mt-2">
-          {copy.act.enable.instead} <IdChip id={newer.id} />
+          {copy.act.enable.instead} <IdChip id={newer.id} label={newer.label} />
           {copy.act.enable.insteadAfter}
         </p>
       ) : null}
@@ -480,7 +481,7 @@ function stopSentence(snap: Snapshot, release: ReleaseListItem, estimate: Count)
       {head.slice(at + n.length)}
       {target ? (
         <>
-          <IdChip id={target.id} />
+          <IdChip id={target.id} label={target.label} />
           {words.mid}
         </>
       ) : (
@@ -573,9 +574,9 @@ export function RollbackDialog(props: LayerProps) {
 
   const label =
     choice === 'newest' && newest
-      ? copy.act.rollback.confirmNewest(shortId(newest.id))
+      ? copy.act.rollback.confirmNewest(releaseName(newest))
       : choice === 'specific' && picked
-        ? copy.act.rollback.confirmTo(shortId(picked.id))
+        ? copy.act.rollback.confirmTo(releaseName(picked))
         : choice === 'store'
           ? copy.act.rollback.confirmStore
           : copy.act.rollback.title
@@ -590,10 +591,10 @@ export function RollbackDialog(props: LayerProps) {
     const after = () =>
       toast.show(
         choice === 'newest'
-          ? copy.toast.stoppedId(shortId(newest!.id))
+          ? copy.toast.stoppedId(releaseName(newest!))
           : choice === 'store'
             ? copy.toast.rolledBackToStore
-            : copy.toast.rolledBackTo(shortId(picked!.id)),
+            : copy.toast.rolledBackTo(releaseName(picked!)),
       )
     void run(request, after, () => writes.reload(choice === 'newest' ? newest!.id : undefined))
   }
@@ -631,7 +632,10 @@ export function RollbackDialog(props: LayerProps) {
       open={props.open}
       onOpenChange={(open) => !open && props.onCancel()}
       title={copy.act.rollback.title}
-      target={[snap.name, <span key="now">{`${copy.act.rollback.nowLabel} ${newest ? shortId(newest.id) : ''}`}</span>]}
+      target={[
+        snap.name,
+        <span key="now">{`${copy.act.rollback.nowLabel} ${newest ? idWithLabel(newest.id, newest.label) : ''}`}</span>,
+      ]}
       size="lg"
       kind="dialog"
       cancelBottom
@@ -663,7 +667,7 @@ export function RollbackDialog(props: LayerProps) {
           ? row(
               'newest',
               <>
-                {copy.act.rollback.newest} (<span className="mono">{shortId(newest.id)}</span>)
+                {copy.act.rollback.newest} (<span className="mono">{idWithLabel(newest.id, newest.label)}</span>)
               </>,
               [...newestLines, copy.act.rollback.newestLine],
             )
@@ -693,7 +697,7 @@ export function RollbackDialog(props: LayerProps) {
               <option value="">{copy.act.rollback.choose}</option>
               {older.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {shortId(r.id)}
+                  {idWithLabel(r.id, r.label)}
                   {r.message ? ` · ${r.message}` : ''}
                 </option>
               ))}

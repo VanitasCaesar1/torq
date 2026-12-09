@@ -111,9 +111,9 @@ test.describe('each action', () => {
       .getByRole('radio', { name: /Stop the newest release/ })
       .check()
     await expect(confirmButton(page)).not.toHaveAttribute('aria-disabled', 'true')
-    await expect(confirmButton(page)).toContainText('Stop 01JG8Q2M…')
+    await expect(confirmButton(page)).toContainText('Stop v4')
     await confirmButton(page).click()
-    await expect(toastText(page, 'Stopped 01JG8Q2M….')).toBeVisible()
+    await expect(toastText(page, 'Stopped v4.')).toBeVisible()
     expect((await stored(page, IDS.NEW)).enabled).toBe(false)
     expect((await stored(page, IDS.PREVIOUS)).enabled).toBe(true)
   })
@@ -140,13 +140,50 @@ test.describe('each action', () => {
       .check()
     await expect(confirmButton(page)).toHaveAttribute('aria-disabled', 'true')
     await layer(page).getByRole('combobox').selectOption({ value: IDS.OLDER })
-    await expect(confirmButton(page)).toContainText('Roll back to 01JD4H7T…')
+    await expect(confirmButton(page)).toContainText('Roll back to v2')
     await layer(page).getByRole('textbox').fill('ios/production')
     await confirmButton(page).click()
-    await expect(toastText(page, 'Rolled back to 01JD4H7T….')).toBeVisible()
+    await expect(toastText(page, 'Rolled back to v2.')).toBeVisible()
     expect((await stored(page, IDS.NEW)).enabled).toBe(false)
     expect((await stored(page, IDS.PREVIOUS)).enabled).toBe(false)
     expect((await stored(page, IDS.OLDER)).enabled).toBe(true)
+  })
+})
+
+test.describe('Release labels', () => {
+  test('the channel table names each release by its label, counted per channel from the oldest', async ({ page }) => {
+    await go(page, '/p/my-app/ios/production')
+    // The seed publishes the stopped one first, then the older one, the previous one and the new one.
+    const row = (id: string) => page.locator('tbody [data-slot="table-row"]').filter({ hasText: id })
+    await expect(row('01JG8Q2M…').locator('[data-slot="release-label"]')).toHaveText('v4')
+    await expect(row('01JD4H7T…').locator('[data-slot="release-label"]')).toHaveText('v2')
+  })
+
+  test('the release page names the release by its label beside the id', async ({ page }) => {
+    await go(page, `/r/${IDS.NEW}`)
+    await expect(page.locator('h1 [data-slot="release-label"]')).toHaveText('v4')
+  })
+
+  test('the project page names each channel row by the live release label', async ({ page }) => {
+    test.skip(phoneWidth(page), 'the phone row shows no release id, so no label either')
+    await go(page, '/p/my-app')
+    // The live release of ios/production is the new one, the fourth published on that channel.
+    await expect(page.locator('[data-slot="release-label"]', { hasText: 'v4' }).first()).toBeVisible()
+  })
+
+  test('the stop dialog names the release devices move to by id and label', async ({ page }) => {
+    await go(page, `/r/${IDS.NEW}`)
+    await trigger(page, 'stop')
+    await expect(layer(page).getByRole('heading', { name: 'Stop release?' })).toBeVisible()
+    // The sentence ends with the release devices fall back to: the previous one, the third published.
+    await expect(layer(page).locator('code', { hasText: '01JF8K3P…' })).toContainText('v3')
+  })
+
+  test('the channel activity list gives the release created entry its label', async ({ page }) => {
+    await go(page, '/p/my-app/ios/production')
+    await page.getByRole('button', { name: 'Show as table' }).first().click()
+    // The seed's release.created entry targets the new release, which is v4.
+    await expect(page.locator('table.chart-table').filter({ hasText: '01JG8Q2M… v4' })).not.toHaveCount(0)
   })
 })
 
@@ -160,7 +197,7 @@ test.describe('Roll back: stopping the newest release', () => {
     await layer(page)
       .getByRole('radio', { name: /Stop the newest release/ })
       .check()
-    await expect(confirmButton(page)).toContainText('Stop 01JG8Q2M…')
+    await expect(confirmButton(page)).toContainText('Stop v4')
     sql(
       `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature, bundle_sha256, bundle_size, ` +
         `rollout_percent, enabled, message, created_at) SELECT '${PUBLISHED}', app_id, platform, channel, framework_id, ` +
@@ -173,7 +210,7 @@ test.describe('Roll back: stopping the newest release', () => {
       )
       await confirmButton(page).click()
       expect((await request).postDataJSON()).toEqual({ enabled: false })
-      await expect(toastText(page, 'Stopped 01JG8Q2M….')).toBeVisible()
+      await expect(toastText(page, 'Stopped v4.')).toBeVisible()
       expect((await stored(page, IDS.NEW)).enabled).toBe(false)
       expect((await stored(page, PUBLISHED)).enabled).toBe(true)
       // The audit log records the stop of the release that was named.
