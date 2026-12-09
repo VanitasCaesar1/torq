@@ -90,3 +90,18 @@ describe('Send again reads right for one message', () => {
     expect(words.resendFailed('the database is busy')).toBe('Couldn’t queue the messages. the database is busy')
   })
 })
+
+describe('the Roll back dialog during an experiment', () => {
+  test('the first option and its line say what End does', () => {
+    expect(act.rollback.stopExperiment('checkout', 'v21, v22')).toBe('Stop experiment checkout (v21, v22)')
+    expect(act.rollback.stopExperimentLine('v21 and v22', 'checkout', 'v20')).toBe(
+      'Stops v21 and v22 and ends experiment checkout. Their devices go back to v20.',
+    )
+  })
+
+  test('the other options name the experiments they end', () => {
+    expect(act.rollback.endsExperiments(['checkout'])).toBe('Also ends experiment checkout.')
+    expect(act.rollback.endsExperiments(['checkout', 'search'])).toBe('Also ends experiments checkout and search.')
+    expect(copy.toast.endedExperiments(['checkout'])).toBe('Ended experiment checkout.')
+  })
+})

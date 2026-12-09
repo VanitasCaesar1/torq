@@ -40,10 +40,14 @@ function Who({ entry }: { entry: AuditEntry }) {
  * id and channel onto a line of their own, and the card's whole point is one short line.
  */
 function On({ entry, copyButton = true }: { entry: AuditEntry; copyButton?: boolean }) {
+  // An experiment's rows are on the experiment, which has its own screen.
+  const experiment = entry.action.startsWith('experiment.')
+  const path = experiment ? 'x' : 'r'
+  const copyWords = experiment ? copy.ids.copyExperiment : copy.ids.copyRelease
   if (entry.channel !== null && entry.target && !copyButton)
     return (
       <span className="inline-flex items-baseline gap-2">
-        <Link href={`/r/${entry.target}`} className="mono-12 font-medium" title={entry.target}>
+        <Link href={`/${path}/${entry.target}`} className="mono-12 font-medium" title={entry.target}>
           {shortId(entry.target)}
         </Link>
         <span className="mono-12 text-muted-foreground">{entry.channel}</span>
@@ -52,10 +56,10 @@ function On({ entry, copyButton = true }: { entry: AuditEntry; copyButton?: bool
   if (entry.channel !== null && entry.target)
     return (
       <span className="inline-flex max-w-full items-center gap-2">
-        <Link href={`/r/${entry.target}`} className="mono-12 flex-none font-medium" title={entry.target}>
+        <Link href={`/${path}/${entry.target}`} className="mono-12 flex-none font-medium" title={entry.target}>
           {shortId(entry.target)}
         </Link>
-        <CopyId id={entry.target} label={`${copy.ids.copyRelease} ${shortId(entry.target)}`} />
+        <CopyId id={entry.target} label={`${copyWords} ${shortId(entry.target)}`} />
         <span className="mono-12 min-w-0 truncate-1 text-muted-foreground" title={entry.channel}>
           {entry.channel}
         </span>

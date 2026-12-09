@@ -15,7 +15,8 @@ export interface ActionSet {
 /**
  * The "Release actions" table (docs/designs/dashboard.md, Release actions by state). A button that doesn't apply is
  * hidden. `alert` is whether the release has an open alert, and `canRollBack` whether the channel has another enabled
- * release to go back to.
+ * release to go back to. `arm` is true for an arm of a running experiment: its percent belongs to the experiment, so
+ * Raise is not offered (the server refuses it with `experiment_arm`).
  *
  * | State                       | Row                       | Primary          |
  * | Rolling out, no alert       | stop, pause, raise        | none             |
@@ -26,6 +27,16 @@ export interface ActionSet {
  * | Stopped                     | enable                    | none             |
  */
 export function actionsFor(
+  release: Pick<DashRelease, 'state' | 'rolloutPercent'>,
+  options: { alert: boolean; canRollBack: boolean; arm?: boolean },
+): ActionSet {
+  const set = baseActions(release, options)
+  if (!options.arm) return set
+  const withoutRaise = (ids: ActionId[]) => ids.filter((id) => id !== 'raise')
+  return { ...set, row: withoutRaise(set.row), menu: withoutRaise(set.menu) }
+}
+
+function baseActions(
   release: Pick<DashRelease, 'state' | 'rolloutPercent'>,
   options: { alert: boolean; canRollBack: boolean },
 ): ActionSet {

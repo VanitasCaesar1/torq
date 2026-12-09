@@ -103,6 +103,7 @@ export const copy = {
       releases: 'releases',
       release: 'this release',
       compare: 'this comparison',
+      experiment: 'this experiment',
       binaries: 'binaries',
       activity: 'the charts',
       audit: 'the audit log',
@@ -306,6 +307,14 @@ export const copy = {
     rollbackTo: (id: string) => `Rolled back to ${id}`,
     rollbackToStore: 'Rolled back to the store build',
     rollbackMadeLive: 'Made live by a rollback',
+    experimentStarted: (name: string | null) => (name ? `Started experiment ${name}` : 'Started an experiment'),
+    experimentRaised: (from: number | null, to: number | null) =>
+      from === null || to === null ? 'Raised an experiment' : `Raised an experiment ${from}% → ${to}%`,
+    experimentEnded: (name: string | null, outcome: string | null, rolledBack: boolean) => {
+      const what = name ? `experiment ${name}` : 'an experiment'
+      if (rolledBack) return `Ended ${what} by a rollback`
+      return outcome === 'winner' ? `Ended ${what} with a winner` : `Ended ${what} with no winner`
+    },
     alertOpened: (number: number | null, reopened: boolean) =>
       `Alert ${number === null ? '' : `#${number} `}${reopened ? 'reopened' : 'opened'}`,
     alertResolved: (number: number | null) => `Alert ${number === null ? '' : `#${number} `}resolved`,
@@ -809,6 +818,7 @@ export const copy = {
   /** The copy buttons beside ids in tables: each label is followed by the id's first eight characters. */
   ids: {
     copyRelease: 'Copy release id',
+    copyExperiment: 'Copy experiment id',
     copyFramework: 'Copy framework id',
   },
 
@@ -833,6 +843,13 @@ export const copy = {
     passkeyRemoved: 'Passkey removed.',
     removedMember: (name: string) => `Removed ${name}.`,
     roleChanged: (name: string, role: string) => `${name} is now ${role}.`,
+    experimentStarted: (name: string) => `Started experiment ${name}.`,
+    experimentRaised: (percent: number) => `Raised the experiment to ${percent}%.`,
+    experimentEndedWinner: (name: string, winner: string) => `Ended ${name}. ${winner} is the winner.`,
+    experimentEndedNone: (name: string) => `Ended ${name} with no winner.`,
+    experimentRolledBack: (name: string) => `Stopped experiment ${name}.`,
+    endedExperiments: (names: string[]) =>
+      names.length === 1 ? `Ended experiment ${names[0]}.` : `Ended experiments ${names.join(' and ')}.`,
   },
 
   /** The inbox (docs/designs/dashboard.md, Screens → Inbox). */
@@ -1190,6 +1207,117 @@ export const copy = {
     ownerOnly: 'Owners can change the checks.',
   },
 
+  /** Experiments (docs/designs/experiments.md, Console screens): the channel's row, Start, the Experiment screen. */
+  experiment: {
+    title: 'Experiment',
+    storeBuild: 'the store build',
+    /** The channel page's row: "Experiment checkout · Running · 20% · v21 50% / v22 50%". */
+    row: (name: string) => `Experiment ${name}`,
+    running: 'Running',
+    ended: 'Ended',
+    winner: 'Winner',
+    armOf: (name: string) => `Arm of ${name}`,
+    startAction: 'Start experiment…',
+    roleTip: 'Releasers and owners can change an experiment.',
+    past: 'Past experiments',
+    outcome: {
+      winner: (arm: string) => `Winner ${arm}`,
+      none: 'No winner',
+    },
+    dates: (from: string, to: string | null) => (to === null ? `From ${from}` : `${from} to ${to}`),
+    outside: (name: string) => `Devices outside the experiment run ${name}`,
+    percentOf: 'Share of devices in the experiment',
+    raise: {
+      label: 'Raise…',
+      title: 'Raise experiment',
+      field: 'Percent',
+      help: (current: number) => `Now ${current}%. An experiment only goes up.`,
+      range: (current: number) => `Enter a whole number above ${current}, up to 100.`,
+      confirm: (percent: number | null) => (percent === null ? 'Raise' : `Raise to ${percent}%`),
+      busy: 'Raising…',
+      failed: 'Couldn’t raise.',
+    },
+    end: {
+      label: 'End experiment…',
+      title: 'End experiment',
+      group: 'How to end the experiment',
+      winnerOption: (arm: string) => `${arm} wins`,
+      none: 'No winner',
+      noneLine: 'Stop every arm.',
+      winnerLine: 'Keep this arm and stop the others.',
+      paused: (arm: string) => `${arm} is paused. Unpause it from its Release page to pick it.`,
+      stopped: (arm: string) => `${arm} is stopped, so it can’t win.`,
+      winnerSentence: (winner: string, losers: string[], percent: number) =>
+        losers.length === 1
+          ? `${winner} takes over ${losers[0]}’s devices and stays at ${percent}%. Raise it from its Release page.`
+          : `${winner} takes over the devices of ${losers.join(' and ')} and stays at ${percent}%. Raise it from its Release page.`,
+      noneSentence: (arms: number, outside: string) =>
+        `${arms === 2 ? 'Both arms are' : 'All three arms are'} stopped. Their devices go back to ${outside}.`,
+      chooseFirst: 'Choose how to end it first.',
+      confirmWinner: (arm: string) => `End with ${arm} as winner`,
+      confirmNone: 'End with no winner',
+      busy: 'Ending…',
+      failed: 'Couldn’t end the experiment.',
+    },
+    start: {
+      title: 'Start experiment',
+      intro: 'Pick two or three stopped releases that no device has run. Devices get one of them for good.',
+      armsGroup: 'Arms',
+      weight: (arm: string) => `Weight of ${arm}`,
+      weightUnit: '%',
+      weightsWhole: 'Weights are whole numbers from 1.',
+      weightsSum: (sum: number) => `Weights add up to ${sum}. They must add up to 100.`,
+      weightsOk: 'Weights add up to 100.',
+      percent: 'Percent of devices',
+      percentHelp: 'The share of devices that take part. The rest keep what they run.',
+      percentRange: 'Enter a whole number from 1 to 100.',
+      name: 'Name',
+      nameHelp: 'Letters a to z, digits and hyphens, up to 40.',
+      nameRule: 'Use 1 to 40 characters: a to z, 0 to 9 and hyphens, starting with a letter or digit.',
+      confirm: 'Start experiment',
+      busy: 'Starting…',
+      chooseFirst: 'Pick two or three arms first.',
+      failed: 'Couldn’t start.',
+      none: { title: 'No release to start with', line: 'Publish arms stopped, then come back:' },
+      noneCommand: 'torq publish --stopped',
+      startedTitle: 'Experiment started',
+      startedLine: (name: string) => `Experiment ${name} is running.`,
+      done: 'Done',
+    },
+    panel: {
+      launches: 'Launches',
+      failureRate: 'Failure rate',
+      jsErrors: 'JavaScript errors per 1,000 active device-days',
+      notMarked: 'Not marked healthy',
+      arms: 'Arms',
+      weightOf: (percent: number) => `${percent}% of the experiment`,
+      paused: 'Paused',
+      stopped: 'Stopped',
+    },
+    verdict: {
+      higher: (a: string, b: string, points: number, tiny: boolean) =>
+        `${a} fails more often than ${b}: ${tiny ? 'less than 0.1' : points.toFixed(1)} points higher.`,
+      lower: (a: string, b: string, points: number, tiny: boolean) =>
+        `${a} fails less often than ${b}: ${tiny ? 'less than 0.1' : points.toFixed(1)} points lower.`,
+      same: (a: string, b: string) => `No clear difference between ${a} and ${b}.`,
+      tooFew: (name: string, n: number, min: number) => `Too few launches on ${name} to compare (${n} of ${min}).`,
+    },
+    split: {
+      paused: (arm: string) => `Split check not run: ${arm} is paused.`,
+      stopped: (arm: string) => `Split check not run: ${arm} is stopped.`,
+      tooFew: 'Split check not run: too few downloads yet.',
+      uneven: (arm: string, share: number, weight: number) =>
+        `The split looks uneven: ${arm} has ${share}% of downloads for a ${weight}% weight. A store build first seen during the experiment can cause this.`,
+    },
+    window: (from: string, to: string) => `${from} to ${to} (UTC)`,
+    windowCapped: 'This experiment ran longer than 90 days. The numbers cover its last 90.',
+    outcomeLine: {
+      winner: (arm: string) => `Ended with ${arm} as the winner.`,
+      none: 'Ended with no winner.',
+    },
+    charts: { title: 'Activity', downloads: 'Downloads', launches: 'Launches', failureRate: 'Failure rate' },
+  },
+
   /** Release actions, their dialogs and sheets (docs/designs/dashboard.md, Dialogs and changes). */
   act: {
     labels: {
@@ -1304,6 +1432,14 @@ export const copy = {
       confirmNewest: (id: string) => `Stop ${id}`,
       confirmTo: (id: string) => `Roll back to ${id}`,
       confirmStore: 'Roll back to the store build',
+      /** The first option while the newest release is an arm of a running experiment. */
+      stopExperiment: (name: string, arms: string) => `Stop experiment ${name} (${arms})`,
+      stopExperimentLine: (arms: string, name: string, outside: string) =>
+        `Stops ${arms} and ends experiment ${name}. Their devices go back to ${outside}.`,
+      confirmStopExperiment: (name: string) => `Stop experiment ${name}`,
+      /** The other options: the experiments they end. */
+      endsExperiments: (names: string[]) =>
+        `Also ends experiment${names.length === 1 ? '' : 's'} ${names.join(' and ')}.`,
       chooseFirst: 'Choose an option first.',
       busy: 'Rolling back…',
       failed: 'Couldn’t roll back.',

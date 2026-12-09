@@ -37,6 +37,20 @@ describe('chart events', () => {
       'Rolled back to the store build',
     )
     expect(sentence(entry('release.rollback', { to: 'x', effect: 'enabled' }))).toBe('Made live by a rollback')
+    expect(sentence(entry('experiment.started', { name: 'checkout', arms: ['a', 'b'] }))).toBe(
+      'Started experiment checkout',
+    )
+    expect(sentence(entry('experiment.started', {}))).toBe('Started an experiment')
+    expect(sentence(entry('experiment.raised', { from: 20, to: 50 }))).toBe('Raised an experiment 20% → 50%')
+    expect(sentence(entry('experiment.ended', { name: 'checkout', outcome: 'winner', winner: 'x' }))).toBe(
+      'Ended experiment checkout with a winner',
+    )
+    expect(sentence(entry('experiment.ended', { name: 'checkout', outcome: 'none', cause: 'ended' }))).toBe(
+      'Ended experiment checkout with no winner',
+    )
+    expect(sentence(entry('experiment.ended', { name: 'checkout', outcome: 'none', cause: 'rolled_back' }))).toBe(
+      'Ended experiment checkout by a rollback',
+    )
     expect(sentence(entry('item.opened', { number: 12 }))).toBe('Alert #12 opened')
     expect(sentence(entry('item.opened', { number: 12, reopened: true }))).toBe('Alert #12 reopened')
     expect(sentence(entry('item.resolved', { number: 12 }))).toBe('Alert #12 resolved')

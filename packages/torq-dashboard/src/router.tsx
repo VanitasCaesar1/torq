@@ -88,6 +88,11 @@ const compareRoute = createRoute({
   },
   component: lazyRouteComponent(() => import('@/routes/compare'), 'Compare'),
 })
+const experimentRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/x/$experimentId',
+  component: lazyRouteComponent(() => import('@/routes/experiment'), 'Experiment'),
+})
 const inboxRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/inbox',
@@ -157,6 +162,7 @@ const routes: AnyRoute[] = [
     channelRoute,
     releaseRoute,
     compareRoute,
+    experimentRoute,
     inboxRoute,
     inboxItemRoute,
     feedbackRoute,

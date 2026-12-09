@@ -94,6 +94,9 @@ function sum(basis: Basis, releases: ReleaseListItem[]): Estimate {
   return known(total)
 }
 
+/** The devices on some releases, summed: unknown when any has no count yet. */
+export const sumDevices = sum
+
 /** The enabled releases a rollback to `target` stops: every enabled release newer than it. */
 export const newerEnabled = (basis: Basis, target: ReleaseListItem): ReleaseListItem[] =>
   basis.releases.filter((r) => r.enabled && r.seq > target.seq)

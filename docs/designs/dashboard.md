@@ -1763,17 +1763,78 @@ Amended by [labels-check-reports.md](labels-check-reports.md): the channel table
     | Alert | 88 | Alert badge linking to the item, or empty |
     | Message | rest | Muted, one line, ellipsis, full text in a tooltip |
 
+*   **Experiments** (amended by experiments.md).
+    *   **Running row.** While an experiment runs, a Panel above the release table, 48 px high, one for each running
+        experiment (one per framework id): a flask icon, "Experiment checkout" (14/20 500), the experiment badge
+        (info tint, the rollout ring at its percent, "Running"), "20%" and the arms in mono 12 muted, `v21 50% / v22 50%`,
+        with dots between and a chevron on the right. The whole row is a link to `/x/:experimentId`. The row loads with
+        the table, so the table never moves.
+    *   **Arm tag.** Every release row of an arm carries a neutral badge "Arm of checkout" (flask icon) linking to the
+        experiment: first in the Message cell on desktop, under the first line of the card on a phone (a plain badge
+        there, since the card is a link already). It stays after the experiment ends.
+    *   **Past experiments.** Under the table, a ghost disclosure button "Past experiments 2" (`aria-expanded`). Opened,
+        it shows a Panel of rows linking to each experiment: name in mono, "3 Dec to 5 Dec", and the outcome on the right
+        ("Winner v22" or "No winner"). Left out when there are none.
+    *   **Start experiment…** (secondary, left of `Roll back…`; under the title on a phone, full width). Releasers and
+        owners; a viewer sees it disabled with a tooltip. Hidden on a channel with no releases, where the empty state's
+        `torq publish` is the one action. Its dialog, like the release actions' dialogs, loads after the page, when the
+        page goes idle, to keep the channel and release pages under the 250 KB budget.
+    *   **Start dialog.** 560 px, "Start experiment", target line `ios/production`. A list of the channel's stopped
+        releases that no device has run (`everRun` false) and that are in no experiment, oldest first, 8 px apart: each row
+        has a checkbox, the id and label in mono and the message in muted. A picked row shows a weight field (64 px, right
+        aligned, `%`). At most three can be picked. Weights are an even split (the remainder on the first), reset
+        whenever the picks change; a line under the list says "Weights add up to 100." or, in critical text, how far
+        off they are. Below: "Percent of devices" (default 100) and "Name" (mono, `[a-z0-9-]`, 1 to 40, starts with a
+        letter or digit), each with help and an inline error. `Start experiment` stays disabled until two or three
+        arms are picked, the weights add up to 100, the percent is 1 to 100 and the name is valid. With nothing to pick
+        the body says "No release to start with" and `torq publish --stopped`. When the server returns a warning (a store
+        build first seen between the arms), the dialog stays open as "Experiment started" with the warning in a warning
+        tint and one button, `Done`; Escape and a click outside do nothing. Without a warning a toast says "Started
+        experiment checkout." A 409 `conflict` (the device Worker is older) closes the dialog with the server's message
+        in a toast and fetches everything again; `experiment_running` and the other refusals stay in the dialog.
 *   **Binaries.** A table with Framework id (mono), Version (`2.3.0/41`, mono), First seen, and Gets. Gets reads
     `01JG8Q2M… at 10%, otherwise 01JF8K3P…`, and the ids are links.
 *   **Adoption by release.** A Panel with 16 px padding and a 280 px plot (200 under 640 px). The 7, 14, 30 and 90 day
     toggle sits at its top right, with a "Show as table" ghost button beside it.
+
+**Experiment (`/x/:experimentId`).**
+
+Added by [experiments.md](experiments.md).
+
+*   **Header.** "Experiment" in Inter, the name in mono (20/28), then the experiment badge. Actions while it runs:
+    `Raise…` and `End experiment…` (secondary), in the header from 640 px and under the title on a phone. An ended
+    experiment has none. The back link is the channel.
+*   **Summary Panel.** "Share of devices in the experiment", the percent in 28/32 with a RolloutMeter, then 12/16
+    muted lines: "Devices outside the experiment run v20." (the store build when there is no release), or for an ended one
+    "Ended with v22 as the winner." / "Ended with no winner."; and the days it covers, "5 Dec to 8 Dec (UTC)", with a
+    note when the experiment ran longer than 90 days.
+*   **Arms.** One Panel, a table with a column for each arm: the id as a link with its label, "50% of the experiment",
+    and a Paused or Stopped badge or, after the end, a Winner badge. Rows: Launches; Failure rate with its 95% interval
+    (`3 of 11` under 20 launches); JavaScript errors per 1,000 active device-days (`—` with no active devices); Not
+    marked healthy. The first column is 260 px (34% on a phone).
+*   **Verdicts.** Under the Panel, 14/20 lines: the split check's words first (uneven, or why it did not run, in muted;
+    nothing when it ran and was even or the experiment ended), then one verdict line for each later arm against the
+    first. An uneven split replaces the verdicts. The texts are in experiments.md, Comparison.
+*   **Activity.** Downloads, Launches and Failure rate, one line for each arm in the series colours, with the arms'
+    names as keys and the table view, two columns from 1024 px. No range toggle: the window is the experiment's.
+*   **Raise dialog.** 480 px, "Raise experiment", one "Percent" field with "Now 20%. An experiment only goes up."; a
+    value that is not a whole number above the current one, up to 100, shows "Enter a whole number above 20, up to 100."
+    and keeps `Raise to 50%` disabled.
+*   **End dialog.** 560 px, a radio group of the arms and "No winner", nothing chosen at first. A paused or stopped arm
+    is disabled with its reason ("v22 is paused. Unpause it from its Release page to pick it."). Under the list a
+    sentence says what happens: "v22 takes over v21's devices and stays at 20%. Raise it from its Release page." or "Both
+    arms are stopped. Their devices go back to v20."; the button names the choice (`End with v22 as winner`, `End with
+    no winner`). Both confirm buttons are primary.
+*   **Loading and errors.** Skeletons for the summary, the Panel and the charts, revealed top down. A load error is a
+    PanelError; an unknown id is the 404. A 409 `conflict` shows the server's message in a toast, closes the dialog and
+    fetches the experiment again.
 
 **Release (`/r/:releaseId`).**
 
 Amended by [labels-check-reports.md](labels-check-reports.md): the release page shows the label beside the id, and the confirm dialogs name it ("Roll back to v12?").
 
 *   **Header.**
-    *   The title is "Release" in Inter followed by the id in mono (20/28). The state badge sits 12 px to its right.
+    *   The title is "Release" in Inter followed by the id in mono (20/28). The state badge sits 12 px to its right. An arm of an experiment has the "Arm of checkout" tag after it, and no `Raise rollout…` while the experiment runs: its percent is the experiment's.
     *   Below it, in 13/20 muted: "Published 2 hr. ago by svc:github-actions".
     *   The actions follow the Release actions table, 8 px apart.
     *   Size, key and framework id go in a Details list at the foot of the page, not in a dot-string.
@@ -2779,6 +2840,13 @@ estimate, and a primary button naming the action. Both are alert dialogs, 480 px
 *   **Afterwards,** a toast names what happened: "Stopped 01JG8Q2M….", "Rolled back to 01JF8K3P…." or "Rolled back to
     the store build."
 *   On a phone the sheet is laid out as Stop's: `Cancel` in the ActionBar's box, the red confirm above it.
+*   **During an experiment** (amended by experiments.md). When the newest enabled release is an arm of a running
+    experiment, the first option reads "Stop experiment checkout (v21, v22)" with its N and the line "Stops v21 and v22
+    and ends experiment checkout. Their devices go back to v20."; its button is `Stop experiment checkout`, it needs
+    typing under the same rule, and it sends End with no winner and `rollback: true` for the experiment, not a `PATCH`.
+    "A specific release" and "Store build" add the line "Also ends experiment checkout." for the running experiments
+    they will end (an arm newer than the target, or the target's framework id; every one for the store build). The
+    toast names what the server's `endedExperiments` reports: "Rolled back to v20. Ended experiment checkout."
 
 **On a phone** every dialog is a sheet. Its buttons stack full width, 12 px apart, with the button that sits in the
 ActionBar's box at the bottom. Once a sheet's input has text, only Cancel closes it: dragging, Escape and a

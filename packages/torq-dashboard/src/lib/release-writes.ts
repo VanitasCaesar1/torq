@@ -9,13 +9,16 @@ import type {
 } from 'torq-protocol'
 import { ApiError, api, keys, type ChannelKey } from '@/lib/api'
 
-/** The queries a release change makes stale: the release, its channel's list and charts, the projects and the audit log. */
+/** The queries a release change makes stale: the release, its channel's list, charts and experiments, the projects and the audit log. */
 function refresh(client: QueryClient, channel: ChannelKey, releaseId?: string): void {
   const stale = [
     ...(releaseId ? [keys.release(releaseId)] : [['release']]),
     ['compare'],
     keys.releases(channel),
     keys.channelDays(channel),
+    // A paused or stopped arm changes its experiment's arms, and a rollback can end one.
+    keys.experiments(channel),
+    ['experiment'],
     keys.projects,
     ['audit'],
     ['audit-log'],
