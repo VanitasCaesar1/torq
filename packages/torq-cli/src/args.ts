@@ -8,6 +8,8 @@ export interface CommandSpec {
   summary: string
   options: Record<string, OptionSpec>
   positionals: number
+  /** Positionals past `positionals` that are allowed too; a command that reads them checks that they make sense. */
+  optionalPositionals?: number
   /** Extra lines for `torq <command> --help`. */
   notes?: readonly string[]
   /** A command with subcommands (`torq console claim`) names the next word; each has its own options and positionals. */
@@ -153,9 +155,10 @@ export const COMMANDS = {
   },
   insights: {
     usage:
-      'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--json]',
+      'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--json]\n       torq insights --compare <a> [<b>] --platform ios|android [--channel <c>] [--days 14] [--json]',
     summary: 'Show per-release daily counts and derived health fields',
     notes: [
+      '--compare <a> [<b>]   put two releases (ids or labels such as v23) side by side over the same days. <b> is the release before <a> when left out. Exit 0 whatever the verdict; it takes no --release or --fail-if',
       '--release <id|vN>     only this release; a label such as v13 needs one --platform',
       '--fail-if <cond>      exit with 2 when a release meets the condition; repeat it for more. failure-rate>N (a percentage) or failed>N (a count). Quote it: the shell reads > as a redirect',
       '--min-launches <n>    a release with fewer launches (applied plus failed) than this is never checked; the default is 50',
@@ -167,9 +170,11 @@ export const COMMANDS = {
       release: { type: 'string' },
       'fail-if': { type: 'string', multiple: true },
       'min-launches': { type: 'string' },
+      compare: { type: 'string' },
       json: { type: 'boolean' },
     },
     positionals: 0,
+    optionalPositionals: 1,
   },
   experiment: {
     usage: 'torq experiment <list|status|start|raise|end>',
@@ -497,7 +502,7 @@ function parseWith(spec: CommandSpec, args: string[]) {
     return parseArgs({
       args,
       options: { ...spec.options, help: { type: 'boolean', short: 'h' } },
-      allowPositionals: spec.positionals > 0,
+      allowPositionals: spec.positionals + (spec.optionalPositionals ?? 0) > 0,
       strict: true,
     })
   } catch (error) {
@@ -553,8 +558,10 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
   }
   const parsed = parseWith(spec, rest)
   const { help, ...values } = parsed.values
-  if (!asked && !help && parsed.positionals.length !== spec.positionals) {
-    throw new CliError(`expected ${spec.positionals} argument(s). Usage: ${spec.usage}`)
+  const most = spec.positionals + (spec.optionalPositionals ?? 0)
+  if (!asked && !help && (parsed.positionals.length < spec.positionals || parsed.positionals.length > most)) {
+    const count = most === spec.positionals ? `${spec.positionals}` : `${spec.positionals} to ${most}`
+    throw new CliError(`expected ${count} argument(s). Usage: ${spec.usage}`)
   }
   return { command: name, subcommand, help: asked || help === true, values, positionals: parsed.positionals }
 }
