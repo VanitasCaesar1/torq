@@ -64,6 +64,81 @@ If you upgrade NitroUI, or the app starts using an export the store build does n
 
 A missing native module is not caught at publish time. The device finds it, never stages the update, and reports `failed` with the reason `incompatible` once.
 
+## Check before you publish
+
+`torq publish --check` answers one question: can an update built from this code reach devices? It builds the bundle for each platform (iOS, then Android; `--platform` narrows it), asks the server which framework ids devices have reported, and stops. It publishes nothing and never reads your private signing key, so it runs in a pull-request job that has no signing secret. It needs a server in `torq.json` and a credential with the `read` permission, and it fails without them.
+
+```sh
+torq publish --check [--platform ios|android|all] [--channel <c>] [--json]
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Every platform checked can take this code as an update. |
+| 10 | At least one platform needs a store build: no device of this app and platform has reported the bundle's framework id. |
+| 1 | The check could not answer, or devices would refuse the answers: no server or credential, a network or server error, a failed build, or a [signed answers](/docs/cli-reference#signed-answers) problem. |
+
+1 beats 10: if one platform needs a store build and a later check fails, the exit code is 1. A server that cannot be reached is always 1, never 10. `--rollout`, `--message` and `--critical` are accepted and ignored, so a job can add `--check` to its publish line. `--force` and `--dry-run` with `--check` are refused with exit 1.
+
+Without `--json` it prints one line per platform:
+
+```text
+ios: can ship as an update (framework id 3751… reported since 8 Dec)
+android: needs a store build (no device has reported framework id df5c…)
+```
+
+With `--json`, stdout holds exactly one object and progress lines go to stderr. The keys are the same in every outcome:
+
+| Field | Meaning |
+| --- | --- |
+| `result` | `ota` (exit 0), `store_build` (exit 10) or `error` (exit 1). |
+| `platforms` | One entry per platform checked, in order. After an error, the platforms checked before it. |
+| `platforms[].platform` | `ios` or `android`. |
+| `platforms[].ota` | `true` when a device has reported the framework id. `false` always means none has. |
+| `platforms[].frameworkId` | The bundle's framework id, 64 hex characters. |
+| `platforms[].firstSeen` | When a device first reported that id (the earliest across binary versions), or `null`. |
+| `error` | `{ "message": "..." }` when `result` is `error`, else `null`. The message is for people; scripts should branch on `result`. |
+
+**What the check cannot see.** It predicts the refusals that happen before signing. It does not predict a credential without the `release.upload` permission, a missing signing key, `--critical` on a server older than 0.3, or a server error during the upload. It also does not repeat checks only the device can make: native classes, fonts and the Hermes bytecode version of a binary. `torq publish` has the same limits.
+
+**The first-release gap.** A framework id counts as reported only after a device has launched a binary that has it. A store build that is still in review, or that no one has opened yet, has reported nothing, so the check gives 10 for code that matches it. The same is true for the first update after a new store build ships. Open the build once on a device, then run the check again.
+
+For GitHub Actions, check first, publish on 0, and fail the job on anything else. `concurrency` per channel stops two pushes from publishing at once:
+
+```yaml
+concurrency:
+  group: torq-production
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Check
+        id: check
+        env:
+          TORQ_TOKEN: ${{ secrets.TORQ_TOKEN }}
+        run: |
+          set +e
+          bunx torq publish --check --json
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Store build needed
+        if: steps.check.outputs.code == '10'
+        run: echo "::error::make a store build" && exit 1
+      - name: Check failed
+        if: steps.check.outputs.code != '0' && steps.check.outputs.code != '10'
+        run: exit 1
+      - name: Publish
+        if: steps.check.outputs.code == '0'
+        run: bunx torq publish
+        env:
+          TORQ_PRIVATE_KEY: ${{ secrets.TORQ_PRIVATE_KEY }}
+          TORQ_TOKEN: ${{ secrets.TORQ_TOKEN }}
+```
+
 ## What changes the framework id
 
 The table lists changes made one at a time to an app created with `bunx create-nitro-ui@0.3.0`, with `torq doctor` run after each. Without the pin 8 of 14 changes kept the framework id on both platforms, so those can ship as updates, and the other 6 need a store build. With the [framework pin](/docs/framework-pin) (`torq pin`, which `torq init` runs for you) all 14 kept it. Each "with pin" column compares with the pinned app's own id: adding the pin changes the id once, so the first pinned binary has to go through the store.

@@ -89,8 +89,12 @@ export const COMMANDS = {
   },
   publish: {
     usage:
-      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--force] [--dry-run]',
+      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--force] [--dry-run] [--check] [--json]',
     summary: 'Build, sign and upload an update',
+    notes: [
+      '--check              publish nothing; exit 0 when the code can ship as an update, 10 when a platform needs a store build (no device has reported its framework id), 1 when the check could not answer. It needs no signing key.',
+      '--json               with --check, print one JSON object instead of a line per platform',
+    ],
     options: {
       platform,
       channel,
@@ -99,6 +103,8 @@ export const COMMANDS = {
       critical: { type: 'boolean' },
       force: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
+      check: { type: 'boolean' },
+      json: { type: 'boolean' },
     },
     positionals: 0,
   },

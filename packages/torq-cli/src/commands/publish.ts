@@ -35,12 +35,20 @@ export interface PublishOptions {
   critical: boolean
   force: boolean
   dryRun: boolean
+  /** Answer "can this code ship as an update?" with an exit code, and publish nothing. */
+  check: boolean
+  json: boolean
 }
 
 export function publishOptions(parsed: ParsedCommand): PublishOptions {
   const isDoctor = parsed.command === 'doctor'
   const message = stringOption(parsed.values.message)
   if (message !== undefined && message.length > 200) throw new CliError('--message must be at most 200 characters')
+  const check = parsed.values.check === true
+  const json = parsed.values.json === true
+  if (check && (parsed.values.force === true || parsed.values['dry-run'] === true))
+    throw new CliError('--check cannot be used with --force or --dry-run')
+  if (json && !check) throw new CliError('--json needs --check')
   return {
     platform: platformOption(parsed.values.platform, 'all'),
     channel: stringOption(parsed.values.channel),
@@ -49,6 +57,8 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
     critical: parsed.values.critical === true,
     force: parsed.values.force === true,
     dryRun: isDoctor || parsed.values['dry-run'] === true,
+    check,
+    json,
   }
 }
 
@@ -56,6 +66,8 @@ interface Built extends BuildResult {
   platform: Platform
   releaseId: string
   reported: boolean | null
+  /** The earliest `firstSeen` among the binaries that reported this framework id; null when none has. */
+  firstSeen: string | null
   /** Some binary of this platform reported with signed answers. */
   signedBinaries: boolean
 }
@@ -176,7 +188,148 @@ async function signedAnswerProblems(
   return { problems, notes }
 }
 
-export async function runPublish(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<void> {
+interface Findings {
+  built: Built[]
+  answerProblems: string[]
+  answerNotes: string[]
+}
+
+interface FindingsOptions {
+  platform: PublishOptions['platform']
+  app: Awaited<ReturnType<typeof readAppJson>>
+  nitro: Awaited<ReturnType<BuildDeps['resolve']>>
+  deps: BuildDeps
+  /** Where "Building ios" goes. */
+  progress: (line: string) => void
+  /** Called with each platform as soon as it is checked, so a caller can report what was done before an error. */
+  onBuilt?: (built: Built) => void
+}
+
+/**
+ * What `publish`, `doctor` and `--check` all need before they sign anything: each platform's bundle and whether a
+ * device has reported its framework id (iOS, then Android), then the signed-answer rules, once.
+ */
+async function collectFindings(
+  root: string,
+  config: TorqConfig,
+  api: AdminApi | null,
+  ctx: Context,
+  options: FindingsOptions,
+): Promise<Findings> {
+  const built: Built[] = []
+  for (const platform of platformsOf(options.platform)) {
+    const releaseId = Bun.randomUUIDv7()
+    options.progress(`Building ${platform}`)
+    const { app, nitro, deps } = options
+    const result = await buildBundle({ root, app, platform, nitro, releaseId }, deps)
+    let reported: boolean | null = null
+    let firstSeen: string | null = null
+    let signedBinaries = false
+    if (api) {
+      const binaries = await api.binaries({ appId: config.appId, platform })
+      const same = binaries.filter((b) => b.frameworkId === result.frameworkId)
+      reported = same.length > 0
+      for (const b of same)
+        if (firstSeen === null || Date.parse(b.firstSeen) < Date.parse(firstSeen)) firstSeen = b.firstSeen
+      signedBinaries = binaries.some((b) => b.signedAnswers === true)
+    }
+    const item = { ...result, platform, releaseId, reported, firstSeen, signedBinaries }
+    built.push(item)
+    options.onBuilt?.(item)
+  }
+
+  // `--force` skips the framework id check and none of these.
+  const { problems: answerProblems, notes: answerNotes } =
+    config.signedAnswers === true && api
+      ? await signedAnswerProblems(
+          root,
+          config,
+          api,
+          ctx,
+          built.some((b) => b.signedBinaries),
+        )
+      : { problems: [], notes: [] }
+  return { built, answerProblems, answerNotes }
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** `8 Dec`, in UTC. Empty when the server's date does not parse. */
+function shortDate(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
+}
+
+function checkLine(item: Built): string {
+  if (item.reported !== true) {
+    return `${item.platform}: needs a store build (no device has reported framework id ${item.frameworkId})`
+  }
+  const since = item.firstSeen ? shortDate(item.firstSeen) : ''
+  return `${item.platform}: can ship as an update (framework id ${item.frameworkId} reported${since ? ` since ${since}` : ''})`
+}
+
+interface CheckReport {
+  result: 'ota' | 'store_build' | 'error'
+  platforms: { platform: Platform; ota: boolean; frameworkId: string; firstSeen: string | null }[]
+  error: { message: string } | null
+}
+
+function checkReport(built: Built[], message: string | null): CheckReport {
+  return {
+    result: message !== null ? 'error' : built.some((b) => b.reported !== true) ? 'store_build' : 'ota',
+    platforms: built.map((b) => ({
+      platform: b.platform,
+      ota: b.reported === true,
+      frameworkId: b.frameworkId,
+      firstSeen: b.firstSeen,
+    })),
+    error: message !== null ? { message } : null,
+  }
+}
+
+/**
+ * `publish --check`: the checks `publish` makes before it signs, as an exit code (0, 10 or 1). It never reads the
+ * private key. Every error after the arguments are read becomes exit 1, which beats 10.
+ */
+async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<number> {
+  const checked: Built[] = []
+  let message: string
+  try {
+    const root = findAppRoot(ctx.cwd)
+    const app = await readAppJson(root)
+    const config = await readTorqConfig(root)
+    const nitro = await deps.resolve(root)
+    if (!config.server) throw new CliError('torq.json has no server yet. Run `torq deploy` first')
+    const api = new AdminApi(config.server, await readCredential(root, ctx), ctx.fetch)
+    const { built, answerProblems } = await collectFindings(root, config, api, ctx, {
+      platform: options.platform,
+      app,
+      nitro,
+      deps,
+      progress: options.json ? (line) => console.error(line) : ctx.out,
+      onBuilt: (item) => checked.push(item),
+    })
+    if (answerProblems.length === 0) {
+      const report = checkReport(built, null)
+      if (options.json) ctx.out(JSON.stringify(report))
+      else for (const item of built) ctx.out(checkLine(item))
+      return report.result === 'ota' ? 0 : 10
+    }
+    message =
+      `the server cannot sign answers that this app's binaries accept, so no update would reach them:\n` +
+      answerProblems.map((p) => `  ${p}`).join('\n')
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error)
+  }
+  // What was checked before the error is still printed, as `platforms` in the JSON; the exit code says it is not the answer.
+  if (options.json) ctx.out(JSON.stringify(checkReport(checked, message)))
+  else for (const item of checked) ctx.out(checkLine(item))
+  console.error(`torq: ${message}`)
+  return 1
+}
+
+export async function runPublish(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<number> {
+  if (options.check) return runCheck(ctx, options, deps)
   const root = findAppRoot(ctx.cwd)
   const app = await readAppJson(root)
   const config = await readTorqConfig(root)
@@ -195,32 +348,13 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     throw new CliError('torq.json has no server yet. Run `torq deploy` first')
   }
 
-  const built: Built[] = []
-  for (const platform of platformsOf(options.platform)) {
-    const releaseId = Bun.randomUUIDv7()
-    ctx.out(`Building ${platform}`)
-    const result = await buildBundle({ root, app, platform, nitro, releaseId }, deps)
-    let reported: boolean | null = null
-    let signedBinaries = false
-    if (api) {
-      const binaries = await api.binaries({ appId: config.appId, platform })
-      reported = binaries.some((b) => b.frameworkId === result.frameworkId)
-      signedBinaries = binaries.some((b) => b.signedAnswers === true)
-    }
-    built.push({ ...result, platform, releaseId, reported, signedBinaries })
-  }
-
-  // `--force` skips the framework id check below and none of these.
-  const { problems: answerProblems, notes: answerNotes } =
-    config.signedAnswers === true && api
-      ? await signedAnswerProblems(
-          root,
-          config,
-          api,
-          ctx,
-          built.some((b) => b.signedBinaries),
-        )
-      : { problems: [], notes: [] }
+  const { built, answerProblems, answerNotes } = await collectFindings(root, config, api, ctx, {
+    platform: options.platform,
+    app,
+    nitro,
+    deps,
+    progress: ctx.out,
+  })
 
   if (options.dryRun) {
     for (const item of built) for (const line of describe(item, options.critical)) ctx.out(line)
@@ -235,7 +369,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     }
     if (answerProblems.length > 0)
       throw new CliError(`${answerProblems.length} problem(s) with signed answers; see above`)
-    return
+    return 0
   }
 
   if (answerProblems.length > 0) {
@@ -288,4 +422,5 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     if (item.reported === false)
       ctx.out('  warning: no device has reported this framework id; no device will receive it')
   }
+  return 0
 }

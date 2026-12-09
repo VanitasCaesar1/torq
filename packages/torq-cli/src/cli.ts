@@ -73,8 +73,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break
       case 'publish':
       case 'doctor':
-        await runPublish(ctx, publishOptions(parsed), deps.build)
-        break
+        return await runPublish(ctx, publishOptions(parsed), deps.build)
       case 'releases':
         await runReleases(ctx, parsed)
         break

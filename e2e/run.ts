@@ -210,6 +210,22 @@ async function platformFlow(platform: Platform): Promise<void> {
       const r = await cli.torq(['publish', '--platform', platform])
       assert(r.code === 1 && /no device has reported this framework id/.test(r.stderr), `exit ${r.code}: ${r.stderr}`)
     })
+    await check('publish --check exits 10 while no device has reported the framework id', async () => {
+      const r = await cli.publishCheck(platform)
+      assert(r.code === 10 && !r.stderr.includes('torq:'), `exit ${r.code}: ${r.stderr}`)
+      assertEqual(r.report.result, 'store_build', 'result')
+      assertEqual(r.report.platforms.length, 1, 'platforms')
+      assertEqual(r.report.platforms[0]?.ota, false, 'ota')
+      assertEqual(r.report.platforms[0]?.firstSeen, null, 'firstSeen')
+      assertEqual(r.report.platforms[0]?.frameworkId, cli.frameworkId(platform), 'frameworkId')
+    })
+    await check('publish --check exits 1 when the server cannot be reached, never 10', async () => {
+      // Port 9 (discard) is closed on a developer machine.
+      const r = await cli.withServer('http://127.0.0.1:9', () => cli.publishCheck(platform))
+      assert(r.code === 1 && r.stderr.includes('torq:'), `exit ${r.code}: ${r.stderr}`)
+      assertEqual(r.report.result, 'error', 'result')
+      assert(r.report.error !== null && r.report.error.message.length > 0, 'error message')
+    })
   }
 
   await check('embedded first launch: no release, server answers none, events accepted', async () => {
@@ -220,6 +236,13 @@ async function platformFlow(platform: Platform): Promise<void> {
       d.responses.every((r) => r.eventsAccepted),
       'eventsAccepted',
     )
+    if (cli) {
+      const r = await cli.publishCheck(platform)
+      assert(r.code === 0, `publish --check exit ${r.code}: ${r.stderr}`)
+      assertEqual(r.report.result, 'ota', 'check result after the first report')
+      assertEqual(r.report.platforms[0]?.ota, true, 'check ota')
+      assert(typeof r.report.platforms[0]?.firstSeen === 'string', 'check firstSeen')
+    }
     const binaries = await adminJson<{ binaries: { frameworkId: string }[] }>(
       server,
       `/v1/admin/binaries?appId=${world.appId}&platform=${platform}`,

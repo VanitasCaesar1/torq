@@ -91,6 +91,12 @@ abstract class HttpWorld {
 }
 
 /** The real `torq` binary, run as a child process in the app folder. */
+export interface PublishCheckReport {
+  result: 'ota' | 'store_build' | 'error'
+  platforms: { platform: Platform; ota: boolean; frameworkId: string; firstSeen: string | null }[]
+  error: { message: string } | null
+}
+
 export class CliWorld extends HttpWorld implements World {
   readonly mode = 'cli' as const
   readonly channel = 'production'
@@ -126,6 +132,24 @@ export class CliWorld extends HttpWorld implements World {
       env: { TORQ_ADMIN_TOKEN: this.server.token },
       log: logName,
     })
+  }
+
+  /** `torq publish --check --json` for one platform: its exit code and the one object it printed. */
+  async publishCheck(platform: Platform): Promise<{ code: number; stderr: string; report: PublishCheckReport }> {
+    const r = await this.torq(['publish', '--check', '--json', '--platform', platform])
+    return { code: r.code, stderr: r.stderr, report: JSON.parse(r.stdout) as PublishCheckReport }
+  }
+
+  /** Runs `fn` with torq.json's `server` set to `url`, then puts the file back. */
+  async withServer<T>(url: string, fn: () => Promise<T>): Promise<T> {
+    const path = join(this.root, 'torq.json')
+    const original = await Bun.file(path).text()
+    await Bun.write(path, JSON.stringify({ ...JSON.parse(original), server: url }))
+    try {
+      return await fn()
+    } finally {
+      await Bun.write(path, original)
+    }
   }
 
   async mustTorq(args: string[]): Promise<RunResult> {

@@ -487,3 +487,232 @@ describe('signed answers', () => {
     expect(noToken.lines.join('\n')).toContain('signed answers: not checked')
   })
 })
+
+describe('publish --check', () => {
+  const SERVER = 'https://torq.test'
+  const OTHER_ID = 'b'.repeat(64)
+  type Rows = { frameworkId: string; firstSeen: string }[]
+
+  /** An app with no signing key at all: `--check` must not need one. */
+  async function checkApp(signedAnswers = false): Promise<string> {
+    const dir = await makeApp({ name: 'MyApp' })
+    await Bun.write(
+      join(dir, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: SERVER,
+        workerName: 'torq',
+        ...(signedAnswers ? { signedAnswers: true, minStatementSeq: 0 } : {}),
+      }),
+    )
+    return dir
+  }
+
+  interface Run {
+    code: number
+    stdout: string
+    stderr: string
+    lines: string[]
+    asked: string[]
+  }
+
+  /** Runs the CLI with `--check` against a fake server whose binaries are given per platform. */
+  async function check(
+    argv: string[],
+    answer: { ios?: Rows; android?: Rows; status?: number; network?: boolean },
+    setup: { dir?: string; env?: Record<string, string>; deps?: BuildDeps; fallback?: typeof fetch } = {},
+  ): Promise<Run> {
+    const dir = setup.dir ?? (await checkApp())
+    const made = makeContext(dir, setup.env ?? env)
+    const asked: string[] = []
+    made.ctx.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      asked.push(`${init?.method ?? 'GET'} ${url.pathname}`)
+      if (answer.network) throw new TypeError('connection refused')
+      if (url.pathname === '/v1/admin/binaries') {
+        if (answer.status) return Response.json({ error: 'internal', message: 'boom' }, { status: answer.status })
+        const platform = url.searchParams.get('platform') as 'ios' | 'android'
+        return Response.json({ binaries: answer[platform] ?? [] })
+      }
+      if (setup.fallback) return setup.fallback(input, init)
+      return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
+    }) as typeof fetch
+    const errors: string[] = []
+    const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => void errors.push(args.join(' ')))
+    try {
+      const code = await runCli(['publish', '--check', ...argv], made.ctx, {
+        ...realCliDeps,
+        build: setup.deps ?? deps,
+      })
+      return { code, stdout: made.lines.join('\n'), stderr: errors.join('\n'), lines: made.lines, asked }
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  const seen = (frameworkId = FRAMEWORK_ID, firstSeen = '2026-12-08T18:20:01Z'): Rows => [{ frameworkId, firstSeen }]
+  const KEYS = ['result', 'platforms', 'error'].sort()
+
+  test('exits 0 when devices reported the id, and needs no signing key', async () => {
+    const r = await check(['--json'], { ios: seen(), android: seen() })
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('Building ios')
+    const report = JSON.parse(r.stdout)
+    expect(report).toEqual({
+      result: 'ota',
+      error: null,
+      platforms: [
+        { platform: 'ios', ota: true, frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-08T18:20:01Z' },
+        { platform: 'android', ota: true, frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-08T18:20:01Z' },
+      ],
+    })
+    expect(r.asked.every((a) => a.startsWith('GET'))).toBe(true)
+  })
+
+  test('exits 10 when one platform has no report, with firstSeen null', async () => {
+    const r = await check(['--json'], { ios: seen(), android: seen(OTHER_ID) })
+    expect(r.code).toBe(10)
+    const report = JSON.parse(r.stdout)
+    expect(report.result).toBe('store_build')
+    expect(report.platforms.map((p: { ota: boolean }) => p.ota)).toEqual([true, false])
+    expect(report.platforms[1].firstSeen).toBeNull()
+    expect(r.stderr).not.toContain('torq:')
+  })
+
+  test('platform defaults to all, iOS then Android; --platform narrows it', async () => {
+    const both = await check(['--json'], { ios: seen(), android: seen() })
+    expect(JSON.parse(both.stdout).platforms.map((p: { platform: string }) => p.platform)).toEqual(['ios', 'android'])
+    const one = await check(['--json', '--platform', 'android'], { android: seen() })
+    expect(JSON.parse(one.stdout).platforms.map((p: { platform: string }) => p.platform)).toEqual(['android'])
+  })
+
+  test('firstSeen is the earliest across binaries with that id', async () => {
+    const rows: Rows = [
+      { frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-05T10:00:00Z' },
+      { frameworkId: OTHER_ID, firstSeen: '2026-11-01T10:00:00Z' },
+      { frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-03T10:00:00Z' },
+      { frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-07T10:00:00Z' },
+    ]
+    const r = await check(['--json', '--platform', 'ios'], { ios: rows })
+    expect(JSON.parse(r.stdout).platforms[0].firstSeen).toBe('2026-12-03T10:00:00Z')
+  })
+
+  test('1 overrides 10: a store build on iOS and a failure on Android gives 1', async () => {
+    let builds = 0
+    const failing: BuildDeps = {
+      ...deps,
+      compile: async (...args) => {
+        if (++builds === 2) throw new Error('hermes crashed')
+        return deps.compile(...args)
+      },
+    }
+    const r = await check(['--json'], { ios: seen(OTHER_ID), android: seen() }, { deps: failing })
+    expect(r.code).toBe(1)
+    const report = JSON.parse(r.stdout)
+    expect(report.result).toBe('error')
+    expect(report.error.message).toContain('hermes crashed')
+    expect(report.platforms.map((p: { platform: string }) => p.platform)).toEqual(['ios'])
+    expect(r.stderr).toContain('torq: hermes crashed')
+  })
+
+  test('without --json, an error still prints the platforms checked before it', async () => {
+    let builds = 0
+    const failing: BuildDeps = {
+      ...deps,
+      compile: async (...args) => {
+        if (++builds === 2) throw new Error('hermes crashed')
+        return deps.compile(...args)
+      },
+    }
+    const r = await check([], { ios: seen(OTHER_ID), android: seen() }, { deps: failing })
+    expect(r.code).toBe(1)
+    expect(r.lines.filter((l) => !l.startsWith('Building'))).toEqual([
+      `ios: needs a store build (no device has reported framework id ${FRAMEWORK_ID})`,
+    ])
+    expect(r.stderr).toContain('torq: hermes crashed')
+  })
+
+  test('a network failure is 1, never 10, and a server error is 1', async () => {
+    const net = await check(['--json'], { network: true })
+    expect(net.code).toBe(1)
+    expect(JSON.parse(net.stdout).result).toBe('error')
+    const five = await check(['--json'], { status: 500 })
+    expect(five.code).toBe(1)
+    expect(JSON.parse(five.stdout).error.message).toContain('boom')
+  })
+
+  test('a missing server or credential is 1', async () => {
+    const dir = await makeApp({ name: 'MyApp' })
+    await Bun.write(
+      join(dir, 'torq.json'),
+      JSON.stringify({ appId: 'myapp', channel: 'production', server: null, workerName: 'torq' }),
+    )
+    const noServer = await check(['--json'], {}, { dir })
+    expect(noServer.code).toBe(1)
+    expect(JSON.parse(noServer.stdout)).toMatchObject({ result: 'error', platforms: [] })
+    expect(noServer.stderr).toContain('no server')
+
+    const noToken = await check(['--json'], { ios: seen() }, { env: {} })
+    expect(noToken.code).toBe(1)
+    expect(JSON.parse(noToken.stdout).result).toBe('error')
+  })
+
+  test('a build failure is 1', async () => {
+    const broken: BuildDeps = { ...deps, split: async () => Promise.reject(new Error('bundler failed')) }
+    const r = await check([], { ios: seen() }, { deps: broken })
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('bundler failed')
+    expect(r.stdout).not.toContain('can ship')
+  })
+
+  test('a signed-answer problem is 1 with every platform listed', async () => {
+    const dir = await checkApp(true)
+    const answer = cloudFetch(newCloud(), { v1: true })
+    const r = await check(['--json'], { ios: seen(), android: seen() }, { dir, fallback: answer })
+    expect(r.code).toBe(1)
+    const report = JSON.parse(r.stdout)
+    expect(report.result).toBe('error')
+    expect(report.platforms).toHaveLength(2)
+    expect(report.error.message).toContain('older than protocol v2')
+  })
+
+  test('the JSON object has the same keys in every outcome and is alone on stdout', async () => {
+    const runs = [
+      await check(['--json'], { ios: seen(), android: seen() }),
+      await check(['--json'], { ios: seen(OTHER_ID), android: seen() }),
+      await check(['--json'], { network: true }),
+    ]
+    expect(runs.map((r) => r.code)).toEqual([0, 10, 1])
+    for (const r of runs) {
+      expect(r.lines).toHaveLength(1)
+      expect(Object.keys(JSON.parse(r.stdout)).sort()).toEqual(KEYS)
+    }
+  })
+
+  test('--rollout, --message and --critical are accepted and ignored', async () => {
+    const r = await check(['--rollout', '10', '--message', 'hi', '--critical', '--platform', 'ios'], { ios: seen() })
+    expect(r.code).toBe(0)
+    expect(r.asked.every((a) => a.startsWith('GET'))).toBe(true)
+  })
+
+  test('--force or --dry-run with --check is a usage error with no output', async () => {
+    for (const flag of ['--force', '--dry-run']) {
+      const r = await check([flag], { ios: seen() })
+      expect(r.code).toBe(1)
+      expect(r.stdout).toBe('')
+      expect(r.stderr).toContain('--check')
+      expect(r.asked).toEqual([])
+    }
+  })
+
+  test('the human lines, one per platform', async () => {
+    const r = await check([], { ios: seen(), android: seen(OTHER_ID) })
+    expect(r.code).toBe(10)
+    expect(r.lines.filter((l) => !l.startsWith('Building'))).toEqual([
+      `ios: can ship as an update (framework id ${FRAMEWORK_ID} reported since 8 Dec)`,
+      `android: needs a store build (no device has reported framework id ${FRAMEWORK_ID})`,
+    ])
+    expect(r.lines.filter((l) => !l.startsWith('Building'))).toMatchSnapshot()
+  })
+})
