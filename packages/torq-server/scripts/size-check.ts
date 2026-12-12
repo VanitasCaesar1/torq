@@ -38,3 +38,14 @@ for (const name of ['worker.js', 'console.js']) {
   }
 }
 console.log('worker.js and console.js do not import bun:sqlite.')
+
+// Source maps belong to the console Worker (docs/designs/error-reports.md). If the device Worker mentions their table or
+// their R2 keys, a console file has been imported into it.
+const device = readFileSync(new URL('../dist/worker.js', import.meta.url), 'utf8')
+for (const marker of ['source_maps', 'maps/']) {
+  if (device.includes(marker)) {
+    console.error(`worker.js contains "${marker}". Source maps are the console Worker's: do not import them here.`)
+    process.exit(1)
+  }
+}
+console.log('worker.js does not mention source maps.')

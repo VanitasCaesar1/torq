@@ -24,6 +24,7 @@ import {
 import { bundleBytecodeVersion } from './bytecode'
 import { requestNow } from './clock'
 import type { DashContext } from './dash'
+import { readSourceMap } from './dash-maps'
 import { HttpError, json } from './http'
 import { previousRelease, releaseState, toDashRelease, type ReleaseReadRow, type ReleaseRow } from './releases'
 import {
@@ -418,7 +419,7 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
 
   const before = await previousRelease(env.DB, row)
   const ids = before ? [row.id, before.id] : [row.id]
-  const [summaries, series, marked, alert, bytecodeVersion] = await Promise.all([
+  const [summaries, series, marked, alert, bytecodeVersion, sourceMap] = await Promise.all([
     releaseSummaries(env.DB, channel, ids, now),
     env.DB.prepare('SELECT day, event, reason, count FROM stats WHERE release_id = ? AND day >= ?')
       .bind(row.id, windowStart(now, days))
@@ -432,6 +433,7 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
       .bind(row.id)
       .first<Omit<AlertRow, 'release_id'>>(),
     bundleBytecodeVersion(env.BUNDLES, row.bundle_sha256),
+    readSourceMap(env.DB, row.id),
   ])
   const previous: PreviousRelease | null = before
     ? { id: before.id, state: releaseState(before), summary: summaries.get(before.id) as ReleaseSummary }
@@ -440,6 +442,7 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
     release: toDashRelease(row),
     openAlert: alert ? toOpenAlert(alert) : null,
     bytecodeVersion,
+    sourceMap,
     summary: summaries.get(row.id) as ReleaseSummary,
     days: releaseDays(series.results, now, days),
     ...marked,

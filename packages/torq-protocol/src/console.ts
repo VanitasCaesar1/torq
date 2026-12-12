@@ -149,6 +149,19 @@ export interface PreviousRelease {
   summary: ReleaseSummary
 }
 
+/** A release's stored source map (error-reports.md): the gzip bytes' size and SHA-256, and who uploaded them when. */
+export interface SourceMapInfo {
+  bytes: number
+  sha256: string
+  uploadedAt: string
+  uploadedBy: string
+}
+
+/** `PUT /v1/dash/releases/:id/source-map`: the stored map. */
+export interface PutSourceMapResponse {
+  sourceMap: SourceMapInfo
+}
+
 export interface ReleaseResponse {
   release: DashRelease
   /** The release's newest alert that is open or acknowledged, or null. */
@@ -158,6 +171,8 @@ export interface ReleaseResponse {
    * header.
    */
   bytecodeVersion: number | null
+  /** The release's stored source map, or null when it has none. */
+  sourceMap: SourceMapInfo | null
   summary: ReleaseSummary
   days: ReleaseDay[]
   events: AuditEntry[]
