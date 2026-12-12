@@ -1,6 +1,6 @@
 // Generates announcements.json for the Swift and Kotlin tests. It reads the defaults (config, binary key, clock)
 // from operations.json, so it needs no new signing key and leaves the other vector files alone.
-// Run: bun packages/nitro-ui-torq/tests/vectors/generate-announcements.ts
+// Run: bun packages/torq-native-core/tests/vectors/generate-announcements.ts
 //
 // The case format is the one in generate.ts, with these steps added:
 //   { op: "setAnnouncements", json: <text> } or { op: "setAnnouncements", items: <value, sent as JSON> }

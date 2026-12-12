@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/android/TorqScreenshotMath.kt. Edit it there.
 package com.margelo.nitro.torq
 
 import kotlin.math.max

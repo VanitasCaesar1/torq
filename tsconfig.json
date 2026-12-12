@@ -17,6 +17,9 @@
       "path": "packages/torq-dashboard"
     },
     {
+      "path": "packages/torq-native-core"
+    },
+    {
       "path": "packages/nitro-ui-torq"
     },
     {

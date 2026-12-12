@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/ios/TorqConfig.swift. Edit it there.
 import Foundation
 
 /// The config block `torq deploy` prints into `Info.plist`. It is part of the signed binary.

@@ -1,0 +1,127 @@
+import * as React from 'react'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { createTorqCore } from './core'
+import { FRAMEWORK_ID, fakeNative, makeState } from './fakes'
+import type { TorqRuntime } from './runtime'
+
+const g = globalThis as { __torqUpdateId?: string }
+
+function fakeRuntime(overrides: Partial<TorqRuntime> = {}) {
+  const calls: string[] = []
+  const native = fakeNative(makeState())
+  const runtime: TorqRuntime = {
+    framework: 'nitro-ui',
+    native,
+    isRelease: () => true,
+    frameworkId: () => FRAMEWORK_ID,
+    launchOptions: () => ({
+      fetch: async () => {
+        calls.push('fetch')
+        throw new Error('offline')
+      },
+      hasHybridClass: () => true,
+      hasImage: () => true,
+    }),
+    reloadNow: () => {
+      calls.push('reloadNow')
+    },
+    installErrorCapture: () => {
+      calls.push('installErrorCapture')
+    },
+    errorFrames: true,
+    bundleFile: () => null,
+    ...overrides,
+  }
+  return { runtime, calls, native }
+}
+
+afterEach(() => {
+  delete g.__torqUpdateId
+})
+
+describe('createTorqCore', () => {
+  test('one store per instance, and the same store on every call', () => {
+    const a = createTorqCore(fakeRuntime().runtime)
+    const b = createTorqCore(fakeRuntime().runtime)
+    expect(a.updateStore()).toBe(a.updateStore())
+    expect(a.updateStore()).not.toBe(b.updateStore())
+  })
+
+  test('outside Release, checkForUpdate is unavailable and applyUpdate does nothing', async () => {
+    const { runtime, calls } = fakeRuntime({ isRelease: () => false })
+    const core = createTorqCore(runtime)
+    expect(await core.checkForUpdate()).toEqual({ status: 'error', reason: 'unavailable' })
+    expect(core.applyUpdate()).toBe(false)
+    expect(calls).toEqual([])
+  })
+
+  test('reload restarts at once on the embedded bundle, and only once', () => {
+    const { runtime, calls } = fakeRuntime()
+    const core = createTorqCore(runtime)
+    core.reload()
+    core.reload()
+    expect(calls).toEqual(['reloadNow'])
+  })
+
+  test('reload defers an update on its first run: no restart before the health gate says so', () => {
+    const state = makeState({
+      current: { id: 'u1', frameworkId: FRAMEWORK_ID, confirmed: false, attempts: 1 },
+    })
+    const { runtime, calls } = fakeRuntime({ native: fakeNative(state) })
+    g.__torqUpdateId = 'u1'
+    const core = createTorqCore(runtime)
+    core.updateStore().setStarted({ whenHealthy: () => {} } as any)
+    core.reload()
+    expect(calls).toEqual([])
+  })
+
+  test("afterLaunchCheck runs after the provider's launch check ends", async () => {
+    const { runtime, calls } = fakeRuntime({
+      afterLaunchCheck: async () => {
+        calls.push('afterLaunchCheck')
+      },
+    })
+    const core = createTorqCore(runtime)
+    // Render the provider with a stand-in for React's hooks: its effect runs after the first render.
+    const effects: Array<() => void> = []
+    const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+    const previous = internals.H
+    internals.H = {
+      useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+      useEffect: (effect: () => void) => effects.push(effect),
+    }
+    try {
+      ;(core.TorqProvider as (props: { children: null }) => unknown)({ children: null })
+    } finally {
+      internals.H = previous
+    }
+    expect(calls).toContain('installErrorCapture')
+    for (const effect of effects) effect()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(calls).toContain('afterLaunchCheck')
+    expect(calls.indexOf('afterLaunchCheck')).toBeGreaterThan(calls.lastIndexOf('fetch'))
+  })
+
+  test('useTorq reads the core store, and reports an idle app outside Release', () => {
+    const release = createTorqCore(fakeRuntime().runtime)
+    const idle = createTorqCore(fakeRuntime({ isRelease: () => false }).runtime)
+    const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+    const previous = internals.H
+    const read: Array<{ subscribe: unknown }> = []
+    internals.H = {
+      useSyncExternalStore: (subscribe: unknown, getSnapshot: () => unknown) => {
+        read.push({ subscribe })
+        return getSnapshot()
+      },
+    }
+    try {
+      const info = release.useTorq()
+      expect(read[0]!.subscribe).toBe(release.updateStore().subscribe)
+      expect(info.isEmbedded).toBe(true)
+      expect(info.currentUpdateId).toBeNull()
+      expect(idle.useTorq().status).toBe('idle')
+    } finally {
+      internals.H = previous
+    }
+  })
+})

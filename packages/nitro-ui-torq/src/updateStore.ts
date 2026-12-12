@@ -1,5 +1,6 @@
+// Generated from packages/torq-native-core/js/updateStore.ts. Edit it there.
 import type { HealthGate, LaunchOutcome } from './launch'
-import type { TorqNative, TorqState } from './types'
+import type { TorqLaunchNative, TorqState } from './types'
 
 export type TorqStatus = 'idle' | 'checking' | 'ready' | 'error'
 
@@ -57,7 +58,7 @@ export interface UpdateStore {
 }
 
 export interface UpdateStoreDeps {
-  native: Pick<TorqNative, 'getState'>
+  native: Pick<TorqLaunchNative, 'getState'>
   /** Epoch milliseconds. */
   now: () => number
   /** `globalThis.__torqUpdateId`: the update this runtime runs, undefined for the embedded bundle. */

@@ -17,7 +17,8 @@ import {
   type LaunchCheckOptions,
 } from '../../packages/nitro-ui-torq/src/launch'
 import { reportError, setReportSink } from '../../packages/nitro-ui-torq/src/report'
-import type { Announcement, InstallReport, TorqNative, TorqState } from '../../packages/nitro-ui-torq/src/types'
+import type { TorqNative } from '../../packages/nitro-ui-torq/src/nitroNative'
+import type { Announcement, InstallReport, TorqState } from '../../packages/nitro-ui-torq/src/types'
 import {
   createUpdateStore,
   type CheckResult,

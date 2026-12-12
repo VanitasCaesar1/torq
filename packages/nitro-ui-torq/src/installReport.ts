@@ -1,4 +1,5 @@
-import type { InstallErrorCode, InstallReport, TorqNative, TorqState } from './types'
+// Generated from packages/torq-native-core/js/installReport.ts. Edit it there.
+import type { InstallErrorCode, InstallReport, TorqLaunchNative, TorqState } from './types'
 
 type Install = InstallReport['install']
 type Step = 'download' | 'verify' | 'stage'
@@ -38,7 +39,7 @@ export function installForThrow(step: Step, networkFailure: boolean): Install {
 }
 
 /** Whether the native half can keep the report. A binary built before this SDK has neither method. */
-function hasInstallReport(native: TorqNative): boolean {
+function hasInstallReport(native: TorqLaunchNative): boolean {
   try {
     return typeof native.setInstallReport === 'function' && typeof native.getInstallReport === 'function'
   } catch {
@@ -58,7 +59,7 @@ export function resetInstallReportMemory(): void {
  * Keeps the report of an install that ended. It never throws: a report that cannot be kept must not change what the
  * update check does. `launch` is not stored; it is read from the device's state when the report is read.
  */
-export function writeInstallReport(native: TorqNative, ending: InstallEnding, at: number): void {
+export function writeInstallReport(native: TorqLaunchNative, ending: InstallEnding, at: number): void {
   try {
     const text = JSON.stringify({ ...ending, at, launch: null } satisfies InstallReport)
     if (hasInstallReport(native)) native.setInstallReport!(text)
@@ -92,7 +93,7 @@ function parse(text: string | null | undefined): InstallReport | null {
 }
 
 /** Healthy when the release is the confirmed current one, failed when its id is in `failed`, else not known. */
-function launchOf(native: TorqNative, report: InstallReport): InstallReport['launch'] {
+function launchOf(native: TorqLaunchNative, report: InstallReport): InstallReport['launch'] {
   if (report.install.outcome !== 'staged' || report.releaseId === null) return null
   try {
     const state = JSON.parse(native.getState()) as TorqState
@@ -105,7 +106,7 @@ function launchOf(native: TorqNative, report: InstallReport): InstallReport['lau
 }
 
 /** `Torq.getLastInstallReport()`. Never throws. */
-export function readInstallReport(native: TorqNative): InstallReport | null {
+export function readInstallReport(native: TorqLaunchNative): InstallReport | null {
   try {
     if (!hasInstallReport(native)) {
       // Staged in this runtime, so it has not run: `launch` stays null.

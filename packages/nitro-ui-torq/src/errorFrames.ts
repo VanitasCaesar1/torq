@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/js/errorFrames.ts. Edit it there.
 // Where an update threw, as numbers (error-reports.md, E11, E19). No imports: the React Native adapter reuses this file
 // unchanged. Hermes prints a bytecode frame as `at f (address at main.hbc:1:3217)`; the number is the bytecode offset.
 // The server reads the reason this file writes with the pattern in `packages/torq-server/src/error-groups.ts`.

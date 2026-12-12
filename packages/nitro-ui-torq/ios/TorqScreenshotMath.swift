@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/ios/TorqScreenshotMath.swift. Edit it there.
 import Foundation
 
 /// How a screenshot is sized and encoded. Foundation only, so tests compile it on its own; `TorqScreenshot` supplies

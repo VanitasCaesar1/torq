@@ -21,6 +21,7 @@ bun run test
 | `packages/torq-protocol` | The manifest format, signing and shared types. Private; bundled into the CLI.  |
 | `packages/torq-server`   | The Workers, the Docker entry and its `Dockerfile`, and the D1 migrations. Private. |
 | `packages/torq-cli`      | The `torq` command, published to npm as `torq-cli`.                            |
+| `packages/torq-native-core` | The device code both SDKs share, with its native tests. Private; edit it here and run `bun run sync-core`. |
 | `packages/nitro-ui-torq` | The NitroUI native module and `<TorqProvider>`, published as `nitro-ui-torq`.  |
 | `apps/docs`              | The documentation site (Next.js and Fumadocs).                                 |
 | `e2e`                    | The end-to-end harness: a real Worker, the real CLI and the native code.       |
@@ -37,6 +38,7 @@ before you open it:
 # `bun test`), then the device Worker's size
 bun run format:check
 bun run typecheck
+bun run sync-core --check
 bun run lint
 bun run test
 bun run --cwd packages/torq-server size
@@ -60,14 +62,15 @@ bun run --cwd packages/torq-dashboard build
 bun run --cwd packages/torq-dashboard budget
 
 # macos: the native store and verification code
-swift test --package-path packages/nitro-ui-torq/tests/swift
+swift test --package-path packages/torq-native-core/tests/swift
+(cd packages/torq-native-core/tests/kotlin && ./gradlew test)
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)
 
 # pack-smoke: packs both packages, installs them into a fresh NitroUI app and runs init, doctor and publish --dry-run
 bun run smoke:pack
 
 # native: the same, then the client-setup changes and a Release build of the app (iOS needs Xcode, Android the SDK).
-# Run it when you change packages/nitro-ui-torq/ios or android: the Swift and Kotlin tests don't compile HybridTorq,
+# Run it when you change packages/nitro-ui-torq/ios or android, or packages/torq-native-core/ios or android: the Swift and Kotlin tests don't compile HybridTorq,
 # TorqLoader, TorqActivity or TorqScreenshot.
 bun run smoke:pack -- --native ios
 bun run smoke:pack -- --native android

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import stacks from '../../torq-protocol/test/vectors/stacks.json'
-import { MAX_FRAMES, bundleFileOf, encodeFrames, framesOf } from '../src/errorFrames'
+import { MAX_FRAMES, bundleFileOf, encodeFrames, framesOf } from './errorFrames'
 
 const frame = (offset: number, file = 'main.hbc') => `    at f (address at ${file}:1:${offset})`
 const errorWith = (stack: unknown) => Object.assign(new Error('x'), { stack })

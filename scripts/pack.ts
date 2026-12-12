@@ -68,6 +68,14 @@ async function sh(cmd: string[], cwd: string): Promise<string> {
   return text
 }
 
+// A copy of the shared device code that differs from torq-native-core would ship code nobody reviewed.
+const synced = Bun.spawn(['bun', 'scripts/sync-core.ts', '--check'], {
+  cwd: REPO,
+  stdout: 'inherit',
+  stderr: 'inherit',
+})
+if ((await synced.exited) !== 0) throw new Error('sync-core --check failed: run `bun run sync-core`')
+
 console.log('building torq-server and torq-cli')
 await sh(['bun', 'run', '--cwd', 'packages/torq-server', 'build'], REPO)
 await sh(['bun', 'run', '--cwd', 'packages/torq-cli', 'build'], REPO)
