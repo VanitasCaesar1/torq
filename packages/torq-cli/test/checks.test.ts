@@ -56,6 +56,7 @@ const plan: ChecksDryRunResponse = {
       number: null,
     },
   ],
+  ramps: [],
   send: [],
   skipped: 2,
   error: null,
