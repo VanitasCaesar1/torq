@@ -135,6 +135,8 @@ Rotate the token if it leaks. Run `torq deploy` from a second checkout only afte
 
 ## Remove a wrong binary row
 
+For a build that was registered with `torq binaries register` and that no device has launched, run `torq binaries unregister --platform ios --version 2.4.0/45` (add `--framework-id` when more than one id has that version). The console records who removed it. The rest of this section is for a row a device reported.
+
 The server records each binary version the first time a device reports it (`binaryVersion` comes from the device and is not authenticated), and never offers that binary a release created before then. Someone could report a future version early and shift that version's start. To reset a version, delete its row. Run this in `.torq/server`, where `torq deploy` keeps its Wrangler setup, with your `workerName` as the database name:
 
 ```sh

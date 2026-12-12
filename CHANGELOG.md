@@ -9,6 +9,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 ### Added
 
 - Server: a store build can be registered before any device launches it, with `POST /v1/dash/binaries` (`DELETE` removes one no device has launched). A release published after the registration reaches the build from its first launch. `GET /v1/dash/binaries` lists registered builds with a null `firstSeen`, and `?group=framework` groups them by framework id. It needs `torq deploy`, which adds nine columns to `binaries` (#124)
+- CLI: `torq binaries register <artifact>` records a store build (`.ipa`, `.app`, `.apk` or `.aab`) before any device launches it, after proving from your checkout that its bundle is the one inside the build; `--dry-run` checks without sending and `--json` prints the result. `torq binaries unregister` removes a registered build no device has launched. They need a server upgraded with `torq deploy` (#125)
 
 ### Internal
 

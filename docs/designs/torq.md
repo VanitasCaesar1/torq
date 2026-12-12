@@ -1828,6 +1828,14 @@ an app set up before 0.2 has neither.
     the lowest of 100 rows is "not among the newest 100 releases; pass the
     release id"; any other miss is "no release v13 on ios/production". An id is
     passed through without a lookup.
+*   `torq binaries register <artifact> [--dry-run] [--json]` and `torq binaries
+    unregister --platform ios|android --version <v> [--framework-id <id>]`: record
+    a store build before any device launches it, or remove one no device has
+    launched. `register` reads the `.ipa`, `.app`, `.apk` or `.aab`, builds the
+    bundle again from the checkout and accepts the build only when its embedded
+    bundle is byte-equal, which proves the framework id; then it posts to the
+    console. The steps, the output and the refusals are in
+    [binary-registration.md](binary-registration.md), "The two commands, step by step".
 *   `torq releases [--platform] [--channel] [--limit 20]`: a table of label
     (`v13`, empty when the server sends none), id, platform, created, rollout,
     state (live, paused or stopped, then `, critical` when the manifest says so),
@@ -2119,7 +2127,7 @@ Amended by [react-native.md](react-native.md): the row on iOS background launche
 | The server's private keys sit in plain `.env` on Docker. | Anyone who can read the host's files can take them. | Mode 600, never baked into the image, and documented beside the admin token, which is held the same way. |
 | Unauthenticated launch calls now cost signing CPU. | More CPU per abusive request. | About 30 µs per signature. The unauthenticated-launch row above covers the rest. |
 | Signing key lost or leaked. | Lost: no more updates until a new binary ships. Leaked: attacker can sign updates. | Every binary trusts a primary and an offline backup key; losing one key does not stop updates. A leaked key stays trusted until a binary without it ships. Docs explain rotation and keeping the key in CI secrets. |
-| A release published for an older store version reaches a newer build with the same framework id, or a fix published during store review is withheld from the new build. | The `min_seq` rule only orders releases against a build. A hotfix for 1.0 published after 1.1's first launch still reaches 1.1 devices; a fix published before 1.1's first launch (at or below its `min_seq`) never does. | Docs: one channel per maintained store version, or disable old-line releases; republish a fix after the build in review ships. |
+| A release published for an older store version reaches a newer build with the same framework id, or a fix published during store review is withheld from the new build. | The `min_seq` rule only orders releases against a build. A hotfix for 1.0 published after 1.1's first launch still reaches 1.1 devices; a fix published before 1.1's first launch (at or below its `min_seq`) never does. | Docs: one channel per maintained store version, or disable old-line releases. A build registered with `torq binaries register` before the fix is published gets it from its first launch ([binary-registration.md](binary-registration.md)); for a build nobody registered, republish the fix after the build in review ships. |
 | `binaryVersion` is unauthenticated. | Someone could pre-register a future version with a low `min_seq`, which weakens the guard for that version. Only older, still signed code can run. A registration takes its floor the same way a first launch does, but needs a releaser credential. | Docs show how to delete the `binaries` row, and `torq binaries unregister` removes a registered build no device has launched. |
 | An iOS app with background modes (silent push, BGTask, background URLSession) is launched in the background, suspended, then killed before any scene connects. | A good update is rolled back with `not_marked`. | Documented. One failed launch is preferred to a crash loop, so `beginLaunch()` still counts the attempt before any JavaScript runs. React Native apps do not count such a launch as an attempt, and its errors are reported but never fail the update (react-native.md R9). NitroUI apps still count it. |
 | Events can be counted twice. | If the D1 batch commits but the response never reaches the device, the device resends and the stats upserts do not dedup by event id. Counts read slightly high. | Documented in the insights docs; deduplication by event id is under Future Improvements. |
@@ -2192,7 +2200,8 @@ See also [labels-check-reports.md](labels-check-reports.md), which adds `torq bi
     *   Refuse overlapping partial rollouts on one key unless `--force` (EAS,
         code-push-server).
     *   Native `checkManifest()` before download (Shorebird, Capgo).
-    *   `torq binaries register` from CI for the exact build time (EAS).
+    *   `torq binaries register` from CI for the exact build time (EAS): done in
+        [binary-registration.md](binary-registration.md).
     *   Bundles from a custom-domain R2 bucket, optionally gzip (Cloudflare R2
         public buckets).
     *   Hermes-aware byte patches built by the CLI (Pushy, EAS bundle diffing).
