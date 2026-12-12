@@ -5,6 +5,7 @@ import {
   isRecord,
   pickPrevious,
   type DashRelease,
+  type Ramp,
   type Platform,
   type Positioned,
   type ReleaseState,
@@ -46,6 +47,8 @@ export interface ReleaseRow {
 export interface ReleaseReadRow extends ReleaseRow {
   experiment_name?: string | null
   ever_run?: number
+  /** The release's ramp as one JSON object (`RAMP_JSON_SQL` in `dash-reads.ts`), or null; absent on reads without it. */
+  ramp_json?: string | null
 }
 
 /**
@@ -83,6 +86,9 @@ export function toDashRelease(row: ReleaseReadRow): DashRelease {
     armLo: row.arm_lo ?? null,
     armHi: row.arm_hi ?? null,
     ...(row.ever_run === undefined ? {} : { everRun: row.ever_run === 1 }),
+    ...(row.ramp_json === undefined
+      ? {}
+      : { ramp: row.ramp_json === null ? null : (JSON.parse(row.ramp_json) as Ramp) }),
   }
 }
 
@@ -434,6 +440,41 @@ export function pauseStatements(
     { sql: "json_object('percent', rollout_percent)", binds: [] },
     { sql: 'paused = 1', binds: [] },
     { sql: `id = ? AND enabled = 1 AND paused = 0 AND ${also.sql}`, binds: [id, ...also.binds] },
+  )
+}
+
+/**
+ * The two statements that raise a release for a ramp: the `release.rollout` audit row, then the update. They share one
+ * `WHERE`: the manual raise's conditions (only up, and not an arm of a running experiment) and the caller's `also`. A
+ * ramp's step goes into the audit detail. Only `ramps.ts` and `checks/ramp.ts` call this, and `changeRelease` keeps its
+ * own raise, so the device Worker's bundle drops it. The two raises share their conditions by a test, not by code.
+ */
+export function raiseStatements(
+  db: D1Database,
+  actor: string,
+  at: string,
+  id: string,
+  percent: number,
+  also: Sql,
+  ramp?: { step: number; of: number },
+): D1PreparedStatement[] {
+  return audited(
+    db,
+    at,
+    actor,
+    'release.rollout',
+    ramp
+      ? {
+          sql: "json_object('from', rollout_percent, 'to', CAST(? AS INTEGER), 'ramp', json_object('step', CAST(? AS INTEGER), 'of', CAST(? AS INTEGER)))",
+          binds: [percent, ramp.step, ramp.of],
+        }
+      : { sql: "json_object('from', rollout_percent, 'to', CAST(? AS INTEGER))", binds: [percent] },
+    { sql: 'rollout_percent = ?', binds: [percent] },
+    {
+      sql: `id = ? AND rollout_percent < ? AND NOT EXISTS (SELECT 1 FROM experiments e
+        WHERE e.id = releases.experiment_id AND e.state = 'running') AND ${also.sql}`,
+      binds: [id, percent, ...also.binds],
+    },
   )
 }
 
