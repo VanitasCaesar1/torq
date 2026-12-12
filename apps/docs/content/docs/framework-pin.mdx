@@ -3,6 +3,8 @@ title: Framework pin
 description: "Keep the framework id the same when your app starts importing new React or NitroUI exports, at the cost of some extra code in the binary."
 ---
 
+The framework pin is for NitroUI apps only. A React Native app has no framework code to pin: its binaries are matched by a [fingerprint](/docs/react-native#the-fingerprint), and `torq pin` refuses a React Native project.
+
 An update runs only on a binary with the same [framework id](/docs/how-it-works). NitroUI builds the framework code (React and NitroUI's own packages) from what your app imports, so importing something new, such as `useState` for the first time or a `TextInput`, changes the code and the id. Without the pin, 6 of 14 realistic app-only changes did that, and each one needed a store build for what was a JavaScript-only change.
 
 The pin is a generated file that imports everything the framework packages export, so the framework code no longer depends on what your app imports.
