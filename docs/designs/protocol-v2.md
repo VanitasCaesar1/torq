@@ -394,8 +394,10 @@ Amended by [binary-registration.md](binary-registration.md): "Which binaries use
     *   the statement's `seq` is below `statementSeq`.
 
     The device keeps those events for a launch that verifies. The `binaries` row is still written.
-*   **Which binaries use signed answers.** The existing `INSERT OR IGNORE INTO binaries` gains a `signed_answers` column.
+*   **Which binaries use signed answers.** The `binaries` row has a `signed_answers` column.
     It is 1 when the first request seen from that binary version carries `statementSeq`. It costs no new write.
+    A build registered before its first launch takes `signed_answers` from the config block it was registered with, and
+    its first launch overwrites that with what the request carries.
     `GET /v1/admin/binaries` returns one row per framework id, as today. Each row gains `signedAnswers: boolean`, which is
     true when any binary version in that row has `signed_answers = 1`.
 *   **The keys.** They come from three secrets:

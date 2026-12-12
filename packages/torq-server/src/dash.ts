@@ -14,6 +14,7 @@ import {
   listDashExperiments,
   raiseDashExperiment,
 } from './dash-experiments'
+import { registerBinary, unregisterBinary } from './dash-binaries'
 import { audit, binaries, channelDays, compare, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
 import { changeMemberRole, createInvite, listInvites, listMembers, removeMember, revokeInvite } from './dash-team'
@@ -131,6 +132,8 @@ export const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'read', handler: release },
   { method: 'GET', pattern: /^\/v1\/dash\/compare$/, action: 'read', handler: compare },
   { method: 'GET', pattern: /^\/v1\/dash\/binaries$/, action: 'read', handler: binaries },
+  { method: 'POST', pattern: /^\/v1\/dash\/binaries$/, action: 'release.upload', handler: (c) => registerBinary(c) },
+  { method: 'DELETE', pattern: /^\/v1\/dash\/binaries$/, action: 'release.upload', handler: unregisterBinary },
   { method: 'GET', pattern: /^\/v1\/dash\/audit$/, action: 'read', handler: audit },
   { method: 'GET', pattern: /^\/v1\/dash\/items$/, action: 'read', handler: listItems },
   { method: 'GET', pattern: /^\/v1\/dash\/items\/([^/]+)\/(\d+)$/, action: 'read', handler: getItem },

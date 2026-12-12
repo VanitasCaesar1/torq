@@ -18,6 +18,7 @@ import {
   uuidv4,
   uuidv7,
 } from './helpers'
+import { binaryRow, newestSeq, register, registerBody } from './binary-helpers'
 import { certify, check, newReleaseKey, newServerKey, putStatement, v2Body, withKeys } from './server-key-helpers'
 
 describe('decision table', () => {
@@ -848,5 +849,97 @@ describe('framework', () => {
       env.DB.prepare('SELECT framework FROM releases WHERE id = ?').bind(id).first('framework')
     expect(await framework(x.id)).toBe('nitro-ui')
     expect(await framework(native)).toBe('react-native')
+  })
+})
+
+describe('a registered build (binary-registration.md)', () => {
+  const VERSION = '2.0.0/7'
+
+  it('is offered a release published after registration on its first launch, and keeps its floor', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    const registered = await register(registerBody(app, { commit: 'c'.repeat(40) }))
+    expect(registered.status).toBe(201)
+    const floor = await newestSeq()
+    const after = await publish({ appId: app })
+    const before = await binaryRow(app)
+    expect(before).toMatchObject({ launched: 0, min_seq: floor, signed_answers: 0 })
+
+    const first = await launch({ appId: app }, { binaryVersion: VERSION, statementSeq: 1 })
+    expect(first.body.action).toBe('update')
+    expect(first.body.bundleUrl).toBe(`/v1/bundles/${after.sha256}`)
+    const row = await binaryRow(app)
+    expect(row).toMatchObject({
+      launched: 1,
+      min_seq: floor,
+      signed_answers: 1,
+      // What the registration recorded stays.
+      registered_at: before?.registered_at,
+      framework: 'nitro-ui',
+      engine: 'nitro-ui@0.3.0',
+      bytecode_version: 96,
+      bundle_sha256: 'b'.repeat(64),
+      registered_channel: 'production',
+      registered_commit: 'c'.repeat(40),
+      registration_id: before?.registration_id,
+    })
+    expect(String(row?.first_seen) >= String(before?.first_seen)).toBe(true)
+
+    // The second launch changes nothing.
+    await launch({ appId: app }, { binaryVersion: VERSION })
+    expect(await binaryRow(app)).toEqual(row)
+  })
+
+  it('is not offered a release published before registration', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    await register(registerBody(app))
+    const { body } = await launch({ appId: app }, { binaryVersion: VERSION })
+    expect(body.action).toBe('none')
+  })
+
+  it('keeps launched, first_seen and min_seq when a launched build is registered', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    await launch({ appId: app }, { binaryVersion: VERSION })
+    const launched = await binaryRow(app)
+    expect(launched).toMatchObject({ launched: 1, registered_at: null })
+    await publish({ appId: app })
+    expect((await register(registerBody(app))).status).toBe(201)
+    expect(await binaryRow(app)).toMatchObject({
+      launched: 1,
+      first_seen: launched?.first_seen,
+      min_seq: launched?.min_seq,
+      bundle_sha256: 'b'.repeat(64),
+    })
+    expect((await binaryRow(app))?.registered_at).not.toBeNull()
+  })
+
+  it('stores the framework the request names, on a launch and on a registration', async () => {
+    const app = freshApp()
+    await launch({ appId: app }, { binaryVersion: '3.0.0/1', framework: 'react-native' })
+    expect((await binaryRow(app, '3.0.0/1'))?.framework).toBe('react-native')
+    await launch({ appId: app }, { binaryVersion: '3.0.0/2' })
+    expect((await binaryRow(app, '3.0.0/2'))?.framework).toBe('nitro-ui')
+    await register(registerBody(app, { framework: 'react-native' }))
+    expect((await binaryRow(app))?.framework).toBe('react-native')
+  })
+
+  it('inserts one launched row for a build nobody registered, and writes none on its second launch', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    await publish({ appId: app })
+    const floor = await newestSeq()
+    const startedAt = new Date().toISOString()
+    await launch({ appId: app }, { binaryVersion: VERSION })
+    const row = await binaryRow(app)
+    expect(row).toMatchObject({ launched: 1, min_seq: floor, registered_at: null, bundle_sha256: null })
+    expect(String(row?.first_seen) >= startedAt).toBe(true)
+    await launch({ appId: app }, { binaryVersion: VERSION })
+    expect(await binaryRow(app)).toEqual(row)
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM binaries WHERE binary_version = ? AND app_id = ?')
+      .bind(VERSION, app)
+      .first<number>('n')
+    expect(count).toBe(1)
   })
 })

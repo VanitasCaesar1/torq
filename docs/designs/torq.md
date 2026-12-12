@@ -557,6 +557,11 @@ Amended by [experiments.md](experiments.md): a release row with an arm range is 
 Amended by [binary-registration.md](binary-registration.md): the floor of a registered build is the newest `seq` at
 registration.
 
+A build that `torq binaries register` recorded before any device launched it already has its `min_seq`: the global
+newest release `seq` at registration. The rule is the same, so a release published after registration is above the
+floor and reaches the build from its first launch, and a release published before it never does. Registering a build
+that devices have already launched fills in its facts and leaves its floor alone.
+
 The **target** is the first eligible release among the 20 newest live releases
 (enabled and not paused, highest `seq` first) for (appId, platform, channel,
 frameworkId, framework). The request's `framework` (absent means `nitro-ui`)
@@ -725,7 +730,7 @@ such as pausing a stopped release. `payload_too_large` and `rate_limited` come
 from the feedback routes. `bad_gateway` is an alert target that did not take a
 message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
-#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql`, `0010_protocol_v2.sql` and `0011_release_labels.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql`, `0010_protocol_v2.sql`, `0011_release_labels.sql` and `0013_binary_registration.sql`)
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `0011_release_labels.sql` adds the `label` column, its trigger and its unique index.
 
@@ -760,6 +765,15 @@ NULL)`, one row per app: the latest statement exactly as uploaded, its
 signature, its `seq` and the keyId it names. It only adds, so a running Worker
 keeps working while it is applied, and every existing row keeps its meaning.
 
+`0013` adds nine columns to `binaries` and nothing else (binary-registration.md, "The binary record"): `launched`
+(INTEGER NOT NULL DEFAULT 1, 0 while a registered build has no first launch), `registered_at`, `framework` (TEXT NOT
+NULL DEFAULT `nitro-ui`), `engine`, `bytecode_version`, `bundle_sha256`, `registered_channel`, `registered_commit` and
+`registration_id`. The default of 1 makes every existing row, and every row an old device Worker inserts while `torq
+deploy` runs, launched, so the migration needs no backfill and an old Worker keeps working. `min_seq` is taken when
+Torq first learns of a build, by a registration or a first launch, whichever comes first, and nothing changes it
+after. `first_seen` is the first launch once `launched` is 1; a registration puts its own time there until then,
+because the column cannot be NULL.
+
 `0011` adds `releases.label` (INTEGER, a release's number within its app id,
 platform and channel), numbers the existing rows in the order they were
 published (`ROW_NUMBER() OVER (PARTITION BY app_id, platform, channel ORDER BY
@@ -781,7 +795,7 @@ SQL. `releases.label` is not in the listing below.
 The listing below is the shape after `0001` and `0002`. `0003` and `0004` are
 described above. `0005` to `0009` add the console's checks, notifications,
 tokens, feedback and announcements; their tables are in
-[dashboard.md](dashboard.md) ("Data model"). `0010` and `0011` are described above.
+[dashboard.md](dashboard.md) ("Data model"). `0010`, `0011` and `0013` are described above.
 
 ```text
 CREATE TABLE releases (
@@ -803,7 +817,8 @@ CREATE TABLE binaries (
   first_seen TEXT NOT NULL,     -- server time, same ISO-8601 UTC format and
                                 -- full precision as releases.created_at
   min_seq INTEGER NOT NULL,     -- global MAX(releases.seq) (0 if none) when
-                                -- this row was first inserted
+                                -- this row was first inserted, by a launch or
+                                -- a registration
   PRIMARY KEY (app_id, platform, framework_id, binary_version)
 );
 CREATE TABLE stats (
@@ -874,10 +889,15 @@ Amended by [binary-registration.md](binary-registration.md): step 4 is an upsert
     caught and gives no statement. When the request is v2, the answer is wrapped
     in the envelope and signed with the key the statement names, if the server
     holds it.
-4.  In one `DB.batch`: `INSERT OR IGNORE INTO binaries ... SELECT ..., now,
-    COALESCE(MAX(seq), 0), <1 if the request carries statementSeq, else 0> FROM
-    releases` (`first_seen` = now, `min_seq` = the
-    global newest release `seq`, `signed_answers`; writes nothing once the row exists), and one
+4.  In one `DB.batch`: `INSERT INTO binaries ... SELECT ..., now, COALESCE(MAX(seq), 0), <1 if the request carries
+    statementSeq, else 0>, <the request's framework, or nitro-ui> FROM releases WHERE true ON CONFLICT (app_id,
+    platform, framework_id, binary_version) DO UPDATE SET launched = 1, first_seen = excluded.first_seen,
+    signed_answers = excluded.signed_answers WHERE binaries.launched = 0` (exported as `BINARY_UPSERT_SQL`). A new
+    build is inserted with `first_seen` = now, `min_seq` = the global newest release `seq` and `launched` at its default
+    of 1. A launched build matches the conflict, the `WHERE` fails and nothing is written. A build that
+    `torq binaries register` recorded is updated once, at its first launch: it becomes launched and `first_seen` the
+    launch time, and `min_seq` stays as registered, because it is not in the `SET` list. The framework, engine,
+    bytecode version, bundle hash and registration time are left alone. And one
     upsert into `stats` per distinct (release, day, event, reason) group in the
     valid events, adding the group's count. Events whose `updateId` is neither
     `embedded` nor a release of this app are dropped. The response carries
@@ -917,7 +937,9 @@ D1 rows written per device per day:
     in the same group.
 *   `active`: 1 row (native queues it once a day, see `reportEvent`).
 *   Each state-change event (`downloaded`, `applied`): 1 row.
-*   `binaries`: nothing after the first launch ever (`INSERT OR IGNORE`).
+*   `binaries`: nothing after the first launch ever. The upsert writes a row only for a new build or for the first
+    launch of a registered one, and registration writes happen on the console, never on a launch. It reads the
+    existing row to test `launched`, so a launch reads one more row than `INSERT OR IGNORE` did (measured: 2, not 1).
 *   A normal day costs 1 row per device. A release day costs 3 rows.
 
 Protocol v2 adds one D1 row read per launch, the app's `server_statements` row by
@@ -2098,7 +2120,7 @@ Amended by [react-native.md](react-native.md): the row on iOS background launche
 | Unauthenticated launch calls now cost signing CPU. | More CPU per abusive request. | About 30 µs per signature. The unauthenticated-launch row above covers the rest. |
 | Signing key lost or leaked. | Lost: no more updates until a new binary ships. Leaked: attacker can sign updates. | Every binary trusts a primary and an offline backup key; losing one key does not stop updates. A leaked key stays trusted until a binary without it ships. Docs explain rotation and keeping the key in CI secrets. |
 | A release published for an older store version reaches a newer build with the same framework id, or a fix published during store review is withheld from the new build. | The `min_seq` rule only orders releases against a build. A hotfix for 1.0 published after 1.1's first launch still reaches 1.1 devices; a fix published before 1.1's first launch (at or below its `min_seq`) never does. | Docs: one channel per maintained store version, or disable old-line releases; republish a fix after the build in review ships. |
-| `binaryVersion` is unauthenticated. | Someone could pre-register a future version with a low `min_seq`, which weakens the guard for that version. Only older, still signed code can run. | Docs show how to delete the `binaries` row. |
+| `binaryVersion` is unauthenticated. | Someone could pre-register a future version with a low `min_seq`, which weakens the guard for that version. Only older, still signed code can run. A registration takes its floor the same way a first launch does, but needs a releaser credential. | Docs show how to delete the `binaries` row, and `torq binaries unregister` removes a registered build no device has launched. |
 | An iOS app with background modes (silent push, BGTask, background URLSession) is launched in the background, suspended, then killed before any scene connects. | A good update is rolled back with `not_marked`. | Documented. One failed launch is preferred to a crash loop, so `beginLaunch()` still counts the attempt before any JavaScript runs. React Native apps do not count such a launch as an attempt, and its errors are reported but never fail the update (react-native.md R9). NitroUI apps still count it. |
 | Events can be counted twice. | If the D1 batch commits but the response never reaches the device, the device resends and the stats upserts do not dedup by event id. Counts read slightly high. | Documented in the insights docs; deduplication by event id is under Future Improvements. |
 | Devices that crash and are never reopened never report. | Failure rates read low. | Documented in the insights docs: counts are lower bounds. |

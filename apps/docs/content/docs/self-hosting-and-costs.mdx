@@ -144,6 +144,8 @@ bunx wrangler@4.170.0 d1 execute torq --remote --command \
 
 The next launch of that version records it again.
 
+A build recorded by a registration, before any device launched it, is in the same table with `launched = 0`. `DELETE /v1/dash/binaries` removes such a row, with an audit entry, and answers 409 `binary_reported` once a device has launched the build. A launched row, even one that was also registered, is removed with the statement above.
+
 If the server or admin token is compromised, an attacker can serve an older release you signed for the same app, platform, channel and framework id, or disable releases. They cannot run unsigned code, because devices verify every update.
 
 Keep the signing key in your CI secrets.
