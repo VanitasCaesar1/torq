@@ -1,5 +1,5 @@
 /**
- * Builds the two publishable packages and packs them into tarballs, without publishing.
+ * Builds the three publishable packages and packs them into tarballs, without publishing.
  *
  *   bun scripts/pack.ts [--out <dir>] [--release]
  *
@@ -13,9 +13,10 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { ENGINE } from '../packages/torq-rn-fingerprint/src/options'
 
 const REPO = resolve(import.meta.dir, '..')
-const PACKAGES = ['packages/nitro-ui-torq', 'packages/torq-cli'] as const
+const PACKAGES = ['packages/nitro-ui-torq', 'packages/react-native-torq', 'packages/torq-cli'] as const
 
 /** Paths each tarball must contain, and path prefixes it must not. */
 const MUST_HAVE: Record<string, string[]> = {
@@ -33,6 +34,18 @@ const MUST_HAVE: Record<string, string[]> = {
     'package/nitrogen/generated/shared/javascript/Torq.cjs',
     'package/nitrogen/generated/android/Torq+autolinking.gradle',
     'package/nitrogen/generated/apple/TorqAutolinking.mm',
+  ],
+  'react-native-torq': [
+    'package/package.json',
+    'package/LICENSE',
+    'package/README.md',
+    'package/nitro.json',
+    'package/src/index.ts',
+    'package/src/specs/Torq.nitro.ts',
+    'package/src/core/launch.ts',
+    'package/scripts/torq-binary.mjs',
+    'package/scripts/ExpoConfigLoader.js',
+    'package/nitrogen/generated/shared/c++/HybridTorqSpec.hpp',
   ],
   'torq-cli': [
     'package/package.json',
@@ -80,11 +93,14 @@ if ((await synced.exited) !== 0) throw new Error('sync-core --check failed: run 
 console.log('building torq-server and torq-cli')
 await sh(['bun', 'run', '--cwd', 'packages/torq-server', 'build'], REPO)
 await sh(['bun', 'run', '--cwd', 'packages/torq-cli', 'build'], REPO)
+// The identity-resource writer and the Expo config loader, built from torq-rn-fingerprint into the package's `scripts`.
+console.log('building react-native-torq')
+await sh(['bun', 'run', '--cwd', 'packages/react-native-torq', 'build'], REPO)
 
 // Only this script's own tarballs are removed from --out (any version), never the folder itself.
 await mkdir(out, { recursive: true })
 for (const file of await readdir(out)) {
-  if (/^(nitro-ui-torq|torq-cli)-.+\.tgz$/.test(file)) await rm(join(out, file), { force: true })
+  if (/^(nitro-ui-torq|react-native-torq|torq-cli)-.+\.tgz$/.test(file)) await rm(join(out, file), { force: true })
 }
 const scratch = await mkdtemp(join(tmpdir(), 'torq-pack-'))
 
@@ -100,6 +116,13 @@ try {
     const readme = await readFile(join(source, 'README.md'), 'utf8')
     if (values.release && (json.includes('OWNER') || readme.includes('github.com/OWNER/'))) {
       throw new Error(`${name}: package.json or README.md still has the OWNER placeholder in a URL (see RELEASING.md)`)
+    }
+
+    if (name === 'react-native-torq') {
+      // The device's `torq-binary.json` and the CLI's fingerprint must come from one engine, or every id differs.
+      const engine = (manifest.torq as { fingerprintEngine?: string } | undefined)?.fingerprintEngine
+      if (engine !== ENGINE)
+        throw new Error(`${name}: torq.fingerprintEngine is ${engine}, torq-rn-fingerprint's is ${ENGINE}`)
     }
 
     const stage = join(scratch, name)

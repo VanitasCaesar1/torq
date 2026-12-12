@@ -4,6 +4,7 @@
   "ignorePatterns": [
     "docs/designs/dashboard-mockups/**",
     "packages/nitro-ui-torq/nitrogen/generated/**",
+    "packages/react-native-torq/nitrogen/generated/**",
     "packages/torq-cli/test/fixtures/maps/app.js",
     "packages/torq-rn-fingerprint/test/fixtures/**"
   ],
