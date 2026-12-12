@@ -181,6 +181,45 @@ describe('chart events', () => {
     expect(sentence(entry('project.updated'))).toBe('Changed a project')
   })
 
+  test('the ramp rows read as sentences', () => {
+    expect(sentence(entry('ramp.started', { steps: [1, 5, 25, 100], dwellMinutes: 120 }, 'user:u1'))).toBe(
+      'Ramp started: 1% → 5% → 25% → 100%, 2 h a step',
+    )
+    expect(sentence(entry('ramp.started', {}))).toBe('Ramp started')
+    expect(
+      sentence(entry('ramp.edited', { from: { steps: [5, 100] }, to: { steps: [5, 50, 100], dwellMinutes: 360 } })),
+    ).toBe('Ramp changed: 5% → 50% → 100%, 6 h a step')
+    expect(sentence(entry('ramp.resumed', { step: 2, percent: 5 }))).toBe('Ramp resumed at 5% (step 2)')
+    expect(sentence(entry('ramp.moved', { fromStep: 1, toStep: 3, percent: 50 }, 'guard'))).toBe(
+      'Ramp moved to 50% (step 3) after a raise by hand',
+    )
+    expect(sentence(entry('ramp.held', { reason: 'failure_rate', step: 2, percent: 5 }, 'guard'))).toBe(
+      'Ramp held at 5%: failure rate',
+    )
+    expect(sentence(entry('ramp.held', { reason: 'failure_cap', step: 2, percent: 5 }, 'guard'))).toBe(
+      'Ramp held at 5%: failure cap',
+    )
+    expect(sentence(entry('ramp.done', { percent: 100 }, 'guard'))).toBe('Ramp finished at 100%')
+    expect(sentence(entry('ramp.ended', { cause: 'cancelled', percent: 5 }))).toBe('Ramp cancelled at 5%')
+    expect(sentence(entry('ramp.ended', { cause: 'stopped', percent: 5 }, 'guard'))).toBe(
+      'Ramp ended: the release was stopped',
+    )
+    expect(sentence(entry('ramp.ended', { cause: 'superseded' }, 'guard'))).toBe(
+      'Ramp ended: a newer release reached 100%',
+    )
+  })
+
+  test('the ramp check’s raise names its step, and a raise by hand does not', () => {
+    expect(sentence(entry('release.rollout', { from: 5, to: 25, ramp: { step: 3, of: 4 } }, 'guard'))).toBe(
+      'Moved to 25% (ramp step 3 of 4)',
+    )
+    expect(sentence(entry('release.rollout', { from: 5, to: 25 }))).toBe('Rollout 5% → 25%')
+  })
+
+  test('the ramp guard is named in the checks’ style', () => {
+    expect(whoOf(entry('ramp.held', null, 'guard'))).toEqual({ kind: 'check', name: 'Ramp guard' })
+  })
+
   test('who did it', () => {
     expect(whoOf(entry('release.paused'))).toEqual({ kind: 'member', name: 'Sam' })
     expect(whoOf(entry('release.paused', null, 'svc:github-actions'))).toEqual({

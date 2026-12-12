@@ -28,7 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { copy } from '@/copy'
 import { useItem, useMe, releaseQuery } from '@/lib/api'
 import { formatInterval, formatRate, shortId } from '@/lib/format'
-import { type InboxSearch, type useItemWrites } from '@/lib/items'
+import { rampBlock, type InboxSearch, type useItemWrites } from '@/lib/items'
 import { useOnline } from '@/lib/online'
 import { useIsPhone } from '@/lib/platform'
 import { reason as reasonOf } from '@/lib/reason'
@@ -206,9 +206,61 @@ function numbersOf(item: Item, names?: ReadonlyMap<string, string>): [string, Re
         project,
       ]
     }
-    case 'feedback':
     case 'ramp_held':
-    case 'ramp_waiting':
+    case 'ramp_waiting': {
+      const step = num(d.step)
+      const of = num(d.of)
+      const percent = num(d.percent)
+      const launches = num(d.launches)
+      const failed = num(d.failed)
+      const rate = num(d.rate)
+      const lower = num(d.lower)
+      const upper = num(d.upper)
+      const threshold = num(d.threshold)
+      const cap = num(d.cap)
+      const other = d.comparison as { label?: unknown; n?: unknown; failed?: unknown } | null | undefined
+      const otherN = num(other?.n)
+      const otherFailed = num(other?.failed)
+      const otherLabel = num(other?.label)
+      const row = (term: string, value: string): [string, ReactNode] => [
+        term,
+        <span key={term} className="num">
+          {value}
+        </span>,
+      ]
+      return [
+        ...(step !== null && of !== null && percent !== null
+          ? [row(t.step, copy.inbox.ramp.stepOf(step, of, percent))]
+          : []),
+        ...(launches !== null ? [row(t.launches, String(launches))] : []),
+        ...(failed !== null && launches !== null ? [row(t.failed, copy.inbox.ramp.failedOf(failed, launches))] : []),
+        ...(rate !== null && lower !== null && upper !== null
+          ? [
+              row(
+                t.rate,
+                `${formatRate(percentOf(rate))} ${copy.inbox.release.interval(formatInterval(percentOf(lower), percentOf(upper)))}`,
+              ),
+            ]
+          : []),
+        ...(threshold !== null ? [row(t.threshold, `${Math.round(percentOf(threshold) * 10) / 10}%`)] : []),
+        ...(cap !== null ? [row(t.cap, String(cap))] : []),
+        ...(otherN !== null && otherN > 0 && otherFailed !== null
+          ? [
+              row(
+                t.compared,
+                copy.inbox.ramp.compared(
+                  otherLabel === null ? copy.inbox.release.previous.toLowerCase() : `v${otherLabel}`,
+                  formatRate(percentOf(otherFailed / otherN)),
+                ),
+              ),
+            ]
+          : []),
+        since(t.opened),
+        ...channel,
+        project,
+      ]
+    }
+    case 'feedback':
       return [since(t.opened), ...channel, project]
   }
 }
@@ -417,6 +469,7 @@ export function ItemDetail({
 
   // In the split view the page's own heading is "Inbox"; under 1,024 px the item is the page, so its title is the h1.
   const Title = wide ? 'h2' : 'h1'
+  const block = item ? rampBlock(item) : null
   const body = item ? (
     <div data-slot="item-detail" className="p-5 px-6 max-lg:p-0">
       <div className="flex items-start justify-between gap-4">
@@ -520,6 +573,14 @@ export function ItemDetail({
           loading={release.isPending}
           phone={phone}
         />
+      ) : null}
+
+      {block ? (
+        <div data-slot="ramp-item" className="mt-5">
+          <p className="t-label">{block.heading}</p>
+          {block.sentence ? <p className="t-body mt-1">{block.sentence}</p> : null}
+          {block.note ? <p className="t-secondary mt-1">{block.note}</p> : null}
+        </div>
       ) : null}
 
       {data?.feedback ? (

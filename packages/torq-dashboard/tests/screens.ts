@@ -3,8 +3,8 @@
  * screenshot, axe and reflow tests all read this one list, so a new screen is added once.
  */
 import type { BrowserContext, Page } from '@playwright/test'
-import type { MeResponse, ReleaseResponse } from 'torq-protocol'
-import { IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
+import type { MeResponse, Ramp, RampDetail, ReleaseResponse } from 'torq-protocol'
+import { FRAMEWORK, IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 import { ANNOUNCEMENTS, mockAnnouncements } from './announcements-mock'
 import { mockFeedbackSettings } from './feedback-mock'
 import { mockNotifications } from './notifications-mock'
@@ -106,7 +106,109 @@ export const pausedRelease =
       : null
   }
 
-const IN_SHEET = new Set(['stop', 'pause', 'raise', 'unpause', 'enable'])
+const IN_SHEET = new Set(['stop', 'pause', 'raise', 'unpause', 'enable', 'ramp-edit', 'ramp-resume'])
+
+/** The numbers of a ramp's last check: step 2 of 4 on the fixture's new release, 34 of 50 launches, 80 minutes in. */
+export const rampDetail = (over: Partial<RampDetail> = {}): RampDetail => ({
+  n: 34,
+  applied: 34,
+  failed: 0,
+  rate: 0,
+  lower: 0,
+  upper: 0.1,
+  threshold: 0.05,
+  minSample: 50,
+  elapsedMinutes: 80,
+  dwellMinutes: 120,
+  capNow: 12,
+  capAtDwell: 18,
+  comparison: { releaseId: IDS.PREVIOUS, label: 3, n: 5512, failed: 22, verdict: 'same', points: 0 },
+  gates: {
+    failure_cap: 'passed',
+    failure_rate: 'passed',
+    regression: 'passed',
+    dwell: 'waiting',
+    sample: 'waiting',
+    rate_high: 'passed',
+  },
+  ...over,
+})
+
+/**
+ * A ramp on the fixture's new release, which is at 10%: steps 5, 10, 25, 100, on step 2 and waiting for its dwell. The
+ * fixture's database has none, so a screen says it is on a ramp by changing the release's answer, as `pausedRelease`
+ * does for a pause. `changeRamp` replaces the whole detail for the states the gates tell apart.
+ */
+export const rampOf = (over: Partial<Ramp> = {}): Ramp => ({
+  releaseId: IDS.NEW,
+  appId: 'my-app',
+  platform: 'ios',
+  channel: 'production',
+  frameworkId: FRAMEWORK,
+  steps: [5, 10, 25, 100],
+  step: 1,
+  dwellMinutes: 120,
+  threshold: 0.05,
+  minSample: 50,
+  referenceDevices: 16_000,
+  state: 'active',
+  stepStartedAt: '2026-12-05T10:40:00.000Z',
+  stepFrom: 5,
+  reason: 'dwell',
+  detail: rampDetail(),
+  checkedAt: '2026-12-05T11:45:00.000Z',
+  endReason: null,
+  createdBy: 'user:u-sam',
+  createdAt: '2026-12-05T09:00:00.000Z',
+  endedBy: null,
+  endedAt: null,
+  ...over,
+})
+
+/** The ramp of a hold: 10 failed launches in 80 on step 2, the failure rate's lower bound at 5.6%. */
+export const heldRamp = (over: Partial<Ramp> = {}): Ramp =>
+  rampOf({
+    state: 'held',
+    reason: 'failure_rate',
+    detail: rampDetail({
+      n: 80,
+      applied: 70,
+      failed: 10,
+      rate: 0.125,
+      lower: 0.056,
+      upper: 0.2,
+      gates: {
+        failure_cap: 'passed',
+        failure_rate: 'failed',
+        regression: 'waiting',
+        dwell: 'waiting',
+        sample: 'passed',
+        rate_high: 'waiting',
+      },
+    }),
+    ...over,
+  })
+
+/** The release page of the new release on a ramp, and whatever else `also` changes in the answer. */
+export const withRamp =
+  (ramp: Ramp | null, also?: (body: ReleaseResponse) => void) =>
+  (page: Page): Promise<void> =>
+    patchRelease(page, IDS.NEW, (body) => {
+      body.release.ramp = ramp
+      also?.(body)
+    })
+
+/** The new release's audit rows, as the Audit panel reads them. The newest first. */
+export const withAudit =
+  (entries: Record<string, unknown>[]) =>
+  (page: Page): Promise<void> =>
+    mock(page, '**/v1/dash/audit?*', json({ entries }))
+
+/** The ramps route: the current ramp on the channel, as the Set up dialog reads it. */
+export const withCurrentRamps =
+  (current: Ramp[]) =>
+  (page: Page): Promise<void> =>
+    mock(page, '**/v1/dash/ramps?*', json({ current, ramps: current }))
 
 /**
  * Opens an action the way a member does at this width: the page's own button, else the phone's `Actions…` sheet, else the
@@ -130,6 +232,14 @@ export const layer = (page: Page) => page.locator('[role="dialog"]:visible, [rol
 /** Opens an action and waits for its layer to have arrived and the page behind to be still. */
 export const openLayer = (id: string) => async (page: Page) => {
   await trigger(page, id)
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** Opens an action that only the `…` menu holds, at any width, and waits for its layer and the page behind to be still. */
+export const openFromMenu = (id: string) => async (page: Page) => {
+  await page.locator('[data-action="more"]:visible').first().click()
+  await page.locator(`[data-action-item="${id}"]`).click()
   await layer(page).waitFor()
   await page.waitForTimeout(350)
 }
@@ -950,6 +1060,107 @@ export const SCREENS: Screen[] = [
     path: `/r/${IDS.NEW}`,
     role: 'owner',
     before: (page) => patchRelease(page, IDS.NEW, pausedRelease()),
+    after: openLayer('raise'),
+  },
+  // Ramps (docs/designs/guarded-rollouts.md, section 9): the panel in each state, then every dialog and sheet.
+  { name: 'release-ramp', path: `/r/${IDS.NEW}`, role: 'owner', before: withRamp(rampOf()) },
+  {
+    name: 'release-ramp-new',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(rampOf({ step: 0, reason: 'new', detail: null, checkedAt: null, stepFrom: 0 })),
+  },
+  {
+    name: 'release-ramp-held',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(heldRamp(), pausedRelease({ alert: true })),
+  },
+  {
+    name: 'release-ramp-ending',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(rampOf(), (body) => {
+      body.release.state = 'stopped'
+      body.release.enabled = false
+    }),
+  },
+  {
+    name: 'release-ramp-done',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(
+      rampOf({
+        state: 'done',
+        step: 3,
+        reason: null,
+        detail: null,
+        endReason: 'done',
+        endedBy: 'guard',
+        endedAt: '2026-12-04T07:00:00.000Z',
+      }),
+    ),
+  },
+  {
+    name: 'channel-ramp',
+    path: '/p/my-app/ios/production',
+    role: 'owner',
+    before: async (page) => {
+      await page.route('**/v1/dash/releases?*', async (route) => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'x-torq-now': NOW } })
+        const body = (await response.json()) as { releases: { id: string; ramp?: Ramp | null }[] }
+        for (const release of body.releases) if (release.id === IDS.NEW) release.ramp = rampOf()
+        await route.fulfill({ response, json: body })
+      })
+    },
+  },
+  {
+    name: 'ramp-setup',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withCurrentRamps([]),
+    after: openLayer('ramp-setup'),
+  },
+  {
+    name: 'ramp-setup-replace',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withCurrentRamps([rampOf({ releaseId: IDS.PREVIOUS, step: 1, steps: [5, 25, 100] })]),
+    after: openLayer('ramp-setup'),
+  },
+  {
+    name: 'ramp-edit',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(rampOf()),
+    after: openLayer('ramp-edit'),
+  },
+  {
+    name: 'ramp-cancel',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(rampOf()),
+    after: openLayer('ramp-cancel'),
+  },
+  {
+    name: 'ramp-resume',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(heldRamp(), pausedRelease({ alert: true })),
+    after: openLayer('ramp-resume'),
+  },
+  {
+    name: 'unpause-ramp-held',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(heldRamp(), pausedRelease({ alert: true })),
+    after: openFromMenu('unpause'),
+  },
+  {
+    name: 'raise-ramp',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withRamp(rampOf()),
     after: openLayer('raise'),
   },
   { name: 'rollback', path: '/p/my-app/ios/production', role: 'owner', after: openLayer('rollback') },

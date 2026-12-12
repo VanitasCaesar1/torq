@@ -448,7 +448,8 @@ export function resetSql(): string {
         `WHERE app_id = ${q(i.app)} AND number = ${q(i.number)};`,
     )
   }
-  out.push('DELETE FROM check_settings;')
+  // A ramp a test set up or seeded: the fixture has none.
+  out.push('DELETE FROM check_settings;', 'DELETE FROM ramps;')
   return out.join('\n')
 }
 

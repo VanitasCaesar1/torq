@@ -173,6 +173,9 @@ export const copy = {
     registeredOn: (date: string) => `Registered ${date}`,
     registered: 'Registered',
     registeredFor: (channel: string) => `Registered for ${channel}`,
+    /** The rollout cell's tag: "ramp 2/4", or "ramp held". Nothing once the ramp is done. */
+    rampTag: (step: number, of: number) => `ramp ${step}/${of}`,
+    rampHeldTag: 'ramp held',
   },
 
   release: {
@@ -330,6 +333,42 @@ export const copy = {
       version ? `Registered store build ${version}` : 'Registered a store build',
     binaryUnregistered: (version: string | null) =>
       version ? `Unregistered store build ${version}` : 'Unregistered a store build',
+    /** Ramps (docs/designs/guarded-rollouts.md, section 9): the `ramp.*` rows, and the ramp check's raise. */
+    rampStarted: (steps: number[] | null, hours: string | null) =>
+      steps === null
+        ? 'Ramp started'
+        : `Ramp started: ${steps.map((step) => `${step}%`).join(' → ')}${hours === null ? '' : `, ${hours} a step`}`,
+    rampEdited: (steps: number[] | null, hours: string | null) =>
+      steps === null
+        ? 'Ramp changed'
+        : `Ramp changed: ${steps.map((step) => `${step}%`).join(' → ')}${hours === null ? '' : `, ${hours} a step`}`,
+    rampResumed: (percent: number | null, step: number | null) =>
+      percent === null ? 'Ramp resumed' : `Ramp resumed at ${percent}%${step === null ? '' : ` (step ${step})`}`,
+    rampMoved: (percent: number | null, step: number | null) =>
+      percent === null || step === null
+        ? 'Ramp moved'
+        : `Ramp moved to ${percent}% (step ${step}) after a raise by hand`,
+    rampHeld: (percent: number | null, reason: string | null) =>
+      `Ramp held${percent === null ? '' : ` at ${percent}%`}${reason === null ? '' : `: ${reason}`}`,
+    rampHeldReasons: { failure_cap: 'failure cap', failure_rate: 'failure rate' } as Record<string, string>,
+    rampDone: (percent: number | null) => (percent === null ? 'Ramp finished' : `Ramp finished at ${percent}%`),
+    rampEnded: (cause: string | null, percent: number | null) => {
+      const at = percent === null ? '' : ` at ${percent}%`
+      switch (cause) {
+        case 'cancelled':
+          return `Ramp cancelled${at}`
+        case 'replaced':
+          return `Ramp replaced by another ramp${at}`
+        case 'superseded':
+          return 'Ramp ended: a newer release reached 100%'
+        case 'stopped':
+          return 'Ramp ended: the release was stopped'
+        default:
+          return 'Ramp ended'
+      }
+    },
+    /** The ramp check's raise: `release.rollout` by `guard`, with the step in its detail. */
+    rampAdvanced: (to: number, step: number, of: number) => `Moved to ${to}% (ramp step ${step} of ${of})`,
     joinedAs: (role: string) => `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     invitedAs: (role: string) => `Invited ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     // The row keeps the member's name from the day it was written. An older row has none, so the sentence says "a member".
@@ -381,6 +420,13 @@ export const copy = {
       'item.reply': 'Replied to an item',
       'feedback.erased': 'Erased an install’s reports',
       'project.updated': 'Changed a project',
+      'ramp.started': 'Started a ramp',
+      'ramp.edited': 'Changed a ramp',
+      'ramp.resumed': 'Resumed a ramp',
+      'ramp.ended': 'Ended a ramp',
+      'ramp.moved': 'Moved a ramp',
+      'ramp.held': 'Held a ramp',
+      'ramp.done': 'Finished a ramp',
       'binary.registered': 'Registered a store build',
       'binary.unregistered': 'Unregistered a store build',
       'announcement.created': 'Published an announcement',
@@ -845,6 +891,11 @@ export const copy = {
     unpausedAt: (percent: number) => `Unpaused at ${percent}%.`,
     reenabledAt: (percent: number) => `Re-enabled at ${percent}%.`,
     stopped: 'Stopped.',
+    rampStarted: 'Ramp started.',
+    rampReplaced: (label: string) => `Ramp started. Ended the ramp of ${label}.`,
+    rampSaved: 'Ramp saved.',
+    rampCancelled: 'Ramp cancelled.',
+    rampResumed: 'Ramp resumed.',
     stoppedId: (id: string) => `Stopped ${id}.`,
     rolledBackTo: (id: string) => `Rolled back to ${id}.`,
     rolledBackToStore: 'Rolled back to the store build.',
@@ -920,6 +971,21 @@ export const copy = {
       waiting: 'Waiting for',
       message: 'Message',
       previousRate: 'Previous release',
+      step: 'Step',
+      launches: 'Launches on this step',
+      rate: 'Failure rate',
+      threshold: 'Threshold',
+      cap: 'Failure cap',
+      compared: 'Compared with',
+    },
+    /** `ramp_held` and `ramp_waiting` items (docs/designs/guarded-rollouts.md, section 9). */
+    ramp: {
+      heldTitle: 'Ramp held',
+      waitingTitle: 'Ramp waiting',
+      resume: 'Resume or cancel the ramp to close this.',
+      stepOf: (step: number, of: number, percent: number) => `${step} of ${of} (${percent}%)`,
+      failedOf: (f: number, n: number) => `${f} of ${n}`,
+      compared: (label: string, rate: string) => `${label}, ${rate}`,
     },
     window: 'Last 14 days',
     failedOf: (f: number, n: number) => `${f} of ${n}`,
@@ -1193,6 +1259,12 @@ export const copy = {
       rollout_waiting: 'Reminds you when a healthy rollout hasn’t changed for this long.',
     },
     dockerLine: 'Not used on Docker: one process serves both.',
+    /** A note under a check's line (docs/designs/guarded-rollouts.md, section 9). */
+    notes: {
+      failure_rate:
+        'New ramps start with this threshold and minimum. Ramps check their steps even when this check is off.',
+      rollout_waiting: 'Releases on a ramp get a ramp reminder instead, a day after a step’s dwell ends.',
+    } as Partial<Record<string, string>>,
     labels: {
       threshold: 'Threshold',
       minLaunches: 'Minimum launches',
@@ -1328,6 +1400,127 @@ export const copy = {
     charts: { title: 'Activity', downloads: 'Downloads', launches: 'Launches', failureRate: 'Failure rate' },
   },
 
+  /** The Ramp panel and its dialogs (docs/designs/guarded-rollouts.md, section 9). */
+  ramp: {
+    title: 'Ramp',
+    stepOf: (step: number, of: number) => `Step ${step} of ${of}`,
+    trackLabel: 'Ramp steps',
+    stepState: { passed: 'passed', current: 'current step', next: 'not reached yet' },
+    asOf: (time: string) => `as of the ${time} check`,
+    gatesLabel: 'Gates',
+    gates: {
+      failure_cap: 'Failure cap',
+      failure_rate: 'Failure rate',
+      regression: 'Regression',
+      dwell: 'Dwell',
+      sample: 'Launches',
+      rate_high: 'Point rate',
+    },
+    gateMark: { passed: 'Passed', waiting: 'Waiting', failed: 'Failed' },
+    /** The gate's numbers, one line each. */
+    numbers: {
+      none: 'Not checked yet',
+      cap: (failed: number, now: number, atDwell: number) =>
+        `${formatInt(failed)} failed, up to ${formatInt(now)} now and ${formatInt(atDwell)} when the dwell ends`,
+      rate: (lower: string, threshold: string) => `At least ${lower}, limit ${threshold}`,
+      rateWaiting: (n: number, minSample: number) =>
+        `Not judged until ${formatInt(minSample)} launches (${formatInt(n)} so far)`,
+      regression: (rate: string, other: string, label: string) => `${rate} against ${other} on ${label}`,
+      regressionNone: 'No earlier release to compare with',
+      regressionTooFew: (label: string) => `${label} has too few launches to compare`,
+      dwell: (elapsed: string, dwell: string) => `${elapsed} of ${dwell}`,
+      sample: (n: number, minSample: number) => `${formatInt(n)} of ${formatInt(minSample)} launches`,
+      point: (rate: string, threshold: string) => `${rate} against ${threshold}`,
+      pointNone: 'No launches yet',
+    },
+    next: (percent: number, devices: number | null) =>
+      devices === null
+        ? `Next: ${percent}%.`
+        : `Next: ${percent}%, up to about ${formatInt(devices)} more ${devices === 1 ? 'device' : 'devices'}.`,
+    pendingEnd: 'The ramp ends at the next check.',
+    finished: (percent: number, when: string) => `Ramp finished at ${percent}% on ${when}`,
+    cancelled: (name: string | null, when: string) => `Ramp cancelled${name ? ` by ${name}` : ''} on ${when}`,
+    cancelledByUnpause: (release: string, name: string | null) =>
+      `Ramp cancelled: ${release} was unpaused${name ? ` by ${name}` : ''}`,
+    stopped: (release: string, name: string | null) => `Ramp ended: ${release} was stopped${name ? ` by ${name}` : ''}`,
+    replaced: (when: string) => `Ramp replaced by another ramp for the same framework id on ${when}`,
+    superseded: (when: string) => `Ramp ended: a newer release reached 100% on ${when}`,
+    hours: (minutes: number) => (minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`),
+    elapsed: (minutes: number) => {
+      if (minutes < 60) return `${minutes} min`
+      const h = Math.floor(minutes / 60)
+      const m = minutes % 60
+      return m === 0 ? `${h} h` : `${h} h ${m} min`
+    },
+
+    setup: {
+      title: 'Set up ramp',
+      editTitle: 'Edit ramp',
+      steps: 'Steps',
+      stepsHelp: 'Whole percents that rise, such as 1, 5, 25, 100.',
+      stepsPresets: 'Plans',
+      dwell: 'Dwell',
+      dwellHelp: 'The least time a step lasts before it may move on.',
+      dwellPresets: 'Dwell presets',
+      dwellPreset: (hours: number) => `${hours} h`,
+      dwellCustom: 'Custom hours',
+      advanced: 'Advanced',
+      minLaunches: 'Minimum launches',
+      minHelp: (n: number) => `Default ${formatInt(n)}, from Settings → Checks.`,
+      minHelpUnknown: 'Leave it empty to use the failure-rate check’s minimum.',
+      capsTitle: 'Failure cap at the end of each dwell',
+      cap: (percent: number, cap: number) => `${percent}%: ${formatInt(cap)}`,
+      capsFrom: (devices: number) => `From about ${formatInt(devices)} active devices on this build.`,
+      capsNoDevices: 'No active devices counted on this build yet.',
+      warnNoDevices: (percent: number) =>
+        `Step ${percent}% adds no devices: the release is already at ${percent}% or above.`,
+      warnWait: (percent: number, expected: number, within: string, minSample: number) =>
+        `Step ${percent}% may wait: about ${formatInt(expected)} ${expected === 1 ? 'launch' : 'launches'} expected within ${within}, it needs ${formatInt(minSample)}.`,
+      warnLate: (percents: number[]) =>
+        percents.length === 1
+          ? `Step ${percents[0]}% expects fewer than 5 launches within its dwell, so the failure cap can’t act before it may move on.`
+          : `Steps ${percents.slice(0, -1).join('%, ')}% and ${percents.at(-1)}% expect fewer than 5 launches within their dwell, so the failure cap can’t act before they may move on.`,
+      goesTo: (release: string, percent: number) => `${release} goes to ${percent}% now.`,
+      staysAt: (release: string, percent: number, step: number) => `${release} stays at ${percent}%, step ${step}.`,
+      replacing: (other: string, percent: number) =>
+        `${other} is on a ramp for this framework id. Starting this one ends it; ${other} stays at ${percent}%.`,
+      start: 'Start ramp',
+      save: 'Save ramp',
+      replace: 'Replace ramp',
+      busyStart: 'Starting…',
+      busySave: 'Saving…',
+      failedStart: 'Couldn’t start the ramp.',
+      failedSave: 'Couldn’t save the ramp.',
+      lastStep: (percent: number) => `The last step must be above the current ${percent}%.`,
+      minSample: 'Minimum launches must be a whole number from 20 to 1,000,000.',
+      dwellHours: 'The dwell must be whole hours, from 1 to 168.',
+    },
+    cancel: {
+      title: 'Cancel ramp?',
+      line: (release: string, percent: number) =>
+        `${release} stays at ${percent}% and keeps its state. Nothing else changes.`,
+      confirm: 'Cancel ramp',
+      keep: 'Keep ramp',
+      busy: 'Cancelling…',
+      failed: 'Couldn’t cancel the ramp.',
+    },
+    resume: {
+      title: (percent: number) => `Resume ramp at ${percent}%?`,
+      line: (input: {
+        paused: boolean
+        release: string
+        percent: number
+        dwell: string
+        launches: number
+        next: number | null
+      }) =>
+        `${input.paused ? `Unpauses ${input.release} at ${input.percent}% and starts` : 'Starts'} this step again: at least ${input.dwell} and ${formatInt(input.launches)} launches before ${input.next === null ? 'the ramp finishes' : `${input.next}%`}.`,
+      confirm: 'Resume ramp',
+      busy: 'Resuming…',
+      failed: 'Couldn’t resume the ramp.',
+    },
+  },
+
   /** Release actions, their dialogs and sheets (docs/designs/dashboard.md, Dialogs and changes). */
   act: {
     labels: {
@@ -1338,6 +1531,10 @@ export const copy = {
       enable: 'Re-enable release…',
       rollback: 'Roll back…',
       copy: 'Copy release id',
+      'ramp-setup': 'Set up ramp…',
+      'ramp-edit': 'Edit ramp…',
+      'ramp-cancel': 'Cancel ramp…',
+      'ramp-resume': 'Resume ramp…',
     },
     more: 'More actions',
     actions: 'Actions…',
@@ -1352,6 +1549,10 @@ export const copy = {
       unpause: 'Releasers and owners can unpause a rollout.',
       enable: 'Releasers and owners can re-enable a release.',
       rollback: 'Releasers and owners can roll back.',
+      'ramp-setup': 'Releasers and owners can set up a ramp.',
+      'ramp-edit': 'Releasers and owners can edit a ramp.',
+      'ramp-cancel': 'Releasers and owners can cancel a ramp.',
+      'ramp-resume': 'Releasers and owners can resume a ramp.',
     },
     offlineTip: 'You’re offline.',
 
@@ -1379,6 +1580,20 @@ export const copy = {
     typeLabelAfter: 'to confirm',
     typeFirst: (name: string) => `Type ${name} first.`,
     typeMatches: 'Matches',
+
+    /** The ramp notes in the other release dialogs (docs/designs/guarded-rollouts.md, section 9). */
+    ramp: {
+      raiseActive: (release: string) =>
+        `${release} is on a ramp. Raising by hand moves the ramp to the step at or below the new percent, and that step starts again.`,
+      raiseHeld: 'The ramp stays held.',
+      unpauseHeld: (release: string, percent: number) =>
+        `Unpausing ends the ramp at the next check; ${release} stays at ${percent}% and nothing raises it. To let the ramp move on, resume it instead.`,
+      pause: 'The ramp waits while the release is paused.',
+      ends: (release: string) => `This ends ${release}’s ramp at the next check.`,
+      endsMany: (releases: string[]) =>
+        `This ends the ramp of ${releases.slice(0, -1).join(', ')}${releases.length > 1 ? ' and ' : ''}${releases.at(-1)} at the next check.`,
+      unpauseHint: 'This ends the ramp.',
+    },
 
     raise: {
       title: 'Raise rollout',

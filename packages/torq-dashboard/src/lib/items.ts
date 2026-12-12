@@ -55,6 +55,25 @@ export const eventItemHref =
 export const isUnresolved = (item: Item): boolean => item.state !== 'resolved'
 
 /**
+ * What the detail pane says for the two ramp kinds (docs/designs/guarded-rollouts.md, section 9): `ramp_held` reads
+ * "Ramp held" with the hold's sentence and "Resume or cancel the ramp to close this."; `ramp_waiting` reads "Ramp
+ * waiting" with the wait's sentence. The sentence is the one the check wrote into the item's numbers. Null for any
+ * other kind.
+ */
+export function rampBlock(
+  item: Pick<Item, 'kind' | 'detail'>,
+): { heading: string; sentence: string | null; note: string | null } | null {
+  if (item.kind !== 'ramp_held' && item.kind !== 'ramp_waiting') return null
+  const sentence = item.detail?.sentence
+  const words = copy.inbox.ramp
+  return {
+    heading: item.kind === 'ramp_held' ? words.heldTitle : words.waitingTitle,
+    sentence: typeof sentence === 'string' && sentence !== '' ? sentence : null,
+    note: item.kind === 'ramp_held' ? words.resume : null,
+  }
+}
+
+/**
  * Newest first. An item has no id to sort by, so the order is the time it opened: a check that reopens an item sets
  * `firstAt` to now, so a reopened item counts as new. Ties go to the higher number.
  */

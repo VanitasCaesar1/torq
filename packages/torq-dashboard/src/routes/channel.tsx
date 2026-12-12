@@ -22,6 +22,7 @@ import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
 import { ReleaseLabel } from '@/components/release-label'
 import { SkeletonRows } from '@/components/skeletons'
+import { RampTag } from '@/components/ramp-tag'
 import { StateBadge, badgeOf } from '@/components/state-badge'
 import { Badge } from '@/components/ui/badge'
 import { Empty } from '@/components/ui/empty'
@@ -36,6 +37,7 @@ import { EMPTY, NBSP, formatRate, idWithLabel, shortId } from '@/lib/format'
 import { formatDay, formatFull } from '@/lib/time'
 import { eventItemHref, itemHref } from '@/lib/items'
 import { usePage } from '@/lib/page'
+import { rampTag } from '@/lib/ramp-state'
 import { useIsPhone } from '@/lib/platform'
 import { RANGES, eventsIn, lastDays, parseRange } from '@/lib/series'
 import { usePageStatus } from '@/lib/status'
@@ -165,7 +167,10 @@ function ReleaseTable({
                   <RelTime at={r.createdAt} />
                 </TableCell>
                 <TableCell>
-                  <StateBadge state={badgeOf(r.state)} percent={r.rolloutPercent} />
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <StateBadge state={badgeOf(r.state)} percent={r.rolloutPercent} />
+                    <RampTag ramp={r.ramp} />
+                  </span>
                 </TableCell>
                 <TableCell align="right">
                   <AdoptionCell value={adoptionOf(r)} />
@@ -236,6 +241,11 @@ function ReleaseTable({
                 {r.experimentId && r.experimentName ? (
                   <span className="mt-1 block">
                     <ArmTag experimentId={r.experimentId} name={r.experimentName} link={false} />
+                  </span>
+                ) : null}
+                {rampTag(r.ramp) ? (
+                  <span className="mt-1 block">
+                    <RampTag ramp={r.ramp} />
                   </span>
                 ) : null}
                 <span className="t-secondary num mt-0.5 block">
