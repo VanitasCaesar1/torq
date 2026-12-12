@@ -24,6 +24,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - SDK: when an update throws, `nitro-ui-torq` sends where as up to 8 bytecode offsets in the failure's reason (`js_error@3217.3301`), so the server can group the error. No message or file name is sent, and the embedded bundle sends none. `<TorqProvider errorFrames={false}>` turns it off. It needs a server upgraded with `torq deploy` (#140)
 - Server and console: a `new_error_group` check sends one `report` notification, and opens an inbox item, when a release gets an error group with 20 reports or more (after 50 launches), never pages a target that takes only alerts, and never pauses a release or holds a ramp. Its threshold and minimum are in Settings → Checks, and it makes one more database query a run (#142)
 - CLI: `torq insights --release` ends with the release's top error groups (reports, failed, days and the top frame as a source position from the stored map), `--errors` lists every group with its sample, and `--json` adds an `errors` array with `positions`. Without `console` in `torq.json`, or on a server older than error groups, it prints its numbers and one line saying why the errors are not shown (#143)
+- Server: a React Native binary's `getsNow` in the console's Binaries list names the newest release of its own framework, where it named only NitroUI releases. It needs `torq deploy` (#147)
 
 ### Internal
 

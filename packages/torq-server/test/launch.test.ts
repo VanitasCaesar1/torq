@@ -827,6 +827,24 @@ describe('framework', () => {
     expect(JSON.parse(((await answer('react-native')).manifest as string) ?? '{}').id).toBe(native)
   })
 
+  it('offers a React Native binary only React Native releases, on the fingerprint it reported', async () => {
+    const app = freshApp()
+    const native = { appId: app, framework: 'react-native' as const }
+    const otherId = 'd'.repeat(64)
+    const first = (await publish(native)).id
+    // A NitroUI release on the same id and channel is newer, and still not for a React Native binary.
+    const nitro = (await publish({ appId: app })).id
+    const manifestId = (body: Record<string, unknown>) => JSON.parse(body.manifest as string).id
+    const device = await launch(native, { framework: 'react-native' })
+    expect(device.body.action).toBe('update')
+    expect(manifestId(device.body)).toBe(first)
+    expect(manifestId((await launch({ appId: app })).body)).toBe(nitro)
+    // A React Native binary on another fingerprint has no release at all.
+    const stranger = { ...native, frameworkId: otherId }
+    await launch(stranger)
+    expect((await launch(stranger)).body.action).toBe('none')
+  })
+
   it('matches no release for an unknown framework, and does not refuse the request', async () => {
     const app = freshApp()
     await publish({ appId: app })

@@ -159,5 +159,12 @@
     "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQlZXYxJLWaT7/yDS/X8dC4yrAYQpTFQwKc8WfPQlFVKGK4agQqA1m1jXeSZK+dpF9NVBgAqX7fZUBG9YCiyZow==",
     "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a23d68-ef14-73e5-8af1-6e2b02b54c9e\",\"keyId\":\"9a1e5554\",\"platform\":\"ios\",\"requires\":{\"classes\":[\"my.Native\"],\"fonts\":[],\"images\":[]},\"v\":1}",
     "signature": "fAdDgMWKKs2Gxse1NhUFInHrByteSzcrvqCpKzJ3h25wpwedyL3KY64kwgwr"
+  },
+  {
+    "name": "valid: react-native manifest without assets",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEccI0o4uF/egoeXq1dr8dsncE6toAnsoncc/hjWbUfWF7XLHFC1oWjw5E8f1Vv6fo0VzxjxuH9UR/9x2XI+ht9A==",
+    "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a26a7f-4ef7-774c-ab84-bfbfe6800e15\",\"keyId\":\"daea7498\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "ogJbGeQqlHjGZSFI06tA6K3d0qv-51InW8H2hF3I5DuB6tPZtu7mTTlLeYDOxGb3CvW2oPNF06fEmYc_e0pAoA"
   }
 ]

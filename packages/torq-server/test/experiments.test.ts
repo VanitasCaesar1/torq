@@ -782,6 +782,25 @@ describe('launch', () => {
     return ranges.find(([, lo, hi]) => inExperiment(draw, percent, lo, hi))?.[0] ?? outside
   }
 
+  it('assigns devices on a React Native fingerprint to its arms, and gives a device on another one no arm', async () => {
+    const app = freshApp()
+    const frameworkId = 'd'.repeat(64)
+    const native = { frameworkId, framework: 'react-native' as const }
+    const [a, b] = (await arms(app, 2, native)) as [string, string]
+    await started(app, [a, b])
+    const seen = new Set<string>()
+    for (const install of installs) {
+      seen.add(await get(app, install, { frameworkId, framework: 'react-native' }))
+    }
+    expect([...seen].sort()).toEqual([a, b].sort())
+    // Another fingerprint has no release, so the experiment never reaches it.
+    const other = 'e'.repeat(64)
+    for (const install of installs.slice(0, 10)) {
+      await get(app, install, { frameworkId: other, framework: 'react-native' })
+      expect(await get(app, install, { frameworkId: other, framework: 'react-native' })).toBe('none')
+    }
+  })
+
   it('gives each device the arm its draw says, or the outside release', async () => {
     const app = freshApp()
     const outside = (await publish({ appId: app })).id
