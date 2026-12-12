@@ -260,6 +260,37 @@ function stateChange(
 }
 
 /**
+ * Resolves the open or acknowledged items that `where` selects, with the audit row that goes in front of the update: an
+ * alert's `item.resolved`, or a reminder's or report's `item.updated`. The two audit rows exclude each other by severity,
+ * and the update is the last statement. `quietUntil` keeps a true condition from reopening the item until then; null
+ * leaves no quiet time, so the next finding opens it again at once. The member route passes now + 24 hours, the ramp
+ * routes pass null.
+ */
+export function resolveItemStatements(
+  db: D1Database,
+  actor: string,
+  at: string,
+  where: Where,
+  quietUntil: string | null,
+): D1PreparedStatement[] {
+  const open: Where = { sql: `(${where.sql}) AND state IN ('open', 'acknowledged')`, binds: where.binds }
+  const only = (severity: string): Where => ({
+    sql: `${open.sql} AND severity ${severity}`,
+    binds: open.binds,
+  })
+  return [
+    itemAudit(db, at, actor, 'item.resolved', only("= 'alert'")),
+    itemAudit(db, at, actor, 'item.updated', only("!= 'alert'"), { state: 'resolved' }),
+    db
+      .prepare(
+        `UPDATE items SET state = 'resolved', quiet_until = ?, clean_runs = 0, acted_by = ?, acted_at = ?
+         WHERE ${open.sql}`,
+      )
+      .bind(quietUntil, actor, at, ...open.binds),
+  ]
+}
+
+/**
  * `POST /v1/dash/items/:appId/:number`: any of a state, an assignee, and tags to add and remove. One batch: the changes
  * that a state change can lose to (assignee, tags) carry the state they read too, so a lost race applies none of them
  * and answers 409. A request that changes nothing answers 200 and writes no audit row.
@@ -336,14 +367,18 @@ export async function updateItem({ env, request, principal }: DashContext, match
 
   let stateAt = -1
   if (moving) {
-    const next = stateChange(row, change.state as ItemState, quietUntil)
     const where: Where = { sql: 'id = ? AND state = ?', binds: [row.id, row.state] }
-    statements.push(
-      itemAudit(db, at, actor, next.action, where, next.extra),
-      db
-        .prepare(`UPDATE items SET ${next.set}, acted_by = ?, acted_at = ? WHERE ${where.sql}`)
-        .bind(...next.binds, actor, at, ...where.binds),
-    )
+    if (row.state !== 'resolved' && change.state === 'resolved') {
+      statements.push(...resolveItemStatements(db, actor, at, where, quietUntil))
+    } else {
+      const next = stateChange(row, change.state as ItemState, quietUntil)
+      statements.push(
+        itemAudit(db, at, actor, next.action, where, next.extra),
+        db
+          .prepare(`UPDATE items SET ${next.set}, acted_by = ?, acted_at = ? WHERE ${where.sql}`)
+          .bind(...next.binds, actor, at, ...where.binds),
+      )
+    }
     stateAt = statements.length - 1
   }
 
