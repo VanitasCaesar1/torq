@@ -10,7 +10,7 @@
  * Environment: TORQ_E2E_APP (NitroUI app to copy), TORQ_E2E_WORK (scratch directory), CI.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   experimentDraw,
@@ -21,13 +21,17 @@ import {
   signLaunchAnswer,
   type ErrorsResponse,
   type Experiment,
+  sha256Hex,
   type Item,
   type Release,
 } from 'torq-protocol'
+import { symbolicate, type ComposedMap } from 'torq-protocol/symbolicate'
 import type { Announcement } from '../packages/nitro-ui-torq/src/types'
 import type { CheckResult } from '../packages/nitro-ui-torq/src/updateStore'
+import { readAppJson } from '../packages/torq-cli/src/config'
 import { buildDevices, NativeBridge, type DeviceKind } from './lib/bridge'
 import { Device, type DeviceOptions, type Proxy } from './lib/device'
+import { syntheticMapText, type MapPoint } from './lib/maps'
 import { CLI_BIN, LOGS, WORK } from './lib/paths'
 import { initTorq, prepareApp } from './lib/scaffold'
 import { buildPackages, parseTarget, startServer, type LocalServer } from './lib/server'
@@ -39,9 +43,11 @@ import {
   check,
   installIdFor,
   must,
+  run,
   section,
   setCheckPrefix,
   sleep,
+  type RunResult,
   utcToday,
 } from './lib/util'
 import { adminJson, bundleOf, CliWorld, SyntheticWorld, type Platform, type World } from './lib/world'
@@ -82,22 +88,42 @@ function newDevice(platform: Platform, name: string, patch: Partial<DeviceOption
 
 const updateFile = (device: Device, id: string) => join(device.dir, 'updates', id, 'main.hbc')
 
+/**
+ * Frame-bearing launches (a `js_error@` reason) all come from 127.0.0.1, so they share the server's per-IP error limit
+ * (`ERRORS_IP_LIMIT`: 20 per 60 seconds; the Docker entry enforces it, `wrangler dev` does not). Every one the harness
+ * sends is counted here, by the raw request below and by the fake device; `errorLimitCheck` fails the run if any minute
+ * held 20 or more.
+ */
+const FRAME_LAUNCH_LIMIT = 20
+const frameLaunches: number[] = []
+let peakFrameLaunches = 0
+
+function countFrameLaunch(body: string): void {
+  if (!body.includes('js_error@')) return
+  const now = Date.now()
+  while (frameLaunches.length > 0 && now - (frameLaunches[0] as number) >= 60_000) frameLaunches.shift()
+  frameLaunches.push(now)
+  peakFrameLaunches = Math.max(peakFrameLaunches, frameLaunches.length)
+}
+
 async function launchBody(platform: Platform, installId: string, patch: Record<string, unknown> = {}) {
+  const request = JSON.stringify({
+    appId: world.appId,
+    platform,
+    channel: world.channel,
+    installId,
+    binaryVersion: '1.0.0',
+    frameworkId: world.frameworkId(platform),
+    currentUpdateId: null,
+    failedUpdateIds: [],
+    events: [],
+    ...patch,
+  })
+  countFrameLaunch(request)
   const response = await fetch(`${server.url}/v1/launch`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      appId: world.appId,
-      platform,
-      channel: world.channel,
-      installId,
-      binaryVersion: '1.0.0',
-      frameworkId: world.frameworkId(platform),
-      currentUpdateId: null,
-      failedUpdateIds: [],
-      events: [],
-      ...patch,
-    }),
+    body: request,
   })
   return { status: response.status, body: (await response.json()) as any }
 }
@@ -499,6 +525,7 @@ async function platformFlow(platform: Platform): Promise<void> {
   await feedbackScenario(platform)
   await installReportScenario(platform)
   await errorGroupsScenario(platform)
+  await errorReportsScenario(platform)
   await experimentScenario(platform)
   await rampScenario(platform)
   if (cli) await signedAnswersScenario(platform)
@@ -977,6 +1004,289 @@ async function rampScenario(platform: Platform): Promise<void> {
 
   await sql(`DELETE FROM alert_targets WHERE id = '${targetId}'`)
   await world.rollbackEmbedded(platform)
+}
+
+/** The module a real app's release gains for the error-reports scenario. Its `throw` is on line 3. */
+const CART_MODULE = `export function subtotal(items: number[]): number {
+  if (items.length === 0) {
+    throw new Error('empty cart')
+  }
+  return items.reduce((sum, price) => sum + price, 0)
+}
+
+export function checkout(items: number[]): number {
+  return subtotal(items)
+}
+
+;(globalThis as { __torqE2eCheckout?: unknown }).__torqE2eCheckout = checkout
+`
+const CART_SOURCE = 'src/e2e-cart.ts'
+
+/** A release whose map the error-reports scenario can read, and the stack its fake device throws. */
+interface ThrowRelease {
+  id: string
+  /** The bytecode offsets in the stack, innermost first. */
+  frames: number[]
+  /** Where the first frame resolves, as `torq symbolicate` prints it without its column: `src/cart.ts:7`. */
+  position: string
+  /** The folder holding `.torq/` for the CLI: the app, or the synthetic folder. */
+  root: string
+  /** The map as `torq publish` keeps it, or as the harness saved it. */
+  mapFile: string
+  /** What `torq publish` printed, for an app. */
+  published: string | null
+}
+
+const stackOf = (frames: number[]): string =>
+  `Error: empty cart\n${frames.map((frame, i) => `    at f${i} (address at main.hbc:1:${frame})`).join('\n')}`
+
+/** A folder `torq` can run in without an app: `app.json` and `torq.json` for this server. The token is the environment's. */
+let syntheticRoot: string | null = null
+async function syntheticFolder(): Promise<string> {
+  if (syntheticRoot !== null) return syntheticRoot
+  const root = join(WORK, 'synthetic-cli')
+  await rm(root, { recursive: true, force: true })
+  await mkdir(join(root, '.torq/maps'), { recursive: true })
+  await writeFile(join(root, 'app.json'), JSON.stringify({ name: 'synthetic' }))
+  await writeFile(
+    join(root, 'torq.json'),
+    JSON.stringify({
+      appId: world.appId,
+      channel: world.channel,
+      server: server.url,
+      workerName: 'torq',
+      console: server.consoleUrl,
+    }),
+  )
+  return (syntheticRoot = root)
+}
+
+/** Runs the real `torq` in the app, or in the synthetic folder when there is no app. */
+async function torqCli(args: string[]): Promise<RunResult> {
+  if (world instanceof CliWorld) return world.torq(args)
+  return run(['bun', CLI_BIN, ...args], { cwd: await syntheticFolder(), env: { TORQ_ADMIN_TOKEN: server.token } })
+}
+
+async function mustTorqCli(args: string[]): Promise<RunResult> {
+  const result = await torqCli(args)
+  if (result.code !== 0)
+    throw new Error(`torq ${args.join(' ')} failed (exit ${result.code}):\n${result.stderr || result.stdout}`)
+  return result
+}
+
+/** The offset of the first bytecode position the map resolves to `source` at `line` (1-based), or null. */
+function offsetOf(map: ComposedMap, size: number, source: string, line: number): number | null {
+  const offsets = Array.from({ length: size }, (_, i) => i)
+  const found = symbolicate(map, offsets).findIndex((p) => p !== null && p.source === source && p.line === line)
+  return found < 0 ? null : found
+}
+
+const gunzipMap = (bytes: Uint8Array): ComposedMap & { x_torq: { bundleSha256: string } } =>
+  JSON.parse(new TextDecoder().decode(Bun.gunzipSync(bytes as Uint8Array<ArrayBuffer>)))
+
+/**
+ * With an app: adds `src/e2e-cart.ts` (a known throw) to the app, publishes, and puts the app back. The release's map is
+ * the one `torq publish` built and stored. Without an app: publishes a synthetic release and uploads a synthetic map for
+ * it with `torq source-map upload`; its offsets are the first case of the shared stack vectors.
+ */
+async function publishThrowRelease(platform: Platform): Promise<ThrowRelease> {
+  if (world instanceof CliWorld) {
+    const cli = world
+    const entry = join(cli.root, (await readAppJson(cli.root)).entry)
+    const original = await readFile(entry, 'utf8')
+    await writeFile(join(cli.root, CART_SOURCE), CART_MODULE)
+    // An import is hoisted, so the end of the file does not move the app's first import (the framework pin).
+    await writeFile(entry, `${original}${original.endsWith('\n') ? '' : '\n'}import './e2e-cart'\n`)
+    let published: string
+    try {
+      published = (await cli.mustTorq(['publish', '--platform', platform, '--message', 'e2e error reports'])).stdout
+    } finally {
+      await writeFile(entry, original)
+      await rm(join(cli.root, CART_SOURCE), { force: true })
+    }
+    const id = /Published \w+ release (?:v\d+ \()?([0-9a-f-]{36})/.exec(published)?.[1]
+    if (!id) throw new Error(`torq publish printed no release id:\n${published}`)
+    const mapFile = join(cli.root, '.torq/maps', `${id}.map.gz`)
+    const release = (await world.releases(platform)).find((r) => r.id === id) as Release
+    const size = (await bundleOf(server, release)).byteLength
+    const map = gunzipMap(new Uint8Array(await readFile(mapFile)))
+    const throwAt = offsetOf(map, size, CART_SOURCE, 3)
+    const callAt = offsetOf(map, size, CART_SOURCE, 9)
+    if (throwAt === null) throw new Error(`the map of ${id} has no position on ${CART_SOURCE} line 3`)
+    return {
+      id,
+      frames: callAt === null ? [throwAt] : [throwAt, callAt],
+      position: `${CART_SOURCE}:3`,
+      root: cli.root,
+      mapFile,
+      published,
+    }
+  }
+  const id = await world.publish(platform, { message: 'e2e error reports' })
+  const release = (await world.releases(platform)).find((r) => r.id === id) as Release
+  const points: MapPoint[] = [
+    { offset: 146, source: 1, line: 5, column: 1 },
+    { offset: 3930, source: 0, line: 7, column: 37 },
+    { offset: 3978, source: 0, line: 12, column: 17 },
+  ]
+  const text = syntheticMapText(release.bundleSha256, ['src/cart.ts', 'src/index.tsx'], points, [100, 3900, 3950])
+  const root = await syntheticFolder()
+  const mapFile = join(root, '.torq/maps', `${id}.map.gz`)
+  await writeFile(mapFile, Bun.gzipSync(new TextEncoder().encode(text)))
+  await mustTorqCli(['source-map', 'upload', '--release', id, '--platform', platform, mapFile])
+  return { id, frames: [3930, 3978, 146], position: 'src/cart.ts:7', root, mapFile, published: null }
+}
+
+async function groupsOf(releaseId: string, count: number): Promise<ErrorsResponse> {
+  let answer = await adminJson<ErrorsResponse>(server, `/v1/dash/releases/${releaseId}/errors`)
+  // Under `wrangler dev` the group write runs after the answer, in `waitUntil`.
+  for (let tries = 0; tries < 50 && answer.groups.length !== count; tries++) {
+    await sleep(100)
+    answer = await adminJson<ErrorsResponse>(server, `/v1/dash/releases/${releaseId}/errors`)
+  }
+  return answer
+}
+
+/**
+ * Error reports end to end (error-reports.md, PR 11). The release's map is real with an app (the CLI built and stored
+ * it) and synthetic without one (uploaded by `torq source-map upload`); the device and its launches are the real launch
+ * code over HTTP, with a modelled Hermes stack. Real: the map routes, the CLI, the group statements, the console
+ * routes. Modelled: the stack text, and the offsets in it.
+ */
+async function errorReportsScenario(platform: Platform): Promise<void> {
+  section(`${platform} error reports (${world.mode} map)`)
+  await world.rollbackEmbedded(platform)
+  const rel = await publishThrowRelease(platform)
+  const stack = stackOf(rel.frames)
+  const encoded = `js_error@${rel.frames.join('.')}`
+
+  if (rel.published !== null) {
+    const published = rel.published
+    await check('publish of a release with a known throw prints the map line, and the map is stored', async () => {
+      assert(new RegExp(`${platform}: Source map: [\\d.]+ \\w+ stored`).test(published), `no map line:\n${published}`)
+      const { sourceMap } = await groupsOf(rel.id, 0)
+      assert(sourceMap !== null, 'the console holds a map for the release')
+      return `${sourceMap.bytes} bytes`
+    })
+  }
+  await check("the stored map's bundle hash is the release's, and it is the file the CLI kept", async () => {
+    const release = (await world.releases(platform)).find((r) => r.id === rel.id) as Release
+    const stored = await fetch(`${server.consoleUrl}/v1/dash/releases/${rel.id}/source-map`, {
+      headers: { authorization: `Bearer ${server.token}` },
+    })
+    assertEqual(stored.status, 200, 'GET source-map')
+    const bytes = new Uint8Array(await stored.arrayBuffer())
+    assertEqual(gunzipMap(bytes).x_torq.bundleSha256, release.bundleSha256, 'x_torq.bundleSha256')
+    assertEqual(await sha256Hex(bytes), await sha256Hex(new Uint8Array(await readFile(rel.mapFile))), 'kept file')
+  })
+  await check('torq symbolicate resolves the throw site to its line', async () => {
+    const out = (await mustTorqCli(['symbolicate', '--release', rel.id, '--platform', platform, String(rel.frames[0])]))
+      .stdout
+    assert(out.trim().startsWith(`at ${rel.position}:`), `symbolicate printed: ${out}`)
+    return out.trim()
+  })
+  await check(
+    'torq source-map upload gives 409 without --replace, and the audit row has both hashes with it',
+    async () => {
+      const before = (await groupsOf(rel.id, 0)).sourceMap
+      assert(before !== null, 'a map is stored')
+      const refused = await torqCli(['source-map', 'upload', '--release', rel.id, '--platform', platform, rel.mapFile])
+      assert(refused.code !== 0 && /already has a source map/.test(refused.stderr), `not refused: ${refused.stderr}`)
+      // The same map, rebuilt: one more field, so the stored bytes (and their hash) change.
+      const rebuilt = join(rel.root, '.torq/maps', `${rel.id}.rebuilt.map`)
+      await writeFile(
+        rebuilt,
+        JSON.stringify({ ...gunzipMap(new Uint8Array(await readFile(rel.mapFile))), x_e2e: 'rebuilt' }),
+      )
+      await mustTorqCli(['source-map', 'upload', '--release', rel.id, '--platform', platform, '--replace', rebuilt])
+      const after = (await groupsOf(rel.id, 0)).sourceMap
+      assert(after !== null && after.sha256 !== before.sha256, 'the stored map changed')
+      const row = (await auditOf(rel.id)).find((r) => r.line.startsWith('release.source_map '))
+      const detail = JSON.parse(row?.line.slice('release.source_map '.length) ?? 'null') as {
+        sha256: string
+        replacedSha256: string
+      }
+      assertEqual([detail.sha256, detail.replacedSha256], [after.sha256, before.sha256], 'audit hashes')
+    },
+  )
+
+  // The fake device: a new install each time, so the release is offered and a failure is its own report.
+  const release = (await world.releases(platform)).find((r) => r.id === rel.id) as Release
+  const version = hermesVersion(await bundleOf(server, release))
+  const failOnce = async (name: string): Promise<Device> => {
+    const d = newDevice(platform, name, { hermesVersion: version })
+    d.behaviors.set(rel.id, 'js_error')
+    d.errorStack = stack
+    await d.coldLaunch({ check: false })
+    const found = await d.checkForUpdate()
+    assertEqual(found.result.status, 'ready', 'the update is staged')
+    assertEqual(d.state().pending?.id, rel.id, 'update staged')
+    const out = await d.coldLaunch({ check: false })
+    assertEqual([out.ran, out.reloads], [undefined, 1], 'rolled back to the embedded bundle in the window')
+    return d
+  }
+  let first: Device | null = null
+  await check('an error in the health window queues an encoded failed reason, after the rollback', async () => {
+    first = await failOnce('error-reports-a')
+    const failed = first.state().events.filter((e) => e.type === 'failed')
+    assertEqual(
+      failed.map((e) => [e.updateId, e.reason]),
+      [[rel.id, encoded]],
+      'queued failed events',
+    )
+    assert(first.state().failed.includes(rel.id), 'the update is in failedUpdateIds')
+    return encoded
+  })
+  await check('the next launch sends it, and torq insights --release shows the group', async () => {
+    const d = first as Device | null
+    assert(d !== null, 'the device from the last check')
+    await d.foreground()
+    assertEqual(d.state().events.length, 0, 'queue drained')
+    const { groups } = await groupsOf(rel.id, 1)
+    assertEqual(groups.length, 1, 'groups')
+    assertEqual(groups[0]?.key, rel.frames.slice(0, 3), 'key')
+    assertEqual([groups[0]?.reports, groups[0]?.failed], [1, 1], 'reports, failed')
+    const out = (await mustTorqCli(['insights', '--platform', platform, '--release', rel.id])).stdout
+    assert(out.includes('Top errors for') && out.includes(rel.position), `insights lacks the group:\n${out}`)
+    const all = (await mustTorqCli(['insights', '--platform', platform, '--release', rel.id, '--errors'])).stdout
+    assert(all.includes(`at ${rel.position}:`), `--errors lacks the position:\n${all}`)
+    // The stats count the failure as a plain js_error, with no frames in the reason.
+    assert(
+      !(await world.insights(platform)).some((r) => r.reason.startsWith('js_error@')),
+      'no encoded reason in stats',
+    )
+  })
+  await check('clear groups empties the list, and the next launch forms the group again', async () => {
+    const cleared = await adminJson<{ cleared: number }>(server, `/v1/dash/releases/${rel.id}/errors`, {
+      method: 'DELETE',
+    })
+    assertEqual(cleared.cleared, 1, 'cleared')
+    assertEqual((await groupsOf(rel.id, 0)).groups.length, 0, 'groups after clearing')
+    const out = (await mustTorqCli(['insights', '--platform', platform, '--release', rel.id])).stdout
+    assert(out.includes(`No errors reported for ${rel.id}`), `insights after clearing:\n${out}`)
+    const second = await failOnce('error-reports-b')
+    await second.foreground()
+    const { groups } = await groupsOf(rel.id, 1)
+    assertEqual(groups.length, 1, 'groups after the next launch')
+    assertEqual([groups[0]?.key, groups[0]?.reports, groups[0]?.failed], [rel.frames.slice(0, 3), 1, 1], 'new group')
+  })
+  await world.rollbackEmbedded(platform)
+}
+
+/** Design point 4: the run stayed under the per-IP error limit, so no group was dropped for it. */
+async function errorLimitCheck(): Promise<void> {
+  setCheckPrefix('')
+  section('error report limits')
+  await check(
+    `the run sent fewer than ${FRAME_LAUNCH_LIMIT} frame-bearing launches in any minute from one address`,
+    () => {
+      assert(
+        peakFrameLaunches < FRAME_LAUNCH_LIMIT,
+        `${peakFrameLaunches} frame-bearing launches in one minute; ERRORS_IP_LIMIT drops groups from the 20th`,
+      )
+      return `peak ${peakFrameLaunches} in a minute`
+    },
+  )
 }
 
 /**
@@ -2452,6 +2762,7 @@ async function main(): Promise<void> {
   console.log('building torq-server, torq-cli and the Swift/Kotlin device programs')
   await buildPackages()
   await buildDevices(PLATFORMS.map((p) => KIND[p]))
+  Device.observer = countFrameLaunch
   server = await startServer({ target: TARGET })
   console.log(
     TARGET === 'docker'
@@ -2473,6 +2784,7 @@ async function main(): Promise<void> {
     }
     for (const platform of PLATFORMS) await platformFlow(platform)
     if (world instanceof CliWorld) await rotationScenario(world)
+    await errorLimitCheck()
     await verifyMatrix()
     if (world instanceof CliWorld && source.kind === 'app') {
       await cliExtras(world, source.how)
