@@ -332,7 +332,13 @@ final class TorqStore {
   }
 
   /// The iOS fallback: the update that was just loaded threw. Returns the file to load next, or nil for the embedded bundle.
+  /// During an uncounted load (R9) it fails nothing: the update stays as it is and this load runs the embedded bundle,
+  /// so `loaded` becomes nil and a later `countLaunch()` counts no attempt for a bundle that did not run.
   func loadFailed(_ id: String) -> String? {
+    guard counted else {
+      loaded = nil
+      return nil
+    }
     markFailed(id, reason: "load_error")
     loaded = state.current?.id
     save()
