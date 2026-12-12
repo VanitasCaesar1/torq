@@ -16,6 +16,9 @@ last good bundle when an update fails in its first 5 seconds.
   entry (`src/bun.ts` and the `Dockerfile`). Private; the Workers are bundled into the CLI, and the image is built from
   this folder and pushed by the owner.
 - `packages/torq-cli`: the `torq` command. Published to npm as `torq-cli`.
+- `packages/torq-rn-fingerprint`: a React Native project's native fingerprint (Torq's framework id for React Native
+  builds) and the program that writes `torq-binary.json`. Private; bundled into the CLI, whose build also writes
+  `dist/ExpoConfigLoader.js` beside `bin.js`. Its test fixtures are project templates as their authors ship them.
 - `packages/torq-native-core`: the device code both SDKs share (the Swift and Kotlin store and verification, and the
   framework-neutral TypeScript), with its native tests and vectors. Private. Edit shared device code here, then run
   `bun run sync-core`: the published packages hold generated copies, and CI fails when one differs.
@@ -30,7 +33,7 @@ last good bundle when an update fails in its first 5 seconds.
 bun install
 bun run typecheck                                            # tsc -b across the workspace
 bun run lint                                                 # oxlint, with type information for the promise rules
-bun run test                                                 # unit tests; the server's run in the Workers runtime, then `bun test` for the Docker entry
+bun run test                                                 # unit tests; the server's run in the Workers runtime, then `bun test` for the Docker entry; the fingerprint package also runs a Node test (Node 22.11 or later)
 bun run --cwd packages/torq-server test:bun-target           # the same server suite on the Bun target (SQLite, a folder, in-memory limits)
 bun run --cwd packages/torq-server size                      # build both Workers; hold worker.js to its size limit
 bun run sync-core --check                                    # the SDKs' copies of the core match it; `bun run sync-core` rewrites them

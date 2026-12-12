@@ -1,0 +1,25 @@
+{
+  "name": "torq-rn-fingerprint",
+  "version": "0.4.1",
+  "private": true,
+  "description": "The native fingerprint of a React Native project: Torq's framework id for React Native apps.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./build-loader": "./src/build-loader.ts"
+  },
+  "dependencies": {
+    "@expo/fingerprint": "0.22.0"
+  },
+  "devDependencies": {
+    "expo-58": "npm:expo@58.1.2",
+    "expo": "59.0.0",
+    "react-native-088": "npm:react-native@0.88.2",
+    "react-native": "0.89.0"
+  },
+  "scripts": {
+    "build": "bun build.ts",
+    "test": "bun run build && bun test ./test/ && node --test \"test-node/*.test.mjs\""
+  }
+}

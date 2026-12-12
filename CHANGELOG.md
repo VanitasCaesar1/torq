@@ -28,6 +28,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ### Internal
 
+- The private `torq-rn-fingerprint` package computes a React Native project's native fingerprint, the framework id its builds will report, with `@expo/fingerprint` 0.22.0 under Torq's own options, and builds the program that writes `torq-binary.json`. The CLI bundles it, ships `dist/ExpoConfigLoader.js` beside `bin.js`, and `torq doctor` prints a React Native project's fingerprint, engine and source count, and stops there: `publish` refuses React Native projects until a later release (#148)
 - The device code both SDKs share (the Swift and Kotlin store and verification, and the launch logic) moves to the private `torq-native-core` package; `nitro-ui-torq` holds generated copies at the same paths, kept in step by `bun run sync-core`, with no change in behaviour (#145)
 - The CLI reads Info.plist, Android manifests and zips of store builds, ready for `torq binaries register`; the Hermes header reader moved into `torq-protocol` (#123)
 - `torq-protocol` gains the ramp types, the failure cap, the stall forecast and the sentences for guarded rollouts, with the placeholders that let the server, CLI and console build with them (#129)

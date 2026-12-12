@@ -1,0 +1,56 @@
+---
+title: React Native and Expo
+description: "The fingerprint Torq computes for a React Native or Expo project: what moves it, what does not, nativeSalt, and why to commit Podfile.lock."
+---
+
+React Native publishing is not in this build of `torq` yet. What exists today is the fingerprint: the number an update has to match, which `torq doctor` prints for a React Native project.
+
+## The fingerprint
+
+An update runs only on a binary with the same native code. NitroUI apps get that check from the [framework id](/docs/how-it-works). A React Native app has no framework code to hash, so Torq hashes the native inputs of the project instead, with `@expo/fingerprint` 0.22.0 under options Torq sets. The result is 64 hex characters and plays the part of the framework id. There is one fingerprint for each platform, because devices report one.
+
+```text
+$ torq doctor
+ios: fingerprint 9c5e…
+ios: engine expo-fingerprint@0.22.0+torq1
+ios: 11 sources
+```
+
+Torq stores the fingerprint, the engine and the hash of each source, never a file's contents.
+
+## What moves it
+
+- The `ios/` or `android/` folder, by the files git tracks: the Xcode project, `Podfile`, `Podfile.lock`, the Gradle files, flavor source folders and native sources.
+- The packages React Native autolinks: each registry package by name and version, a package that is not under `node_modules` (a workspace or `link:` package) by its whole folder, and a package installed from git or a tarball by its lockfile entry (a commit, or the URL and integrity hash).
+- For an Expo app, the Expo config as `npx expo prebuild` sees it, the config plugins, and the native packages Expo autolinks, `expo` included.
+- The `postinstall`, `preinstall`, `install` and `prepare` scripts of `package.json`, and `patch-package` patches.
+- `nativeSalt` in `torq.json`, and the engine.
+
+## What does not
+
+- JavaScript, JavaScript-only packages, images and fonts that are not under `ios/` or `android/`.
+- Version and build numbers (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`, `versionCode`, `versionName`, `expo.version`, `ios.buildNumber`, `android.versionCode`), the app's name, EAS settings and `extra`.
+- Signing settings (`DEVELOPMENT_TEAM`, `CODE_SIGN_*`, `PROVISIONING_PROFILE*`), the CocoaPods version in `Podfile.lock`, and Torq's own `Info.plist` and `AndroidManifest.xml` entries.
+- Files in `ios/` and `android/` that git does not track, such as `google-services.json`, `GoogleService-Info.plist`, a keystore, `xcuserdata` and `.xcode.env.local`. A CI job that copies them in gets the id a developer's machine gets. Without git, every file counts.
+- For an Expo app, the other platform's settings: an `ios.infoPlist` key moves the iOS fingerprint only.
+- The Hermes bytecode version.
+
+One fingerprint covers every iOS app target and Android product flavor of a project, because their files are all hashed. A native change gives a new fingerprint, and every variant then needs a new store build to get updates published after it.
+
+## Run it where the store build runs
+
+- **The environment.** An `app.config.js` that reads environment variables gives another fingerprint when they differ. Run `torq doctor` with the environment of the store build (for EAS, the build profile's `env`).
+- **Install first.** The fingerprint needs the installed dependencies. Without them, or when `npx react-native config` fails, `doctor` stops and names the command to run, because a fingerprint that cannot see native packages would hide a native change.
+- **The same engine.** A new `@expo/fingerprint` version or a change to Torq's options changes every fingerprint. The pin moves only with a Torq minor release whose notes say so.
+
+## nativeSalt
+
+Some native inputs no file in the checkout shows: a Gradle dependency resolved from a moving version range, or a `file:` or workspace package whose lockfile entry does not change with its code. Put a string in `torq.json` and change it when one of them changes:
+
+```json
+{ "nativeSalt": "gradle-range-2" }
+```
+
+## Commit Podfile.lock
+
+`Podfile.lock` counts toward the iOS fingerprint, apart from its CocoaPods version line. When a bare app has `ios/Podfile` and no tracked `ios/Podfile.lock`, pods resolve on the builder as they like and a different pod version goes unseen. Commit it.
