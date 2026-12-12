@@ -2,6 +2,8 @@
  * The screens the browser tests walk: each has an address, a role to sign in as (or none), and what to wait for. The
  * screenshot, axe and reflow tests all read this one list, so a new screen is added once.
  */
+import { readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import type { BrowserContext, Page } from '@playwright/test'
 import type { MeResponse, Ramp, RampDetail, ReleaseResponse } from 'torq-protocol'
 import { FRAMEWORK, IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
@@ -197,6 +199,29 @@ export const withRamp =
       body.release.ramp = ramp
       also?.(body)
     })
+
+/** PR 4's composed map of a real NitroUI app, gzipped as the server stores it, and the stack Hermes printed for it. */
+const FIXTURES = new URL('../../torq-protocol/test/fixtures/symbolicate/', import.meta.url)
+export const MAP_GZIP = gzipSync(readFileSync(new URL('composed.map.json', FIXTURES)))
+export const STACK = readFileSync(new URL('stack-v96.txt', FIXTURES), 'utf8')
+
+/**
+ * The new release with a stored source map: the Details row shows its size, and the map route answers with the real
+ * gzip bytes (the fixture's database has no R2 object for it).
+ */
+export const withSourceMap = async (page: Page): Promise<void> => {
+  await patchRelease(page, IDS.NEW, (body) => {
+    body.sourceMap = {
+      bytes: 49_152,
+      sha256: 'ab'.repeat(32),
+      uploadedAt: '2026-12-05T10:30:00.000Z',
+      uploadedBy: 'user:u-sam',
+    }
+  })
+  await page.route(`**/v1/dash/releases/${IDS.NEW}/source-map`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/gzip', body: MAP_GZIP }),
+  )
+}
 
 /** The new release's audit rows, as the Audit panel reads them. The newest first. */
 export const withAudit =
@@ -1025,6 +1050,27 @@ export const SCREENS: Screen[] = [
   { name: 'announcement', path: '/announcements/a-open', role: 'owner', before: withAnnouncements() },
   { name: 'announcement-ended', path: '/announcements/a-ended-old', role: 'owner', before: withAnnouncements() },
   { name: 'announcement-not-found', path: '/announcements/does-not-exist', role: 'owner', before: withAnnouncements() },
+  // Source maps (docs/designs/error-reports.md, "Symbolication in the console"): the Details row, then the dialog.
+  { name: 'release-source-map', path: `/r/${IDS.NEW}`, role: 'owner', before: withSourceMap },
+  {
+    name: 'symbolicate',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withSourceMap,
+    after: async (page) => {
+      await openFromMenu('symbolicate')(page)
+      await layer(page).getByLabel('Stack').fill(STACK)
+      await layer(page).locator('[data-slot="symbolicated"]').waitFor()
+    },
+  },
+  {
+    name: 'symbolicate-empty',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withSourceMap,
+    after: openFromMenu('symbolicate'),
+  },
+  { name: 'symbolicate-no-map', path: `/r/${IDS.NEW}`, role: 'owner', after: openFromMenu('symbolicate') },
   // Every dialog and sheet that a release action opens.
   { name: 'raise', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('raise') },
   { name: 'pause', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('pause') },

@@ -2017,8 +2017,21 @@ Amended by [react-native.md](react-native.md): the Release page details gain the
 *   **Audit.** Rows 36 px high: "Rollout 5% → 10%", "Sam" in muted, and the time right-aligned. It shows the
     newest five rows from `GET /v1/dash/audit?target=<id>`. "View all" links to Settings → Audit with the same
     filter.
-*   **Details.** A definition list: Size, Signing key, Framework id, "Bytecode version" (Hermes), Message. Every term
-    fits on one line at 375 px.
+*   **Details.** A definition list: Size, Signing key, Framework id, "Bytecode version" (Hermes), "Source map", Message.
+    Every term fits on one line at 375 px. "Source map" is the stored map's gzip size (`48 KB`), or "None" in muted
+    text, from `sourceMap` in `GET /v1/dash/releases/:id`.
+*   **Symbolicate a stack…** (error-reports.md, PR 5). An item in the `…` menu, before **Roll back…** and **Copy
+    release id**, for every role and while offline (the dialog says why a map can't load). It opens a dialog (a sheet
+    under 640 px) titled "Symbolicate a stack", with the release's id and channel under the title. A "Stack" text area
+    (mono, 6 rows, help "Paste a stack from a device. It stays in this browser; only the source map is downloaded.")
+    and, under it, the result in a mono block with "3 of 10 frames have a source position." The result is the stack
+    with each bytecode frame replaced as `torq symbolicate` replaces it. `Copy` (the confirm button, off until there is
+    a result) copies it; `Done` closes. States: loading ("Loading the source map…"); a text with no bytecode frames
+    ("No bytecode frames in this text. A frame ends in (address at main.hbc:1:3217)."); no map (headline "No source
+    map", "Frames show bytecode offsets until one is stored. Store it with `torq source-map upload`"); a failed
+    download (the critical row "Couldn't load the source map." and the server's sentence, with **Try again**); a body
+    that isn't a map ("Couldn't read the source map."). The map is downloaded when the dialog opens, once per release
+    while the page is open, and its code loads only then.
 *   **On a phone** the actions move to the sticky ActionBar.
     *   The bar is 64 px high plus the safe area, with a raised fill, a 1 px top rule and 10 16 padding.
     *   It holds the state's primary action at 48 px, 8 px above the safe area, and a `…` button for the rest. When
