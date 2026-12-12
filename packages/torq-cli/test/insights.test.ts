@@ -1,6 +1,10 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { latestCompleteDay, summarize, type InsightsRow } from 'torq-protocol'
-import { formatInsights } from '../src/commands/insights'
+import { parseCommand, type ParsedCommand } from '../src/args'
+import { formatInsights, runInsights } from '../src/commands/insights'
+import { makeApp } from './helpers'
 
 const EMB = 'embedded:myapp:ios:production'
 const row = (releaseId: string, day: string, event: string, count: number, reason = ''): InsightsRow => ({
@@ -139,4 +143,90 @@ describe('formatInsights headings with labels', () => {
     expect(heads(text)).toEqual(['ios v3 r3'])
     expect(text).not.toContain('r2')
   })
+})
+
+describe('--json errors', () => {
+  const FIXTURE = join(import.meta.dir, '../../torq-protocol/test/fixtures/symbolicate/composed.map.json')
+  const group = {
+    key: [3930, 4037],
+    top: 3930,
+    sample: [3930, 4037],
+    reports: 7,
+    failed: 3,
+    err: 0,
+    firstDay: '2026-12-02',
+    lastDay: '2026-12-03',
+  }
+  let root: string
+  beforeAll(async () => {
+    root = await makeApp()
+    const config = {
+      appId: 'myapp',
+      channel: 'production',
+      server: 'http://s',
+      console: 'http://c',
+      workerName: 'torq',
+    }
+    await Bun.write(join(root, 'torq.json'), JSON.stringify(config))
+  })
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  async function json(argv: string[], stored: boolean): Promise<{ out: string; paths: string[] }> {
+    const gzip = Bun.gzipSync(await Bun.file(FIXTURE).text())
+    const lines: string[] = []
+    const paths: string[] = []
+    const fetchAll = async (input: string | URL | Request): Promise<Response> => {
+      const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url)
+      paths.push(url.pathname)
+      if (url.pathname === '/v1/health') return Response.json({ ok: true, schema: 16 })
+      if (url.pathname.endsWith('/errors')) {
+        const sourceMap = stored
+          ? { bytes: gzip.length, sha256: 'a'.repeat(64), uploadedAt: '', uploadedBy: 'x' }
+          : null
+        return Response.json({ groups: [group], sourceMap })
+      }
+      if (url.pathname.endsWith('/source-map')) return new Response(gzip)
+      return Response.json({ rows: [row('r1', '2026-12-02', 'applied', 5)] })
+    }
+    const ctx = {
+      cwd: root,
+      env: { TORQ_ADMIN_TOKEN: 'secret' },
+      out: (line: string) => lines.push(line),
+      fetch: fetchAll as unknown as typeof fetch,
+      readStdin: () => Promise.reject(new Error('no stdin expected')),
+      readSecret: () => Promise.reject(new Error('no prompt expected')),
+    }
+    await runInsights(ctx, parseCommand(['insights', '--json', '--platform', 'ios', ...argv]) as ParsedCommand, NOW)
+    return { out: lines.join('\n'), paths }
+  }
+
+  test('has errors, each group with the positions of its sample', async () => {
+    const { out, paths } = await json(['--release', 'r1'], true)
+    expect(JSON.parse(out).errors).toEqual([
+      { ...group, positions: [{ source: 'src/cart.ts', line: 7, column: 37 }, null] },
+    ])
+    expect(paths).toContain('/v1/dash/releases/r1/errors')
+  })
+
+  test('has null positions when the release has no map, and does not download one', async () => {
+    const { out, paths } = await json(['--release', 'r1'], false)
+    expect(JSON.parse(out).errors[0].positions).toEqual([null, null])
+    expect(paths).not.toContain('/v1/dash/releases/r1/source-map')
+  })
+
+  test('has no errors key without --release, and asks for no groups', async () => {
+    const { out, paths } = await json([], true)
+    expect('errors' in JSON.parse(out)).toBe(false)
+    expect(paths.some((p) => p.endsWith('/errors'))).toBe(false)
+  })
+})
+
+test('--errors needs --release', async () => {
+  const run = runInsights(
+    { cwd: '/nonexistent', env: {}, out: () => {} } as unknown as Parameters<typeof runInsights>[0],
+    parseCommand(['insights', '--errors']) as ParsedCommand,
+  )
+  await expect(run).rejects.toThrow('--errors needs --release')
 })
