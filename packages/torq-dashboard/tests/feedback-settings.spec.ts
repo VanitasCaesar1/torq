@@ -14,6 +14,7 @@ const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="t
 /** What a member sees: the table on a desktop, the cards on a phone. */
 const row = (page: Page, appId: string): Locator => page.locator(`[data-project="${appId}"]:visible`)
 const feedbackSwitch = (page: Page, appId: string) => page.locator(`[data-project-feedback="${appId}"]:visible`)
+const errorSwitch = (page: Page, appId: string) => page.locator(`[data-project-error-reports="${appId}"]:visible`)
 
 async function go(page: Page, path: string, role: 'owner' | 'viewer' = 'owner'): Promise<void> {
   await fixClock(page.context())
@@ -101,6 +102,37 @@ test.describe('Settings → Projects, with the API mocked', () => {
     expect(written(api)).toEqual([
       { method: 'PUT', path: '/v1/dash/projects/my-app', body: { feedbackEnabled: false } },
     ])
+  })
+
+  test('the Error reports switch asks first, and the switch moves only after the server answers', async ({ page }) => {
+    const api = await mockFeedbackSettings(page)
+    await go(page, '/settings/projects')
+    await expect(errorSwitch(page, 'my-app')).toBeChecked()
+    await expect(errorSwitch(page, 'field-app')).toHaveAccessibleName('Error reports for Field app')
+    const release = api.hold('put')
+    await errorSwitch(page, 'my-app').click()
+    await expect(layer(page).getByRole('heading', { name: 'Turn off error reports for my-app?' })).toBeVisible()
+    await expect(
+      layer(page).getByText('New errors are not grouped. The groups you have stay until you clear them.'),
+    ).toBeVisible()
+    await expect(layer(page).getByRole('button', { name: 'Cancel' })).toBeFocused()
+    expect(written(api)).toHaveLength(0)
+
+    await confirm(page).click()
+    await expect(confirm(page)).toHaveAttribute('aria-busy', 'true')
+    await expect(errorSwitch(page, 'my-app')).toBeChecked()
+    release()
+    await expect(toast(page, 'Error reports off for my-app.')).toBeVisible()
+    await expect(errorSwitch(page, 'my-app')).not.toBeChecked()
+    // Feedback's switch is not touched.
+    await expect(feedbackSwitch(page, 'my-app')).toBeChecked()
+    expect(written(api)).toEqual([{ method: 'PUT', path: '/v1/dash/projects/my-app', body: { errorReports: false } }])
+
+    await errorSwitch(page, 'my-app').click()
+    await expect(layer(page).getByRole('heading', { name: 'Turn on error reports for my-app?' })).toBeVisible()
+    await expect(
+      layer(page).getByText('Devices send where errors were thrown, as numbers, with no messages or user data.'),
+    ).toBeVisible()
   })
 
   test('a failed switch says why, keeps the dialog and the old switch, and can be tried again', async ({ page }) => {
@@ -230,6 +262,7 @@ test.describe('Settings → Feedback, with the API mocked', () => {
     await expect(page.getByLabel('Keep reports for')).toHaveValue('180')
     await expect(page.getByLabel('Reports a day')).toHaveValue('500')
     await expect(page.getByLabel('Screenshots a day')).toHaveValue('200')
+    await expect(page.getByLabel('New error groups per day')).toHaveValue('2000')
     await expect(page.getByText('Older reports and their screenshots are deleted once a day.')).toBeVisible()
     await expect(
       page.getByText('For the whole deployment. Past this, new reports are refused until the next day (UTC).'),
@@ -284,6 +317,34 @@ test.describe('Settings → Feedback, with the API mocked', () => {
     await expect(page.getByText('Enter a whole number, 1 or more.')).toBeVisible()
     await expect(page.getByLabel('Keep reports for')).toBeFocused()
     expect(written(api)).toHaveLength(0)
+  })
+
+  test('the error group budget saves 0, which stops new groups, and refuses 50,001', async ({ page }) => {
+    const api = await mockFeedbackSettings(page)
+    await go(page, '/settings/feedback')
+    const field = page.getByLabel('New error groups per day')
+    const save = page.locator('[data-action="save-feedback"]')
+
+    await field.fill('50001')
+    await field.blur()
+    await expect(page.getByText('Enter a whole number, 0 to 50,000.')).toBeVisible()
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await save.click()
+    expect(written(api)).toHaveLength(0)
+
+    for (const bad of ['-1', '1.5', '', 'many']) {
+      await field.fill(bad)
+      await field.blur()
+      await expect(page.getByText('Enter a whole number, 0 to 50,000.')).toBeVisible()
+    }
+
+    await field.fill('50000')
+    await expect(page.getByText('Enter a whole number, 0 to 50,000.')).toHaveCount(0)
+    await field.fill('0')
+    await save.click()
+    await expect(toast(page, 'Feedback settings saved.')).toBeVisible()
+    expect(written(api)).toEqual([{ method: 'PATCH', path: '/v1/dash/settings', body: { errorDaily: 0 } }])
+    await expect(field).toHaveValue('0')
   })
 
   test('a failed save keeps what was typed, says why, and waits for the server', async ({ page }) => {

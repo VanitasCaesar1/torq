@@ -4,7 +4,7 @@ import type { ProjectsResponse } from 'torq-protocol'
 import { Icon } from '@/components/icon'
 import { PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
-import { FeedbackDialog, RenameProjectDialog, displayName } from '@/components/project-dialogs'
+import { ErrorReportsDialog, FeedbackDialog, RenameProjectDialog, displayName } from '@/components/project-dialogs'
 import { Bar } from '@/components/skeletons'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -18,7 +18,10 @@ import { useLayers } from '@/lib/layers'
 import { useOnline } from '@/lib/online'
 
 type Project = ProjectsResponse['projects'][number]
-type Layer = { kind: 'rename'; project: Project } | { kind: 'feedback'; project: Project; to: boolean }
+type Layer =
+  | { kind: 'rename'; project: Project }
+  | { kind: 'feedback'; project: Project; to: boolean }
+  | { kind: 'errors'; project: Project; to: boolean }
 
 const words = copy.settings.projects
 
@@ -82,6 +85,31 @@ function FeedbackSwitch({
   )
 }
 
+/** The Error reports switch: the same rule as feedback's, with its own dialog. */
+function ErrorReportsSwitch({
+  project,
+  why,
+  onAsk,
+}: {
+  project: Project
+  why: string | null
+  onAsk: (to: boolean, from: HTMLElement | null) => void
+}) {
+  const ref = useRef<HTMLButtonElement | null>(null)
+  return (
+    <Tooltip content={why}>
+      <Switch
+        ref={ref}
+        checked={project.errorReports}
+        aria-disabled={why !== null || undefined}
+        aria-label={words.errorReportsFor(displayName(project))}
+        data-project-error-reports={project.appId}
+        onCheckedChange={(next) => why === null && onAsk(next, ref.current)}
+      />
+    </Tooltip>
+  )
+}
+
 /** The `…` menu: one item, `Rename…`. */
 function RowMenu({
   project,
@@ -136,8 +164,8 @@ function RowMenu({
 
 /**
  * Settings → Projects (owner). A table of the projects: name (and app id when it has a name), channel count, the
- * Feedback switch and a `…` menu with Rename…. It has no primary action. Under 640 px each row is a card. Both
- * directions of the switch confirm, and nothing moves until the server answers.
+ * Feedback and Error reports switches and a `…` menu with Rename…. It has no primary action. Under 640 px each row is a card. Both
+ * directions of each switch confirm, and nothing moves until the server answers.
  */
 export function Projects() {
   const projects = useProjects()
@@ -152,6 +180,8 @@ export function Projects() {
 
   const ask = (project: Project) => (to: boolean, from: HTMLElement | null) =>
     layers.show({ kind: 'feedback', project, to }, from)
+  const askErrors = (project: Project) => (to: boolean, from: HTMLElement | null) =>
+    layers.show({ kind: 'errors', project, to }, from)
   const rename = (project: Project) => (from: HTMLElement | null) => layers.show({ kind: 'rename', project }, from)
 
   return (
@@ -191,6 +221,7 @@ export function Projects() {
                     {c.channels}
                   </TableHead>
                   <TableHead className="w-[96px]">{c.feedback}</TableHead>
+                  <TableHead className="w-[120px]">{c.errorReports}</TableHead>
                   <TableHead className="w-[56px] last:pr-2">
                     <span className="sr-only">{c.actions}</span>
                   </TableHead>
@@ -205,6 +236,9 @@ export function Projects() {
                     <TableCell align="right">{project.channels.length}</TableCell>
                     <TableCell>
                       <FeedbackSwitch project={project} why={why} onAsk={ask(project)} />
+                    </TableCell>
+                    <TableCell>
+                      <ErrorReportsSwitch project={project} why={why} onAsk={askErrors(project)} />
                     </TableCell>
                     <TableCell align="right" className="last:pr-2">
                       <RowMenu project={project} why={why} onRename={rename(project)} />
@@ -224,7 +258,6 @@ export function Projects() {
                 >
                   <div className="flex min-h-8 items-center gap-3 coarse:min-h-11">
                     <span className="t-cell min-w-0 flex-1 truncate font-medium">{displayName(project)}</span>
-                    <FeedbackSwitch project={project} why={why} onAsk={ask(project)} />
                     <RowMenu project={project} why={why} onRename={rename(project)} />
                   </div>
                   <p className="t-secondary num pr-3">
@@ -232,6 +265,14 @@ export function Projects() {
                     {project.name ? ' · ' : null}
                     {copy.projects.channelCount(project.channels.length)}
                   </p>
+                  <div className="t-cell flex min-h-8 items-center gap-3 pr-3 coarse:min-h-11">
+                    <span className="min-w-0 flex-1 text-muted-foreground">{c.feedback}</span>
+                    <FeedbackSwitch project={project} why={why} onAsk={ask(project)} />
+                  </div>
+                  <div className="t-cell flex min-h-8 items-center gap-3 pr-3 coarse:min-h-11">
+                    <span className="min-w-0 flex-1 text-muted-foreground">{c.errorReports}</span>
+                    <ErrorReportsSwitch project={project} why={why} onAsk={askErrors(project)} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -244,6 +285,19 @@ export function Projects() {
           {layers.layer.kind === 'rename' ? (
             <RenameProjectDialog
               project={layers.layer.project}
+              open={layers.open}
+              onClose={layers.close}
+              onDone={layers.done}
+              onGone={() => {
+                layers.close()
+                void projects.refetch()
+              }}
+              onCloseAutoFocus={layers.restoreFocus}
+            />
+          ) : layers.layer.kind === 'errors' ? (
+            <ErrorReportsDialog
+              project={layers.layer.project}
+              to={layers.layer.to}
               open={layers.open}
               onClose={layers.close}
               onDone={layers.done}

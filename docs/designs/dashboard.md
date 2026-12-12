@@ -2046,6 +2046,25 @@ Amended by [react-native.md](react-native.md): the Release page details gain the
 *   **Audit.** Rows 36 px high: "Rollout 5% → 10%", "Sam" in muted, and the time right-aligned. It shows the
     newest five rows from `GET /v1/dash/audit?target=<id>`. "View all" links to Settings → Audit with the same
     filter.
+*   **Errors** (error-reports.md, PR 8). Under Failure reasons and Audit, above Details, a section titled "Errors"
+    with `Symbolicate a stack…` (secondary, from 640 px; under 640 px it is in the section's menu) and a `…` menu
+    with `Clear groups…` (owners; off with a reason for everyone else, and with no groups). A Panel of rows, most
+    reports first, each 56 px high: the top frame's source position in mono 13 500 (`src/cart.ts:7:37`, or
+    `bytecode 3217` without a map or for an offset the map doesn't know), and under it, in 12/16 muted, "214 reports
+    · ended the update on 41 devices · 9–11 Dec". The middle part shows only when `failed` is above 0, and the count
+    reads "at most 214 reports" when `err` is above 0. A row is a disclosure: it shows the sample as one frame a
+    line, symbolicated, with `Copy`. With no map, one line at the top of the Panel says "v13 has no source map, so
+    frames show bytecode offsets. Store one with `torq source-map upload`." Under the Panel: "1,920 errors in all.
+    Groups count launches, at most one per launch and error." (the days' `jsError` sum). The map loads after the
+    groups, so its arrival changes the rows' text and never their height. A map that can't be read gets a line and
+    `Try again`, and the rows keep their offsets. `Clear groups…` is a confirm: "Clears 37 groups of v13. Counts in
+    Failure reasons stay." with `Clear groups`; the rows go once the server has answered. The section is a lazy
+    chunk: the release route is near the 250 KB budget.
+    *   **Loading:** three skeleton rows of the row's height, through the Region's 200 ms rule.
+    *   **Empty** (the kind "first use": it fills when devices report): the title stays; the one Empty component with
+        a faint preview of two rows built from the row, the headline "No errors from v13", the sentence "Errors that
+        devices report while running v13 appear here, grouped by where they were thrown." and `Symbolicate a
+        stack…`. Never shown while loading or on an error.
 *   **Details.** A definition list: Size, Signing key, Framework id, "Bytecode version" (Hermes), "Source map", Message.
     Every term fits on one line at 375 px. "Source map" is the stored map's gzip size (`48 KB`), or "None" in muted
     text, from `sourceMap` in `GET /v1/dash/releases/:id`.
@@ -2123,6 +2142,10 @@ the release has a previous release; it opens this screen with that release and t
     *   **Release block,** on alerts only: an inset Panel with 16 px padding. It holds the release id (a link), its
         badge, two inline stats ("Failure rate 6.1% (4.3–8.5)" and "Threshold 5%"), and the actions the state
         allows, with `Pause rollout…` as the primary.
+    *   **Top errors** (error-reports.md, PR 8), on a `failure_rate`, `regression` or `new_error_group` item that has a
+        release: under the numbers, a Panel of the release's first 3 groups with the Errors section's rows, each a
+        link to the release. It reads the same route and shows nothing for a release with no groups. Its heading is
+        12/16 500 and one level under the item's title.
     *   **Numbers:** a two-column definition list that doesn't repeat the release block: Failed launches, Window
         ("Last 14 days"), Above threshold since, Channel and Project. Terms are 12/16 muted in 140 px; values
         are 13/20. The inset release block has radius 6.
@@ -2328,8 +2351,8 @@ here. Both ship in PR 24.
         Expires in 7 days.", using the server's real expiry.
 *   **Projects** (owner; PR 21). No primary action.
     *   **Table:** Project (the name in 13/20 500; when a name is set, the app id below it in mono 12 muted, and the
-        row is 56 px), Channels (a count, right-aligned, 96 px), Feedback (a Switch, 96 px), and a `…` menu
-        ("Rename…").
+        row is 56 px), Channels (a count, right-aligned, 96 px), Feedback (a Switch, 96 px), Error reports (a Switch,
+        120 px), and a `…` menu ("Rename…").
     *   **Rename** (dialog, 480 px). Title "Rename project", target line the app id in mono. Field "Name
         (optional)", help "Shown in the console only. The app id stays `my-app`." Buttons `Cancel` and `Save name`.
         Toast "Renamed to Field app."
@@ -2341,7 +2364,13 @@ here. Both ship in PR 24.
             my-app."
         *   Off: title "Turn off feedback for my-app?" Body: "New reports are refused. The reports you have stay
             until they expire." Button `Turn off feedback`. Toast "Feedback off for my-app."
-    *   **Phone:** each row is a card: the name and the switch on line 1, "3 channels" in 12/16 muted on line 2.
+    *   **The Error reports switch** (error-reports.md, PR 8) confirms in both directions too, and moves after the
+        server answers. On: title "Turn on error reports for my-app?" Body: "Devices send where errors were thrown,
+        as numbers, with no messages or user data." Button `Turn on error reports`. Toast "Error reports on for
+        my-app." Off: title "Turn off error reports for my-app?" Body: "New errors are not grouped. The groups you
+        have stay until you clear them." Button `Turn off error reports`. Toast "Error reports off for my-app."
+    *   **Phone:** each row is a card: the name and the `…` menu on line 1, "3 channels" in 12/16 muted on line 2,
+        then a labelled row for each switch.
 *   **Notifications** (owner; PR 16).
     *   **Action:** `Add target…` (primary).
     *   **Table:** On (a Switch, 64 px), Target (the name, 13/20 500), Kind ("Slack", "Discord", "Webhook",
@@ -2436,9 +2465,11 @@ here. Both ship in PR 24.
     | "Keep reports for" | Input, unit "days" (180) | "Older reports and their screenshots are deleted once a day." |
     | "Reports a day" | Input (500) | "For the whole deployment. Past this, new reports are refused until the next day (UTC)." |
     | "Screenshots a day" | Input, unit "MB" (200) | "Past this, reports with a screenshot are refused until the next day (UTC)." |
+    | "New error groups per day" | Input (2,000) | "For the whole deployment. Past this, devices add no new groups until the next day (UTC). 0 stops new groups." |
 
     *   Above the form, 13/20 muted: "Turn feedback on or off for each project in" and the link `Projects`.
-    *   `Save changes`. Toast "Feedback settings saved." Error: "Enter a whole number, 1 or more."
+    *   `Save changes`. Toast "Feedback settings saved." Error: "Enter a whole number, 1 or more." For the error
+        groups budget, which takes 0 to 50,000: "Enter a whole number, 0 to 50,000."
     *   **Not in version 1:** today's usage against the limits. `GET /v1/dash/settings` doesn't return it.
 *   **Passkeys** (every member; PR 13).
     *   **Action:** `Add a passkey` (primary). While waiting: "Waiting for your passkey…". At 10 passkeys it is

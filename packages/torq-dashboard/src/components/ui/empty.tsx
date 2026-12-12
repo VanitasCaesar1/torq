@@ -6,9 +6,10 @@ import { cn } from '@/lib/utils'
 /**
  * Empty inside a Panel: centred, with 48 24 padding. A 20 px icon in subtle, a title in 14/20 600, one line in 13/20
  * muted (at most 44ch), and a CommandChip or a button where one applies. An error is the same layout with a critical
- * triangle.
+ * triangle. A `picture` takes the icon's place: a preview of the filled state.
  */
 export function Empty({
+  picture,
   icon,
   tone = 'subtle',
   title,
@@ -17,6 +18,8 @@ export function Empty({
   level = 3,
   className,
 }: {
+  /** A preview of what will fill the place, built from the page's own rows. Decorative: hidden from assistive tech. */
+  picture?: ReactNode
   icon?: LucideIcon
   tone?: 'subtle' | 'crit'
   title: ReactNode
@@ -29,6 +32,11 @@ export function Empty({
   const Heading = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3'
   return (
     <div data-slot="empty" className={cn('flex flex-col items-center px-6 py-12 text-center', className)}>
+      {picture ? (
+        <div aria-hidden="true" inert className="mb-4 w-full max-w-[360px]">
+          {picture}
+        </div>
+      ) : null}
       {icon ? (
         <span className={tone === 'crit' ? 'text-crit-icon' : 'text-subtle'}>
           <Icon icon={icon} size={20} />
