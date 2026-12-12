@@ -67,6 +67,17 @@ describe('parseCommand', () => {
     expect(commandHelp('rollback')).toContain('torq rollback --platform')
   })
 
+  test('binaries has register and unregister, and the help names their options', () => {
+    expect(parseCommand(['binaries', 'unregister', '--platform', 'ios', '--version', '2.4.0/45'])).toMatchObject({
+      subcommand: 'unregister',
+      values: { platform: 'ios', version: '2.4.0/45' },
+    })
+    expect(() => parseCommand(['binaries', 'list'])).toThrow(/unknown subcommand "list"/)
+    expect(commandHelp('binaries')).toContain('register')
+    expect(commandHelp('binaries', 'register')).toContain('--dry-run')
+    expect(commandHelp('binaries', 'unregister')).toContain('--framework-id')
+  })
+
   test('option validation', () => {
     expect(intOption('10', 'rollout', 1, 100)).toBe(10)
     expect(() => intOption('0', 'rollout', 1, 100)).toThrow(/--rollout/)

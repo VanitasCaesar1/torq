@@ -2,28 +2,17 @@
 // Builds for Android and iOS with Torq's pipeline and checks that the framework id is the one
 // NitroUI's own `bundleStaticFramework` bakes into its bytecode for the same app and working directory.
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildBundle, buildCwd, realBuildDeps } from '../src/bundle/build'
+import { firstDifference } from '../src/bundle/compare'
 import { HERMESC_FLAGS } from '../src/bundle/hermes'
 import { findPackageDir } from '../src/bundle/resolve'
 import { readAppJson } from '../src/config'
+import { proveArtifact } from '../src/commands/binaries'
 
 const example = process.env.NITRO_UI_EXAMPLE
-
-/** Offset of the first differing byte, or the shorter length when one is a prefix of the other; -1 when equal. */
-export function firstDifference(a: Uint8Array, b: Uint8Array): number {
-  const n = Math.min(a.length, b.length)
-  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return i
-  return a.length === b.length ? -1 : n
-}
-
-test('firstDifference names the first differing offset', () => {
-  expect(firstDifference(new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 3]))).toBe(-1)
-  expect(firstDifference(new Uint8Array([1, 2, 3]), new Uint8Array([1, 9, 3]))).toBe(1)
-  expect(firstDifference(new Uint8Array([1, 2]), new Uint8Array([1, 2, 3]))).toBe(2)
-})
 
 // The tiny scaffold app compiles to the same bytes with or without -O, so the byte comparison below cannot
 // catch that drift. Compare the flag list with NitroUI's own source instead.
@@ -92,6 +81,33 @@ test.skipIf(!example)(
         expect(ours.bytecode.byteLength).toBeGreaterThan(bare.bytecode.byteLength)
         expect(ours.bytecode.byteLength).toBeGreaterThan(8)
         expect(Buffer.from(ours.bytecode.subarray(0, 8)).toString('hex')).toBe('c61fbc03c103191f')
+
+        // `torq binaries register` proves a build the same way: an .app holding NitroUI's own main.hbc proves the
+        // framework id that `buildBundle` gives. (The .app is iOS's; Android is covered by `smoke:pack`.)
+        if (platform === 'ios') {
+          const appFolder = join(work, 'Proof.app')
+          await mkdir(appFolder, { recursive: true })
+          await writeFile(join(appFolder, 'main.hbc'), referenceBytes)
+          await writeFile(
+            join(appFolder, 'Info.plist'),
+            `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.torq.test</string>
+<key>CFBundleShortVersionString</key><string>9.0.0</string>
+<key>CFBundleVersion</key><string>90</string>
+<key>Torq</key><dict>
+<key>Server</key><string>https://torq.example.com</string>
+<key>AppId</key><string>torq-proof-app</string>
+<key>Channel</key><string>production</string>
+</dict></dict></plist>`,
+          )
+          const proof = await proveArtifact(
+            { root, artifact: appFolder, appId: 'torq-proof-app', nitro },
+            realBuildDeps,
+          )
+          expect(proof.frameworkId).toBe(ours.frameworkId)
+          expect(proof.info.binaryVersion).toBe('9.0.0/90')
+        }
       }
     } finally {
       await rm(work, { recursive: true, force: true })

@@ -17,3 +17,11 @@ export class HttpError extends CliError {
     this.name = 'HttpError'
   }
 }
+
+/** The console could not be read: no answer, a timeout, a 5xx or a body that is not JSON. The message names it. */
+export class ConsoleUnreadableError extends CliError {
+  constructor(consoleUrl: string, reason: string) {
+    super(`could not read the console at ${consoleUrl} (${reason})`)
+    this.name = 'ConsoleUnreadableError'
+  }
+}

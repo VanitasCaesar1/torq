@@ -92,6 +92,25 @@ Builds, signs and uploads an update. See [Publishing](/docs/publishing). For eac
 
 `--critical` marks the release as critical in its signed manifest (see [Critical releases](/docs/publishing#critical-releases)). It needs a server upgraded with `torq deploy`: an older server refuses the upload, and the CLI says so. `--dry-run` prints `critical: yes` for each platform when it is set.
 
+### torq binaries
+
+```text
+torq binaries register <artifact> [--dry-run] [--json]
+torq binaries unregister --platform ios|android --version <v> [--framework-id <id>]
+```
+
+Tells Torq about a store build before any device launches it. See [Register a store build](/docs/publishing#register-a-store-build).
+
+- `register`: reads an `.ipa`, an `.app` folder, an `.apk` or an `.aab` and takes the platform from it. It reads the binary version as devices report it (`2.4.0/45`), the Torq config block and the embedded Hermes bundle, then builds the bundle again from your checkout and records the build only when the two are byte-equal. That proves the build's framework id. Run it in the checkout, with the dependencies, that made the build.
+  - It refuses a Debug build, a build with no complete Torq config block, a block for another app than `torq.json`'s, and a bundle that was not built from this checkout (it prints both SHA-256 values and the first differing byte).
+  - It records the checkout's git commit, and says when the working tree has uncommitted changes or there is no commit.
+  - `--dry-run` reads and proves the build and sends nothing; it needs no console, token or network.
+  - `--json` prints one object: `result` (`registered`, `already_registered`, `checked` for a dry run, or `error`), `binary`, `warnings` and `error`. Progress goes to standard error.
+  - It exits 0 for `registered`, `already_registered` and `checked`, and 1 for anything else. Registering a build again is safe. The same version with another embedded bundle is refused.
+- `unregister`: removes a registered build that no device has launched. `--version` is the binary version as devices report it. `--framework-id` is needed when more than one framework id has that version. A build that a device has launched is refused; see [Remove a wrong binary row](/docs/self-hosting-and-costs#remove-a-wrong-binary-row). Registering the build again takes a new floor.
+
+Both use the console, so they need a server upgraded with `torq deploy`, the console address in `torq.json` and a credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) with the releaser role or better.
+
 ### torq doctor
 
 ```text
