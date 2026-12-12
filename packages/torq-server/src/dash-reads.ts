@@ -210,7 +210,7 @@ export async function projects({ env, request }: DashContext): Promise<Response>
     env.DB.prepare(
       'SELECT seq, id, label, app_id, platform, channel, enabled, paused, rollout_percent FROM releases ORDER BY seq DESC',
     ),
-    env.DB.prepare('SELECT app_id, name, feedback_enabled FROM project_settings'),
+    env.DB.prepare('SELECT app_id, name, feedback_enabled, error_reports FROM project_settings'),
     env.DB.prepare('SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?').bind(
       windowStart(now, SUMMARY_DAYS),
     ),
@@ -256,10 +256,14 @@ export async function projects({ env, request }: DashContext): Promise<Response>
   }
 
   const settings = new Map(
-    ((names?.results ?? []) as { app_id: string; name: string | null; feedback_enabled: number }[]).map((r) => [
-      r.app_id,
-      r,
-    ]),
+    (
+      (names?.results ?? []) as {
+        app_id: string
+        name: string | null
+        feedback_enabled: number
+        error_reports: number
+      }[]
+    ).map((r) => [r.app_id, r]),
   )
   const apps = new Map<string, ProjectChannel[]>()
   for (const [key, { channel, releases: list }] of byChannel) {
@@ -290,6 +294,8 @@ export async function projects({ env, request }: DashContext): Promise<Response>
         appId,
         name: settings.get(appId)?.name ?? null,
         feedbackEnabled: settings.get(appId)?.feedback_enabled === 1,
+        // No row means on.
+        errorReports: settings.get(appId)?.error_reports !== 0,
         channels: channels.sort((a, b) => a.platform.localeCompare(b.platform) || a.channel.localeCompare(b.channel)),
       })),
   }

@@ -12,6 +12,7 @@ import {
 import { randomToken, sha256Url } from './encoding'
 import type { DeviceEnv } from './env'
 import { HttpError, badRequest, json } from './http'
+import { clientIp } from './rate-limit'
 
 /** One install may send this many reports a UTC day. */
 const INSTALL_DAILY_REPORTS = 50
@@ -19,9 +20,6 @@ const INSTALL_DAILY_REPORTS = 50
 const DEFAULT_DAILY_REPORTS = 500
 const DEFAULT_DAILY_BYTES = 209_715_200
 const TOO_MANY = 'too many reports; try later'
-
-/** Cloudflare's own header, which a client can't set. */
-const clientIp = (request: Request) => request.headers.get('cf-connecting-ip') ?? 'unknown'
 
 /** The image's type from its first bytes, whatever the client called it. Null for anything but a JPEG or a PNG. */
 function imageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | null {

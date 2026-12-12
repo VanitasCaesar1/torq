@@ -4,6 +4,11 @@ export interface Requirements {
   classes: string[]
   images: string[]
   fonts: string[]
+  /**
+   * The app code can send error frames: it holds the text `js_error@`, which `errorFrames.ts` in `nitro-ui-torq` 0.5
+   * contains. It is not part of the manifest. A server older than error groups would count such reasons as unknown ones.
+   */
+  reportsFrames: boolean
 }
 
 const FRAMEWORK_ID = /framework\?\.id !== "([0-9a-f]{64})"/g
@@ -35,5 +40,10 @@ export function scanRequirements(code: string): Requirements {
   for (const match of code.matchAll(ASSET_NAME)) {
     ;(match[1] === 'font' ? fonts : images).push(match[0])
   }
-  return { classes: sorted(classes), images: sorted(images), fonts: sorted(fonts) }
+  return {
+    classes: sorted(classes),
+    images: sorted(images),
+    fonts: sorted(fonts),
+    reportsFrames: code.includes('js_error@'),
+  }
 }

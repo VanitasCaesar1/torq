@@ -12,7 +12,9 @@ import {
 } from 'torq-protocol'
 import { announcementsFor } from './announcements'
 import type { DeviceEnv, Env } from './env'
+import { recordErrorGroups, type ErrorReport } from './error-groups'
 import { badRequest, json } from './http'
+import { clientIp } from './rate-limit'
 import { serverKeys } from './server-key'
 
 /** The server only looks at this many of the newest enabled releases. */
@@ -183,12 +185,16 @@ function decide(target: CandidateRow | null, currentUpdateId: string | null): De
   }
 }
 
-/** Sums events per (release, day, event, reason), dropping updates that are not this app's. */
+/**
+ * Sums events per (release, day, event, reason), dropping updates that are not this app's. An error whose reason carries
+ * frames (`js_error@3217.3301`) is counted in `stats` as a plain `js_error` event, as before frames existed, and, unless
+ * it is the embedded bundle's, goes on `errors` for the group write.
+ */
 async function groupEvents(
   env: Env,
   req: LaunchRequest,
-): Promise<{ groups: [string, string, string, string, number][]; dropped: number }> {
-  if (req.events.length === 0) return { groups: [], dropped: 0 }
+): Promise<{ groups: [string, string, string, string, number][]; errors: ErrorReport[]; dropped: number }> {
+  if (req.events.length === 0) return { groups: [], errors: [], dropped: 0 }
   const releaseIds = [...new Set(req.events.map((e) => e.updateId).filter((id) => id !== 'embedded'))]
   const known = new Set<string>()
   if (releaseIds.length > 0) {
@@ -199,6 +205,7 @@ async function groupEvents(
     for (const row of results) known.add(row.id)
   }
   const groups = new Map<string, [string, string, string, string, number]>()
+  const errors: ErrorReport[] = []
   let dropped = 0
   for (const event of req.events) {
     const releaseId = event.updateId === 'embedded' ? embeddedReleaseId(req) : event.updateId
@@ -206,13 +213,18 @@ async function groupEvents(
       dropped += 1
       continue
     }
-    const reason = event.reason ?? ''
+    let reason = event.reason ?? ''
+    const failed = event.type === 'failed'
+    if (reason.startsWith('js_error@') && (failed || event.type === 'js_error')) {
+      if (releaseId === event.updateId) errors.push([releaseId, reason, failed])
+      reason = failed ? 'js_error' : ''
+    }
     const key = JSON.stringify([releaseId, event.day, event.type, reason])
     const group = groups.get(key)
     if (group) group[4] += 1
     else groups.set(key, [releaseId, event.day, event.type, reason, 1])
   }
-  return { groups: [...groups.values()], dropped }
+  return { groups: [...groups.values()], errors, dropped }
 }
 
 /**
@@ -235,18 +247,21 @@ export const BINARY_UPSERT_SQL = `INSERT INTO binaries (app_id, platform, framew
 
 /**
  * `dropped` counts events removed for naming an unknown release; the caller adds validation drops. With `keep` false the
- * events are not recorded and not accepted, and only the `binaries` row is written.
+ * events are not recorded and not accepted, and only the `binaries` row is written. `ip` and `ctx` go to the error
+ * groups' write.
  */
 async function recordEvents(
-  env: Env,
+  env: DeviceEnv,
   req: LaunchRequest,
   keep: boolean,
+  ip: string,
+  ctx?: Pick<ExecutionContext, 'waitUntil'>,
 ): Promise<{ accepted: boolean; dropped: number }> {
   let dropped = 0
   try {
-    const grouped = keep ? await groupEvents(env, req) : { groups: [], dropped: 0 }
+    const grouped = keep ? await groupEvents(env, req) : { groups: [], errors: [], dropped: 0 }
     dropped = grouped.dropped
-    const { groups } = grouped
+    const { groups, errors } = grouped
     const statements = [
       env.DB.prepare(BINARY_UPSERT_SQL).bind(
         req.appId,
@@ -265,6 +280,13 @@ async function recordEvents(
       ),
     ]
     await env.DB.batch(statements)
+    if (errors.length > 0) {
+      // Best effort, and after `stats`: a failure here changes neither the counts nor `eventsAccepted`. With a context the
+      // answer goes out first; without one (the Docker entry, the server tests) it waits for the writes.
+      const work = recordErrorGroups(env, req.appId, ip, errors).catch(() => undefined)
+      if (ctx) ctx.waitUntil(work)
+      else await work
+    }
     return { accepted: keep, dropped }
   } catch {
     return { accepted: false, dropped }
@@ -294,7 +316,11 @@ async function envelope(
   return json(body, status, headers)
 }
 
-export async function handleLaunch(env: DeviceEnv, request: Request): Promise<Response> {
+export async function handleLaunch(
+  env: DeviceEnv,
+  request: Request,
+  ctx?: Pick<ExecutionContext, 'waitUntil'>,
+): Promise<Response> {
   // The request is read as bytes: the signature covers their hash, and the same bytes are parsed.
   const bytes = new Uint8Array(await request.arrayBuffer())
   let raw: unknown
@@ -340,7 +366,7 @@ export async function handleLaunch(env: DeviceEnv, request: Request): Promise<Re
   // A device that sends `statementSeq` rejects every answer this server cannot sign, or that carries an older statement
   // than it has seen. It keeps those events for a launch that verifies, so recording them here would count them twice.
   const deviceRejects = req.statementSeq !== undefined && (!signer || !statement || statement.seq < req.statementSeq)
-  const { accepted: eventsAccepted, dropped } = await recordEvents(env, req, !deviceRejects)
+  const { accepted: eventsAccepted, dropped } = await recordEvents(env, req, !deviceRejects, clientIp(request), ctx)
   const eventsDropped = invalidEvents + dropped
   const answerBody = {
     ...answer,

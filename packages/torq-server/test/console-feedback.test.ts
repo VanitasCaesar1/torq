@@ -364,10 +364,10 @@ describe('PUT /v1/dash/projects/:appId', () => {
     const owner = await seedMember('owner')
     expect((await send(appId)).status).toBe(404)
     const on = await put(owner, appId, { feedbackEnabled: true })
-    expect(on.body).toEqual({ appId, name: null, feedbackEnabled: true })
+    expect(on.body).toEqual({ appId, name: null, feedbackEnabled: true, errorReports: true })
     expect((await send(appId)).status).toBe(200)
     const off = await put(owner, appId, { feedbackEnabled: false })
-    expect(off.body).toEqual({ appId, name: null, feedbackEnabled: false })
+    expect(off.body).toEqual({ appId, name: null, feedbackEnabled: false, errorReports: true })
     expect((await send(appId)).status).toBe(404)
     // The reports already taken stay.
     expect(await count('SELECT COUNT(*) AS n FROM feedback')).toBe(1)
@@ -381,13 +381,20 @@ describe('PUT /v1/dash/projects/:appId', () => {
       appId,
       name: 'Studio',
       feedbackEnabled: false,
+      errorReports: true,
     })
     expect((await put(owner, appId, { feedbackEnabled: true })).body).toEqual({
       appId,
       name: 'Studio',
       feedbackEnabled: true,
+      errorReports: true,
     })
-    expect((await put(owner, appId, { name: null })).body).toEqual({ appId, name: null, feedbackEnabled: true })
+    expect((await put(owner, appId, { name: null })).body).toEqual({
+      appId,
+      name: null,
+      feedbackEnabled: true,
+      errorReports: true,
+    })
     const viewer = await seedMember('viewer')
     await put(owner, appId, { name: 'Again' })
     const { body } = await request(viewer, 'GET', '/v1/dash/projects')
@@ -409,6 +416,33 @@ describe('PUT /v1/dash/projects/:appId', () => {
     ])
   })
 
+  it('switches error reports off and on, beside feedback, in the same upsert and audit row', async () => {
+    const appId = freshApp()
+    await release({ appId })
+    const owner = await seedMember('owner')
+    const viewer = await seedMember('viewer')
+    const projectOf = async () =>
+      (await request(viewer, 'GET', '/v1/dash/projects')).body.projects.find((p: any) => p.appId === appId)
+    // An app with no row is on.
+    expect(await projectOf()).toMatchObject({ errorReports: true, feedbackEnabled: false })
+    const off = await put(owner, appId, { errorReports: false, feedbackEnabled: true })
+    expect(off.body).toEqual({ appId, name: null, feedbackEnabled: true, errorReports: false })
+    expect(await projectOf()).toMatchObject({ errorReports: false, feedbackEnabled: true })
+    // Another field's change keeps the switch.
+    expect((await put(owner, appId, { name: 'Studio' })).body).toMatchObject({ errorReports: false })
+    expect((await put(owner, appId, { errorReports: true })).body).toMatchObject({ errorReports: true })
+    expect(await projectOf()).toMatchObject({ errorReports: true })
+    expect((await auditRows('project.updated')).map((r) => r.detail)).toEqual([
+      { appId, feedbackEnabled: true, errorReports: false },
+      { appId, name: 'Studio' },
+      { appId, errorReports: true },
+    ])
+    // An app that never switched feedback keeps error reports on when a row is first written for its name.
+    const other = freshApp()
+    await release({ appId: other })
+    expect((await put(owner, other, { name: 'Other' })).body).toMatchObject({ errorReports: true })
+  })
+
   it('refuses an unknown project, bad fields, and an empty change', async () => {
     const appId = freshApp()
     await release({ appId })
@@ -418,6 +452,8 @@ describe('PUT /v1/dash/projects/:appId', () => {
       {},
       { feedbackEnabled: 'yes' },
       { feedbackEnabled: 1 },
+      { errorReports: 'no' },
+      { errorReports: 0 },
       { name: '' },
       { name: '  ' },
       { name: 5 },

@@ -91,7 +91,14 @@ export interface ProjectChannel {
 }
 
 export interface ProjectsResponse {
-  projects: { appId: string; name: string | null; feedbackEnabled: boolean; channels: ProjectChannel[] }[]
+  projects: {
+    appId: string
+    name: string | null
+    feedbackEnabled: boolean
+    /** Whether the app's error groups are recorded. `true` for an app with no `project_settings` row. */
+    errorReports: boolean
+    channels: ProjectChannel[]
+  }[]
 }
 
 /**
@@ -160,6 +167,34 @@ export interface SourceMapInfo {
 /** `PUT /v1/dash/releases/:id/source-map`: the stored map. */
 export interface PutSourceMapResponse {
   sourceMap: SourceMapInfo
+}
+
+/**
+ * One error group of a release (error-reports.md): the errors whose first 3 frames agree. `key` is those frames (fewer
+ * for a shorter stack), `top` the first one, `sample` the full list of one error (up to 8), `reports` the launch requests
+ * that carried the key, `failed` of those the ones that came with a `failed` event. A group that took over a full
+ * release's fewest-reports slot has `err` above 0: its true count is between `reports - err` and `reports`.
+ */
+export interface ErrorGroup {
+  key: number[]
+  top: number
+  sample: number[]
+  reports: number
+  failed: number
+  err: number
+  firstDay: string
+  lastDay: string
+}
+
+/** `GET /v1/dash/releases/:id/errors`: the release's groups, most reports first, and its stored map. */
+export interface ErrorsResponse {
+  groups: ErrorGroup[]
+  sourceMap: SourceMapInfo | null
+}
+
+/** `DELETE /v1/dash/releases/:id/errors`: how many groups were deleted. */
+export interface ClearErrorsResponse {
+  cleared: number
 }
 
 export interface ReleaseResponse {
@@ -466,6 +501,8 @@ export interface DashSettings {
   emailFrom: string | null
   feedbackDailyReports: number
   feedbackDailyBytes: number
+  /** New or evicted error groups a UTC day, across the deployment (error-reports.md, E16). 0 stops new groups. */
+  errorDaily: number
 }
 
 /** `PATCH /v1/dash/settings` takes any subset of the keys; `emailFrom: null` clears it. */
@@ -599,12 +636,14 @@ export interface ReplyResponse {
 export interface PutProjectRequest {
   name?: string | null
   feedbackEnabled?: boolean
+  errorReports?: boolean
 }
 
 export interface ProjectResponse {
   appId: string
   name: string | null
   feedbackEnabled: boolean
+  errorReports: boolean
 }
 
 /** `DELETE /v1/dash/feedback?appId&installId`: how many reports were erased, with their messages, tags and screenshots. */
