@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { hermesVersion } from '../src/bytecode'
 import { AUDIT_SQL, EVENTS_SQL } from '../src/dash-reads'
 import { PREVIOUS_SQL, pickPrevious, previousRelease, type ReleaseRow } from '../src/releases'
+import { register, registerBody } from './binary-helpers'
 import { adminHeaders, consoleCall, seedMember, type SeededMember } from './console-helpers'
 import { FRAMEWORK, freshApp, insightRows, daysAgo } from './helpers'
 
@@ -118,6 +119,8 @@ describe('every read route for every role', () => {
       for (const member of members) expect((await get(path, member)).status, `${member.role} ${path}`).toBe(200)
       expect((await get(path)).status, `admin ${path}`).toBe(200)
       expect((await consoleCall(path)).status, `nobody ${path}`).toBe(401)
+      // `POST /v1/dash/binaries` registers a build, so that path takes a POST.
+      if (path.startsWith('/v1/dash/binaries')) continue
       expect((await consoleCall(path, { method: 'POST', headers: adminHeaders })).status, `POST ${path}`).toBe(405)
     }
   })
@@ -801,16 +804,58 @@ describe('GET /v1/dash/binaries', () => {
     await binary(appId, FRAMEWORK, '2.0.0', (await rowOf(live)).seq, '2026-02-01T00:00:00.000Z')
     await binary(appId, 'd'.repeat(64), '3.0.0', 0, '2026-03-01T00:00:00.000Z')
     const { body } = await get(`/v1/dash/binaries?appId=${appId}&platform=ios&channel=production`)
+    const reported = { source: 'reported', registeredAt: null, framework: 'nitro-ui' }
+    const unregistered = { engine: null, bytecodeVersion: null, bundleSha256: null, channel: null }
     expect(body.binaries).toEqual([
-      { frameworkId: 'd'.repeat(64), binaryVersion: '3.0.0', firstSeen: '2026-03-01T00:00:00.000Z', getsNow: null },
+      {
+        frameworkId: 'd'.repeat(64),
+        binaryVersion: '3.0.0',
+        firstSeen: '2026-03-01T00:00:00.000Z',
+        getsNow: null,
+        ...reported,
+        ...unregistered,
+      },
       // Newer than nothing: the binary came with the newest release.
-      { frameworkId: FRAMEWORK, binaryVersion: '2.0.0', firstSeen: '2026-02-01T00:00:00.000Z', getsNow: null },
+      {
+        frameworkId: FRAMEWORK,
+        binaryVersion: '2.0.0',
+        firstSeen: '2026-02-01T00:00:00.000Z',
+        getsNow: null,
+        ...reported,
+        ...unregistered,
+      },
       // The paused release is skipped; the newest unpaused one above min_seq is the 50% release.
-      { frameworkId: FRAMEWORK, binaryVersion: '1.0.0', firstSeen: '2026-01-01T00:00:00.000Z', getsNow: live },
+      {
+        frameworkId: FRAMEWORK,
+        binaryVersion: '1.0.0',
+        firstSeen: '2026-01-01T00:00:00.000Z',
+        getsNow: live,
+        ...reported,
+        ...unregistered,
+      },
     ])
     const noChannel = (await get(`/v1/dash/binaries?appId=${appId}&platform=ios`)).body.binaries
     expect(noChannel.every((b: { getsNow: null }) => b.getsNow === null)).toBe(true)
     expect(noChannel).toHaveLength(3)
+  })
+
+  it('names the release published after a registration for its channel, and none for another', async () => {
+    const appId = freshApp()
+    await release({ appId })
+    const registered = await register(registerBody(appId, { channel: 'production' }))
+    expect(registered.status).toBe(201)
+    const after = await release({ appId })
+    const betaAfter = await release({ appId, channel: 'beta' })
+    const production = (await get(`/v1/dash/binaries?appId=${appId}&platform=ios&channel=production`)).body.binaries
+    expect(production.find((b: { binaryVersion: string }) => b.binaryVersion === '2.0.0/7')).toMatchObject({
+      getsNow: after,
+      source: 'registered',
+      firstSeen: null,
+      channel: 'production',
+    })
+    const beta = (await get(`/v1/dash/binaries?appId=${appId}&platform=ios&channel=beta`)).body.binaries
+    expect(beta.find((b: { binaryVersion: string }) => b.binaryVersion === '2.0.0/7')?.getsNow).toBeNull()
+    expect(betaAfter).not.toBe(after)
   })
 })
 

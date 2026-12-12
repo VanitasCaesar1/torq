@@ -1,5 +1,5 @@
 import { HEX64, SLUG, isRecord } from './guards'
-import type { Experiment } from './console'
+import type { Experiment, RegisterBinaryRequest } from './console'
 import type { Platform } from './manifest'
 
 export const EVENT_TYPES = [
@@ -143,6 +143,8 @@ export const ERROR_CODES = {
   experiment_split: 400,
   experiment_not_found: 404,
   experiment_winner: 409,
+  binary_conflict: 409,
+  binary_reported: 409,
   payload_too_large: 413,
   unsupported_media_type: 415,
   rate_limited: 429,
@@ -411,6 +413,59 @@ function identity(
   const installId = matching(body, 'installId', UUID, '')
   const binaryVersion = str(body, 'binaryVersion', LIMITS.maxBinaryVersion, '')
   return { appId, platform, channel, installId, binaryVersion }
+}
+
+const HEX40 = /^[0-9a-f]{40}$/
+const MAX_BYTECODE_VERSION = 2 ** 31 - 1
+
+/**
+ * Validates a `POST /v1/dash/binaries` body, under the launch request's field rules (`identity`). Throws
+ * `ValidationError` naming the first bad field.
+ */
+export function parseRegisterBinary(body: unknown): RegisterBinaryRequest {
+  if (!isRecord(body)) throw new ValidationError('body must be an object')
+  const appId = matching(body, 'appId', SLUG, '')
+  const platform = body.platform
+  if (platform !== 'ios' && platform !== 'android') {
+    throw new ValidationError('platform must be "ios" or "android"')
+  }
+  const channel = matching(body, 'channel', SLUG, '')
+  const binaryVersion = str(body, 'binaryVersion', LIMITS.maxBinaryVersion, '')
+  const frameworkId = matching(body, 'frameworkId', HEX64, '')
+  const bundleSha256 = matching(body, 'bundleSha256', HEX64, '')
+  const framework = body.framework
+  if (!FRAMEWORKS.includes(framework as Framework)) {
+    throw new ValidationError(`framework must be one of ${FRAMEWORKS.join(', ')}`)
+  }
+  const engine = str(body, 'engine', 64, '')
+  if (!/^[\x20-\x7e]+$/.test(engine)) throw new ValidationError('engine must be printable characters')
+  const bytecodeVersion = body.bytecodeVersion
+  if (
+    typeof bytecodeVersion !== 'number' ||
+    !Number.isInteger(bytecodeVersion) ||
+    bytecodeVersion < 1 ||
+    bytecodeVersion > MAX_BYTECODE_VERSION
+  ) {
+    throw new ValidationError('bytecodeVersion must be an integer from 1 to 2^31 - 1')
+  }
+  if (typeof body.signedAnswers !== 'boolean') throw new ValidationError('signedAnswers must be true or false')
+  const commit = body.commit
+  if (commit !== null && (typeof commit !== 'string' || !(HEX40.test(commit) || HEX64.test(commit)))) {
+    throw new ValidationError('commit must be 40 or 64 lowercase hex characters, or null')
+  }
+  return {
+    appId,
+    platform,
+    frameworkId,
+    binaryVersion,
+    framework: framework as Framework,
+    engine,
+    bytecodeVersion,
+    bundleSha256,
+    signedAnswers: body.signedAnswers,
+    channel,
+    commit,
+  }
 }
 
 /** The release the device runs: a UUID, or null for the store build. */

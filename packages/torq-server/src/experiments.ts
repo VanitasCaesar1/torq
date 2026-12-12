@@ -207,20 +207,22 @@ async function minSeqWarning(db: D1Database, arms: ReleaseRow[]): Promise<string
   const highest = arms[arms.length - 1] as ReleaseRow
   const { results } = await db
     .prepare(
-      `SELECT binary_version, min_seq FROM binaries
+      `SELECT binary_version, min_seq, launched FROM binaries
        WHERE app_id = ? AND platform = ? AND framework_id = ? AND min_seq >= ? AND min_seq < ?
        ORDER BY first_seen, binary_version`,
     )
     .bind(lowest.app_id, lowest.platform, lowest.framework_id, lowest.seq, highest.seq)
-    .all<{ binary_version: string; min_seq: number }>()
+    .all<{ binary_version: string; min_seq: number; launched: number }>()
   if (results.length === 0) return null
   const list = (rows: ReleaseRow[]) => rows.map((r) => label(r.label)).join(' and ')
   return results
-    .map(({ binary_version, min_seq }) => {
+    .map(({ binary_version, min_seq, launched }) => {
       const missed = arms.filter((arm) => arm.seq <= min_seq)
       const reached = arms.filter((arm) => arm.seq > min_seq)
       const last = missed[missed.length - 1] as ReleaseRow
-      return `Store build ${binary_version} was first seen after ${label(last.label)} was published: its devices can get ${list(reached)} but not ${list(missed)}. The split check will show the skew.`
+      // A build not launched yet got its floor from a registration, not from a launch.
+      const when = launched === 1 ? 'first seen' : 'registered'
+      return `Store build ${binary_version} was ${when} after ${label(last.label)} was published: its devices can get ${list(reached)} but not ${list(missed)}. The split check will show the skew.`
     })
     .join(' ')
 }

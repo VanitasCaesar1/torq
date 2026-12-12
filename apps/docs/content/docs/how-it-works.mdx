@@ -79,7 +79,7 @@ A bundle is written to a temporary file and renamed into place, so a crash or po
 
 ### Launch request details
 
-The request carries `binaryVersion`: on iOS `CFBundleShortVersionString/CFBundleVersion`, on Android `versionName/versionCode`. The server records the first time it sees each binary version and never offers that binary a release created before then. The device sends its oldest 40 queued events and drops them once the server accepted them, or answered 400 or 413 (resending cannot help). On a network error or a 5xx it keeps them for the next launch. The server checks each event on its own, so an event type it does not know (from a newer SDK) is dropped, not refused.
+The request carries `binaryVersion`: on iOS `CFBundleShortVersionString/CFBundleVersion`, on Android `versionName/versionCode`. The server records when it first learns of each binary version, by a registration or by its first launch, and never offers that binary a release created before then. The device sends its oldest 40 queued events and drops them once the server accepted them, or answered 400 or 413 (resending cannot help). On a network error or a 5xx it keeps them for the next launch. The server checks each event on its own, so an event type it does not know (from a newer SDK) is dropped, not refused.
 
 ### Signed launch answers
 

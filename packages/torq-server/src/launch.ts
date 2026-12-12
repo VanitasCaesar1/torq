@@ -77,7 +77,9 @@ const COLUMNS = 'id, seq, manifest, signature, bundle_sha256, rollout_percent, l
 
 /**
  * The first read: the newest live (enabled, not paused) releases newer than the binary's `min_seq`. It names its
- * index, so SQLite can't fall back to an older plan that ignores `paused`. Exported for the plan test.
+ * index, so SQLite can't fall back to an older plan that ignores `paused`. The binary's `min_seq` may come from a
+ * registration (`torq binaries register`), so a build that has not launched yet already has its floor. Exported for the
+ * plan test.
  */
 export const NEWER_CANDIDATES_SQL = `SELECT ${COLUMNS} FROM releases INDEXED BY releases_target_v2
        WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND framework = ?
@@ -214,6 +216,24 @@ async function groupEvents(
 }
 
 /**
+ * Records a build's first launch. A new build is inserted with `min_seq` at the newest release `seq`, so it never gets
+ * older releases, and `launched` takes its default 1. `signed_answers` is 1 when that first request carried
+ * `statementSeq`, which only a binary with signed answers sends. `framework` is stored as the request sent it.
+ *
+ * A build `torq binaries register` recorded already has a row with `launched = 0`. Its first launch matches the
+ * conflict and the `WHERE` holds, so the row is updated once: it is now launched, `first_seen` becomes the launch time,
+ * and `signed_answers` comes from the request. `min_seq` is not in the `SET` list, because the floor taken at
+ * registration is what lets a release published after it reach the build. A launch of a known launched build matches
+ * the conflict, fails the `WHERE` and writes nothing, as `INSERT OR IGNORE` did, so a build is still written at most
+ * once. `WHERE true` keeps SQLite from reading `ON CONFLICT` as part of the `SELECT`. Exported for the cost test.
+ */
+export const BINARY_UPSERT_SQL = `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers, framework)
+  SELECT ?1, ?2, ?3, ?4, ?5, COALESCE(MAX(seq), 0), ?6, ?7 FROM releases WHERE true
+  ON CONFLICT (app_id, platform, framework_id, binary_version) DO UPDATE
+    SET launched = 1, first_seen = excluded.first_seen, signed_answers = excluded.signed_answers
+    WHERE binaries.launched = 0`
+
+/**
  * `dropped` counts events removed for naming an unknown release; the caller adds validation drops. With `keep` false the
  * events are not recorded and not accepted, and only the `binaries` row is written.
  */
@@ -228,18 +248,14 @@ async function recordEvents(
     dropped = grouped.dropped
     const { groups } = grouped
     const statements = [
-      // min_seq is the newest release seq when this binary version is first seen: it never gets older releases.
-      // signed_answers is 1 when that first request carried `statementSeq`, which only a binary with signed answers sends.
-      env.DB.prepare(
-        `INSERT OR IGNORE INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers)
-         SELECT ?, ?, ?, ?, ?, COALESCE(MAX(seq), 0), ? FROM releases`,
-      ).bind(
+      env.DB.prepare(BINARY_UPSERT_SQL).bind(
         req.appId,
         req.platform,
         req.frameworkId,
         req.binaryVersion,
         new Date().toISOString(),
         req.statementSeq === undefined ? 0 : 1,
+        req.framework ?? DEFAULT_FRAMEWORK,
       ),
       ...groups.map(([releaseId, day, event, reason, count]) =>
         env.DB.prepare(
