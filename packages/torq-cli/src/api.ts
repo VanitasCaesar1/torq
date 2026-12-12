@@ -6,6 +6,8 @@ import type {
   ChecksDryRunResponse,
   CreateAnnouncementRequest,
   CreateReleaseResponse,
+  DashBinariesResponse,
+  DashBinary,
   DashBinaryFrameworksResponse,
   DashAnnouncement,
   EndExperimentRequest,
@@ -298,11 +300,24 @@ export class BinariesApi {
     platform: Platform,
   ): Promise<DashBinaryFrameworksResponse['frameworks'] | null> {
     const params = new URLSearchParams({ appId, platform, group: 'framework' })
-    let body: Partial<DashBinaryFrameworksResponse> | null
+    const body = await this.read<Partial<DashBinaryFrameworksResponse>>(`/v1/dash/binaries?${params}`)
+    return Array.isArray(body?.frameworks) ? body.frameworks : null
+  }
+
+  /**
+   * `GET /v1/dash/binaries`: the newest 100 builds of the app and platform, each with its `framework` and, for a
+   * registered build, its `bytecodeVersion`, which the grouped read leaves out. Errors are `binaryFrameworks`'s. Null
+   * means the console answered without `binaries`.
+   */
+  async binaryRows(appId: string, platform: Platform): Promise<DashBinary[] | null> {
+    const params = new URLSearchParams({ appId, platform })
+    const body = await this.read<Partial<DashBinariesResponse>>(`/v1/dash/binaries?${params}`)
+    return Array.isArray(body?.binaries) ? body.binaries : null
+  }
+
+  private async read<T>(path: string): Promise<T | null> {
     try {
-      body = await this.call<Partial<DashBinaryFrameworksResponse> | null>(`/v1/dash/binaries?${params}`, {
-        signal: AbortSignal.timeout(10_000),
-      })
+      return await this.call<T | null>(path, { signal: AbortSignal.timeout(10_000) })
     } catch (error) {
       if (error instanceof HttpError) {
         if (error.status >= 500) throw new ConsoleUnreadableError(this.console, `the console answered ${error.status}`)
@@ -312,7 +327,6 @@ export class BinariesApi {
       if (error instanceof CliError) throw new ConsoleUnreadableError(this.console, error.message)
       throw error
     }
-    return Array.isArray(body?.frameworks) ? body.frameworks : null
   }
 }
 

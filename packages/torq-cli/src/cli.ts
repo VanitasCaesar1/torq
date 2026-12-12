@@ -1,5 +1,6 @@
 import { commandHelp, parseCommand, topLevelHelp } from './args'
 import { realBuildDeps, type BuildDeps } from './bundle/build'
+import { realRnBuildDeps, type RnBuildDeps } from './bundle/rn/build'
 import { runAnnounce } from './commands/announce'
 import { runBinaries } from './commands/binaries'
 import { runChecks } from './commands/checks'
@@ -33,6 +34,8 @@ declare const __TORQ_CLI_VERSION__: string | undefined
 
 export interface CliDeps {
   build: BuildDeps
+  /** The steps of a React Native publish: the fingerprint, Metro and hermesc. */
+  rnBuild: RnBuildDeps
   deploy: () => DeployDeps
   open: (url: string) => Promise<void>
   /** Runs wrangler, for the commands that change a Worker's secrets. */
@@ -41,6 +44,7 @@ export interface CliDeps {
 
 export const realCliDeps: CliDeps = {
   build: realBuildDeps,
+  rnBuild: realRnBuildDeps,
   deploy: () => ({ run: runWrangler, server: findServerFiles() }),
   open: openInBrowser,
   wrangler: runWrangler,
@@ -77,7 +81,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break
       case 'publish':
       case 'doctor':
-        return await runPublish(ctx, publishOptions(parsed), deps.build)
+        return await runPublish(ctx, publishOptions(parsed), deps.build, deps.rnBuild)
       case 'releases':
         await runReleases(ctx, parsed)
         break

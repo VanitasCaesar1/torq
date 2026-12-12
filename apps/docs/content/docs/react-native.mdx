@@ -3,7 +3,9 @@ title: React Native and Expo
 description: "The Expo setup of react-native-torq and its publicKeys, the fingerprint Torq computes for a React Native or Expo project, nativeSalt, and why to commit Podfile.lock."
 ---
 
-React Native publishing is not in this build of `torq` yet. What exists today is the fingerprint: the number an update has to match, which `torq doctor` prints for a React Native project, and `react-native-torq` with its Expo config plugin, which is not released yet.
+`torq publish` signs and publishes a JavaScript update for a React Native or Expo app. The fingerprint is the number an update has to match: `torq doctor` prints it, and the store builds report it. `react-native-torq` and its Expo config plugin are not released yet.
+
+Publish from the place and with the environment that make the store build, so the bundle is the one the build would embed: the same checkout, installed dependencies, `EXPO_PUBLIC_*` values and Node (22.11 or later; `NODE_BINARY` names another). In CI that means the job that runs `torq publish` gets the build profile's `env`. `torq doctor` checks the whole setup without publishing: the plugin or native edits, `hermesc`, the engine and `__torqClient`.
 
 ## Expo setup
 
@@ -93,6 +95,21 @@ Some native inputs no file in the checkout shows: a Gradle dependency resolved f
 ```json
 { "nativeSalt": "gradle-range-2" }
 ```
+
+## The bundle settings
+
+`torq publish` bundles with the command the store build runs. When your build changes its settings (another entry file, a Metro config, extra packager arguments, extra Hermes flags), say so in `torq.json`, per platform:
+
+```json
+{
+  "bundle": {
+    "ios": { "entryFile": "index.ios.js", "bundleConfig": "metro.release.js", "extraPackagerArgs": ["--max-workers", "2"] },
+    "android": { "hermesFlags": ["-O"] }
+  }
+}
+```
+
+`hermesFlags` replaces the optional flags of `hermesc` (React Native's `-O`), not the ones Torq needs. `torq doctor` warns when a build file sets one of these and `torq.json` does not.
 
 ## Commit Podfile.lock
 

@@ -2567,6 +2567,23 @@ Commit subject `CLI: publish React Native updates`. Uses BR PR 4, 5 and 6 and ER
     `docs/designs/labels-check-reports.md` (`--check`) (Modify): the notes in "Sections of earlier designs this
     amends".
 
+Note, 2026-12-12 (PR 7 as built). Deviations from the text above, each the smallest change that keeps its intent:
+
+*   `@expo/cli` is found with `createRequire(<expo>/package.json).resolve('@expo/cli')`, which is `build/src/index.js`.
+    `build/bin/cli` does not exist in SDK 58 and 59; this is what Expo's own Xcode phase resolves.
+*   The grouped `GET /v1/dash/binaries?group=framework` answer has no per-build framework or bytecode version, and PR 7
+    does not touch the server. `BinariesApi.binaryRows` reads the plain rows (newest 100) for React Native. The reach
+    filter to one framework applies to React Native only; NitroUI keeps the grouped read.
+*   The Expo entry file cannot be resolved by a pure function, so `RnBuildDeps` has an `entry` dep and `rnBundleCommand`
+    takes the resolved `entry`.
+*   `buildRnBundle` takes optional `identity` and `requireClient`, and returns `identity`, `hasClient`, `reportsFrames`,
+    `command` and `tmp` besides the spec's fields, so `doctor` prints them without a second build.
+*   `doctor` runs the checks leniently (no `torq.json` needed) and exits 1 with `N problem(s) with this React Native
+    setup; see above` when one fails. `init`, `doctor` and `pin` refusals carry the command's name as a prefix.
+*   The bundle-settings search (R13) skips comments in the Gradle files (`//`, `/* */`) and `#` lines in
+    `ios/.xcode.env`. The templates' `build.gradle` names `entryFile`, `bundleConfig`, `extraPackagerArgs` and
+    `hermesFlags` in commented-out examples, so a plain search warned four times on every fresh app.
+
 ### PR 8: `torq binaries register` for React Native builds
 
 Commit subject `CLI: register React Native store builds`. Uses BR PR 3 and 4.

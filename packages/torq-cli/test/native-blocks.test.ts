@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { rnCheckPhaseScript } from '../src/native-blocks'
+import { rnCheckPhaseScript, rnMainApplicationEdit, rnSceneDelegateEdit } from '../src/native-blocks'
 
 function run(env: Record<string, string>) {
   const proc = Bun.spawnSync(['sh', '-c', rnCheckPhaseScript()], {
@@ -42,4 +42,18 @@ test('the check phase passes a Debug build, and a product with the file in eithe
   } finally {
     rmSync(product, { recursive: true, force: true })
   }
+})
+
+test('the bare-app edits hold the lines the Expo plugin writes', async () => {
+  const plugin = await Bun.file(join(import.meta.dir, '../../react-native-torq/plugin/src/withTorq.ts')).text()
+  const scene = rnSceneDelegateEdit()
+  expect(scene).toContain('import ReactNativeTorqLoader')
+  expect(scene).toContain('override func bundleURL() -> URL? {')
+  expect(scene).toContain('#if !DEBUG\n    if let url = Torq.bundleURL() { return url }\n#endif')
+  expect(plugin).toContain("'    if let url = Torq.bundleURL() { return url }'")
+  const application = rnMainApplicationEdit()
+  expect(application).toContain('import com.margelo.nitro.torq.reactnative.Torq')
+  expect(application).toContain('jsBundleFilePath = Torq.jsBundleFile(applicationContext),')
+  expect(application).toContain('exceptionHandler = Torq::handleInstanceException,')
+  expect(plugin).toContain('Torq.jsBundleFile(applicationContext),')
 })

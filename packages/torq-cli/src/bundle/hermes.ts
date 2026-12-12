@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Platform } from 'torq-protocol'
 import { CliError } from '../errors'
 import { findPackageDir } from './resolve'
 
@@ -17,6 +19,47 @@ export function findHermesc(hermesDir: string): string {
   return join(dir, 'bin', 'hermesc')
 }
 
+/**
+ * R14's order for a React Native app: on iOS the Pods' `hermesc` when CocoaPods installed one, else the `hermesc` of the
+ * `hermes-compiler` package, found from `react-native`'s folder. That is React Native's own rule (`PathUtils.kt` and
+ * `react-native-xcode.sh`): `osx-bin` on macOS, `linux64-bin` on Linux x64.
+ */
+export function findRnHermesc(root: string, platform: Platform): string {
+  if (platform === 'ios') {
+    const pods = join(root, 'ios/Pods/hermes-engine/destroot/bin/hermesc')
+    if (existsSync(pods)) return pods
+  }
+  const bin =
+    process.platform === 'darwin'
+      ? 'osx-bin'
+      : process.platform === 'linux' && process.arch === 'x64'
+        ? 'linux64-bin'
+        : null
+  const reactNative = findPackageDir('react-native', root)
+  const dir = reactNative === null ? null : findPackageDir('hermes-compiler', reactNative)
+  const found = bin !== null && dir !== null ? join(dir, 'hermesc', bin, 'hermesc') : null
+  if (found !== null && existsSync(found)) return found
+  throw new CliError(
+    `hermes-compiler has no hermesc for ${process.platform}-${process.arch}. Torq publishes React Native apps from macOS or Linux x64.`,
+  )
+}
+
+/** The Hermes bytecode version `hermesc` writes: `HBC bytecode version: N` in the output of `hermesc -version`. */
+export async function hermescBytecodeVersion(hermesc: string): Promise<number> {
+  const child = Bun.spawn([hermesc, '-version'], { stdout: 'pipe', stderr: 'pipe' })
+  const [stdout, stderr, exit] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
+  const text = `${stdout}\n${stderr}`
+  const match = /HBC bytecode version:\s*(\d+)/.exec(text)
+  if (exit !== 0 || match === null) {
+    throw new CliError(`cannot read the bytecode version from \`${hermesc} -version\` (exit ${exit}):\n${text.trim()}`)
+  }
+  return Number(match[1])
+}
+
 /** What `compileBytecode` returns: the bytecode, and hermesc's own source map when one was asked for. */
 export interface Compiled {
   bytecode: Uint8Array<ArrayBuffer>
@@ -25,18 +68,20 @@ export interface Compiled {
 }
 
 /**
- * Compiles app code to Hermes bytecode with `hermesc`. With `sourceMap`, hermesc also writes `main.hbc.map`; the flag
- * leaves the bytecode itself unchanged.
+ * Compiles app code to Hermes bytecode with `hermesc`. `flags` default to NitroUI's. With `sourceMap`, hermesc also
+ * writes `main.hbc.map`: `-output-source-map` is added once when the flags lack it, and it leaves the bytecode itself
+ * unchanged.
  */
 export async function compileBytecode(
   hermescPath: string,
   code: string,
-  options: { sourceMap: boolean },
+  options: { sourceMap: boolean; flags?: readonly string[] },
 ): Promise<Compiled> {
   const dir = await mkdtemp(join(tmpdir(), 'torq-hermesc-'))
   try {
     await writeFile(join(dir, 'main.js'), code)
-    const flags = options.sourceMap ? [...HERMESC_FLAGS, '-output-source-map'] : HERMESC_FLAGS
+    const base = options.flags ?? HERMESC_FLAGS
+    const flags = options.sourceMap && !base.includes('-output-source-map') ? [...base, '-output-source-map'] : base
     const child = Bun.spawn([hermescPath, ...flags, '-out', 'main.hbc', 'main.js'], {
       cwd: dir,
       stdout: 'pipe',

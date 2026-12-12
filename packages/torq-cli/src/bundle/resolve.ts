@@ -11,7 +11,12 @@ export interface NitroUI {
 
 /** Directory of `<name>/package.json` found by walking up `node_modules` folders from `from`, as Node does. */
 export function findPackageDir(name: string, from: string): string | null {
-  let dir = realpathSync(from)
+  let dir: string
+  try {
+    dir = realpathSync(from)
+  } catch {
+    return null
+  }
   for (;;) {
     const candidate = join(dir, 'node_modules', name)
     if (existsSync(join(candidate, 'package.json'))) return realpathSync(candidate)

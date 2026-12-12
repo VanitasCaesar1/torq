@@ -263,6 +263,10 @@ see after a rollback is the old one, which is what they asked for.
 
 ### 2. `torq publish --check`
 
+Amended by [react-native.md](react-native.md): for a React Native project `--check` computes the fingerprint and compares
+the bytecode version of this machine's hermesc with the registered builds on it. It does not bundle. The exit codes are
+unchanged.
+
 Amended by [experiments.md](experiments.md): each platform entry gains `experiment`, and the text output names a running experiment; the exit codes are unchanged.
 
 Amended by [binary-registration.md](binary-registration.md): `ota` covers registered builds, with new keys, lines and

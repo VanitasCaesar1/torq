@@ -1,0 +1,413 @@
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { generateKeyPair, parseManifest, verifyManifest } from 'torq-protocol'
+import { ENGINE } from 'torq-rn-fingerprint'
+import { realRnBuildDeps } from '../src/bundle/rn/build'
+import { firstImport } from '../src/bundle/rn/setup'
+import { realCliDeps, runCli } from '../src/cli'
+import { git, makeRepo, removeAll, write } from '../../torq-rn-fingerprint/test/repo.mjs'
+import { makeContext } from './helpers'
+import {
+  ADMIN_TOKEN,
+  binaryRow,
+  fakeRnDeps,
+  frameworkEntry,
+  installTorqPackage,
+  makeRnApp,
+  RN_ID,
+  startFakeConsole,
+  type FakeConsole,
+} from './rn-helpers'
+
+let fake: FakeConsole
+beforeAll(() => {
+  fake = startFakeConsole()
+})
+afterAll(() => {
+  fake.stop()
+  removeAll()
+})
+afterEach(() => {
+  fake.frameworks.length = 0
+  fake.rows.length = 0
+  fake.reads.length = 0
+  fake.posted.length = 0
+  fake.maps.length = 0
+})
+
+interface Ran {
+  code: number
+  out: string[]
+  error: string
+}
+
+async function run(
+  root: string,
+  argv: string[],
+  deps = fakeRnDeps().deps,
+  env: Record<string, string> = { TORQ_ADMIN_TOKEN: ADMIN_TOKEN },
+): Promise<Ran> {
+  const { ctx, lines } = makeContext(root, env)
+  const errors = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const code = await runCli(argv, ctx, { ...realCliDeps, rnBuild: deps })
+    return { code, out: lines, error: errors.mock.calls.flat().join('\n') }
+  } finally {
+    errors.mockRestore()
+  }
+}
+
+/** An app that has been through `torq init` and `torq deploy`: keys, a server and a console. */
+async function deployedApp(
+  options: { expo?: boolean; torq?: Record<string, unknown>; engine?: string | null } = {},
+): Promise<string> {
+  const root = await makeRnApp({ server: fake.url, console: fake.url, ...options.torq }, { expo: options.expo })
+  const keys = await generateKeyPair()
+  await Bun.write(join(root, '.torq/private-key.pem'), keys.privatePem)
+  await Bun.write(join(root, '.torq/public-key.txt'), `${keys.keyId}:${keys.publicSpkiBase64}\n`)
+  await installTorqPackage(root, options.engine === undefined ? ENGINE : options.engine)
+  return root
+}
+
+describe('publish --check', () => {
+  test('exits without bundling or compiling, and exits 0 for a reported fingerprint', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { deps, calls } = fakeRnDeps()
+    const { code, out } = await run(await deployedApp(), ['publish', '--check', '--platform', 'ios'], deps)
+    expect(code).toBe(0)
+    expect(out).toEqual(['Checking ios', `ios: can ship as an update (framework id ${RN_ID} reported since 1 Dec)`])
+    expect(calls.fingerprint).toHaveLength(1)
+    expect(calls.bundle).toHaveLength(0)
+    expect(calls.compile).toHaveLength(0)
+  })
+
+  test('exits 10 for a fingerprint no build has, with the other platform not asked for', async () => {
+    fake.frameworks.push(frameworkEntry('d'.repeat(64)))
+    const { deps, calls } = fakeRnDeps()
+    const { code, out } = await run(await deployedApp(), ['publish', '--check', '--platform', 'android'], deps)
+    expect(code).toBe(10)
+    expect(out.join('\n')).toContain(`android: needs a store build (no device has reported framework id ${RN_ID})`)
+    expect(calls.bundle).toHaveLength(0)
+  })
+
+  test('--json keeps its keys', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { code, out } = await run(await deployedApp(), ['publish', '--check', '--json', '--platform', 'ios'])
+    expect(code).toBe(0)
+    expect(JSON.parse(out[0] as string)).toMatchObject({
+      result: 'ota',
+      platforms: [{ platform: 'ios', ota: true, frameworkId: RN_ID, source: 'reported' }],
+      error: null,
+    })
+  })
+})
+
+describe('the reach report', () => {
+  test("lists only the ids of this project's framework", async () => {
+    const other = 'e'.repeat(64)
+    const nitro = 'f'.repeat(64)
+    fake.frameworks.push(
+      frameworkEntry(RN_ID),
+      frameworkEntry(other, { versions: ['1.0.0/1'] }),
+      frameworkEntry(nitro, { versions: ['0.9.0/9'] }),
+    )
+    fake.rows.push(
+      binaryRow(RN_ID),
+      binaryRow(other, { framework: 'react-native', binaryVersion: '1.0.0/1' }),
+      binaryRow(nitro, { framework: 'nitro-ui', binaryVersion: '0.9.0/9' }),
+    )
+    const { out } = await run(await deployedApp(), ['publish', '--check', '--platform', 'ios'])
+    const report = out.find((line) => line.includes("won't get this update"))
+    expect(report).toBe("ios: builds on other framework ids won't get this update: eeee… (1.0.0/1)")
+  })
+
+  test('an id the rows do not show stays in the report', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID), frameworkEntry('e'.repeat(64)))
+    const { out } = await run(await deployedApp(), ['publish', '--check', '--platform', 'ios'])
+    expect(out.join('\n')).toContain('eeee…')
+  })
+})
+
+describe('publish', () => {
+  test('publishes a signed React Native release, with its map', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const root = await deployedApp()
+    const { deps, calls } = fakeRnDeps()
+    const { code, out } = await run(root, ['publish', '--platform', 'ios', '--message', 'Fix the cart'], deps)
+    expect(code).toBe(0)
+    expect(out.join('\n')).toMatch(/Published ios release v1 \(.+\) on channel production, rollout 100%/)
+    expect(fake.posted).toHaveLength(1)
+    const [posted] = fake.posted as [(typeof fake.posted)[number]]
+    const manifest = parseManifest(posted.manifest)
+    expect(manifest).toMatchObject({
+      framework: 'react-native',
+      frameworkId: RN_ID,
+      platform: 'ios',
+      requires: { classes: [], images: [], fonts: [] },
+    })
+    expect(manifest).not.toHaveProperty('assets')
+    const spki = (await Bun.file(join(root, '.torq/public-key.txt')).text()).trim().split(':')[1] as string
+    expect(await verifyManifest(posted.manifest, posted.signature, spki)).toBe(true)
+    // The compiler got the banner and React Native's flags plus -g0, and the map was stored before the release.
+    expect(calls.compile[0]?.code.startsWith(`globalThis.__torqUpdateId="${manifest.id}";\n`)).toBe(true)
+    expect(calls.compile[0]?.options.flags).toEqual(['-emit-binary', '-max-diagnostic-width=80', '-O', '-g0'])
+    expect(calls.bundle[0]?.env.NODE_ENV).toBe('production')
+    expect(fake.maps.map((m) => m.id)).toEqual([manifest.id])
+  })
+
+  test('refuses a fingerprint no device or registered build has, as NitroUI does', async () => {
+    const { code, error } = await run(await deployedApp(), ['publish', '--platform', 'ios'])
+    expect(code).toBe(1)
+    expect(error).toContain('no device has reported this framework id')
+    expect(fake.posted).toHaveLength(0)
+  })
+
+  test('publishes nothing for a bundle without __torqClient', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { deps } = fakeRnDeps({ bundleCode: 'console.log(1)' })
+    const { code, error } = await run(await deployedApp(), ['publish', '--platform', 'ios'], deps)
+    expect(code).toBe(1)
+    expect(error).toContain("The bundle has no __torqClient: import 'react-native-torq' in the app's entry file")
+    expect(fake.posted).toHaveLength(0)
+  })
+
+  test('removes what the bundle command wrote when it is done', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { deps, calls } = fakeRnDeps()
+    await run(await deployedApp(), ['publish', '--platform', 'ios'], deps)
+    expect(existsSync(calls.bundle[0]?.tmp as string)).toBe(false)
+  })
+})
+
+describe('doctor', () => {
+  test('prints the fingerprint, hermesc, the bundle command, the client and the engine check, and exits 0', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const root = await deployedApp()
+    const { code, out } = await run(root, ['doctor', '--platform', 'ios'])
+    expect(code).toBe(0)
+    const text = out.join('\n')
+    expect(out).toContain(`ios: fingerprint ${RN_ID}`)
+    expect(out).toContain(`ios: engine ${ENGINE}`)
+    expect(out).toContain('ios: 0 sources')
+    expect(out).toContain('ios: hermesc /fake/hermesc (Hermes bytecode version 96)')
+    expect(out).toContain('ios: bundle settings: template defaults')
+    expect(text).toMatch(/ios: bundle command: node .*react-native\/scripts\/bundle\.js --platform ios --dev false/)
+    expect(text).toContain('<tmp>/main.js')
+    expect(out).toContain('ios: __torqClient: found')
+    expect(out).toContain(`ios: engine check: ok (react-native-torq names ${ENGINE})`)
+    expect(fake.posted).toHaveLength(0)
+  })
+
+  test('a problem is printed and fails it: no __torqClient, an engine mismatch, no hermesc', async () => {
+    const root = await deployedApp({ engine: 'expo-fingerprint@0.21.0+torq0' })
+    const { deps } = fakeRnDeps({
+      bundleCode: 'console.log(1)',
+      findHermesc: () => {
+        throw new Error('hermes-compiler has no hermesc for win32-x64.')
+      },
+    })
+    const first = await run(root, ['doctor', '--platform', 'ios'], deps)
+    expect(first.code).toBe(1)
+    expect(first.out.join('\n')).toContain('ios: hermesc: hermes-compiler has no hermesc for win32-x64.')
+    expect(first.out.join('\n')).toContain('ios: engine check: FAILED.')
+    expect(first.error).toContain('2 problem(s) with this React Native setup; see above')
+    const second = await run(await deployedApp(), ['doctor', '--platform', 'ios'], fakeRnDeps({ bundleCode: 'x' }).deps)
+    expect(second.code).toBe(1)
+    expect(second.out.join('\n')).toContain(
+      "ios: __torqClient: NOT FOUND. Import 'react-native-torq' in the app's entry file.",
+    )
+  })
+
+  test('refuses a project with another update system, word for word', async () => {
+    const root = await deployedApp()
+    await write(
+      root,
+      'package.json',
+      JSON.stringify({ dependencies: { 'react-native': '0.89.0', 'expo-updates': '1.0.0' } }),
+    )
+    const { code, error, out } = await run(root, ['doctor'])
+    expect(code).toBe(1)
+    expect(error).toContain(
+      'torq doctor: this project uses expo-updates. Remove it first: two update systems would both choose the bundle.',
+    )
+    expect(out).toEqual([])
+  })
+
+  describe('the bundle settings warning', () => {
+    const WORDS = ['entryFile', 'ENTRY_FILE', 'bundleConfig', 'extraPackagerArgs', 'hermesFlags'] as const
+    const FILES = [
+      ['android/app/build.gradle', 'react { entryFile = file("index.js") }'],
+      ['ios/App.xcodeproj/project.pbxproj', 'shellScript = "export WORD=1";'],
+      ['ios/.xcode.env', 'export WORD=1'],
+    ] as const
+
+    for (const word of WORDS) {
+      test(`${word} in a build file, with no bundle block in torq.json`, async () => {
+        for (const [file, text] of FILES) {
+          const root = await deployedApp()
+          await mkdir(join(root, file, '..'), { recursive: true })
+          await writeFile(join(root, file), text.replace('WORD', word).replace('entryFile', word))
+          const { code, out } = await run(root, ['doctor', '--platform', 'android'])
+          expect(code).toBe(0)
+          expect(out.join('\n')).toContain(`warning: ${file} mentions ${word}, and torq.json has no "bundle" block.`)
+        }
+      })
+    }
+
+    test('no warning with a bundle block, or without the words', async () => {
+      const withBlock = await deployedApp({ torq: { bundle: { android: { entryFile: 'index.js' } } } })
+      await mkdir(join(withBlock, 'android/app'), { recursive: true })
+      await writeFile(join(withBlock, 'android/app/build.gradle'), 'entryFile = "index.js"')
+      expect((await run(withBlock, ['doctor', '--platform', 'android'])).out.join('\n')).not.toContain('mentions')
+      const plain = await deployedApp()
+      await mkdir(join(plain, 'android/app'), { recursive: true })
+      await writeFile(join(plain, 'android/app/build.gradle'), 'apply plugin: "com.android.application"')
+      expect((await run(plain, ['doctor', '--platform', 'android'])).out.join('\n')).not.toContain('mentions')
+    })
+
+    test("no warning for the words in comments, as the templates' build.gradle has them", async () => {
+      const root = await deployedApp()
+      await mkdir(join(root, 'android/app'), { recursive: true })
+      await mkdir(join(root, 'ios'), { recursive: true })
+      await writeFile(
+        join(root, 'android/app/build.gradle'),
+        [
+          'react {',
+          '    // entryFile = file("../js/MyApplication.android.js")',
+          '    /* bundleConfig = file(../rn-cli.config.js)',
+          '       extraPackagerArgs = [] */',
+          '    //   hermesFlags = ["-O", "-output-source-map"]',
+          '}',
+        ].join('\n'),
+      )
+      await writeFile(
+        join(root, 'ios/.xcode.env'),
+        '# export ENTRY_FILE=index.js\nexport NODE_BINARY=$(command -v node)',
+      )
+      expect((await run(root, ['doctor', '--platform', 'android'])).out.join('\n')).not.toContain('mentions')
+    })
+  })
+
+  test('the first import, the Podfile.lock and the setup checks', async () => {
+    const root = await deployedApp()
+    await writeFile(join(root, 'index.js'), "import './App'\nimport 'react-native-torq'\n")
+    await mkdir(join(root, 'ios/App'), { recursive: true })
+    await writeFile(join(root, 'ios/Podfile'), '')
+    await writeFile(join(root, 'ios/App/AppDelegate.swift'), 'class A {}')
+    const { out } = await run(root, ['doctor', '--platform', 'ios'])
+    const text = out.join('\n')
+    expect(text).toContain(
+      "is not 'react-native-torq'. Headless error reports and the rejection tracker need it first.",
+    )
+    expect(text).toContain('warning: ios/Podfile.lock is not tracked.')
+    expect(text).toContain('warning: no Swift file under ios/ calls Torq.bundleURL()')
+    await writeFile(join(root, 'ios/App/AppDelegate.swift'), 'if let url = Torq.bundleURL() { return url }')
+    await writeFile(join(root, 'index.js'), "// the entry\nimport 'react-native-torq'\nimport './App'\n")
+    const again = (await run(root, ['doctor', '--platform', 'ios'])).out.join('\n')
+    expect(again).not.toContain('Torq.bundleURL()')
+    expect(again).not.toContain("is not 'react-native-torq'")
+  })
+
+  test('firstImport reads the first import past comments, and require', () => {
+    expect(firstImport("/* a */\n// b\nimport 'react-native-torq'\nimport 'x'")).toBe('react-native-torq')
+    expect(firstImport("import { a } from './a'\nimport 'react-native-torq'")).toBe('./a')
+    expect(firstImport("require('react-native-torq')")).toBe('react-native-torq')
+    expect(firstImport('const a = 1')).toBeNull()
+  })
+})
+
+/** The fixture repositories hold real React Native and Expo packages, so these run the real fingerprint. */
+describe('doctor on a project the fingerprint reads', () => {
+  const realFingerprint = () => ({ ...fakeRnDeps().deps, fingerprint: realRnBuildDeps.fingerprint })
+
+  test('prints the fingerprint, the engine and the source count for each platform, and exits 0', async () => {
+    const app = makeRepo('expo-59-cng')
+    const { code, out } = await run(app, ['doctor'], realFingerprint())
+    expect(code).toBe(0)
+    const ios = out.find((line) => line.startsWith('ios: fingerprint '))
+    const android = out.find((line) => line.startsWith('android: fingerprint '))
+    expect(ios).toMatch(/^ios: fingerprint [0-9a-f]{64}$/)
+    expect(android).toMatch(/^android: fingerprint [0-9a-f]{64}$/)
+    expect(ios?.slice(-64)).not.toBe(android?.slice(-64))
+    expect(out.filter((line) => /^(ios|android): engine [^c]/.test(line))).toEqual([
+      `ios: engine ${ENGINE}`,
+      `android: engine ${ENGINE}`,
+    ])
+    expect(out.filter((line) => /^(ios|android): \d+ sources$/.test(line))).toHaveLength(2)
+    // An Expo app that does not list the plugin is told.
+    expect(out.join('\n')).toContain('warning: "react-native-torq" is not in the Expo config\'s plugins')
+  })
+
+  test('--platform limits it to one platform', async () => {
+    const app = makeRepo('expo-59-cng')
+    const { code, out } = await run(app, ['doctor', '--platform', 'android'], realFingerprint())
+    expect(code).toBe(0)
+    expect(out.filter((line) => line.startsWith('ios:'))).toEqual([])
+    expect(out.filter((line) => line.startsWith('android:')).length).toBeGreaterThanOrEqual(3)
+  })
+
+  test('the plugin in the Expo config clears the setup warning', async () => {
+    const app = makeRepo('expo-59-cng')
+    const config = JSON.parse(await Bun.file(join(app, 'app.json')).text()) as { expo: Record<string, unknown> }
+    config.expo.plugins = ['react-native-torq']
+    write(app, 'app.json', JSON.stringify(config))
+    // Expo resolves a plugin it is told of, so the package has to be there.
+    write(
+      app,
+      'node_modules/react-native-torq/package.json',
+      JSON.stringify({ name: 'react-native-torq', main: 'app.plugin.js', torq: { fingerprintEngine: ENGINE } }),
+    )
+    write(app, 'node_modules/react-native-torq/app.plugin.js', 'module.exports = (config) => config')
+    const { code, out } = await run(app, ['doctor', '--platform', 'ios'], realFingerprint())
+    expect(code).toBe(0)
+    expect(out.join('\n')).not.toContain('is not in the Expo config')
+    expect(out.join('\n')).not.toContain('could not be read')
+  })
+
+  test('works from a folder inside the app and reads nativeSalt from torq.json', async () => {
+    const app = makeRepo('expo-59-cng')
+    const idOf = async () => {
+      const { code, out } = await run(join(app, 'src'), ['doctor', '--platform', 'ios'], realFingerprint())
+      expect(code).toBe(0)
+      return out.find((line) => line.startsWith('ios: fingerprint '))
+    }
+    write(app, 'src/x.js', '')
+    const plain = await idOf()
+    write(
+      app,
+      'torq.json',
+      JSON.stringify({ appId: 'x', channel: 'production', server: null, workerName: 'w', nativeSalt: 'one' }),
+    )
+    const salted = await idOf()
+    expect(salted).not.toBe(plain)
+    write(
+      app,
+      'torq.json',
+      JSON.stringify({ appId: 'x', channel: 'production', server: null, workerName: 'w', nativeSalt: 'two' }),
+    )
+    expect(await idOf()).not.toBe(salted)
+  })
+
+  test('names the platform and the fix when the fingerprint cannot see native packages', async () => {
+    const app = makeRepo('bare-089', { autolinking: null })
+    const { code, error, out } = await run(app, ['doctor', '--platform', 'ios'], realFingerprint())
+    expect(code).toBe(1)
+    expect(error).toMatch(/ios: the fingerprint has no .*npx react-native config/)
+    expect(out).toEqual(['Building ios'])
+  })
+
+  test('the Podfile.lock warning for a bare app whose lock file git does not track', async () => {
+    const app = makeRepo('bare-089')
+    const before = await run(app, ['doctor', '--platform', 'ios'], realFingerprint())
+    expect(before.out.join('\n')).toContain('warning: ios/Podfile.lock is not tracked.')
+    write(app, 'ios/Podfile.lock', 'PODS: []\n')
+    expect((await run(app, ['doctor', '--platform', 'ios'], realFingerprint())).out.join('\n')).toContain(
+      'warning: ios/Podfile.lock is not tracked.',
+    )
+    git(app, 'add', 'ios/Podfile.lock')
+    const after = await run(app, ['doctor', '--platform', 'ios'], realFingerprint())
+    expect(after.out.join('\n')).not.toContain('Podfile.lock is not tracked')
+  })
+})
