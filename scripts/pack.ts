@@ -56,6 +56,8 @@ const MUST_HAVE: Record<string, string[]> = {
     'package/ios/HybridTorq.swift',
     'package/ios/loader/core/TorqStore.swift',
     'package/nitrogen/generated/ios/ReactNativeTorq+autolinking.rb',
+    'package/app.plugin.js',
+    'package/plugin/build/withTorq.js',
   ],
   'torq-cli': [
     'package/package.json',

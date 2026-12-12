@@ -102,7 +102,9 @@ gains the R9 and R19 sentences.
     `AppDelegate.swift`, change the superclass of `MainActivity`, wrap the root
     component in `<TorqProvider>`, paste one generated config block into
     `Info.plist` and one into `AndroidManifest.xml`, and run `torq init` and
-    `torq deploy`.
+    `torq deploy`. A React Native app with Expo adds `react-native-torq` and
+    its config plugin to `app.json` and runs `expo prebuild`; one without Expo
+    makes the same edits by hand.
 *   `torq publish` builds, signs and uploads an update for iOS and Android from
     macOS on Apple Silicon or Linux x64, in one command.
 *   A device downloads a published update on one launch and runs it from the
