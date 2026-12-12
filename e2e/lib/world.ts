@@ -10,8 +10,12 @@ import {
   signStatement,
   statementText,
   type EndExperimentResponse,
+  formatDwell,
   type Experiment,
   type Manifest,
+  type PutRampRequest,
+  type Ramp,
+  type RampsResponse,
   type Release,
 } from 'torq-protocol'
 import { buildCwd } from '../../packages/torq-cli/src/bundle/build'
@@ -43,6 +47,13 @@ const PATCH_FOR = {
   resume: { enabled: true },
 } as const
 
+/** What a ramp's publish sets besides its steps: the dwell and the launches a step needs. */
+export interface RampPlan {
+  dwellMinutes: number
+  minSample: number
+  message?: string
+}
+
 export interface World {
   readonly mode: 'cli' | 'synthetic'
   readonly appId: string
@@ -59,6 +70,14 @@ export interface World {
   rollbackTo(platform: Platform, id: string): Promise<void>
   rollbackEmbedded(platform: Platform): Promise<void>
   rollout(id: string, change: RolloutChange): Promise<void>
+  /** Publishes at the ramp's first step with the ramp set: `torq publish --ramp`, or its `PUT` in a synthetic run. */
+  publishWithRamp(platform: Platform, steps: number[], plan: RampPlan): Promise<string>
+  /** The release's ramp as the console holds it. */
+  ramp(platform: Platform, id: string): Promise<Ramp>
+  /** Resumes a held ramp: unpauses the release and starts the step again. */
+  resumeRamp(id: string): Promise<void>
+  /** Runs the console Worker's cron trigger once, with the clock at `at`. Throws on a server that can't. */
+  runCron(at: Date): Promise<void>
   /** Starts an experiment on two or three stopped releases; returns it as the server holds it. */
   startExperiment(platform: Platform, name: string, arms: string[], percent: number): Promise<Experiment>
   /** Ends a running experiment: with a winner (a release id) or with none. */
@@ -103,6 +122,19 @@ abstract class HttpWorld {
   async insights(platform: Platform): Promise<InsightRow[]> {
     const query = new URLSearchParams({ appId: this.appId, platform, channel: this.channel, days: '90' })
     return (await adminJson<{ rows: InsightRow[] }>(this.server, `/v1/admin/insights?${query}`)).rows
+  }
+
+  async ramp(platform: Platform, id: string): Promise<Ramp> {
+    const query = new URLSearchParams({ appId: this.appId, platform, channel: this.channel, releases: id })
+    const found = (await adminJson<RampsResponse>(this.server, `/v1/dash/ramps?${query}`)).ramps[0]
+    if (!found) throw new Error(`release ${id} has no ramp`)
+    return found
+  }
+
+  async runCron(at: Date): Promise<void> {
+    if (!this.server.runCron)
+      throw new Error(`the ${this.server.target} target cannot run the cron trigger at a set time`)
+    await this.server.runCron(at)
   }
 }
 
@@ -299,6 +331,20 @@ export class CliWorld extends HttpWorld implements World {
     return id
   }
 
+  async publishWithRamp(platform: Platform, steps: number[], plan: RampPlan): Promise<string> {
+    const args = ['publish', '--platform', platform, '--ramp', steps.join(',')]
+    args.push('--dwell', formatDwell(plan.dwellMinutes), '--min-launches', String(plan.minSample))
+    if (plan.message) args.push('--message', plan.message)
+    const out = (await this.mustTorq(args)).stdout
+    const id = /Published \w+ release (?:v\d+ \()?([0-9a-f-]{36})/.exec(out)?.[1]
+    if (!id) throw new Error(`torq publish printed no release id:\n${out}`)
+    return id
+  }
+
+  async resumeRamp(id: string): Promise<void> {
+    await this.mustTorq(['rollout', id, '--resume-ramp'])
+  }
+
   /** A release's label as `torq releases` prints it (`v13`), to name it in rollout and rollback. */
   async labelRef(platform: Platform, id: string): Promise<string> {
     const table = (await this.mustTorq(['releases', '--platform', platform, '--limit', '100'])).stdout
@@ -492,5 +538,22 @@ export class SyntheticWorld extends HttpWorld implements World {
   async rollout(id: string, change: RolloutChange): Promise<void> {
     const body = typeof change === 'object' ? { rolloutPercent: change.percent } : PATCH_FOR[change]
     await this.patch(id, body)
+  }
+  async publishWithRamp(platform: Platform, steps: number[], plan: RampPlan): Promise<string> {
+    const id = await this.publish(platform, { rollout: steps[0] as number, message: plan.message })
+    const body: PutRampRequest = { steps, dwellMinutes: plan.dwellMinutes, minSample: plan.minSample }
+    await adminJson(this.server, `/v1/dash/releases/${id}/ramp`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    return id
+  }
+  async resumeRamp(id: string): Promise<void> {
+    await adminJson(this.server, `/v1/dash/releases/${id}/ramp/resume`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
   }
 }
