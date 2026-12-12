@@ -44,7 +44,8 @@ func handle(_ request: [String: Any]) throws -> Any {
       binaryKey: request["binaryKey"] as! String,
       embeddedBytecodeVersion: { version }, hasFont: { fonts.contains($0) }, today: { today },
       newUUID: { UUID().uuidString.lowercased() },
-      nowMs: { Int64(Date().timeIntervalSince1970 * 1000) })
+      nowMs: { Int64(Date().timeIntervalSince1970 * 1000) },
+      framework: request["framework"] as? String ?? "nitro-ui")
     store = TorqStore(environment: environment)
     return true
   case "verify":
@@ -62,12 +63,13 @@ func handle(_ request: [String: Any]) throws -> Any {
   }
   guard let store else { throw NSError(domain: "torq-device", code: 1, userInfo: [NSLocalizedDescriptionKey: "not initialised"]) }
   switch request["op"] as! String {
-  case "beginLaunch": return store.beginLaunch() as Any? ?? NSNull()
+  case "beginLaunch": return store.beginLaunch(counted: request["counted"] as? Bool ?? true) as Any? ?? NSNull()
+  case "countLaunch": return store.countLaunch()
   case "loadFailed": return store.loadFailed(request["id"] as! String) as Any? ?? NSNull()
   case "markHealthy":
-    store.markHealthy(ranUpdateId: string(request["ranUpdateId"]), frameworkId: request["frameworkId"] as! String)
-    return NSNull()
-  case "reportFailure": store.reportFailure(reason: request["reason"] as! String); return NSNull()
+    // The answer is whether the state was saved: false during a load that shows no screen (R9).
+    return store.markHealthy(ranUpdateId: string(request["ranUpdateId"]), frameworkId: request["frameworkId"] as! String)
+  case "reportFailure": return store.reportFailure(reason: request["reason"] as! String)
   case "rejectUpdate":
     store.rejectUpdate(manifest: request["manifest"] as! String, reason: request["reason"] as! String)
     return NSNull()

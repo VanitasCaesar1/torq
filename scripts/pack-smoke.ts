@@ -5,7 +5,7 @@
  * Nothing is published; a local `wrangler dev` server stands in for the user's Worker.
  *
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
- *                             [--framework nitro-ui|react-native] [--expo 58|59]
+ *                             [--framework nitro-ui|react-native] [--expo 58|59] [--rn 0.88]
  *
  * With `--framework react-native` it installs `react-native-torq` and `torq-cli` into a fresh React Native 0.89 app (the
  * community template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve.
@@ -26,6 +26,10 @@
  * `--native` then builds what prebuild wrote, with no client-setup edit of the script's own (react-native.md, "PR 6").
  * With `--native ios`, the identity resource of each Release build must hold the framework id that `torq doctor`
  * printed just before it.
+ *
+ * With `--rn 0.88` (React Native only, not with `--expo`) the app is the community template of React Native 0.88
+ * (`@react-native-community/template@0.88.2`), the oldest version `react-native-torq` supports, instead of 0.89
+ * (react-native.md, "PR 11"). Everything else is the same.
  *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
@@ -53,6 +57,7 @@ const { values } = parseArgs({
     native: { type: 'string' },
     framework: { type: 'string', default: 'nitro-ui' },
     expo: { type: 'string' },
+    rn: { type: 'string' },
   },
 })
 const FRAMEWORK = values.framework
@@ -61,6 +66,10 @@ if (FRAMEWORK !== 'nitro-ui' && FRAMEWORK !== 'react-native')
 const EXPO = values.expo
 if (EXPO !== undefined && EXPO !== '58' && EXPO !== '59') throw new Error('--expo must be 58 or 59')
 if (EXPO !== undefined && FRAMEWORK !== 'react-native') throw new Error('--expo needs --framework react-native')
+const RN = values.rn
+if (RN !== undefined && RN !== '0.88') throw new Error('--rn must be 0.88')
+if (RN !== undefined && FRAMEWORK !== 'react-native') throw new Error('--rn needs --framework react-native')
+if (RN !== undefined && EXPO !== undefined) throw new Error('--rn and --expo cannot be used together')
 const NATIVE = values.native
 if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
@@ -268,7 +277,9 @@ async function reactNativeSmoke(
   await sh('npm pack the template', [
     'npm',
     'pack',
-    expo ? `expo-template-bare-minimum@${EXPO_TEMPLATES[expo]}` : '@react-native-community/template@0.89.0',
+    expo
+      ? `expo-template-bare-minimum@${EXPO_TEMPLATES[expo]}`
+      : `@react-native-community/template@${RN === '0.88' ? '0.88.2' : '0.89.0'}`,
     '--pack-destination',
     templates,
   ])

@@ -1,0 +1,623 @@
+/**
+ * Builds the React Native device proof (react-native.md, section 12) and prints the steps to run it by hand.
+ *
+ *   bun scripts/rn-device-proof.ts --platform ios|android [--work <dir>] [--port <n>] [--rebuild] [--abi <abi>]
+ *
+ * It builds the proof app: the React Native 0.89 community template with the packed `react-native-torq` and `torq-cli`,
+ * a legacy native module of its own, `CrashNow` (it aborts the process; React Native 0.89 loads it through its interop
+ * layer), and on Android a `HeadlessJsTaskService`, `TorqProofTaskService`, that starts a foreground service so a
+ * headless launch can be started from `adb`. It starts the local server (`e2e/lib/server.ts`: `wrangler dev --local`),
+ * certifies the app, registers the build, and publishes six releases, each one stopped, so the steps turn one on at a
+ * time: `ok`, `throw-on-render`, `crash-on-load`, `throw-at-3s`, `reject-at-start` and `throw-in-task`. Then it prints
+ * the steps and keeps the server running until you stop it with Ctrl-C. It boots no simulator or emulator and installs
+ * nothing on one; the steps do.
+ *
+ * `--work` (default `<tmp>/torq-rn-proof-<platform>`) holds the app, the packed tarballs and the build. Run again with
+ * the same `--work` to start the server again and publish the six releases again without building: the server's data
+ * is made new each time, so the app is certified and registered again. `--rebuild` starts from the template.
+ * `proof.env` in the work folder holds the admin token of the local server; the steps `source` it, nothing prints it.
+ *
+ * The iOS path needs Xcode, CocoaPods and a Ruby with `bundle` (put a newer Ruby first on `PATH`). The Android path
+ * needs JDK 17 and the Android SDK, and builds a Release APK for one ABI (`arm64-v8a`, which an emulator on an Apple
+ * silicon Mac runs; pass `--abi x86_64` for an Intel one).
+ */
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import type { TorqConfig } from '../packages/torq-cli/src/config'
+import { androidManifestBlock, infoPlistBlock, rnCheckPhaseScript } from '../packages/torq-cli/src/native-blocks'
+
+const REPO = resolve(import.meta.dir, '..')
+const { values } = parseArgs({
+  options: {
+    platform: { type: 'string' },
+    work: { type: 'string' },
+    port: { type: 'string', default: '8799' },
+    abi: { type: 'string', default: 'arm64-v8a' },
+    rebuild: { type: 'boolean' },
+  },
+})
+const PLATFORM = values.platform
+if (PLATFORM !== 'ios' && PLATFORM !== 'android') throw new Error('--platform must be ios or android')
+const PORT = Number(values.port)
+if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) throw new Error('--port must be a port from 1024 to 65535')
+const WORK = resolve(values.work ?? join(tmpdir(), `torq-rn-proof-${PLATFORM}`))
+process.env.TORQ_E2E_WORK = join(WORK, 'server-work') // e2e/lib/paths.ts reads it when it is imported below.
+const { startServer } = await import('../e2e/lib/server')
+
+const LOGS = join(WORK, 'logs')
+const PACKS = join(WORK, 'packs')
+const APP = join(WORK, 'app')
+const DERIVED = join(WORK, 'DerivedData')
+const BUILT = join(WORK, 'built.json')
+const ENV_FILE = join(WORK, 'proof.env')
+const SERVER_URL = `http://127.0.0.1:${PORT}`
+const APPLICATION_ID = 'com.helloworld'
+const BUNDLE_ID = 'org.reactjs.native.example.HelloWorld'
+const VARIANTS = ['ok', 'throw-on-render', 'crash-on-load', 'throw-at-3s', 'reject-at-start', 'throw-in-task'] as const
+let step = 0
+
+async function sh(
+  label: string,
+  cmd: string[],
+  options: { cwd?: string; env?: Record<string, string> } = {},
+): Promise<string> {
+  step += 1
+  const log = join(LOGS, `${String(step).padStart(2, '0')}-${label.replace(/[^a-z0-9]+/gi, '-')}.log`)
+  const proc = Bun.spawn(cmd, {
+    cwd: options.cwd,
+    env: { ...process.env, ...options.env },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+  const code = await proc.exited
+  await writeFile(log, `$ ${cmd.join(' ')}\n${stdout}\n${stderr}\n[exit ${code}]\n`)
+  if (code !== 0) {
+    console.error(`FAIL ${label} (exit ${code}), log ${log}\n${(stdout + stderr).slice(-2000)}`)
+    throw new Error(`${label} failed`)
+  }
+  console.log(`ok   ${label}`)
+  return stdout + stderr
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`assertion failed: ${message}`)
+}
+
+async function edit(path: string, change: (text: string) => string): Promise<void> {
+  const before = await readFile(path, 'utf8')
+  const after = change(before)
+  assert(after !== before, `the edit changed ${path}`)
+  await writeFile(path, after)
+}
+
+async function find(glob: string, cwd = APP): Promise<string> {
+  const hit = (await Array.fromAsync(new Bun.Glob(glob).scan(cwd)))[0]
+  assert(hit, `${glob} exists in ${cwd}`)
+  return hit
+}
+
+const torqBin = join(APP, 'node_modules/.bin/torq')
+const behaviorFile = join(APP, 'proof-behavior.ts')
+const writeBehavior = (name: string) =>
+  writeFile(
+    behaviorFile,
+    `// Rewritten by scripts/rn-device-proof.ts before each build and publish.\nexport const behavior: string = '${name}'\n`,
+  )
+
+/** The proof app's JavaScript: it shows the running update and does what `proof-behavior.ts` names. */
+const APP_TSX = `import React from 'react'
+import { AppRegistry, Button, NativeModules, StyleSheet, Text, View } from 'react-native'
+import { Torq, TorqProvider, useTorq } from 'react-native-torq'
+import { behavior } from './proof-behavior'
+
+// What each release does. Everything here runs when the bundle evaluates, or later, inside the health window.
+if (behavior === 'crash-on-load') NativeModules.CrashNow?.crashNow()
+if (behavior === 'reject-at-start') void Promise.reject(new Error('torq proof: unhandled rejection at start'))
+if (behavior === 'throw-at-3s') {
+  setTimeout(() => {
+    throw new Error('torq proof: throw at 3 s')
+  }, 3000)
+}
+
+// A headless task (Android: \`TorqProofTaskService\`). An error from a timer reaches the global handler, as an
+// uncaught error in background code does; a rejected task would only reach \`console.error\`.
+AppRegistry.registerHeadlessTask('TorqProofTask', () => async () => {
+  if (behavior === 'throw-in-task') {
+    setTimeout(() => {
+      throw new Error('torq proof: throw in a headless task')
+    }, 0)
+  }
+  await new Promise((resolve) => setTimeout(resolve, 3000))
+})
+
+function Screen() {
+  if (behavior === 'throw-on-render') throw new Error('torq proof: throw on render')
+  const torq = useTorq()
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>Torq proof: {behavior}</Text>
+      <Text testID="update-id" style={styles.line}>
+        __torqUpdateId: {String(globalThis.__torqUpdateId ?? 'embedded')}
+      </Text>
+      <Text style={styles.line}>status: {torq.status}</Text>
+      <Text style={styles.line}>pending update: {torq.pendingUpdate === null ? 'none' : 'staged'}</Text>
+      <Button title="Torq.checkForUpdate()" onPress={() => void Torq.checkForUpdate()} />
+      <Button title="Torq.reload()" onPress={() => Torq.reload()} />
+    </View>
+  )
+}
+
+export default function App() {
+  return (
+    <TorqProvider>
+      <Screen />
+    </TorqProvider>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
+  title: { fontSize: 22, fontWeight: '600' },
+  line: { fontSize: 15 },
+})
+`
+
+const CRASH_NOW_M = `#import <React/RCTBridgeModule.h>
+
+// A legacy native module with no TurboModule spec, which React Native 0.89 loads through its interop layer. It ends the
+// process the way a native crash does, so the proof can see an update that kills the app while its bundle evaluates.
+@interface CrashNow : NSObject <RCTBridgeModule>
+@end
+
+@implementation CrashNow
+RCT_EXPORT_MODULE()
+RCT_EXPORT_METHOD(crashNow)
+{
+  abort();
+}
+@end
+`
+
+const CRASH_NOW_KT = `package com.helloworld
+
+import android.os.Process
+import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.uimanager.ViewManager
+
+// A legacy native module with no TurboModule spec, which React Native 0.89 loads through its interop layer. It ends the
+// process the way a native crash does.
+class CrashNowModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+  override fun getName() = "CrashNow"
+
+  @ReactMethod
+  fun crashNow() {
+    Process.killProcess(Process.myPid())
+  }
+}
+
+class CrashNowPackage : ReactPackage {
+  override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(CrashNowModule(context))
+
+  override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
+}
+`
+
+const PROOF_SERVICE_KT = `package com.helloworld
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Notification
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import com.facebook.react.HeadlessJsTaskService
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+
+// Starts the app headless, the way a push handler or a background library does: a foreground service that runs the
+// JavaScript task \`TorqProofTask\` with no activity. Start it with
+//   adb shell am start-foreground-service -n ${APPLICATION_ID}/.TorqProofTaskService
+class TorqProofTaskService : HeadlessJsTaskService() {
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val manager = getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel("torq-proof", "Torq proof", NotificationManager.IMPORTANCE_LOW))
+    val notification = Notification.Builder(this, "torq-proof").setContentTitle("Torq proof task").setSmallIcon(android.R.drawable.ic_dialog_info).build()
+    if (Build.VERSION.SDK_INT >= 29) {
+      startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    } else {
+      startForeground(1, notification)
+    }
+    return super.onStartCommand(intent, flags, startId)
+  }
+
+  override fun getTaskConfig(intent: Intent?): HeadlessJsTaskConfig? =
+    HeadlessJsTaskConfig("TorqProofTask", Arguments.createMap(), 10000, true)
+}
+`
+
+async function commitAll(message: string): Promise<void> {
+  const git = (label: string, ...args: string[]) =>
+    sh(`git ${label}`, ['git', '-c', 'user.name=torq', '-c', 'user.email=torq@example.com', ...args], { cwd: APP })
+  if (!existsSync(join(APP, '.git'))) await git('init', 'init', '--quiet', '-b', 'main')
+  await git('add', 'add', '-A')
+  await git('commit', 'commit', '--quiet', '--allow-empty', '-m', message)
+}
+
+/** The app as the template has it, with the packed packages, the proof's JavaScript and `torq init` done. */
+async function createApp(): Promise<void> {
+  await rm(APP, { recursive: true, force: true })
+  await sh('pack the packages', ['bun', join(REPO, 'scripts/pack.ts'), '--out', PACKS])
+  const tarballs = await readdir(PACKS)
+  const tarball = (prefix: string) => {
+    const hit = tarballs.find((file) => file.startsWith(`${prefix}-`) && file.endsWith('.tgz'))
+    assert(hit, `${prefix} tarball in ${PACKS}`)
+    return join(PACKS, hit)
+  }
+  const templates = join(WORK, 'template')
+  await rm(templates, { recursive: true, force: true })
+  await mkdir(templates, { recursive: true })
+  await sh('npm pack the template', [
+    'npm',
+    'pack',
+    '@react-native-community/template@0.89.0',
+    '--pack-destination',
+    templates,
+  ])
+  const archive = (await readdir(templates)).find((file) => file.endsWith('.tgz'))
+  assert(archive, 'the template tarball was downloaded')
+  await sh('unpack the template', ['tar', '-xzf', join(templates, archive), '-C', templates])
+  await mkdir(APP, { recursive: true })
+  await sh('copy template/', ['cp', '-R', `${join(templates, 'package/template')}/.`, APP])
+  // npm does not pack dot files; `react-native init` renames these.
+  await rename(join(APP, '_gitignore'), join(APP, '.gitignore'))
+  if (existsSync(join(APP, 'ios/_xcode.env'))) await rename(join(APP, 'ios/_xcode.env'), join(APP, 'ios/.xcode.env'))
+
+  await sh('npm install', ['npm', 'install', '--no-audit', '--no-fund'], { cwd: APP })
+  await sh(
+    'npm install react-native-torq tarball',
+    ['npm', 'install', '--no-audit', '--no-fund', tarball('react-native-torq'), 'react-native-nitro-modules@0.37.2'],
+    { cwd: APP },
+  )
+  await sh(
+    'npm install torq-cli tarball',
+    ['npm', 'install', '--no-audit', '--no-fund', '--save-dev', tarball('torq-cli')],
+    { cwd: APP },
+  )
+
+  // The proof's JavaScript. `react-native-torq` is first in \`index.js\`, so its error capture is in place before the app runs.
+  await writeFile(join(APP, 'App.tsx'), APP_TSX)
+  await writeBehavior('embedded')
+  await edit(join(APP, 'index.js'), (text) => `import 'react-native-torq';\n${text}`)
+
+  await sh('torq init', [torqBin, 'init'], { cwd: APP })
+  const config = await readConfig()
+  assert(config.framework === 'react-native', 'torq init wrote framework react-native')
+  await writeConfig({ ...config, server: SERVER_URL, console: SERVER_URL })
+}
+
+const readConfig = async () => JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as TorqConfig
+const writeConfig = (config: TorqConfig) => writeFile(join(APP, 'torq.json'), `${JSON.stringify(config, null, 2)}\n`)
+
+/** The native config block `torq deploy` prints, then the client setup of react-native.md (sections 4 and 5), then the build. */
+async function buildApp(local: { serverKey: string; token: string }): Promise<string> {
+  // The block needs the minimum statement sequence `torq keys certify` writes, so certify first.
+  const env = { TORQ_ADMIN_TOKEN: local.token }
+  await writeFile(join(APP, '.torq/server-key.pub'), `${local.serverKey}\n`)
+  await sh('torq keys certify', [torqBin, 'keys', 'certify'], { cwd: APP, env })
+  const config = await readConfig()
+  const keys = (await readFile(join(APP, '.torq/public-key.txt'), 'utf8'))
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+  return PLATFORM === 'ios' ? await buildIos(config, keys, env) : await buildAndroid(config, keys, env)
+}
+
+async function buildIos(config: TorqConfig, keys: string[], env: Record<string, string>): Promise<string> {
+  const ios = join(APP, 'ios')
+  const gems = { BUNDLE_PATH: join(WORK, 'gems'), BUNDLE_GEMFILE: join(APP, 'Gemfile') }
+  const block = infoPlistBlock(config, SERVER_URL, keys)
+  await edit(join(ios, 'HelloWorld/Info.plist'), (text) => {
+    const end = text.lastIndexOf('</dict>')
+    return `${text.slice(0, end)}${block}\n${text.slice(end)}`
+  })
+  await edit(join(ios, 'HelloWorld/SceneDelegate.swift'), (text) =>
+    text
+      .replace('import React\n', 'import React\nimport ReactNativeTorqLoader\n')
+      .replace(
+        '    Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
+        '    Torq.bundleURL() ?? Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
+      ),
+  )
+  await writeFile(join(ios, 'HelloWorld/CrashNow.m'), CRASH_NOW_M)
+  const checkScript = join(WORK, 'torq-check-phase.sh')
+  await writeFile(checkScript, rnCheckPhaseScript())
+  await sh('bundle install', ['bundle', 'install'], { cwd: APP, env: gems })
+  await sh('bundle exec pod install', ['bundle', 'exec', 'pod', 'install'], { cwd: ios, env: gems })
+  // The check phase goes in after `pod install`, so it is the last phase of the app target; CrashNow.m joins its sources.
+  await sh(
+    'xcodeproj edit',
+    [
+      'bundle',
+      'exec',
+      'ruby',
+      '-e',
+      `
+      require 'xcodeproj'
+      project = Xcodeproj::Project.open(File.join(ARGV[0], 'HelloWorld.xcodeproj'))
+      target = project.targets.find { |t| t.name == 'HelloWorld' }
+      target.add_file_references([project.main_group.new_file('HelloWorld/CrashNow.m')])
+      phase = target.new_shell_script_build_phase('Torq: check identity resource')
+      phase.shell_script = File.read(ARGV[1])
+      project.save
+    `,
+      ios,
+      checkScript,
+    ],
+    { cwd: APP, env: gems },
+  )
+  await commitAll('the proof app, as built')
+  await rm(DERIVED, { recursive: true, force: true })
+  await sh(
+    'xcodebuild Release iphonesimulator',
+    [
+      'xcodebuild',
+      '-workspace',
+      'ios/HelloWorld.xcworkspace',
+      '-scheme',
+      'HelloWorld',
+      '-configuration',
+      'Release',
+      '-sdk',
+      'iphonesimulator',
+      '-derivedDataPath',
+      DERIVED,
+      'ARCHS=arm64',
+      'ONLY_ACTIVE_ARCH=YES',
+    ],
+    { cwd: APP, env: { ...gems, ...env } },
+  )
+  const product = join(DERIVED, 'Build/Products/Release-iphonesimulator/HelloWorld.app')
+  assert(existsSync(product), `the build made ${product}`)
+  return product
+}
+
+async function buildAndroid(config: TorqConfig, keys: string[], env: Record<string, string>): Promise<string> {
+  const block = androidManifestBlock(config, SERVER_URL, keys)
+  const manifest = join(APP, 'android/app/src/main/AndroidManifest.xml')
+  await edit(manifest, (text) =>
+    text
+      // The local server speaks plain HTTP, over `adb reverse`.
+      .replace('android:usesCleartextTraffic="${usesCleartextTraffic}"', 'android:usesCleartextTraffic="true"')
+      .replace(
+        '<uses-permission android:name="android.permission.INTERNET" />',
+        [
+          '<uses-permission android:name="android.permission.INTERNET" />',
+          '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+          '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />',
+          // HeadlessJsTaskService holds a wake lock while the task runs.
+          '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+        ].join('\n'),
+      )
+      .replace(
+        /(<application[^>]*>)/,
+        `$1\n${block
+          .split('\n')
+          .map((line) => `      ${line}`)
+          .join(
+            '\n',
+          )}\n      <service android:name=".TorqProofTaskService" android:exported="true" android:foregroundServiceType="dataSync" />`,
+      ),
+  )
+  const application = await find('android/app/src/main/java/**/MainApplication.kt')
+  const folder = join(APP, application, '..')
+  await writeFile(join(folder, 'CrashNow.kt'), CRASH_NOW_KT)
+  await writeFile(join(folder, 'TorqProofTaskService.kt'), PROOF_SERVICE_KT)
+  await edit(join(APP, application), (text) =>
+    text
+      .replace(
+        'import android.app.Application\n',
+        'import android.app.Application\nimport com.margelo.nitro.torq.reactnative.Torq\n',
+      )
+      .replace(
+        /( *)context = applicationContext,\n/,
+        '$1context = applicationContext,\n$1jsBundleFilePath = Torq.jsBundleFile(applicationContext),\n$1exceptionHandler = Torq::handleInstanceException,\n',
+      )
+      .replace('// add(MyReactNativePackage())', 'add(CrashNowPackage())'),
+  )
+  await commitAll('the proof app, as built')
+  await sh('gradlew assembleRelease', ['./gradlew', 'assembleRelease', `-PreactNativeArchitectures=${values.abi}`], {
+    cwd: join(APP, 'android'),
+    env,
+  })
+  const apk = join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
+  assert(existsSync(apk), 'the release APK exists')
+  const listing = await sh('list the APK', ['unzip', '-Z1', apk])
+  assert(listing.split('\n').includes('assets/torq-binary.json'), 'the APK holds assets/torq-binary.json')
+  return apk
+}
+
+interface Published {
+  name: string
+  id: string
+  label: string
+}
+
+/** Registers the build, then publishes each variant stopped. The first run's embedded bundle is what `register` compares. */
+async function publishVariants(env: Record<string, string>, product: string): Promise<Published[]> {
+  await writeBehavior('embedded')
+  const register = async (extra: string[]) =>
+    sh(
+      `torq binaries register${extra.length > 0 ? ' (parity skipped)' : ''}`,
+      [torqBin, 'binaries', 'register', product, ...extra],
+      {
+        cwd: APP,
+        env,
+      },
+    )
+  await register([]).catch(async () => {
+    console.error('NOTE: register refused the build; registering again with --skip-bundle-parity to go on')
+    await register(['--skip-bundle-parity'])
+  })
+  const published: Published[] = []
+  for (const name of VARIANTS) {
+    await writeBehavior(name)
+    const out = await sh(
+      `torq publish ${name}`,
+      [torqBin, 'publish', '--platform', PLATFORM as string, '--stopped', '--message', `proof: ${name}`],
+      { cwd: APP, env },
+    )
+    const found = /Published \w+ release (?:v(\d+) \()?([0-9a-f-]{36})/.exec(out)
+    assert(found?.[2], `torq publish printed a release id for ${name}:\n${out}`)
+    published.push({ name, id: found[2], label: found[1] ? `v${found[1]}` : found[2] })
+  }
+  await writeBehavior('embedded')
+  return published
+}
+
+function steps(published: Published[], product: string): string[] {
+  const rel = (name: string) => published.find((p) => p.name === name) as Published
+  const torq = `cd ${APP} && source ${ENV_FILE} && ./node_modules/.bin/torq`
+  // A release published `--stopped` keeps the 1% it was stored with, so turning it on also raises it to every device.
+  const enable = (name: string) =>
+    `${torq} rollout ${rel(name).label} --platform ${PLATFORM} --resume && ./node_modules/.bin/torq rollout ${rel(name).label} --platform ${PLATFORM} --percent 100`
+  const disable = (name: string) => `${torq} rollout ${rel(name).label} --platform ${PLATFORM} --stop`
+  const errors = (name: string) => `${torq} insights --platform ${PLATFORM} --release ${rel(name).label} --errors`
+  const events = (name: string) => `${torq} insights --platform ${PLATFORM} --release ${rel(name).label}`
+  const out: string[] = []
+  const say = (...lines: string[]) => out.push(...lines)
+  say(
+    `Releases (all stopped; each step turns one on and, when it is done, stops it again):`,
+    ...published.map((p) => `  ${p.label.padEnd(5)} ${p.id}  ${p.name}`),
+    '',
+    'Every command below is run in a shell of your own. `source proof.env` sets TORQ_ADMIN_TOKEN; nothing prints it.',
+    '',
+  )
+  if (PLATFORM === 'ios') {
+    say(
+      `iOS Simulator, one Release run. Product: ${product}`,
+      '  Setup: pick one simulator you own, then',
+      `    xcrun simctl install <udid> ${product}`,
+      `    xcrun simctl spawn <udid> log stream --level info --predicate 'subsystem == "dev.torq"'    # keep it open`,
+      `    xcrun simctl launch <udid> ${BUNDLE_ID}`,
+      '    xcrun simctl terminate <udid> ' + BUNDLE_ID + '    # to end a launch',
+      '',
+      '  1. Cold start. Launch the app. The log shows one line',
+      '       counted=true scenes=<n> sceneConnecting=<bool> applicationState=<state>',
+      '     Write down whether the connecting scene was among the connected scenes, and the application state at the load.',
+      '     The screen shows "__torqUpdateId: embedded".',
+      '',
+      '  2. An update applies on the next launch, and Torq.reload() applies a staged one in place.',
+      `       ${enable('ok')}`,
+      '     Launch the app (it stages the update), terminate it, launch it again: the screen shows the update id of',
+      `     ${rel('ok').id}. Wait 5 seconds so its window passes.`,
+      `       ${events('ok')}      # applied, active`,
+      '',
+      '  3. An update that throws on render is rolled back in place and never offered again (JavaScript crash).',
+      `       ${enable('throw-on-render')}`,
+      '     Launch the app (it stages the update, the screen still shows the `ok` id), then tap "Torq.reload()". The update',
+      '     runs, throws on render and the app returns to the `ok` bundle in the same process (no relaunch). Launch again:',
+      '     the update is not offered again.',
+      `       ${errors('throw-on-render')}`,
+      '     The js_error event carries frames of the form `address at <file>:1:<offset>`, from bytecode version 99 (R15).',
+      `       ${disable('throw-on-render')}`,
+      '',
+      '  4. An update that calls crashNow() while its bundle evaluates is rolled back after one launch with not_marked (native crash).',
+      `       ${enable('crash-on-load')}`,
+      '     Launch the app (stages), terminate it, launch it (the process aborts while the bundle evaluates), launch again:',
+      '     the app runs the `ok` bundle.',
+      `       ${events('crash-on-load')}      # failed with reason not_marked, once`,
+      `       ${disable('crash-on-load')}`,
+      '',
+      '  5. An unhandled rejection arrives as a js_error event, and the update is confirmed (R19).',
+      `       ${enable('reject-at-start')}`,
+      '     Launch the app (stages), terminate it, launch it, wait 6 seconds. The update stays.',
+      `       ${errors('reject-at-start')}      # a js_error event`,
+      `       ${events('reject-at-start')}      # applied, and no failed event`,
+      `       ${disable('reject-at-start')}`,
+    )
+  } else {
+    say(
+      `Android emulator, one run on its own, a Release APK. Product: ${product}`,
+      '  Setup: pick one emulator you own (adb -s <serial> for each command), then',
+      `    adb reverse tcp:${PORT} tcp:${PORT}`,
+      `    adb install -r ${product}`,
+      `    adb logcat -s Torq:I Torq:W Torq:E ReactNativeJS:V    # keep it open`,
+      `    adb shell am start -n ${APPLICATION_ID}/.MainActivity`,
+      `    adb shell am force-stop ${APPLICATION_ID}    # to end a launch`,
+      '',
+      '  1. A headless launch that throws, then a UI launch.',
+      `       ${enable('throw-in-task')}`,
+      '     Launch the app once (it stages the update) and stop it. Then start the headless service:',
+      `       adb shell am start-foreground-service -n ${APPLICATION_ID}/.TorqProofTaskService`,
+      "     The log shows `counted=false activity=none`, then the error, which React Native's own handler turns into the",
+      '     end of the process (Android may restart the service once). Stop it, then launch the app (the UI launch counts),',
+      '     wait 6 seconds and launch it again. The queued js_error events arrive, and the update is kept and confirmed:',
+      `       adb shell am stopservice -n ${APPLICATION_ID}/.TorqProofTaskService; adb shell am force-stop ${APPLICATION_ID}`,
+      `       ${errors('throw-in-task')}      # js_error events with frames, from the headless launch`,
+      `       ${events('throw-in-task')}      # applied, and no failed event`,
+      `       ${disable('throw-in-task')}`,
+      '',
+      '  2. The background-rollback case: the app goes home at 2 s and the update throws at 3 s.',
+      `       ${enable('throw-at-3s')}`,
+      '     Launch the app (stages) and stop it. Then, in one line:',
+      `       adb shell am start -n ${APPLICATION_ID}/.MainActivity && sleep 2 && adb shell input keyevent KEYCODE_HOME`,
+      `     Wait 5 seconds. Where Android freezes a background process (Android 16 does), the timer has not run and`,
+      `     \`adb shell pidof ${APPLICATION_ID}\` still prints a pid; elsewhere the process is gone and was not relaunched.`,
+      '     Launch the app: where it was frozen, the update throws now and the app restarts once; either way it ends on',
+      '     the previous bundle (the screen shows "Torq proof: embedded" or the `ok` id).',
+      `       ${events('throw-at-3s')}      # failed with reason js_error, once`,
+      `       ${disable('throw-at-3s')}`,
+    )
+  }
+  say(
+    '',
+    `Left for the record: \`${torq} releases --platform ${PLATFORM}\` lists the releases; Ctrl-C in this terminal stops the local server.`,
+    'To start the server again and publish the six releases again without building, run this script again with the same --work.',
+    '',
+    'PR 11 labels this run "simulator, not a phone" (iOS) or "emulator, not a phone" (Android). Not run on a device: Expo apps,',
+    'iOS headless launches, phones.',
+  )
+  return out
+}
+
+await rm(LOGS, { recursive: true, force: true })
+await mkdir(LOGS, { recursive: true })
+await mkdir(WORK, { recursive: true })
+
+// The app's `torq.json` names this port, so the server has to come up on it.
+const local = await startServer({ port: PORT })
+let product: string
+try {
+  const built = existsSync(BUILT) && !values.rebuild
+  if (built) {
+    product = (JSON.parse(await readFile(BUILT, 'utf8')) as { product: string }).product
+    assert(existsSync(product), `the build ${product} is still there; run with --rebuild to make it again`)
+    // The server is new, so it needs the app's statement again (the build's own floor is lower, which is fine).
+    await writeFile(join(APP, '.torq/server-key.pub'), `${local.serverKey}\n`)
+    await sh('torq keys certify', [torqBin, 'keys', 'certify'], { cwd: APP, env: { TORQ_ADMIN_TOKEN: local.token } })
+  } else {
+    await createApp()
+    product = await buildApp(local)
+    await writeFile(BUILT, `${JSON.stringify({ platform: PLATFORM, product }, null, 2)}\n`)
+  }
+  await writeFile(ENV_FILE, `export TORQ_ADMIN_TOKEN=${local.token}\n`)
+  await chmod(ENV_FILE, 0o600)
+  const published = await publishVariants({ TORQ_ADMIN_TOKEN: local.token }, product)
+  console.log(`\nThe local server is ${SERVER_URL} (wrangler dev --local). The proof app is ${product}.\n`)
+  console.log(steps(published, product).join('\n'))
+  console.log('\nServer running. Ctrl-C to stop it.')
+  await new Promise<void>((done) => {
+    process.once('SIGINT', done)
+    process.once('SIGTERM', done)
+  })
+} finally {
+  await local.stop()
+}
+process.exit(0)

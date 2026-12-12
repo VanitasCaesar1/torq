@@ -7,6 +7,7 @@ import {
   type FeedbackResult,
 } from '../../packages/nitro-ui-torq/src/feedback'
 import stacks from '../../packages/torq-protocol/test/vectors/stacks.json'
+import { encodeFrames, framesOf } from '../../packages/nitro-ui-torq/src/errorFrames'
 import { readInstallReport, resetInstallReportMemory } from '../../packages/nitro-ui-torq/src/installReport'
 import { createFeedbackRepliesStore, type FeedbackRepliesStore } from '../../packages/nitro-ui-torq/src/feedbackReplies'
 import {
@@ -40,10 +41,23 @@ export type Behavior =
   | 'report_error'
   /** Native loaded the update but the JavaScript that runs does not carry its id. */
   | 'hook_miss'
+  /**
+   * React Native: the update throws only in a launch that shows no screen (a background task, a push handler), and is
+   * fine in a UI launch. A headless launch reports the error and never fails the update (R9).
+   */
+  | 'headless'
+  /** The update kills the process while its bundle evaluates (`CrashNow`): no JavaScript runs, on either platform. */
+  | 'native_fatal'
 
 export interface DeviceOptions {
   kind: DeviceKind
   platform: 'ios' | 'android'
+  /**
+   * The SDK this phone runs. `react-native` is a React Native app: its framework id is a fingerprint, its launches
+   * can show no screen (R9), and its native module answers whether `markHealthy` and `reportFailure` saved. Default
+   * `nitro-ui`.
+   */
+  framework?: 'nitro-ui' | 'react-native'
   server: string
   appId: string
   channel: string
@@ -118,6 +132,8 @@ export class Device {
   private running: string | undefined
   private reloads = 0
   private lastLoaded: string | undefined
+  /** True from a headless cold launch until `showScreen()` counts it. */
+  private uncounted = false
 
   constructor(readonly options: DeviceOptions) {
     this.bridge = new NativeBridge(options.kind)
@@ -199,6 +215,14 @@ export class Device {
     return JSON.parse(this.bridge.call('getSentFeedback') as string)
   }
 
+  private get isReactNative(): boolean {
+    return this.options.framework === 'react-native'
+  }
+
+  private get framework(): 'nitro-ui' | 'react-native' {
+    return this.options.framework ?? 'nitro-ui'
+  }
+
   private native(): TorqNative {
     const call = (op: string, args: Record<string, unknown>) => this.bridge.call(op, args)
     const fonts = new Set(this.options.fonts ?? [])
@@ -222,11 +246,14 @@ export class Device {
       ...v2,
       ...reports,
       getState: () => this.bridge.call('getState'),
+      // A React Native module answers whether the state was saved; NitroUI's answers nothing, which reads as saved.
       markHealthy: (ran, frameworkId) => {
-        call('markHealthy', { ranUpdateId: ran ?? null, frameworkId })
+        const saved = call('markHealthy', { ranUpdateId: ran ?? null, frameworkId }) as boolean
+        return this.isReactNative ? saved : undefined
       },
       reportFailure: (reason) => {
-        call('reportFailure', { reason })
+        const saved = call('reportFailure', { reason }) as boolean
+        return this.isReactNative ? saved : undefined
       },
       rejectUpdate: (manifest, reason) => {
         call('rejectUpdate', { manifest, reason })
@@ -290,21 +317,59 @@ export class Device {
         minStatementSeq: options.minStatementSeq ?? 0,
       },
       binaryKey: this.binaryKey,
+      framework: this.framework,
       hermesVersion: options.hermesVersion,
       fonts: options.fonts ?? [],
       today: this.today,
     })
   }
 
-  /** A fresh process: the store reads state.json from disk, then the platform loads a bundle. */
-  async coldLaunch(opts: { check?: boolean; healthy?: boolean } = {}): Promise<LaunchOutcome> {
+  /**
+   * A fresh process: the store reads state.json from disk, then the platform loads a bundle.
+   * `headless` (React Native): a launch that shows no screen, such as a push or a `HeadlessJsTaskService`. It begins
+   * uncounted and mounts no provider, so there is no health window and no launch check; errors go out as `js_error`
+   * events. `showScreen()` is the screen appearing later in the same process.
+   */
+  async coldLaunch(opts: { check?: boolean; healthy?: boolean; headless?: boolean } = {}): Promise<LaunchOutcome> {
     // A new process has a new JavaScript runtime: what it kept in memory is gone.
     resetInstallReportMemory()
     this.initStore()
     this.reloads = 0
-    const loaded = this.load()
+    this.uncounted = opts.headless === true
+    if (this.uncounted && !this.isReactNative) throw new Error('only a React Native app has headless launches')
+    const loaded = this.load(!this.uncounted)
     if (loaded === 'crashed') return { ran: undefined, crashed: true, actions: [], reloads: 0 }
+    if (this.uncounted) {
+      this.runHeadlessTask()
+      return { ran: this.running, crashed: false, actions: [], reloads: 0 }
+    }
     return await this.session(opts)
+  }
+
+  /**
+   * A screen appears in a headless process (React Native): `countLaunch()` counts the load, then the provider mounts
+   * and the health window runs as in a UI launch.
+   */
+  async showScreen(opts: { check?: boolean; healthy?: boolean } = {}): Promise<LaunchOutcome & { counted: boolean }> {
+    if (!this.uncounted) throw new Error('no headless launch is running: cold launch with headless first')
+    const counted = this.bridge.countLaunch()
+    this.uncounted = false
+    return { ...(await this.session(opts)), counted }
+  }
+
+  /** What a headless runtime does with an update that throws in background code: reports it, with frames. */
+  private runHeadlessTask(): void {
+    const behavior = this.lastLoaded ? (this.behaviors.get(this.lastLoaded) ?? 'ok') : 'ok'
+    if (behavior !== 'headless' && behavior !== 'js_error') return
+    // No health gate is connected, so the global handler only reports (react-native.md, section 6).
+    const error = new Error('boom')
+    error.stack = this.errorStack ?? stacks[0]?.stack
+    const frames = this.running === undefined ? [] : framesOf(error, 'main.hbc')
+    this.bridge.call('reportEvent', {
+      json: JSON.stringify(
+        frames.length === 0 ? { event: 'js_error' } : { event: 'js_error', reason: encodeFrames(frames) },
+      ),
+    })
   }
 
   /** The app comes to the foreground again in the same process: another update check, no reload. */
@@ -315,11 +380,12 @@ export class Device {
   }
 
   /** Mirrors TorqLoader (iOS) and TorqActivity (Android): beginLaunch, and the iOS load-error fallback. */
-  private load(): 'ok' | 'crashed' {
-    let file: string | null = this.bridge.call('beginLaunch')
+  private load(counted = true): 'ok' | 'crashed' {
+    let file: string | null = this.bridge.beginLaunch(counted)
     while (file) {
       const id = file.split('/')[1] as string
       const behavior = this.behaviors.get(id) ?? 'ok'
+      if (behavior === 'native_fatal') return 'crashed'
       if (behavior !== 'startup_throw') {
         this.lastLoaded = id
         this.running = behavior === 'hook_miss' ? undefined : id
@@ -342,7 +408,7 @@ export class Device {
       native,
       runningUpdateId: this.running,
       frameworkId: this.options.frameworkId,
-      framework: 'nitro-ui',
+      framework: this.framework,
       reload: () => {
         reloadRequested = true
       },
@@ -364,6 +430,7 @@ export class Device {
     this.store.setStarted(this.gate)
     this.gate.onCommit()
     const behavior = this.lastLoaded ? (this.behaviors.get(this.lastLoaded) ?? 'ok') : 'ok'
+    // A `headless` update throws only in a launch with no screen: this is a UI launch.
     if (behavior === 'js_error') {
       // A Hermes error: its stack is the first case of the shared vectors (or `errorStack`), frames in `main.hbc`.
       const error = new Error('boom')
@@ -422,7 +489,7 @@ export class Device {
     return {
       native: this.native(),
       frameworkId: this.options.frameworkId,
-      framework: 'nitro-ui',
+      framework: this.framework,
       hasHybridClass: (key) => this.options.classes.includes(key),
       hasImage: (name) => this.options.images.includes(name),
       fetch: async (url, init) => {
