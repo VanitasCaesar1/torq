@@ -50,7 +50,9 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   the framework id, for its own app id, platform and channel.
 - An update that throws or dies within its 5-second health window is rolled back and never retried on that device.
 - Rollout percentages only go up. Lowering one is refused.
-- `torq publish` refuses a framework id no device has reported yet (`--force` overrides, and no device gets it).
+- `torq publish` refuses a framework id that no device has reported and no build registered for that channel carries
+  (`--force` overrides, and no device gets it). It also refuses, unless `--force`, code whose checkout does not contain
+  the commit of a registered build on that framework id and channel that no device has launched yet.
 - Signing keys and the admin token live in `.torq/`, which git ignores. Never commit, print or log them.
 
 ## Conventions
