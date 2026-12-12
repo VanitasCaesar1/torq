@@ -242,6 +242,44 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
       },
     )
     assert(out.includes('BUILD SUCCEEDED'), 'xcodebuild reported BUILD SUCCEEDED')
+
+    // Parity (binary-registration.md, item 8): `register` proves each artifact kind against this checkout's own build.
+    const doctorId = await frameworkIdOf('ios')
+    const simulator = join(APP, '.nitro/build/Build/Products/Release-iphonesimulator/NitroUI.app')
+    assert(existsSync(simulator), 'the simulator .app exists')
+    await registerDryRun('simulator .app', simulator, 'ios', doctorId)
+    // An unsigned device archive: the command measured for the design, run in the app root.
+    const archive = join(WORK, 'NitroUI.xcarchive')
+    await sh(
+      'xcodebuild archive (unsigned device)',
+      [
+        'xcodebuild',
+        '-project',
+        'ios/NitroUI.xcodeproj',
+        '-scheme',
+        'NitroUI',
+        '-configuration',
+        'Release',
+        '-destination',
+        'generic/platform=iOS',
+        '-derivedDataPath',
+        '.nitro/build-device',
+        '-archivePath',
+        archive,
+        'CODE_SIGNING_ALLOWED=NO',
+        'archive',
+      ],
+      { cwd: APP },
+    )
+    const deviceApp = join(archive, 'Products/Applications/NitroUI.app')
+    assert(existsSync(deviceApp), 'the archive holds Products/Applications/NitroUI.app')
+    await registerDryRun('device archive .app', deviceApp, 'ios', doctorId)
+    // An .ipa zipped from that .app under Payload/.
+    const ipaDir = join(WORK, 'ipa')
+    await mkdir(join(ipaDir, 'Payload'), { recursive: true })
+    await sh('copy the archive .app', ['cp', '-R', deviceApp, join(ipaDir, 'Payload')])
+    await sh('zip the .ipa', ['zip', '-qry', join(WORK, 'NitroUI.ipa'), 'Payload'], { cwd: ipaDir })
+    await registerDryRun('.ipa', join(WORK, 'NitroUI.ipa'), 'ios', doctorId)
   } else {
     const lines = certifyOutput.match(/^<meta-data android:name="dev\.torq\.[^\n]*\/>$/gm) ?? []
     assert(lines.length >= 5, 'torq keys certify printed the AndroidManifest.xml entries')
@@ -261,6 +299,53 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
       { cwd: APP },
     )
     assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
-    assert(existsSync(join(APP, 'android/app/build/outputs/apk/release/app-release.apk')), 'the release APK exists')
+    const apk = join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
+    assert(existsSync(apk), 'the release APK exists')
+
+    // Parity (binary-registration.md, item 8): `register` proves the .apk and the .aab against this checkout's build.
+    const doctorId = await frameworkIdOf('android')
+    await registerDryRun('.apk', apk, 'android', doctorId)
+    await sh('gradlew :app:bundleRelease', ['./gradlew', ':app:bundleRelease', '-PnitroUIAbis=arm64-v8a'], {
+      cwd: join(APP, 'android'),
+    })
+    const aab = join(APP, 'android/app/build/outputs/bundle/release/app-release.aab')
+    assert(existsSync(aab), 'the release AAB exists')
+    await registerDryRun('.aab', aab, 'android', doctorId)
   }
+}
+
+/** The framework id `torq doctor` prints now. The client setup changed `src/index.tsx`, so an earlier id no longer applies. */
+async function frameworkIdOf(platform: 'ios' | 'android'): Promise<string> {
+  assert(server, 'the local server is running')
+  const torq = join(APP, 'node_modules/.bin/torq')
+  const out = await sh(`torq doctor ${platform} after the client setup`, [torq, 'doctor', '--platform', platform], {
+    cwd: APP,
+    env: { TORQ_ADMIN_TOKEN: server.token },
+  })
+  const id = /framework id: ([0-9a-f]{64})/.exec(out)?.[1]
+  assert(id, `doctor ${platform} printed a framework id`)
+  return id
+}
+
+/** `torq binaries register --dry-run --json` on one artifact: it must be `checked`, with the id `doctor` prints. */
+async function registerDryRun(
+  label: string,
+  artifact: string,
+  platform: 'ios' | 'android',
+  doctorId: string,
+): Promise<void> {
+  const torq = join(APP, 'node_modules/.bin/torq')
+  const out = await sh(
+    `torq binaries register --dry-run ${label}`,
+    [torq, 'binaries', 'register', artifact, '--dry-run', '--json'],
+    {
+      cwd: APP,
+    },
+  )
+  const line = out.split('\n').find((text) => text.startsWith('{'))
+  assert(line, `register printed JSON for the ${label}`)
+  const report = JSON.parse(line) as { result: string; binary: { platform: string; frameworkId: string } | null }
+  assert(report.result === 'checked', `register checked the ${label} (${line.slice(0, 600)})`)
+  assert(report.binary?.platform === platform, `the ${label} is ${platform}`)
+  assert(report.binary.frameworkId === doctorId, `the ${label} proves the framework id that doctor prints`)
 }

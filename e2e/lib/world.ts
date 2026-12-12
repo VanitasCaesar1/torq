@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   canonicalManifest,
@@ -13,9 +14,12 @@ import {
   type Manifest,
   type Release,
 } from 'torq-protocol'
-import { CLI_BIN } from './paths'
+import { buildCwd } from '../../packages/torq-cli/src/bundle/build'
+import { resolveNitroUI } from '../../packages/torq-cli/src/bundle/resolve'
+import { readAppJson } from '../../packages/torq-cli/src/config'
+import { CLI_BIN, WORK } from './paths'
 import type { LocalServer } from './server'
-import { run, type RunResult } from './util'
+import { must, run, type RunResult } from './util'
 
 export type Platform = 'ios' | 'android'
 
@@ -149,6 +153,68 @@ export class CliWorld extends HttpWorld implements World {
   async publishCheck(platform: Platform): Promise<{ code: number; stderr: string; report: PublishCheckReport }> {
     const r = await this.torq(['publish', '--check', '--json', '--platform', platform])
     return { code: r.code, stderr: r.stderr, report: JSON.parse(r.stdout) as PublishCheckReport }
+  }
+
+  /**
+   * A store build of the app, as `torq binaries register` reads it: `E2E.app` in the app folder, with the `main.hbc`
+   * NitroUI's own `bundleStaticFramework` writes and an XML Info.plist holding the binary version and the app's Torq
+   * block. It also makes sure torq.json names the console, which `register` needs. Returns the version it reports.
+   */
+  async writeStoreBuild(): Promise<{ folder: string; binaryVersion: string }> {
+    const binaryVersion = '9.0.0/90'
+    const nitro = await resolveNitroUI(this.root)
+    const app = await readAppJson(this.root)
+    const out = join(WORK, 'store-build')
+    await rm(out, { recursive: true, force: true })
+    await mkdir(out, { recursive: true })
+    const reference = join(out, 'reference.ts')
+    await Bun.write(
+      reference,
+      `import { join } from "node:path";
+       const { bundleStaticFramework } = await import(join(process.argv[2], "src/release.ts"));
+       const [, , , entry, out, platform, compiler] = process.argv;
+       await bundleStaticFramework(entry, join(out, "main.hbc"), join(out, "framework.c"), join(out, "assets"), platform, compiler === "true");`,
+    )
+    await must(
+      ['bun', reference, nitro.bundlerDir, join(this.root, app.entry), out, 'ios', String(app.reactCompiler)],
+      { cwd: buildCwd(this.root, app, 'ios') },
+    )
+    const folder = join(this.root, 'E2E.app')
+    await rm(folder, { recursive: true, force: true })
+    await mkdir(folder, { recursive: true })
+    await cp(join(out, 'main.hbc'), join(folder, 'main.hbc'))
+    const { signedAnswers } = this.nativeConfig()
+    await Bun.write(
+      join(folder, 'Info.plist'),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.torq.e2e</string>
+  <key>CFBundleShortVersionString</key>
+  <string>9.0.0</string>
+  <key>CFBundleVersion</key>
+  <string>90</string>
+  <key>Torq</key>
+  <dict>
+    <key>Server</key>
+    <string>${this.server.url}</string>
+    <key>AppId</key>
+    <string>${this.appId}</string>
+    <key>Channel</key>
+    <string>${this.channel}</string>${signedAnswers ? '\n    <key>SignedAnswers</key>\n    <true/>' : ''}
+  </dict>
+</dict>
+</plist>
+`,
+    )
+    const path = join(this.root, 'torq.json')
+    const config = JSON.parse(await Bun.file(path).text()) as Record<string, unknown>
+    if (config.console !== this.server.consoleUrl) {
+      await Bun.write(path, `${JSON.stringify({ ...config, console: this.server.consoleUrl }, null, 2)}\n`)
+    }
+    return { folder: 'E2E.app', binaryVersion }
   }
 
   /** Runs `fn` with torq.json's `server` set to `url`, then puts the file back. */

@@ -187,6 +187,36 @@ A release is only offered to a binary version that first launched before the rel
 - A device keeps the update it already runs: its current release stays a candidate even when it is older than the binary version's first launch, so this rule never rolls a device back.
 - Stop old releases you no longer need. The server only looks at the 20 newest live releases (enabled and not paused) for a framework id.
 
+## Register a store build
+
+A build's floor is the newest release when Torq first learns of it. By default that is the build's first launch, so a fix published while the build is in review never reaches it. `torq binaries register` moves that moment to when the build is made: the build is recorded with the floor of that moment, and every release published after it is offered from the build's first launch.
+
+```sh
+torq binaries register ./build/App.ipa
+```
+
+It reads the file you will upload to the store (`.ipa`, `.app`, `.apk` or `.aab`), then builds the bundle again from your checkout and compares it with the one inside the build, byte for byte. When they are equal, the build's app code is your checkout's, so Torq knows its framework id. When they differ it refuses and prints both SHA-256 values and the first differing byte.
+
+- **Run it in the checkout, with the dependencies, that made the build.** In CI that is the job that just built it. A different checkout, other `node_modules` or other Release settings give another bundle. Register the exact file you upload to the store: a rebuild or another export can carry another build number, and devices then match no registered row.
+- **Run it on the machine that built the build.** A build made and registered on macOS, or made and registered on Linux, is measured. A Mac build registered on Linux is not, so register on the build host.
+- **It refuses** a Debug build (its bundle is text, not Hermes bytecode), a build whose Torq config block is missing or lacks `Server`, `AppId` or `Channel`, a block for another app than `torq.json`'s, an Android `dev.torq.*` value a device would read differently, and a bundle that does not match your checkout.
+- **It records the commit** the build was proved from, and says when the working tree has uncommitted changes or the folder is not in a git repository with a commit.
+- `--dry-run` checks everything and sends nothing. It needs no console, credential or network. `--json` prints the result for scripts.
+- Registering again is safe: it says `already_registered` and keeps the build's floor.
+
+A registration is trusted from your credential: the server never sees the build and cannot check the proof. To remove a build that never shipped, for example one App Review rejected, run `torq binaries unregister --platform ios --version 2.4.0/45`. See the [CLI reference](/docs/cli-reference#torq-binaries).
+
+A GitHub Actions step that registers the build in the same job that made it:
+
+```yaml
+- run: ./build-release.sh # your step: writes build/App.ipa, the file you upload to the store
+- run: bunx torq binaries register build/App.ipa
+  env:
+    TORQ_TOKEN: ${{ secrets.TORQ_TOKEN }}
+```
+
+The job needs `TORQ_TOKEN`, a service token with the `releaser` role, and the console address in `torq.json`.
+
 ## Publishing from CI
 
 Set `TORQ_PRIVATE_KEY` and `TORQ_TOKEN` as secrets in your CI, and run `bunx torq publish` on macOS with Apple Silicon or on Linux x64.

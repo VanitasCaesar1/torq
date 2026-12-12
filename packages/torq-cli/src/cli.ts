@@ -1,6 +1,7 @@
 import { commandHelp, parseCommand, topLevelHelp } from './args'
 import { realBuildDeps, type BuildDeps } from './bundle/build'
 import { runAnnounce } from './commands/announce'
+import { runBinaries } from './commands/binaries'
 import { runChecks } from './commands/checks'
 import { runExperiment } from './commands/experiment'
 import { runFeedback } from './commands/feedback'
@@ -107,6 +108,8 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
       case 'inbox':
         await runInbox(ctx, parsed)
         break
+      case 'binaries':
+        return await runBinaries(ctx, parsed, deps.build)
       case 'announce':
         await runAnnounce(ctx, parsed)
         break
