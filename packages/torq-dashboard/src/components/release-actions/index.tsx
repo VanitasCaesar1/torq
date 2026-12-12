@@ -6,6 +6,7 @@ import {
   Pencil,
   Play,
   Route,
+  ScanSearch,
   Square,
   TrendingUp,
   Undo2,
@@ -16,6 +17,7 @@ import type { ReleaseListItem, ReleaseResponse } from 'torq-protocol'
 import { ActionBar } from '@/components/action-bar'
 import { Icon } from '@/components/icon'
 import type { LayerProps, Snapshot } from '@/components/release-actions/dialogs'
+import type { SymbolicateTarget } from '@/components/symbolicate-dialog'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHandle, SheetTitle } from '@/components/ui/sheet'
@@ -46,6 +48,10 @@ const loadRampDialogs = () => import('@/components/release-actions/ramp-dialogs'
 const SetupRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.SetupRampDialog })))
 const CancelRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.CancelRampDialog })))
 const ResumeRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.ResumeRampDialog })))
+
+// The stack dialog is a layer of its own: it opens from the `…` menu, belongs to no state, and a viewer can use it.
+const loadSymbolicate = () => import('@/components/symbolicate-dialog')
+const SymbolicateDialog = lazy(() => loadSymbolicate().then((m) => ({ default: m.SymbolicateDialog })))
 
 const ICONS: Record<ActionId, LucideIcon> = {
   stop: Square,
@@ -112,6 +118,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
 
   useIdleLoad(loadDialogs)
   useIdleLoad(loadRampDialogs)
+  useIdleLoad(loadSymbolicate)
   const [layer, setLayer] = useState<Layer | null>(null)
   const [sheet, setSheet] = useState(false)
   // A sheet belongs to the phone layout: leaving it (a window made wider) closes the sheet, so it can't open later.
@@ -127,6 +134,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     [],
   )
   const [count, setCount] = useState(0)
+  const [stack, setStack] = useState<{ release: SymbolicateTarget; hasMap: boolean; open: boolean } | null>(null)
   const shown = useRef<Layer | null>(null)
   if (layer) shown.current = layer
 
@@ -171,6 +179,18 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
       .writeText(id)
       .then(() => toast.show(copy.toast.copied))
       .catch(() => toast.error(copy.errors.copyFailed))
+  }
+
+  const openStack = () => {
+    const release = latest.current.data?.release
+    if (!release) return
+    chose.current = true
+    setCount((n) => n + 1)
+    setStack({
+      release: { id: release.id, label: release.label, platform: release.platform, channel: release.channel },
+      hasMap: latest.current.data?.sourceMap != null,
+      open: true,
+    })
   }
 
   const run = (id: ActionId, from: string) => (id === 'copy' ? copyId() : open(id, from))
@@ -243,6 +263,13 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     </Tooltip>
   )
 
+  const stackItem = (
+    <DropdownMenuItem key="symbolicate" data-action-item="symbolicate" onSelect={openStack}>
+      <Icon icon={ScanSearch} />
+      {copy.symbolicate.menu}
+    </DropdownMenuItem>
+  )
+
   const moreMenu = (ids: ActionId[], extraProps: Record<string, string | undefined> = {}) => (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -265,7 +292,12 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
           event.preventDefault()
         }}
       >
-        {ids.map((id) => menuItem(id, 'more'))}
+        {ids.flatMap((id) =>
+          // Before the tail: `Roll back…` and `Copy release id` stay last.
+          id === 'rollback' || (id === 'copy' && !ids.includes('rollback'))
+            ? [stackItem, menuItem(id, 'more')]
+            : [menuItem(id, 'more')],
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -377,6 +409,20 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
       {current ? (
         <Suspense key={count} fallback={null}>
           <div>{dialogs[current.kind](common(current))}</div>
+        </Suspense>
+      ) : null}
+      {stack ? (
+        <Suspense key={`stack-${count}`} fallback={null}>
+          <SymbolicateDialog
+            release={stack.release}
+            hasMap={stack.hasMap}
+            open={stack.open}
+            onClose={() => setStack({ ...stack, open: false })}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              restoreFocus('more')
+            }}
+          />
         </Suspense>
       ) : null}
     </>

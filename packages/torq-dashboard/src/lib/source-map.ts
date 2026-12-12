@@ -1,0 +1,109 @@
+// A release's source map in the browser (error-reports.md, "Symbolication in the console"): download the gzip bytes,
+// unpack them, and look offsets up. Nothing here imports `torq-protocol/symbolicate` or `trace-mapping` statically:
+// they load with a dynamic `import()` when a map is first needed, so neither is part of any first screen's size.
+import type { ComposedMap, Position, StackLine } from 'torq-protocol/symbolicate'
+import { ApiError } from '@/lib/api'
+
+type Symbolicator = typeof import('torq-protocol/symbolicate')
+
+/** A parsed map and the module that reads it. */
+export interface LoadedMap {
+  map: ComposedMap
+  lookup: Symbolicator
+}
+
+/** Gunzips a map's bytes with the browser's `DecompressionStream` and parses it. A body that isn't a map throws. */
+export async function unpackMap(body: ReadableStream<BufferSource>): Promise<ComposedMap> {
+  const text = await new Response(body.pipeThrough(new DecompressionStream('gzip'))).text()
+  const map = JSON.parse(text) as Partial<ComposedMap> | null
+  if (!map || map.version !== 3 || typeof map.mappings !== 'string' || !Array.isArray(map.sources)) {
+    throw new Error('not a version 3 source map')
+  }
+  return map as ComposedMap
+}
+
+/** The release's map as the server has it: an `ApiError` for an answer that isn't 200, and for a body that isn't a map. */
+async function download(releaseId: string): Promise<ComposedMap> {
+  let response: Response
+  try {
+    response = await fetch(`/v1/dash/releases/${encodeURIComponent(releaseId)}/source-map`, {
+      credentials: 'same-origin',
+    })
+  } catch {
+    throw new ApiError(0, 'offline', 'The network is down.')
+  }
+  if (!response.ok || !response.body) {
+    throw new ApiError(
+      response.status,
+      response.status === 404 ? 'not_found' : 'error',
+      `The server answered with ${response.status}.`,
+    )
+  }
+  try {
+    return await unpackMap(response.body)
+  } catch {
+    throw new ApiError(200, 'unreadable', 'The map can’t be read.')
+  }
+}
+
+const loaded = new Map<string, Promise<LoadedMap>>()
+
+/**
+ * The release's map, downloaded and unpacked once while the page is open. A failed load is forgotten, so the next call
+ * tries again. The first lookup parses the map (trace-mapping decodes it lazily), so it runs on the main thread.
+ */
+export function loadSourceMap(releaseId: string): Promise<LoadedMap> {
+  let found = loaded.get(releaseId)
+  if (!found) {
+    const promise: Promise<LoadedMap> = Promise.all([download(releaseId), import('torq-protocol/symbolicate')]).then(
+      ([map, lookup]) => ({ map, lookup }),
+    )
+    found = promise
+    loaded.set(releaseId, promise)
+    promise.catch(() => {
+      if (loaded.get(releaseId) === promise) loaded.delete(releaseId)
+    })
+  }
+  return found
+}
+
+/** `at src/cart.ts:7:37`, or `at 4050 (no source position)`: the words `torq symbolicate` prints. */
+export function positionText(offset: number, position: Position | null): string {
+  return position === null
+    ? `at ${offset} (no source position)`
+    : `at ${position.source}:${position.line}:${position.column}`
+}
+
+/** The offsets' positions, in order; null where a frame has no source position. */
+export function positionsOf(map: LoadedMap, offsets: readonly number[]): (Position | null)[] {
+  return map.lookup.symbolicate(map.map, offsets)
+}
+
+const FRAME_TAIL = /\bat\b[^()]*\(address at .+?:1:\d+\)\s*$/
+
+export interface Symbolicated {
+  /** The stack with each bytecode frame replaced; every other line as it was. */
+  text: string
+  /** How many bytecode frames the stack had, and how many of them have a source position. */
+  frames: number
+  resolved: number
+}
+
+/** A stack back as text: each bytecode frame is replaced as `torq symbolicate` replaces it. */
+export function symbolicateStack(map: LoadedMap, stack: string): Symbolicated {
+  const lines: StackLine[] = map.lookup.parseStack(stack)
+  // A final newline leaves an empty last line.
+  if (lines.length > 1 && lines[lines.length - 1]?.text === '') lines.pop()
+  const frames = lines.filter((line) => line.offset !== undefined)
+  const positions = positionsOf(
+    map,
+    frames.map((line) => line.offset as number),
+  )
+  let next = 0
+  const out = lines.map((line) => {
+    if (line.offset === undefined) return line.text
+    const replacement = positionText(line.offset, positions[next++] ?? null)
+    return FRAME_TAIL.test(line.text) ? line.text.replace(FRAME_TAIL, replacement) : replacement
+  })
+  return { text: out.join('\n'), frames: frames.length, resolved: positions.filter((p) => p !== null).length }
+}

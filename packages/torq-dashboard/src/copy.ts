@@ -231,7 +231,9 @@ export const copy = {
       framework: 'Framework id',
       bytecode: 'Bytecode version',
       message: 'Message',
+      sourceMap: 'Source map',
     },
+    noSourceMap: 'None',
     comparison: {
       higher: ' points higher than ',
       lower: ' points lower than ',
@@ -242,6 +244,28 @@ export const copy = {
       aria: (words: string, id: string, rate: string, f: number, n: number) =>
         `${words} release ${id}, which is at ${rate}, ${f} of ${n}.`,
     },
+  },
+
+  /** The Symbolicate a stack dialog (docs/designs/error-reports.md, "Symbolication in the console"). */
+  symbolicate: {
+    menu: 'Symbolicate a stack…',
+    title: 'Symbolicate a stack',
+    label: 'Stack',
+    help: 'Paste a stack from a device. It stays in this browser; only the source map is downloaded.',
+    placeholder: 'at checkout (address at main.hbc:1:3978)',
+    result: 'Symbolicated stack',
+    done: 'Done',
+    loading: 'Loading the source map…',
+    noFrames: 'No bytecode frames in this text. A frame ends in (address at main.hbc:1:3217).',
+    counted: (resolved: number, frames: number) =>
+      `${resolved} of ${frames} ${frames === 1 ? 'frame has' : 'frames have'} a source position.`,
+    none: {
+      title: 'No source map',
+      line: 'Frames show bytecode offsets until one is stored. Store it with',
+      command: 'torq source-map upload',
+    },
+    failed: 'Couldn’t load the source map.',
+    unreadable: 'Couldn’t read the source map.',
   },
 
   /** The Compare screen (docs/designs/dashboard.md, Screens → Compare). */
@@ -305,6 +329,8 @@ export const copy = {
 
   audit: {
     created: 'Release published',
+    sourceMapStored: 'Stored a source map',
+    sourceMapReplaced: 'Replaced the source map',
     rollout: (from: number | null, to: number | null) =>
       from === null || to === null ? 'Rollout changed' : `Rollout ${from}% → ${to}%`,
     paused: (percent: number | null) => (percent === null ? 'Paused' : `Paused at ${percent}%`),

@@ -70,6 +70,8 @@ export function sentence(entry: AuditEntry): string {
   switch (entry.action) {
     case 'release.created':
       return copy.audit.created
+    case 'release.source_map':
+      return d.replacedSha256 ? copy.audit.sourceMapReplaced : copy.audit.sourceMapStored
     case 'release.rollout': {
       // The ramp check's raise carries its step: "Moved to 25% (ramp step 3 of 4)".
       const ramp = d.ramp as { step?: unknown; of?: unknown } | null | undefined
