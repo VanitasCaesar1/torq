@@ -286,6 +286,7 @@ export function dryRunResponse(plan: Plan): ChecksDryRunResponse {
     updated: of('touch', 'clean'),
     resolved: of('resolve'),
     paused,
+    ramps: [],
     send: plan.send,
     skipped: plan.skipped,
     error: plan.error,

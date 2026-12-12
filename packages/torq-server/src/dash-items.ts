@@ -82,7 +82,7 @@ export function toItem(row: ItemDbRow, tags: string[]): Item {
   }
 }
 
-const KINDS: readonly string[] = [...CHECK_KINDS, 'feedback']
+const KINDS: readonly string[] = [...CHECK_KINDS, 'feedback', 'ramp_held', 'ramp_waiting']
 
 /** `GET /v1/dash/items?state&kind&appId&assignee&before&limit`: newest first, the cursor is the item's id. */
 export async function listItems({ env, url }: DashContext): Promise<Response> {

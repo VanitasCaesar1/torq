@@ -143,6 +143,7 @@ export const ERROR_CODES = {
   experiment_split: 400,
   experiment_not_found: 404,
   experiment_winner: 409,
+  ramp_active: 409,
   binary_conflict: 409,
   binary_reported: 409,
   payload_too_large: 413,
