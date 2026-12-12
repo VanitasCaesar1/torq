@@ -37,7 +37,8 @@ keeps its format. A launch costs no extra database read.
 ### Terms
 
 *   **Experiment:** two or three releases (its *arms*) on one app id, platform, channel and framework id, started
-    together with fixed weights. It is *running* or *ended*.
+    together with fixed weights. It is *running* or *ended*. Amended by [react-native.md](react-native.md): the
+    framework id of a React Native experiment is the fingerprint, and the per-framework-id lock works unchanged.
 *   **Arm:** one release in an experiment. It keeps its id and label. [Which releases count as
     arms](#which-releases-count-as-arms) defines the three kinds each rule uses.
 *   **Control:** an arm built from the code that devices already run, published again so it reaches devices the same

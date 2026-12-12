@@ -143,6 +143,22 @@ describe('start', () => {
     expect(b.ramp.referenceDevices).toBe(190)
   })
 
+  it("counts only the devices on a React Native release's fingerprint as reference devices", async () => {
+    const app = freshApp()
+    const day = daysAgo(1)
+    const native = 'd'.repeat(64)
+    const mine = await release({ appId: app, percent: 10, frameworkId: native, framework: 'react-native' })
+    const sameId = await release({ appId: app, percent: 100, frameworkId: native, framework: 'react-native' })
+    const other = await release({ appId: app, percent: 100, frameworkId: 'e'.repeat(64), framework: 'react-native' })
+    const nitro = await release({ appId: app, percent: 100 })
+    await activeOn(day, mine, 60)
+    await activeOn(day, sameId, 40)
+    await activeOn(day, other, 50)
+    await activeOn(day, nitro, 30)
+    const answer = await ok<PutRampResponse>(await startRamp(mine, { steps: [20, 100] }))
+    expect(answer.ramp.referenceDevices).toBe(100)
+  })
+
   it('answers the forecast, and takes the threshold and minimum from Settings, Checks', async () => {
     await setting('failure_rate', { threshold: 0.08, minSample: 30 })
     const id = await release({ appId: freshApp(), percent: 1 })
