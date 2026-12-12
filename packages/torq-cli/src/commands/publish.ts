@@ -28,7 +28,14 @@ import {
 import type { Context } from '../context'
 import { CliError, ConsoleUnreadableError, HttpError } from '../errors'
 import { containsCommit, headCommit, type Containment } from '../git'
-import { EXPERIMENTS_SCHEMA, readHealth, requireExperimentServer, schemaOf } from '../health'
+import {
+  EXPERIMENTS_SCHEMA,
+  errorsServerProblem,
+  readHealth,
+  refuseOldErrorsServer,
+  requireExperimentServer,
+  schemaOf,
+} from '../health'
 import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { describePin } from './pin'
 import { putBody, putLines, rampFlags, rampOptions, requireRamps, type RampOptions } from './ramp'
@@ -1045,6 +1052,11 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     if (options.ramp !== null) {
       await describeRamp(ctx, { ...options, ramp: options.ramp }, config, channel, api, ramps, built)
     }
+    // A warning, not a refusal: `doctor` never refuses.
+    if (config.server && built.some((item) => item.requires.reportsFrames)) {
+      const problem = await errorsServerProblem(ctx, config.server).catch(() => null)
+      if (problem !== null) ctx.out(`warning: ${problem}`)
+    }
     for (const line of await describePin(root)) ctx.out(line)
     for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     if (config.signedAnswers === true && !api) {
@@ -1098,6 +1110,11 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     }
   }
 
+  // Frames in an older server's `stats` would be unknown failure reasons. The refusal comes before the map upload.
+  if (!options.force && built.some((item) => item.requires.reportsFrames)) {
+    await refuseOldErrorsServer(ctx, config.server as string)
+  }
+
   // The maps go up before any release exists (step 8a), so `--require-source-map` can stop with nothing published.
   await storeMaps(root, ctx, options, built, maps)
 
@@ -1113,7 +1130,8 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       channel,
       frameworkId: item.frameworkId,
       bundle: { sha256: await sha256Hex(item.bytecode), size: item.bytecode.byteLength },
-      requires: item.requires,
+      // `reportsFrames` is for this command only: the manifest's `requires` holds the three lists.
+      requires: { classes: item.requires.classes, images: item.requires.images, fonts: item.requires.fonts },
       ...(FRAMEWORK !== 'nitro-ui' ? { framework: FRAMEWORK } : {}),
       createdAt: new Date().toISOString(),
       ...(options.message ? { message: options.message } : {}),

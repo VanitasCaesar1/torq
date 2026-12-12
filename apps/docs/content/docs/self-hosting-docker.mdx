@@ -80,6 +80,8 @@ A later deploy also keeps any other line you added, such as `TORQ_LAUNCH_LIMIT`.
 
 **Client addresses.** Caddy is the only way in, and it adds the client's address to `X-Forwarded-For`, so the compose file sets `TORQ_TRUST_PROXY=1` and the server counts rate limits by that address. Do not publish the `torq` service's port or put another proxy in front without checking this: a client that reaches the server directly could choose its own address.
 
+The same address limits launches that carry error offsets to 20 a minute (an IPv6 address counts as its /64), in memory. Those launches still get their update check and their counts; only their error groups are dropped. Without `TORQ_TRUST_PROXY=1` behind a reverse proxy, every request has the proxy's address, so the limit becomes one limit of 20 a minute for the whole deployment.
+
 **Email notifications.** `torq console email` is for Cloudflare. On Docker, put the Resend key in `RESEND_API_KEY` in `.torq/docker/.env` (or in the host's copy), copy the folder and run `docker compose up -d`.
 
 ## The image

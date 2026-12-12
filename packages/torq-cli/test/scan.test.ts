@@ -24,11 +24,18 @@ describe('scanRequirements', () => {
       classes: ['glass.GlassView', 'storage.MMKV'],
       images: [`nitro_image_${hash('b')}`, `nitro_webp_${hash('c')}`],
       fonts: [`nitro_font_${hash('d')}`],
+      reportsFrames: false,
     })
   })
 
   test('an app with nothing to require', () => {
-    expect(scanRequirements(sampleAppCode())).toEqual({ classes: [], images: [], fonts: [] })
+    expect(scanRequirements(sampleAppCode())).toEqual({ classes: [], images: [], fonts: [], reportsFrames: false })
+  })
+
+  test('reportsFrames is true when the app code holds js_error@, and only then', () => {
+    expect(scanRequirements(sampleAppCode('const reason = "js_error@" + frames.join(".")')).reportsFrames).toBe(true)
+    expect(scanRequirements(sampleAppCode('const reason = "js_error"')).reportsFrames).toBe(false)
+    expect(scanRequirements(sampleAppCode('const reason = "js_error@"')).reportsFrames).toBe(true)
   })
 })
 
