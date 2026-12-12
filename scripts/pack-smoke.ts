@@ -9,7 +9,9 @@
  *
  * With `--framework react-native` it installs `react-native-torq` into a fresh React Native 0.89 app (the community
  * template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve. It runs
- * none of the NitroUI steps below, and `--native` is not supported with it yet.
+ * none of the NitroUI steps below. With `--native android` it also makes the `MainApplication.kt` edit of the design
+ * (react-native.md, section 5) and builds a Release APK, which must hold `assets/torq-binary.json`; `--native ios`
+ * is not supported with it yet.
  *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
@@ -40,9 +42,9 @@ const FRAMEWORK = values.framework
 if (FRAMEWORK !== 'nitro-ui' && FRAMEWORK !== 'react-native')
   throw new Error('--framework must be nitro-ui or react-native')
 const NATIVE = values.native
-if (FRAMEWORK === 'react-native' && NATIVE !== undefined)
-  throw new Error('--native is not supported with --framework react-native yet')
 if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
+if (FRAMEWORK === 'react-native' && NATIVE === 'ios')
+  throw new Error('--native ios is not supported with --framework react-native yet')
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
 const WORK = resolve(values.work ?? join(tmpdir(), 'torq-pack-smoke'))
 process.env.TORQ_E2E_WORK = WORK // e2e/lib/paths.ts reads it when it is imported below.
@@ -97,7 +99,7 @@ const find = (prefix: string): string => {
 }
 
 if (FRAMEWORK === 'react-native') {
-  await reactNativeSmoke(find('react-native-torq'))
+  await reactNativeSmoke(find('react-native-torq'), NATIVE === 'android')
   console.log('\npack smoke test passed')
   process.exit(0)
 }
@@ -233,7 +235,7 @@ export const Wrapped = TorqProvider;
  * A fresh React Native app from the community template, with the packed `react-native-torq` installed and imported
  * first in `index.js`, bundled by Metro the way a Release build does. Nothing here needs Xcode or the Android SDK.
  */
-async function reactNativeSmoke(torqTarball: string): Promise<void> {
+async function reactNativeSmoke(torqTarball: string, android: boolean): Promise<void> {
   const templates = join(WORK, 'template')
   await mkdir(templates, { recursive: true })
   await sh('npm pack the community template', [
@@ -292,7 +294,76 @@ async function reactNativeSmoke(torqTarball: string): Promise<void> {
   const text = await readFile(bundle, 'utf8')
   assert(text.includes('react-native-torq'), 'the bundle holds react-native-torq')
   assert(text.includes('__torqClient'), 'the bundle sets __torqClient')
-  await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
+  try {
+    if (android) await reactNativeAndroidBuild()
+  } finally {
+    await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/**
+ * The app's `MainApplication.kt` as react-native.md section 5 shows it, then a Release build. The app imports `Torq`
+ * and calls it with no C++ or JNI type in sight; the build proves the generated Nitro binding compiles (R4) and that
+ * the identity resource lands in the APK.
+ */
+async function reactNativeAndroidBuild(): Promise<void> {
+  const application = (
+    await Array.fromAsync(new Bun.Glob('android/app/src/main/java/**/MainApplication.kt').scan(APP))
+  )[0]
+  assert(application, 'the app has a MainApplication.kt')
+  const path = join(APP, application)
+  const before = await readFile(path, 'utf8')
+  const after = before
+    .replace(
+      'import android.app.Application\n',
+      'import android.app.Application\nimport com.margelo.nitro.torq.reactnative.Torq\n',
+    )
+    .replace(
+      /( *)context = applicationContext,\n/,
+      '$1context = applicationContext,\n$1jsBundleFilePath = Torq.jsBundleFile(applicationContext),\n$1exceptionHandler = Torq::handleInstanceException,\n',
+    )
+  assert(
+    after.includes('Torq.jsBundleFile(applicationContext)') &&
+      after.includes('import com.margelo.nitro.torq.reactnative.Torq'),
+    'the MainApplication.kt edit applied',
+  )
+  await writeFile(path, after)
+
+  // One ABI keeps the native build short; the generated binding compiles the same for each.
+  const out = await sh(
+    'gradlew assembleRelease',
+    ['./gradlew', 'assembleRelease', '-PreactNativeArchitectures=arm64-v8a'],
+    {
+      cwd: join(APP, 'android'),
+    },
+  )
+  assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
+  const apk = join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
+  assert(existsSync(apk), 'the release APK exists')
+  const listing = await sh('list the APK', ['unzip', '-Z1', apk])
+  assert(listing.split('\n').includes('assets/torq-binary.json'), 'the APK holds assets/torq-binary.json')
+  assert(listing.split('\n').includes('lib/arm64-v8a/libReactNativeTorq.so'), 'the APK holds libReactNativeTorq.so')
+  const binary = JSON.parse(await sh('read torq-binary.json', ['unzip', '-p', apk, 'assets/torq-binary.json'])) as {
+    framework: string
+    platform: string
+    frameworkId: string
+  }
+  assert(
+    binary.framework === 'react-native' && binary.platform === 'android' && /^[0-9a-f]{64}$/.test(binary.frameworkId),
+    'torq-binary.json names a react-native android build with a framework id',
+  )
+  // The merged manifest keeps the launch gate's provider and the restart activity in their own process.
+  const manifest = (
+    await Array.fromAsync(
+      new Bun.Glob('android/app/build/intermediates/merged_manifests/release/**/AndroidManifest.xml').scan(APP),
+    )
+  )[0]
+  assert(manifest, 'the merged release manifest exists')
+  const merged = await readFile(join(APP, manifest), 'utf8')
+  assert(
+    merged.includes('TorqInitProvider') && merged.includes(':torq_restart'),
+    'the merged manifest has the provider and the restart process',
+  )
 }
 
 /** Client setup as `client-setup.mdx` describes it, then a Release build of the app for one platform. */

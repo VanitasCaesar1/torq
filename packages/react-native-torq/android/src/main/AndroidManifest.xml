@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Runs in its own process so it outlives the kill of the app's: it restarts the app (R8). -->
+    <activity
+      android:name=".TorqRestartActivity"
+      android:process=":torq_restart"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    <!-- Registers the launch gate before Application.onCreate (R9). Do not remove it. -->
+    <provider
+      android:name=".TorqInitProvider"
+      android:authorities="${applicationId}.torq-init"
+      android:exported="false" />
+  </application>
+</manifest>

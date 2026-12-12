@@ -94,6 +94,10 @@ jobs:
               - 'packages/nitro-ui-torq/Package.swift'
               - 'packages/nitro-ui-torq/nitrogen/**'
               - 'packages/nitro-ui-torq/package.json'
+              - 'packages/react-native-torq/android/**'
+              - 'packages/react-native-torq/nitrogen/**'
+              - 'packages/react-native-torq/nitro.json'
+              - 'packages/react-native-torq/package.json'
               - 'packages/torq-cli/src/bundle/**'
               - 'packages/torq-cli/src/artifact/**'
               - 'scripts/pack-smoke.ts'
@@ -307,9 +311,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       # Its own Gradle cache. With setup-java's `cache: gradle` it shared a key with the lighter Linux jobs, restored
-      # their downloads and, on that exact hit, never saved the app's (the Android Gradle Plugin, React Native), so each
+      # their downloads and, on that exact hit, never saved the apps' (the Android Gradle Plugin, React Native), so each
       # run fetched them from Maven Central again, which answers 429 when busy. The key follows the scaffold and the
-      # module's dependencies; an older cache still restores when they change.
+      # modules' dependencies; an older cache still restores when they change.
       - uses: actions/cache/restore@v4
         id: gradle-cache
         if: matrix.platform == 'android'
@@ -317,10 +321,13 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json') }}
+          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json', 'packages/react-native-torq/package.json') }}
           restore-keys: native-gradle-${{ matrix.platform }}-
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
+      # A Release build of a React Native app with `react-native-torq`: the first compile of its generated Nitro code.
+      - run: bun run smoke:pack -- --no-pack --framework react-native --work "$RUNNER_TEMP/torq-native-rn" --native ${{ matrix.platform }}
+        if: matrix.platform == 'android'
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@v4
         if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -333,7 +340,9 @@ jobs:
         if: always()
         with:
           name: native-${{ matrix.platform }}
-          path: ${{ runner.temp }}/torq-native/logs
+          path: |
+            ${{ runner.temp }}/torq-native/logs
+            ${{ runner.temp }}/torq-native-rn/logs
   macos:
     # The Swift and Kotlin store tests. They read only the ios, android and tests folders of torq-native-core and
     # nitro-ui-torq and the protocol's test vectors, so a change to none of them skips the job, on main as well, and
@@ -354,3 +363,5 @@ jobs:
         working-directory: packages/torq-native-core/tests/kotlin
       - run: ./gradlew test
         working-directory: packages/nitro-ui-torq/tests/kotlin
+      - run: ./gradlew test
+        working-directory: packages/react-native-torq/tests/kotlin

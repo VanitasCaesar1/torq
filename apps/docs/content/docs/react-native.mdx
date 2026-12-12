@@ -3,7 +3,7 @@ title: React Native and Expo
 description: "The fingerprint Torq computes for a React Native or Expo project: what moves it, what does not, nativeSalt, and why to commit Podfile.lock."
 ---
 
-React Native publishing is not in this build of `torq` yet. What exists today is the fingerprint: the number an update has to match, which `torq doctor` prints for a React Native project.
+React Native publishing is not in this build of `torq` yet. What exists today is the fingerprint: the number an update has to match, which `torq doctor` prints for a React Native project, and the Android module of `react-native-torq`, which is not released yet.
 
 ## The fingerprint
 
@@ -54,3 +54,42 @@ Some native inputs no file in the checkout shows: a Gradle dependency resolved f
 ## Commit Podfile.lock
 
 `Podfile.lock` counts toward the iOS fingerprint, apart from its CocoaPods version line. When a bare app has `ios/Podfile` and no tracked `ios/Podfile.lock`, pods resolve on the builder as they like and a different pod version goes unseen. Commit it.
+
+## Android setup (bare apps)
+
+`react-native-torq` adds three things to an Android app: a Gradle task that writes `torq-binary.json` into every build type but `debug`, a launch gate that tells a launch that shows a screen from one that does not, and a restart. The app makes one edit, in `MainApplication.kt`:
+
+```kotlin
+import com.margelo.nitro.torq.reactnative.Torq
+
+override val reactHost: ReactHost by lazy {
+  getDefaultReactHost(
+    context = applicationContext,
+    packageList = PackageList(this).packages,
+    jsBundleFilePath = Torq.jsBundleFile(applicationContext),
+    exceptionHandler = Torq::handleInstanceException,
+  )
+}
+```
+
+`Torq.jsBundleFile` returns the path of the update this launch runs, or `null` for the bundle in the APK. It also returns `null` in a debuggable build and in a build without `torq-binary.json`, so Torq stays off there. Nothing in `Torq`'s API is a native type, so the app needs no C++ setup. React Native reads the path once per process, so a new update applies at the next cold start.
+
+## The Android restart
+
+`Torq.reload()` restarts the app, because React Native cannot swap its bundle in a running process. `TorqRestartActivity` runs in a process of its own (`:torq_restart`): it ends the app's process, starts the app's launch intent and finishes. `MainApplication.onCreate` runs in that process too, as in any process of the app, so skip your SDK setup and analytics there:
+
+```kotlin
+override fun onCreate() {
+  super.onCreate()
+  if (Torq.isRestartProcess(this)) return
+  loadReactNative(this)
+}
+```
+
+Android limits starting an activity from the background. A rollback restarts the app only when an activity of the app is resumed, and only after the failure is saved. Otherwise Torq ends the process without a restart, and the next start runs the previous bundle. A `Torq.reload()` you call while no activity is resumed does nothing, and a staged update applies at the next cold start.
+
+## Launches with no screen
+
+Android counts a launch as an attempt when a `ReactActivity` was created before React Native asked for the bundle path, or when one is created later in the same process. A `HeadlessJsTaskService` started by a push has no activity, so its launch never fails or confirms an update, and a call or payment screen that is not a `ReactActivity` does not count either.
+
+`TorqInitProvider`, a content provider in the library's manifest, sees every activity of the process because Android creates providers before `Application.onCreate`. Do not remove it from your merged manifest: without it Torq counts every launch, as NitroUI does, and a push that starts the app can roll back a healthy update.
