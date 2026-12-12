@@ -17,6 +17,7 @@ const NITRO = 'packages/nitro-ui-torq'
 const NITRO_IOS = `${NITRO}/ios`
 const NITRO_KOTLIN = `${NITRO}/android/src/main/java/com/margelo/nitro/torq`
 const NITRO_JS = `${NITRO}/src`
+const RN_JS = 'packages/react-native-torq/src/core'
 
 interface Row {
   /** The file under `packages/torq-native-core/`. */
@@ -47,7 +48,7 @@ const JS = [
 export const ROWS: Row[] = [
   ...IOS.map((name) => ({ source: `ios/${name}`, into: [NITRO_IOS] })),
   ...KOTLIN.map((name) => ({ source: `android/${name}`, into: [NITRO_KOTLIN] })),
-  ...JS.map((name) => ({ source: `js/${name}`, into: [NITRO_JS] })),
+  ...JS.map((name) => ({ source: `js/${name}`, into: [NITRO_JS, RN_JS] })),
 ]
 
 export function header(source: string): string {

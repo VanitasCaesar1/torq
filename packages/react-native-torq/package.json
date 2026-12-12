@@ -1,0 +1,75 @@
+{
+  "name": "react-native-torq",
+  "version": "0.5.0",
+  "description": "Over-the-air updates for React Native apps: a Nitro native module and <TorqProvider>.",
+  "license": "MIT",
+  "keywords": [
+    "torq",
+    "ota",
+    "over-the-air",
+    "updates",
+    "react-native",
+    "nitro-module",
+    "react",
+    "hermes"
+  ],
+  "homepage": "https://github.com/VanitasCaesar1/torq#readme",
+  "bugs": {
+    "url": "https://github.com/VanitasCaesar1/torq/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/VanitasCaesar1/torq.git",
+    "directory": "packages/react-native-torq"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "react-native": "./src/index.ts",
+  "types": "./src/index.ts",
+  "files": [
+    "src",
+    "nitrogen/generated",
+    "nitro.json",
+    "scripts"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "torq": {
+    "protocol": 2,
+    "fingerprintEngine": "expo-fingerprint@0.22.0+torq1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest"
+  },
+  "peerDependencies": {
+    "expo": ">=58.0.0 <60.0.0",
+    "react": ">=19",
+    "react-native": ">=0.88.0 <0.90.0",
+    "react-native-nitro-modules": ">=0.37.2 <0.38.0"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "expo": "59.0.0",
+    "nitrogen": "0.37.2",
+    "react": "19.2.0",
+    "react-native": "0.89.0",
+    "react-native-nitro-modules": "0.37.2",
+    "torq-rn-fingerprint": "workspace:*"
+  },
+  "scripts": {
+    "specs": "bun run --bun nitrogen",
+    "build": "bun build.ts",
+    "test": "bun run specs && bun test",
+    "prepublishOnly": "echo 'Publish the tarball made by `bun run pack` (see RELEASING.md), not this directory.' && exit 1"
+  }
+}
