@@ -122,6 +122,16 @@ export class Device {
   errorStack: string | null = null
   /** Changes the bytes of every bundle download on its way in, to play a damaged or swapped file. */
   tamperBundle: ((bytes: Uint8Array) => Uint8Array) | null = null
+  /**
+   * The phone's one clock, in epoch milliseconds, starting at the real time. The JavaScript above the store reads it,
+   * and so does the native store, which gets it as `nowMs` with every request. The harness ages asset files by
+   * advancing it, and the code that reads it never sees a second clock.
+   */
+  nowMs = Date.now()
+  /** Hashes of objects whose first downloaded byte is flipped on the device side, to play a damaged file. */
+  tamper: string[] = []
+  /** Hashes of objects the device is told the server does not have: a 404 on the device side. */
+  notFound: string[] = []
   today = utcToday()
   private timers: Array<() => void> = []
   private gate: HealthGate | null = null
@@ -137,6 +147,7 @@ export class Device {
 
   constructor(readonly options: DeviceOptions) {
     this.bridge = new NativeBridge(options.kind)
+    this.bridge.context = () => ({ nowMs: this.nowMs, tamper: this.tamper, notFound: this.notFound })
     this.dir = join(WORK, 'devices', options.name)
     rmSync(this.dir, { recursive: true, force: true })
     mkdirSync(this.dir, { recursive: true })
@@ -264,6 +275,13 @@ export class Device {
       dropEvents: (json) => {
         call('dropEvents', { json })
       },
+      // A binary built before update assets has no `fetchAssets`, and the launch step then skips the download.
+      ...(this.options.v1Native
+        ? {}
+        : {
+            fetchAssets: async (manifest: string, signature: string, frameworkId: string) =>
+              call('fetchAssets', { manifest, signature, frameworkId }) as string,
+          }),
       stageUpdate: (manifest, signature, bundle, frameworkId) =>
         call('stageUpdate', {
           manifest,
@@ -421,7 +439,7 @@ export class Device {
     })
     this.store = createUpdateStore({
       native,
-      now: Date.now,
+      now: () => this.nowMs,
       runningUpdateId: this.running,
       runLaunchCheck: () => runLaunchCheck(this.launchOptions(this.storeActions)),
       // `Torq.applyUpdate()` is not driven here: the restart itself is `reload`'s unit tests' work.
@@ -488,6 +506,7 @@ export class Device {
   private launchOptions(actions: string[]): LaunchCheckOptions {
     return {
       native: this.native(),
+      now: () => this.nowMs,
       frameworkId: this.options.frameworkId,
       framework: this.framework,
       hasHybridClass: (key) => this.options.classes.includes(key),

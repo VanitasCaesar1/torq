@@ -22,6 +22,9 @@ struct TorqEnvironment {
   var binaryHas: (_ key: String, _ sha256: String) -> Bool = { _, _ in false }
   /// One GET. Throws on a connection failure. Called off the native store's thread.
   var fetchObject: (_ url: URL) throws -> TorqFetched = TorqAssets.httpFetch
+  /// Bytes free on the volume that holds `directory`. Nil (the default) means `TorqAssets.freeBytes(in: directory)`; a
+  /// stored property's default cannot read `directory`, hence the optional.
+  var freeBytes: (() -> Int64)? = nil
 }
 
 struct BundleRef: Codable, Equatable {
@@ -307,6 +310,8 @@ final class TorqStore {
     self.counted = counted
     if state.binaryKey != env.binaryKey {
       try? FileManager.default.removeItem(at: updatesDirectory)
+      // The files were verified against an older binary's contents.
+      try? FileManager.default.removeItem(at: assetsDirectory)
       state.current = nil
       state.previous = nil
       state.pending = nil
@@ -336,6 +341,7 @@ final class TorqStore {
     }
     loaded = state.current?.id
     launchRan = true
+    removeTemporaryAssets()
     save()
     return state.current.map { Self.relativeFile(for: $0.id) }
   }
@@ -407,7 +413,7 @@ final class TorqStore {
       state.current = current
       queueEvent("applied", updateId: current.id)
     }
-    removeUnusedUpdates()
+    cleanUp()
     return save()
   }
 
@@ -463,13 +469,19 @@ final class TorqStore {
   /// The stored install report, or "" when there is none.
   func installReportJson() -> String { state.installReport ?? "" }
 
+  /// A placement record's `placed` map, or nil when the record is missing or malformed.
+  private func placed(for id: String) -> [String: String]? {
+    guard let data = try? Data(contentsOf: placementURL(for: id)),
+      let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      (record["v"] as? Int) == 1, let placed = record["placed"] as? [String: String]
+    else { return nil }
+    return placed
+  }
+
   /// The loaded release's placement, for the React Native resolver: `""` when the embedded bundle runs or the release has
   /// no list, else `{ v, storeUrl, binaryDir, placed }` (update-assets.md, "What JavaScript reads back").
   func loadedAssets() -> String {
-    guard let loaded, let data = try? Data(contentsOf: placementURL(for: loaded)),
-      let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-      (record["v"] as? Int) == 1, let placed = record["placed"] as? [String: String]
-    else { return "" }
+    guard let loaded, let placed = placed(for: loaded) else { return "" }
     func folderURL(_ url: URL) -> String {
       let text = url.absoluteString
       return text.hasSuffix("/") ? text : text + "/"
@@ -479,6 +491,13 @@ final class TorqStore {
     ]
     guard let out = try? JSONSerialization.data(withJSONObject: object) else { return "" }
     return String(decoding: out, as: UTF8.self)
+  }
+
+  /// The bytes of the loaded release's placed file for `key`, or nil when the embedded bundle runs, the key is not
+  /// placed, or the file cannot be read. The name comes from the placement record and must be a store name.
+  func readAssetFile(_ key: String) -> Data? {
+    guard let loaded, let name = placed(for: loaded)?[key], TorqAssets.isStoreName(name) else { return nil }
+    return try? Data(contentsOf: assetsDirectory.appendingPathComponent(name))
   }
 
   /// state.json plus the native config, as JSON.
@@ -746,16 +765,20 @@ final class TorqStore {
       return fail(manifest, "bytecode")
     }
     var placed: [String: String]?
+    var shippedFonts: Set<String> = []
     if let assets = parsed.assets {
       switch presence(of: assets) {
-      case .present(let map): placed = map
+      case .present(let map, let fonts): (placed, shippedFonts) = (map, fonts)
       case .missing:
         // A download for this list ran in this process, so the file vanished after it was checked. Otherwise no
         // download ran (an older caller): nothing here can supply the file.
         return held.contains("\(assets.sha256).json") ? "write_failed" : fail(manifest, "incompatible")
       }
     }
-    guard parsed.fonts.allSatisfy(env.hasFont) else { return fail(manifest, "incompatible") }
+    // A font is held by the binary, or shipped as a `fonts/<name>.<ext>` entry of the list.
+    guard parsed.fonts.allSatisfy({ env.hasFont($0) || shippedFonts.contains($0) }) else {
+      return fail(manifest, "incompatible")
+    }
     guard !state.failed.contains(parsed.id) else { return fail(manifest, "failed_before") }
 
     let target = fileURL(forRelative: Self.relativeFile(for: parsed.id))
@@ -784,8 +807,8 @@ final class TorqStore {
 
   private enum Presence {
     /// The list is stored and follows its rules, and the binary or the asset store holds every entry. `placed` maps
-    /// each key the update supplies to its asset store file.
-    case present([String: String])
+    /// each key the update supplies to its asset store file; `fonts` names the fonts it ships.
+    case present(placed: [String: String], fonts: Set<String>)
     case missing
   }
 
@@ -795,13 +818,16 @@ final class TorqStore {
     let listFile = assetsDirectory.appendingPathComponent("\(ref.sha256).json")
     guard let list = TorqAssets.readList(at: listFile, sha256: ref.sha256) else { return .missing }
     var placed: [String: String] = [:]
-    for entry in list.files where !env.binaryHas(entry.key, entry.sha256) {
+    var fonts: Set<String> = []
+    for entry in list.files {
+      if entry.isShipped, let name = TorqAssets.fontName(ofKey: entry.key) { fonts.insert(name) }
+      if env.binaryHas(entry.key, entry.sha256) { continue }
       guard entry.isShipped,
         FileManager.default.fileExists(atPath: assetsDirectory.appendingPathComponent(entry.fileName).path)
       else { return .missing }
       placed[entry.key] = entry.fileName
     }
-    return .present(placed)
+    return .present(placed: placed, fonts: fonts)
   }
 
   // MARK: Asset downloads
@@ -829,6 +855,36 @@ final class TorqStore {
   }
 
   func noteFetching(_ name: String) { fetching.insert(name) }
+
+  enum AssetPlan {
+    /// The download is over: this is its answer.
+    case answer(String)
+    /// The files to download, each once, in key order. Empty when nothing is needed.
+    case download([TorqAssetDownload])
+  }
+
+  /// Step 4: for each entry the binary does not hold, a binary-only entry is `incompatible`; a shipped entry's file name
+  /// goes into `fetching`, whether or not the file exists; an existing file gets its modification time set to now, so
+  /// the 24-hour rule keeps it; a missing file is needed. Entries with the same bytes are one download, whose file
+  /// is copied under each extension the list uses.
+  func planAssetDownloads(manifest: String, list: TorqAssetList, held: [Bool]) -> AssetPlan {
+    var downloads: [TorqAssetDownload] = []
+    var position: [String: Int] = [:]
+    for (entry, inBinary) in zip(list.files, held) where !inBinary {
+      if !entry.isShipped { return .answer(fail(manifest, "incompatible")) }
+      noteFetching(entry.fileName)
+      let file = assetsDirectory.appendingPathComponent(entry.fileName)
+      if FileManager.default.fileExists(atPath: file.path) {
+        TorqAssets.setModificationTime(file, env.nowMs())
+      } else if let at = position[entry.sha256] {
+        if !downloads[at].names.contains(entry.fileName) { downloads[at].names.append(entry.fileName) }
+      } else {
+        position[entry.sha256] = downloads.count
+        downloads.append(TorqAssetDownload(sha256: entry.sha256, size: entry.size, names: [entry.fileName]))
+      }
+    }
+    return .download(downloads)
+  }
 
   func endFetching() { fetching = [] }
 
@@ -865,12 +921,54 @@ final class TorqStore {
     return reason
   }
 
-  /// Deletes update directories other than `current`, `previous` and `pending`.
-  private func removeUnusedUpdates() {
-    let keep = Set([state.current?.id, state.previous?.id, state.pending?.id].compactMap { $0 })
+  /// `markHealthy`'s cleanup (update-assets.md, section 4, "Cleanup"). It deletes the update folders no kept release
+  /// names, then the asset store files nothing keeps. Kept releases are `current`, `previous`, `pending` and `loaded`.
+  /// When a kept release's placement record cannot be read, no asset store file is deleted in this run.
+  private func cleanUp() {
+    let keep = Set([state.current?.id, state.previous?.id, state.pending?.id, loaded].compactMap { $0 })
     let names = (try? FileManager.default.contentsOfDirectory(atPath: updatesDirectory.path)) ?? []
     for name in names where !keep.contains(name) {
       try? FileManager.default.removeItem(at: updatesDirectory.appendingPathComponent(name))
+    }
+
+    var kept: Set<String> = []
+    for id in keep {
+      let record = placementURL(for: id)
+      // A release with no record has no list.
+      guard FileManager.default.fileExists(atPath: record.path) else { continue }
+      guard let named = Self.assetNames(inPlacementAt: record) else { return }
+      kept.formUnion(named)
+    }
+    let now = env.nowMs()
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: assetsDirectory.path)) ?? []
+    for name in files where !name.hasPrefix(".tmp-") && !kept.contains(name) && !fetching.contains(name) {
+      let url = assetsDirectory.appendingPathComponent(name)
+      guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+      else { continue }
+      let modified = Int64((date.timeIntervalSince1970 * 1000).rounded())
+      // A time after now (the clock moved back) counts as old, so no file is kept forever.
+      if modified > now || now - modified > Self.assetKeepMs { try? FileManager.default.removeItem(at: url) }
+    }
+  }
+
+  /// A file nothing keeps stays for this long, so a failed download's progress survives to the next try: 24 hours.
+  static let assetKeepMs: Int64 = 24 * 60 * 60 * 1000
+
+  /// The asset store names a placement record keeps: its list and every placed file. Nil when it cannot be read.
+  private static func assetNames(inPlacementAt url: URL) -> Set<String>? {
+    guard let data = try? Data(contentsOf: url),
+      let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      (record["v"] as? Int) == 1, let list = record["list"] as? String, TorqAssets.isHex64(list),
+      let placed = record["placed"] as? [String: String]
+    else { return nil }
+    return Set(placed.values).union(["\(list).json"])
+  }
+
+  /// `beginLaunch`: a download that was running when the last process ended left a temporary file.
+  private func removeTemporaryAssets() {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: assetsDirectory.path)) ?? []
+    for name in names where name.hasPrefix(".tmp-") {
+      try? FileManager.default.removeItem(at: assetsDirectory.appendingPathComponent(name))
     }
   }
 

@@ -1,3 +1,4 @@
+import com.margelo.nitro.torq.TorqAssetEntry
 import com.margelo.nitro.torq.TorqAssets
 import com.margelo.nitro.torq.TorqBinary
 import com.margelo.nitro.torq.TorqConfig
@@ -38,6 +39,8 @@ class VectorTests {
   @Test fun stageUpdateVectors() = run("stage-update")
 
   @Test fun assetFetchVectors() = run("asset-fetch")
+
+  @Test fun cleanupVectors() = run("cleanup")
 
   @Test fun announcementVectors() = run("announcements")
 
@@ -105,11 +108,15 @@ class VectorTests {
           file.writeText(written.getString(path))
         }
       }
+      // Every asset store file is modified at `nowMs` unless the case says how much earlier.
+      val nowMs = if (case.has("nowMs")) case.getLong("nowMs") else defaults.getLong("nowMs")
+      val ages = case.optJSONObject("assetAges")
       case.optJSONObject("assetFiles")?.let { written ->
         for (assetName in written.keySet()) {
           val file = File(directory, "assets/$assetName")
           file.parentFile.mkdirs()
           file.writeBytes(Base64.getDecoder().decode(written.getString(assetName)))
+          file.setLastModified(nowMs - (ages?.optLong(assetName, 0) ?: 0))
         }
       }
       case.optJSONObject("feedbackFiles")?.let { written ->
@@ -138,29 +145,50 @@ class VectorTests {
       val embeddedVersion = defaults.getInt("embeddedBytecodeVersion")
       var counter = 0
       var failSaves = false
-      val nowMs = if (case.has("nowMs")) case.getLong("nowMs") else defaults.getLong("nowMs")
+      // The generated files for the update store set `freeBytes` in their defaults; the others never ask for it.
+      val freeBytes = if (case.has("freeBytes")) case.getLong("freeBytes") else defaults.optLong("freeBytes", Long.MAX_VALUE)
+      val delays = case.optJSONObject("delays")
+      val delayAll = case.optLong("delayAll", 0)
       // The binary's held files, and the fake server: a path maps to a response, or to responses used in turn.
       val held = case.optJSONObject("binaryHeld") ?: JSONObject()
       val served = HashMap<String, Any>()
       case.optJSONObject("server")?.let { table -> for (path in table.keySet()) served[path] = table.get(path) }
+      // The paths asked for, and how many requests were open at once. Downloads run on four threads, so every change is
+      // under the lock.
       val requests = ArrayList<String>()
+      var open = 0
+      var mostOpen = 0
       val fetchObject = { url: String ->
         val path = java.net.URI(url).path
-        requests.add(path)
-        var response = served[path]
-        if (response is JSONArray) {
+        var response: Any?
+        synchronized(requests) {
+          requests.add(path)
+          open += 1
+          mostOpen = maxOf(mostOpen, open)
+          response = served[path]
           val turns = response
-          response = if (turns.length() > 0) turns.get(0) else null
-          served[path] = JSONArray((1 until turns.length()).map { turns.get(it) })
+          if (turns is JSONArray) {
+            response = if (turns.length() > 0) turns.get(0) else null
+            served[path] = JSONArray((1 until turns.length()).map { turns.get(it) })
+          }
         }
-        if (response !is JSONObject) {
+        val end = { synchronized(requests) { open -= 1 } }
+        // The server takes its time when the case says so, with the request still open.
+        val delay = if (delays != null && delays.has(path)) delays.getLong(path) else delayAll
+        if (delay > 0) Thread.sleep(delay)
+        val answer = response
+        if (answer !is JSONObject) {
+          end()
           TorqFetched(404, { null }, {})
         } else {
-          if (response.optBoolean("network", false)) throw IOException("offline")
-          var data = Base64.getDecoder().decode(response.optString("bodyBase64", ""))
+          if (answer.optBoolean("network", false)) {
+            end()
+            throw IOException("offline")
+          }
+          var data = Base64.getDecoder().decode(answer.optString("bodyBase64", ""))
           // The body arrives in two pieces, as a real one does.
           TorqFetched(
-            response.getInt("status"),
+            answer.getInt("status"),
             {
               if (data.isEmpty()) null
               else {
@@ -169,7 +197,7 @@ class VectorTests {
                 piece
               }
             },
-            {},
+            { end() },
           )
         }
       }
@@ -194,6 +222,7 @@ class VectorTests {
             },
             binaryHas = { key, sha256 -> held.optString(key, "") == sha256 },
             fetchObject = fetchObject,
+            freeBytes = { freeBytes },
           ),
         )
       }
@@ -251,7 +280,16 @@ class VectorTests {
         assertEquals("$name: asset store", wanted, File(directory, "assets").list().orEmpty().sorted())
       }
       expected.optJSONArray("requests")?.let { paths ->
-        assertEquals("$name: requests", (0 until paths.length()).map { paths.getString(it) }, requests)
+        assertEquals("$name: requests", (0 until paths.length()).map { paths.getString(it) }, requests.toList())
+      }
+      expected.optJSONArray("requestsAnyOrder")?.let { paths ->
+        assertEquals("$name: requests, in any order", (0 until paths.length()).map { paths.getString(it) }.sorted(), requests.sorted())
+      }
+      if (expected.has("maxInFlight")) assertEquals("$name: most requests open at once", expected.getInt("maxInFlight"), mostOpen)
+      expected.optJSONObject("assetMtimes")?.let { times ->
+        for (assetName in times.keySet()) {
+          assertEquals("$name: $assetName modification time", times.getLong(assetName), File(directory, "assets/$assetName").lastModified())
+        }
       }
       expected.optJSONObject("placements")?.let { records ->
         for (id in records.keySet()) {
@@ -316,6 +354,13 @@ class VectorTests {
       "fetchAssets" ->
         return TorqAssets.fetch(store, step.getString("manifest"), step.getString("signature"), step.getString("frameworkId"))
       "removeAsset" -> File(store.assetsDirectory, step.getString("name")).delete()
+      // Sets the file's time to `ageMs` before now (the case's `nowMs`).
+      "ageAsset" -> File(store.assetsDirectory, step.getString("name")).setLastModified(store.env.nowMs() - step.getLong("ageMs"))
+      "writeAsset" -> {
+        store.assetsDirectory.mkdirs()
+        File(store.assetsDirectory, step.getString("name")).writeBytes(Base64.getDecoder().decode(step.getString("base64")))
+      }
+      "readAssetFile" -> return store.readAssetFile(step.getString("key"))?.let { String(it) }
       else -> error("unknown op $op")
     }
     return null
@@ -502,6 +547,64 @@ class AssetStoreTests {
       assertEquals("", store.loadedAssets())
     } finally {
       directory.deleteRecursively()
+    }
+  }
+
+  /**
+   * A download whose bytes do not match its hash never reaches its final name, and a good one reaches it only after the
+   * check: the destination does not exist while the body is still being read.
+   */
+  @Test
+  fun aWrongHashNeverReachesTheFinalName() {
+    val directory = Files.createTempDirectory("torq-").toFile()
+    try {
+      val good = "the right bytes".toByteArray()
+      val sha = TorqVerify.sha256Hex(good)
+      val assets = File(directory, "assets")
+      val destination = File(assets, "$sha.png")
+      val seen = ArrayList<Boolean>()
+      fun environment(served: String) =
+        TorqEnvironment(
+          directory = directory, config = TorqConfig("https://torq.example.workers.dev", "my-app", "production", "android", "1.0.0", emptyList()),
+          binaryKey = "1.0.0/1/100", embeddedBytecodeVersion = { 96 }, hasFont = { false }, today = { "2026-12-03" },
+          newUUID = { java.util.UUID.randomUUID().toString() }, nowMs = { 1_796_292_000_000 }, framework = "react-native",
+          fetchObject = {
+            val pieces = ArrayDeque(listOf(served.toByteArray().copyOfRange(0, 5), served.toByteArray().copyOfRange(5, served.length)))
+            TorqFetched(200, { seen.add(destination.exists()); pieces.removeFirstOrNull() }, {})
+          },
+        )
+      val url = "https://torq.example.workers.dev/v1/bundles/$sha"
+
+      assertEquals(TorqAssets.Downloaded.HASH, TorqAssets.download(environment("the wrong bytes"), url, sha, good.size.toLong(), destination))
+      assertFalse(destination.exists())
+      assertEquals(emptyList<String>(), assets.list().orEmpty().toList())
+
+      assertEquals(TorqAssets.Downloaded.STORED, TorqAssets.download(environment("the right bytes"), url, sha, good.size.toLong(), destination))
+      assertTrue(good.contentEquals(destination.readBytes()))
+      assertEquals(listOf("$sha.png"), assets.list().orEmpty().toList())
+      assertFalse("the final name appeared before the hash was checked", seen.contains(true))
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  /** Asset store names are a content hash and a lower-case extension, whatever the key's folders and capitals. */
+  @Test
+  fun assetStoreNamesComeFromHashesOnly() {
+    val sha = "e".repeat(64)
+    for ((key, name) in
+      listOf(
+        "assets/src/a.png" to "$sha.png", "assets/Deep/Name.PNG" to "$sha.png", "fonts/My-Font@2x.OTF" to "$sha.otf",
+        "a.b.c.jpeg" to "$sha.jpeg",
+      )) {
+      assertEquals(name, TorqAssetEntry(key, sha, 1, "update").fileName)
+      assertTrue(TorqAssets.isStoreName(name))
+    }
+    for (key in listOf("../a.png", "assets/../a.png", "/abs.png", "a b.png", ".hidden.png", "main.hbc", "a/.b.png", "a\n.png")) {
+      assertFalse(key, TorqAssets.isValidKey(key))
+    }
+    for (name in listOf("a.png", "../$sha.png", "$sha/x.png", "$sha.PNG", sha, ".tmp-1")) {
+      assertFalse(name, TorqAssets.isStoreName(name))
     }
   }
 
