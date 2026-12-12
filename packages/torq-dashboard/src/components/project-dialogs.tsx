@@ -209,3 +209,53 @@ export function FeedbackDialog({
     </ActionLayer>
   )
 }
+
+/**
+ * Turn a project's error reports on or off. Both directions confirm, as feedback's do: the change reaches the app's
+ * devices, and the switch moves only after the server answers. `Cancel` has the first focus.
+ */
+export function ErrorReportsDialog({ project, to, ...props }: ProjectLayerProps & { project: Project; to: boolean }) {
+  const writes = useProjectWrites()
+  const words = to ? copy.settings.errorReports.on : copy.settings.errorReports.off
+  const name = displayName(project)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const sent = useRef(false)
+
+  const submit = async () => {
+    if (sent.current) return
+    sent.current = true
+    setBusy(true)
+    setFailure(null)
+    try {
+      await writes.put(project.appId, { errorReports: to })
+      props.onDone(() => toast.show(words.toast(name)))
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        toast.error(copy.settings.projects.gone)
+        return props.onGone()
+      }
+      sent.current = false
+      setBusy(false)
+      setFailure(`${words.failed} ${reason(error)}`)
+    }
+  }
+
+  return (
+    <ActionLayer
+      open={props.open}
+      onOpenChange={(open) => !open && props.onClose()}
+      title={words.title(name)}
+      busy={busy}
+      failure={failure}
+      confirm={{
+        label: failure ? copy.actions.tryAgain : words.confirm,
+        busyLabel: words.busy,
+        onClick: () => void submit(),
+      }}
+      onCloseAutoFocus={props.onCloseAutoFocus}
+    >
+      <Estimate>{words.body}</Estimate>
+    </ActionLayer>
+  )
+}
