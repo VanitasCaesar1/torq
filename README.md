@@ -7,7 +7,9 @@
 
 <p align="center">
   <strong>Over-the-air JavaScript updates for <a href="https://github.com/margelo/nitro-ui">NitroUI</a> apps.</strong><br>
-  Signed, staged, counted and rolled back automatically, on your own Cloudflare account.
+  Signed, staged, counted and rolled back automatically, on your own Cloudflare account.<br>
+  React Native and Expo apps are supported through <code>react-native-torq</code>, which is not released yet: see
+  <a href="https://vanitascaesar1.github.io/torq/docs/react-native/">React Native and Expo</a>.
 </p>
 
 <p align="center">
@@ -74,10 +76,12 @@ sequenceDiagram
     Dev->>W: torq insights / rollout / rollback
 ```
 
-Four packages, one repo:
+Five packages, one repo:
 
 - [`nitro-ui-torq`](packages/nitro-ui-torq): the NitroUI native module (Swift and Kotlin) and `<TorqProvider>`. It
   verifies and stores updates, loads the right bundle at launch and falls back when an update fails.
+- [`react-native-torq`](packages/react-native-torq): the same for React Native and Expo apps, with an Expo config plugin.
+  Not released yet. See [React Native and Expo](https://vanitascaesar1.github.io/torq/docs/react-native/).
 - [`torq-cli`](packages/torq-cli) (command `torq`): deploys the server, builds, signs and publishes updates, and runs
   rollouts, rollbacks and insights.
 - [`torq-server`](packages/torq-server): the device and console Workers, bundled into the CLI.
