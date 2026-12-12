@@ -49,6 +49,17 @@ export interface LocalServer {
   rotateServerKey(): Promise<void>
   stop(): Promise<void>
   /**
+   * Runs the console Worker's cron trigger once, as if the clock read `at` (it becomes the run's scheduled time, which
+   * `runChecks` takes as its `now`). Workers only: the Docker entry's timer runs on the real clock, which the harness
+   * can't move.
+   */
+  runCron?(at: Date): Promise<void>
+  /**
+   * Runs one SQL statement against the local D1 database and returns its rows. Workers only. For what no route shows,
+   * such as the notification outbox, and for a row no route may write: the alert-target routes need a browser session.
+   */
+  sql?(statement: string): Promise<Record<string, unknown>[]>
+  /**
    * Docker only: stops the process and starts it again on the same port and data folder. The Docker entry keeps its
    * rate limits in memory, so this gives a section of the harness a clean count. `wrangler dev` does not enforce them.
    */
@@ -183,6 +194,9 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
       name: 'torq-e2e-router',
       main: 'router.ts',
       compatibility_date: COMPATIBILITY_DATE,
+      // Gives a service binding `scheduled()`, so the cron run can be forwarded to the console Worker. Experimental:
+      // `wrangler dev --local` runs workerd with `--experimental`, and this Worker is never deployed.
+      compatibility_flags: ['service_binding_extra_handlers'],
       services: [
         { binding: 'DEVICE', service: input.workerName },
         { binding: 'CONSOLE', service: consoleWorkerName(input.workerName) },
@@ -292,6 +306,32 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
     serverKey: key.line,
     serverKeySecret: key.secret,
     stop: async () => killTree(child.pid),
+    runCron: async (at) => {
+      // The first config's own handler (the router's), with the cron expression the console Worker's trigger has.
+      const response = await fetch(`${url}/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*&time=${at.getTime()}`)
+      if (!response.ok) throw new Error(`the cron trigger answered ${response.status}: ${await response.text()}`)
+    },
+    sql: async (statement) => {
+      const out = await must(
+        [
+          WRANGLER,
+          'd1',
+          'execute',
+          'DB',
+          '--local',
+          '--persist-to',
+          persist,
+          '-c',
+          'device.jsonc',
+          '--command',
+          statement,
+          '--json',
+        ],
+        { cwd: dir, env },
+      )
+      const found = JSON.parse(out.stdout.slice(out.stdout.indexOf('['))) as { results: Record<string, unknown>[] }[]
+      return found.flatMap((entry) => entry.results)
+    },
     rotateServerKey: async () => {
       const next = await makeServerKey()
       const device = configs['device.jsonc']

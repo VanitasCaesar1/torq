@@ -7,14 +7,23 @@
 // It forwards `/v1/dash/*`, `/v1/auth/*` and every path outside `/v1/` to the console Worker, and everything else to
 // the device Worker. A request with `x-torq-worker: console` goes to the console Worker whatever its path, so a test can
 // reach the console's own `/v1/health`.
+//
+// It also forwards the cron trigger. `wrangler dev` serves `/cdn-cgi/local/scheduled` only on the first config, so the
+// harness calls that path here, and `scheduled` hands the run, with its time, to the console Worker's own `scheduled`.
+// That needs the `service_binding_extra_handlers` flag on this Worker (see `startWorkers`). This file is never deployed.
 
 interface Service {
   fetch(request: Request): Promise<Response>
 }
 
+interface ConsoleService extends Service {
+  /** What `service_binding_extra_handlers` adds to a service binding. */
+  scheduled(options: { scheduledTime: Date; cron: string }): Promise<{ outcome: string; noRetry: boolean }>
+}
+
 interface RouterEnv {
   DEVICE: Service
-  CONSOLE: Service
+  CONSOLE: ConsoleService
 }
 
 function forConsole(request: Request): boolean {
@@ -26,5 +35,12 @@ function forConsole(request: Request): boolean {
 export default {
   fetch(request: Request, env: RouterEnv): Promise<Response> {
     return (forConsole(request) ? env.CONSOLE : env.DEVICE).fetch(request)
+  },
+  async scheduled(controller: { scheduledTime: number; cron: string }, env: RouterEnv): Promise<void> {
+    const result = await env.CONSOLE.scheduled({
+      scheduledTime: new Date(controller.scheduledTime),
+      cron: controller.cron,
+    })
+    if (result.outcome !== 'ok') throw new Error(`the console Worker's scheduled run ended with ${result.outcome}`)
   },
 }
