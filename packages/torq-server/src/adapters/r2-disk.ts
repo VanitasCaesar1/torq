@@ -1,8 +1,9 @@
 // The part of Cloudflare's `R2Bucket` the server uses (`get`, `head`, `put`, `delete`), over a folder
 // (dashboard.md, "Docker"). Keys are bundle hashes and `feedback/<uuid>`, so a key is a path under the folder.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { type FileHandle, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
+import { HashMismatchError } from '../upload'
 
 export interface DiskObjectHead {
   key: string
@@ -112,7 +113,7 @@ export class DiskR2 {
   async put(
     key: string,
     value: Body,
-    options: { httpMetadata?: { contentType?: string } } = {},
+    options: { httpMetadata?: { contentType?: string }; sha256?: string } = {},
   ): Promise<DiskObjectHead> {
     const file = this.path(key)
     await mkdir(dirname(file), { recursive: true })
@@ -120,18 +121,23 @@ export class DiskR2 {
     // object or the whole new one, and a crash leaves at most a `.tmp-*` file.
     const temporary = join(dirname(file), `.tmp-${randomUUID()}`)
     const handle = await open(temporary, 'w')
+    // With `sha256`, the bytes are hashed as they are written, as R2 checks the same option.
+    const hash = options.sha256 === undefined ? null : createHash('sha256')
     let size = 0
     try {
       if (value instanceof ReadableStream) {
         for await (const chunk of value) {
+          hash?.update(chunk)
           await handle.write(chunk)
           size += chunk.byteLength
         }
       } else if (value !== null) {
-        const bytes = await new Response(value as never).arrayBuffer()
-        await handle.write(new Uint8Array(bytes))
+        const bytes = new Uint8Array(await new Response(value as never).arrayBuffer())
+        hash?.update(bytes)
+        await handle.write(bytes)
         size = bytes.byteLength
       }
+      if (hash && hash.digest('hex') !== options.sha256?.toLowerCase()) throw new HashMismatchError()
       await handle.sync()
       await handle.close()
       const contentType = options.httpMetadata?.contentType

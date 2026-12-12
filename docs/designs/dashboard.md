@@ -676,6 +676,18 @@ ALTER TABLE binaries ADD COLUMN registration_id TEXT;
 
 Amended by [error-reports.md](error-reports.md): the error-report tables and settings.
 
+```sql
+-- 0015_source_maps.sql (error reports, PR 2). Additive; the device Worker never reads it. No foreign key: a map is
+-- uploaded before its release exists. The map is the R2 object `maps/<release id>`.
+CREATE TABLE source_maps (
+  release_id TEXT PRIMARY KEY,
+  sha256 TEXT NOT NULL,        -- of the stored gzip bytes
+  bytes INTEGER NOT NULL,      -- stored (gzip) size
+  uploaded_at TEXT NOT NULL,
+  uploaded_by TEXT NOT NULL    -- the member or token that uploaded it, named as the audit log names actors
+);
+```
+
 *   **Additive only.** Migrations only add tables, columns or indexes. The running Workers keep serving while
     `wrangler d1 migrations apply` runs.
 *   **No new index on `stats`.** Its primary key already serves every per-release query, and each index costs one
@@ -933,10 +945,12 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary, openAlert }], activeOnDay: { day, total, embedded } }`. `openAlert` is the release's open alert, the same `{ number, openedAt, autoPausedAt }` as on the release page, or null. One read of the channel's open alerts serves the whole page. |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
-| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, bytecodeVersion, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n }, rejectedReasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. `bytecodeVersion` is the Hermes bytecode version, read from the first 12 bytes of the release's stored bundle (the magic, then a little-endian uint32), or null when the bundle is missing or has no Hermes header. |
+| `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, bytecodeVersion, sourceMap, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n }, rejectedReasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. `sourceMap` is `{ bytes, sha256, uploadedAt, uploadedBy }` for the release's stored map, or null. `bytecodeVersion` is the Hermes bytecode version, read from the first 12 bytes of the release's stored bundle (the magic, then a little-endian uint32), or null when the bundle is missing or has no Hermes header. |
 | `GET /v1/dash/binaries?appId&platform&channel` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen: string \| null, getsNow: releaseId \| null, source: 'reported' \| 'registered', registeredAt, framework, engine, bytecodeVersion, bundleSha256, channel }] }`, ordered by `first_seen` newest first, at most 100. `firstSeen` is null while no device has launched the build (`source` is `registered`). `channel` is optional. With it, `getsNow` is the release a new install of that binary gets on the channel (the newest enabled, unpaused release for its framework id above its `min_seq`); a build not launched yet and registered for another channel has none. Without it, `getsNow` is null on every row. With `group=framework` the response is `{ frameworks: [{ frameworkId, firstSeen, registeredAt, source, versions: [{ binaryVersion, firstSeen, registeredAt, channel, commit }], signedAnswers }] }` instead, one entry per framework id, with no row limit and `versions` sorted by `binaryVersion`. |
 | `POST /v1/dash/binaries` | releaser | `RegisterBinaryRequest`: `{ appId, platform, frameworkId, binaryVersion, framework, engine, bytecodeVersion, bundleSha256, signedAnswers, channel, commit }`. Returns `{ binary, minSeq, alreadyRegistered, sameVersion }`: 201 for a new registration, 200 with `alreadyRegistered` when the same build and bundle are registered already. 409 `binary_conflict` for another embedded bundle; 400 `invalid_request` for a bad field. Audit action `binary.registered`. |
 | `DELETE /v1/dash/binaries?appId&platform&frameworkId&binaryVersion` | releaser | Removes a registered build no device has launched (`{ ok: true }`). 409 `binary_reported` when devices have launched it, 404 when there is no such row. Audit action `binary.unregistered`. |
+| `PUT /v1/dash/releases/:id/source-map?sha256=<hex>[&replace=1]` | releaser | The gzip bytes of the release's composed source map, `content-type: application/gzip`, with a `content-length` and at most 25 MiB; `:id` is a UUID and the release need not exist yet. R2 (or the folder adapter) checks the body against `sha256` while it stores it at `maps/<id>`. Returns `{ sourceMap: { bytes, sha256, uploadedAt, uploadedBy } }`. 409 `conflict` when a map is stored and `replace=1` is absent (the stored map stays), 400 `hash_mismatch` (nothing is stored), 400 `invalid_request` (no `content-length`, an `:id` that is not a UUID, a `sha256` that is not 64 hex characters), 413 `payload_too_large`. Audit action `release.source_map`. |
+| `GET /v1/dash/releases/:id/source-map` | viewer | The gzip bytes, with `content-type: application/gzip`, `content-disposition: attachment`, `content-security-policy: sandbox`, `x-content-type-options: nosniff`, `cache-control: private, max-age=0` and `etag: "<sha256>"`. 404 when the release has no map or does not exist. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
 | `PUT /v1/dash/releases/:id/ramp` | releaser | `{ steps, dwellMinutes?, minSample?, replace? }`. Starts a ramp, or edits the release's active one. Returns `{ release, ramp, replaced, warnings }`. 409 `ramp_active` when another release has a current ramp on the framework id and `replace` is not set, `experiment_arm` for a running arm, `conflict` for a stopped release or a held ramp. A ramp whose release was stopped, or is held and live, is ended first, as the next check would. See guarded-rollouts.md section 5. |
@@ -977,6 +991,8 @@ All types live in `packages/torq-protocol/src/console.ts`.
     `{ appId, number, kind }` plus one part of the change: `state` (`acknowledged`, `resolved` or `open`), `assignee`
     (a member id, or `null` when cleared) with `assigneeName` when assigning, or `addTags` and `removeTags`. The name is
     written at the time, so the log still reads when the member is gone. Older rows have no `assigneeName`.
+*   **Source maps:** `release.source_map`, written in the batch that stores a map. `target` is the release id and
+    `detail` is `{ bytes, sha256, replacedSha256 }`; `replacedSha256` is null for a first upload.
 *   **Ramps:** `ramp.started`, `ramp.edited`, `ramp.resumed`, `ramp.ended`, and the ramp check's `ramp.moved`, `ramp.held`
     and `ramp.done` (guarded-rollouts.md, section 7). A ramp's raise is a `release.rollout` row with `ramp: { step, of }`.
 *   **Announcements:** `announcement.created`, `announcement.ended`.
