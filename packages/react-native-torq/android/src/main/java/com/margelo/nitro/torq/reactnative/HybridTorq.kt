@@ -1,0 +1,83 @@
+package com.margelo.nitro.torq.reactnative
+
+import android.util.Log
+import com.facebook.proguard.annotations.DoNotStrip
+import com.margelo.nitro.NitroModules
+import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.torq.TorqVerify
+import androidx.annotation.Keep
+
+/**
+ * The Nitro spec (`src/specs/Torq.nitro.ts`). Every method that touches the store runs on the store thread, through
+ * `Torq.onStore`. When Torq is off in this build (a debuggable build, or no identity resource) the methods answer
+ * as an empty store would, and `getBinary()` is "".
+ */
+@DoNotStrip
+@Keep
+class HybridTorq : HybridTorqSpec() {
+  private fun runtime(): Torq.Live? = Torq.runtimeFor(NitroModules.applicationContext)
+
+  private fun <T> withStore(fallback: T, block: (com.margelo.nitro.torq.TorqStore, Torq.Live) -> T): T {
+    val torq = runtime() ?: return fallback
+    return Torq.onStore { block(torq.store, torq) }
+  }
+
+  override fun getState(): String = withStore("{}") { store, _ -> store.stateJson() }
+
+  // The framework id is the binary's own, never the one JavaScript passes (design, section 2).
+  override fun markHealthy(ranUpdateId: String?, frameworkId: String): Boolean =
+    withStore(false) { store, torq -> store.markHealthy(ranUpdateId, torq.binary.frameworkId) }
+
+  override fun reportFailure(reason: String): Boolean = withStore(false) { store, _ -> store.reportFailure(reason) }
+
+  override fun rejectUpdate(manifest: String, reason: String) {
+    withStore(Unit) { store, _ -> store.rejectUpdate(manifest, reason) }
+  }
+
+  override fun reportEvent(eventJson: String) {
+    withStore(Unit) { store, _ -> store.reportEvent(eventJson) }
+  }
+
+  override fun dropEvents(idsJson: String) {
+    withStore(Unit) { store, _ -> store.dropEvents(idsJson) }
+  }
+
+  override fun stageUpdate(manifest: String, signature: String, bundle: ArrayBuffer, frameworkId: String): String {
+    val bytes = bundle.toByteArray()
+    return withStore("invalid") { store, torq -> store.stageUpdate(manifest, signature, bytes, torq.binary.frameworkId) }
+  }
+
+  override fun resetToEmbedded() {
+    withStore(Unit) { store, _ -> store.resetToEmbedded() }
+  }
+
+  override fun newLaunchNonce(): String = TorqVerify.newLaunchNonce()
+
+  override fun verifyLaunchAnswer(requestBody: String, status: Double, responseBody: String): String {
+    val code = status.takeIf { it.isFinite() && it == Math.rint(it) && it in 0.0..999.0 }?.toInt()
+    if (code == null) return """{"ok":false,"reason":"unsigned"}"""
+    return withStore("""{"ok":false,"reason":"unsigned"}""") { store, _ ->
+      store.verifyLaunchAnswer(requestBody, code, responseBody)
+    }
+  }
+
+  override fun setInstallReport(json: String) {
+    withStore(Unit) { store, _ -> store.setInstallReport(json) }
+  }
+
+  override fun getInstallReport(): String = withStore("") { store, _ -> store.installReportJson() }
+
+  override fun getBinary(): String = runtime()?.binaryText ?: ""
+
+  override fun reload() {
+    try {
+      Torq.reload(NitroModules.applicationContext)
+    } catch (error: Exception) {
+      Log.w(Torq.TAG, "reload failed: ${error.message}")
+    }
+  }
+
+  override fun onCounted(callback: () -> Unit) {
+    Torq.setCountedCallback(callback)
+  }
+}

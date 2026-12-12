@@ -1,0 +1,139 @@
+// From the Nitro 0.37.2 module template. The app's own build supplies the Android and Kotlin plugins (React Native
+// requires them), so this file pins neither.
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
+def reactNativeArchitectures() {
+  def value = rootProject.getProperties().get("reactNativeArchitectures")
+  return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
+}
+
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+apply from: "../nitrogen/generated/android/ReactNativeTorq+autolinking.gradle"
+
+def rootInt(name, fallback) {
+  return rootProject.ext.has(name) ? rootProject.ext.get(name).toString().toInteger() : fallback
+}
+
+android {
+  namespace "com.margelo.nitro.torq.reactnative"
+
+  if (rootProject.ext.has("ndkVersion")) ndkVersion rootProject.ext.get("ndkVersion")
+  compileSdk rootInt("compileSdkVersion", 36)
+
+  defaultConfig {
+    minSdk rootInt("minSdkVersion", 24)
+
+    externalNativeBuild {
+      cmake {
+        cppFlags "-frtti -fexceptions -Wall -Wextra -fstack-protector-all"
+        arguments "-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+        abiFilters(*reactNativeArchitectures())
+      }
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path "CMakeLists.txt"
+    }
+  }
+
+  packagingOptions {
+    excludes = [
+      "META-INF",
+      "META-INF/**",
+      "**/libNitroModules.so",
+      "**/libc++_shared.so",
+      "**/libfbjni.so",
+      "**/libjsi.so",
+      "**/libfolly_json.so",
+      "**/libfolly_runtime.so",
+      "**/libglog.so",
+      "**/libhermes.so",
+      "**/libhermes-executor-debug.so",
+      "**/libhermes_executor.so",
+      "**/libreactnative.so",
+      "**/libreactnativejni.so",
+      "**/libturbomodulejsijni.so",
+      "**/libreact_nativemodule_core.so",
+      "**/libjscexecutor.so"
+    ]
+  }
+
+  buildFeatures {
+    buildConfig true
+    prefab true
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled false
+    }
+  }
+
+  lintOptions {
+    disable "GradleCompatible"
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+kotlin {
+  compilerOptions {
+    jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+  }
+}
+
+repositories {
+  mavenCentral()
+  google()
+}
+
+dependencies {
+  // The React Native Gradle plugin of the app gives this the app's React Native version.
+  implementation "com.facebook.react:react-android"
+  implementation project(":react-native-nitro-modules")
+}
+
+// Writes torq-binary.json (design, section 2) for a variant: `node scripts/torq-binary.mjs` fingerprints the app and
+// the folder it writes becomes a generated assets folder of this library, which the app's merge picks up. A failure
+// stops the build with the script's message: a Release build without the file would run with Torq off.
+abstract class TorqWriteBinary extends DefaultTask {
+  @Input abstract Property<String> getNode()
+  @Internal abstract RegularFileProperty getScript()
+  @Internal abstract DirectoryProperty getAppRoot()
+  @OutputDirectory abstract DirectoryProperty getOutputDir()
+  @Inject abstract ExecOperations getExecOperations()
+
+  @TaskAction
+  void write() {
+    def out = outputDir.get().asFile
+    out.mkdirs()
+    execOperations.exec {
+      commandLine node.get(), script.get().asFile.absolutePath, "--platform", "android",
+        "--root", appRoot.get().asFile.absolutePath, "--out", out.absolutePath
+    }
+  }
+}
+
+def torqNode = project.findProperty("torq.node") ?: System.getenv("NODE_BINARY") ?: "node"
+
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    // Every build type but debug: release, and the app's own types that fall back to it.
+    if (variant.buildType == "debug") return
+    def name = variant.name.capitalize()
+    def task = tasks.register("torqWriteBinary${name}", TorqWriteBinary) {
+      it.node.set(torqNode.toString())
+      it.script.set(layout.projectDirectory.file("../scripts/torq-binary.mjs"))
+      it.appRoot.set(rootProject.layout.projectDirectory.dir(".."))
+      it.outputs.upToDateWhen { false }
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(task, { it.outputDir })
+  }
+}

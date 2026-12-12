@@ -24,7 +24,7 @@ bun run test
 | `packages/torq-rn-fingerprint` | A React Native project's native fingerprint and the program that writes `torq-binary.json`. Private; bundled into the CLI. Its Node test needs Node 22.11 or later. |
 | `packages/torq-native-core` | The device code both SDKs share, with its native tests. Private; edit it here and run `bun run sync-core`. |
 | `packages/nitro-ui-torq` | The NitroUI native module and `<TorqProvider>`, published as `nitro-ui-torq`.  |
-| `packages/react-native-torq` | The React Native Nitro module spec and JavaScript, with `<TorqProvider>`, published as `react-native-torq`. `bun run specs` regenerates `nitrogen/generated`. |
+| `packages/react-native-torq` | The React Native Nitro module spec, its Android module and the JavaScript, with `<TorqProvider>`, published as `react-native-torq`. `bun run specs` regenerates `nitrogen/generated`. |
 | `apps/docs`              | The documentation site (Next.js and Fumadocs).                                 |
 | `e2e`                    | The end-to-end harness: a real Worker, the real CLI and the native code.       |
 | `docs/designs/torq.md`   | The approved design, with the verification plan.                               |
@@ -67,6 +67,7 @@ bun run --cwd packages/torq-dashboard budget
 swift test --package-path packages/torq-native-core/tests/swift
 (cd packages/torq-native-core/tests/kotlin && ./gradlew test)
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)
+(cd packages/react-native-torq/tests/kotlin && ./gradlew test)
 
 # pack-smoke: packs both packages, installs them into a fresh NitroUI app and runs init, doctor and publish --dry-run
 bun run smoke:pack
