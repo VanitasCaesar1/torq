@@ -23,6 +23,10 @@ last good bundle when an update fails in its first 5 seconds.
   framework-neutral TypeScript), with its native tests and vectors. Private. Edit shared device code here, then run
   `bun run sync-core`: the published packages hold generated copies, and CI fails when one differs.
 - `packages/nitro-ui-torq`: the Swift and Kotlin native module and `<TorqProvider>`. Published as `nitro-ui-torq`.
+- `packages/react-native-torq`: the Nitro module spec and the JavaScript (`<TorqProvider>`, error capture, the runtime)
+  for React Native apps. Published as `react-native-torq`. Its `src/core` is a generated copy of the core; `bun run
+  build` writes `scripts/` (the identity-resource writer) from `torq-rn-fingerprint`, and `bun run specs` regenerates
+  `nitrogen/generated`.
 - `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
 - `e2e`: the end-to-end harness. `e2e/RESULTS.md` is its latest tracked result.
 - `docs/designs/torq.md`: the approved design and verification plan. It is the source of truth for behaviour.
@@ -58,7 +62,7 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   the framework id, for its own app id, platform and channel.
 - An update that throws or dies within its 5-second health window is rolled back and never retried on that device. In a
   React Native app, a launch that shows no screen does not count as an attempt and does not fail the update; its errors
-  are reported.
+  are reported. In a React Native app, an unhandled promise rejection is reported and never fails an update.
 - Rollout percentages only go up. Lowering one is refused.
 - `torq publish` refuses a framework id that no device has reported and no build registered for that channel carries
   (`--force` overrides, and no device gets it). It also refuses, unless `--force`, code whose checkout does not contain

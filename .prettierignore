@@ -1,6 +1,7 @@
 # Generated, so change the generator and run it again. The other generated files (the logo components and
 # motion.generated.ts) are already formatted, so Prettier checks them and the generators' --check agrees.
 packages/nitro-ui-torq/nitrogen/generated
+packages/react-native-torq/nitrogen/generated
 # scripts/logo.ts writes this one unformatted and its --check compares exact bytes.
 packages/torq-dashboard/src/styles/logo.css
 

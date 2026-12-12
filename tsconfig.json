@@ -26,6 +26,9 @@
       "path": "packages/nitro-ui-torq"
     },
     {
+      "path": "packages/react-native-torq"
+    },
+    {
       "path": "apps/docs"
     },
     {
