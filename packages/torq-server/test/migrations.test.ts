@@ -952,7 +952,7 @@ describe('0014_ramps over the earlier migrations', () => {
     await migrateBefore('0014')
     expect(await tables()).not.toContain('ramps')
     const before = { releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }
-    await migrateBefore()
+    await migrateBefore('0015')
     expect(await tables()).toContain('ramps')
     expect({ releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }).toEqual(
       before,
@@ -1008,7 +1008,40 @@ describe('0014_ramps over the earlier migrations', () => {
   })
 
   it('applies again with no effect', async () => {
-    await migrateBefore()
+    await migrateBefore('0015')
     expect(await count('ramps')).toBe(6)
+  })
+})
+
+describe('0015_source_maps over the earlier migrations', () => {
+  const count = async (table: string) =>
+    (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n as number
+
+  it('adds an empty source_maps table and leaves the rows that exist', async () => {
+    await migrateBefore('0015')
+    const before = { releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }
+    expect(await tables()).not.toContain('source_maps')
+    await migrateBefore()
+    expect(await tables()).toContain('source_maps')
+    expect({ releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }).toEqual(
+      before,
+    )
+    expect(await count('source_maps')).toBe(0)
+    expect(await columns('source_maps')).toEqual([
+      { name: 'release_id', notnull: 0, dflt_value: null },
+      { name: 'sha256', notnull: 1, dflt_value: null },
+      { name: 'bytes', notnull: 1, dflt_value: null },
+      { name: 'uploaded_at', notnull: 1, dflt_value: null },
+      { name: 'uploaded_by', notnull: 1, dflt_value: null },
+    ])
+  })
+
+  it('keeps one row per release and applies again with no effect', async () => {
+    const row = (sha: string) =>
+      db.prepare("INSERT INTO source_maps VALUES ('rel-1', ?, 10, '2026-12-01T00:00:00.000Z', 'admin-token')").bind(sha)
+    await row('a'.repeat(64)).run()
+    await expect(row('b'.repeat(64)).run()).rejects.toThrow(/UNIQUE constraint failed: source_maps\./)
+    await migrateBefore()
+    expect(await count('source_maps')).toBe(1)
   })
 })

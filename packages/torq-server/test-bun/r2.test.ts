@@ -1,7 +1,9 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { createR2 } from '../src/adapters/r2-disk'
+import { HashMismatchError } from '../src/upload'
 import { tempDir } from './helpers'
 
 const text = async (object: R2ObjectBody | null) => (object ? new Response(object.body).text() : null)
@@ -71,6 +73,41 @@ describe('r2-disk', () => {
     await expect(bucket.put('k', broken)).rejects.toThrow('connection lost')
     expect(await bucket.head('k')).toBeNull()
     expect(readdirSync(root)).toEqual([])
+  })
+
+  test('put with the right sha256 stores the object, for a string, bytes and a stream', async () => {
+    const root = tempDir()
+    const bucket = createR2(root)
+    const bytes = new Uint8Array(300_000).map((_, i) => i % 251)
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    await bucket.put('maps/a', bytes, { sha256 })
+    // Upper case is the same hash, and a stream of several chunks is hashed as a whole.
+    await bucket.put('maps/b', new Response(bytes).body as ReadableStream<Uint8Array>, { sha256: sha256.toUpperCase() })
+    await bucket.put('maps/c', 'hello', { sha256: createHash('sha256').update('hello').digest('hex') })
+    expect((await bucket.head('maps/a'))?.size).toBe(300_000)
+    expect((await bucket.head('maps/b'))?.size).toBe(300_000)
+    expect(await text(await bucket.get('maps/c'))).toBe('hello')
+  })
+
+  test('put with a wrong sha256 throws HashMismatchError and leaves no object and no temporary file', async () => {
+    const root = tempDir()
+    const bucket = createR2(root)
+    const wrong = 'a'.repeat(64)
+    await expect(bucket.put('maps/k', new Uint8Array([1, 2, 3]), { sha256: wrong })).rejects.toBeInstanceOf(
+      HashMismatchError,
+    )
+    await expect(
+      bucket.put('maps/k', new Response(new Uint8Array(200_000)).body as ReadableStream<Uint8Array>, { sha256: wrong }),
+    ).rejects.toBeInstanceOf(HashMismatchError)
+    expect(await bucket.head('maps/k')).toBeNull()
+    expect(readdirSync(join(root, 'maps'))).toEqual([])
+  })
+
+  test('a wrong sha256 on a second put keeps the first object', async () => {
+    const bucket = createR2(tempDir())
+    await bucket.put('k', 'one')
+    await expect(bucket.put('k', 'two', { sha256: 'b'.repeat(64) })).rejects.toBeInstanceOf(HashMismatchError)
+    expect(await text(await bucket.get('k'))).toBe('one')
   })
 
   test('delete removes the object and its metadata, and a missing key is fine', async () => {

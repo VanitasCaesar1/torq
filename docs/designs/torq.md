@@ -742,7 +742,7 @@ such as pausing a stopped release. `payload_too_large` and `rate_limited` come
 from the feedback routes. `bad_gateway` is an alert target that did not take a
 message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
-#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql`, `0010_protocol_v2.sql`, `0011_release_labels.sql` and `0013_binary_registration.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql`, `0010_protocol_v2.sql`, `0011_release_labels.sql`, `0013_binary_registration.sql` and `0015_source_maps.sql`)
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `0011_release_labels.sql` adds the `label` column, its trigger and its unique index.
 
@@ -750,6 +750,7 @@ Amended by [binary-registration.md](binary-registration.md): the new `binaries` 
 `first_seen` are set.
 
 Amended by [error-reports.md](error-reports.md): `source_maps`, `error_groups` and `project_settings.error_reports`.
+`0015` adds `source_maps`; `error_groups` and `project_settings.error_reports` arrive with the error-groups migration.
 
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
@@ -786,6 +787,12 @@ Torq first learns of a build, by a registration or a first launch, whichever com
 after. `first_seen` is the first launch once `launched` is 1; a registration puts its own time there until then,
 because the column cannot be NULL.
 
+`0015` adds `source_maps` and nothing else (error-reports.md, "D1 schema"): `release_id` (TEXT, the primary key),
+`sha256` and `bytes` (of the stored gzip map), `uploaded_at` and `uploaded_by`. The map is the R2 object
+`maps/<release id>`, which only the console Worker reads. The table has no foreign key to `releases`, because
+`torq publish` uploads a map before it creates its release, and neither the device Worker nor a 0.4 console Worker
+reads it, so both keep serving while `torq deploy` applies it.
+
 `0011` adds `releases.label` (INTEGER, a release's number within its app id,
 platform and channel), numbers the existing rows in the order they were
 published (`ROW_NUMBER() OVER (PARTITION BY app_id, platform, channel ORDER BY
@@ -807,7 +814,7 @@ SQL. `releases.label` is not in the listing below.
 The listing below is the shape after `0001` and `0002`. `0003` and `0004` are
 described above. `0005` to `0009` add the console's checks, notifications,
 tokens, feedback and announcements; their tables are in
-[dashboard.md](dashboard.md) ("Data model"). `0010`, `0011` and `0013` are described above.
+[dashboard.md](dashboard.md) ("Data model"). `0010`, `0011`, `0013` and `0015` are described above.
 
 ```text
 CREATE TABLE releases (
