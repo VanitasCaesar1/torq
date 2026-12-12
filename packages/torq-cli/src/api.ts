@@ -1,5 +1,7 @@
 import type {
   AnnouncementResponse,
+  AssetPutResponse,
+  AssetsMissingResponse,
   AnnouncementsResponse,
   ApiError,
   BinariesResponse,
@@ -159,6 +161,44 @@ export class ConsoleApi {
     return callServer<ChecksDryRunResponse>(this.console, this.token, this.doFetch, '/v1/dash/checks/run?dryRun=1', {
       method: 'POST',
     })
+  }
+}
+
+/** The console Worker's asset routes (update-assets.md, section 3). */
+export class AssetsApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  /** `POST /v1/dash/assets/missing`: which of these SHA-256 hashes the server has no stored object for. */
+  async missing(sha256: string[]): Promise<string[]> {
+    const init = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sha256 }),
+    }
+    const result = await callServer<AssetsMissingResponse>(
+      this.console,
+      this.token,
+      this.doFetch,
+      '/v1/dash/assets/missing',
+      init,
+    )
+    return result.missing
+  }
+
+  /** `PUT /v1/dash/assets/<sha256>?kind=list`: the canonical list. 201 when stored now, 200 when it already was. */
+  putList(sha256: string, bytes: Uint8Array<ArrayBuffer>): Promise<AssetPutResponse> {
+    const init = { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: bytes }
+    return callServer<AssetPutResponse>(
+      this.console,
+      this.token,
+      this.doFetch,
+      `/v1/dash/assets/${sha256}?kind=list`,
+      init,
+    )
   }
 }
 

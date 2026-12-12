@@ -20,6 +20,11 @@ private func normalized(_ value: Any) -> Any {
   return value
 }
 
+/// The paths the fake server was asked for, in order.
+private final class RequestLog {
+  var paths: [String] = []
+}
+
 /// Makes `writeState` throw while a step runs with `saveFails`.
 private final class SaveSwitch {
   var failing = false
@@ -29,6 +34,7 @@ final class VectorTests: XCTestCase {
   func testBeginLaunchVectors() throws { try run("begin-launch") }
   func testOperationVectors() throws { try run("operations") }
   func testStageUpdateVectors() throws { try run("stage-update") }
+  func testAssetFetchVectors() throws { try run("asset-fetch") }
   func testAnnouncementVectors() throws { try run("announcements") }
   func testFeedbackVectors() throws { try run("feedback") }
   func testInstallReportVectors() throws { try run("install-report") }
@@ -86,6 +92,16 @@ final class VectorTests: XCTestCase {
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data("x".utf8).write(to: url)
     }
+    for (path, text) in vector["preFiles"] as? [String: String] ?? [:] {
+      let url = directory.appendingPathComponent(path)
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(text.utf8).write(to: url)
+    }
+    for (name, base64) in vector["assetFiles"] as? [String: String] ?? [:] {
+      let url = directory.appendingPathComponent("assets/\(name)")
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try XCTUnwrap(Data(base64Encoded: base64)).write(to: url)
+    }
     for (path, text) in vector["feedbackFiles"] as? [String: String] ?? [:] {
       let url = directory.appendingPathComponent(path)
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -114,7 +130,11 @@ final class VectorTests: XCTestCase {
     var counter = 0
     let failSaves = SaveSwitch()
     let nowMs = Int64((vector["nowMs"] as? NSNumber ?? defaults["nowMs"] as! NSNumber).int64Value)
-    let environment = TorqEnvironment(
+    // The binary's held files, and the fake server: a path maps to a response, or to responses used in turn.
+    let held = vector["binaryHeld"] as? [String: String] ?? [:]
+    var served = vector["server"] as? [String: Any] ?? [:]
+    let requests = RequestLog()
+    var environment = TorqEnvironment(
       directory: directory, config: config,
       binaryKey: (vector["binaryKey"] as? String) ?? (defaults["binaryKey"] as! String),
       embeddedBytecodeVersion: { embeddedVersion },
@@ -130,6 +150,30 @@ final class VectorTests: XCTestCase {
         if failSaves.failing { throw CocoaError(.fileWriteUnknown) }
         try data.write(to: url, options: .atomic)
       })
+    environment.binaryHas = { key, sha256 in held[key] == sha256 }
+    environment.fetchObject = { url in
+      requests.paths.append(url.path)
+      var response = served[url.path]
+      if let turns = response as? [[String: Any]], let first = turns.first {
+        served[url.path] = Array(turns.dropFirst())
+        response = first
+      }
+      guard let response = response as? [String: Any] else {
+        return TorqFetched(status: 404, next: { nil }, close: {})
+      }
+      if response["network"] as? Bool == true { throw URLError(.notConnectedToInternet) }
+      var data = Data(base64Encoded: response["bodyBase64"] as? String ?? "") ?? Data()
+      // The body arrives in two pieces, as a real one does.
+      return TorqFetched(
+        status: (response["status"] as! NSNumber).intValue,
+        next: {
+          if data.isEmpty { return nil }
+          let piece = data.prefix(max(1, data.count / 2))
+          data = data.dropFirst(piece.count)
+          return Data(piece)
+        },
+        close: {})
+    }
     var store = TorqStore(environment: environment)
 
     for step in vector["steps"] as! [[String: Any]] {
@@ -181,6 +225,22 @@ final class VectorTests: XCTestCase {
     for (path, text) in expected["files2"] as? [String: String] ?? [:] {
       let data = try? Data(contentsOf: directory.appendingPathComponent(path))
       XCTAssertEqual(data.map { String(decoding: $0, as: UTF8.self) }, text, "\(name): \(path)")
+    }
+    if let names = expected["assetFiles"] as? [String] {
+      let listing = (try? FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("assets").path)) ?? []
+      XCTAssertEqual(listing.sorted(), names.sorted(), "\(name): asset store")
+    }
+    if let paths = expected["requests"] as? [String] {
+      XCTAssertEqual(requests.paths, paths, "\(name): requests")
+    }
+    for (id, record) in expected["placements"] as? [String: Any] ?? [:] {
+      let url = directory.appendingPathComponent("updates/\(id)/.torq-assets.json")
+      if record is NSNull {
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "\(name): no placement record for \(id)")
+      } else {
+        let actual = try readJSON(url)
+        XCTAssertEqual(actual as? NSObject, record as? NSObject, "\(name): placement record of \(id)")
+      }
     }
     // Staging writes through a temp file and a rename: nothing is left behind.
     let leftovers = FileManager.default.enumerator(atPath: directory.path)?.allObjects as? [String] ?? []
@@ -270,6 +330,12 @@ final class VectorTests: XCTestCase {
       return store.stageUpdate(
         manifest: step["manifest"] as! String, signature: step["signature"] as! String, bundle: bundle,
         frameworkId: step["frameworkId"] as! String)
+    case "fetchAssets":
+      return TorqAssets.fetch(
+        store: store, manifest: step["manifest"] as! String, signature: step["signature"] as! String,
+        frameworkId: step["frameworkId"] as! String)
+    case "removeAsset":
+      try? FileManager.default.removeItem(at: store.assetsDirectory.appendingPathComponent(step["name"] as! String))
     default:
       XCTFail("unknown op \(step["op"]!)")
     }
@@ -480,5 +546,121 @@ final class FeedbackStoreTests: XCTestCase {
     let second = makeStore(directory)
     XCTAssertEqual(String(decoding: second.readQueuedScreenshot(id), as: UTF8.self), "jpeg")
     XCTAssertTrue(second.queuedFeedbackJson().contains("hello"))
+  }
+}
+
+/// The asset list rules, against the vectors `torq-protocol`'s `parseAssetList` is tested with. A device ignores other
+/// top-level keys, so it checks the vectors' `device` expectation.
+final class AssetListVectorTests: XCTestCase {
+  func testSharedAssetListVectors() throws {
+    let url = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("torq-protocol/test/vectors/asset-list.json")
+    let file = try XCTUnwrap(readJSON(url) as? [String: Any])
+    let vectors = try XCTUnwrap(file["vectors"] as? [[String: Any]])
+    XCTAssertGreaterThanOrEqual(vectors.count, 50)
+    for vector in vectors {
+      let name = vector["name"] as! String
+      let parsed = TorqAssets.parseList(Data((vector["list"] as! String).utf8))
+      XCTAssertEqual(parsed != nil, vector["device"] as? String == "ok", name)
+    }
+  }
+}
+
+/// `loadedAssets()` and the process-wide lock of `TorqAssets.fetch`.
+final class AssetStoreTests: XCTestCase {
+  private let updateId = "0193a5c0-0000-7000-8000-000000000001"
+
+  private func makeStore(
+    _ directory: URL, current: Bool, onStoreThread: ((() -> Void) -> Void)? = nil
+  ) throws -> TorqStore {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    if current {
+      let state: [String: Any] = [
+        "v": 1, "installId": "install-1", "binaryKey": "1.0.0/1/100", "binaryFrameworkId": NSNull(),
+        "current": ["id": updateId, "frameworkId": String(repeating: "a", count: 64), "confirmed": true, "attempts": 0],
+        "previous": NSNull(), "pending": NSNull(), "failed": [], "rejected": [], "events": [], "lastActiveDay": NSNull(),
+      ]
+      try JSONSerialization.data(withJSONObject: state).write(to: directory.appendingPathComponent("state.json"))
+    }
+    var environment = TorqEnvironment(
+      directory: directory,
+      config: TorqConfig(
+        server: "https://torq.example.workers.dev", appId: "my-app", channel: "production", platform: "ios",
+        binaryVersion: "1.0.0", publicKeys: []),
+      binaryKey: "1.0.0/1/100", embeddedBytecodeVersion: { 96 }, hasFont: { _ in false }, today: { "2026-12-03" },
+      newUUID: { UUID().uuidString.lowercased() }, nowMs: { 1_796_292_000_000 }, framework: "react-native")
+    if let onStoreThread { environment.onStoreThread = onStoreThread }
+    let store = TorqStore(environment: environment)
+    _ = store.beginLaunch()
+    return store
+  }
+
+  private func temporaryDirectory() -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+  }
+
+  func testLoadedAssetsIsEmptyForTheEmbeddedBundleAndForAReleaseWithNoList() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    XCTAssertEqual(try makeStore(directory, current: false).loadedAssets(), "")
+    let withRelease = try makeStore(directory, current: true)
+    XCTAssertEqual(withRelease.loaded, updateId)
+    XCTAssertEqual(withRelease.loadedAssets(), "")
+  }
+
+  func testLoadedAssetsIsThePlacementRecord() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try makeStore(directory, current: true)
+    let folder = directory.appendingPathComponent("updates/\(updateId)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let record = #"{"v":1,"list":"\#(String(repeating: "c", count: 64))","placed":{"assets/a.png":"\#(String(repeating: "d", count: 64)).png"}}"#
+    try Data(record.utf8).write(to: folder.appendingPathComponent(".torq-assets.json"))
+    let answer = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(store.loadedAssets().utf8)) as? [String: Any])
+    XCTAssertEqual(answer["v"] as? Int, 1)
+    XCTAssertEqual(answer["storeUrl"] as? String, directory.appendingPathComponent("assets", isDirectory: true).absoluteString)
+    XCTAssertTrue((answer["storeUrl"] as? String)?.hasPrefix("file:///") == true)
+    XCTAssertTrue((answer["storeUrl"] as? String)?.hasSuffix("/assets/") == true)
+    XCTAssertTrue((answer["binaryDir"] as? String)?.hasSuffix("/") == true)
+    XCTAssertEqual(
+      answer["placed"] as? [String: String], ["assets/a.png": "\(String(repeating: "d", count: 64)).png"])
+    // A record that cannot be read is no placement.
+    try Data("not json".utf8).write(to: folder.appendingPathComponent(".torq-assets.json"))
+    XCTAssertEqual(store.loadedAssets(), "")
+  }
+
+  func testTwoFetchesFromTwoThreadsRunOneAfterTheOther() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let log = NSMutableArray()
+    let logLock = NSLock()
+    // Every store step records its thread and waits, so a second fetch that did not wait would interleave.
+    let store = try makeStore(directory, current: false) { block in
+      logLock.lock()
+      log.add(Thread.current.name ?? "?")
+      logLock.unlock()
+      Thread.sleep(forTimeInterval: 0.15)
+      block()
+    }
+    let group = DispatchGroup()
+    for name in ["one", "two"] {
+      group.enter()
+      let thread = Thread {
+        // A manifest that does not parse: the call asks the store twice (the offer, then `endFetching`) and answers.
+        XCTAssertEqual(TorqAssets.fetch(store: store, manifest: "nope", signature: "", frameworkId: ""), "invalid")
+        group.leave()
+      }
+      thread.name = name
+      thread.start()
+    }
+    group.wait()
+    let names = log as! [String]
+    XCTAssertEqual(names.count, 4)
+    XCTAssertEqual(names[0], names[1])
+    XCTAssertEqual(names[2], names[3])
+    XCTAssertNotEqual(names[0], names[2])
   }
 }

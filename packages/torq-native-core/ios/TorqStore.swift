@@ -14,6 +14,13 @@ struct TorqEnvironment {
   var framework: String = "nitro-ui"
   /// Writes `state.json`. Tests replace it with one that throws, to see what happens when a save fails.
   var writeState: (Data, URL) throws -> Void = { data, url in try data.write(to: url, options: .atomic) }
+  /// Runs `block` on the native store's thread and returns when it has run. The default runs it inline.
+  var onStoreThread: (_ block: () -> Void) -> Void = { block in block() }
+  /// Whether the binary holds `key` with this content. Called off the native store's thread by `fetchAssets`, and by
+  /// `stageUpdate` on it, where an SDK's answers are cached from the download.
+  var binaryHas: (_ key: String, _ sha256: String) -> Bool = { _, _ in false }
+  /// One GET. Throws on a connection failure. Called off the native store's thread.
+  var fetchObject: (_ url: URL) throws -> TorqFetched = TorqAssets.httpFetch
 }
 
 struct BundleRef: Codable, Equatable {
@@ -189,7 +196,13 @@ struct TorqState: Codable, Equatable {
   }
 }
 
-private struct ParsedManifest {
+/// The manifest's `assets`: the asset list it names.
+struct TorqAssetRef: Equatable {
+  var sha256: String
+  var size: Int
+}
+
+struct ParsedManifest {
   var id: String
   var keyId: String
   var appId: String
@@ -199,6 +212,8 @@ private struct ParsedManifest {
   var sha256: String
   var size: Int
   var fonts: [String]
+  /// The asset list the manifest names; nil when it names none.
+  var assets: TorqAssetRef?
   /// `nitro-ui` when the manifest has no `framework` (the protocol default); `?` when it is not text.
   var framework: String
 }
@@ -231,6 +246,8 @@ final class TorqStore {
   private(set) var loaded: String?
   /// Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`.
   private(set) var counted = true
+  /// The asset store names a download in this process holds on to: the list's and the shipped files'. In memory only.
+  private(set) var fetching: Set<String> = []
 
   init(environment: TorqEnvironment) {
     env = environment
@@ -254,6 +271,11 @@ final class TorqStore {
 
   private var stateFile: URL { env.directory.appendingPathComponent("state.json") }
   private var updatesDirectory: URL { env.directory.appendingPathComponent("updates") }
+  /// `torq/assets/`: asset lists and files, each named by its hash.
+  var assetsDirectory: URL { env.directory.appendingPathComponent("assets", isDirectory: true) }
+  private func placementURL(for id: String) -> URL {
+    updatesDirectory.appendingPathComponent(id).appendingPathComponent(".torq-assets.json")
+  }
 
   static func relativeFile(for id: String) -> String { "updates/\(id)/main.hbc" }
 
@@ -439,6 +461,24 @@ final class TorqStore {
 
   /// The stored install report, or "" when there is none.
   func installReportJson() -> String { state.installReport ?? "" }
+
+  /// The loaded release's placement, for the React Native resolver: `""` when the embedded bundle runs or the release has
+  /// no list, else `{ v, storeUrl, binaryDir, placed }` (update-assets.md, "What JavaScript reads back").
+  func loadedAssets() -> String {
+    guard let loaded, let data = try? Data(contentsOf: placementURL(for: loaded)),
+      let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      (record["v"] as? Int) == 1, let placed = record["placed"] as? [String: String]
+    else { return "" }
+    func folderURL(_ url: URL) -> String {
+      let text = url.absoluteString
+      return text.hasSuffix("/") ? text : text + "/"
+    }
+    let object: [String: Any] = [
+      "v": 1, "storeUrl": folderURL(assetsDirectory), "binaryDir": folderURL(Bundle.main.bundleURL), "placed": placed,
+    ]
+    guard let out = try? JSONSerialization.data(withJSONObject: object) else { return "" }
+    return String(decoding: out, as: UTF8.self)
+  }
 
   /// state.json plus the native config, as JSON.
   func stateJson() -> String {
@@ -669,26 +709,50 @@ final class TorqStore {
 
   // MARK: Staging
 
-  /// Returns an empty string on success, or the first failing reason.
+  /// The checks every offer passes first: the manifest parses (`invalid`), its signature verifies (`signature`), and its
+  /// app, platform, channel, framework id and framework match this binary (`incompatible`). A failure is recorded as
+  /// `fail` records it. Both `stageUpdate` and the asset download call it.
+  func checkOffer(manifest: String, signature: String, frameworkId: String) -> OfferCheck {
+    guard let parsed = Self.parseManifest(manifest) else { return .refused(fail(manifest, "invalid")) }
+    let config = env.config
+    guard let key = TorqVerify.parsePublicKeys(config.publicKeys)[parsed.keyId],
+      TorqVerify.verifySignature(manifest: Data(manifest.utf8), signature: signature, spkiBase64: key)
+    else { return .refused(fail(manifest, "signature")) }
+    guard parsed.appId == config.appId, parsed.platform == config.platform, parsed.channel == config.channel,
+      parsed.frameworkId == frameworkId, parsed.framework == env.framework
+    else { return .refused(fail(manifest, "incompatible")) }
+    return .ok(parsed)
+  }
+
+  /// Returns an empty string on success, or the first failing reason. Whatever it answers, `fetching` is empty after.
   func stageUpdate(manifest: String, signature: String, bundle: Data, frameworkId: String) -> String {
+    let held = fetching
+    fetching = []
     if let id = Self.manifestId(manifest), id == state.current?.id {
       state.pending = nil
       save()
       return ""
     }
-    guard let parsed = Self.parseManifest(manifest) else { return fail(manifest, "invalid") }
-    let config = env.config
-    guard let key = TorqVerify.parsePublicKeys(config.publicKeys)[parsed.keyId],
-      TorqVerify.verifySignature(manifest: Data(manifest.utf8), signature: signature, spkiBase64: key)
-    else { return fail(manifest, "signature") }
-    guard parsed.appId == config.appId, parsed.platform == config.platform, parsed.channel == config.channel,
-      parsed.frameworkId == frameworkId, parsed.framework == env.framework
-    else { return fail(manifest, "incompatible") }
+    let parsed: ParsedManifest
+    switch checkOffer(manifest: manifest, signature: signature, frameworkId: frameworkId) {
+    case .refused(let reason): return reason
+    case .ok(let offer): parsed = offer
+    }
     guard parsed.size == bundle.count, parsed.sha256 == TorqVerify.sha256Hex(bundle) else {
       return rejectHash(parsed.id)
     }
     guard let version = TorqVerify.hermesVersion(of: bundle), version == env.embeddedBytecodeVersion() else {
       return fail(manifest, "bytecode")
+    }
+    var placed: [String: String]?
+    if let assets = parsed.assets {
+      switch presence(of: assets) {
+      case .present(let map): placed = map
+      case .missing:
+        // A download for this list ran in this process, so the file vanished after it was checked. Otherwise no
+        // download ran (an older caller): nothing here can supply the file.
+        return held.contains("\(assets.sha256).json") ? "write_failed" : fail(manifest, "incompatible")
+      }
     }
     guard parsed.fonts.allSatisfy(env.hasFont) else { return fail(manifest, "incompatible") }
     guard !state.failed.contains(parsed.id) else { return fail(manifest, "failed_before") }
@@ -697,6 +761,10 @@ final class TorqStore {
     do {
       try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
       try bundle.write(to: target, options: .atomic)
+      if let assets = parsed.assets, let placed {
+        let record: [String: Any] = ["v": 1, "list": assets.sha256, "placed": placed]
+        try JSONSerialization.data(withJSONObject: record).write(to: placementURL(for: parsed.id), options: .atomic)
+      }
     } catch {
       return "write_failed"
     }
@@ -707,19 +775,88 @@ final class TorqStore {
     return ""
   }
 
+  enum OfferCheck {
+    case ok(ParsedManifest)
+    /// The reason, already recorded.
+    case refused(String)
+  }
+
+  private enum Presence {
+    /// The list is stored and follows its rules, and the binary or the asset store holds every entry. `placed` maps
+    /// each key the update supplies to its asset store file.
+    case present([String: String])
+    case missing
+  }
+
+  /// `stageUpdate`'s presence check: the list in the asset store, and every entry held by the binary or shipped with
+  /// its file in the asset store.
+  private func presence(of ref: TorqAssetRef) -> Presence {
+    let listFile = assetsDirectory.appendingPathComponent("\(ref.sha256).json")
+    guard let list = TorqAssets.readList(at: listFile, sha256: ref.sha256) else { return .missing }
+    var placed: [String: String] = [:]
+    for entry in list.files where !env.binaryHas(entry.key, entry.sha256) {
+      guard entry.isShipped,
+        FileManager.default.fileExists(atPath: assetsDirectory.appendingPathComponent(entry.fileName).path)
+      else { return .missing }
+      placed[entry.key] = entry.fileName
+    }
+    return .present(placed)
+  }
+
+  // MARK: Asset downloads
+  //
+  // `TorqAssets.fetch` runs these inside `env.onStoreThread`.
+
+  enum AssetFetchStart {
+    /// The download is over: this is its answer.
+    case answer(String)
+    case fetch(ParsedManifest, TorqAssetRef)
+  }
+
+  /// Steps 1 and 2's bookkeeping: the offer checks, the `failed` check, and `fetching` taking the list's name.
+  func beginAssetFetch(manifest: String, signature: String, frameworkId: String) -> AssetFetchStart {
+    let parsed: ParsedManifest
+    switch checkOffer(manifest: manifest, signature: signature, frameworkId: frameworkId) {
+    case .refused(let reason): return .answer(reason)
+    case .ok(let offer): parsed = offer
+    }
+    guard !state.failed.contains(parsed.id) else { return .answer(fail(manifest, "failed_before")) }
+    // A manifest that names no list has nothing to download.
+    guard let assets = parsed.assets else { return .answer("") }
+    fetching = ["\(assets.sha256).json"]
+    return .fetch(parsed, assets)
+  }
+
+  func noteFetching(_ name: String) { fetching.insert(name) }
+
+  func endFetching() { fetching = [] }
+
+  /// An asset list or file the server does not have: the id goes into `rejected`, with no event.
+  func rejectMissing(_ id: String) -> String {
+    addRejected(id)
+    save()
+    return "missing"
+  }
+
   /// A hash mismatch is almost always a bad transfer, so it is not a permanent failure: the id goes into `rejected`
   /// (replacing an older entry of the same id, oldest dropped past 10) and JavaScript skips it for 24 hours.
-  private func rejectHash(_ id: String) -> String {
+  func rejectHash(_ id: String) -> String {
     queueEvent("failed", updateId: id, reason: "hash")
-    state.rejected.removeAll { $0.id == id }
-    state.rejected.append(RejectedUpdate(id: id, at: env.nowMs()))
-    if state.rejected.count > Self.maxRejected { state.rejected.removeFirst(state.rejected.count - Self.maxRejected) }
-    if state.pending?.id == id { state.pending = nil }
+    addRejected(id)
     save()
     return "hash"
   }
 
-  private func fail(_ manifest: String, _ reason: String) -> String {
+  /// Puts `id` in `rejected` at the current time, replacing an older entry of the same id and dropping the oldest past
+  /// 10, and withdraws it if it was staged.
+  private func addRejected(_ id: String) {
+    state.rejected.removeAll { $0.id == id }
+    state.rejected.append(RejectedUpdate(id: id, at: env.nowMs()))
+    if state.rejected.count > Self.maxRejected { state.rejected.removeFirst(state.rejected.count - Self.maxRejected) }
+    if state.pending?.id == id { state.pending = nil }
+  }
+
+  func fail(_ manifest: String, _ reason: String) -> String {
     if let id = Self.manifestId(manifest) {
       markFailed(id, reason: reason)
       save()
@@ -767,9 +904,19 @@ final class TorqStore {
       requires["classes"] is [String], requires["images"] is [String],
       let fonts = requires["fonts"] as? [String]
     else { return nil }
+    // `assets` is optional, but a value that is present must be a list reference: a manifest this device cannot read
+    // whole is not staged.
+    var assets: TorqAssetRef?
+    if let value = object["assets"] {
+      guard let reference = value as? [String: Any], reference.count == 2,
+        let listSha = reference["sha256"] as? String, TorqAssets.isHex64(listSha),
+        let listSize = reference["size"] as? Int, listSize > 0
+      else { return nil }
+      assets = TorqAssetRef(sha256: listSha, size: listSize)
+    }
     return ParsedManifest(
       id: id, keyId: keyId, appId: appId, platform: platform, channel: channel, frameworkId: frameworkId,
-      sha256: sha256, size: size, fonts: fonts,
+      sha256: sha256, size: size, fonts: fonts, assets: assets,
       framework: object["framework"] == nil ? "nitro-ui" : (object["framework"] as? String) ?? "?")
   }
 }

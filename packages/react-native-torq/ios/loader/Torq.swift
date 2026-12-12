@@ -123,7 +123,10 @@ public enum Torq {
         today: { utc.string(from: Date()) },
         newUUID: { UUID().uuidString.lowercased() },
         nowMs: { Int64(Date().timeIntervalSince1970 * 1000) },
-        framework: "react-native"))
+        framework: "react-native",
+        // The asset download runs steps on the store queue, from the thread `HybridTorq.fetchAssets` gives it.
+        onStoreThread: { block in onStore(block) },
+        binaryHas: { key, sha256 in TorqBinaryAssets.holds(key: key, sha256: sha256) }))
     TorqFatal.install()
     let center = NotificationCenter.default
     center.addObserver(

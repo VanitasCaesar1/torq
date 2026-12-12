@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { compileModsAsync, XML } from 'expo/config-plugins'
-import { androidManifestBlock, infoPlistBlock } from '../../torq-cli/src/native-blocks'
+import { androidManifestBlock, infoPlistBlock, rnGradleLine } from '../../torq-cli/src/native-blocks'
 import type { TorqConfig } from '../../torq-cli/src/config'
 import withTorq from '../plugin/src/withTorq'
 
@@ -25,6 +25,7 @@ const FILES = [
   'ios/HelloWorld/AppDelegate.swift',
   'ios/HelloWorld/Info.plist',
   'ios/HelloWorld.xcodeproj/project.pbxproj',
+  'android/app/build.gradle',
   'android/app/src/main/AndroidManifest.xml',
   'android/app/src/main/java/com/helloworld/MainApplication.kt',
 ]
@@ -153,6 +154,28 @@ describe('applying twice', () => {
     expect(lines.at(-1)).toContain('Torq: check identity resource')
     expect(lines.at(-2)).toContain('[CP] Copy Pods Resources')
     expect(project).toBe(await read(b, 'ios/HelloWorld.xcodeproj/project.pbxproj'))
+  })
+})
+
+describe('the Gradle asset index', () => {
+  test('the line goes in once, right after the react plugin, however many prebuilds run', async () => {
+    const root = await makeApp('expo-59')
+    await prebuild(root, 2)
+    await prebuild(root)
+    const gradle = await read(root, 'android/app/build.gradle')
+    expect(gradle.match(/torq-assets\.gradle/g)).toHaveLength(1)
+    expect(gradle.match(/react-native-torq: asset index/g)).toHaveLength(1)
+    const lines = gradle.split('\n')
+    const at = lines.findIndex((line) => line.includes('apply plugin: "com.facebook.react"'))
+    expect(lines[at + 1]).toContain('@generated begin react-native-torq-assets')
+    expect(gradle).toContain(rnGradleLine())
+  })
+
+  test('an app/build.gradle without the react plugin line is refused', async () => {
+    const root = await makeApp('expo-59')
+    const file = 'android/app/build.gradle'
+    await writeFile(join(root, file), (await read(root, file)).replace('apply plugin: "com.facebook.react"', ''))
+    await expect(prebuild(root)).rejects.toThrow('cannot find "apply plugin: "com.facebook.react"" in build.gradle')
   })
 })
 

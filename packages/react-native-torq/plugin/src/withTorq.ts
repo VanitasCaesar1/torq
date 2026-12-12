@@ -9,6 +9,7 @@ import {
   CodeGenerator,
   IOSConfig,
   withAndroidManifest,
+  withAppBuildGradle,
   withAppDelegate,
   withInfoPlist,
   withMainApplication,
@@ -16,13 +17,19 @@ import {
   type ConfigPlugin,
 } from 'expo/config-plugins'
 import type { TorqConfig } from '../../../torq-cli/src/config'
-import { androidManifestBlock, infoPlistBlock, rnCheckPhaseScript } from '../../../torq-cli/src/native-blocks'
+import {
+  androidManifestBlock,
+  infoPlistBlock,
+  rnCheckPhaseScript,
+  rnGradleLine,
+} from '../../../torq-cli/src/native-blocks'
 
 const SUPPORTED = 'Supported: Expo SDK 58 and 59.'
 const CHECK_PHASE = 'Torq: check identity resource'
 const LOADER_IMPORT = 'import ReactNativeTorqLoader'
 const BUNDLE_URL_ANCHOR = 'override func bundleURL() -> URL? {'
 const BUNDLE_URL_SOURCE = ['#if !DEBUG', '    if let url = Torq.bundleURL() { return url }', '#endif'].join('\n')
+const GRADLE_ANCHOR = 'apply plugin: "com.facebook.react"'
 const HOST_ANCHOR = 'getDefaultReactHost('
 const BUNDLE_FILE_SOURCE =
   'jsBundleFilePath = com.margelo.nitro.torq.reactnative.Torq.jsBundleFile(applicationContext),'
@@ -245,6 +252,19 @@ const withTorq: ConfigPlugin = (config) => {
       tag: 'react-native-torq-bundle-file',
       newSrc: BUNDLE_FILE_SOURCE,
       anchor: HOST_ANCHOR,
+      offset: 1,
+      comment: '//',
+    })
+    return c
+  })
+
+  config = withAppBuildGradle(config, (c) => {
+    const { path, language } = c.modResults
+    if (language !== 'groovy') fail(`${basename(path)} is not Groovy. ${SUPPORTED}`)
+    c.modResults.contents = merge(c.modResults.contents, path, {
+      tag: 'react-native-torq-assets',
+      newSrc: rnGradleLine(),
+      anchor: GRADLE_ANCHOR,
       offset: 1,
       comment: '//',
     })

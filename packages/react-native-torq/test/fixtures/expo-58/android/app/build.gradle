@@ -1,0 +1,17 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+
+react {
+    entryFile = file(["node", "-e", "require('expo/scripts/resolveAppEntry')", projectRoot, "android", "absolute"].execute(null, rootDir).text.trim())
+    autolinkLibrariesWithApp()
+}
+
+android {
+    namespace "com.helloworld"
+    defaultConfig {
+        applicationId "com.helloworld"
+    }
+}

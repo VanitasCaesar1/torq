@@ -42,3 +42,6 @@ docs/designs/dashboard-mockups
 
 # Project templates as their authors ship them; the fingerprint tests hash them.
 packages/torq-rn-fingerprint/test/fixtures
+
+# React Native 0.89.0's resolver files with their Flow types removed, as Meta wrote them (MIT).
+packages/react-native-torq/test/fixtures/rn-0.89.0

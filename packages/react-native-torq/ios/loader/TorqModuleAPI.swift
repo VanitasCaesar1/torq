@@ -28,6 +28,16 @@ public enum TorqModuleAPI {
     }
   }
 
+  /// `fetchAssets`: downloads the manifest's asset list and checks every entry. It blocks the calling thread, so the
+  /// caller must not be the store queue or the main thread; each step that touches the store runs on the store queue.
+  public static func fetchAssets(manifest: String, signature: String, frameworkId: String) -> String {
+    guard let store = Torq.onStore({ Torq.store }) else { return "invalid" }
+    return TorqAssets.fetch(store: store, manifest: manifest, signature: signature, frameworkId: frameworkId)
+  }
+
+  /// `getLoadedAssets`: the loaded release's placement as JSON, or "".
+  public static func loadedAssets() -> String { Torq.onStore { Torq.store?.loadedAssets() ?? "" } }
+
   public static func resetToEmbedded() { Torq.onStore { Torq.store?.resetToEmbedded() } }
 
   /// Nil when the system gave no random bytes: no nonce is better than a weak one.

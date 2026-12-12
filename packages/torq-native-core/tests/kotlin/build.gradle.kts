@@ -19,7 +19,7 @@ sourceSets {
   main {
     kotlin {
       srcDir(androidSources)
-      include("TorqStore.kt", "TorqVerify.kt", "TorqScreenshotMath.kt", "TorqLaunchRule.kt", "TorqBinary.kt")
+      include("TorqStore.kt", "TorqAssets.kt", "TorqVerify.kt", "TorqScreenshotMath.kt", "TorqLaunchRule.kt", "TorqBinary.kt")
     }
   }
 }
@@ -30,6 +30,7 @@ tasks.test {
   systemProperty("torq.vectors", layout.projectDirectory.dir("../vectors").asFile.absolutePath)
   systemProperty("torq.signingVectors", layout.projectDirectory.dir("../../../torq-protocol/test/vectors/signing.json").asFile.absolutePath)
   systemProperty("torq.launchVectors", layout.projectDirectory.dir("../../../torq-protocol/test/vectors/launch.json").asFile.absolutePath)
+  systemProperty("torq.assetListVectors", layout.projectDirectory.dir("../../../torq-protocol/test/vectors/asset-list.json").asFile.absolutePath)
   testLogging {
     events("failed")
     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

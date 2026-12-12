@@ -121,12 +121,23 @@ export function createTorqProvider(
     return (outcome) => settle(outcome, false)
   }
 
+  /** React Native: reports when another library replaced the resolver. It only reports; the health gate sends it. */
+  function selfCheckAssets(started: HealthGate): void {
+    try {
+      const reason = runtime.assetSelfCheck?.() ?? null
+      if (reason !== null) started.reportWhenHealthy(reason)
+    } catch {
+      // The check is optional.
+    }
+  }
+
   /** Starts the health window at the children's first commit, once per runtime. */
   function HealthStart() {
     useEffect(() => {
       if (gate === null || committed) return
       committed = true
       gate.onCommit()
+      selfCheckAssets(gate)
     }, [])
     return null
   }

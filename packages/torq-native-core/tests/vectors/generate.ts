@@ -1,5 +1,5 @@
-// Generates begin-launch.json, operations.json, stage-update.json, launch-rule.json and binary.json for the Swift and
-// Kotlin tests.
+// Generates begin-launch.json, operations.json, stage-update.json, asset-fetch.json, launch-rule.json and binary.json
+// for the Swift and Kotlin tests.
 // Run: bun packages/torq-native-core/tests/vectors/generate.ts
 //
 // Case format (all three files):
@@ -11,9 +11,15 @@
 // Steps: beginLaunch (counted: false for a load with no screen), countLaunch, markHealthy, reportFailure (these return
 // a boolean), and restart (a new store reads state.json, as a new process would). A step with saveFails: true runs with
 // a writeState that throws an I/O error.
+// Asset cases (stage-update.json and asset-fetch.json) also take:
+//   binaryHeld ({ key: sha256 }: what the binary holds), assetFiles ({ name: base64 }: asset store files that exist before),
+//   preFiles ({ path: text }: other files under the directory before), server ({ "/v1/bundles/<sha256>": response or
+//   [responses used in turn] }, a response being { status, bodyBase64 } or { network: true }; anything else is a 404).
+//   Steps: fetchAssets (returns the answer) and removeAsset (name). Expected: assetFiles (the asset store's names, none
+//   left over as a temporary file), requests (the paths fetched, in order), placements ({ id: the record's JSON }).
 // UUIDs handed out by the store are 00000000-0000-4000-8000-00000000000N, N counting from 1
 // (a fresh state's installId takes the first one). A step's `returns` is checked against its return value.
-import { canonicalManifest, generateKeyPair, sha256Hex, signManifest, type Manifest } from "torq-protocol";
+import { canonicalAssetList, canonicalJson, canonicalManifest, generateKeyPair, sha256Hex, signManifest, type Manifest } from "torq-protocol";
 
 const FW = "a".repeat(64);
 const FW2 = "b".repeat(64);
@@ -73,9 +79,23 @@ interface Case {
   files?: string[];
   only?: "ios" | "android"; // the case runs on this platform only
   framework?: string;
+  binaryHeld?: Record<string, string>;
+  assetFiles?: Record<string, string>;
+  preFiles?: Record<string, string>;
+  server?: Record<string, unknown>;
   stateFile: { json: Json } | { raw: string } | null;
   steps: Json[];
-  expected: { state: Json; loaded: string | null; launchRan: boolean; files?: string[]; missingFiles?: string[] };
+  expected: {
+    state: Json;
+    loaded: string | null;
+    launchRan: boolean;
+    files?: string[];
+    missingFiles?: string[];
+    assetFiles?: string[];
+    requests?: string[];
+    placements?: Record<string, Json | null>;
+    files2?: Record<string, string>;
+  };
 }
 const withState = (name: string, s: Json | null, steps: Json[], expected: Case["expected"], extra: Partial<Case> = {}): Case => ({
   name,
@@ -562,6 +582,295 @@ const stageUpdate: Case[] = [
     }, { framework: "react-native" }),
 ];
 
+// Update assets: stageUpdate's presence check, `fetchAssets` and the placement record (update-assets.md, section 4).
+const enc = new TextEncoder();
+const imgA = enc.encode("image a, as the binary has it");
+const imgB = enc.encode("image b, shipped with an update");
+const imgC = enc.encode("image c, with a changed content");
+const KEY_A = "assets/src/a.png";
+const KEY_B = "assets/src/b.png";
+const entry = (key: string, bytes: Uint8Array, from: "update" | "binary") => ({ key, sha256: sha256OfSync(bytes), size: bytes.length, from });
+function sha256OfSync(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+}
+const listBytes = (list: Json): Uint8Array => enc.encode(canonicalAssetList(list as any));
+const listWithExtraKey = (list: Json): Uint8Array => enc.encode(canonicalJson({ ...list, packs: [] }));
+const listPath = (bytes: Uint8Array) => `/v1/bundles/${sha256OfSync(bytes)}`;
+const body = (bytes: Uint8Array) => ({ status: 200, bodyBase64: b64(bytes) });
+const assetRef = (bytes: Uint8Array) => ({ sha256: sha256OfSync(bytes), size: bytes.length });
+const nameOf = (e: { sha256: string; key: string }) => `${e.sha256}.${e.key.slice(e.key.lastIndexOf(".") + 1).toLowerCase()}`;
+const placementOf = (listSha: string, placed: Json) => ({ v: 1, list: listSha, placed });
+const stored = (bytes: Uint8Array) => ({ [`${sha256OfSync(bytes)}.json`]: b64(bytes) });
+
+const aBinary = entry(KEY_A, imgA, "binary");
+const bBinary = entry(KEY_B, imgB, "binary");
+const bUpdate = entry(KEY_B, imgB, "update");
+const cBinary = entry(KEY_B, imgC, "binary");
+const listAB = listBytes({ v: 1, files: [aBinary, bBinary] });
+const heldAB = { [KEY_A]: aBinary.sha256, [KEY_B]: bBinary.sha256 };
+const listAbUpdate = listBytes({ v: 1, files: [aBinary, bUpdate] });
+
+/** The offer a case works with: the manifest naming `list`, signed, and the matching stage step. */
+async function offerOf(list: Uint8Array | null, o: StageOptions = {}) {
+  const manifest = { framework: "react-native" as const, ...(list === null ? {} : { assets: assetRef(list) }), ...o.manifest };
+  return stageStep({ ...o, manifest }, "");
+}
+const fetchStep = (offer: Json, returns: string): Json => ({
+  op: "fetchAssets",
+  manifest: offer.manifest,
+  signature: offer.signature,
+  frameworkId: offer.frameworkId,
+  returns,
+});
+const stagedState = (extra: Json = {}) => state({ binaryFrameworkId: FW, pending: ref(50), events: [event(1, "downloaded", id(50))], ...extra });
+const failedState = (reason: string, extra: Json = {}) => state({ failed: [id(50)], events: [event(1, "failed", id(50), reason)], ...extra });
+
+const none = { loaded: null, launchRan: false };
+const withAssets = (name: string, before: Json | null, steps: Json[], expected: Case["expected"], extra: Partial<Case> = {}): Case =>
+  withState(name, before, steps, expected, { framework: "react-native", ...extra });
+
+const stage = async (list: Uint8Array | null, returns: string, o: StageOptions = {}): Promise<Json> => ({
+  ...(await offerOf(list, o)),
+  returns,
+});
+
+const abOffer = await offerOf(listAB);
+const abUpdateOffer = await offerOf(listAbUpdate);
+const noAssetsOffer = await offerOf(null);
+const badKeyList = listBytes({ v: 1, files: [{ ...aBinary, key: "assets/../a.png" }] });
+const unknownKeyList = listWithExtraKey({ v: 1, files: [aBinary, bBinary] });
+const changedImageList = listBytes({ v: 1, files: [aBinary, cBinary] });
+const wrongListBytes = new Uint8Array(listAB.length).fill(120);
+const abServer = { [listPath(listAB)]: body(listAB) };
+
+const assetFetch: Case[] = [
+  withAssets(
+    "every entry held by the binary: nothing to download but the list, and the release stages",
+    state(),
+    [fetchStep(abOffer, ""), { ...abOffer, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`],
+      requests: [listPath(listAB)], placements: { [id(50)]: placementOf(sha256OfSync(listAB), {}) },
+    },
+    { binaryHeld: heldAB, server: abServer },
+  ),
+  withAssets(
+    "one entry the binary does not hold is incompatible, and the list stays stored",
+    state(),
+    [fetchStep(abOffer, "incompatible")],
+    { state: failedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(listAB)}.json`], missingFiles: [id(50)] },
+    { binaryHeld: { [KEY_A]: aBinary.sha256 }, server: abServer },
+  ),
+  withAssets(
+    "a key the binary holds with other content is not held: a changed image keeps its path",
+    state(),
+    [fetchStep(await offerOf(listBytes({ v: 1, files: [aBinary, cBinary] })), "incompatible")],
+    { state: failedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(changedImageList)}.json`] },
+    { binaryHeld: heldAB, server: { [listPath(changedImageList)]: body(changedImageList) } },
+  ),
+  withAssets(
+    "a shipped entry the binary lacks, with no file to supply it, is incompatible until files download",
+    state(),
+    [fetchStep(abUpdateOffer, "incompatible")],
+    { state: failedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(listAbUpdate)}.json`] },
+    { binaryHeld: { [KEY_A]: aBinary.sha256 }, server: { [listPath(listAbUpdate)]: body(listAbUpdate) } },
+  ),
+  withAssets(
+    "a shipped entry whose file is in the asset store: nothing to fetch, and the placement names the file",
+    state(),
+    [fetchStep(abUpdateOffer, ""), { ...abUpdateOffer, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [`${sha256OfSync(listAbUpdate)}.json`, nameOf(bUpdate)].sort(),
+      requests: [listPath(listAbUpdate)],
+      placements: { [id(50)]: placementOf(sha256OfSync(listAbUpdate), { [KEY_B]: nameOf(bUpdate) }) },
+    },
+    {
+      binaryHeld: { [KEY_A]: aBinary.sha256 }, server: { [listPath(listAbUpdate)]: body(listAbUpdate) },
+      assetFiles: { [nameOf(bUpdate)]: b64(imgB) },
+    },
+  ),
+  withAssets(
+    "a list already in the asset store is not downloaded again",
+    state(),
+    [fetchStep(abOffer, ""), { ...abOffer, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`], requests: [],
+      placements: { [id(50)]: placementOf(sha256OfSync(listAB), {}) },
+    },
+    { binaryHeld: heldAB, assetFiles: stored(listAB) },
+  ),
+  withAssets(
+    "a stored list that does not match its name is replaced",
+    state(),
+    [fetchStep(abOffer, "")],
+    { state: state(), ...none, assetFiles: [`${sha256OfSync(listAB)}.json`], requests: [listPath(listAB)] },
+    { binaryHeld: heldAB, server: abServer, assetFiles: { [`${sha256OfSync(listAB)}.json`]: b64(wrongListBytes) } },
+  ),
+  withAssets(
+    "a list with an unknown top-level key is accepted",
+    state(),
+    [fetchStep(await offerOf(unknownKeyList), "")],
+    { state: state(), ...none, assetFiles: [`${sha256OfSync(unknownKeyList)}.json`] },
+    { binaryHeld: heldAB, server: { [listPath(unknownKeyList)]: body(unknownKeyList) } },
+  ),
+  withAssets(
+    "a list with a bad key is invalid",
+    state(),
+    [fetchStep(await offerOf(badKeyList), "invalid")],
+    { state: failedState("invalid"), ...none, assetFiles: [`${sha256OfSync(badKeyList)}.json`], missingFiles: [id(50)] },
+    { server: { [listPath(badKeyList)]: body(badKeyList) } },
+  ),
+  withAssets(
+    "a list whose bytes do not match its hash is rejected after one more try",
+    state(),
+    [fetchStep(abOffer, "hash")],
+    {
+      state: state({ rejected: [rej(50)], events: [event(1, "failed", id(50), "hash")] }), ...none, assetFiles: [],
+      requests: [listPath(listAB), listPath(listAB)],
+    },
+    { binaryHeld: heldAB, server: { [listPath(listAB)]: body(wrongListBytes) } },
+  ),
+  withAssets(
+    "a list that is wrong once and right on the retry is accepted",
+    state(),
+    [fetchStep(abOffer, "")],
+    { state: state(), ...none, assetFiles: [`${sha256OfSync(listAB)}.json`], requests: [listPath(listAB), listPath(listAB)] },
+    { binaryHeld: heldAB, server: { [listPath(listAB)]: [body(wrongListBytes), body(listAB)] } },
+  ),
+  withAssets(
+    "a list that is longer than the manifest says is a mismatch",
+    state(),
+    [fetchStep(abOffer, "hash")],
+    {
+      state: state({ rejected: [rej(50)], events: [event(1, "failed", id(50), "hash")] }), ...none, assetFiles: [],
+      requests: [listPath(listAB), listPath(listAB)],
+    },
+    { binaryHeld: heldAB, server: { [listPath(listAB)]: body(new Uint8Array([...listAB, 32])) } },
+  ),
+  withAssets(
+    "a list the server does not have (404) is rejected with no event",
+    state(),
+    [fetchStep(abOffer, "missing")],
+    { state: state({ rejected: [rej(50)] }), ...none, assetFiles: [], requests: [listPath(listAB)] },
+    { binaryHeld: heldAB },
+  ),
+  withAssets(
+    "a list answered with 500 changes no state",
+    state(),
+    [fetchStep(abOffer, "server")],
+    { state: state(), ...none, assetFiles: [], requests: [listPath(listAB)] },
+    { binaryHeld: heldAB, server: { [listPath(listAB)]: { status: 500, bodyBase64: "" } } },
+  ),
+  withAssets(
+    "a list whose fetch throws changes no state",
+    state(),
+    [fetchStep(abOffer, "network")],
+    { state: state(), ...none, assetFiles: [], requests: [listPath(listAB)] },
+    { binaryHeld: heldAB, server: { [listPath(listAB)]: { network: true } } },
+  ),
+  withAssets(
+    "a manifest that names no list has nothing to fetch",
+    state(),
+    [fetchStep(noAssetsOffer, "")],
+    { state: state(), ...none, assetFiles: [], requests: [] },
+  ),
+  withAssets(
+    "a manifest signed by another key is refused before any request",
+    state(),
+    [fetchStep(await offerOf(listAB, { signer: otherKey.privatePem }), "signature")],
+    { state: failedState("signature"), ...none, assetFiles: [], requests: [] },
+    { binaryHeld: heldAB, server: abServer },
+  ),
+  withAssets(
+    "a manifest for another app is incompatible before any request",
+    state(),
+    [fetchStep(await offerOf(listAB, { manifest: { appId: "other" } }), "incompatible")],
+    { state: failedState("incompatible"), ...none, assetFiles: [], requests: [] },
+    { binaryHeld: heldAB, server: abServer },
+  ),
+  withAssets(
+    "an id that already failed is refused before any request",
+    state({ failed: [id(50)] }),
+    [fetchStep(abOffer, "failed_before")],
+    {
+      state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "failed_before")] }), ...none, assetFiles: [],
+      requests: [],
+    },
+    { binaryHeld: heldAB, server: abServer },
+  ),
+  withAssets(
+    "staging an existing release folder again replaces its two files and deletes nothing",
+    state(),
+    [fetchStep(abOffer, ""), { ...abOffer, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`],
+      placements: { [id(50)]: placementOf(sha256OfSync(listAB), {}) },
+      files2: { [`updates/${id(50)}/keep.txt`]: "kept" },
+    },
+    {
+      binaryHeld: heldAB, server: abServer,
+      preFiles: { [`updates/${id(50)}/.torq-assets.json`]: "stale", [`updates/${id(50)}/keep.txt`]: "kept" },
+    },
+  ),
+  withAssets(
+    "without assets, a release stages as it always did and writes no placement record",
+    state(),
+    [{ ...noAssetsOffer, returns: "" }],
+    { state: stagedState(), ...none, files: [id(50)], assetFiles: [], requests: [], placements: { [id(50)]: null } },
+  ),
+];
+
+// stageUpdate's presence check, for a caller that downloaded nothing (an older JavaScript on this native module).
+const stageWithAssets: Case[] = [
+  withAssets(
+    "stageUpdate with no download and the list missing is incompatible and writes nothing",
+    state(),
+    [await stage(listAB, "incompatible")],
+    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [] },
+    { binaryHeld: heldAB },
+  ),
+  withAssets(
+    "stageUpdate with no download, the list stored and a shipped file missing is incompatible",
+    state(),
+    [await stage(listAbUpdate, "incompatible")],
+    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [`${sha256OfSync(listAbUpdate)}.json`] },
+    { binaryHeld: { [KEY_A]: aBinary.sha256 }, assetFiles: stored(listAbUpdate) },
+  ),
+  withAssets(
+    "stageUpdate with no download, the list and every file already stored stages",
+    state(),
+    [await stage(listAbUpdate, "")],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [`${sha256OfSync(listAbUpdate)}.json`, nameOf(bUpdate)].sort(),
+      placements: { [id(50)]: placementOf(sha256OfSync(listAbUpdate), { [KEY_B]: nameOf(bUpdate) }) },
+    },
+    { binaryHeld: { [KEY_A]: aBinary.sha256 }, assetFiles: { ...stored(listAbUpdate), [nameOf(bUpdate)]: b64(imgB) } },
+  ),
+  withAssets(
+    "stageUpdate with a stored list that does not match its name is incompatible",
+    state(),
+    [await stage(listAB, "incompatible")],
+    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`] },
+    { binaryHeld: heldAB, assetFiles: { [`${sha256OfSync(listAB)}.json`]: b64(wrongListBytes) } },
+  ),
+  withAssets(
+    "a list that vanished after the download is write_failed and changes no state",
+    state(),
+    [fetchStep(abOffer, ""), { op: "removeAsset", name: `${sha256OfSync(listAB)}.json` }, { ...abOffer, returns: "write_failed" }],
+    { state: state(), ...none, missingFiles: [id(50)], assetFiles: [], requests: [listPath(listAB)] },
+    { binaryHeld: heldAB, server: abServer },
+  ),
+  withAssets(
+    "a bundle whose hash is wrong is rejected before the asset check",
+    state(),
+    [{ ...(await offerOf(listAB, { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } })), returns: "hash" }],
+    { state: state({ rejected: [rej(50)], events: [event(1, "failed", id(50), "hash")] }), ...none, missingFiles: [id(50)], assetFiles: [] },
+    { binaryHeld: heldAB },
+  ),
+];
+
 // The counting rule of each platform (TorqLaunchRule).
 const launchRule = {
   ios: [
@@ -644,6 +953,7 @@ async function write(name: string, cases: Case[]) {
 }
 await write("begin-launch", beginLaunch);
 await write("operations", operations);
-await write("stage-update", stageUpdate);
+await write("stage-update", [...stageUpdate, ...stageWithAssets]);
+await write("asset-fetch", assetFetch);
 await writeJson("launch-rule", launchRule);
 await writeJson("binary", binary);

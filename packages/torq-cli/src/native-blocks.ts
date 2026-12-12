@@ -95,3 +95,17 @@ export function rnMainApplicationEdit(): string {
     'exceptionHandler = Torq::handleInstanceException,',
   ].join('\n')
 }
+
+/** The comment line that opens the Gradle block (React Native, Android). */
+export const RN_GRADLE_COMMENT = '// react-native-torq: asset index (update-assets.md)'
+
+/**
+ * The line in `android/app/build.gradle`, after `apply plugin: "com.facebook.react"`, that adds the Gradle task which
+ * writes the index of the files the binary holds (`torq-assets.json`).
+ */
+export function rnGradleLine(): string {
+  return [
+    RN_GRADLE_COMMENT,
+    'apply from: new File(["node", "--print", "require.resolve(\'react-native-torq/package.json\')"].execute(null, rootDir).text.trim(), "../android/torq-assets.gradle")',
+  ].join('\n')
+}

@@ -60,6 +60,12 @@ export interface HealthGate {
    * counted. Does nothing before the first commit, or once the window has marked the bundle healthy.
    */
   restart(): void
+  /**
+   * Keeps a reason to report once the bundle is healthy (the asset self-check's `assets:resolver`): one `js_error`
+   * event with that reason, sent once, after `markHealthy`. It never goes through `onError`, so it never fails the
+   * bundle, and only the first reason is kept.
+   */
+  reportWhenHealthy(reason: string): void
 }
 
 /** Decides when a launch counts as healthy, and what an early error does. */
@@ -70,6 +76,8 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
   let confirmed = false
   let failureHandled = false
   let started = false
+  let heldReason: string | null = null
+  let reasonSent = false
   /**
    * Native refused a failure (`false`) before the load was counted. Only `restart()`, which native calls when the load
    * becomes counted, clears it. A failure refused in a counted load (its save failed) keeps the gate errored, so the
@@ -87,6 +95,16 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
     return frames.length > 0 ? encodeFrames(frames) : null
   }
 
+  const sendHeldReason = () => {
+    if (heldReason === null || reasonSent || !healthy) return
+    reasonSent = true
+    try {
+      native.reportEvent(JSON.stringify({ event: 'js_error', reason: heldReason }))
+    } catch {
+      // The report is optional.
+    }
+  }
+
   const startWindow = () => {
     const mine = ++window
     schedule(() => {
@@ -97,6 +115,7 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       healthy = true
       confirmed = true
       for (const callback of waiting.splice(0)) callback()
+      sendHeldReason()
     }, HEALTHY_AFTER_MS)
   }
 
@@ -115,6 +134,10 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
         failureHandled = false
       }
       startWindow()
+    },
+    reportWhenHealthy(reason) {
+      heldReason ??= reason
+      sendHeldReason()
     },
     whenHealthy(callback) {
       if (confirmed) callback()
@@ -250,6 +273,25 @@ async function fetchWithTimeout<T>(
 function hasSignedLaunch(native: TorqLaunchNative): boolean {
   try {
     return typeof native.newLaunchNonce === 'function' && typeof native.verifyLaunchAnswer === 'function'
+  } catch {
+    return false
+  }
+}
+
+/** Whether the native half can download assets. Reading an unknown property of a native module may throw: that means no. */
+function hasFetchAssets(native: TorqLaunchNative): boolean {
+  try {
+    return typeof native.fetchAssets === 'function'
+  } catch {
+    return false
+  }
+}
+
+/** Whether the manifest names an asset list. Native checks the field itself: this only decides whether to ask. */
+function namesAssets(manifest: string): boolean {
+  try {
+    const assets = JSON.parse(manifest)?.assets
+    return typeof assets === 'object' && assets !== null
   } catch {
     return false
   }
@@ -508,6 +550,11 @@ async function stageOffered(
     native.rejectUpdate(answer.manifest, 'incompatible')
     return { outcome: { ...failed('incompatible'), label }, install: failedInstall('verify', 'incompatible') }
   }
+  if (namesAssets(answer.manifest) && hasFetchAssets(native)) {
+    progress.step = 'download'
+    const ended = await fetchAssetFiles(native, answer, options.frameworkId, label)
+    if (ended !== null) return ended
+  }
   progress.step = 'download'
   const download = await fetchWithTimeout(
     options,
@@ -528,6 +575,45 @@ async function stageOffered(
   const reason = stage(options, answer, download.bundle)
   if (reason === '') return { outcome: { kind: 'staged', manifest, label }, install: { outcome: 'staged' } }
   return { outcome: { ...failed(`staging:${reason}`), label }, install: installForStageReason(reason) }
+}
+
+/**
+ * Asks native to download the release's asset list and check every entry, before the bundle is downloaded. Returns null
+ * when it answers `''` (go on to the bundle), else how the check ends. The answer table is update-assets.md section 4.
+ */
+async function fetchAssetFiles(
+  native: TorqLaunchNative,
+  answer: Extract<LaunchResponse, { action: 'update' }>,
+  frameworkId: string,
+  label: number | null,
+): Promise<Offered | null> {
+  let reason: unknown
+  try {
+    reason = await native.fetchAssets!(answer.manifest, answer.signature, frameworkId)
+  } catch {
+    reason = undefined
+  }
+  if (reason === '') return null
+  switch (reason) {
+    case 'missing':
+      // The server has no such object: the same as an error status on the bundle's download.
+      return { outcome: { kind: 'network', label, status: 404 }, install: failedInstall('download', 'server') }
+    case 'server':
+      return { outcome: { kind: 'network', label }, install: failedInstall('download', 'server') }
+    case 'network':
+      return { outcome: { kind: 'network', label }, install: failedInstall('download', 'network') }
+    case 'storage':
+      return { outcome: { ...failed('assets:storage'), label }, install: failedInstall('stage', 'storage') }
+    case 'hash':
+    case 'invalid':
+    case 'signature':
+    case 'incompatible':
+    case 'failed_before':
+      return { outcome: { ...failed(`assets:${reason}`), label }, install: installForStageReason(reason) }
+    default:
+      // A rejected promise, a throw, or an answer nobody knows.
+      return { outcome: { ...failed('assets:threw'), label }, install: failedInstall('download', 'unknown') }
+  }
 }
 
 /** Native `stageUpdate`: '' when it staged, otherwise the reason. A throw is the reason `threw`. */

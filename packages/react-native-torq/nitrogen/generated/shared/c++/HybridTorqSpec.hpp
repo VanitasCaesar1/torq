@@ -18,6 +18,7 @@
 #include <string>
 #include <optional>
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/Promise.hpp>
 #include <functional>
 
 namespace margelo::nitro::torq::reactnative {
@@ -58,6 +59,8 @@ namespace margelo::nitro::torq::reactnative {
       virtual void reportEvent(const std::string& eventJson) = 0;
       virtual void dropEvents(const std::string& idsJson) = 0;
       virtual std::string stageUpdate(const std::string& manifest, const std::string& signature, const std::shared_ptr<ArrayBuffer>& bundle, const std::string& frameworkId) = 0;
+      virtual std::shared_ptr<Promise<std::string>> fetchAssets(const std::string& manifest, const std::string& signature, const std::string& frameworkId) = 0;
+      virtual std::string getLoadedAssets() = 0;
       virtual void resetToEmbedded() = 0;
       virtual std::string newLaunchNonce() = 0;
       virtual std::string verifyLaunchAnswer(const std::string& requestBody, double status, const std::string& responseBody) = 0;

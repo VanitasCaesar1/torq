@@ -18,7 +18,7 @@ import {
 import type { Context } from '../context'
 import { parseServerUrl } from '../docker'
 import { CliError } from '../errors'
-import { rnCheckPhaseScript, rnMainApplicationEdit, rnSceneDelegateEdit } from '../native-blocks'
+import { rnCheckPhaseScript, rnGradleLine, rnMainApplicationEdit, rnSceneDelegateEdit } from '../native-blocks'
 import { writePin } from './pin'
 
 export interface InitOptions {
@@ -105,6 +105,8 @@ async function rnNextSteps(ctx: Context, root: string, expo: boolean): Promise<v
   ctx.out(rnSceneDelegateEdit())
   ctx.out(`\nIn ${kotlin}:\n`)
   ctx.out(rnMainApplicationEdit())
+  ctx.out('\nIn android/app/build.gradle, right after `apply plugin: "com.facebook.react"`:\n')
+  ctx.out(rnGradleLine())
   ctx.out('\nIn Xcode, add a Run Script build phase to the app target, named "Torq: check identity resource", last:\n')
   ctx.out(rnCheckPhaseScript())
   ctx.out('Then run `torq deploy`, which prints the Info.plist and AndroidManifest.xml blocks to add.')

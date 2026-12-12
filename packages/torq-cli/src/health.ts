@@ -101,3 +101,15 @@ export const RAMPS_TOO_OLD = 'This server is too old for ramps. Run `torq deploy
 export async function requireRampServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
   if (schemaOf(await readHealth(ctx, server)) < RAMPS_SCHEMA) throw new CliError(RAMPS_TOO_OLD)
 }
+
+/** The first migration with assets (`0017`). A server on an earlier schema refuses the manifest's `assets` field. */
+export const ASSETS_SCHEMA = 17
+
+/** What a person reads when the server, or an asset route on its console, is older than assets. */
+export const ASSETS_TOO_OLD =
+  'This server is too old for update assets. Run `torq deploy` to upgrade it, then try again.'
+
+/** Stops, before anything is uploaded or signed, when the server is too old for assets (CUJ 7). */
+export async function requireAssetServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
+  if (schemaOf(await readHealth(ctx, server)) < ASSETS_SCHEMA) throw new CliError(ASSETS_TOO_OLD)
+}

@@ -30,8 +30,18 @@ In a React Native project (see [React Native and Expo](/docs/react-native)) `tor
 4. Refuses a bundle without `__torqClient`: `import 'react-native-torq'` first in the app's entry file.
 5. Compiles with the flags React Native's own build uses for the platform, plus `-g0`, and checks that the file has the bytecode version `hermesc` reported.
 6. Composes Metro's source map with hermesc's, and stores it as in step 7 above. `--source-map none` skips it.
+7. Lists the files the bundle command wrote (images and other assets) and stores the list on your console before the release exists. Each entry has the file's path, SHA-256, size and `from: "binary"`: the update ships no files yet, and a device checks that its own build already holds each one, so an update that names an image the store build lacks is refused as `incompatible`.
 
-The release's manifest says `"framework": "react-native"` and lists no classes, images or fonts. React Native updates carry no assets yet.
+The release's manifest says `"framework": "react-native"` and lists no classes, images or fonts. When the bundle command wrote files, it also has `assets`, the SHA-256 and size of the list. The CLI prints `ios: Assets: 214 files, 3.1 MB, all from the app binary. Uploaded the list.` for each platform. A release with no files has no `assets`, and nothing below applies to it.
+
+Before anything is uploaded or signed, a release with a list stops with exit code 1 when:
+
+- the server is older than assets (`torq deploy` upgrades it; schema 17 and later take them);
+- a file's path breaks the key rule (letters, digits and `_ . @ + -`, no part starting with a dot, an extension of 1 to 8 characters, at most 200 characters), and the message names the file;
+- the list has more than 10,000 files;
+- `torq.json` has no `console`, which stores the list.
+
+`--dry-run` and `torq doctor` run the same checks and upload nothing. `doctor` also reports whether the server takes assets, whether `android/app/build.gradle` applies the [asset index](/docs/react-native#android-asset-index), whether the iOS app has `RCTUseAssetCatalog` on, and whether the bundle calls another source transformer. If the server answers 404 for an asset route, or 400 with `unknown field "assets"`, it is between versions and the CLI says `the server is being updated; try again`.
 
 `torq publish --check` for React Native stops after step 2. It does not bundle, so it needs no Node and takes seconds; it reports the same exit codes as above. `torq pin` does not apply: React Native has a fingerprint instead.
 

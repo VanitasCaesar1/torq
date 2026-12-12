@@ -134,6 +134,21 @@ override val reactHost: ReactHost by lazy {
 
 `Torq.jsBundleFile` returns the path of the update this launch runs, or `null` for the bundle in the APK. It also returns `null` in a debuggable build and in a build without `torq-binary.json`, so Torq stays off there. Nothing in `Torq`'s API is a native type, so the app needs no C++ setup. React Native reads the path once per process, so a new update applies at the next cold start.
 
+## Android asset index
+
+An update lists its image files, and the device checks that its build holds each one. On Android the build has to say which files it holds: `react-native-torq/android/torq-assets.gradle` adds a task that writes `torq-assets.json` into the app. The Expo plugin adds the line after `apply plugin: "com.facebook.react"` in `android/app/build.gradle`. A bare app adds it by hand (`torq init` prints it):
+
+```groovy
+// react-native-torq: asset index (update-assets.md)
+apply from: new File(["node", "--print", "require.resolve('react-native-torq/package.json')"].execute(null, rootDir).text.trim(), "../android/torq-assets.gradle")
+```
+
+Without it, the device can recognise only `.xml` files and refuses a release that lists any other.
+
+## Import order
+
+`import 'react-native-torq'` must be the first import in the entry file. It installs the image resolver when it loads, and an image resolved before that comes from the store build. A source transformer added elsewhere (`Image.resolveAssetSource.setCustomSourceTransformer`) can hide the files an update ships; Torq notices and reports `assets:resolver` in [Insights](/docs/insights#failure-reasons).
+
 ## The Android restart
 
 `Torq.reload()` restarts the app, because React Native cannot swap its bundle in a running process. `TorqRestartActivity` runs in a process of its own (`:torq_restart`): it ends the app's process, starts the app's launch intent and finishes. `MainApplication.onCreate` runs in that process too, as in any process of the app, so skip your SDK setup and analytics there:
