@@ -36,7 +36,10 @@
     "android/CMakeLists.txt",
     "nitrogen/generated",
     "nitro.json",
-    "scripts"
+    "scripts",
+    "ios",
+    "ReactNativeTorq.podspec",
+    "ReactNativeTorqLoader.podspec"
   ],
   "engines": {
     "bun": ">=1.4.0"
