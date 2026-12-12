@@ -130,6 +130,13 @@ export interface Where {
   binds: unknown[]
 }
 
+/** The `WHERE` of an item write, plus the finding's own condition when it has one. */
+function withWhen(where: Where, finding: Finding): Where {
+  return finding.when
+    ? { sql: `${where.sql} AND ${finding.when.sql}`, binds: [...where.binds, ...finding.when.binds] }
+    : where
+}
+
 /**
  * The audit row of an item change: `INSERT … SELECT … FROM items WHERE <the change's own WHERE>`, so it is written only
  * if the change will land. `detail` is `{ appId, number, kind }` plus `extra`; `target` is the item's release id (none
@@ -155,6 +162,17 @@ export function itemAudit(
     .bind(at, actor, action, ...entries.flatMap(([key, value]) => [key, JSON.stringify(value)]), ...where.binds)
 }
 
+/**
+ * Who an item's rows name: `check:<kind>`, and `guard` for the two ramp kinds, which the ramp check writes
+ * (guarded-rollouts.md, R16).
+ */
+export const actorFor = (kind: string): string =>
+  kind === 'ramp_held' || kind === 'ramp_waiting' ? 'guard' : `check:${kind}`
+
+/** Whether a change is about one of the ramp check's items. */
+export const isRampChange = (change: Change): boolean =>
+  ['ramp_held', 'ramp_waiting'].includes('finding' in change ? change.finding.kind : change.item.kind)
+
 /** Alerts write `item.opened` and `item.resolved`; reminders and reports write neither. */
 const isAlert = (severity: string) => severity === 'alert'
 
@@ -179,39 +197,42 @@ export function changeStatements(db: D1Database, changes: readonly Change[], now
     switch (change.type) {
       case 'open': {
         const { finding } = change
+        const actor = actorFor(finding.kind)
+        const columns = `app_id, number, kind, severity, fingerprint, platform, channel, release_id, state, title,
+                 detail, first_at, last_at, clean_runs, auto_paused_at, acted_by, acted_at`
+        const number = '(SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?)'
+        const binds = [
+          finding.appId,
+          finding.appId,
+          finding.kind,
+          finding.severity,
+          finding.fingerprint,
+          finding.platform,
+          finding.channel,
+          finding.releaseId,
+          finding.title,
+          JSON.stringify(finding.detail),
+          at,
+          at,
+          change.pause ? at : null,
+          actor,
+          at,
+        ]
+        // A finding with a condition inserts only while it holds. `WHERE` also keeps `ON CONFLICT` from reading as a join.
+        const source = finding.when
+          ? `SELECT ?, ${number}, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, 0, ?, ?, ? WHERE ${finding.when.sql}`
+          : `VALUES (?, ${number}, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, 0, ?, ?, ?)`
         statements.push(
           db
-            .prepare(
-              `INSERT INTO items (app_id, number, kind, severity, fingerprint, platform, channel, release_id, state, title,
-                 detail, first_at, last_at, clean_runs, auto_paused_at, acted_by, acted_at)
-               VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?), ?, ?, ?, ?, ?, ?, 'open', ?, ?,
-                 ?, ?, 0, ?, ?, ?)
-               ON CONFLICT (fingerprint) DO NOTHING`,
-            )
-            .bind(
-              finding.appId,
-              finding.appId,
-              finding.kind,
-              finding.severity,
-              finding.fingerprint,
-              finding.platform,
-              finding.channel,
-              finding.releaseId,
-              finding.title,
-              JSON.stringify(finding.detail),
-              at,
-              at,
-              change.pause ? at : null,
-              `check:${finding.kind}`,
-              at,
-            ),
+            .prepare(`INSERT INTO items (${columns}) ${source} ON CONFLICT (fingerprint) DO NOTHING`)
+            .bind(...binds, ...(finding.when?.binds ?? [])),
         )
         // The row exists only after the insert, so this audit row follows it and finds it by what the insert stamped.
         if (isAlert(finding.severity)) {
           statements.push(
-            itemAudit(db, at, `check:${finding.kind}`, 'item.opened', {
+            itemAudit(db, at, actor, 'item.opened', {
               sql: "fingerprint = ? AND state = 'open' AND acted_by = ? AND acted_at = ?",
-              binds: [finding.fingerprint, `check:${finding.kind}`, at],
+              binds: [finding.fingerprint, actor, at],
             }),
           )
         }
@@ -221,9 +242,10 @@ export function changeStatements(db: D1Database, changes: readonly Change[], now
       case 'reopen':
       case 'wake': {
         const { item, finding } = change
-        const where = { sql: 'id = ? AND state = ?', binds: [item.id, item.state] }
+        const actor = actorFor(finding.kind)
+        const where = withWhen({ sql: 'id = ? AND state = ?', binds: [item.id, item.state] }, finding)
         if (change.type === 'reopen' && isAlert(item.severity)) {
-          statements.push(itemAudit(db, at, `check:${finding.kind}`, 'item.opened', where, { reopened: true }))
+          statements.push(itemAudit(db, at, actor, 'item.opened', where, { reopened: true }))
         }
         statements.push(
           db
@@ -239,7 +261,7 @@ export function changeStatements(db: D1Database, changes: readonly Change[], now
               at,
               at,
               change.pause ? at : null,
-              `check:${finding.kind}`,
+              actor,
               at,
               ...where.binds,
             ),
@@ -249,14 +271,15 @@ export function changeStatements(db: D1Database, changes: readonly Change[], now
       }
       case 'touch': {
         const { item, finding } = change
+        const where = withWhen({ sql: 'id = ? AND state = ?', binds: [item.id, item.state] }, finding)
         statements.push(
           db
             .prepare(
               `UPDATE items SET title = ?, detail = ?, last_at = ?, clean_runs = 0,
                  auto_paused_at = COALESCE(?, auto_paused_at)
-               WHERE id = ? AND state = ?`,
+               WHERE ${where.sql}`,
             )
-            .bind(finding.title, JSON.stringify(finding.detail), at, change.pause ? at : null, item.id, item.state),
+            .bind(finding.title, JSON.stringify(finding.detail), at, change.pause ? at : null, ...where.binds),
         )
         if (change.pause) pause(finding, item.fingerprint as string)
         break
@@ -270,7 +293,7 @@ export function changeStatements(db: D1Database, changes: readonly Change[], now
         break
       case 'resolve': {
         const { item } = change
-        const actor = `check:${item.kind}`
+        const actor = actorFor(item.kind)
         const where = { sql: 'id = ? AND state = ?', binds: [item.id, item.state] }
         if (isAlert(item.severity)) statements.push(itemAudit(db, at, actor, 'item.resolved', where))
         statements.push(

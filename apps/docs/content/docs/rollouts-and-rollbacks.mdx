@@ -43,6 +43,18 @@ Pause is for holding a rollout while you look at the numbers. Nothing is taken a
 - `--resume` makes a stopped or paused release live. It is refused (`experiment_running`) when a running [experiment](/docs/experiments) on the release's framework id has an arm older than it, because the release would take the arms' devices.
 - A stopped release that was paused stays marked as paused, but the mark has no effect.
 
+## Ramps
+
+A release can carry a ramp: steps such as 5%, 25%, 100% and a dwell, which the 15-minute [checks](/docs/checks-and-notifications#the-ramp-check) move on when the step is healthy. The ramp raises the release; it never lowers a percentage, stops a release or rolls one back. When a step fails, it pauses the release and holds the ramp until a person resumes it.
+
+A ramp ends when:
+
+- the release is **stopped**, by `torq rollout --stop`, the console, or any `torq rollback`: the next run ends the ramp as `stopped` and names who stopped it. A stop followed by a re-enable before that run ends it too, and the ramp never raises the release in between;
+- a person **unpauses a held release**, by unpausing it, re-enabling it or rolling back to it: the next run ends the ramp as `cancelled`, because a live release the ramp can never move would be left behind. Resume the ramp instead, which unpauses the release and starts the step again;
+- a **newer release** on the same framework id is live at 100%: it takes every device, so the ramp ends as `superseded`.
+
+A raise by hand moves an active ramp to the step the release now stands on, and starts that step again; a raise to or past the last step finishes the ramp. A held ramp ignores a raise by hand until it is resumed.
+
 ## Roll back
 
 ```sh
@@ -78,6 +90,7 @@ Your server records every release it receives, and every change to one, in an au
 | Stop | `release.stopped` |
 | Re-enable | `release.enabled`, with the rollout percentage at the time |
 | Start, raise or end an experiment | `experiment.started`, `experiment.raised`, `experiment.ended`, on the experiment. Each arm also gets its own `release.enabled`, `release.rollout` or `release.stopped` entry. |
+| A ramp's change | `ramp.started`, `ramp.edited`, `ramp.resumed`, `ramp.ended`, `ramp.moved`, `ramp.held` and `ramp.done` on the release. The ramp check's own rows, including its raises (`release.rollout`, with the step) and pauses (`release.paused`), are made by `guard`. |
 | Roll back | `release.rollback` on each release it stops, and on the release it makes live. Each says which release you rolled back to, or `embedded`, and whether it stopped or enabled that release. |
 
 Only changes are logged. Raising to the percentage a release already has, pausing a paused release or stopping a stopped one writes no entry, and neither does a request the server refuses. A request that changes several things at once, such as `torq rollback --to`, writes one entry for each release it changes.

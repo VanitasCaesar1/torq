@@ -282,7 +282,7 @@ cron */15 (console Worker) or the 15-minute timer (Docker)
 | R20 | CI | No new command. `torq insights --fail-if` (exit 2) and `torq rollout --status --json`. | The ramp check does the raising; CI only reads. | Alternative I |
 | R21 | Comparison release | The release's previous release, by the rule of `previousRelease` in `releases.ts`: the newest older enabled release on the same framework id, paused or not, skipping a stopped one and an arm of the same experiment. | The `regression` check and the console already compare with it, so a ramp says "higher than v13" about the same v13 they do. Regression is a wait (R23), so a flattering baseline can cost a wait, never a hold. | A ramp-only rule that also skips paused releases, held ramps and replaced ramps |
 | R22 | Stopping ends the ramp | The ramp check ends a ramp whose release is stopped, or has a stop row (Terms) at or after the step's start (rule 1); an advance is conditional on there being no such row. The stop paths are unchanged. | `changeRelease`, both of `rollBack`'s batches and an experiment's end already write a stop row, found through the `audit_target` index. A stop and a re-enable within 15 minutes can't let the ramp raise the release, and the device Worker stays as it is. | Ending the ramp in the stop's own batch (Alternative R) |
-| R23 | Regression | A wait, not a hold: the step waits while its comparison says `higher` by at least 1 percentage point. The comparison uses the ramp's minimum launches on both sides. | The `regression` check only notifies today. As a hold with no gap, it held 2.0% (mid step) and 3.0% (large step) of releases exactly as good as their predecessor in simulation; as a wait with the gap, 0 of 4,000 runs at either size. A real regression still keeps the ramp waiting until a person looks. | Regression as a hold with no gap |
+| R23 | Regression | A wait, not a hold: the step waits while its comparison says `higher` by at least 1 percentage point. The comparison uses the ramp's minimum launches on both sides. | The `regression` check only notifies today. As a hold with no gap, it held 1.6% (mid step) and 4.0% (large step) of releases exactly as good as their predecessor in simulation; as a wait with the gap, 0 of 4,000 runs at either size. A real regression still keeps the ramp waiting until a person looks. | Regression as a hold with no gap |
 
 ### 1. Data model (migration `0014_ramps.sql`)
 
@@ -445,7 +445,7 @@ A release at the threshold collects a third of the cap on average.
 **What forged launches can still do.** With forged healthy launches drowning the rates, the cap is the only gate left,
 and it holds a release reliably once its real failure rate is about five times the threshold. In the simulation below,
 on a mid-sized step flooded with ten forged launches for every real one, a release failing 10% (twice the threshold)
-moved on 79% of the time, one failing 15% 43%, and one failing 25% 5%. Three more ways to weaken the cap remain:
+moved on 69% of the time, one failing 15% 32%, and one failing 25% 2%. Three more ways to weaken the cap remain:
 
 *   inflating `A` before the ramp starts, by posting `active` events for the framework id's releases on the day the
     reference is taken (the dialog, the CLI and the `ramp.started` audit row show `A`);
@@ -463,36 +463,35 @@ hours; the rest are still waiting (on `rate_high` or `regression`). The script, 
 ramp-sim.ts`, is committed with the ramp check (PR 4) and is the source of truth for these figures. It drives the
 server's own pure `evaluateRamps` with the mulberry32 generator and the fixed seed 12345, and prints this table and
 the variants the conclusions below cite (regression as a hold, cap factors 2 and 3, and floods at other step sizes and
-launch rates). The table below comes from a prototype of the same model (the same generator, seed and parameters),
-kept with the review notes outside the repository; PR 4 replaces it with the committed script's output. The user docs
-quote a few of its figures.
+launch rates). The table below is that script's output. The user docs quote a few of its figures.
 
 | True failure rate | Small step, 6.7 launches/h: hold / advance | Mid step, 27/h: hold / advance | Large step, 133/h: hold / advance | Mid step with a forged flood of 10× healthy launches: hold / advance |
 |---|---|---|---|---|
-| 1% | 0.0 (1 of 4,000) / 99.8 | 0.0 (0 of 4,000) / 100 | 0.0 (0 of 4,000) / 100 | 0.0 / 100 |
-| 2% | 0.3 / 98.2 | 0.1 / 99.4 | 0.1 / 97.8 | 0.0 / 100 |
-| 3% | 1.1 / 91.7 | 0.9 / 92.5 | 0.6 / 63.9 | 0.2 / 99.8 |
-| 5% | 10.7 / 66.4 | 14.3 / 61.4 | 21.3 / 6.6 | 1.7 / 98.3 |
-| 10% | 79.2 / 12.8 | 90.2 / 9.8 | 100 / 0 | 20.9 / 79.0 |
-| 15% | 98.0 / 1.7 | 99.0 / 1.0 | 100 / 0 | 57.4 / 42.6 |
-| 25% | 100 (3,998 of 4,000) / 0.1 | 100 / 0 | 100 / 0 | 95.2 / 4.8 |
+| 1% | 0 / 99.9 | 0 / 100 | 0 / 100 | 0 / 100 |
+| 2% | 0.1 / 98.5 | 0.2 / 99.2 | 0.0 (1 of 4,000) / 97.3 | 0.0 (1 of 4,000) / 100 (3,999 of 4,000) |
+| 3% | 1.0 / 91.9 | 1.0 / 92.9 | 0.6 / 67.0 | 0.3 / 99.7 |
+| 5% | 11.8 / 64.8 | 14.8 / 61.9 | 20.2 / 8.4 | 2.8 / 97.2 |
+| 10% | 79.4 / 13.3 | 89.3 / 10.7 | 100 / 0, median 30 min | 30.7 / 69.3 |
+| 15% | 98.0 / 1.8 | 98.9 / 1.1 | 100 / 0, median 15 min | 68.5 / 31.5 |
+| 25% | 100 / 0, median 180 min | 100 / 0, median 45 min | 100 / 0, median 15 min | 98.0 / 2.0 |
 | 100% | 100 / 0, median 45 min | 100 / 0, median 15 min | 100 / 0, median 15 min | 100 / 0, median 15 min |
 
 What the simulation decides:
 
 *   **Regression is a wait with a 1-point gap (R23).** As a hold with no gap, a release exactly as good as its
-    predecessor (1%) was held in 2.0% of mid steps and 3.0% of large ones, so about 6 to 9% of three-step ramps. As a
+    predecessor (1%) was held in 1.6% of mid steps and 4.0% of large ones, so about 5 to 12% of three-step ramps. As a
     wait with the gap, it was held in 0 of 4,000 mid-step runs and 0 of 4,000 large-step runs, and a real regression
-    of 2 to 4 points on a large step waits for a person (36 to 72% still waiting at 72 hours).
-*   **The cap factor is 3.** With real launches twice the estimate, factor 2 held a 2%-failing release 2.4% of the time
-    and a 3%-failing one 10.4%; factor 3, 1.0% and 5.0%. Under a flood, factor 3 still held 95% of releases failing
+    of 2 to 4 points on a large step (true rates of 3 to 5%) waits for a person (32 to 71% still waiting at 72
+    hours).
+*   **The cap factor is 3.** With real launches twice the estimate, factor 2 held a 2%-failing release 4.7% of the time
+    and a 3%-failing one 18.9%; factor 3, 1.3% and 7.4%. Under a flood, factor 3 still held 98% of releases failing
     25% at a mid step.
-*   **Measured rates at the defaults, without forgery.** At 2% or less a step advanced in 97.8% of runs or more; at 3%
-    a large step waited on `regression` against its 1% predecessor in 36% of runs. At the threshold (5%) a step was
-    held or still waiting in 34% (small), 39% (mid) and 93% (large) of runs. A 10%-failing release advanced from a mid
-    step in 9.8% of runs, so through three such steps in about 0.1%.
-*   **A small step under a flood is weak.** A release failing on every device was held in 99.7% of small-step runs
-    (the rest had fewer than 5 launches before the dwell ended); one failing 25%, in 26%.
+*   **Measured rates at the defaults, without forgery.** At 2% or less a step advanced in 97.3% of runs or more; at 3%
+    a large step waited on `regression` against its 1% predecessor in 32% of runs. At the threshold (5%) a step was
+    held or still waiting in 35% (small), 38% (mid) and 92% (large) of runs. A 10%-failing release advanced from a mid
+    step in 10.7% of runs, so through three such steps in about 0.1%.
+*   **A small step under a flood is weak.** A release failing on every device was held in all 4,000 small-step runs
+    (at a median of 45 minutes); one failing 25% was held in 19% of them, and one failing 10% in 0.9%.
 
 #### The stall forecast
 
@@ -951,16 +950,17 @@ lists only what is new.
 
 ### The D11 amendment
 
-**Approved by the owner on 2026-12-11; this wording re-confirmed on 2026-12-12.** The D11 row in
-[dashboard.md](dashboard.md)'s Decisions table becomes:
+**Approved by the owner on 2026-12-11; this wording re-confirmed on 2026-12-12.** PR 4 replaced its three flood
+figures with the committed simulation's output (they were 79%, 43% and 5%). The D11 row in [dashboard.md](dashboard.md)'s
+Decisions table becomes:
 
 | # | Decision | Choice | Reason | Alternatives |
 |---|----------|--------|--------|--------------|
-| D11 | Acting on device data | Checks send notifications. Two things happen without a person, and each needs a person to switch it on. (1) Auto-pause: pausing a release on a failure-rate alert, when the owner turns auto-pause on (off by default), at most once per item. (2) Ramps ([guarded-rollouts.md](guarded-rollouts.md)): for a release a releaser put on a ramp, raising its rollout to the ramp's next step when every gate passes, and pausing it when a step fails, at most once per hold. Nothing automatic lowers a percentage, stops a release, rolls back, or raises a release that has no ramp or past the steps a person wrote. | Anyone can post to `/v1/launch`. Forged failures can at worst hold a rollout. Forged healthy launches can carry a release that fails above the failure threshold along its ramp's schedule, never faster than its dwell: in simulation, on a mid-sized step flooded with ten forged launches for every real one, a release failing 10% against a 5% threshold moved on 79% of the time, one failing 15% 43%, and one failing 25% 5%. They can't carry a release that fails on every device, as long as its real launches arrive at no less than 15% of the rate expected when the ramp started: the failure cap counts only failures, is fixed before the ramp starts, and holds the step at the first check after its fifth failed launch. Someone who inflates the app's active devices before a ramp starts can raise that cap. Neither can move a device off an update. | Automatic stop or rollback; raising without a written ramp |
+| D11 | Acting on device data | Checks send notifications. Two things happen without a person, and each needs a person to switch it on. (1) Auto-pause: pausing a release on a failure-rate alert, when the owner turns auto-pause on (off by default), at most once per item. (2) Ramps ([guarded-rollouts.md](guarded-rollouts.md)): for a release a releaser put on a ramp, raising its rollout to the ramp's next step when every gate passes, and pausing it when a step fails, at most once per hold. Nothing automatic lowers a percentage, stops a release, rolls back, or raises a release that has no ramp or past the steps a person wrote. | Anyone can post to `/v1/launch`. Forged failures can at worst hold a rollout. Forged healthy launches can carry a release that fails above the failure threshold along its ramp's schedule, never faster than its dwell: in simulation, on a mid-sized step flooded with ten forged launches for every real one, a release failing 10% against a 5% threshold moved on 69% of the time, one failing 15% 32%, and one failing 25% 2%. They can't carry a release that fails on every device, as long as its real launches arrive at no less than 15% of the rate expected when the ramp started: the failure cap counts only failures, is fixed before the ramp starts, and holds the step at the first check after its fifth failed launch. Someone who inflates the app's active devices before a ramp starts can raise that cap. Neither can move a device off an update. | Automatic stop or rollback; raising without a written ramp |
 
 The Risks table's "Forged events cause a pause" row gains "or hold a ramp. Needs auto-pause on, or a ramp." and a new
 row "Forged healthy launches push a ramp on | A release failing above the threshold reaches its last step on its own
-schedule (simulated: 79% of mid steps at twice the threshold under a 10× flood) | Low (needs a ramp, the app id and
+schedule (simulated: 69% of mid steps at twice the threshold under a 10× flood) | Low (needs a ramp, the app id and
 the release id) | The dwell (time can't be forged), the 1-hour floor, the failure cap fixed before the ramp starts, the
 regression gate. See guarded-rollouts.md."
 
@@ -1151,7 +1151,7 @@ note in every section below.
 
 | Risk | Impact | Likelihood | Mitigation |
 |---|---|---|---|
-| Forged healthy launches (`applied` events for the release id) | A release failing above the threshold moves on when the real numbers would not (simulated, mid step under a 10× flood: 79% at 10% failing, 43% at 15%, 5% at 25%) | Low: needs a ramp, the app id and a release id, which are not secret; 40 events a request and no launch rate limit on Cloudflare | It can't beat the dwell (server time) or the 1-hour floor, so the fastest a forger gets is the releaser's own schedule. It can't remove real failures, and the cap is fixed before the ramp starts, so a release failing on every device is held at its fifth failed launch, as long as real launches arrive at no less than 15% of the expected rate. The regression gate compares with an earlier release. Documented in `limitations.mdx`. |
+| Forged healthy launches (`applied` events for the release id) | A release failing above the threshold moves on when the real numbers would not (simulated, mid step under a 10× flood: 69% at 10% failing, 32% at 15%, 2% at 25%) | Low: needs a ramp, the app id and a release id, which are not secret; 40 events a request and no launch rate limit on Cloudflare | It can't beat the dwell (server time) or the 1-hour floor, so the fastest a forger gets is the releaser's own schedule. It can't remove real failures, and the cap is fixed before the ramp starts, so a release failing on every device is held at its fifth failed launch, as long as real launches arrive at no less than 15% of the expected rate. The regression gate compares with an earlier release. Documented in `limitations.mdx`. |
 | Inflated active devices before a ramp starts | A higher cap for the new ramp | Low: needs the framework id's release ids and the right day | `A` is shown in the dialog and the CLI at the start and recorded in `ramp.started`; the rate gates still apply without a flood; a fixed cap set by the releaser is a Future Improvement. |
 | Forged failures | A ramp is held and the release paused | Low | D11's accepted risk: a hold only stops spreading; a message tells a person; Resume starts the step again. |
 | Forged stats rows (events with many distinct reasons, or on many days) | More rows for the ramp check to sum every run: about 52,000 rows on one ramped release would use the free plan's daily reads; about 3,000 rows on one release already stop the whole checks run (`stats_truncated`, an existing limit), holds included | Low | Days outside the release's life are not summed (section 2) and `applied` is summed only with an empty reason, so those routes cost nothing; the rest is documented, and ingest-side limits on reasons are a Future Improvement. |
@@ -1166,7 +1166,7 @@ note in every section below.
 | The checks job stops | Ramps freeze: no advance and no hold | Low | The existing checks banner and `checks.lastOk` in `/v1/health`. A step that starts failing meanwhile keeps its percent until the checks return. |
 | Events counted twice ([torq.md](torq.md) "Risks") | Both numerator and denominator read high | Low | Already documented; the rate moves little because both sides grow together. |
 | A crash that never reports | The step's failure rate reads lower than the real one | Medium | The documented lower bound of all Torq counts; the dwell gives the device time to report the next launch. |
-| Looking 96 times a day | A false hold or advance on noise | Low | Included in the simulation: a release as good as its predecessor was held in 0 of 4,000 mid-step runs; one at 2%, in 0.1%. |
+| Looking 96 times a day | A false hold or advance on noise | Low | Included in the simulation: a release as good as its predecessor was held in 0 of 4,000 mid-step runs; one at 2%, in 0.2%. |
 
 ## Non-Functional Requirements
 
