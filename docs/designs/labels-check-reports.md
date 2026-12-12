@@ -282,7 +282,7 @@ It does not read the private signing key, so it runs in pull-request jobs that h
 needs only the `read` permission. It is the `--dry-run` path with a fixed result: `doctor` (which is
 `publish --dry-run`) keeps its human output and tolerates a missing server, and `--check` turns the same findings into
 an exit code and needs a server and a credential. A framework id that no device of that app and platform has reported
-gives 10. A signed-answer problem gives 1.
+and no build registered for the channel carries gives 10. A signed-answer problem gives 1.
 
 It does not predict refusals that only happen at upload: a credential without `release.upload`, a missing signing key,
 `--critical` on a server older than 0.3, or a server error during the upload. It does not repeat checks only the
@@ -297,8 +297,8 @@ Exit codes:
 | Code | Meaning |
 |------|---------|
 | 0 | Every platform checked can take this code as an update. |
-| 10 | At least one platform needs a store build: no device has reported its framework id. |
-| 1 | The check could not answer, or devices would refuse the answers: no server or credential, a network or server error, the build failed, or a signed-answer problem. |
+| 10 | At least one platform needs a store build: no device has reported its framework id and no build registered for the channel carries it. |
+| 1 | The check could not answer, or devices would refuse the answers: no server or credential, a network or server error, the build failed, a signed-answer problem, a console that could not be read, or a release older than a registered build no device has launched. |
 
 1 overrides 10: if one platform needs a store build and the next check fails, the result is 1. A failure to reach the
 server is always 1, never 10. `runPublish` returns its exit code, as `runInsights` does for `--fail-if`. The code is 10,
@@ -316,11 +316,15 @@ line. `--force` and `--dry-run` with `--check` are usage errors (1).
 | `platforms` | array | One entry per platform checked, in order. |
 | `platforms[].platform` | `"ios" \| "android"` | |
 | `platforms[].ota` | boolean | This platform can take the code as an update. |
+| `platforms[].source` | `"reported" \| "registered" \| null` | Why `ota` is true; null when it is false. |
+| `platforms[].registeredAt` | string or null | When a build with this id was registered. |
+| `platforms[].unlaunched` | array | `{ binaryVersion, channel, registeredAt, commit }` for each version of this id registered and not launched. |
 | `platforms[].frameworkId` | string | The bundle's framework id, 64 hex characters. |
 | `platforms[].firstSeen` | string or null | When a device first reported that id (the earliest across binary versions); null when none has. |
 | `error` | object or null | `{ message }` when `result` is `error`, else null. The message is for people; scripts branch on `result`. |
 
-`ota: false` always means no device has reported the framework id; a script needs no other field to tell why. A usage
+`ota: false` always means no device has reported the framework id and no build registered it; a script needs no other
+field to tell why. A usage
 error exits 1 before any output, as other commands do, so it never appears in JSON.
 
 ```json
@@ -530,9 +534,9 @@ opens it.
 
 *   **Pros:** no first-release gap.
 *   **Cons:** Torq does not make store builds, and a registry can list a build nobody installed; a device report cannot.
-*   **Reason for Rejection (for now):** right after a new store build, `--check` says 10 until one device opens it, the
-    same gap `publish` has today. The docs say so, and `publish --force` remains. A later `torq binaries register`
-    ([torq.md](torq.md), "Future Improvements") would close the gap.
+*   **Reason for Rejection (for now):** right after a new store build, `--check` said 10 until one device opened it,
+    the same gap `publish` had. `torq binaries register` closes it: `--check` and `publish` count a registered build for
+    its channel (binary-registration.md, PR 5).
 
 ### Alternative I: Device counts and last-seen time in `--check`
 
@@ -589,7 +593,7 @@ before the release.
 | Labels on binaries without signed answers | A proxy could show a false label | Same trust as the rest of that answer; signed-answer binaries read labels only from verified answers. |
 | Checks only the device can make | `--check` says 0 and a device refuses the update | Same as `publish` today; the docs list them (classes, fonts, bytecode version). |
 | `binaries` is per app and platform, not per channel | `--check` says 0 for a channel no such device uses | Same rule as `publish`; documented. |
-| The first-release gap | `--check` says 10 right after a store build | Documented; `publish --force`; a future `torq binaries register`. |
+| The first-release gap | `--check` says 10 right after a store build | Closed for a build registered with `torq binaries register`; otherwise documented, with `publish --force`. |
 | `--check` says 0 and `publish` is refused at upload | CI starts a publish that fails | Documented: `--check` answers whether devices can take the update, not whether this credential may upload; the publish step reports its own error. |
 | A failed lookup read as "needs a store build" | CI asks for a store build it does not need | Any failure is 1, never 10; 1 overrides 10; tests cover network errors and 500s. |
 | Reports lost on restart on 0.2/0.3 binaries | The support screen shows nothing after a restart | Documented; a 0.4 binary keeps them. |
@@ -625,7 +629,7 @@ before the release.
 
 Amended by [binary-registration.md](binary-registration.md): the store-build registry item is closed.
 
-*   **`torq binaries register`**, so `--check` knows a store build before a device opens it.
+*   ~~`torq binaries register`~~: done; `--check` knows a registered build before a device opens it.
 *   **A native label** (Alternative D), if apps need it on the first render of a new update.
 *   **The label in the console inbox.**
 *   **Labels in the device's events**, so the console can show the label for the embedded bundle's failures too.

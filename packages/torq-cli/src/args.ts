@@ -95,8 +95,9 @@ export const COMMANDS = {
     summary: 'Build, sign and upload an update',
     notes: [
       '--stopped            store the release stopped, offered to no device, as an arm for `torq experiment start`. It takes no --rollout and needs a server upgraded with `torq deploy`',
-      '--check              publish nothing; exit 0 when the code can ship as an update, 10 when a platform needs a store build (no device has reported its framework id), 1 when the check could not answer. It needs no signing key.',
-      '--json               with --check, print one JSON object instead of a line per platform. Each platform has `experiment`: the running experiment on its framework id ({ name, arms }), or null. A running experiment is not an error: publishing is refused until it ends',
+      '--check              publish nothing; exit 0 when the code can ship as an update (a device has reported its framework id, or a build registered for the channel carries it), 10 when a platform needs a store build, 1 when the check could not answer: an error, an unreadable console, or a release older than a registered build (the ancestry guard). It needs no signing key.',
+      '--json               with --check, print one JSON object instead of a line per platform. Each platform has `source` (reported, registered or null), `registeredAt`, `unlaunched` (the registered builds no device has launched) and `experiment`: the running experiment on its framework id ({ name, arms }), or null. A running experiment is not an error: publishing is refused until it ends',
+      '--force              publish even when the framework id is neither reported nor registered (no device gets it), and when the console cannot be read. It skips the ancestry guard',
     ],
     options: {
       platform,
@@ -115,6 +116,9 @@ export const COMMANDS = {
   doctor: {
     usage: 'torq doctor [--platform ios|android|all] [--channel <c>]',
     summary: 'Same as `torq publish --dry-run`',
+    notes: [
+      'It prints `known to the server` for each platform (reported, registered, no, or not checked when the console cannot be read), each registered build no device has launched with what the ancestry guard says, and never refuses.',
+    ],
     options: { platform, channel },
     positionals: 0,
   },

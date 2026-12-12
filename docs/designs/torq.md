@@ -211,7 +211,8 @@ Amended by [binary-registration.md](binary-registration.md): a registered build 
     export the store build does not use.
 *   **When**: they run `torq publish`.
 *   **Then**: the CLI finds that no device has reported the new framework id and
-    refuses, saying a store build is needed. `--force` publishes anyway; no
+    no build registered for the channel carries it, and refuses, saying a store
+    build is needed (and, if one exists, to register it). `--force` publishes anyway; no
     device will receive it, because the server only offers a release to devices
     that report the same framework id. A missing native module is not caught at
     publish time; JavaScript finds it on the device and calls
@@ -415,10 +416,14 @@ Amended by [react-native.md](react-native.md): the React Native branch of the pi
     -Xes6-block-scoping -Xasync-generators -emit-binary -out main.hbc main.js`.
     These flags mirror `nitro-ui-bundler`'s private `compilerFlags`; the
     `NITRO_UI_EXAMPLE` test in Phase 3 item 22 guards against drift.
-9.  Ask the server (`GET /v1/admin/binaries`) whether devices have reported this
-    framework id for this app and platform. If not, stop with an error naming
-    the id, unless `--force`. `--dry-run` stops here and prints the id, the
-    requirements, whether devices reported it, and the signing keyId (from
+9.  Ask the console (`GET /v1/dash/binaries?group=framework`; with no console
+    or a 0.4 one, `GET /v1/admin/binaries`) whether devices have reported this
+    framework id for this app and platform, or a build registered for the
+    channel carries it. If neither, stop with an error naming the id, unless
+    `--force`. If a registered build of this id on this channel has no launch
+    yet, stop unless HEAD contains its commit (the ancestry guard in
+    binary-registration.md). `--dry-run` stops here and prints the id, the
+    requirements, what the server knows of the id, and the signing keyId (from
     `keyIdOf` on the private key) with a note on whether
     `.torq/public-key.txt` has the same keyId; `torq doctor` is
     `publish --dry-run`.
@@ -1792,8 +1797,10 @@ an app set up before 0.2 has neither.
     rules, without the signing key, and signs and uploads nothing. It exits 0
     when every platform can take the code as an update, 10 when a platform needs
     a store build (no device of the app and platform has reported the framework
-    id), and 1 when it cannot answer (no server or credential, a network or
-    server error, a failed build, a signed-answer problem). 1 overrides 10.
+    id, and no build registered for the channel carries it), and 1 when it
+    cannot answer (no server or credential, a network or server error, an
+    unreadable console, a failed build, a signed-answer problem, or a release
+    older than a registered build no device has launched). 1 overrides 10.
     `--json` prints one object with `result`, `platforms` and `error`.
     `--rollout`, `--message` and `--critical` are ignored; `--force` and
     `--dry-run` with it are usage errors. Details in
@@ -2108,7 +2115,7 @@ Amended by [react-native.md](react-native.md): the row on iOS background launche
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | App changes or upgrades alter the framework id. Without the pin, 6 of 14 realistic app-only changes did (a newly imported React or NitroUI export, turning the React Compiler off). With the pin, 0 of 14 did; what remains is a React or NitroUI upgrade, a changed lockfile layout or a moved `node_modules`. | Those fixes need a store build. | `torq init` pins by default; `torq publish` refuses with the id and the reason; `torq doctor` warns when the pin is missing or stale; docs explain what changes the id and the pin's cost (about 0.15 to 0.18 MB more framework code in a 22 MB binary, 2.4 KB more per update). The e2e run measures both columns. |
-| The framework pin keeps unused React and NitroUI code in every binary, and a new NitroUI version can add exports the pin does not name. | A larger binary; an upgrade the pin missed moves the id again. | The cost is measured and documented; `--no-pin` opts out; `torq doctor` flags a stale pin by version, and `torq publish` still refuses an id no device reported. An upstream "full framework" option would remove the pin (`docs/upstream/nitro-ui-bundle-hooks.md`). |
+| The framework pin keeps unused React and NitroUI code in every binary, and a new NitroUI version can add exports the pin does not name. | A larger binary; an upgrade the pin missed moves the id again. | The cost is measured and documented; `--no-pin` opts out; `torq doctor` flags a stale pin by version, and `torq publish` still refuses an id that no device reported and no build registered for the channel carries. An upstream "full framework" option would remove the pin (`docs/upstream/nitro-ui-bundle-hooks.md`). |
 | The iOS bundler working directory differs from Xcode's. | Every iOS update gets the wrong id and is never offered. | The CLI uses the Xcode project's directory; `torq doctor` compares with device-reported ids; the verification plan builds a Release app and compares. |
 | NitroUI changes the Android call order or `DevLoader`. | Updates stop applying (Android) or Torq stops compiling (iOS). | Supported-version check in the CLI; `hook_miss` and `hook_not_run` reporting; upstream proposal. |
 | More than 20 enabled releases exist for one framework id. | The oldest ones are never served. | The launch query reads only the 20 newest enabled releases, which keeps D1 reads bounded; docs tell developers to disable old releases; `torq rollback --to <id>` makes that release the newest enabled one. |

@@ -18,6 +18,7 @@ import { buildCwd } from '../../packages/torq-cli/src/bundle/build'
 import { resolveNitroUI } from '../../packages/torq-cli/src/bundle/resolve'
 import { readAppJson } from '../../packages/torq-cli/src/config'
 import { CLI_BIN, WORK } from './paths'
+import { GIT_IDENTITY } from './scaffold'
 import type { LocalServer } from './server'
 import { must, run, type RunResult } from './util'
 
@@ -108,7 +109,14 @@ abstract class HttpWorld {
 /** The real `torq` binary, run as a child process in the app folder. */
 export interface PublishCheckReport {
   result: 'ota' | 'store_build' | 'error'
-  platforms: { platform: Platform; ota: boolean; frameworkId: string; firstSeen: string | null }[]
+  platforms: {
+    platform: Platform
+    ota: boolean
+    frameworkId: string
+    firstSeen: string | null
+    source: 'reported' | 'registered' | null
+    registeredAt: string | null
+  }[]
   error: { message: string } | null
 }
 
@@ -147,6 +155,11 @@ export class CliWorld extends HttpWorld implements World {
       env: { TORQ_ADMIN_TOKEN: this.server.token },
       log: logName,
     })
+  }
+
+  /** Runs git in the app, as the harness's own identity and without a prompt. */
+  git(...args: string[]): Promise<RunResult> {
+    return must(['git', ...GIT_IDENTITY, ...args], { cwd: this.root, env: { GIT_TERMINAL_PROMPT: '0' } })
   }
 
   /** `torq publish --check --json` for one platform: its exit code and the one object it printed. */
