@@ -1,7 +1,6 @@
 import { env, TARGET, type TestEnv } from './target'
-import { summarize, type InsightsRow } from 'torq-protocol'
+import { hermesVersion, summarize, type InsightsRow } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
-import { hermesVersion } from '../src/bytecode'
 import { AUDIT_SQL, EVENTS_SQL } from '../src/dash-reads'
 import { PREVIOUS_SQL, pickPrevious, previousRelease, type ReleaseRow } from '../src/releases'
 import { register, registerBody } from './binary-helpers'

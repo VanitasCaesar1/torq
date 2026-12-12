@@ -1,14 +1,8 @@
-// The Hermes bytecode version of a stored bundle, for the console's release page. A Hermes file starts with an 8-byte
-// magic and a little-endian uint32 version, the same 12 bytes the native module compares (dashboard.md, "Release").
+// Reads the Hermes bytecode version of a stored bundle, for the console's release page (dashboard.md, "Release").
 
-const HERMES_MAGIC = [0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f]
+import { hermesVersion } from 'torq-protocol'
+
 const HEADER = 12
-
-/** The version in the first 12 bytes of a Hermes file, or null for anything shorter or without the magic. */
-export function hermesVersion(head: Uint8Array): number | null {
-  if (head.byteLength < HEADER || HERMES_MAGIC.some((byte, i) => head[i] !== byte)) return null
-  return (head[8]! | (head[9]! << 8) | (head[10]! << 16) | (head[11]! << 24)) >>> 0
-}
 
 /**
  * Reads only the header of the bundle stored under `sha256`. Null when the bundle is not there, is not Hermes bytecode,

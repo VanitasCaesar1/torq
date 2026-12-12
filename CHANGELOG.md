@@ -10,6 +10,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 - Server: a store build can be registered before any device launches it, with `POST /v1/dash/binaries` (`DELETE` removes one no device has launched). A release published after the registration reaches the build from its first launch. `GET /v1/dash/binaries` lists registered builds with a null `firstSeen`, and `?group=framework` groups them by framework id. It needs `torq deploy`, which adds nine columns to `binaries` (#124)
 
+### Internal
+
+- The CLI reads Info.plist, Android manifests and zips of store builds, ready for `torq binaries register`; the Hermes header reader moved into `torq-protocol` (#123)
+
 ## 0.4.1 - 2026-12-10
 
 A patch release with new commands and screens, an exception to the usual rule of putting those in minor releases, so the experiments and comparison work ships on top of 0.4.0. Experiments need the server upgraded with `torq deploy`.
