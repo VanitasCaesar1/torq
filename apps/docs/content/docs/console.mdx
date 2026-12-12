@@ -91,6 +91,12 @@ A release with no ramp has **Set up ramp…** in the **…** menu while it is un
 
 **Symbolicate a stack…** is in the **…** menu for everyone, viewers included. Paste a stack from a device, and each frame that reads `(address at main.hbc:1:3217)` is replaced by its source position, such as `src/cart.ts:7:37`. **Copy** copies the result. The console downloads the release's source map when the dialog opens and reads it in your browser; the stack is never sent anywhere. A release with no stored map says so and shows the command that stores one, `torq source-map upload`.
 
+### Errors
+
+Under Failure reasons and Audit, a release's **Errors** section lists the places its devices threw errors, most reports first. Each row has the top frame's source position, such as `src/cart.ts:7:37`, and under it "214 reports · ended the update on 41 devices · 9–11 Dec". The middle part appears when a device's update ended on that error. A count that reads "at most 214 reports" belongs to a group that took the place of an older one when the release hit its limit of 100 groups, so its true count is somewhere below. Open a row to see the sample frames, symbolicated, and **Copy** them as text.
+
+A release with no stored source map says so above the rows, with the command that stores one, and shows bytecode offsets such as `bytecode 3217`; so does an offset the map has no position for. The line under the list counts the release's errors in all. It counts events, and a group counts launches, so the two are not subtracted. **Symbolicate a stack…** sits beside the title, and an owner's **…** menu has **Clear groups…**, which asks first ("Clears 37 groups of v13. Counts in Failure reasons stay.") and lets new groups start at once. A release with no groups says "No errors from v13". An inbox item for a failure rate or a regression shows the release's top three under its numbers, each a link to the release. See [Errors](/docs/errors).
+
 **Copy release id** is always in the **…** menu. **Roll back…** is there too when the channel has another enabled release. The channel page has **Roll back…** as well, and hides it when the channel has no enabled release. Viewers can read everything and cannot change anything: the buttons are off, and hovering one says who can use it. On a phone the **Actions…** sheet says it in a line instead. They are off while you are offline too.
 
 Every action opens a dialog (a sheet from the bottom on a phone) that says what will happen before you confirm. Its buttons and the toast that follows name the release by its label when it has one, such as **Roll back to v12**. Nothing changes on the page until the server has answered.
@@ -310,24 +316,27 @@ The console doesn't have a "run the checks now" button. [`torq checks run --dry-
 
 ## Settings → Projects
 
-Owners manage each app in **Settings → Projects**. A project is an app id with at least one release. The table has the project's name (with its app id under it when it has a name), how many channels it has, a **Feedback** switch and a `…` menu. On a phone each project is a card.
+Owners manage each app in **Settings → Projects**. A project is an app id with at least one release. The table has the project's name (with its app id under it when it has a name), how many channels it has, a **Feedback** switch, an **Error reports** switch and a `…` menu. On a phone each project is a card.
 
 - **Rename…** asks for a name of 1 to 60 characters, shown in the console in place of the app id. The name is optional: leave the field empty and save to go back to the app id. It saves as "Renamed to Field app." The app id never changes, and neither does anything in `torq.json`. Saving the name you already have closes the dialog and sends nothing.
 - **Feedback** turns [feedback](/docs/feedback) on or off for that app. Both directions ask first, and the switch moves only once the server has answered. Turning it on says what app users can send and how long reports are kept, and links to [what to tell your app users](/docs/feedback#what-to-tell-your-app-users). Turning it off says that new reports are refused and that the reports you have stay until they expire.
 
-If the server refuses, the dialog stays open with the reason and **Try again**. If the project no longer has a release, the console says so and reloads the list. Both writes need a network connection: offline, the switch and **Rename…** are off. They are in [Settings → Audit](#settings--audit) as "Renamed the project to Field app", "Cleared the project's name" and "Turned feedback on" or "off".
+- **Error reports** turns the grouping of [errors](/docs/errors) on or off for that app. Both directions ask first, and the switch moves once the server has answered. Turning it off leaves the groups you have until you clear them.
+
+If the server refuses, the dialog stays open with the reason and **Try again**. If the project no longer has a release, the console says so and reloads the list. Both writes need a network connection: offline, the switch and **Rename…** are off. They are in [Settings → Audit](#settings--audit) as "Renamed the project to Field app", "Cleared the project's name" "Turned feedback on" or "off", and "Turned error reports on" or "off".
 
 ## Settings → Feedback
 
-**Settings → Feedback** has the three limits that apply to feedback for the whole deployment, which the server also reads through `GET` and `PATCH /v1/dash/settings`:
+**Settings → Feedback** has the limits that apply to feedback and error groups for the whole deployment, which the server also reads through `GET` and `PATCH /v1/dash/settings`:
 
 | Field | Default | What it does |
 | --- | --- | --- |
 | **Keep reports for** | 180 days | Older reports, with their threads, tags and screenshots, are deleted once a day. |
 | **Reports a day** | 500 | Past this, new reports are refused until the next day (UTC). |
 | **Screenshots a day** | 200 MB | Past this, reports with a screenshot are refused until the next day (UTC). |
+| **New error groups per day** | 2,000 | Past this, devices add no new groups until the next day (UTC). `0` stops new groups. |
 
-Each is a whole number of 1 or more, checked when you leave the field. A megabyte is 1,048,576 bytes. **Save changes** stays off until something changes, sends only the values that changed, and shows "Feedback settings saved." If the server refuses, the reason is in a row above the button and what you typed stays. The switch for each app is in [Settings → Projects](#settings--projects). Changes are in [Settings → Audit](#settings--audit) as "Changed settings".
+Each is a whole number of 1 or more (0 to 50,000 for the error groups), checked when you leave the field. A megabyte is 1,048,576 bytes. **Save changes** stays off until something changes, sends only the values that changed, and shows "Feedback settings saved." If the server refuses, the reason is in a row above the button and what you typed stays. The switch for each app is in [Settings → Projects](#settings--projects). Changes are in [Settings → Audit](#settings--audit) as "Changed settings".
 
 ## Settings → Tokens
 

@@ -105,3 +105,34 @@ describe('the Roll back dialog during an experiment', () => {
     expect(copy.toast.endedExperiments(['checkout'])).toBe('Ended experiment checkout.')
   })
 })
+
+describe('error groups', () => {
+  const words = copy.errorGroups
+
+  test('counts read right for one report and one device', () => {
+    expect(words.reports(1, false)).toBe('1 report')
+    expect(words.reports(214, false)).toBe('214 reports')
+    expect(words.reports(1920, true)).toBe('at most 1,920 reports')
+    expect(words.ended(1)).toBe('ended the update on 1 device')
+    expect(words.ended(41)).toBe('ended the update on 41 devices')
+    expect(words.totals(1)).toBe('1 error in all. Groups count launches, at most one per launch and error.')
+    expect(words.totals(1920)).toBe('1,920 errors in all. Groups count launches, at most one per launch and error.')
+  })
+
+  test('the empty state and the confirm use the release’s name', () => {
+    expect(words.empty.title('v13')).toBe('No errors from v13')
+    expect(words.empty.line('v13')).toBe(
+      'Errors that devices report while running v13 appear here, grouped by where they were thrown.',
+    )
+    expect(words.clear.body(37, 'v13')).toBe('Clears 37 groups of v13. Counts in Failure reasons stay.')
+    expect(words.clear.body(1, 'v13')).toBe('Clears 1 group of v13. Counts in Failure reasons stay.')
+    expect(words.clear.toast(1)).toBe('Cleared 1 group.')
+    expect(words.noMap('v13')).toBe('v13 has no source map, so frames show bytecode offsets. Store one with')
+  })
+
+  test('the empty headline is five words or fewer and none of the banned phrases', () => {
+    const title = words.empty.title('v13')
+    expect(title).not.toMatch(/nothing yet|no data|oops/i)
+    expect(title.split(' ').length).toBeLessThanOrEqual(5)
+  })
+})
