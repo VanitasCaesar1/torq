@@ -164,6 +164,23 @@ export interface SourceMapInfo {
   uploadedBy: string
 }
 
+/** `POST /v1/dash/assets/missing`: 1 to `ASSET_MISSING_MAX` distinct SHA-256 hashes. */
+export interface AssetsMissingRequest {
+  sha256: string[]
+}
+
+/** The hashes no `asset_objects` row names, in request order. */
+export interface AssetsMissingResponse {
+  missing: string[]
+}
+
+/** `PUT /v1/dash/assets/<sha256>` (a file, or a list with `?kind=list`): 201 when stored now, 200 when it already was. */
+export interface AssetPutResponse {
+  sha256: string
+  size: number
+  stored: boolean
+}
+
 /** `PUT /v1/dash/releases/:id/source-map`: the stored map. */
 export interface PutSourceMapResponse {
   sourceMap: SourceMapInfo

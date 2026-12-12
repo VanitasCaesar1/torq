@@ -62,6 +62,8 @@ export interface PublishOptions extends Target {
   stopped?: true
   /** The release id, for a test that uploads something keyed by it first. A UUIDv7 is made when it is left out. */
   id?: string
+  /** The manifest's `assets` reference, checked and stored as given. */
+  assets?: { sha256: string; size: number }
 }
 
 const registered = new Set<string>()
@@ -99,6 +101,7 @@ export async function publish(options: PublishOptions): Promise<{ id: string; sh
     frameworkId: options.frameworkId ?? FRAMEWORK,
     ...(options.framework ? { framework: options.framework } : {}),
     bundle: { sha256, size: bytes.byteLength },
+    ...(options.assets ? { assets: options.assets } : {}),
     requires: { classes: [], images: [], fonts: [] },
     createdAt: new Date().toISOString(),
     ...(options.message ? { message: options.message } : {}),

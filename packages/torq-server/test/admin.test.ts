@@ -212,6 +212,24 @@ describe('POST /v1/admin/releases', () => {
     expect(JSON.parse(stored?.manifest as string).critical).toBe(true)
   })
 
+  it('stores a manifest with assets verbatim, and refuses a bad assets with 400', async () => {
+    const app = freshApp()
+    const assets = { sha256: 'e'.repeat(64), size: 321 }
+    const { id } = await publish({ appId: app, assets })
+    const response = await admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production`)
+    const { releases } = (await response.json()) as { releases: { id: string; manifest: string }[] }
+    const stored = releases.find((r) => r.id === id)
+    expect(JSON.parse(stored?.manifest as string).assets).toEqual(assets)
+
+    const bytes = new Uint8Array([4, 4])
+    const base = await manifestFor(freshApp(), bytes)
+    for (const bad of [{ sha256: 'x', size: 5 }, { sha256: 'e'.repeat(64), size: 0 }, 'e'.repeat(64), null]) {
+      const refused = await postRelease(JSON.stringify({ ...base, assets: bad }), 'sig', bytes)
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toBe('invalid_request')
+    }
+  })
+
   it('refuses a critical value other than true with 400 invalid_request', async () => {
     const app = freshApp()
     const bytes = new Uint8Array([1])

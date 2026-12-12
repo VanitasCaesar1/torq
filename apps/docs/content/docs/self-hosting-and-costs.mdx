@@ -105,6 +105,12 @@ A launch whose events carry error offsets also runs, after it has answered, one 
 
 A normal day writes 1 database row per device (the `active` event). A release day writes 3 (`active`, `downloaded`, `applied`). The `releases` query reads at most 20 rows, so the cost of a launch does not grow as releases pile up.
 
+### Update assets
+
+A release that ships images or fonts costs each device more requests, because the device downloads an asset list and then each file it lacks, one request each, from the same `/v1/bundles/` route. The list costs 1, or nothing when the device already holds it, and each file costs 1 (plus 1 for a file that fails its hash and is fetched again). A release that changes no asset has the same list as the release before it, so a device that has that list pays nothing extra. A release that changes six files costs a device 7 requests on top of the 4 above, so a release day on the free plan covers about 9,100 devices instead of 25,000.
+
+The console Worker does the work of an upload: it parses and hashes a list of at most 2 MiB, and R2 hashes each file. Each distinct file and list is stored once, whatever the number of releases that name it. An app with 30 MB of shipped files, 100 releases, and about 1 MB of changed files in each of 25 of them stores about 56 MB of assets and lists; an app with 100 MB of shipped files stores about 126 MB. Both sit well under R2's free 10 GB beside the bundles and source maps. Torq never deletes a stored asset, because any release, even a stopped one, can be a device's previous release.
+
 ## Public endpoints
 
 Anyone can call `/v1/launch`. Events are aggregated and only accepted for real releases of your app, but a flood of requests can use up the daily limit and pause update checks until 00:00 UTC. Devices keep working. Cloudflare's Workers rate-limiting binding can restrict this.

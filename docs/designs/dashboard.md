@@ -681,6 +681,8 @@ ALTER TABLE binaries ADD COLUMN registration_id TEXT;
 
 Amended by [error-reports.md](error-reports.md): the error-report tables and settings.
 
+Amended by [update-assets.md](update-assets.md): the `asset_objects` table (`0017_assets.sql`).
+
 ```sql
 -- 0015_source_maps.sql (error reports, PR 2). Additive; the device Worker never reads it. No foreign key: a map is
 -- uploaded before its release exists. The map is the R2 object `maps/<release id>`.
@@ -691,6 +693,14 @@ CREATE TABLE source_maps (
   uploaded_at TEXT NOT NULL,
   uploaded_by TEXT NOT NULL    -- the member or token that uploaded it, named as the audit log names actors
 );
+
+-- 0017_assets.sql (update-assets.md, UA PR 2). Additive; the device Worker never reads it. One row per stored asset
+-- object, a file or an asset list; the object is the R2 object whose key is its SHA-256, and the row is written only
+-- after R2 holds it.
+CREATE TABLE asset_objects (
+  sha256 TEXT PRIMARY KEY,     -- 64 lowercase hex; also the R2 key
+  size   INTEGER NOT NULL
+) WITHOUT ROWID;
 
 -- 0016_error_groups.sql (error reports, PR 6). Additive; an older Worker reads neither change.
 ALTER TABLE project_settings ADD COLUMN error_reports INTEGER NOT NULL DEFAULT 1;   -- no row means on
@@ -958,6 +968,9 @@ Amended by [guarded-rollouts.md](guarded-rollouts.md): the four ramp routes, and
 Amended by [error-reports.md](error-reports.md): the error and source-map routes, the `errorDaily` setting and the audit
 actions.
 
+Amended by [update-assets.md](update-assets.md): the three `/v1/dash/assets` routes and the `assets.uploaded` audit
+action.
+
 All types live in `packages/torq-protocol/src/console.ts`.
 
 *   **Lists** take `?before=<cursor>&limit=<n>`: default 50, maximum 100. The cursor is `seq` for releases and the
@@ -975,6 +988,9 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `POST /v1/dash/binaries` | releaser | `RegisterBinaryRequest`: `{ appId, platform, frameworkId, binaryVersion, framework, engine, bytecodeVersion, bundleSha256, signedAnswers, channel, commit }`. Returns `{ binary, minSeq, alreadyRegistered, sameVersion }`: 201 for a new registration, 200 with `alreadyRegistered` when the same build and bundle are registered already. 409 `binary_conflict` for another embedded bundle; 400 `invalid_request` for a bad field. Audit action `binary.registered`. |
 | `DELETE /v1/dash/binaries?appId&platform&frameworkId&binaryVersion` | releaser | Removes a registered build no device has launched (`{ ok: true }`). 409 `binary_reported` when devices have launched it, 404 when there is no such row. Audit action `binary.unregistered`. |
 | `PUT /v1/dash/releases/:id/source-map?sha256=<hex>[&replace=1]` | releaser | The gzip bytes of the release's composed source map, `content-type: application/gzip`, with a `content-length` and at most 25 MiB; `:id` is a UUID and the release need not exist yet. R2 (or the folder adapter) checks the body against `sha256` while it stores it at `maps/<id>`. Returns `{ sourceMap: { bytes, sha256, uploadedAt, uploadedBy } }`. 409 `conflict` when a map is stored and `replace=1` is absent (the stored map stays), 400 `hash_mismatch` (nothing is stored), 400 `invalid_request` (no `content-length`, an `:id` that is not a UUID, a `sha256` that is not 64 hex characters), 413 `payload_too_large`. Audit action `release.source_map`. |
+| `POST /v1/dash/assets/missing` | releaser | `{ sha256: string[] }`, 1 to 10,001 distinct 64-hex hashes. Returns `{ missing }`, the hashes with no `asset_objects` row, in request order. 400 `invalid_request` for more than 10,001 values, a duplicate or a malformed hash. |
+| `PUT /v1/dash/assets/:sha256` | releaser | One asset file's bytes, with a `content-length` and at most 25 MiB. R2 (or the folder adapter) checks them against `:sha256` while it stores them under that key. 201 `{ sha256, size, stored: true }`; 200 `{ sha256, size, stored: false }` when already stored, answered without reading the body. 400 `invalid_request`, 400 `hash_mismatch` (nothing is stored), 413 `payload_too_large`, 500 `internal`. |
+| `PUT /v1/dash/assets/:sha256?kind=list` | releaser | An asset list of at most 2 MiB, whose SHA-256 is `:sha256`. As above, plus 400 `invalid_request` naming the first rule the list breaks (`asset list is invalid: <rule>`), and 409 `{ error: 'conflict', message, missing }` when a shipped file is not stored. A new list writes one `assets.uploaded` audit row. |
 | `GET /v1/dash/releases/:id/source-map` | viewer | The gzip bytes, with `content-type: application/gzip`, `content-disposition: attachment`, `content-security-policy: sandbox`, `x-content-type-options: nosniff`, `cache-control: private, max-age=0` and `etag: "<sha256>"`. 404 when the release has no map or does not exist. |
 | `GET /v1/dash/releases/:id/errors` | viewer | `{ groups: ErrorGroup[], sourceMap: SourceMapInfo \| null }`, where `ErrorGroup` is `{ key: number[], top, sample: number[], reports, failed, err, firstDay, lastDay }`, most reports first. 404 for an unknown release. |
 | `DELETE /v1/dash/releases/:id/errors` | owner | `{ cleared: n }`. Deletes the release's groups and today's `eg:` counter for it, so new groups can form at once. Audit action `release.errors_cleared`. |
@@ -1020,6 +1036,9 @@ All types live in `packages/torq-protocol/src/console.ts`.
     written at the time, so the log still reads when the member is gone. Older rows have no `assigneeName`.
 *   **Source maps:** `release.source_map`, written in the batch that stores a map. `target` is the release id and
     `detail` is `{ bytes, sha256, replacedSha256 }`; `replacedSha256` is null for a first upload.
+*   **Update assets:** `assets.uploaded`, written in the batch that stores a new asset list. `target` is the list's
+    SHA-256 and `detail` is `{ files, bytes }`: the distinct shipped files and their total bytes. A repeat upload of a
+    stored list writes none, and neither does a file upload.
 *   **Error groups:** `release.errors_cleared`, written in the batch that clears a release's groups. `target` is the
     release id and `detail` is `{ cleared }`. `project.updated` carries `errorReports` when the switch changes.
 *   **Ramps:** `ramp.started`, `ramp.edited`, `ramp.resumed`, `ramp.ended`, and the ramp check's `ramp.moved`, `ramp.held`
