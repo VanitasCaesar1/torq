@@ -18,6 +18,11 @@
 
 ## Overview
 
+Amended by [react-native.md](react-native.md): the "Framework id" term is the fingerprint for React Native.
+
+Amended by [update-assets.md](update-assets.md): a release that changes files costs a device extra requests (see "Cost
+model").
+
 Torq ships JavaScript-only updates to NitroUI apps without a store release, and
 counts how each update behaves on devices. It provides a subset of Expo's EAS
 Update and Update Insights: JavaScript updates, percentage rollouts, rollbacks,
@@ -33,7 +38,9 @@ Torq is open source under the MIT license and hosts nothing. Each developer
 deploys the Torq server to their own Cloudflare account with one CLI command.
 The Cloudflare free tier covers an app with up to about 25,000 daily active
 devices on a release day. The limit is 100,000 Worker requests a day (see "Cost
-model").
+model"). That holds for releases that change no asset. A release that changes
+files costs each device 1 request for its list and 1 per changed file it needs
+(update-assets.md section 9).
 
 Torq has four parts:
 
@@ -85,6 +92,11 @@ it, how many run it, and how many went back because it failed.
 
 ## Goals
 
+Amended by [error-reports.md](error-reports.md): per-release error groups and stored source maps.
+
+Amended by [react-native.md](react-native.md): the setup line gains the React Native setup, and the health-window line
+gains the R9 and R19 sentences.
+
 *   Setup for an existing app: install one package, add one call in
     `AppDelegate.swift`, change the superclass of `MainActivity`, wrap the root
     component in `<TorqProvider>`, paste one generated config block into
@@ -99,7 +111,10 @@ it, how many run it, and how many went back because it failed.
     error the app reported with `Torq.reportError`, has reached Torq in the first
     5 seconds. If an update loads with an error,
     crashes, or is not healthy, the device runs the last good bundle from the
-    next launch on and never retries that update.
+    next launch on and never retries that update. In a React Native app, a launch
+    that shows no screen does not count as an attempt and does not fail the
+    update; its errors are reported. In a React Native app, an unhandled promise
+    rejection is reported and never fails an update.
 *   A device only runs bundles signed with one of the developer's keys, built
     for its app id, platform and channel, and for its binary's framework id.
 *   Percentage rollouts, raising a rollout, stopping a rollout, rolling back to
@@ -109,12 +124,18 @@ it, how many run it, and how many went back because it failed.
 
 ## Non-Goals
 
+Amended by [error-reports.md](error-reports.md): the stack-trace Non-Goal is reversed for numeric frames and stored
+source maps.
+
+Amended by [update-assets.md](update-assets.md): the Non-Goal on shipping images, fonts and SVGs is narrowed.
+
 *   Native builds, store submission, or signing-credential management.
 *   A hosted Torq service, billing, or several teams on one deployment; member
     accounts live only on the developer's own server. One deployment serves the
     developer's own apps.
-*   Shipping images, fonts or SVGs that are not already in the binary. The
-    device rejects an update that needs one.
+*   Shipping SVGs, Android vector drawables, or NitroUI images that are not
+    already in the binary; see update-assets.md. The device rejects an update
+    that needs one.
 *   Stack traces, source maps or symbolication. Torq counts errors; it does not
     collect crash reports or stack traces.
 *   Changes to NitroUI. Torq works with NitroUI 0.3.x as published. An upstream
@@ -168,6 +189,8 @@ it, how many run it, and how many went back because it failed.
 
 ### CUJ 4: Staged rollout and manual rollback
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): a ramp is the unattended form of the same steps.
+
 *   **Given**: a new release.
 *   **When**: the developer runs `torq publish --rollout 10`, checks
     `torq insights`, then runs `torq rollout <id> --percent 100`; or runs
@@ -181,6 +204,8 @@ it, how many run it, and how many went back because it failed.
     yet drops it too.
 
 ### CUJ 5: Publishing an update that no binary can run
+
+Amended by [binary-registration.md](binary-registration.md): a registered build counts as a build for the check.
 
 *   **Given**: the developer upgraded NitroUI, or the app started using a NitroUI
     export the store build does not use.
@@ -219,6 +244,8 @@ it, how many run it, and how many went back because it failed.
 
 ### Compatibility
 
+Amended by [react-native.md](react-native.md): for `react-native`, the framework id is the fingerprint.
+
 An update can run on a binary only if all of these hold:
 
 1.  **Same framework id.** The id is the SHA-256 of the framework code NitroUI's
@@ -244,7 +271,8 @@ An update can run on a binary only if all of these hold:
     code. JavaScript checks images with `ImageFactory.hasResource(name)`; native
     checks fonts (iOS `NSDataAsset(name:)`, since NitroUI stores fonts as
     asset-catalog datasets; Android `resources.getIdentifier(name, "font",
-    packageName)`).
+    packageName)`). A font name is also satisfied by a file the update ships
+    (update-assets.md).
 4.  **Same Hermes bytecode version.** Native compares the update's bytecode
     header with the embedded bundle's header (see "Native verification").
 5.  **Same framework.** A manifest may name its framework (`framework`, one of
@@ -295,6 +323,9 @@ does not change the app's framework id. The one exception is the
 
 ### Bundle format
 
+Amended by [update-assets.md](update-assets.md): the manifest gains `assets`, and a font name can be satisfied by a
+shipped file.
+
 An update is app bytecode plus a manifest and a signature.
 
 ```text
@@ -310,6 +341,7 @@ manifest: canonical JSON (UTF-8, keys sorted at every level, no whitespace,
   "frameworkId": "<64 hex>",
   "framework": "<optional: react-native; left out for nitro-ui>",
   "bundle": { "sha256": "<64 hex>", "size": <integer bytes> },
+  "assets": "<optional: { sha256, size } of the asset list>",
   "requires": { "classes": [...], "images": [...], "fonts": [...] },
   "createdAt": "<ISO-8601 UTC>",
   "message": "<optional, at most 200 chars>",
@@ -326,6 +358,10 @@ explicit `"nitro-ui"` and any value outside `nitro-ui` and `react-native` are
 refused. Native parsers read the manifest as a loose JSON object, so older
 devices ignore the field. See `docs/designs/protocol-v2.md`.
 
+`assets` names the release's asset list, a stored object, by SHA-256 and size. It
+is left out when the release lists no assets, so such a manifest's bytes do not
+change. The list holds every file the update ships (update-assets.md section 1).
+
 `critical` is `true` or left out. `torq publish --critical` sets it, so no other
 manifest changes its bytes, and it is signed with the release. Torq does not act
 on it: the app reads it as `pendingUpdate.critical`. A server from before the key
@@ -335,6 +371,14 @@ existed refuses it as an unknown field before it stores anything. See
 ### Publish pipeline
 
 Amended by [experiments.md](experiments.md): `torq publish --stopped` stores a release switched off, and a live publish is refused while an experiment runs on its framework id.
+
+Amended by [binary-registration.md](binary-registration.md): `publish` reads the console, and its rule for registered
+framework ids.
+
+Amended by [error-reports.md](error-reports.md): map capture, the source-map output, the map upload before the release,
+and the refusal for a server that cannot read frames.
+
+Amended by [react-native.md](react-native.md): the React Native branch of the pipeline.
 
 `torq publish` runs these steps for each platform (`--platform` defaults to
 `all`; `--channel` defaults to `torq.json` `channel`):
@@ -394,6 +438,8 @@ dependencies and none of the console's code.
 #### Public endpoints
 
 Amended by [labels-check-reports.md](labels-check-reports.md): the launch answer gains `label` and `currentLabel`, and the current-release read no longer filters `enabled`.
+
+Amended by [error-reports.md](error-reports.md): the `js_error@` reason form and how the server reads it.
 
 *   `GET /v1/health` returns `{ "ok": true, "version": "<package version>",
     "schema": <n>, "protocol": 2 }`. `schema` is the highest migration number
@@ -507,6 +553,9 @@ Amended by [labels-check-reports.md](labels-check-reports.md): the launch answer
 #### Choosing the response
 
 Amended by [experiments.md](experiments.md): a release row with an arm range is tested with `inExperiment` instead of `inRollout`.
+
+Amended by [binary-registration.md](binary-registration.md): the floor of a registered build is the newest `seq` at
+registration.
 
 The **target** is the first eligible release among the 20 newest live releases
 (enabled and not paused, highest `seq` first) for (appId, platform, channel,
@@ -680,6 +729,11 @@ message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `0011_release_labels.sql` adds the `label` column, its trigger and its unique index.
 
+Amended by [binary-registration.md](binary-registration.md): the new `binaries` columns, and when `min_seq` and
+`first_seen` are set.
+
+Amended by [error-reports.md](error-reports.md): `source_maps`, `error_groups` and `project_settings.error_reports`.
+
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
 first seen again on its next launch. A device running an update keeps it,
@@ -765,6 +819,8 @@ platform and channel.
 
 #### Handling a launch request
 
+Amended by [binary-registration.md](binary-registration.md): step 4 is an upsert in place of `INSERT OR IGNORE`.
+
 1.  Read the body as bytes, hash them (a v2 request's signature covers the hash)
     and parse the same bytes. Validate the top-level fields (`appId`, `platform`, `channel`, `installId`,
     `binaryVersion`, `frameworkId`, `currentUpdateId`, `failedUpdateIds`, and
@@ -838,6 +894,13 @@ platform and channel.
 
 #### Cost model
 
+Amended by [binary-registration.md](binary-registration.md): registration writes happen on the console.
+
+Amended by [error-reports.md](error-reports.md): the paragraph under Cost gains error frames and maps.
+
+Amended by [update-assets.md](update-assets.md): a release that changes files costs each device 1 request for its list
+and 1 per changed file it needs.
+
 Per launch: 1 Worker request. Per device per new update: 1 more request for the
 bundle download.
 
@@ -881,7 +944,8 @@ Free-tier limits: 100,000 Worker requests, 100,000 D1 rows written and
 5,000,000 D1 rows read per day. With 3 launches per device per day:
 
 *   Requests: 3 per device on a normal day (about 33,000 devices), 4 on a
-    release day (25,000 devices).
+    release day (25,000 devices). A release that changes files adds 1 request per
+    device for its list and 1 per changed file it needs.
 *   Writes: 3 per device on a release day (about 33,000 devices).
 *   Reads: about 66 per device (about 75,000 devices).
 
@@ -927,6 +991,8 @@ device picks one by `keyId`.
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `state.json` gains an optional `installReport` string.
 
+Amended by [update-assets.md](update-assets.md): `torq/assets/` and the placement record.
+
 Files live in `Application Support/torq/` (excluded from iCloud backup) on iOS
 and in `noBackupFilesDir/torq/` on Android, so a restored backup does not copy
 the install id or updates to another device.
@@ -935,6 +1001,16 @@ the install id or updates to another device.
 torq/state.json            written as a temp file, then renamed
 torq/updates/<id>/main.hbc written as a temp file, then renamed; never changed
                            after that
+```
+
+Update-assets.md adds an asset store and a placement record per update folder:
+
+```text
+torq/assets/<sha256>.json             an asset list, as downloaded
+torq/assets/<sha256>.<ext>            an asset file; <ext> is its key's extension, lowercased
+torq/assets/.tmp-<uuid>               a download in progress
+torq/updates/<id>/.torq-assets.json   the placement record: { "v": 1, "list": "<sha256>",
+                                      "placed": { "<key>": "<sha256>.<ext>", ... } }
 ```
 
 ```text
@@ -990,7 +1066,12 @@ state with a new `installId`, and the embedded bundle loads.
 
 Amended by [labels-check-reports.md](labels-check-reports.md): a binary change also clears `installReport`.
 
-1.  If `binaryKey` differs from the running binary: delete `updates/`, set
+Amended by [react-native.md](react-native.md): `beginLaunch(counted:)` for a React Native load with no screen.
+
+Amended by [update-assets.md](update-assets.md): a new binary also deletes `assets/`, and `beginLaunch` deletes
+temporary downloads.
+
+1.  If `binaryKey` differs from the running binary: delete `updates/` and `assets/`, set
     `current`, `previous`, `pending`, `binaryFrameworkId` to null and `failed`
     and `rejected` to empty, `installReport` to none (it describes an update of the old binary), store the new key.
     Keep `installId`, `events`, `lastActiveDay`, `statementSeq`, `announcements`,
@@ -1007,6 +1088,14 @@ Amended by [labels-check-reports.md](labels-check-reports.md): a binary change a
     save, and return the file to load: `updates/<current.id>/main.hbc`, or the
     embedded bundle.
 
+`beginLaunch(counted:)`: a React Native load with no screen passes `counted: false`, and `countLaunch()` adds the
+attempt when a screen appears. During an uncounted load, `markHealthy` and `reportFailure` do nothing
+(react-native.md R9). `save()` returns whether it wrote the state, and a rollback reloads or restarts only after a
+saved failure.
+
+`beginLaunch` also deletes the temporary files in `torq/assets/`. It runs when the process loads its bundle, before
+any download can start in that process (update-assets.md section 4).
+
 **Mark failed (id, reason)**: add id to `failed`; queue a `failed` event with
 the reason; if `current.id == id`, set `current = previous` as confirmed with
 `attempts = 0` (or null if there is no `previous`) and `previous = null`; if
@@ -1017,6 +1106,11 @@ unrelated reason, a good update is rolled back with reason `not_marked`. Torq
 accepts this to avoid repeated failed launches.
 
 #### Native verification (`stageUpdate`)
+
+Amended by [react-native.md](react-native.md): the framework comes from the environment.
+
+Amended by [update-assets.md](update-assets.md): `checkOffer`, the presence check, the font rule, the placement record
+and `fetchAssets`.
 
 `stageUpdate(manifest, signature, bundle, frameworkId)` first handles one
 special case: if the manifest parses and its `id` equals `current.id`, it clears
@@ -1047,8 +1141,15 @@ first failing reason:
 5.  The bundle starts with the Hermes magic `C6 1F BC 03 C1 03 19 1F` and its
     32-bit little-endian version at byte offset 8 equals the embedded bundle's
     (`bytecode`).
-6.  Every `requires.fonts` name exists in the binary (`incompatible`).
+6.  Every `requires.fonts` name exists in the binary, or is a shipped entry whose
+    key is `fonts/<name>.<ext>` in the release's asset list (`incompatible`).
 7.  The id is not in `failed` (`failed_before`).
+
+Update-assets.md changes this list in three ways. Checks 1 to 3 move into one helper, `checkOffer(manifest,
+signature, frameworkId)`, which a new native method, `fetchAssets`, also calls before the bundle is downloaded. When the
+manifest has `assets`, a presence check follows check 5: the list is in the asset store, and every entry is held by the
+binary or is shipped and its file exists (`incompatible`, or `write_failed` when a file vanished after its download).
+On success `stageUpdate` also writes the placement record, as a temp file and a rename.
 
 If every check passes but writing the file fails, it returns `write_failed`.
 That is not a reason in the list above: it changes no state, queues no event and
@@ -1067,6 +1168,9 @@ The one exception is `hash`. It does not apply mark failed. Instead it:
 2.  adds `{ id, at: <epoch ms> }` to `rejected` (at most 10 entries, oldest
     dropped, replacing any entry with the same id);
 3.  clears `pending` if it holds that id.
+
+The `hash` rule covers asset files too: a file whose size or SHA-256 differs is downloaded once more, and a second
+mismatch is recorded as above (update-assets.md section 4).
 
 JavaScript builds `failedUpdateIds` as `failed` plus the `rejected` ids whose age
 satisfies `0 <= now - at < 24 h`, capped at 50. When the total is over 50, the
@@ -1197,6 +1301,11 @@ not break compilation. It does depend on the private call order above.
 
 #### JavaScript (`nitro-ui-torq`)
 
+Amended by [error-reports.md](error-reports.md): `TorqProvider` and `Torq.reportError` record the error's frames.
+
+Amended by [react-native.md](react-native.md): in a React Native app, the rejection tracker reports an unhandled
+rejection and never fails the update.
+
 ```text
 <TorqProvider waitOnLaunch?={ms} fallback?={node}><App/></TorqProvider>
 useTorq(): { currentUpdateId, isEmbedded, status, pendingUpdate, pendingRollback, lastCheckedAt }
@@ -1255,7 +1364,10 @@ does this once per JavaScript runtime:
     `console.error`: errors that the app or NitroUI already handled and logged
     do not count. Only uncaught errors do, or errors the app passes to
     `Torq.reportError`, for example from its own error boundary's
-    `componentDidCatch`.
+    `componentDidCatch`. In a React Native app, the tracker reports an unhandled
+    rejection as a `js_error` event with its frames and never calls
+    `reportFailure`, in the health window and after (react-native.md R19). A
+    NitroUI app still fails the update on it.
 2.  After the first commit and 5 seconds with no captured error, calls
     `markHealthy(globalThis.__torqUpdateId ?? undefined, frameworkId)`. Nitro's
     optional converter accepts `undefined` and rejects `null`, so it never
@@ -1327,6 +1439,8 @@ its own try/catch: an error in it cannot change step 5.
 
 #### Announcements on the device
 
+Amended by [update-assets.md](update-assets.md): the cleanup in native `markHealthy` follows update-assets.md section 4.
+
 Native keeps the announcements of the last launch response in `state.json`, and
 the ids the user dismissed. This code does not read or write any update field,
 nothing in it throws, and an error in it never changes an update check, a
@@ -1372,7 +1486,10 @@ one `hook_not_run` event for `embedded` and returns. Otherwise, if
 applies **mark failed** to `loaded` with `hook_miss`. Otherwise, if `current` is
 unconfirmed, it sets `confirmed = true`, `attempts = 0`, and queues `applied`.
 It then deletes update directories other than `current`, `previous` and
-`pending`.
+`pending`. It also deletes every asset store file that no kept placement record
+names, that no download in progress holds, and whose modification time is more
+than 24 hours before now. When a placement record cannot be read, it deletes no
+asset store file in that run (update-assets.md section 4, "Cleanup").
 
 Native `reportFailure(reason)`: if `launchRan` and `loaded` is an update,
 applies **mark failed** to `loaded`; otherwise does nothing. JavaScript calls it
@@ -1491,6 +1608,9 @@ bundle synchronously; for a 1-3 MB bundle this is estimated at under 20 ms.
 Amended by [experiments.md](experiments.md): the `torq experiment` commands, `publish --stopped`, `insights --compare`, and `torq rollback` ending an experiment whose arm is newest.
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `torq publish --check`, `v<N>` labels wherever a release id is taken, `rollout --platform/--channel`, and labels in the output.
+
+Amended by [binary-registration.md](binary-registration.md): `torq binaries`, `publish` reading the console, and the
+reach report.
 
 Package `torq-cli`, command `torq`, runs on Bun. `torq.json`:
 `{ "appId": string, "channel": string, "server": string | null, "workerName":
@@ -1832,6 +1952,8 @@ data).
 
 ### Alternative E: Copy NitroUI's split into Torq
 
+Amended by [error-reports.md](error-reports.md): map capture redirects one import and copies nothing.
+
 *   **Pros**: lets Torq add bundler plugins, needed for shipping new assets.
 *   **Cons**: drifts from NitroUI's code; needs pinning and a drift test.
 *   **Reason for Rejection**: the first version adds no plugins, so importing
@@ -1846,6 +1968,8 @@ data).
 *   **Reason for Rejection**: Torq needs the app code before compilation.
 
 ### Alternative G: Full native-module fingerprint
+
+Amended by [react-native.md](react-native.md): adopted for React Native through `@expo/fingerprint`.
 
 *   **Pros**: catches a changed native method with an unchanged class name.
 *   **Cons**: both sides must list every member of every class identically.
@@ -1884,6 +2008,11 @@ data).
 
 ### Alternative L: Ideas from other OTA systems not adopted
 
+Amended by [error-reports.md](error-reports.md): numeric frames are accepted; uploading error text stays rejected.
+
+Amended by [update-assets.md](update-assets.md): asset dedup is adopted at the file level; the SQLite store and
+file-level diffs stay rejected.
+
 The prior-art audit (`.egm/research/prior-art-audit.md`) looked at EAS Update,
 hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 
@@ -1895,8 +2024,10 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 *   POSIX signal handler for crash markers: the persisted attempts counter
     already covers crashes, hangs and kills, and cannot clash with crash
     reporters.
-*   SQLite store, asset dedup and file-level diffs (Expo, CodePush): Torq ships
-    one bytecode file, and file diffs saved nothing for CodePush.
+*   SQLite store and file-level diffs (Expo, CodePush): Torq ships one bytecode
+    file, and file diffs saved nothing for CodePush. Asset dedup is adopted at the
+    file level, for assets (update-assets.md); the SQLite store and diffs stay
+    rejected.
 *   Signing `rollBackToEmbedded`, or a monotonic `createdAt` on the device: the
     Worker holds no private key, and the effect is denial of service only.
     Documented in Risks instead; signed directives are in Future Improvements.
@@ -1939,6 +2070,11 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 
 ## Risks & Mitigations
 
+Amended by [binary-registration.md](binary-registration.md): the `binaryVersion` row, the store-review row and the
+framework pin row.
+
+Amended by [react-native.md](react-native.md): the row on iOS background launches gains the React Native rule.
+
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | App changes or upgrades alter the framework id. Without the pin, 6 of 14 realistic app-only changes did (a newly imported React or NitroUI export, turning the React Compiler off). With the pin, 0 of 14 did; what remains is a React or NitroUI upgrade, a changed lockfile layout or a moved `node_modules`. | Those fixes need a store build. | `torq init` pins by default; `torq publish` refuses with the id and the reason; `torq doctor` warns when the pin is missing or stale; docs explain what changes the id and the pin's cost (about 0.15 to 0.18 MB more framework code in a 22 MB binary, 2.4 KB more per update). The e2e run measures both columns. |
@@ -1963,13 +2099,15 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 | Signing key lost or leaked. | Lost: no more updates until a new binary ships. Leaked: attacker can sign updates. | Every binary trusts a primary and an offline backup key; losing one key does not stop updates. A leaked key stays trusted until a binary without it ships. Docs explain rotation and keeping the key in CI secrets. |
 | A release published for an older store version reaches a newer build with the same framework id, or a fix published during store review is withheld from the new build. | The `min_seq` rule only orders releases against a build. A hotfix for 1.0 published after 1.1's first launch still reaches 1.1 devices; a fix published before 1.1's first launch (at or below its `min_seq`) never does. | Docs: one channel per maintained store version, or disable old-line releases; republish a fix after the build in review ships. |
 | `binaryVersion` is unauthenticated. | Someone could pre-register a future version with a low `min_seq`, which weakens the guard for that version. Only older, still signed code can run. | Docs show how to delete the `binaries` row. |
-| An iOS app with background modes (silent push, BGTask, background URLSession) is launched in the background, suspended, then killed before any scene connects. | A good update is rolled back with `not_marked`. | Documented. One failed launch is preferred to a crash loop, so `beginLaunch()` still counts the attempt before any JavaScript runs. |
+| An iOS app with background modes (silent push, BGTask, background URLSession) is launched in the background, suspended, then killed before any scene connects. | A good update is rolled back with `not_marked`. | Documented. One failed launch is preferred to a crash loop, so `beginLaunch()` still counts the attempt before any JavaScript runs. React Native apps do not count such a launch as an attempt, and its errors are reported but never fail the update (react-native.md R9). NitroUI apps still count it. |
 | Events can be counted twice. | If the D1 batch commits but the response never reaches the device, the device resends and the stats upserts do not dedup by event id. Counts read slightly high. | Documented in the insights docs; deduplication by event id is under Future Improvements. |
 | Devices that crash and are never reopened never report. | Failure rates read low. | Documented in the insights docs: counts are lower bounds. |
 | App Store and Play policies on downloaded code. | Store rejection. | Updates contain only JavaScript bytecode run by the app's own engine, the same model as EAS Update; docs link the relevant guideline sections (Apple 2.5.2 and 4.7). |
 | R2 must be enabled in the Cloudflare dashboard. | `torq deploy` fails. | `deploy` detects the error and prints the fix. |
 
 ## Non-Functional Requirements
+
+Amended by [error-reports.md](error-reports.md): "Security" gains what error reports store.
 
 *   **Security**: see Native verification and Risks. The server uses the random
     install id only to compute rollout membership and does not store it. It
@@ -1994,11 +2132,19 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
 
 ## Future Improvements
 
+Amended by [binary-registration.md](binary-registration.md): `torq binaries register` is done.
+
+Amended by [error-reports.md](error-reports.md): "Source maps and symbolicated errors" is done.
+
+Amended by [react-native.md](react-native.md): "React Native support in Torq 0.3" is done.
+
+Amended by [update-assets.md](update-assets.md): "Ship new images and fonts in updates" is done, except NitroUI images.
+
 See also [labels-check-reports.md](labels-check-reports.md), which adds `torq binaries register` to close `--check`'s first-release gap.
 
 *   Ship new images and fonts in updates (`ImageLoader` with `ArrayBuffer`
     sources, `Fonts.registerFont`); needs a bundler plugin and therefore a copy
-    of the split.
+    of the split. Done in update-assets.md, except NitroUI images.
 *   Source maps and symbolicated errors.
 *   Automatic server-side rollback when a release's failure rate passes a
     threshold; an opt-in automatic pause is in [dashboard.md](dashboard.md).

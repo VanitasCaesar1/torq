@@ -368,6 +368,9 @@ The JavaScript half of the SDK sends the request, as today. The native module do
 
 ### Server
 
+Amended by [binary-registration.md](binary-registration.md): "Which binaries use signed answers": a registered row's
+`signed_answers` comes from its config block until the first launch.
+
 *   **Reading the request.** `POST /v1/launch` reads the request as bytes, hashes them, and parses the same bytes. The
     decision table and the D1 batch keep their shape.
 *   **Reading the statement.** The app's `server_statements` row is read by primary key, in the same `Promise.all` as the
