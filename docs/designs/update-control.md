@@ -223,6 +223,9 @@ because something is still waiting.
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `useTorq()` gains `currentLabel`, `PendingUpdate` gains `label`, and `Torq.getLastInstallReport()` is added.
 
+Amended by [error-reports.md](error-reports.md): `Torq.reportError` also records the error's frames, and `TorqProvider`
+gains `errorFrames`.
+
 ```ts
 export type TorqStatus = 'idle' | 'checking' | 'ready' | 'error'
 

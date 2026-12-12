@@ -297,6 +297,11 @@ Amended by [experiments.md](experiments.md): the previous release of an experime
 
 Amended by [experiments.md](experiments.md): D21's rule moves to `compareReleases` in torq-protocol, shared by the CLI, the console and the `regression` check.
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): D11 allows ramps to raise and hold and a failure-rate alert to
+pause; D12 gains `ramp_held` and `ramp_waiting`.
+
+Amended by [error-reports.md](error-reports.md): D12's list of checks gains `new_error_group`.
+
 | # | Decision | Choice | Reason | Alternatives |
 |---|----------|--------|--------|--------------|
 | D1 | Build order | Groundwork, then the read-only console, actions and team, checks and notifications, tokens, feedback and announcements, Docker | Each phase ships and passes its tests on its own. Docker comes last so it inherits every feature and the full test suite. Phases 6 and 7 don't depend on each other. | Separate design docs |
@@ -309,7 +314,7 @@ Amended by [experiments.md](experiments.md): D21's rule moves to `compareRelease
 | D8 | Admin token | Kept with full power. Every change it makes is logged as `admin-token`. `torq deploy --rotate-admin-token` replaces it. | Removing it would break every existing CLI and CI setup. | |
 | D9 | CLI and CI credentials | Personal and service tokens are created in Settings and shown once. `torq login` stores a pasted personal token in `.torq/token`. The CLI tries `TORQ_TOKEN`, then `.torq/token`, then `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`. | Simple, and nothing in it can be phished. Tokens can be revoked one at a time. | Browser-approval CLI login |
 | D10 | Pause and Stop | Add a real Pause: a `paused` column, honoured by the launch query. The console labels: "Pause rollout" / "Unpause rollout", and "Stop release" / "Re-enable release". CLI: new `--pause` / `--unpause`; `--stop` / `--resume` keep their meaning. Public copy changes "pause it, resume it" to "pause it, stop it". | Capgo's pause works this way. Stop moves devices off a release, so it keeps its own name and a device-count confirmation. | |
-| D11 | Acting on device data | Checks send notifications. The only automatic action is pausing a release on a failure-rate alert, when the owner turns on auto-pause (off by default). It happens at most once per item. This reverses the concepts brief's "no automatic pause" on purpose. | Anyone can post to `/v1/launch`. A forged spike can at worst hold a rollout. It can never move a device off an update. | Automatic stop |
+| D11 | Acting on device data | Checks send notifications. Two things happen without a person, and each needs a person to switch it on. (1) Auto-pause: pausing a release on a failure-rate alert, when the owner turns auto-pause on (off by default), at most once per item. (2) Ramps ([guarded-rollouts.md](guarded-rollouts.md)): for a release a releaser put on a ramp, raising its rollout to the ramp's next step when every gate passes, and pausing it when a step fails, at most once per hold. Nothing automatic lowers a percentage, stops a release, rolls back, or raises a release that has no ramp or past the steps a person wrote. | Anyone can post to `/v1/launch`. Forged failures can at worst hold a rollout. Forged healthy launches can carry a release that fails above the failure threshold along its ramp's schedule, never faster than its dwell: in simulation, on a mid-sized step flooded with ten forged launches for every real one, a release failing 10% against a 5% threshold moved on 79% of the time, one failing 15% 43%, and one failing 25% 5%. They can't carry a release that fails on every device, as long as its real launches arrive at no less than 15% of the rate expected when the ramp started: the failure cap counts only failures, is fixed before the ramp starts, and holds the step at the first check after its fifth failed launch. Someone who inflates the app's active devices before a ramp starts can raise that cap. Neither can move a device off an update. | Automatic stop or rollback; raising without a written ramp |
 | D12 | Checks | `failure_rate`, `regression`, `no_healthy_launches`, `server_outdated`, `server_keys` (alerts) and `rollout_waiting` (reminder). `server_keys` came with protocol v2 ([protocol-v2.md](protocol-v2.md)). "Unknown framework id" is dropped. | A new framework id is normal after every store build, and `torq publish` already checks for one. | |
 | D13 | Feedback | Studio's non-AI model: in-app reports with an optional screenshot, a numbered inbox with status, tags and an assignee, and replies the app can show. It is off per project until the owner turns it on. Limits are per install, per IP, and a daily cap for the whole deployment. Reports expire after a retention period. | The team gets feedback on its own server. The limits keep a flood of reports from using up the database's daily write allowance, which release actions also need. | |
 | D14 | Announcements | Sent in the `/v1/launch` response (an extra field older SDKs ignore), at most 3. | No extra request per launch. Older apps keep working. | Separate endpoint |
@@ -466,6 +471,8 @@ Amended by [experiments.md](experiments.md): D21's rule moves to `compareRelease
 
 #### Permissions
 
+Amended by [binary-registration.md](binary-registration.md): the two binary writes use `release.upload`.
+
 `packages/torq-server/src/permissions.ts` holds this table. Each handler names its row, and the tests walk the table.
 
 | Action | Viewer | Releaser | Owner | Admin token | Service token | Session only |
@@ -589,6 +596,8 @@ delete expired rows each time they store a new challenge; the checks job doesn't
 
 #### Rate limits
 
+Amended by [error-reports.md](error-reports.md): the frames limit on the device Worker.
+
 | Route | Cloudflare (`ratelimits` binding; per location, approximate) | Docker (in-memory) |
 |-------|-------------------------------------------------------------|--------------------|
 | `POST /v1/launch` | None. The update answer is never refused. | None by default. `TORQ_LAUNCH_LIMIT` can turn on a per-IP limit. |
@@ -606,6 +615,8 @@ delete expired rows each time they store a new challenge; the checks job doesn't
     and Caddy is the only peer. Otherwise the socket address is used.
 
 #### Personal data
+
+Amended by [error-reports.md](error-reports.md): what error reports store.
 
 *   **Feedback** can hold an app user's words, an email address they choose to type, and a screenshot. It is stored
     only on the developer's server.
@@ -646,6 +657,10 @@ Every row must pass. Otherwise D3 switches to the fallback.
 The results go into `.egm/research/auth-spike.md`, and the D3 row is updated in the same PR.
 
 ### Data model
+
+Amended by [binary-registration.md](binary-registration.md): the new `binaries` columns.
+
+Amended by [error-reports.md](error-reports.md): the error-report tables and settings.
 
 *   **Additive only.** Migrations only add tables, columns or indexes. The running Workers keep serving while
     `wrangler d1 migrations apply` runs.
@@ -885,6 +900,13 @@ shows the feedback screen, and otherwise at most once an hour per open report, a
 
 Amended by [experiments.md](experiments.md): the experiment and compare routes, and the `experiment.*` audit actions.
 
+Amended by [binary-registration.md](binary-registration.md): `GET`, `POST` and `DELETE /v1/dash/binaries`.
+
+Amended by [guarded-rollouts.md](guarded-rollouts.md): the four ramp routes, and `ramp` on the release reads.
+
+Amended by [error-reports.md](error-reports.md): the error and source-map routes, the `errorDaily` setting and the audit
+actions.
+
 All types live in `packages/torq-protocol/src/console.ts`.
 
 *   **Lists** take `?before=<cursor>&limit=<n>`: default 50, maximum 100. The cursor is `seq` for releases and the
@@ -1065,6 +1087,10 @@ and labels from `detail` and the member list.
 
 ### Background checks
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): the ramp check, and `ramp_held` and `ramp_waiting` items.
+
+Amended by [error-reports.md](error-reports.md): the `new_error_group` check, severity `report`.
+
 `runChecks(env, now, { dryRun })` in `packages/torq-server/src/checks/` runs:
 
 *   on Cloudflare, from one cron trigger on the console Worker, `*/15 * * * *` (96 runs a day, 1 of the account's 5
@@ -1072,6 +1098,8 @@ and labels from `detail` and the member list.
 *   on Docker, from a 15-minute timer.
 
 #### Fitting Cloudflare's free plan
+
+Amended by [guarded-rollouts.md](guarded-rollouts.md): the ramps read and the query counts.
 
 The free plan allows 10 ms of CPU, 50 database queries and 50 subrequests per invocation, cron included.
 
@@ -1106,6 +1134,9 @@ A steady run makes 11 queries: the lease, the run's row, the settings, the live 
 
 Amended by [experiments.md](experiments.md): `regression` skips arms of the same experiment, and `rollout_waiting` skips running arms.
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): `rollout_waiting` skips ramped releases, and the ramp check has a
+row.
+
 | Kind | Raises an item when | Defaults | Severity |
 |------|---------------------|----------|----------|
 | `failure_rate` | Wilson lower bound of the release's failure rate in the window > threshold, with n ≥ min sample | threshold 5%, n ≥ 50 | alert. With auto-pause on, a live release is also paused, once per item. |
@@ -1120,6 +1151,8 @@ Amended by [experiments.md](experiments.md): `regression` skips arms of the same
 *   **Settings.** `check_settings` rows override the defaults. Owners edit them in Settings → Checks.
 
 #### Item lifecycle
+
+Amended by [guarded-rollouts.md](guarded-rollouts.md): the `ramp_held` and `ramp_waiting` kinds and the actor `guard`.
 
 ```text
           condition true                    member: Acknowledge                quiet_until passes and
@@ -1515,6 +1548,9 @@ applies: stopped, then paused, then rolling out, then live.
 
 #### Release actions by state
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): the ramp rows; stopping, rolling back and unpausing a held
+release end the ramp.
+
 The release page, the sticky phone action bar and an alert item show only the actions the state allows. A button
 that doesn't apply is hidden. A button the member's role can't use is shown but disabled (see Roles). Every label
 that opens a dialog ends in "…".
@@ -1708,6 +1744,11 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
 
 Amended by [experiments.md](experiments.md): the Experiment and Compare screens, the channel page's experiment row, and the Roll back dialog during an experiment.
 
+Amended by [binary-registration.md](binary-registration.md): the Binaries table states.
+
+Amended by [error-reports.md](error-reports.md): the Release errors section, Inbox detail, Settings, Feedback and Checks
+screens.
+
 **Projects (`/`).**
 
 *   **Title:** "Projects". There is one Panel per project, 16 px apart.
@@ -1832,6 +1873,8 @@ Added by [experiments.md](experiments.md).
 **Release (`/r/:releaseId`).**
 
 Amended by [labels-check-reports.md](labels-check-reports.md): the release page shows the label beside the id, and the confirm dialogs name it ("Roll back to v12?").
+
+Amended by [react-native.md](react-native.md): the Release page details gain the Framework row.
 
 *   **Header.**
     *   The title is "Release" in Inter followed by the id in mono (20/28). The state badge sits 12 px to its right. An arm of an experiment has the "Arm of checkout" tag after it, and no `Raise rollout…` while the experiment runs: its percent is the experiment's.
@@ -2714,6 +2757,9 @@ below 8 for colour blindness or below 15 for normal vision.
 
 #### Dialogs and changes
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): the Raise, Unpause, Pause, Stop and Roll back dialogs carry ramp
+notes.
+
 Changes that reach devices are confirmed and wait for the server. Inbox changes apply at once and revert if saving
 fails. Removing an invite or a notification target can be undone. Changes that affect other people are confirmed.
 
@@ -3041,6 +3087,8 @@ needs.
         its width: its `min-width` is the wider of its two labels ("Pause rollout", "Pausing…"), measured once.
 
 #### Words on screen
+
+Amended by [binary-registration.md](binary-registration.md): the empty-state line and the two audit sentences.
 
 *   **Style.** Sentence case everywhere. Verbs on buttons. No exclamation marks, no "Oops", no eyebrow labels, no
     decorative icons or badges, and no subtitle that repeats its heading.
@@ -3662,11 +3710,14 @@ Caddy gets only `TORQ_DOMAIN`, filled in from `.env` by compose, never the admin
 
 ## Risks & Mitigations
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): two rows on ramps.
+
 | Risk | Impact | Likelihood | Mitigation |
 |------|--------|-----------|------------|
 | The built-in sign-in costs more CPU than measured locally | Sign-in fails on the free plan | Low | PR 7 measures sign-in on a throwaway deployment with `wrangler tail` before it merges. The spike measured it at about 2.5 times less CPU than Better Auth. |
 | Checks exceed 10 ms of CPU on the free plan | Checks fail; the banner shows | Medium | Row caps, grouped queries, measured in PR 14. 30 s on the paid plan. |
-| Forged events cause a pause | A rollout stops spreading | Low (needs auto-pause on) | Off by default, minimum sample, once per item. Devices keep their update. |
+| Forged events cause a pause or hold a ramp | A rollout stops spreading | Low (needs auto-pause on, or a ramp) | Off by default, minimum sample, once per item. Devices keep their update. |
+| Forged healthy launches push a ramp on | A release failing above the threshold reaches its last step on its own schedule (simulated: 79% of mid steps at twice the threshold under a 10× flood) | Low (needs a ramp, the app id and the release id) | The dwell (time can't be forged), the 1-hour floor, the failure cap fixed before the ramp starts, the regression gate. See guarded-rollouts.md. |
 | A feedback flood | Free-plan writes used up, blocking Stop and Pause for the day | Medium | Off by default, per-install and per-IP limits, a daily cap (at most 4% of writes). |
 | The daily request limit runs out on a release day | Console, Stop and checks get 429 until 00:00 UTC | Medium above 20,000 devices | Documented. Paid plan recommended above about 15,000 daily active devices. |
 | An older CLI redeploys the device Worker | Pause and tokens stop working | Medium | The `server_outdated` alert within 15 minutes. Docs. |
