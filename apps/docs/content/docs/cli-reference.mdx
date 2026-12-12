@@ -136,6 +136,8 @@ When `torq.json` has `signedAnswers`, `doctor` and `torq publish` also check the
 
 Neither command signs anything.
 
+In a React Native project (a `package.json` that depends on `react-native`, or `"framework": "react-native"` in `torq.json`), `doctor` prints, for each platform, the [fingerprint](/docs/react-native) of the checkout (the framework id its store builds report), the engine that computed it (`expo-fingerprint@0.22.0+torq1`) and the number of sources it hashed, then says that React Native publishing is not in this build of torq yet and exits 0. `torq publish` and `torq publish --check` exit 1 with the same news. `doctor` fails when the project has no installed dependencies or the React Native CLI cannot list them, and names the command to run to see why. Set `nativeSalt` in `torq.json` to fold in a native input that no file in the checkout shows; `doctor` reads it.
+
 ### torq releases
 
 ```text
