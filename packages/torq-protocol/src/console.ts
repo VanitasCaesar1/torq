@@ -518,6 +518,7 @@ export const CHECK_KINDS = [
   'server_outdated',
   'server_keys',
   'rollout_waiting',
+  'new_error_group',
 ] as const
 export type CheckKind = (typeof CHECK_KINDS)[number]
 
@@ -534,9 +535,9 @@ export const MIN_SAMPLE_FLOOR = 20
 export interface CheckSetting {
   kind: CheckKind
   enabled: boolean
-  /** `failure_rate`: a fraction (0.05 is 5%). `no_healthy_launches` and `rollout_waiting`: hours. */
+  /** `failure_rate`: a fraction (0.05 is 5%). `no_healthy_launches` and `rollout_waiting`: hours. `new_error_group`: reports. */
   threshold: number | null
-  /** Launches the sample needs; `no_healthy_launches` counts downloads. At least 20. */
+  /** Launches the sample needs; `no_healthy_launches` counts downloads, `new_error_group` applied events. At least 20. */
   minSample: number | null
   /** Pause a live release when its failure-rate alert opens, once per item. Only `failure_rate` has it. */
   autoPause: boolean
@@ -550,6 +551,27 @@ export const CHECK_DEFAULTS: Record<CheckKind, CheckSetting> = {
   server_outdated: { kind: 'server_outdated', enabled: true, threshold: null, minSample: null, autoPause: false },
   server_keys: { kind: 'server_keys', enabled: true, threshold: null, minSample: null, autoPause: false },
   rollout_waiting: { kind: 'rollout_waiting', enabled: true, threshold: 24, minSample: 50, autoPause: false },
+  new_error_group: { kind: 'new_error_group', enabled: true, threshold: 20, minSample: 50, autoPause: false },
+}
+
+/** The most reports a `new_error_group` threshold may name (error-reports.md, E18). */
+export const MAX_GROUP_THRESHOLD = 10_000
+
+/** One group in a `new_error_group` item's detail: `reports` is the group's count and `failed` the launches it ended. */
+export interface NewErrorGroup {
+  key: number[]
+  top: number
+  reports: number
+  failed: number
+}
+
+/** The detail of a `new_error_group` item: up to 3 groups, most reports first, and the numbers the check used. */
+export interface NewErrorGroupDetail {
+  groups: NewErrorGroup[]
+  /** `applied` events in the run's 14-day window. */
+  applied: number
+  threshold: number
+  minSample: number
 }
 
 /** An inbox entry. `appId` is `*` for the one item about the deployment itself (`server_outdated`). */

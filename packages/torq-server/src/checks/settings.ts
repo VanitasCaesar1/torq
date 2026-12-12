@@ -1,5 +1,12 @@
 // The checks' settings: a row in `check_settings` overrides a kind's defaults, and a missing row means the defaults.
-import { CHECK_DEFAULTS, CHECK_KINDS, MIN_SAMPLE_FLOOR, type CheckKind, type CheckSetting } from 'torq-protocol'
+import {
+  CHECK_DEFAULTS,
+  CHECK_KINDS,
+  MAX_GROUP_THRESHOLD,
+  MIN_SAMPLE_FLOOR,
+  type CheckKind,
+  type CheckSetting,
+} from 'torq-protocol'
 import { HttpError } from '../http'
 
 export interface SettingsRow {
@@ -73,6 +80,18 @@ export function parseSettings(body: unknown): CheckSetting[] {
     } else if (known === 'failure_rate') {
       if (typeof threshold !== 'number' || !(threshold > 0 && threshold < 1)) {
         throw new HttpError('invalid_request', 'failure_rate: threshold must be a fraction above 0 and below 1')
+      }
+    } else if (known === 'new_error_group') {
+      if (
+        typeof threshold !== 'number' ||
+        !Number.isInteger(threshold) ||
+        threshold < 1 ||
+        threshold > MAX_GROUP_THRESHOLD
+      ) {
+        throw new HttpError(
+          'invalid_request',
+          `new_error_group: threshold must be a whole number of reports from 1 to ${MAX_GROUP_THRESHOLD}`,
+        )
       }
     } else if (typeof threshold !== 'number' || !(threshold > 0 && threshold <= MAX_HOURS)) {
       throw new HttpError(

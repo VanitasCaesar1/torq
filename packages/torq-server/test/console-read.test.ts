@@ -159,6 +159,7 @@ describe('GET /v1/dash/me', () => {
       { kind: 'server_outdated', threshold: null },
       { kind: 'server_keys', threshold: null },
       { kind: 'rollout_waiting', threshold: 24 },
+      { kind: 'new_error_group', threshold: 20 },
     ])
     expect(body.deviceWorker).toEqual({ version: 'test', schema: body.deployment.schema })
   })

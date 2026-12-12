@@ -146,6 +146,32 @@ describe('torq checks', () => {
     )
   })
 
+  test('lists a new error group like any other item', async () => {
+    calls = []
+    answer = () =>
+      Response.json({
+        ...plan,
+        opened: [
+          {
+            appId: 'myapp',
+            number: null,
+            kind: 'new_error_group',
+            severity: 'report',
+            platform: 'ios',
+            channel: 'production',
+            releaseId: '01JG8Q2M-0000-7000-8000-000000000001',
+            title: 'New error group with 38 reports',
+          },
+        ],
+        resolved: [],
+        paused: [],
+        skipped: 0,
+      })
+    const result = await run(['checks', 'run', '--dry-run'])
+    expect(result.code).toBe(0)
+    expect(result.out).toContain('  new  myapp ios/production  New error group with 38 reports')
+  })
+
   test('prints the planned ramp changes after the five lists', async () => {
     const planned = (
       label: number,

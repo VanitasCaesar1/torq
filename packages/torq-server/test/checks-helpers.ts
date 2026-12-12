@@ -112,6 +112,7 @@ export async function clearChecks(): Promise<void> {
       'outbox',
       'binaries',
       'server_statements',
+      'error_groups',
     ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   )
 }
@@ -249,4 +250,28 @@ export function counting(db: D1Database): Meter {
     },
   })
   return { db: proxy, queries: () => queries, rows: () => ({ read, written }) }
+}
+
+/** Writes error groups for a release, one per `[key, reports, failed, err]`, first seen `ago` days before today. */
+export async function groups(
+  releaseId: string,
+  rows: [key: string, reports: number, failed?: number, err?: number][],
+  ago = 0,
+): Promise<void> {
+  const day = daysAgo(ago)
+  await env.DB.batch(
+    rows.map(([key, reports, failed = 0, err = 0]) =>
+      env.DB.prepare('INSERT INTO error_groups VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(
+        releaseId,
+        key,
+        Number(key.split('.')[0]),
+        key,
+        reports,
+        failed,
+        err,
+        day,
+        day,
+      ),
+    ),
+  )
 }

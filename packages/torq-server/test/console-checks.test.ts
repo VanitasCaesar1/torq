@@ -10,6 +10,7 @@ import {
   clearChecks,
   counting,
   counts,
+  groups,
   itemsOf,
   markPruned,
   release,
@@ -361,6 +362,141 @@ describe('rollout_waiting', () => {
     await run(new Date(Date.now() + 30 * 60_000))
     expect((await itemsOf(app))[0]?.state).toBe('resolved')
     expect(await auditRows('item.opened', 'item.resolved', 'item.updated')).toEqual([])
+  })
+})
+
+describe('new_error_group', () => {
+  const MANY = { applied: 98, failed: 2 }
+
+  it('raises a report at the threshold, with the largest groups in its detail', async () => {
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, MANY)
+    await groups(id, [
+      ['3217.3301.40', 38, 12],
+      ['10.11.12', 20],
+      ['5.6.7', 19],
+      ['1.2.3', 25, 1],
+      ['8.9.10', 30],
+    ])
+    const result = await run()
+    expect(result).toMatchObject({ ok: true, opened: 1, error: null })
+    const [item] = await itemsOf(app)
+    expect(item).toMatchObject({
+      kind: 'new_error_group',
+      severity: 'report',
+      state: 'open',
+      release_id: id,
+      fingerprint: `new_error_group:${id}`,
+      title: 'New error group with 38 reports',
+      acted_by: 'check:new_error_group',
+    })
+    expect(JSON.parse(item?.detail as string)).toEqual({
+      groups: [
+        { key: [3217, 3301, 40], top: 3217, reports: 38, failed: 12 },
+        { key: [8, 9, 10], top: 8, reports: 30, failed: 0 },
+        { key: [1, 2, 3], top: 1, reports: 25, failed: 1 },
+      ],
+      applied: 98,
+      threshold: 20,
+      minSample: 50,
+    })
+    expect(await auditRows('item.opened')).toEqual([])
+  })
+
+  it('counts reports less err, and stays quiet below the threshold', async () => {
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, MANY)
+    await groups(id, [
+      ['1.2.3', 19],
+      ['4.5.6', 40, 0, 21],
+    ])
+    await run()
+    expect(await itemsOf(app)).toEqual([])
+    await setting('new_error_group', { threshold: 19, minSample: 50 })
+    await run()
+    expect(await itemsOf(app)).toHaveLength(1)
+  })
+
+  it('needs the minimum sample of applied events, and ignores groups first seen before yesterday', async () => {
+    const app = freshApp()
+    const small = await release({ appId: app, channel: 'small' })
+    const old = await release({ appId: app, channel: 'old' })
+    await counts(small, { applied: 49 })
+    await counts(old, { applied: 100 })
+    await groups(small, [['1.2.3', 500]])
+    await groups(old, [['1.2.3', 500]], 2)
+    await run()
+    expect(await itemsOf(app)).toEqual([])
+    await counts(small, { applied: 1 })
+    await run()
+    expect((await itemsOf(app)).map((item) => item.release_id)).toEqual([small])
+  })
+
+  it('never pauses a release, even with auto-pause on and a failing release', async () => {
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, BAD)
+    await groups(id, [['1.2.3', 90, 40]])
+    await setting('failure_rate', { threshold: 0.05, minSample: 50, autoPause: true })
+    await run()
+    const kinds = (await itemsOf(app)).map((item) => [item.kind, item.auto_paused_at === null])
+    expect(kinds).toEqual([
+      ['failure_rate', false],
+      ['new_error_group', true],
+    ])
+    const paused = await env.DB.prepare('SELECT COUNT(*) AS n FROM audit WHERE action = ? AND detail LIKE ?')
+      .bind('release.paused', '%new_error_group%')
+      .first<{ n: number }>()
+    expect(paused?.n).toBe(0)
+  })
+
+  it('resolves after two clean runs, and is off when switched off', async () => {
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, MANY)
+    await groups(id, [['1.2.3', 30]])
+    await run()
+    await env.DB.prepare('DELETE FROM error_groups').run()
+    await run(new Date(Date.now() + 15 * 60_000))
+    expect((await itemsOf(app))[0]?.state).toBe('open')
+    await run(new Date(Date.now() + 30 * 60_000))
+    expect((await itemsOf(app))[0]?.state).toBe('resolved')
+
+    const other = freshApp()
+    const off = await release({ appId: other })
+    await counts(off, MANY)
+    await groups(off, [['1.2.3', 30]])
+    await setting('new_error_group', { enabled: false, threshold: 20, minSample: 50 })
+    await run()
+    expect(await itemsOf(other)).toEqual([])
+  })
+
+  it('leaves its open items as they are when the read fails', async () => {
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, MANY)
+    await groups(id, [['1.2.3', 30]])
+    await run()
+    await env.DB.prepare('DELETE FROM error_groups').run()
+    const failing = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === 'prepare') {
+          return (sql: string) => {
+            if (sql.includes('FROM error_groups')) throw new Error('read failed')
+            return target.prepare(sql)
+          }
+        }
+        const value = Reflect.get(target, property) as unknown
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value
+      },
+    })
+    for (const minutes of [15, 30, 45]) {
+      const result = await run(new Date(Date.now() + minutes * 60_000), {}, { DB: failing })
+      expect(result).toMatchObject({ ok: true, error: expect.stringContaining('error_groups: read failed') })
+    }
+    expect(await itemsOf(app)).toMatchObject([{ state: 'open', clean_runs: 0 }])
   })
 })
 
@@ -947,7 +1083,25 @@ describe('item lifecycle', () => {
 })
 
 describe('what a run costs', () => {
-  it('stays within 11 queries and makes one service call, with findings to write', async () => {
+  it('adds one query for new_error_group, and none when no release passes the minimum sample', async () => {
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, GOOD)
+    await groups(id, [['1.2.3', 30]])
+    const t0 = new Date()
+    await markPruned(t0)
+    const metered = counting(env.DB)
+    await run(t0, {}, { DB: metered.db })
+    const withGroups = metered.queries()
+    await setting('new_error_group', { enabled: false, threshold: 20, minSample: 50 })
+    const off = counting(env.DB)
+    const t1 = new Date(t0.getTime() + 15 * 60_000)
+    await markPruned(t1)
+    await run(t1, {}, { DB: off.db })
+    expect(withGroups - off.queries()).toBe(1)
+  })
+
+  it('stays within 13 queries and makes one service call, with findings to write', async () => {
     const app = freshApp()
     for (let i = 0; i < 5; i += 1) {
       const id = await release({ appId: app, channel: `c${i}` })
@@ -965,14 +1119,14 @@ describe('what a run costs', () => {
     await markPruned(t0)
     const result = await run(t0, {}, { DB: metered.db, DEVICE: device })
     expect(result.opened).toBe(4)
-    expect(metered.queries()).toBeLessThanOrEqual(12)
+    expect(metered.queries()).toBeLessThanOrEqual(13)
     expect(calls).toBe(1)
     // And a second run, which only updates: the same bound.
     const again = counting(env.DB)
     const t1 = new Date(t0.getTime() + 15 * 60_000)
     await markPruned(t1)
     await run(t1, {}, { DB: again.db, DEVICE: device })
-    expect(again.queries()).toBeLessThanOrEqual(12)
+    expect(again.queries()).toBeLessThanOrEqual(13)
   })
 
   it('reads the live set through releases_enabled and the items through items_state and the fingerprint index', async () => {

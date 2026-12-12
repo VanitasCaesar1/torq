@@ -215,6 +215,37 @@ function numbersOf(item: Item, names?: ReadonlyMap<string, string>): [string, Re
         project,
       ]
     }
+    case 'new_error_group': {
+      const top = (Array.isArray(d.groups) ? d.groups[0] : null) as { reports?: unknown; failed?: unknown } | null
+      const reports = num(top?.reports)
+      const failed = num(top?.failed)
+      return [
+        ...(reports !== null
+          ? [
+              [
+                t.reports,
+                <span key="r" className="num">
+                  {reports}
+                </span>,
+              ] as [string, ReactNode],
+            ]
+          : []),
+        ...(failed !== null && failed > 0
+          ? [
+              [
+                t.endedUpdate,
+                <span key="e" className="num">
+                  {failed}
+                </span>,
+              ] as [string, ReactNode],
+            ]
+          : []),
+        [t.window, copy.inbox.window],
+        since(t.opened),
+        ...channel,
+        project,
+      ]
+    }
     case 'ramp_held':
     case 'ramp_waiting': {
       const step = num(d.step)

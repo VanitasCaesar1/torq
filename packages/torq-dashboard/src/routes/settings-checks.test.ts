@@ -15,6 +15,14 @@ describe('the field rules', () => {
     for (const bad of ['', '0', '1.5', 'x']) expect(problemOf('hours', bad)).toBe('Enter a whole number, 1 or more.')
   })
 
+  test('reports are a whole number from 1 to 10,000', () => {
+    for (const ok of ['1', '20', '10000']) expect(problemOf('reports', ok)).toBeNull()
+    for (const bad of ['', '0', '10001', '2.5', '-1', 'x']) {
+      expect(problemOf('reports', bad)).toMatch(/^Enter a whole number/)
+    }
+    expect(problemOf('reports', '10001')).toBe('Enter a whole number from 1 to 10,000.')
+  })
+
   test('a sample is a whole number, 20 or more', () => {
     for (const ok of ['20', '50', '1000']) expect(problemOf('count', ok)).toBeNull()
     expect(problemOf('count', '19')).toBe('Enter a whole number, 20 or more.')
@@ -45,6 +53,16 @@ describe('the request body', () => {
     expect(body.find((s) => s.kind === 'server_outdated')).toEqual(CHECK_DEFAULTS.server_outdated)
     // Server keys has no fields of its own: its settings go back as they were.
     expect(body.find((s) => s.kind === 'server_keys')).toEqual(CHECK_DEFAULTS.server_keys)
+    // New error group shows both fields, and they go back as typed.
+    expect(body.find((s) => s.kind === 'new_error_group')).toEqual(CHECK_DEFAULTS.new_error_group)
+    const typed = { ...drafts, new_error_group: { enabled: true, threshold: '35', minSample: '60' } }
+    expect(bodyOf(settings, typed, false).find((s) => s.kind === 'new_error_group')).toEqual({
+      kind: 'new_error_group',
+      enabled: true,
+      threshold: 35,
+      minSample: 60,
+      autoPause: false,
+    })
   })
 
   test('a percentage goes back as a fraction, and only failure_rate can auto-pause', () => {
