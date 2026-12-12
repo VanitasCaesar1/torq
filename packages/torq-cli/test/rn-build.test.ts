@@ -365,6 +365,22 @@ describe('the bundle command', () => {
       ...extra,
     })
 
+  test("the store build's command writes no map on iOS, so Metro adds no sourceMappingURL line", async () => {
+    const root = await app(false)
+    const found = command(root, { store: true })
+    expect(found.args).not.toContain('--sourcemap-output')
+    expect(found.args).not.toContain('--sourcemap-sources-root')
+    expect(found.map).toBeNull()
+    expect(command(root).map).toBe('main.js.map')
+  })
+
+  test("the store build's command names Gradle's packager map on Android", async () => {
+    const root = await app(false)
+    const found = command(root, { store: true, platform: 'android' })
+    expect(found.args).toContain('/t/index.android.bundle.packager.map')
+    expect(found.map).toBe('index.android.bundle.packager.map')
+  })
+
   test('bare apps run react-native/scripts/bundle.js with the template defaults', async () => {
     const root = await app(false)
     const found = command(root)

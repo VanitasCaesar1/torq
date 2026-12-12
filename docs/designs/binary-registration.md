@@ -132,6 +132,10 @@ candidate is the framework id. This design records only ids it proves.
     with its framework id, binary version, framework, engine, Hermes bytecode version and embedded bundle SHA-256. The
     proof this rests on was measured on one NitroUI 0.3.0 app built on macOS (section 1, "Measured on Release builds");
     PR 4 in the Detailed Implementation Plan repeats the measurement in the repository's smoke check.
+*   For a React Native build (react-native.md, section 8), `register` takes the framework id, engine and fingerprint
+    sources from the build's `torq-binary.json` and the bytecode version and SHA-256 from its bundle. It exits 1 when
+    the checkout's fingerprint differs from the resource's and when the checkout's store-flag bundle differs from the
+    embedded one; `--skip-bundle-parity` skips only the second. It does not look for NitroUI.
 *   It never records a framework id it has not proved. It refuses, with the reason and the fix, a Debug build, a build
     without Torq's config block, a build for another app id, and a build whose embedded bundle is not the code in the
     working tree.

@@ -226,6 +226,11 @@ export async function buildRnBundle(
     identity?: RnIdentity
     /** False lets `doctor` go on without `__torqClient` and report it. */
     requireClient?: boolean
+    /**
+     * Builds what a store build embeds, for `register`'s parity check: no release banner, and React Native's own
+     * hermesc flags without `-g0`. It makes no source map.
+     */
+    store?: boolean
   },
   deps: RnBuildDeps,
 ): Promise<RnBuild> {
@@ -238,14 +243,14 @@ export async function buildRnBundle(
   const tmp = await mkdtemp(join(tmpdir(), 'torq-rn-'))
   try {
     const entry = await deps.entry({ root, platform, expo, settings })
-    const command = rnBundleCommand({ root, platform, expo, settings, tmp, entry })
+    const command = rnBundleCommand({ root, platform, expo, settings, tmp, entry, store: input.store })
     const bundle = await deps.bundle(command)
     const hasClient = bundle.code.includes('__torqClient')
     if (!hasClient && input.requireClient !== false) throw new CliError(NO_CLIENT)
-    const banner = `globalThis.__torqUpdateId="${releaseId}";\n`
+    const banner = input.store === true ? '' : `globalThis.__torqUpdateId="${releaseId}";\n`
     const { bytecode, map } = await deps.compile(identity.hermesc, `${banner}${bundle.code}`, {
-      sourceMap,
-      flags: rnPublishFlags(platform, settings),
+      sourceMap: sourceMap && input.store !== true,
+      flags: input.store === true ? rnHermescFlags(platform, settings) : rnPublishFlags(platform, settings),
     })
     const produced = hermesVersion(bytecode.subarray(0, 12))
     if (produced !== identity.bytecodeVersion) {
@@ -269,7 +274,7 @@ export async function buildRnBundle(
       command,
       tmp,
     }
-    if (!sourceMap) return result
+    if (!sourceMap || input.store === true) return result
     if (map === undefined) {
       result.mapError = 'hermesc gave no map'
       return result

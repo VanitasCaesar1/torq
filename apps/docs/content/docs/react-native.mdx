@@ -88,6 +88,15 @@ One fingerprint covers every iOS app target and Android product flavor of a proj
 - **Install first.** The fingerprint needs the installed dependencies. Without them, or when `npx react-native config` fails, `doctor` stops and names the command to run, because a fingerprint that cannot see native packages would hide a native change.
 - **The same engine.** A new `@expo/fingerprint` version or a change to Torq's options changes every fingerprint. The pin moves only with a Torq minor release whose notes say so.
 
+## Register every store build
+
+Run `torq binaries register <build>` on the `.ipa`, `.apk` or `.aab` before you upload it to a store, in CI, from the commit that made the build and with the same environment. It checks two things and exits 1 when either fails:
+
+- **The fingerprint.** The build carries the fingerprint it was made with. If this checkout's differs, updates published from it would never reach the build, and `register` names the sources that differ.
+- **The bundle.** `register` bundles the checkout the way the store build did and compares the Hermes bytecode version and the source hash in the file header (a SHA-1 of the compiled JavaScript) with those of the bundle in the build. It does not compare every byte: hermesc writes the path of its input file into the bytecode, and that path is the store build's folder. A difference means `torq publish` would not bundle what the build runs. The usual causes are another commit, bundle settings the build uses that `torq.json` lacks, environment values such as `EXPO_PUBLIC_*`, or another `hermesc`. `--skip-bundle-parity` records the build without this check, with a warning, when the bundle step cannot be repeated where `register` runs.
+
+See [`torq binaries`](/docs/cli-reference#torq-binaries).
+
 ## nativeSalt
 
 Some native inputs no file in the checkout shows: a Gradle dependency resolved from a moving version range, or a `file:` or workspace package whose lockfile entry does not change with its code. Put a string in `torq.json` and change it when one of them changes:
