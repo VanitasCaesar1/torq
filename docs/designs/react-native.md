@@ -2658,6 +2658,9 @@ Commit subject `Console: show each release's framework`.
 *   `packages/torq-dashboard/tests/__screenshots__/` (Modify): baselines refreshed with
     `bun run --cwd packages/torq-dashboard test:e2e:update`.
 *   `docs/designs/dashboard.md` (Modify): the Release page's Framework row.
+*   Note, 2026-12-13 (PR 9 as built): `kit.tsx` and `tests/kit.spec.ts` are unchanged. The kit page renders no
+    release Details, so a React Native sample release there would show nothing new. The Framework row is covered by
+    the `release-react-native` screen and a behaviour test that reads the row on a React Native and a NitroUI release.
 
 ### PR 10: Docs entry points
 

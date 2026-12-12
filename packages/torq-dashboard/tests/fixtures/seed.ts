@@ -27,6 +27,7 @@ export const IDS = {
   STAGING: '01JB9F4R8A1C3E5G7J9M1P3R5T',
   OTHER_OLD: '01JE5J8V2D4F6H8K0N2Q4S6U8X',
   OTHER_NEW: '01JH2M3N4P5Q6R7S8T9V0W1X2Y',
+  RN: '01JH4R5N6A7T8I9V0E1F2R3A4M',
 } as const
 
 /** The session cookies' values. They only open sessions in the throwaway local database. */
@@ -56,6 +57,8 @@ const framework = (name: string) => createHash('sha256').update(`screens-framewo
 /** The framework (React Native and Nitro) a binary was built with: 2.3.0 and 2.2.1 were built with different ones. */
 export const FRAMEWORK = framework('current')
 const OLD_FRAMEWORK = framework('previous')
+/** The framework id of the React Native build, and the one release that runs on it (my-app android/staging). */
+export const RN_FRAMEWORK = framework('react-native')
 const KEY_ID = '7a1c4e90b2d3f4a5'
 
 const q = (value: string | number | null): string =>
@@ -77,6 +80,8 @@ interface Rel {
   percent: number
   enabled: boolean
   message: string | null
+  /** The manifest's `framework`; the NitroUI releases leave it out, as old manifests do. */
+  framework?: 'react-native'
 }
 
 const releases: Rel[] = [
@@ -159,6 +164,17 @@ const releases: Rel[] = [
     percent: 100,
     enabled: true,
     message: 'Today',
+  },
+  {
+    id: IDS.RN,
+    app: 'my-app',
+    platform: 'android',
+    channel: 'staging',
+    created: at(-2),
+    percent: 100,
+    enabled: true,
+    message: 'React Native build',
+    framework: 'react-native',
   },
 ]
 
@@ -527,8 +543,15 @@ export function seedSql(): string {
       app_id: r.app,
       platform: r.platform,
       channel: r.channel,
-      framework_id: FRAMEWORK,
-      manifest: JSON.stringify({ v: 1, id: r.id, keyId: KEY_ID, appId: r.app }),
+      framework_id: r.framework ? RN_FRAMEWORK : FRAMEWORK,
+      framework: r.framework ?? 'nitro-ui',
+      manifest: JSON.stringify({
+        v: 1,
+        id: r.id,
+        keyId: KEY_ID,
+        appId: r.app,
+        ...(r.framework && { framework: r.framework }),
+      }),
       signature: 'c2lnbmF0dXJl',
       bundle_sha256: 'b'.repeat(64),
       bundle_size: 1_258_291,
@@ -552,6 +575,16 @@ export function seedSql(): string {
       min_seq: 1,
     })
   }
+  // A React Native store build: the release above runs on it.
+  insert('binaries', {
+    app_id: 'my-app',
+    platform: 'android',
+    framework_id: RN_FRAMEWORK,
+    framework: 'react-native',
+    binary_version: '3.0.0/50',
+    first_seen: at(-10),
+    min_seq: 1,
+  })
   // A store build in review: registered, no device has launched it, so `first_seen` holds the registration time.
   insert('binaries', {
     app_id: 'my-app',
