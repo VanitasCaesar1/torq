@@ -2287,7 +2287,8 @@ Amended by [binary-registration.md](binary-registration.md): `torq binaries regi
 
 Amended by [error-reports.md](error-reports.md): "Source maps and symbolicated errors" is done.
 
-Amended by [react-native.md](react-native.md): "React Native support in Torq 0.3" is done.
+Amended by [react-native.md](react-native.md): "React Native support in Torq 0.3" is done, built in `react-native-torq`
+and the shared device code (`torq-native-core`); the device proof is run by hand (react-native.md, section 12).
 
 Amended by [update-assets.md](update-assets.md): "Ship new images and fonts in updates" is done, except NitroUI images.
 

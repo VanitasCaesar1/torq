@@ -37,6 +37,7 @@ private fun handle(request: JSONObject): Any? {
             today = { today },
             newUUID = { UUID.randomUUID().toString() },
             nowMs = { System.currentTimeMillis() },
+            framework = if (request.has("framework")) request.getString("framework") else "nitro-ui",
           ),
         )
       return true
@@ -51,7 +52,9 @@ private fun handle(request: JSONObject): Any? {
   }
   val s = store ?: error("not initialised")
   return when (val op = request.getString("op")) {
-    "beginLaunch" -> s.beginLaunch()
+    "beginLaunch" -> s.beginLaunch(request.optBoolean("counted", true))
+    "countLaunch" -> s.countLaunch()
+    // The answer is whether the state was saved: false during a load that shows no screen (R9).
     "markHealthy" -> s.markHealthy(request.text("ranUpdateId"), request.getString("frameworkId"))
     "reportFailure" -> s.reportFailure(request.getString("reason"))
     "rejectUpdate" -> s.rejectUpdate(request.getString("manifest"), request.getString("reason"))

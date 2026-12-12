@@ -30,7 +30,7 @@ import type { Announcement } from '../packages/nitro-ui-torq/src/types'
 import type { CheckResult } from '../packages/nitro-ui-torq/src/updateStore'
 import { readAppJson } from '../packages/torq-cli/src/config'
 import { buildDevices, NativeBridge, type DeviceKind } from './lib/bridge'
-import { Device, type DeviceOptions, type Proxy } from './lib/device'
+import { Device, type Behavior, type DeviceOptions, type Proxy } from './lib/device'
 import { syntheticMapText, type MapPoint } from './lib/maps'
 import { CLI_BIN, LOGS, WORK } from './lib/paths'
 import { initTorq, prepareApp } from './lib/scaffold'
@@ -1274,6 +1274,191 @@ async function errorReportsScenario(platform: Platform): Promise<void> {
 }
 
 /** Design point 4: the run stayed under the per-IP error limit, so no group was dropped for it. */
+/**
+ * React Native devices (react-native.md, sections 1, 5 and 7): the same Swift or Kotlin store, built for the
+ * `react-native` framework, with launches that can show no screen. The publisher is synthetic: the harness cannot build
+ * a React Native app, and these checks are about what the device and the server do with a release.
+ */
+async function reactNativeScenario(platform: Platform): Promise<void> {
+  setCheckPrefix(platform)
+  section(`${platform} React Native devices (${KIND[platform]} store, real launch code, synthetic publisher)`)
+  const rn = await SyntheticWorld.create(server, { framework: 'react-native', appId: `synthetic-rn-${platform}` })
+  const today = utcToday()
+  const phone = (name: string, patch: Partial<DeviceOptions> = {}): Device => {
+    const device = new Device({
+      kind: KIND[platform],
+      platform,
+      server: server.url,
+      appId: rn.appId,
+      channel: rn.channel,
+      publicKeys: rn.publicKeys,
+      frameworkId: rn.frameworkId(platform),
+      hermesVersion: null,
+      classes: [],
+      images: [],
+      framework: 'react-native',
+      name: `rn-${name}-${platform}`,
+      ...patch,
+    })
+    devices.push(device)
+    return device
+  }
+  /** A new RN phone with `id` staged: the server saw its binary first, then the release came, then the phone fetched it. */
+  const staged = async (name: string, id: string, behavior?: Behavior): Promise<Device> => {
+    const release = (await rn.releases(platform)).find((r) => r.id === id) as Release
+    const d = phone(name, { hermesVersion: hermesVersion(await bundleOf(server, release)) })
+    if (behavior) d.behaviors.set(id, behavior)
+    await d.coldLaunch({ check: false })
+    assertEqual(await d.foreground(), ['update'], `${name}: offered`)
+    assertEqual(d.state().pending?.id, id, `${name}: pending`)
+    return d
+  }
+  const accepted = (d: Device, id: string, type: string, reason = '') =>
+    d.accepted.get(`${id}|${today}|${type}|${reason}`) ?? 0
+  const failures = (d: Device) => [...d.accepted.keys()].filter((key) => key.includes('|failed|'))
+
+  // The server learns this app's binary before any release exists, so every release below is offered to it.
+  const first = phone('first')
+  const nitro = phone('nitro', { framework: 'nitro-ui', frameworkId: 'a'.repeat(64) })
+  assertEqual((await first.coldLaunch()).actions, ['none'], 'first launch')
+  assertEqual((await nitro.coldLaunch()).actions, ['none'], 'first NitroUI launch')
+
+  await check('an RN publish reaches RN devices and not NitroUI devices of the same app', async () => {
+    const id = await rn.publish(platform, { message: 'e2e rn publish' })
+    const release = (await rn.releases(platform)).find((r) => r.id === id) as Release
+    assertEqual(await nitro.foreground(), ['none'], 'a NitroUI device is offered nothing')
+    assertEqual(nitro.state().pending, null, 'NitroUI device stages nothing')
+    first.options.hermesVersion = hermesVersion(await bundleOf(server, release))
+    await first.coldLaunch({ check: false })
+    assertEqual(await first.foreground(), ['update'], 'the RN device is offered it')
+    assertEqual(first.state().pending?.id, id, 'staged')
+    const out = await first.coldLaunch()
+    assertEqual(out.ran, id, 'the RN device ran it')
+    assertEqual(first.state().current?.confirmed, true, 'and the health window confirmed it')
+  })
+
+  await check(
+    'a headless launch is not an attempt and confirms nothing; a UI launch then keeps the update',
+    async () => {
+      await rn.rollbackEmbedded(platform)
+      const id = await rn.publish(platform, { message: 'e2e rn headless then ui' })
+      const d = await staged('headless-ui', id)
+      const out = await d.coldLaunch({ headless: true })
+      assertEqual(out.ran, id, 'the headless launch loaded the update')
+      let s = d.state()
+      assertEqual(
+        [s.current?.id, s.current?.attempts, s.current?.confirmed],
+        [id, 0, false],
+        'no attempt, not confirmed',
+      )
+      // R9: while a load is uncounted, markHealthy and reportFailure do nothing and answer false.
+      assertEqual(
+        d.bridge.call('markHealthy', { ranUpdateId: id, frameworkId: rn.frameworkId(platform) }),
+        false,
+        'markHealthy',
+      )
+      assertEqual(d.bridge.call('reportFailure', { reason: 'js_error' }), false, 'reportFailure')
+      s = d.state()
+      assertEqual([s.current?.id, s.current?.confirmed, s.failed], [id, false, []], 'nothing changed')
+      const ui = await d.coldLaunch()
+      assertEqual(ui.ran, id, 'the UI launch ran the update')
+      s = d.state()
+      assertEqual([s.current?.id, s.current?.confirmed, s.failed], [id, true, []], 'kept and confirmed')
+      await d.foreground()
+      assertEqual(accepted(d, id, 'applied'), 1, 'applied accepted once')
+      assertEqual(failures(d), [], 'no failure')
+    },
+  )
+
+  await check(
+    'a screen that appears in a headless process counts the load, and the update is then confirmed',
+    async () => {
+      await rn.rollbackEmbedded(platform)
+      const id = await rn.publish(platform, { message: 'e2e rn screen appears' })
+      const d = await staged('screen', id)
+      await d.coldLaunch({ headless: true })
+      assertEqual(d.state().current?.attempts, 0, 'uncounted so far')
+      const out = await d.showScreen()
+      assertEqual([out.counted, out.ran], [true, id], 'the screen counted the load')
+      const s = d.state()
+      assertEqual([s.current?.id, s.current?.confirmed, s.failed], [id, true, []], 'confirmed in the counted window')
+    },
+  )
+
+  await check(
+    'a JavaScript error in a headless launch sends one js_error event and does not fail the update',
+    async () => {
+      await rn.rollbackEmbedded(platform)
+      const id = await rn.publish(platform, { message: 'e2e rn headless error' })
+      const d = await staged('headless-error', id, 'headless')
+      await d.coldLaunch({ headless: true })
+      const queued = d.state().events.filter((e) => e.type === 'js_error')
+      assertEqual(queued.length, 1, 'one js_error event queued')
+      assert(queued[0]?.reason?.startsWith('js_error@'), `the event carries frames: ${queued[0]?.reason}`)
+      const s = d.state()
+      assertEqual([s.current?.id, s.current?.confirmed, s.failed], [id, false, []], 'the update is untouched')
+      // The error was in background code only: the UI launch is healthy, and sends the event.
+      const ui = await d.coldLaunch()
+      assertEqual(ui.ran, id, 'the UI launch ran the update')
+      await d.foreground()
+      assertEqual(accepted(d, id, 'js_error'), 1, 'the server accepted one js_error')
+      assertEqual(failures(d), [], 'and no failure')
+      assertEqual(d.state().current?.confirmed, true, 'confirmed')
+    },
+  )
+
+  if (platform === 'android') {
+    await check(
+      'an Expo Android error while the bundle evaluates rolls back after one UI launch (not_marked)',
+      async () => {
+        await rn.rollbackEmbedded(platform)
+        const id = await rn.publish(platform, { message: 'e2e rn expo evaluation error' })
+        // Expo's error recovery does not catch this: the process dies and JavaScript never sees the error.
+        const d = await staged('expo-eval', id, 'startup_throw')
+        const crashed = await d.coldLaunch()
+        assertEqual(
+          [crashed.crashed, d.state().current?.attempts],
+          [true, 1],
+          'the UI launch died with its attempt saved',
+        )
+        const next = await d.coldLaunch()
+        assertEqual([next.crashed, next.ran], [false, undefined], 'the next launch runs the embedded bundle')
+        assertEqual(d.state().failed, [id], 'the update is failed')
+        await d.foreground()
+        assertEqual(accepted(d, id, 'failed', 'not_marked'), 1, 'not_marked, once')
+        assertEqual((await d.coldLaunch()).ran, undefined, 'it is not retried')
+      },
+    )
+  }
+
+  await check('a native_fatal update rolls back once', async () => {
+    await rn.rollbackEmbedded(platform)
+    const id = await rn.publish(platform, { message: 'e2e rn native fatal' })
+    const d = await staged('fatal', id, 'native_fatal')
+    const crashed = await d.coldLaunch()
+    assertEqual([crashed.crashed, d.state().current?.attempts], [true, 1], 'the process died with its attempt saved')
+    const next = await d.coldLaunch()
+    assertEqual([next.crashed, next.ran], [false, undefined], 'the next launch runs the embedded bundle')
+    assertEqual(d.state().failed, [id], 'failed')
+    const again = await d.coldLaunch()
+    assertEqual([again.crashed, again.ran, again.actions], [false, undefined, ['none']], 'a third launch')
+    assertEqual(accepted(d, id, 'failed', 'not_marked'), 1, 'not_marked, once')
+    assertEqual(failures(d).length, 1, 'one failure key')
+  })
+
+  await check('a native fatal in a headless launch is not an attempt, so it fails nothing (R9)', async () => {
+    await rn.rollbackEmbedded(platform)
+    const id = await rn.publish(platform, { message: 'e2e rn headless native fatal' })
+    const d = await staged('headless-fatal', id, 'native_fatal')
+    for (let i = 0; i < 2; i++) {
+      assertEqual((await d.coldLaunch({ headless: true })).crashed, true, `headless launch ${i + 1} died`)
+    }
+    const s = d.state()
+    assertEqual([s.current?.id, s.current?.attempts, s.current?.confirmed, s.failed], [id, 0, false, []], 'untouched')
+  })
+  setCheckPrefix('')
+}
+
 async function errorLimitCheck(): Promise<void> {
   setCheckPrefix('')
   section('error report limits')
@@ -2783,6 +2968,7 @@ async function main(): Promise<void> {
       world = await SyntheticWorld.create(server)
     }
     for (const platform of PLATFORMS) await platformFlow(platform)
+    for (const platform of PLATFORMS) await reactNativeScenario(platform)
     if (world instanceof CliWorld) await rotationScenario(world)
     await errorLimitCheck()
     await verifyMatrix()

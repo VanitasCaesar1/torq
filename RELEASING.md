@@ -2,7 +2,8 @@
 
 The owner runs these commands. 0.1.0 was released with them on 2026-12-04.
 
-Packages: `nitro-ui-torq` and `torq-cli`. `torq-protocol` and `torq-server` are private. `torq-protocol` is bundled
+Packages: `nitro-ui-torq`, `react-native-torq` and `torq-cli`. `torq-protocol`, `torq-server`, `torq-native-core` and
+`torq-rn-fingerprint` are private. `torq-protocol` is bundled
 into `torq-cli`'s `dist/bin.js`, and the server Workers are bundled into `torq-cli/dist/server/worker.js` and `console.js`, so neither is
 published and no published package depends on them. Both names were free on npm on 2026-12-04 (`npm view <name>`
 returns E404).
@@ -23,8 +24,8 @@ returns E404).
 # 1. Clean tree on torq-v1 (or main) with CI green.
 git status --short        # must print nothing
 
-# 2. Bump versions together (both packages use the same number). Edit "version" in
-#    packages/torq-cli/package.json and packages/nitro-ui-torq/package.json, and update the version the docs
+# 2. Bump versions together (the packages use the same number). Edit "version" in
+#    packages/torq-cli/package.json, packages/nitro-ui-torq/package.json and packages/react-native-torq/package.json, and update the version the docs
 #    and e2e mention if they do. Move the entries under "## Unreleased" in CHANGELOG.md into a new
 #    "## 0.1.0 - <date>" section below it, and leave "## Unreleased" empty. Commit: git commit -am "Release 0.1.0"
 
@@ -38,21 +39,29 @@ bun run e2e
 bun run pack -- --release         # writes dist/packs/nitro-ui-torq-0.1.0.tgz and torq-cli-0.1.0.tgz
 
 # 5. Smoke test exactly those tarballs in a fresh create-nitro-ui@0.3.0 app (installs, typecheck, torq init,
-#    doctor, publish --dry-run for ios and android, nitro-ui prepare). Publishes nothing.
+#    doctor, publish --dry-run for ios and android, nitro-ui prepare), then in a fresh React Native 0.89 app
+#    (init, keys certify, doctor, publish --dry-run for both platforms). Publishes nothing.
 bun run smoke:pack -- --no-pack
+bun run smoke:pack -- --no-pack --framework react-native
 
 # 5b. Release-build that app for iOS with the client setup done, on a Mac with Xcode 27. CI builds the Android app
 #     (the `native` job) but cannot build the iOS one: GitHub's macOS images have Xcode 26 at most, and NitroUI 0.3
 #     needs Xcode 27. 0.2.0 shipped an iOS module that did not compile because this step did not exist.
 bun run smoke:pack -- --no-pack --native ios
+#     React Native builds in CI (`rn-ios`, `rn-smoke` and `rn-expo-builds`, on macos-26 with Xcode 26 and on Linux), so
+#     this step needs no Mac of its own for it.
 
 # 6. Dry run of the upload, then publish the tarballs (never the package directories: their prepublishOnly stops that).
-#    Publish nitro-ui-torq first, torq-cli second. They do not depend on each other; this order is only so the
-#    docs' `bun add nitro-ui-torq` works the moment `bun add -d torq-cli` does.
-npm publish dist/packs/nitro-ui-torq-0.1.0.tgz --access public --tag latest --dry-run
-npm publish dist/packs/torq-cli-0.1.0.tgz      --access public --tag latest --dry-run
-npm publish dist/packs/nitro-ui-torq-0.1.0.tgz --access public --tag latest
-npm publish dist/packs/torq-cli-0.1.0.tgz      --access public --tag latest
+#    Publish nitro-ui-torq first, react-native-torq second, torq-cli last. They do not depend on each other; this
+#    order is only so the docs' `bun add nitro-ui-torq` and `npm install react-native-torq` work the moment
+#    `bun add -d torq-cli` does. react-native-torq is first published in the release that ships update-assets.md
+#    (after update-assets PR 7); until then leave its line out.
+npm publish dist/packs/nitro-ui-torq-0.1.0.tgz    --access public --tag latest --dry-run
+npm publish dist/packs/react-native-torq-0.1.0.tgz --access public --tag latest --dry-run
+npm publish dist/packs/torq-cli-0.1.0.tgz         --access public --tag latest --dry-run
+npm publish dist/packs/nitro-ui-torq-0.1.0.tgz    --access public --tag latest
+npm publish dist/packs/react-native-torq-0.1.0.tgz --access public --tag latest
+npm publish dist/packs/torq-cli-0.1.0.tgz         --access public --tag latest
 
 # 7. Tag and push.
 git tag -a v0.1.0 -m "Torq 0.1.0"
@@ -63,8 +72,8 @@ git push origin HEAD v0.1.0
 gh release create v0.1.0 --title "Torq 0.1.0" --generate-notes
 ```
 
-For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`), then promote both packages with
-`npm dist-tag add nitro-ui-torq@0.2.0-rc.1 latest` and `npm dist-tag add torq-cli@0.2.0-rc.1 latest`.
+For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`), then promote each package with
+`npm dist-tag add nitro-ui-torq@0.2.0-rc.1 latest`, `npm dist-tag add react-native-torq@0.2.0-rc.1 latest` and `npm dist-tag add torq-cli@0.2.0-rc.1 latest`.
 
 ## Docker image
 
