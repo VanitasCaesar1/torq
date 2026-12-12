@@ -167,13 +167,18 @@ async function everRun(db: D1Database, releaseId: string): Promise<boolean> {
  * write that starts a step. Only days from the day before the release was created to the day after the write count, so
  * a forged row dated 1999 or 2099 adds nothing (section 2).
  */
-const BASE_APPLIED = `(SELECT COALESCE(SUM(count), 0) FROM stats
-  WHERE release_id = ? AND event = 'applied' AND reason = '' AND day >= ? AND day <= ?)`
-const BASE_FAILED = `(SELECT COALESCE(SUM(count), 0) FROM stats
-  WHERE release_id = ? AND event = 'failed' AND reason != 'incompatible' AND day >= ? AND day <= ?)`
+export const APPLIED_ROWS = `event = 'applied' AND reason = ''`
+export const FAILED_ROWS = `event = 'failed' AND reason != 'incompatible'`
+export const BASE_APPLIED = `(SELECT COALESCE(SUM(count), 0) FROM stats
+  WHERE release_id = ? AND ${APPLIED_ROWS} AND day >= ? AND day <= ?)`
+export const BASE_FAILED = `(SELECT COALESCE(SUM(count), 0) FROM stats
+  WHERE release_id = ? AND ${FAILED_ROWS} AND day >= ? AND day <= ?)`
 
-/** The binds of `BASE_APPLIED` and `BASE_FAILED`, in order. */
-function baselineBinds(release: ReleaseRow, at: string): unknown[] {
+/**
+ * The binds of `BASE_APPLIED` and `BASE_FAILED`, in order. The ramp check reads the same sums with the same predicates
+ * and the same clamp (`checks/ramp.ts`), so `applied - base_applied` is the step's own count.
+ */
+export function baselineBinds(release: Pick<ReleaseRow, 'id' | 'created_at'>, at: string): unknown[] {
   const from = new Date(Date.parse(release.created_at) - DAY_MS).toISOString().slice(0, 10)
   const to = new Date(Date.parse(at) + DAY_MS).toISOString().slice(0, 10)
   return [release.id, from, to, release.id, from, to]
@@ -181,8 +186,8 @@ function baselineBinds(release: ReleaseRow, at: string): unknown[] {
 
 // ---- Rules 1 and 3 for the routes (section 5) ---------------------------------------------------------------------
 
-const STOP_ROWS = `(action = 'release.stopped' OR (action = 'release.rollback' AND json_extract(detail, '$.effect') = 'stopped'))`
-const UNPAUSE_ROWS = `(action IN ('release.unpaused', 'release.enabled')
+export const STOP_ROWS = `(action = 'release.stopped' OR (action = 'release.rollback' AND json_extract(detail, '$.effect') = 'stopped'))`
+export const UNPAUSE_ROWS = `(action IN ('release.unpaused', 'release.enabled')
   OR (action = 'release.rollback' AND json_extract(detail, '$.effect') = 'enabled'))`
 
 const newestActor = (db: D1Database, sql: string, ...binds: unknown[]) =>

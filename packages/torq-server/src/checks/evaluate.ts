@@ -20,6 +20,8 @@ export interface LiveRelease extends Positioned {
   updated_at: string | null
   /** 1 while the release is an arm of a running experiment: its rollout is the experiment's, so no reminder. */
   arm_running?: number
+  /** 1 while the release has a current ramp: the ramp raises it, so no `rollout_waiting` reminder (R15). */
+  ramped?: number
 }
 
 /** One row of the grouped stats read: a release's total for an event and reason over the window. */
@@ -72,9 +74,18 @@ export function rateOf(counts: Counts): Rate | null {
   return { failed: counts.failed, n: counts.n, rate: counts.failed / counts.n, ...interval }
 }
 
+/**
+ * "Healthy enough to raise": a sample of at least `minSample` launches whose failure rate is under the threshold. The
+ * `rollout_waiting` reminder and the ramp's point-rate gate both ask it.
+ */
+export function readyToRaise(rate: Rate | null, minSample: number, threshold: number): boolean {
+  return rate !== null && rate.n >= minSample && rate.rate < threshold
+}
+
 /** A check result: the condition is true for this fingerprint. The lifecycle decides what that does to its item. */
 export interface Finding {
-  kind: CheckKind
+  /** The five checks, and the two kinds the ramp check writes (guarded-rollouts.md, section 6). */
+  kind: CheckKind | 'ramp_held' | 'ramp_waiting'
   severity: ItemSeverity
   /** `<kind>:<release id>`, or `server_outdated:*`. */
   fingerprint: string
@@ -87,6 +98,11 @@ export interface Finding {
   detail: Record<string, unknown>
   /** An enabled, unpaused release: the failure-rate check may pause it. */
   pausable: boolean
+  /**
+   * A condition on the database the finding's item writes also need (open, reopen, wake and touch). A ramp finding
+   * names the ramp row's `op` and state, so a hold that did not happen opens no item.
+   */
+  when?: { sql: string; binds: unknown[] }
 }
 
 export interface EvaluateInput {
@@ -251,13 +267,18 @@ export function evaluate({ live, counts, settings, now, truncated }: EvaluateInp
       }
     }
 
-    if (on('rollout_waiting') && isLive && release.rollout_percent < 100 && release.arm_running !== 1) {
+    if (
+      on('rollout_waiting') &&
+      isLive &&
+      release.rollout_percent < 100 &&
+      release.arm_running !== 1 &&
+      release.ramped !== 1
+    ) {
       const age = hoursSince(since, now)
       if (
         age > (waiting.threshold as number) &&
         rate &&
-        rate.n >= (waiting.minSample as number) &&
-        rate.rate < (failureRate.threshold as number)
+        readyToRaise(rate, waiting.minSample as number, failureRate.threshold as number)
       ) {
         findings.push({
           ...where,
