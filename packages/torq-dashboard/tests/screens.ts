@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import type { BrowserContext, Page } from '@playwright/test'
-import type { MeResponse, Ramp, RampDetail, ReleaseResponse } from 'torq-protocol'
+import type { ErrorGroup, MeResponse, Ramp, RampDetail, ReleaseResponse } from 'torq-protocol'
 import { FRAMEWORK, IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 import { ANNOUNCEMENTS, mockAnnouncements } from './announcements-mock'
 import { mockFeedbackSettings } from './feedback-mock'
@@ -45,6 +45,11 @@ export interface Screen {
   after?: (page: Page) => Promise<void>
   /** Skip the axe run (a state that is meant to look broken). */
   noAxe?: boolean
+  /**
+   * A selector of something that shows while a request is still on its way. The screen is a loading state: the picture
+   * is taken once it shows, without waiting for the page to settle.
+   */
+  pending?: string
   /** Only exists under 640 px (the phone's Actions… sheet). */
   phoneOnly?: boolean
   /** Not offered under 640 px (the shortcuts overlay: touch has no keyboard). */
@@ -205,23 +210,91 @@ const FIXTURES = new URL('../../torq-protocol/test/fixtures/symbolicate/', impor
 export const MAP_GZIP = gzipSync(readFileSync(new URL('composed.map.json', FIXTURES)))
 export const STACK = readFileSync(new URL('stack-v96.txt', FIXTURES), 'utf8')
 
+const SOURCE_MAP = {
+  bytes: 49_152,
+  sha256: 'ab'.repeat(32),
+  uploadedAt: '2026-12-05T10:30:00.000Z',
+  uploadedBy: 'user:u-sam',
+}
+
 /**
  * The new release with a stored source map: the Details row shows its size, and the map route answers with the real
  * gzip bytes (the fixture's database has no R2 object for it).
  */
 export const withSourceMap = async (page: Page): Promise<void> => {
   await patchRelease(page, IDS.NEW, (body) => {
-    body.sourceMap = {
-      bytes: 49_152,
-      sha256: 'ab'.repeat(32),
-      uploadedAt: '2026-12-05T10:30:00.000Z',
-      uploadedBy: 'user:u-sam',
-    }
+    body.sourceMap = SOURCE_MAP
   })
+  await mockMapRoute(page)
+}
+
+const mockMapRoute = async (page: Page): Promise<void> => {
   await page.route(`**/v1/dash/releases/${IDS.NEW}/source-map`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/gzip', body: MAP_GZIP }),
   )
 }
+
+/**
+ * Error groups for the new release: PR 4's stack, so offset 3930 is `src/cart.ts:7:37`, and 4037 has no position in the
+ * map. Counts are made up. The first group's key and sample are the stack's own frames.
+ */
+const SAMPLE = [3930, 3978, 4093, 434, 4037, 916, 306, 241]
+export const GROUPS: ErrorGroup[] = [
+  {
+    key: [3930, 3978, 4093],
+    top: 3930,
+    sample: SAMPLE,
+    reports: 214,
+    failed: 41,
+    err: 0,
+    firstDay: '2026-12-03',
+    lastDay: '2026-12-05',
+  },
+  {
+    key: [3978, 4093, 434],
+    top: 3978,
+    sample: [3978, 4093, 434, 916],
+    reports: 38,
+    failed: 0,
+    err: 0,
+    firstDay: '2026-12-05',
+    lastDay: '2026-12-05',
+  },
+  {
+    key: [4037, 916, 306],
+    top: 4037,
+    sample: [4037, 916, 306, 241],
+    reports: 9,
+    failed: 2,
+    err: 0,
+    firstDay: '2026-11-30',
+    lastDay: '2026-12-02',
+  },
+]
+/** The same list with a group that took an evicted one's slot: its count is "at most". */
+export const EVICTED: ErrorGroup[] = [GROUPS[0]!, { ...GROUPS[1]!, reports: 120, err: 74 }, GROUPS[2]!]
+
+/**
+ * The new release's `GET /errors` answer. With `map` the release also has its source map, as `withSourceMap` makes it;
+ * without one the rows show bytecode offsets. `hold` never answers: the section stays on its skeleton.
+ */
+export const withErrors =
+  (groups: ErrorGroup[], options: { map?: boolean; hold?: boolean } = {}) =>
+  async (page: Page): Promise<void> => {
+    // One patch of the release answer: a second `patchRelease` would replace this one, not add to it.
+    await patchRelease(page, IDS.NEW, (body) => {
+      if (options.map) body.sourceMap = SOURCE_MAP
+      // The Failure reasons chart's neighbour: `stats` holds 1,920 JavaScript errors, the totals line's number.
+      const last = body.days[body.days.length - 1]
+      if (last) last.jsError = 1920
+    })
+    if (options.map) await mockMapRoute(page)
+    await page.route(`**/v1/dash/releases/${IDS.NEW}/errors`, (route) => {
+      if (options.hold) return
+      if (route.request().method() !== 'GET') return route.fallback()
+      return route.fulfill(json({ groups, sourceMap: options.map ? SOURCE_MAP : null }))
+    })
+  }
 
 /** The new release's audit rows, as the Audit panel reads them. The newest first. */
 export const withAudit =
@@ -265,6 +338,14 @@ export const openLayer = (id: string) => async (page: Page) => {
 export const openFromMenu = (id: string) => async (page: Page) => {
   await page.locator('[data-action="more"]:visible').first().click()
   await page.locator(`[data-action-item="${id}"]`).click()
+  await layer(page).waitFor()
+  await page.waitForTimeout(350)
+}
+
+/** The Errors section's `…` menu, then Clear groups…: waits for the dialog and the page behind to be still. */
+export async function openErrorsClear(page: Page): Promise<void> {
+  await page.locator('[data-action="errors-more"]:visible').click()
+  await page.locator('[data-action-item="errors-clear"]').click()
   await layer(page).waitFor()
   await page.waitForTimeout(350)
 }
@@ -1071,6 +1152,48 @@ export const SCREENS: Screen[] = [
     after: openFromMenu('symbolicate'),
   },
   { name: 'symbolicate-no-map', path: `/r/${IDS.NEW}`, role: 'owner', after: openFromMenu('symbolicate') },
+  // Error groups (docs/designs/error-reports.md, "Error groups in the console"): the release's section, and the inbox.
+  { name: 'errors', path: `/r/${IDS.NEW}`, role: 'owner', before: withErrors(GROUPS, { map: true }) },
+  {
+    name: 'errors-open',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withErrors(GROUPS, { map: true }),
+    after: async (page) => {
+      await page.locator('[data-slot="error-group"] button').first().click()
+      await page.locator('[data-slot="error-sample"]').waitFor()
+    },
+  },
+  { name: 'errors-no-map', path: `/r/${IDS.NEW}`, role: 'owner', before: withErrors(GROUPS) },
+  { name: 'errors-evicted', path: `/r/${IDS.NEW}`, role: 'owner', before: withErrors(EVICTED, { map: true }) },
+  { name: 'errors-empty', path: `/r/${IDS.NEW}`, role: 'owner', before: withErrors([], { map: true }) },
+  {
+    name: 'errors-loading',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withErrors([], { hold: true }),
+    pending: '[data-slot="errors-skeleton"]',
+  },
+  {
+    name: 'errors-error',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: (page) =>
+      mock(
+        page,
+        `**/v1/dash/releases/${IDS.NEW}/errors`,
+        json({ error: 'internal', message: 'The database is busy.' }, 500),
+      ),
+  },
+  {
+    name: 'errors-clear',
+    path: `/r/${IDS.NEW}`,
+    role: 'owner',
+    before: withErrors(GROUPS, { map: true }),
+    after: openErrorsClear,
+  },
+  { name: 'errors-viewer', path: `/r/${IDS.NEW}`, role: 'viewer', before: withErrors(GROUPS, { map: true }) },
+  { name: 'inbox-top-errors', path: '/inbox/my-app/12', role: 'owner', before: withErrors(GROUPS, { map: true }) },
   // Every dialog and sheet that a release action opens.
   { name: 'raise', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('raise') },
   { name: 'pause', path: `/r/${IDS.NEW}`, role: 'owner', after: openLayer('pause') },
@@ -1290,6 +1413,12 @@ export async function open(page: Page, screen: Screen): Promise<void> {
   await screen.before?.(page)
   await page.goto(`${ORIGIN}${screen.path}`)
   await page.waitForSelector('h1', { timeout: 15_000 })
-  await settle(page)
+  if (screen.pending) {
+    await page.waitForSelector(screen.pending, { timeout: 15_000 })
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForTimeout(250)
+  } else {
+    await settle(page)
+  }
   await screen.after?.(page)
 }

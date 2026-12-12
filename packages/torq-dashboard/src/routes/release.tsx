@@ -43,6 +43,13 @@ import { NotFound } from '@/routes/not-found'
 const loadRampSection = () => import('@/components/ramp-section')
 const RampSection = lazy(() => loadRampSection().then((m) => ({ default: m.RampSection })))
 
+/**
+ * The Errors section loads the same way: its groups, rows, map and dialogs come after the first paint, because the
+ * release route sits close to the size budget. Its place is held meanwhile.
+ */
+const loadErrorGroups = () => import('@/components/error-groups')
+const ErrorGroupsSection = lazy(() => loadErrorGroups().then((m) => ({ default: m.ErrorGroupsSection })))
+
 /** `6.1` and `%`: a tile's number and its unit, from one measured rate. */
 const splitRate = (percent: number): [string, string] => {
   const text = formatRate(percent)
@@ -602,6 +609,7 @@ export function Release() {
   const audit = useAudit(releaseId)
   const actions = useReleaseActions(query.data)
   useIdleLoad(loadRampSection)
+  useIdleLoad(loadErrorGroups)
   const status = usePageStatus([query])
   const data = query.data
   const channel = data ? `${data.release.platform}/${data.release.channel}` : ''
@@ -764,6 +772,30 @@ export function Release() {
             <AuditPanel audit={audit} />
           </section>
         </div>
+      ) : null}
+
+      {data ? (
+        <Suspense
+          fallback={
+            <section id="errors" className="mt-8" aria-hidden="true">
+              <div className="mb-3 flex min-h-8 items-center coarse:min-h-11">
+                <h2 className="t-section">{copy.errorGroups.title}</h2>
+              </div>
+              <Panel className="h-[172px]" />
+            </section>
+          }
+        >
+          <ErrorGroupsSection
+            release={{
+              id: data.release.id,
+              label: data.release.label,
+              platform: data.release.platform,
+              channel: data.release.channel,
+            }}
+            hasMap={data.sourceMap !== null}
+            totalErrors={data.days.reduce((sum, d) => sum + d.jsError, 0)}
+          />
+        </Suspense>
       ) : null}
 
       {data ? (

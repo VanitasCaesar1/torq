@@ -37,6 +37,9 @@ describe('chart events', () => {
       'Replaced the source map',
     )
     expect(sentence(entry('release.source_map'))).toBe('Stored a source map')
+    expect(sentence(entry('release.errors_cleared', { cleared: 37 }))).toBe('Cleared 37 error groups')
+    expect(sentence(entry('release.errors_cleared', { cleared: 1 }))).toBe('Cleared 1 error group')
+    expect(sentence(entry('release.errors_cleared'))).toBe('Cleared the error groups')
     expect(sentence(entry('release.rollback', { to: '01JF8K3PXXXXXXXXXXXXXXXXXX', effect: 'stopped' }))).toBe(
       'Rolled back to 01JF8K3P…',
     )
@@ -184,6 +187,12 @@ describe('chart events', () => {
     expect(sentence(entry('project.updated', { appId: 'my-app', feedbackEnabled: false }))).toBe('Turned feedback off')
     expect(sentence(entry('project.updated', { appId: 'my-app', name: 'My app', feedbackEnabled: true }))).toBe(
       'Renamed the project to My app and turned feedback on',
+    )
+    expect(sentence(entry('project.updated', { appId: 'my-app', errorReports: false }))).toBe(
+      'Turned error reports off',
+    )
+    expect(sentence(entry('project.updated', { appId: 'my-app', feedbackEnabled: true, errorReports: true }))).toBe(
+      'Turned feedback on and turned error reports on',
     )
     expect(sentence(entry('project.updated'))).toBe('Changed a project')
   })

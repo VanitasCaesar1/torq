@@ -72,6 +72,8 @@ export function sentence(entry: AuditEntry): string {
       return copy.audit.created
     case 'release.source_map':
       return d.replacedSha256 ? copy.audit.sourceMapReplaced : copy.audit.sourceMapStored
+    case 'release.errors_cleared':
+      return copy.audit.errorsCleared(num(d.cleared))
     case 'release.rollout': {
       // The ramp check's raise carries its step: "Moved to 25% (ramp step 3 of 4)".
       const ramp = d.ramp as { step?: unknown; of?: unknown } | null | undefined
@@ -176,6 +178,7 @@ export function sentence(entry: AuditEntry): string {
       if (typeof d.name === 'string') parts.push(copy.audit.projectRenamed(d.name))
       else if (d.name === null) parts.push(copy.audit.projectNameCleared)
       if (typeof d.feedbackEnabled === 'boolean') parts.push(copy.audit.feedbackSwitched(d.feedbackEnabled))
+      if (typeof d.errorReports === 'boolean') parts.push(copy.audit.errorReportsSwitched(d.errorReports))
       // A row that changed both reads as one sentence: the second part is lower-cased and joined with "and".
       return parts.length === 0
         ? copy.audit.other['project.updated']!

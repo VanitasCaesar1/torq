@@ -121,6 +121,7 @@ export const copy = {
       emailSettings: 'the email sender',
       announcements: 'the announcements',
       announcement: 'this announcement',
+      errorGroups: 'the errors',
     },
     networkLine: 'The network is down, or the server didn’t answer.',
     /** The server's own message as a sentence: a capital first letter and one full stop. */
@@ -268,6 +269,44 @@ export const copy = {
     unreadable: 'Couldn’t read the source map.',
   },
 
+  /** Error groups on the release page and in the inbox (docs/designs/error-reports.md, "Error groups in the console"). */
+  errorGroups: {
+    title: 'Errors',
+    topErrors: 'Top errors',
+    /** The button and the `…` menu's items. The dialog's own words are `symbolicate`. */
+    menu: 'Errors',
+    clearItem: 'Clear groups…',
+    ownersOnly: 'Owners can clear groups.',
+    nothingToClear: 'There are no groups to clear.',
+    bytecode: (offset: number) => `bytecode ${offset}`,
+    /** "214 reports" for an exact count, "at most 214 reports" for a group that took over an evicted one's slot. */
+    reports: (n: number, atMost: boolean) =>
+      `${atMost ? 'at most ' : ''}${formatInt(n)} ${n === 1 ? 'report' : 'reports'}`,
+    ended: (n: number) => `ended the update on ${formatInt(n)} ${n === 1 ? 'device' : 'devices'}`,
+    sep: ' · ',
+    frames: 'Frames',
+    noMap: (name: string) => `${name} has no source map, so frames show bytecode offsets. Store one with`,
+    noMapCommand: 'torq source-map upload',
+    mapFailed: 'Couldn’t load the source map, so frames show bytecode offsets.',
+    totals: (n: number) =>
+      `${formatInt(n)} ${n === 1 ? 'error' : 'errors'} in all. Groups count launches, at most one per launch and error.`,
+    list: 'Error groups',
+    empty: {
+      title: (name: string) => `No errors from ${name}`,
+      line: (name: string) =>
+        `Errors that devices report while running ${name} appear here, grouped by where they were thrown.`,
+    },
+    clear: {
+      title: 'Clear error groups',
+      body: (groups: number, name: string) =>
+        `Clears ${groups} ${groups === 1 ? 'group' : 'groups'} of ${name}. Counts in Failure reasons stay.`,
+      confirm: 'Clear groups',
+      busy: 'Clearing…',
+      failed: 'Couldn’t clear the groups.',
+      toast: (cleared: number) => `Cleared ${cleared} ${cleared === 1 ? 'group' : 'groups'}.`,
+    },
+  },
+
   /** The Compare screen (docs/designs/dashboard.md, Screens → Compare). */
   compare: {
     title: 'Compare',
@@ -405,6 +444,9 @@ export const copy = {
     projectRenamed: (name: string) => `Renamed the project to ${name}`,
     projectNameCleared: 'Cleared the project’s name',
     feedbackSwitched: (on: boolean) => `Turned feedback ${on ? 'on' : 'off'}`,
+    errorReportsSwitched: (on: boolean) => `Turned error reports ${on ? 'on' : 'off'}`,
+    errorsCleared: (cleared: number | null) =>
+      cleared === null ? 'Cleared the error groups' : `Cleared ${cleared} error ${cleared === 1 ? 'group' : 'groups'}`,
     /**
      * A member's change to an item (`item.updated`). The server writes one row for each of a state, an assignee and a
      * set of tags. An older assignment has no name, so it reads "Assigned #12". The spec words the first four; the
@@ -749,8 +791,15 @@ export const copy = {
     /** Settings → Projects (docs/designs/dashboard.md, Settings → Projects). */
     projects: {
       table: 'Projects',
-      columns: { project: 'Project', channels: 'Channels', feedback: 'Feedback', actions: 'Actions' },
+      columns: {
+        project: 'Project',
+        channels: 'Channels',
+        feedback: 'Feedback',
+        errorReports: 'Error reports',
+        actions: 'Actions',
+      },
       feedbackFor: (name: string) => `Feedback for ${name}`,
+      errorReportsFor: (name: string) => `Error reports for ${name}`,
       actionsFor: (name: string) => `Actions for ${name}`,
       rename: 'Rename…',
       rowLine: (appId: string, channels: string) => `${appId} · ${channels}`,
@@ -786,6 +835,25 @@ export const copy = {
         toast: (name: string) => `Feedback off for ${name}.`,
       },
     },
+    /** The Error reports switch's two confirmations (docs/designs/error-reports.md, Settings). */
+    errorReports: {
+      on: {
+        title: (name: string) => `Turn on error reports for ${name}?`,
+        body: 'Devices send where errors were thrown, as numbers, with no messages or user data.',
+        confirm: 'Turn on error reports',
+        busy: 'Turning on…',
+        failed: 'Couldn’t turn on error reports.',
+        toast: (name: string) => `Error reports on for ${name}.`,
+      },
+      off: {
+        title: (name: string) => `Turn off error reports for ${name}?`,
+        body: 'New errors are not grouped. The groups you have stay until you clear them.',
+        confirm: 'Turn off error reports',
+        busy: 'Turning off…',
+        failed: 'Couldn’t turn off error reports.',
+        toast: (name: string) => `Error reports off for ${name}.`,
+      },
+    },
     /** Settings → Feedback (docs/designs/dashboard.md, Settings → Feedback). */
     feedback: {
       lead: 'Turn feedback on or off for each project in',
@@ -805,8 +873,13 @@ export const copy = {
           unit: 'MB',
           help: 'Past this, reports with a screenshot are refused until the next day (UTC).',
         },
+        errors: {
+          label: 'New error groups per day',
+          help: 'For the whole deployment. Past this, devices add no new groups until the next day (UTC). 0 stops new groups.',
+        },
       },
       error: 'Enter a whole number, 1 or more.',
+      errorsError: 'Enter a whole number, 0 to 50,000.',
       save: 'Save changes',
       saving: 'Saving…',
       saved: 'Feedback settings saved.',
