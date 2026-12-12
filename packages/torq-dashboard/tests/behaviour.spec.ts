@@ -33,6 +33,19 @@ test('a new release reads "No count yet"', async ({ page }) => {
   await expect(tiles.filter({ hasText: 'Failure rate' })).toContainText('No count yet')
 })
 
+test('a registered build no device has launched reads "Not launched yet", and the Store build row ignores it', async ({
+  page,
+}) => {
+  await open(page, screen('channel'))
+  // The table on a desktop, the cards on a phone: only one of them is visible.
+  const visible = (text: string) => page.getByText(text).locator('visible=true')
+  await expect(visible('Not launched yet')).toBeVisible()
+  await expect(visible('Registered 4 Dec')).toBeVisible()
+  // The version shows once, in the table or card. The Store build row names the newest build a device launched.
+  await expect(visible('2.4.0/45')).toHaveCount(1)
+  await expect(visible('2.3.0/41')).toHaveCount(2)
+})
+
 test('the alert strip says how long the alert has been open, on every width', async ({ page }) => {
   // Alert #12 opened at 11:46 and the fixed clock reads 12:00.
   await open(page, screen('release'))

@@ -531,6 +531,21 @@ export function seedSql(): string {
       min_seq: 1,
     })
   }
+  // A store build in review: registered, no device has launched it, so `first_seen` holds the registration time.
+  insert('binaries', {
+    app_id: 'my-app',
+    platform: 'ios',
+    framework_id: FRAMEWORK,
+    binary_version: '2.4.0/45',
+    first_seen: at(-1),
+    min_seq: 1,
+    launched: 0,
+    registered_at: at(-1),
+    engine: 'nitro-ui@0.3.0',
+    bytecode_version: 96,
+    bundle_sha256: 'c'.repeat(64),
+    registered_channel: 'production',
+  })
   for (const [release, d, event, reason, count] of stats) {
     insert('stats', { release_id: release, day: d, event, reason, count })
   }
