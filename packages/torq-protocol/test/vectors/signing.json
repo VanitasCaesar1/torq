@@ -166,5 +166,19 @@
     "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEccI0o4uF/egoeXq1dr8dsncE6toAnsoncc/hjWbUfWF7XLHFC1oWjw5E8f1Vv6fo0VzxjxuH9UR/9x2XI+ht9A==",
     "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a26a7f-4ef7-774c-ab84-bfbfe6800e15\",\"keyId\":\"daea7498\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
     "signature": "ogJbGeQqlHjGZSFI06tA6K3d0qv-51InW8H2hF3I5DuB6tPZtu7mTTlLeYDOxGb3CvW2oPNF06fEmYc_e0pAoA"
+  },
+  {
+    "name": "valid: react-native manifest with assets",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFHWEm2d1dnz+TlONJh69xibThHXhAPgNgFqhtu04c1suY3NPcUT7wqpPtx+7SlE0gAqyyLNEy8CYZEkTF1f3ZQ==",
+    "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"62472b6c212495692ac9bc21b5681792ce055bde1f4311f1d53f14d56569a5b6\",\"size\":297},\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a26aac-14ec-7187-ac7b-51285f038f8c\",\"keyId\":\"0e5f3ac3\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+    "signature": "Ze9TSzTO10HpHepP2WRTk80z1R9_6mR3itBD46ffA_mkDNt0YNfsFF8_GsD1VTtUgJwGa_geTgCdWrkxkeroxg"
+  },
+  {
+    "name": "valid: nitro-ui manifest with assets and a font",
+    "valid": true,
+    "publicSpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmnQWGWVy/ubhQHywta7z5X8nNZmqUILbf+mxw/2Xoq5FHtV1wrA2QeTn5gqdWKW/tV5+yHEg185PvamkYQ62UA==",
+    "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"d40ddb01b82c835026cef151e1f2b8447ff211d6ca0bd361678a02043c507828\",\"size\":151},\"bundle\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1234},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"01a26aac-14ef-73b2-b09b-46835bf27bfd\",\"keyId\":\"8459e5c5\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_022e80bd328ca7ab30f4b5b3847f5e46d1f4fdef9a709fd5ee8b2050c7d6cc15\"],\"images\":[]},\"v\":1}",
+    "signature": "u-XXEvWdozhkLgpTK6EEn2h36rTkaolPDH1-tZNVCIVUF6zXH41rEMuZHn6ZZdF--4611nNOB_U_Qmlaa3k47g"
   }
 ]
