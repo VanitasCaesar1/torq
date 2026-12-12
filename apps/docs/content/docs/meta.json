@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "client-setup",
+    "react-native",
     "publishing",
     "framework-pin",
     "rollouts-and-rollbacks",

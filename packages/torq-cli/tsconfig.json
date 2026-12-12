@@ -6,5 +6,12 @@
     "tsBuildInfoFile": "dist/types/.tsbuildinfo"
   },
   "include": ["src", "test", "build.ts"],
-  "references": [{ "path": "../torq-protocol" }]
+  "references": [
+    {
+      "path": "../torq-protocol"
+    },
+    {
+      "path": "../torq-rn-fingerprint"
+    }
+  ]
 }
