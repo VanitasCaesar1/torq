@@ -2,11 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'b
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { generateKeyPair, parseManifest, verifyManifest } from 'torq-protocol'
+import { generateKeyPair, parseManifest, sha256Hex, verifyManifest } from 'torq-protocol'
 import { ENGINE } from 'torq-rn-fingerprint'
 import { realRnBuildDeps } from '../src/bundle/rn/build'
 import { firstImport } from '../src/bundle/rn/setup'
 import { realCliDeps, runCli } from '../src/cli'
+import { UPLOAD_WAIT } from '../src/upload-retry'
 import { git, makeRepo, removeAll, write } from '../../torq-rn-fingerprint/test/repo.mjs'
 import { makeContext } from './helpers'
 import {
@@ -35,6 +36,12 @@ afterEach(() => {
   fake.reads.length = 0
   fake.posted.length = 0
   fake.maps.length = 0
+  fake.lists.length = 0
+  fake.missingAsked.length = 0
+  fake.assetStatuses.length = 0
+  fake.events.length = 0
+  fake.oldParser = false
+  fake.schema = 17
 })
 
 interface Ran {
@@ -409,5 +416,174 @@ describe('doctor on a project the fingerprint reads', () => {
     git(app, 'add', 'ios/Podfile.lock')
     const after = await run(app, ['doctor', '--platform', 'ios'], realFingerprint())
     expect(after.out.join('\n')).not.toContain('Podfile.lock is not tracked')
+  })
+})
+
+/** A bundle step that writes `files` (path to text) into the folder the command is given, as Metro does. */
+function bundleWith(files: Record<string, string>, code?: string) {
+  return fakeRnDeps({
+    ...(code === undefined ? {} : { bundleCode: code }),
+    bundle: async (command) => {
+      const assetsDir = join(command.tmp, 'assets')
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(join(assetsDir, path, '..'), { recursive: true })
+        await writeFile(join(assetsDir, path), text)
+      }
+      return {
+        code: code ?? "globalThis.__torqClient = {}\nconsole.log('app')\n",
+        map: '{"version":3,"sources":[],"names":[],"mappings":""}',
+        assetsDir,
+      }
+    },
+  })
+}
+
+const FILES = { 'assets/src/b.png': 'bee', 'assets/src/a.png': 'ay', 'drawable-mdpi/c.png': 'sea' }
+
+describe('assets', () => {
+  test('lists the files, stores the list before the release, and signs its hash into the manifest', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { deps } = bundleWith(FILES)
+    const { code, out } = await run(await deployedApp(), ['publish', '--platform', 'ios'], deps)
+    expect(code).toBe(0)
+    expect(fake.lists).toHaveLength(1)
+    const [list] = fake.lists as [(typeof fake.lists)[number]]
+    const parsed = JSON.parse(list.text) as { v: number; files: { key: string; from: string; size: number }[] }
+    expect(parsed.files.map((f) => f.key)).toEqual(['assets/src/a.png', 'assets/src/b.png', 'drawable-mdpi/c.png'])
+    expect(parsed.files.every((f) => f.from === 'binary')).toBe(true)
+    expect(parsed.files.map((f) => f.size)).toEqual([2, 3, 3])
+    const manifest = parseManifest((fake.posted[0] as (typeof fake.posted)[number]).manifest)
+    expect(manifest.assets).toEqual({ sha256: list.sha256, size: new TextEncoder().encode(list.text).byteLength })
+    expect(await sha256Hex(new TextEncoder().encode(list.text))).toBe(list.sha256)
+    expect(fake.missingAsked).toEqual([[list.sha256]])
+    // The list is stored before the release.
+    expect(fake.events.map((e) => e.split(' ')[0])).toEqual(['list', 'release'])
+    expect(out).toContain('ios: Assets: 3 files, 8 B, all from the app binary. Uploaded the list.')
+  })
+
+  test('no files: no assets in the manifest, no asset request, and an old server is fine', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.schema = 16
+    const { code } = await run(await deployedApp(), ['publish', '--platform', 'ios'])
+    expect(code).toBe(0)
+    expect(parseManifest((fake.posted[0] as (typeof fake.posted)[number]).manifest)).not.toHaveProperty('assets')
+    expect(fake.missingAsked).toEqual([])
+    expect(fake.lists).toEqual([])
+  })
+
+  test('an old server stops the publish before any upload', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.schema = 16
+    const { code, error } = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
+    expect(code).toBe(1)
+    expect(error).toContain('This server is too old for update assets. Run `torq deploy`')
+    expect(fake.lists).toEqual([])
+    expect(fake.maps).toEqual([])
+    expect(fake.posted).toEqual([])
+  })
+
+  test('a key the rule refuses names the file and exits 1, with nothing uploaded', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { deps } = bundleWith({ 'assets/src/b c.png': 'x' })
+    const { code, error } = await run(await deployedApp(), ['publish', '--platform', 'ios'], deps)
+    expect(code).toBe(1)
+    expect(error).toContain('ios: the asset assets/src/b c.png cannot be listed: it uses a character other than')
+    expect(fake.lists).toEqual([])
+    expect(fake.posted).toEqual([])
+  })
+
+  test('more than 10,000 files exit 1', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 10_001; i++) files[`assets/f${i}.png`] = 'x'
+    const { code, error } = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(files).deps)
+    expect(code).toBe(1)
+    expect(error).toContain('This release lists 10001 asset files; the limit is 10000.')
+    expect(fake.posted).toEqual([])
+  }, 60_000)
+
+  test('no console in torq.json exits 1', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.rows.push(binaryRow(RN_ID))
+    const root = await deployedApp({ torq: { console: null } })
+    const { code, error } = await run(root, ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
+    expect(code).toBe(1)
+    expect(error).toContain('torq.json has no console, which stores the asset list.')
+    expect(fake.posted).toEqual([])
+  })
+
+  test('--dry-run uploads nothing and prints the asset line', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { code, out } = await run(
+      await deployedApp(),
+      ['publish', '--dry-run', '--platform', 'ios'],
+      bundleWith(FILES).deps,
+    )
+    expect(code).toBe(0)
+    expect(out).toContain('ios: assets: 3 files, 8 B, all from the app binary')
+    expect(out).toContain('server: takes update assets (schema 17)')
+    expect(fake.lists).toEqual([])
+    expect(fake.missingAsked).toEqual([])
+    expect(fake.posted).toEqual([])
+  })
+
+  test('a 400 naming assets, and a 404 from the missing route, each say the server is being updated', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.oldParser = true
+    const first = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
+    expect(first.code).toBe(1)
+    expect(first.error).toContain('the server is being updated; try again')
+    fake.oldParser = false
+    fake.assetStatuses.push(404)
+    const second = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
+    expect(second.code).toBe(1)
+    expect(second.error).toContain('the server is being updated; try again')
+    expect(fake.posted).toEqual([])
+  })
+
+  test('the list upload retries a 503 twice, through retryUpload', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const before = [...UPLOAD_WAIT.delaysMs]
+    UPLOAD_WAIT.delaysMs = [0, 0]
+    try {
+      // `missing` answers, then the list PUT fails twice and the third try stores it.
+      fake.assetStatuses.push(200, 503, 503)
+      const { code } = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
+      expect(code).toBe(0)
+      expect(fake.lists).toHaveLength(3)
+      expect(fake.posted).toHaveLength(1)
+      fake.lists.length = 0
+      fake.posted.length = 0
+      fake.assetStatuses.push(200, 503, 503, 503)
+      const failed = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
+      expect(failed.code).toBe(1)
+      expect(fake.lists).toHaveLength(3)
+      expect(fake.posted).toEqual([])
+    } finally {
+      UPLOAD_WAIT.delaysMs = before
+    }
+  })
+
+  test('doctor: the Gradle line, RCTUseAssetCatalog, other transformers and the server schema', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.schema = 16
+    const root = await deployedApp()
+    await mkdir(join(root, 'android/app'), { recursive: true })
+    await writeFile(join(root, 'android/app/build.gradle'), 'apply plugin: "com.facebook.react"\n')
+    await mkdir(join(root, 'ios/App'), { recursive: true })
+    await writeFile(join(root, 'ios/App/Info.plist'), '<dict><key>RCTUseAssetCatalog</key>\n<true/></dict>')
+    const code = `${'globalThis.__torqClient = {}'}\nx.addCustomSourceTransformer(a)\ny.addCustomSourceTransformer(b)\n`
+    const { out } = await run(root, ['doctor'], bundleWith(FILES, code).deps)
+    const text = out.join('\n')
+    expect(text).toContain('warning: android/app/build.gradle does not apply react-native-torq')
+    expect(text).toContain('ios: note: RCTUseAssetCatalog is on')
+    expect(text).toContain('ios: warning: the bundle calls setCustomSourceTransformer or addCustomSourceTransformer')
+    expect(text).toContain('problem: server: schema 16 is too old for update assets (needs 17)')
+    const fixed = fakeRnDeps()
+    await writeFile(join(root, 'android/app/build.gradle'), 'apply from: "x/torq-assets.gradle"\n')
+    fake.schema = 17
+    const again = (await run(root, ['doctor', '--platform', 'android'], fixed.deps)).out.join('\n')
+    expect(again).not.toContain('torq-assets.gradle')
+    expect(again).toContain('server: takes update assets (schema 17)')
   })
 })

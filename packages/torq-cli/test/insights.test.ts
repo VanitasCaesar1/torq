@@ -36,6 +36,18 @@ test('failure rate leaves out incompatible, which is reported on its own', () =>
   expect(text).toContain('incompatible: 10')
 })
 
+test('a js_error row with a self-check reason shows in the reasons column, an error group does not', () => {
+  const rows = [
+    row('r1', '2026-12-02', 'applied', 8),
+    row('r1', '2026-12-02', 'js_error', 3, 'assets:resolver'),
+    row('r1', '2026-12-02', 'js_error', 2, 'js_error@abc123'),
+    row('r1', '2026-12-02', 'js_error', 1),
+  ]
+  const text = formatInsights(rows, NOW)
+  expect(text).toContain('assets:resolver:3')
+  expect(text).not.toContain('js_error@abc123')
+})
+
 test('failure rate is n/a with nothing applied or failed', () => {
   const [s] = summarize(
     [row('r1', '2026-12-02', 'downloaded', 3), row('r1', '2026-12-02', 'failed', 4, 'incompatible')],

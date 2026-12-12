@@ -1,3 +1,4 @@
+import { installAssets, type Assets, type ResolveAssetSource } from './assets'
 import { bundleFileOf, encodeFrames, framesOf } from './core/errorFrames'
 import type { ErrorSink } from './core/errors'
 import type { TorqRuntime } from './core/runtime'
@@ -10,6 +11,8 @@ export interface RuntimeNative extends TorqLaunchNative {
   reload(): void
   /** Keeps one callback; native calls it when it counts this load, and at once if it already did. */
   onCounted(callback: () => void): void
+  /** The loaded release's placement as JSON, or "" for the embedded bundle and for a release with no asset list. */
+  getLoadedAssets(): string
 }
 
 type Handler = (error: unknown, isFatal?: boolean) => void
@@ -28,6 +31,11 @@ export interface RuntimeDeps {
     | undefined
   /** `__DEV__`. */
   dev: boolean
+  /**
+   * React Native's `Image.resolveAssetSource` and `Platform.OS`. The runtime installs the asset resolver on them when it
+   * is created. Left out, no resolver is installed (the tests that do not touch assets).
+   */
+  assets?: { resolveAssetSource: ResolveAssetSource; platform: string }
 }
 
 /**
@@ -37,6 +45,8 @@ export interface RuntimeDeps {
  */
 export function createRuntime(deps: RuntimeDeps): TorqRuntime {
   const { native, errorUtils, hermes, dev } = deps
+  // Installed when the module loads, so an image resolved after this import already goes through it.
+  const assets: Assets | null = deps.assets === undefined ? null : installAssets({ native, dev, ...deps.assets })
   const counted: Array<() => void> = []
   let sink: ErrorSink | null = null
   let rollingBack = false
@@ -160,5 +170,6 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
     },
     errorFrames: true,
     bundleFile,
+    assetSelfCheck: () => assets?.selfCheck() ?? null,
   }
 }

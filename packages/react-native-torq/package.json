@@ -33,6 +33,7 @@
     "src",
     "android/src",
     "android/build.gradle",
+    "android/torq-assets.gradle",
     "android/CMakeLists.txt",
     "nitrogen/generated",
     "nitro.json",

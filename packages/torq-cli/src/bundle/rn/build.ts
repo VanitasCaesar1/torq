@@ -158,6 +158,11 @@ export interface RnBuild {
   assetsDir: string
   /** The bundle holds `__torqClient`. Always true unless `requireClient` is false. */
   hasClient: boolean
+  /**
+   * Calls to React Native's source transformer functions in the bundle: `set` calls replace the chain Torq's resolver
+   * sits in, and every `add` call beyond Torq's own is another transformer that may answer first.
+   */
+  transformers: { set: number; add: number }
   /** The bundle can send error frames: it holds the text `js_error@`. Not part of the manifest. */
   reportsFrames: boolean
   /** The command that made the bundle, for `doctor`. */
@@ -256,6 +261,10 @@ export async function buildRnBundle(
       bytecodeVersion: produced,
       assetsDir: bundle.assetsDir,
       hasClient,
+      transformers: {
+        set: (bundle.code.match(/\.setCustomSourceTransformer\(/g) ?? []).length,
+        add: (bundle.code.match(/\.addCustomSourceTransformer\(/g) ?? []).length,
+      },
       reportsFrames: bundle.code.includes('js_error@'),
       command,
       tmp,

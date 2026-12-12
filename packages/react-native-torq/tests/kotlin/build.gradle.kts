@@ -22,6 +22,7 @@ sourceSets {
       srcDir(androidSources)
       include(
         "TorqStore.kt",
+        "TorqAssets.kt",
         "TorqVerify.kt",
         "TorqLaunchRule.kt",
         "TorqBinary.kt",

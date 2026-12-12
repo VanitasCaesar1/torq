@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   canonicalManifest,
@@ -12,7 +12,8 @@ import {
   type DashBinaryFrameworksResponse,
   type Release,
 } from 'torq-protocol'
-import { AdminApi, BinariesApi, ConsoleApi, RampApi } from '../api'
+import { AdminApi, AssetsApi, BinariesApi, ConsoleApi, RampApi } from '../api'
+import { assetProblems, collectRnAssets, type CollectedAssets } from '../assets/collect'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
 import {
@@ -42,10 +43,12 @@ import type { Context } from '../context'
 import { CliError, ConsoleUnreadableError, HttpError } from '../errors'
 import { containsCommit, headCommit, type Containment } from '../git'
 import {
+  ASSETS_SCHEMA,
   EXPERIMENTS_SCHEMA,
   errorsServerProblem,
   readHealth,
   refuseOldErrorsServer,
+  requireAssetServer,
   requireExperimentServer,
   schemaOf,
 } from '../health'
@@ -53,6 +56,7 @@ import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { describePin } from './pin'
 import { putBody, putLines, rampFlags, rampOptions, requireRamps, type RampOptions } from './ramp'
 import { RELEASE_LIST_LIMIT } from '../releaseRef'
+import { retryUpload } from '../upload-retry'
 
 export interface PublishOptions {
   platform: 'ios' | 'android' | 'all'
@@ -156,6 +160,8 @@ interface Built extends BuildResult {
   known: Known | null
   /** Why `known` is null when the console failed: the reason `doctor` prints. Null when there was nothing to ask. */
   notChecked: string | null
+  /** The asset list of a React Native release: every file the bundle command wrote. Null when it wrote none. */
+  assets: CollectedAssets | null
   /** The earliest `firstSeen` among the binaries that reported this framework id; null when none has. */
   firstSeen: string | null
   /** The earliest time a build with this framework id was registered; null when none was. */
@@ -176,13 +182,24 @@ const TOO_OLD_FOR_CRITICAL =
   'This server is too old for --critical. Run `torq deploy` to upgrade it (on Docker, then restart the container), then publish again.'
 
 /** An older server refuses the manifest before it stores anything, because its parser does not know the key. */
-function isUnknownCriticalField(error: unknown): boolean {
+function isUnknownManifestField(error: unknown, field: string): boolean {
   return (
     error instanceof HttpError &&
     error.status === 400 &&
     error.code === 'invalid_request' &&
-    error.message.includes('manifest: unknown field "critical"')
+    error.message.includes(`manifest: unknown field "${field}"`)
   )
+}
+
+/** What a person reads when the server is between versions: its asset routes or manifest parser are not there yet. */
+const SERVER_UPDATING = 'the server is being updated; try again'
+
+/** A 404 with no code is a console without the route; a 400 for `assets` is a parser without the key. */
+function translateAssetError(error: unknown): unknown {
+  if (isUnknownManifestField(error, 'assets')) return new CliError(SERVER_UPDATING)
+  if (error instanceof HttpError && error.status === 404 && (error.code === null || error.detail === 'no such route'))
+    return new CliError(SERVER_UPDATING)
+  return error
 }
 
 type SourceMapMode = PublishOptions['sourceMap']
@@ -201,33 +218,19 @@ function mapBuiltLine(built: Built, mode: SourceMapMode): string {
   return `Source map: not built (${built.mapError ?? 'no reason given'})`
 }
 
-/** The waits before each retry of a map upload, in milliseconds; a test sets them to 0. */
-export const MAP_UPLOAD_WAIT = { delaysMs: [500, 2000] }
-
 /**
- * Stores a map with `PUT /v1/dash/releases/<id>/source-map`. It retries a network error or a 5xx after each wait in
- * `MAP_UPLOAD_WAIT`, so three tries in all; any other answer ends it. Returns null when stored, else why not.
+ * Stores a map with `PUT /v1/dash/releases/<id>/source-map`. It retries a network error or a 5xx (`retryUpload`), so
+ * three tries in all; any other answer ends it. Returns null when stored, else why not.
  */
 async function uploadMap(api: ConsoleApi, releaseId: string, gzip: Uint8Array<ArrayBuffer>): Promise<string | null> {
   const sha256 = await sha256Hex(gzip)
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await api.putSourceMap(releaseId, gzip, sha256)
-      return null
-    } catch (error) {
-      if (
-        error instanceof HttpError &&
-        error.status === 404 &&
-        (error.code === null || error.detail === 'no such route')
-      )
-        return 'this server is too old to store source maps; run `torq deploy` to upgrade it'
-      const retryable = error instanceof HttpError ? error.status >= 500 : error instanceof CliError
-      const wait = MAP_UPLOAD_WAIT.delaysMs[attempt]
-      if (!retryable || wait === undefined) {
-        return error instanceof Error ? error.message : String(error)
-      }
-      await new Promise((resolve) => setTimeout(resolve, wait))
-    }
+  try {
+    await retryUpload(() => api.putSourceMap(releaseId, gzip, sha256))
+    return null
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404 && (error.code === null || error.detail === 'no such route'))
+      return 'this server is too old to store source maps; run `torq deploy` to upgrade it'
+    return error instanceof Error ? error.message : String(error)
   }
 }
 
@@ -608,6 +611,7 @@ async function collectFindings(
               consoleProblems: [],
             },
       releaseId,
+      assets: null,
       known: null,
       notChecked: null,
       firstSeen: null,
@@ -708,6 +712,7 @@ async function collectFindings(
         ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
       })
       if (!build.hasClient) item.rn.problems.push(NO_CLIENT_PROBLEM)
+      item.assets = await collectRnAssets(build.assetsDir)
     }
     built.push(item)
     options.onBuilt?.(item)
@@ -1138,10 +1143,12 @@ async function describeRamp(
 
 /**
  * The manifest of one built platform. `requires` holds the three lists (`reportsFrames` is for this command only); a
- * React Native release has them empty, and names its framework. Until update-assets.md's PR 3 it lists no assets.
+ * React Native release has them empty, and names its framework, and lists its assets when the bundle command wrote files.
  */
 export async function releaseManifest(
-  item: Pick<Built, 'releaseId' | 'platform' | 'frameworkId' | 'bytecode' | 'requires' | 'framework'>,
+  item: Pick<Built, 'releaseId' | 'platform' | 'frameworkId' | 'bytecode' | 'requires' | 'framework'> & {
+    assets?: Pick<CollectedAssets, 'sha256' | 'size'> | null
+  },
   fields: { keyId: string; appId: string; channel: string; createdAt: string; message?: string; critical?: boolean },
 ): Promise<Manifest> {
   return {
@@ -1155,6 +1162,7 @@ export async function releaseManifest(
     bundle: { sha256: await sha256Hex(item.bytecode), size: item.bytecode.byteLength },
     requires: { classes: item.requires.classes, images: item.requires.images, fonts: item.requires.fonts },
     ...(item.framework !== 'nitro-ui' ? { framework: item.framework } : {}),
+    ...(item.assets ? { assets: { sha256: item.assets.sha256, size: item.assets.size } } : {}),
     createdAt: fields.createdAt,
     ...(fields.message ? { message: fields.message } : {}),
     ...(fields.critical ? { critical: true as const } : {}),
@@ -1197,6 +1205,118 @@ function rnDoctorLines(root: string, item: Built, rn: RnPart, config: TorqConfig
   return lines
 }
 
+/** The Gradle line `torq init` prints; without it the Android build writes no index of the files it holds. */
+async function gradleWarning(root: string): Promise<string[]> {
+  let text: string
+  try {
+    text = await readFile(join(root, 'android/app/build.gradle'), 'utf8')
+  } catch {
+    // No android folder yet (a managed Expo app before prebuild): the plugin adds the line.
+    return []
+  }
+  if (text.includes('torq-assets.gradle')) return []
+  return [
+    "warning: android/app/build.gradle does not apply react-native-torq's torq-assets.gradle, so an Android build cannot tell which asset files it holds and refuses every release that lists files. Add the lines `torq init` prints, or run `expo prebuild`.",
+  ]
+}
+
+/** Whether an `Info.plist` under `ios/` turns `RCTUseAssetCatalog` on. */
+async function usesAssetCatalog(root: string): Promise<boolean> {
+  for await (const file of new Bun.Glob('ios/*/Info.plist').scan({ cwd: root })) {
+    const text = await Bun.file(join(root, file)).text()
+    if (/<key>RCTUseAssetCatalog<\/key>\s*<true\s*\/>/.test(text)) return true
+  }
+  return false
+}
+
+/** The `doctor` line about the server: does its schema take assets. A failure to read is a line, not an error. */
+async function assetServerLines(ctx: Context, server: string, hasList: boolean): Promise<string[]> {
+  try {
+    const schema = schemaOf(await readHealth(ctx, server))
+    if (schema >= ASSETS_SCHEMA) return [`server: takes update assets (schema ${schema})`]
+    return [
+      `${hasList ? 'problem' : 'warning'}: server: schema ${schema} is too old for update assets (needs ${ASSETS_SCHEMA}). Run \`torq deploy\` to upgrade it.`,
+    ]
+  } catch (error) {
+    return [`server: update assets not checked (${error instanceof Error ? error.message : String(error)})`]
+  }
+}
+
+const NO_CONSOLE_FOR_ASSETS =
+  'torq.json has no console, which stores the asset list. Run `torq deploy` first, then publish again.'
+
+/** The asset lines of `doctor` for a React Native project; a problem here fails `doctor` like the other setup problems. */
+async function assetDoctorLines(ctx: Context, root: string, config: TorqConfig, built: Built[]): Promise<string[]> {
+  const lines: string[] = []
+  for (const item of built) {
+    const p = item.platform
+    const build = item.rn?.build ?? null
+    if (item.assets !== null) {
+      lines.push(
+        `${p}: assets: ${item.assets.list.files.length} files, ${sizeText(item.assets.totalBytes)}, all from the app binary`,
+      )
+      const problems = assetProblems(item.assets)
+      if (!config.console) problems.push(NO_CONSOLE_FOR_ASSETS)
+      for (const problem of problems) {
+        lines.push(`${p}: problem: ${problem}`)
+        item.rn?.problems.push(problem)
+      }
+    } else if (build !== null) {
+      lines.push(`${p}: assets: none (the bundle command wrote no files)`)
+    }
+    if (build !== null && (build.transformers.set > 0 || build.transformers.add > 1)) {
+      lines.push(
+        `${p}: warning: the bundle calls setCustomSourceTransformer or addCustomSourceTransformer outside react-native-torq. A transformer that answers before Torq's hides the files an update ships; the app reports "assets:resolver" when that happens.`,
+      )
+    }
+  }
+  if (built.some((item) => item.platform === 'ios') && (await usesAssetCatalog(root))) {
+    lines.push(
+      'ios: note: RCTUseAssetCatalog is on, so the app holds its images in an asset catalog, not as files. A device cannot tell which listed images its build holds, so it refuses the first release that lists files, and each device needs every file once the update can ship them.',
+    )
+  }
+  if (config.server) {
+    const hasList = built.some((item) => item.assets !== null)
+    for (const line of await assetServerLines(ctx, config.server, hasList)) {
+      lines.push(line)
+      if (line.startsWith('problem: ')) {
+        const problem = line.slice('problem: '.length)
+        for (const item of built) if (item.assets !== null) item.rn?.problems.push(problem)
+      }
+    }
+  }
+  return lines
+}
+
+/** The refusals of section 7, before anything is uploaded or signed. Only a release that lists files meets them. */
+async function assetGates(ctx: Context, config: TorqConfig, built: Built[]): Promise<void> {
+  const listed = built.filter((item): item is Built & { assets: CollectedAssets } => item.assets !== null)
+  if (listed.length === 0) return
+  await requireAssetServer(ctx, config.server as string)
+  const problems = listed.flatMap((item) => assetProblems(item.assets).map((problem) => `${item.platform}: ${problem}`))
+  if (problems.length > 0) throw new CliError(problems.join('\n'))
+  if (!config.console) throw new CliError(NO_CONSOLE_FOR_ASSETS)
+}
+
+/**
+ * Stores the list: `missing` for the report, then `PUT ?kind=list`. Its 201 or 200 is the proof the list is stored.
+ * Returns the report line. Each call retries a network error or a 5xx twice (`retryUpload`).
+ */
+async function uploadAssets(api: AssetsApi, item: Built & { assets: CollectedAssets }): Promise<string> {
+  const { assets } = item
+  try {
+    const missing = await retryUpload(() => api.missing([assets.sha256]))
+    const answer = await retryUpload(() => api.putList(assets.sha256, assets.bytes), {
+      retryOn: (error) => error instanceof HttpError && error.status === 400 && error.code === 'hash_mismatch',
+    })
+    const stored =
+      missing.includes(assets.sha256) && answer.stored ? 'Uploaded the list' : 'The list was already stored'
+    return `${item.platform}: Assets: ${assets.list.files.length} files, ${sizeText(assets.totalBytes)}, all from the app binary. ${stored}.`
+  } catch (error) {
+    throw translateAssetError(error)
+  }
+}
+
 /** The `doctor` lines that belong to the project, not a platform: the setup, the first import and the settings. */
 async function rnSetupLines(
   root: string,
@@ -1208,6 +1328,7 @@ async function rnSetupLines(
   const warnings: string[] = []
   if (built.some((item) => item.platform === 'ios')) warnings.push(...(await podfileLockWarning(root)))
   warnings.push(...(await setupWarnings(root, expo)))
+  if (built.some((item) => item.platform === 'android')) warnings.push(...(await gradleWarning(root)))
   const entries = new Set<string>()
   for (const item of built) {
     entries.add(await deps.entry({ root, platform: item.platform, expo, settings: config.bundle?.[item.platform] }))
@@ -1279,6 +1400,7 @@ async function publishRun(
   let binaries: BinariesApi | null = null
   let ramps: RampApi | null = null
   let maps: ConsoleApi | null = null
+  let assetsApi: AssetsApi | null = null
   if (config.server) {
     try {
       const token = await readCredential(root, ctx)
@@ -1286,6 +1408,7 @@ async function publishRun(
       if (config.console) binaries = new BinariesApi(config.console, token, ctx.fetch)
       if (config.console) ramps = new RampApi(config.console, token, ctx.fetch)
       if (config.console) maps = new ConsoleApi(config.console, token, ctx.fetch)
+      if (config.console) assetsApi = new AssetsApi(config.console, token, ctx.fetch)
     } catch (error) {
       if (!options.dryRun) throw error
     }
@@ -1332,6 +1455,11 @@ async function publishRun(
     if (config.server && built.some((item) => item.requires.reportsFrames)) {
       const problem = await errorsServerProblem(ctx, config.server).catch(() => null)
       if (problem !== null) ctx.out(`warning: ${problem}`)
+    }
+    if (rn !== null) {
+      for (const line of await assetDoctorLines(ctx, root, config, built)) ctx.out(line)
+    } else if (config.server) {
+      for (const line of await assetServerLines(ctx, config.server, false)) ctx.out(line)
     }
     if (rn !== null) {
       for (const line of await rnSetupLines(root, rn.expo, built, config, rn.deps)) ctx.out(line)
@@ -1397,6 +1525,9 @@ async function publishRun(
     await refuseOldErrorsServer(ctx, config.server as string)
   }
 
+  // A list that ships checks the server, the keys, the count and the console before anything is uploaded or signed.
+  await assetGates(ctx, config, built)
+
   // The maps go up before any release exists (step 8a), so `--require-source-map` can stop with nothing published.
   await storeMaps(root, ctx, options, built, maps)
 
@@ -1414,6 +1545,9 @@ async function publishRun(
     const text = canonicalManifest(manifest)
     parseManifest(text)
     const signature = await signManifest(text, privatePem as string)
+    // The list is stored before the release that names it, so a device that is offered the release can read it.
+    if (item.assets !== null)
+      ctx.out(await uploadAssets(assetsApi as AssetsApi, item as Built & { assets: CollectedAssets }))
     let created: Release
     try {
       created = await (api as AdminApi).createRelease({
@@ -1424,8 +1558,8 @@ async function publishRun(
         stopped: options.stopped,
       })
     } catch (error) {
-      if (options.critical && isUnknownCriticalField(error)) throw new CliError(TOO_OLD_FOR_CRITICAL)
-      throw error
+      if (options.critical && isUnknownManifestField(error, 'critical')) throw new CliError(TOO_OLD_FOR_CRITICAL)
+      throw translateAssetError(error)
     }
     // A server older than 0.4 sends no label, so the line is the one it always was.
     const label = (created as { label?: unknown }).label

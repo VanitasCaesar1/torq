@@ -1,6 +1,8 @@
+import com.margelo.nitro.torq.TorqAssets
 import com.margelo.nitro.torq.TorqBinary
 import com.margelo.nitro.torq.TorqConfig
 import com.margelo.nitro.torq.TorqEnvironment
+import com.margelo.nitro.torq.TorqFetched
 import com.margelo.nitro.torq.TorqLaunchRule
 import com.margelo.nitro.torq.TorqStore
 import com.margelo.nitro.torq.TorqVerify
@@ -34,6 +36,8 @@ class VectorTests {
   @Test fun operationVectors() = run("operations")
 
   @Test fun stageUpdateVectors() = run("stage-update")
+
+  @Test fun assetFetchVectors() = run("asset-fetch")
 
   @Test fun announcementVectors() = run("announcements")
 
@@ -94,6 +98,20 @@ class VectorTests {
         update.parentFile.mkdirs()
         update.writeText("x")
       }
+      case.optJSONObject("preFiles")?.let { written ->
+        for (path in written.keySet()) {
+          val file = File(directory, path)
+          file.parentFile.mkdirs()
+          file.writeText(written.getString(path))
+        }
+      }
+      case.optJSONObject("assetFiles")?.let { written ->
+        for (assetName in written.keySet()) {
+          val file = File(directory, "assets/$assetName")
+          file.parentFile.mkdirs()
+          file.writeBytes(Base64.getDecoder().decode(written.getString(assetName)))
+        }
+      }
       case.optJSONObject("feedbackFiles")?.let { written ->
         for (path in written.keySet()) {
           val file = File(directory, path)
@@ -121,6 +139,40 @@ class VectorTests {
       var counter = 0
       var failSaves = false
       val nowMs = if (case.has("nowMs")) case.getLong("nowMs") else defaults.getLong("nowMs")
+      // The binary's held files, and the fake server: a path maps to a response, or to responses used in turn.
+      val held = case.optJSONObject("binaryHeld") ?: JSONObject()
+      val served = HashMap<String, Any>()
+      case.optJSONObject("server")?.let { table -> for (path in table.keySet()) served[path] = table.get(path) }
+      val requests = ArrayList<String>()
+      val fetchObject = { url: String ->
+        val path = java.net.URI(url).path
+        requests.add(path)
+        var response = served[path]
+        if (response is JSONArray) {
+          val turns = response
+          response = if (turns.length() > 0) turns.get(0) else null
+          served[path] = JSONArray((1 until turns.length()).map { turns.get(it) })
+        }
+        if (response !is JSONObject) {
+          TorqFetched(404, { null }, {})
+        } else {
+          if (response.optBoolean("network", false)) throw IOException("offline")
+          var data = Base64.getDecoder().decode(response.optString("bodyBase64", ""))
+          // The body arrives in two pieces, as a real one does.
+          TorqFetched(
+            response.getInt("status"),
+            {
+              if (data.isEmpty()) null
+              else {
+                val piece = data.copyOfRange(0, maxOf(1, data.size / 2))
+                data = data.copyOfRange(piece.size, data.size)
+                piece
+              }
+            },
+            {},
+          )
+        }
+      }
       val newStore = {
         TorqStore(
           TorqEnvironment(
@@ -140,6 +192,8 @@ class VectorTests {
               if (failSaves) throw IOException("disk full")
               writeAtomicallyDefault(file, bytes)
             },
+            binaryHas = { key, sha256 -> held.optString(key, "") == sha256 },
+            fetchObject = fetchObject,
           ),
         )
       }
@@ -190,6 +244,20 @@ class VectorTests {
         for (path in files.keySet()) {
           val file = File(directory, path)
           assertEquals("$name: $path", files.getString(path), if (file.isFile) file.readText() else null)
+        }
+      }
+      expected.optJSONArray("assetFiles")?.let { names ->
+        val wanted = (0 until names.length()).map { names.getString(it) }.sorted()
+        assertEquals("$name: asset store", wanted, File(directory, "assets").list().orEmpty().sorted())
+      }
+      expected.optJSONArray("requests")?.let { paths ->
+        assertEquals("$name: requests", (0 until paths.length()).map { paths.getString(it) }, requests)
+      }
+      expected.optJSONObject("placements")?.let { records ->
+        for (id in records.keySet()) {
+          val file = File(directory, "updates/$id/.torq-assets.json")
+          if (records.isNull(id)) assertFalse("$name: no placement record for $id", file.exists())
+          else assertEquals("$name: placement record of $id", plain(records.getJSONObject(id)), plain(JSONObject(file.readText())))
         }
       }
       // Staging writes through a temp file and a rename: nothing is left behind.
@@ -245,6 +313,9 @@ class VectorTests {
           step.getString("manifest"), step.getString("signature"), Base64.getDecoder().decode(step.getString("bundleBase64")),
           step.getString("frameworkId"),
         )
+      "fetchAssets" ->
+        return TorqAssets.fetch(store, step.getString("manifest"), step.getString("signature"), step.getString("frameworkId"))
+      "removeAsset" -> File(store.assetsDirectory, step.getString("name")).delete()
       else -> error("unknown op $op")
     }
     return null
@@ -351,5 +422,119 @@ class SigningVectorTests {
       mapOf("a1b2c3d4" to "AAA=", "e5f6a7b8" to "BBB="),
       TorqVerify.parsePublicKeys(listOf("a1b2c3d4:AAA=", "bad", "e5f6a7b8: BBB=")),
     )
+  }
+}
+
+/** The asset list rules, against the vectors `torq-protocol`'s `parseAssetList` is tested with (the `device` column). */
+class AssetListVectorTests {
+  @Test
+  fun sharedAssetListVectors() {
+    val vectors = JSONObject(File(System.getProperty("torq.assetListVectors")).readText()).getJSONArray("vectors")
+    assertTrue(vectors.length() >= 50)
+    for (i in 0 until vectors.length()) {
+      val vector = vectors.getJSONObject(i)
+      val parsed = TorqAssets.parseList(vector.getString("list").toByteArray())
+      assertEquals(vector.getString("name"), vector.getString("device") == "ok", parsed != null)
+    }
+  }
+}
+
+/** `loadedAssets()` and the process-wide lock of `TorqAssets.fetch`. */
+class AssetStoreTests {
+  private val updateId = "0193a5c0-0000-7000-8000-000000000001"
+
+  private fun makeStore(directory: File, current: Boolean, onStoreThread: ((() -> Unit) -> Unit)? = null): TorqStore {
+    directory.mkdirs()
+    if (current) {
+      File(directory, "state.json").writeText(
+        JSONObject(
+            mapOf(
+              "v" to 1, "installId" to "install-1", "binaryKey" to "1.0.0/1/100", "binaryFrameworkId" to JSONObject.NULL,
+              "current" to JSONObject(mapOf("id" to updateId, "frameworkId" to "a".repeat(64), "confirmed" to true, "attempts" to 0)),
+              "previous" to JSONObject.NULL, "pending" to JSONObject.NULL, "failed" to JSONArray(), "rejected" to JSONArray(),
+              "events" to JSONArray(), "lastActiveDay" to JSONObject.NULL,
+            ),
+          )
+          .toString(),
+      )
+    }
+    val config =
+      TorqConfig("https://torq.example.workers.dev", "my-app", "production", "android", "1.0.0", emptyList())
+    val environment =
+      TorqEnvironment(
+        directory = directory, config = config, binaryKey = "1.0.0/1/100", embeddedBytecodeVersion = { 96 },
+        hasFont = { false }, today = { "2026-12-03" }, newUUID = { java.util.UUID.randomUUID().toString() },
+        nowMs = { 1_796_292_000_000 }, framework = "react-native",
+        onStoreThread = onStoreThread ?: { block -> block() },
+      )
+    return TorqStore(environment).also { it.beginLaunch() }
+  }
+
+  @Test
+  fun loadedAssetsIsEmptyForTheEmbeddedBundleAndForAReleaseWithNoList() {
+    val directory = Files.createTempDirectory("torq-").toFile()
+    try {
+      assertEquals("", makeStore(directory, current = false).loadedAssets())
+      val store = makeStore(directory, current = true)
+      assertEquals(updateId, store.loaded)
+      assertEquals("", store.loadedAssets())
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun loadedAssetsIsThePlacementRecord() {
+    val directory = Files.createTempDirectory("torq-").toFile()
+    try {
+      val store = makeStore(directory, current = true)
+      val folder = File(directory, "updates/$updateId")
+      folder.mkdirs()
+      val file = "d".repeat(64) + ".png"
+      File(folder, ".torq-assets.json").writeText("""{"v":1,"list":"${"c".repeat(64)}","placed":{"assets/a.png":"$file"}}""")
+      val answer = JSONObject(store.loadedAssets())
+      assertEquals(1, answer.getInt("v"))
+      assertEquals("file://" + File(directory, "assets").absolutePath + "/", answer.getString("storeUrl"))
+      assertTrue(answer.isNull("binaryDir"))
+      assertEquals(mapOf("assets/a.png" to file), plain(answer.getJSONObject("placed")))
+      // A record that cannot be read is no placement.
+      File(folder, ".torq-assets.json").writeText("not json")
+      assertEquals("", store.loadedAssets())
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun twoFetchesFromTwoThreadsRunOneAfterTheOther() {
+    val directory = Files.createTempDirectory("torq-").toFile()
+    try {
+      val log = java.util.Collections.synchronizedList(ArrayList<String>())
+      // Every store step records its thread and waits, so a second fetch that did not wait would interleave.
+      val store =
+        makeStore(directory, current = false) { block ->
+          log.add(Thread.currentThread().name)
+          Thread.sleep(150)
+          block()
+        }
+      val threads =
+        listOf("one", "two").map { label ->
+          Thread(
+            {
+              // A manifest that does not parse: the call asks the store twice (the offer, then `endFetching`).
+              assertEquals("invalid", TorqAssets.fetch(store, "nope", "", ""))
+            },
+            label,
+          )
+        }
+      threads.forEach { it.start() }
+      threads.forEach { it.join() }
+      assertEquals(4, log.size)
+      assertEquals(log[0], log[1])
+      assertEquals(log[2], log[3])
+      assertTrue(log[0] != log[2])
+    } finally {
+      directory.deleteRecursively()
+    }
   }
 }

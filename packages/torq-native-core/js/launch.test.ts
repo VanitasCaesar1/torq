@@ -25,6 +25,7 @@ import {
   reply,
   statefulNative,
   update,
+  withInstallReport,
   type FakeNative,
 } from './fakes'
 
@@ -1509,5 +1510,183 @@ describe('labels in the launch answer', () => {
       currentLabel: 12,
       currentUpdateId: RUNNING,
     })
+  })
+})
+
+describe('the asset download step', () => {
+  const LIST = { sha256: 'c'.repeat(64), size: 120 }
+  const withAssets = () => manifestText({ assets: LIST })
+
+  /** A native module whose `fetchAssets` answers `answer` (or throws or rejects). */
+  function assetNative(answer: string | Error) {
+    const native = withInstallReport(fakeNative())
+    native.fetchAssets = async (...args: [string, string, string]) => {
+      native.calls.push({ name: 'fetchAssets', args })
+      if (answer instanceof Error) throw answer
+      return answer
+    }
+    return native
+  }
+  const install = (native: ReturnType<typeof withInstallReport>) => JSON.parse(native.storedReport).install
+
+  test("'' goes on to download the bundle, after fetchAssets and before stageUpdate", async () => {
+    const native = assetNative('')
+    const manifest = withAssets()
+    const { options, sent } = launchHarness(native, [json(update(manifest)), bundle()])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged' })
+    expect(names(native).filter((name) => ['fetchAssets', 'stageUpdate'].includes(name))).toEqual([
+      'fetchAssets',
+      'stageUpdate',
+    ])
+    expect(native.calls.find((call) => call.name === 'fetchAssets')?.args).toEqual([manifest, 'sig', FRAMEWORK_ID])
+    expect(sent).toHaveLength(2)
+  })
+
+  const rows: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ['hash', { kind: 'failed', detail: 'assets:hash' }, { outcome: 'failed', step: 'verify', code: 'hash' }],
+    ['missing', { kind: 'network', status: 404 }, { outcome: 'failed', step: 'download', code: 'server' }],
+    ['server', { kind: 'network' }, { outcome: 'failed', step: 'download', code: 'server' }],
+    ['network', { kind: 'network' }, { outcome: 'failed', step: 'download', code: 'network' }],
+    ['storage', { kind: 'failed', detail: 'assets:storage' }, { outcome: 'failed', step: 'stage', code: 'storage' }],
+    ['invalid', { kind: 'failed', detail: 'assets:invalid' }, { outcome: 'failed', step: 'verify', code: 'invalid' }],
+    [
+      'signature',
+      { kind: 'failed', detail: 'assets:signature' },
+      { outcome: 'failed', step: 'verify', code: 'signature' },
+    ],
+    [
+      'incompatible',
+      { kind: 'failed', detail: 'assets:incompatible' },
+      { outcome: 'failed', step: 'verify', code: 'incompatible' },
+    ],
+    [
+      'failed_before',
+      { kind: 'failed', detail: 'assets:failed_before' },
+      { outcome: 'failed', step: 'verify', code: 'failed_before' },
+    ],
+    ['throws', { kind: 'failed', detail: 'assets:threw' }, { outcome: 'failed', step: 'download', code: 'unknown' }],
+  ]
+  for (const [answer, outcome, report] of rows) {
+    test(`${answer} ends the check as ${JSON.stringify(outcome)} and downloads and stages nothing`, async () => {
+      const native = assetNative(answer === 'throws' ? new Error('native') : answer)
+      const { options, sent } = launchHarness(native, [json(update(withAssets()))])
+      expect(await runLaunchCheck(options)).toMatchObject(outcome)
+      expect(sent).toHaveLength(1)
+      expect(names(native)).not.toContain('stageUpdate')
+      expect(install(native)).toEqual(report)
+    })
+  }
+
+  test('a promise that rejects is assets:threw', async () => {
+    const native = assetNative(new Error('rejected'))
+    const { options } = launchHarness(native, [json(update(withAssets()))])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'failed', detail: 'assets:threw' })
+  })
+
+  test('an answer nobody knows is assets:threw too', async () => {
+    const native = assetNative('something_new')
+    const { options } = launchHarness(native, [json(update(withAssets()))])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'failed', detail: 'assets:threw' })
+  })
+
+  test('a manifest without assets never calls fetchAssets', async () => {
+    const native = assetNative('hash')
+    const { options } = launchHarness(native, [json(update(manifestText())), bundle()])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged' })
+    expect(names(native)).not.toContain('fetchAssets')
+  })
+
+  test('a native module without fetchAssets skips the step and stages as before', async () => {
+    const native = fakeNative()
+    const { options } = launchHarness(native, [json(update(withAssets())), bundle()])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged' })
+    expect(names(native)).toContain('stageUpdate')
+  })
+
+  test('a native module whose property access throws skips the step', async () => {
+    const native = fakeNative()
+    Object.defineProperty(native, 'fetchAssets', {
+      get() {
+        throw new Error('no such method')
+      },
+    })
+    const { options } = launchHarness(native, [json(update(withAssets())), bundle()])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged' })
+  })
+
+  test('an incompatible release is refused before any download, so fetchAssets never runs', async () => {
+    const native = assetNative('')
+    const manifest = manifestText({ assets: LIST, frameworkId: 'b'.repeat(64) })
+    const { options } = launchHarness(native, [json(update(manifest))])
+    await runLaunchCheck(options)
+    expect(names(native)).not.toContain('fetchAssets')
+  })
+
+  test('the running release offered again does not download its assets', async () => {
+    const id = '22222222-2222-4222-8222-222222222222'
+    const native = assetNative('hash')
+    native.state.current = { id, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 }
+    const { options } = launchHarness(native, [json(update(manifestText({ id, assets: LIST })))])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'sameAsRunning' })
+    expect(names(native)).not.toContain('fetchAssets')
+  })
+})
+
+describe('the asset self-check reason', () => {
+  const events = (native: FakeNative) =>
+    native.calls.filter((call) => call.name === 'reportEvent').map((call) => JSON.parse(call.args[0] as string))
+
+  test('is sent once, after markHealthy, as a js_error event with that reason', () => {
+    const native = fakeNative()
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    gate.reportWhenHealthy('assets:resolver')
+    expect(events(native)).toEqual([])
+    timers[0]?.callback()
+    expect(names(native)).toEqual(['markHealthy', 'reportEvent'])
+    expect(events(native)).toEqual([{ event: 'js_error', reason: 'assets:resolver' }])
+    gate.reportWhenHealthy('assets:resolver')
+    expect(events(native)).toHaveLength(1)
+  })
+
+  test('is sent at once when the bundle is already healthy', () => {
+    const native = fakeNative()
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    timers[0]?.callback()
+    gate.reportWhenHealthy('assets:resolver')
+    expect(events(native)).toEqual([{ event: 'js_error', reason: 'assets:resolver' }])
+  })
+
+  test('is never sent when the bundle fails its window, and never fails it', () => {
+    const native = fakeNative()
+    const { gate, reloads } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    gate.reportWhenHealthy('assets:resolver')
+    expect(names(native)).toEqual([])
+    gate.onError(new Error('boom'))
+    expect(names(native)).toEqual(['reportFailure', 'reload'])
+    expect(reloads()).toBe(1)
+  })
+
+  test('is not sent when markHealthy is refused', () => {
+    const native = fakeNative()
+    native.markHealthy = () => false
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    gate.reportWhenHealthy('assets:resolver')
+    timers[0]?.callback()
+    expect(events(native)).toEqual([])
+  })
+
+  test('a native module that throws on reportEvent changes nothing', () => {
+    const native = fakeNative()
+    native.reportEvent = () => {
+      throw new Error('native')
+    }
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    gate.reportWhenHealthy('assets:resolver')
+    expect(() => timers[0]?.callback()).not.toThrow()
   })
 })

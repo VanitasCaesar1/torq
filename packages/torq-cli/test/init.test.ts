@@ -6,7 +6,7 @@ import { keyIdOf, signManifest, verifyManifest } from 'torq-protocol'
 import { readPublicKeys } from '../src/config'
 import { runInit } from '../src/commands/init'
 import { keyIdOfPrivatePem } from '../src/keys'
-import { rnCheckPhaseScript, rnMainApplicationEdit, rnSceneDelegateEdit } from '../src/native-blocks'
+import { rnCheckPhaseScript, rnGradleLine, rnMainApplicationEdit, rnSceneDelegateEdit } from '../src/native-blocks'
 import { makeRepo, removeAll } from '../../torq-rn-fingerprint/test/repo.mjs'
 import { makeApp, makeContext } from './helpers'
 import { makeRnApp } from './rn-helpers'
@@ -113,6 +113,8 @@ describe('init in a React Native project', () => {
     expect(out).toContain(rnSceneDelegateEdit())
     expect(out).toContain('In android/app/src/main/java/com/helloworld/MainApplication.kt:')
     expect(out).toContain(rnMainApplicationEdit())
+    expect(out).toContain('In android/app/build.gradle')
+    expect(out).toContain(rnGradleLine())
     expect(out).toContain('"Torq: check identity resource"')
     expect(out).toContain(rnCheckPhaseScript())
     expect(await Bun.file(join(root, '.torq/private-key.pem')).exists()).toBe(true)

@@ -47,6 +47,7 @@ const MUST_HAVE: Record<string, string[]> = {
     'package/scripts/ExpoConfigLoader.js',
     'package/nitrogen/generated/shared/c++/HybridTorqSpec.hpp',
     'package/android/build.gradle',
+    'package/android/torq-assets.gradle',
     'package/android/src/main/cpp/cpp-adapter.cpp',
     'package/android/src/main/java/com/margelo/nitro/torq/reactnative/ReactNativeTorqPackage.kt',
     'package/android/src/main/java/com/margelo/nitro/torq/reactnative/HybridTorq.kt',

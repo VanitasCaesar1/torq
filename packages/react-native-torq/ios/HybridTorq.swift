@@ -26,6 +26,18 @@ final class HybridTorq: HybridTorqSpec {
       manifest: manifest, signature: signature, bundle: bundle.toData(copyIfNeeded: true), frameworkId: frameworkId)
   }
 
+  func fetchAssets(manifest: String, signature: String, frameworkId: String) throws -> Promise<String> {
+    // The download blocks its thread, so it runs on a background queue, never on JavaScript's or the store's.
+    let promise = Promise<String>()
+    DispatchQueue.global(qos: .utility).async {
+      promise.resolve(
+        withResult: TorqModuleAPI.fetchAssets(manifest: manifest, signature: signature, frameworkId: frameworkId))
+    }
+    return promise
+  }
+
+  func getLoadedAssets() throws -> String { TorqModuleAPI.loadedAssets() }
+
   func resetToEmbedded() throws { TorqModuleAPI.resetToEmbedded() }
 
   func newLaunchNonce() throws -> String {

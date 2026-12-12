@@ -12,6 +12,7 @@ import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
 import dalvik.annotation.optimization.FastNative
 import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.core.Promise
 import com.margelo.nitro.core.HybridObject
 
 /**
@@ -57,6 +58,14 @@ abstract class HybridTorqSpec: HybridObject() {
   @DoNotStrip
   @Keep
   abstract fun stageUpdate(manifest: String, signature: String, bundle: ArrayBuffer, frameworkId: String): String
+  
+  @DoNotStrip
+  @Keep
+  abstract fun fetchAssets(manifest: String, signature: String, frameworkId: String): Promise<String>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun getLoadedAssets(): String
   
   @DoNotStrip
   @Keep

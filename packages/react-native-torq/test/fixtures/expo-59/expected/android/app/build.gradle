@@ -1,0 +1,21 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+// @generated begin react-native-torq-assets - expo prebuild (DO NOT MODIFY) sync-6792fb1588d349c020e4f74df9c7af03897ef0d4
+// react-native-torq: asset index (update-assets.md)
+apply from: new File(["node", "--print", "require.resolve('react-native-torq/package.json')"].execute(null, rootDir).text.trim(), "../android/torq-assets.gradle")
+// @generated end react-native-torq-assets
+
+def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+
+react {
+    entryFile = file(["node", "-e", "require('expo/scripts/resolveAppEntry')", projectRoot, "android", "absolute"].execute(null, rootDir).text.trim())
+    autolinkLibrariesWithApp()
+}
+
+android {
+    namespace "com.helloworld"
+    defaultConfig {
+        applicationId "com.helloworld"
+    }
+}

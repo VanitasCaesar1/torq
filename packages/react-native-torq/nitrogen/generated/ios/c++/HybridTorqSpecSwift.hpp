@@ -19,6 +19,7 @@ namespace NitroModules { class ArrayBufferHolder; }
 #include <optional>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/ArrayBufferHolder.hpp>
+#include <NitroModules/Promise.hpp>
 #include <functional>
 
 #include "ReactNativeTorq-Swift-Cxx-Umbrella.hpp"
@@ -115,6 +116,22 @@ namespace margelo::nitro::torq::reactnative {
     }
     inline std::string stageUpdate(const std::string& manifest, const std::string& signature, const std::shared_ptr<ArrayBuffer>& bundle, const std::string& frameworkId) override {
       auto __result = _swiftPart.stageUpdate(manifest, signature, ArrayBufferHolder(bundle), frameworkId);
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<std::string>> fetchAssets(const std::string& manifest, const std::string& signature, const std::string& frameworkId) override {
+      auto __result = _swiftPart.fetchAssets(manifest, signature, frameworkId);
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::string getLoadedAssets() override {
+      auto __result = _swiftPart.getLoadedAssets();
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

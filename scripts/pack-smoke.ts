@@ -341,7 +341,10 @@ async function reactNativeApp(
     expo ? Array.isArray(initial.publicKeys) : initial.publicKeys === undefined,
     'publicKeys are written for Expo only',
   )
-  await writeFile(join(APP, 'torq.json'), `${JSON.stringify({ ...initial, server: local.url }, null, 2)}\n`)
+  await writeFile(
+    join(APP, 'torq.json'),
+    `${JSON.stringify({ ...initial, server: local.url, console: local.url }, null, 2)}\n`,
+  )
   const pin = await sh('torq pin is refused', [torq, 'pin'], { cwd: APP, env }).then(
     () => null,
     (error: Error) => error,
