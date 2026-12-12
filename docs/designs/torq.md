@@ -194,9 +194,16 @@ Amended by [guarded-rollouts.md](guarded-rollouts.md): a ramp is the unattended 
 *   **Given**: a new release.
 *   **When**: the developer runs `torq publish --rollout 10`, checks
     `torq insights`, then runs `torq rollout <id> --percent 100`; or runs
+    `torq publish --ramp 1,5,25,100 --dwell 2h` (or `torq rollout <id> --ramp ...`
+    on a live release) and lets the checks raise it; or runs
     `torq rollback` (or `torq rollback --embedded`).
 *   **Then**: about 10% of devices, chosen by a stable hash of their install id,
-    get the release; raising the percentage only adds devices; after
+    get the release; raising the percentage only adds devices; with a ramp, the
+    release is published at the first step and the 15-minute checks raise it to
+    the next step only while the step is healthy, hold it (pausing the release)
+    when a step fails, and never lower a percentage or roll back; `torq rollout
+    <id> --status` shows the step and why it has not moved, and
+    `torq rollout <id> --cancel-ramp` or `--resume-ramp` end or resume it; after
     `torq rollback`, devices go to the next older eligible release, or to the
     embedded bundle if there is none, on their next launch; after
     `torq rollback --embedded`, every device goes to the embedded bundle. A

@@ -12,6 +12,8 @@ export class HttpError extends CliError {
     readonly status: number,
     readonly code: string | null,
     message: string,
+    /** The server's own sentence, without the status and the code; null when the answer was not JSON. */
+    readonly detail: string | null = null,
   ) {
     super(message)
     this.name = 'HttpError'

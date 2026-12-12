@@ -1,0 +1,231 @@
+---
+title: Guarded rollouts
+description: "Publish with a ramp: the checks raise a release through steps such as 1%, 5%, 25% and 100% while it stays healthy, and hold it when a step fails."
+---
+
+A rollout you raise by hand needs a person at every step. A **ramp** is a plan stored with a release: a list of steps and the least time to spend on each. The checks that already run every 15 minutes on your console Worker (or on the Docker timer) raise the release to the next step only when the current step is healthy. When a step fails, they pause the release, hold the ramp, open one alert, and wait for a person.
+
+```sh
+bunx torq publish --platform ios --ramp 1,5,25,100 --dwell 2h
+bunx torq rollout v13 --platform ios --ramp 5,25,100 --dwell 6h   # on a live release
+```
+
+A ramp only ever raises a release. It never lowers a percentage, never stops a release and never rolls one back. It judges what devices report in the first seconds of a launch, and nothing else (see [What a ramp can't see](#what-a-ramp-cant-see)).
+
+A ramp needs a console in `torq.json` and a server at 0.5 or later: run `torq deploy` first. Nothing changes for a deployment that never starts a ramp.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| Step | One percentage of the ramp. The current step is numbered from 1 for people ("step 2 of 4"). |
+| Dwell | The least time a ramp stays on a step. One value for every step, in whole hours (`6h`) or days (`2d`), from 1 hour to 7 days. The default is 24 hours. |
+| Launch | A device reports `applied` once for a release, when the release first passes its 5-second health window there, and `failed` once, when it fails there. So launches count devices that ran the release, not app starts. Launches are `applied + failed`; failures are `failed`, without the `incompatible` reason. |
+| Step window | The launches the server received for the release since the current step started. |
+| Comparison release | The release's previous release: the newest older enabled release on the same app, platform, channel and framework id. It is the one the `regression` check and the console already compare with. |
+| Current ramp | A ramp that is `active` or `held`. There is at most one per app, platform, channel and framework id. |
+
+## Start a ramp
+
+### When you publish
+
+```sh
+bunx torq publish --platform ios --ramp 1,5,25,100 --dwell 2h
+```
+
+```text
+Published ios release v14 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 1%
+  ramp 1% → 5% → 25% → 100%, at least 2h a step; the checks move it on while it is healthy
+  failure caps at the end of each dwell: 5, 8, 40 (from about 16,000 active devices on this build)
+  warning: step 1% may wait: about 40 launches expected within 6h, it needs 50
+```
+
+The release is published at the first step's percentage, then the ramp is set. These are two requests on purpose: publishing is the same upload as ever, and the ramp lives on the console. If the second one fails, the release stays at its first step with no ramp, which is a normal and safe state, and the CLI prints the command that sets the ramp and exits 1:
+
+```text
+Published ios release v14 at 1%, but its ramp was not set (<server message>). Set it with: torq rollout v14 --platform ios --ramp 1,5,25,100 --dwell 2h
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--ramp <p1,p2,…>` | 2 to 10 steps, whole percents from 1 to 100, each above the one before. A trailing `%` is allowed. |
+| `--dwell <time>` | The dwell. `6h` or `2d`. `90m` and `1h30m` are refused: "Use whole hours, such as 2h." |
+| `--min-launches <n>` | The launches a step needs before it may move on, 20 or more. The default is the minimum of the `failure_rate` check in Settings → Checks (50). |
+| `--replace-ramp` | End the ramp that is running for this framework id, and start this one. See [Hotfixes](#hotfixes-framework-ids-and---replace-ramp). |
+
+`--ramp` cannot be combined with `--rollout` or `--stopped`, and `--dwell`, `--min-launches` and `--replace-ramp` need `--ramp`. All of these are usage errors (exit 1).
+
+`torq publish` checks in two stages, so a refusal never leaves something half uploaded. Before it builds, it needs the console and a server at schema 14 or later ("Ramps need the console. Run `torq deploy` first." and "This server is too old for ramps. Run `torq deploy` to upgrade it, then try again."). After the build, when it knows the bundle's framework id and before it uploads anything, it asks the console for the current ramp on that framework id.
+
+`torq publish --dry-run --ramp …` builds as a dry run does and prints the ramp it would start, and the current ramp it would refuse or replace when it can read the console. It writes nothing. Without a console it prints "ramp: not checked (no console in torq.json)". The caps and the forecast need the server, so a dry run says "caps and forecast: shown when the ramp starts".
+
+### On a release that is already live
+
+```sh
+bunx torq rollout v14 --platform ios --ramp 25,50,100 --dwell 6h
+```
+
+The release must be live or paused (a stopped release is refused: "A ramp needs a live or paused release. Re-enable it first."), and the last step must be above its current percentage. If the release is below the first step it is raised to it. Otherwise the current step is the highest step at or below the release's percentage, and nothing is raised. An arm of a running [experiment](/docs/experiments) can't ramp (`experiment_arm`).
+
+`torq rollout --ramp` on a release with an active ramp is an edit: the steps are always the whole plan, and any flag you leave out keeps the ramp's value. An edit of a held ramp is refused: "Resume or cancel the held ramp first."
+
+## How a step is judged
+
+The ramp check looks at the step window: what the server received since the step started. It counts events, not days, so the 14-day window of the other checks does not enter into it. Each run tests six gates, in this order. The first two hold the ramp. The other four make it wait.
+
+| Gate | The step passes when | If not |
+| --- | --- | --- |
+| Failure cap | Its failed launches are under the cap | Hold |
+| Failure rate | It has fewer launches than the minimum, or the lower end of its failure rate's 95% Wilson interval is at or under the threshold | Hold |
+| Regression | It does not fail more often than the comparison release by at least 1 percentage point | Wait |
+| Dwell | The dwell has passed since the step started, on the server's clock | Wait |
+| Launches | It has the minimum number of launches | Wait |
+| Point rate | Its failure rate is under the threshold | Wait |
+
+The threshold and the minimum launches are those of the `failure_rate` check in Settings → Checks (5% and 50 by default), read when the ramp starts; the ramp keeps the threshold for its life. The ramp's gates apply whether or not the `failure_rate` and `regression` checks are switched on.
+
+The failing gates come first on purpose: a step that is failing is held at once, not after its dwell. The point rate is a separate gate because the lower bound alone lets a release failing 6% of its first 50 launches move on when there is no comparison release.
+
+Worked numbers at the defaults, with no comparison release:
+
+| Step window | Failure rate | 95% interval | Result |
+| --- | --- | --- | --- |
+| 0 of 50 | 0.0% | 0.0 to 7.1% | may advance |
+| 2 of 50 | 4.0% | 1.1 to 13.5% | may advance |
+| 3 of 50 | 6.0% | 2.1 to 16.2% | waits (`rate_high`) |
+| 6 of 50 | 12.0% | 5.6 to 23.8% | hold |
+| 10 of 100 | 10.0% | 5.5 to 17.4% | hold |
+
+### The failure cap
+
+Forged healthy launches can dilute every rate, but they can never remove a real failure. So the cap counts only failures, and works out how many launches the step should have collected from numbers fixed before the ramp starts.
+
+When a ramp starts, the server freezes the **reference devices** `A`: the devices on this build that opened the app on the latest complete UTC day. A step that adds `x` points of share should collect about `A × x / 100` launches over a day. The cap at any moment is `max(5, ⌈3 × threshold × expected launches by now⌉)`, where the expected launches grow over the first day of the step. At the default 5% threshold that is 15% of the expected launches.
+
+At a 2-hour dwell, an app with 16,000 reference devices gets caps of 5, 8 and 40 for steps of 1%, 5% and 25%; one with 400,000 gets 50, 200 and 1,000. A release that fails on every device reaches its cap at its fifth failed launch, as long as its real launches arrive at no less than 15% of the rate expected. The CLI prints the caps when the ramp starts, and `torq rollout --status` shows the cap now and at the dwell's end.
+
+### The forecast
+
+When a ramp starts or is edited, Torq estimates each step's launches from the same reference devices, and warns about every step before the last that:
+
+- can't reach the minimum within three dwells ("Step 1% may wait: about 40 launches expected within 6h, it needs 50"), or
+- expects fewer than 5 launches within its dwell, so the failure cap can't act before it may move on, or
+- adds no devices, because the release is already at that percentage.
+
+A small app sees this at once, not after a day of "waiting for launches". The warning changes nothing; lower the minimum with `--min-launches` (20 is the floor), drop a small step, or raise by hand.
+
+### A few figures from the simulation
+
+The simulation drives the same code the checks run, with a steady launch rate for a day, a check every 15 minutes and 4,000 runs per cell. At the defaults it measured:
+
+- A release failing 2% or less advanced from a step in 97% of runs or more. A release failing 3% waited on `regression` against a 1% predecessor in about a third of large-step runs.
+- A release failing 10% was held in 79% (small step), 89% (mid step) and 100% (large step) of runs; one failing 25%, in 100%.
+- On a mid step flooded with ten forged healthy launches for every real one, a release failing 10% advanced in 69% of runs, one failing 15% in 32%, and one failing 25% in 2%. The cap is what holds those.
+
+## When a step fails
+
+A **hold** pauses the release, freezes the ramp, and opens one alert, `ramp_held`, in the same run. Devices that already run the release keep it; no new device gets it. For example:
+
+```text
+Ramp held at 1% (step 1 of 4): the failure rate on this step is at least 5.6%, above 5%. The release is paused.
+```
+
+The `failure_rate`, `regression` and `no_healthy_launches` checks keep their own alerts, so a bad first step can send those beside `ramp_held`. A hold sends one message per target, and again every 24 hours while the alert is open and not acknowledged.
+
+To leave the hold, choose one:
+
+```sh
+bunx torq rollout v14 --platform ios --resume-ramp   # the failures were a bad backend hour
+bunx torq rollback --platform ios --to v13           # the release is bad
+bunx torq rollout v14 --platform ios --cancel-ramp   # keep the release where it is, no ramp
+```
+
+`--resume-ramp` unpauses the release, makes the ramp active again, places it by the rule above, starts the step again and resolves the `ramp_held` alert. The dwell, the minimum launches and the cap count only what happens after a person looked. It is refused when the ramp is not held ("The ramp is not held."), and when the release was unpaused by hand ("The ramp ended when v14 was unpaused by hand.").
+
+## Why hasn't it moved?
+
+```sh
+bunx torq rollout v14 --platform ios --status
+```
+
+```text
+ios v14 (01JG8Q2M…): rollout 5%, live, ramp step 2 of 4
+  steps      1% → [5%] → 25% → 100%
+  dwell      2h, 1h 20m so far (14:30 UTC at the earliest)
+  this step  34 launches, 0 failed: rate 0.0% (0.0 to 10.2%), threshold 5%
+  failures   0, cap now 6 (8 at the dwell's end)
+  compared   v13: too few launches on this step to compare
+  waiting    for launches: 34 of 50 on this step
+  checked    14:15 UTC
+```
+
+The numbers are those of the last run, at most 15 minutes old. Every time a ramp does not move, it records why:
+
+| Reason | Kind | What it says |
+| --- | --- | --- |
+| `new` | wait | Waiting for the first check, within 15 minutes. |
+| `dwell` | wait | Waiting until 14:30: each step lasts at least 2 hours. |
+| `sample` | wait | Waiting for launches: 34 of 50 on this step. |
+| `rate_high` | wait | Waiting for the failure rate to fall under 5%: 6.0% on this step (3 of 50). |
+| `regression` | wait | This step fails more often than v13 (6.0% against 1.0%). Waiting until more launches clear it or a person acts: raise by hand or cancel. |
+| `paused` | wait | The release is paused. The ramp waits until it is unpaused. |
+| `failure_cap` | hold | Held at 25%: 40 failed launches on this step, three times the threshold of the 267 launches expected by now. |
+| `failure_rate` | hold | Held at 5%: the failure rate on this step is at least 5.6%, above 5%. |
+
+A ramp still on its step a day after its dwell ended, whatever it waits on, opens a `ramp_waiting` reminder in the inbox. It is not sent anywhere. An advance, a hold or the ramp's end resolves it after two clean runs. The `rollout_waiting` reminder skips a release that has a current ramp, because the ramp raises it.
+
+`--status --json` prints `{ release: { id, label, platform, channel, rolloutPercent, state }, ramp }`, where `ramp` is the console's ramp object or `null`. It exits 0 whatever the ramp's state. `torq releases` adds the ramp to its state column: `live, ramp 2/4`, `paused, ramp held`, `live, ramp done`. If the console can't be read, the column is as it was and one line says "ramps: not shown (console unreachable)".
+
+## Change the plan
+
+| You want to | Do this |
+| --- | --- |
+| Change the steps, the dwell or the minimum | `torq rollout v14 --platform ios --ramp 10,50,100 --dwell 6h`. An active ramp is edited, and flags you leave out keep their values. The current step keeps its count if the release stays on it. |
+| Stop the ramp and keep the release as it is | `--cancel-ramp`. The release keeps its percent and state. |
+| Move faster by hand | Raise the release: `torq rollout v14 --platform ios --percent 50`. An active ramp moves to the step the release now stands on and starts that step again. A raise to or past the last step finishes the ramp. A held ramp ignores a raise by hand until it is resumed. |
+| Stop the release | `torq rollout --stop` or any `torq rollback`. The next check ends the ramp as `stopped` and names who stopped it. |
+| Unpause a held release | The next check ends the ramp as `cancelled`: a live release the ramp can never move would be left behind. Use `--resume-ramp` instead. |
+
+Every change is an audit row: `ramp.started`, `ramp.edited`, `ramp.resumed`, `ramp.ended`, `ramp.moved`, `ramp.held` and `ramp.done`. The rows the ramp check writes, including its raises and pauses, are made by the actor `guard`.
+
+While a release is paused, a ramp waits. After you unpause it, the ramp counts on from where it was.
+
+## Hotfixes, framework ids and `--replace-ramp`
+
+Releases on one framework id overlap: a newer one at 25% takes about a quarter of the devices the older one would get. So two ramps there would steer each other's numbers, and there is at most one current ramp per app, platform, channel and framework id. A release for a new store build (another framework id) can ramp beside it, because the two reach different devices.
+
+The CLI learns the framework id when it builds the bundle, so it stops before it uploads anything:
+
+```text
+v14 is on a ramp for this framework id on ios/production (step 3 of 4, 25%). Add --replace-ramp to end it and start this one.
+```
+
+```sh
+bunx torq publish --platform ios --ramp 5,100 --dwell 1h --replace-ramp
+```
+
+With `--replace-ramp` the new release is published at its first step and its ramp starts. The old ramp ends with the cause `replaced`, and the old release stays at its percentage. The new ramp compares with the old release, its previous release. A plain `torq publish` without `--ramp` is never refused because of a ramp. A ramp also ends (`superseded`) when a newer release on the same framework id is live at 100%, since that release takes every device.
+
+## What a ramp can't see
+
+A device reports `failed` only when the update throws or dies within its 5-second health window, or fails to load. An update that crashes a minute into a session, breaks a screen or corrupts data passes every gate, and a ramp carries it to 100% on schedule. For a change beyond a small fix, give the ramp a long dwell, such as `--dwell 24h`, so that people and the `js_error` counts in [`torq insights`](/docs/insights) have a day to show a problem before the next step.
+
+## Check from CI
+
+A ramp needs no waiting command. A later job reads it:
+
+```sh
+bunx torq rollout v14 --platform ios --status --json
+bunx torq insights --release v14 --platform ios --fail-if 'failure-rate>5'
+```
+
+The first prints `ramp.state` and `ramp.reason`; a script fails the pipeline on `held`. The second exits 2 when the release's failure rate trips. See [Gate CI on update health](/docs/insights#gate-ci-on-update-health).
+
+## Limits
+
+- One current ramp per app, platform, channel and framework id; 2 to 10 steps; a dwell of 1 hour to 7 days; a minimum of 20 launches or more.
+- A step moves at most every 15 minutes, and only when the checks run. While the checks are down, ramps freeze: nothing advances, and a failing step is not held. The console's checks banner and `checks.lastOk` in `/v1/health` show it.
+- Counts are not authenticated. Forged healthy launches can carry a release that fails a few percent above the threshold along its schedule, never faster than its dwell. The failure cap is the defence against a release that fails on every device. Inflated active devices before a ramp starts raise its cap. See [Limitations](/docs/limitations).
+- A ramp sees only the launch window (see above).
+
+See also [Rollouts and rollbacks](/docs/rollouts-and-rollbacks#ramps), [Checks and notifications](/docs/checks-and-notifications#the-ramp-check) and the [CLI reference](/docs/cli-reference#torq-rollout).

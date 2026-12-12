@@ -27,6 +27,10 @@ bunx torq publish
 | `--channel <c>` | Channel to publish to. |
 | `--rollout <1-100>` | Start with a percentage of devices. See [Rollouts and rollbacks](/docs/rollouts-and-rollbacks). |
 | `--message <m>` | A note of up to 200 characters, shown in `torq releases`. |
+| `--ramp <p1,p2,…>` | Publish at the first step and let the checks raise the release step by step while it is healthy, such as `--ramp 1,5,25,100`. It cannot be combined with `--rollout` or `--stopped`. See [Guarded rollouts](/docs/guarded-rollouts). |
+| `--dwell <time>` | With `--ramp`: the least time a step lasts, in whole hours (`6h`) or days (`2d`), from 1 hour to 7 days. Default `24h`. |
+| `--min-launches <n>` | With `--ramp`: the launches a step needs before it may move on, 20 or more. |
+| `--replace-ramp` | With `--ramp`: end the ramp already running for this framework id on the channel, and start this one. Without it, a running ramp stops the publish before anything is uploaded. |
 | `--stopped` | Store the release switched off, offered to no device, so it can be an arm of an [experiment](/docs/experiments). It cannot be combined with `--rollout`. |
 | `--critical` | Mark the release as critical in its signed manifest, so the app can tell the person to restart. See [Critical releases](#critical-releases). |
 | `--force` | Publish even if no device has reported the framework id and no build is registered for it. No device gets such a release. It also skips the [ancestry check](#old-code-and-a-registered-build), and publishes when the console cannot be read. |

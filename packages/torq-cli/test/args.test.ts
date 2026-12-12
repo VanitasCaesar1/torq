@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { commandHelp, intOption, parseCommand, platformOption } from '../src/args'
 import { publishOptions } from '../src/commands/publish'
+import { runRollout } from '../src/commands/rollout'
 import { CliError } from '../src/errors'
+import { makeContext } from './helpers'
 
 describe('parseCommand', () => {
   test('publish flags', () => {
@@ -25,6 +27,7 @@ describe('parseCommand', () => {
       message: 'fix',
       critical: true,
       stopped: false,
+      ramp: null,
       force: true,
       dryRun: true,
       check: false,
@@ -84,5 +87,94 @@ describe('parseCommand', () => {
     expect(() => intOption('abc', 'rollout', 1, 100)).toThrow(CliError)
     expect(() => platformOption('windows', 'all')).toThrow(CliError)
     expect(() => publishOptions(parseCommand(['publish', '--message', 'x'.repeat(201)]) as never)).toThrow(/200/)
+  })
+})
+
+describe('ramp flags', () => {
+  const options = (argv: string[]) => publishOptions(parseCommand(argv) as never)
+  const rollout = async (argv: string[]) => {
+    const { ctx } = makeContext('/nonexistent')
+    return runRollout(ctx, parseCommand(argv) as never)
+  }
+
+  test('publish --ramp sets the first step as the rollout, and sends only what was typed', () => {
+    expect(options(['publish', '--ramp', '1,5,25,100'])).toMatchObject({
+      rollout: 1,
+      ramp: { steps: [1, 5, 25, 100], replace: false },
+    })
+    const full = options(['publish', '--ramp', '5%,100%', '--dwell', '2d', '--min-launches', '30', '--replace-ramp'])
+    expect(full.ramp).toEqual({ steps: [5, 100], dwellMinutes: 2880, minSample: 30, replace: true })
+    expect(options(['publish']).ramp).toBeNull()
+  })
+
+  test('publish: --ramp cannot go with --rollout or --stopped', () => {
+    expect(() => options(['publish', '--ramp', '1,100', '--rollout', '10'])).toThrow(
+      '--ramp cannot be used with --rollout',
+    )
+    expect(() => options(['publish', '--ramp', '1,100', '--stopped'])).toThrow('--ramp cannot be used with --stopped')
+  })
+
+  test('publish: --dwell, --min-launches and --replace-ramp need --ramp', () => {
+    expect(() => options(['publish', '--dwell', '2h'])).toThrow('--dwell needs --ramp')
+    expect(() => options(['publish', '--min-launches', '30'])).toThrow('--min-launches needs --ramp')
+    expect(() => options(['publish', '--replace-ramp'])).toThrow('--replace-ramp needs --ramp')
+  })
+
+  test('--dwell takes whole hours or days and refuses 90m and 1h30m', () => {
+    for (const bad of ['90m', '1h30m', '2', '1.5h', 'h']) {
+      expect(() => options(['publish', '--ramp', '1,100', '--dwell', bad])).toThrow(/Use whole hours, such as 2h/)
+    }
+    expect(() => options(['publish', '--ramp', '1,100', '--dwell', '0h'])).toThrow(/from 1h to 7d/)
+    expect(() => options(['publish', '--ramp', '1,100', '--dwell', '8d'])).toThrow(/from 1h to 7d/)
+    expect(options(['publish', '--ramp', '1,100', '--dwell', '168h']).ramp?.dwellMinutes).toBe(10080)
+  })
+
+  test("steps and --min-launches are checked with the server's words", () => {
+    expect(() => options(['publish', '--ramp', '5'])).toThrow('A ramp needs 2 to 10 steps, not 1.')
+    expect(() => options(['publish', '--ramp', '5,5'])).toThrow('Steps must rise')
+    expect(() => options(['publish', '--ramp', '1,101'])).toThrow('Each step must be a whole percent from 1 to 100.')
+    expect(() => options(['publish', '--ramp', 'a,b'])).toThrow('Steps must be whole percents')
+    expect(() => options(['publish', '--ramp', '1,100', '--min-launches', '19'])).toThrow(/--min-launches/)
+  })
+
+  test('rollout: the ramp flags are actions, and exactly one action is allowed', async () => {
+    const one = /give exactly one of/
+    await expect(rollout(['rollout', 'v1', '--ramp', '1,100', '--percent', '50'])).rejects.toThrow(one)
+    await expect(rollout(['rollout', 'v1', '--cancel-ramp', '--resume-ramp'])).rejects.toThrow(one)
+    await expect(rollout(['rollout', 'v1', '--status', '--pause'])).rejects.toThrow(one)
+    await expect(rollout(['rollout', 'v1'])).rejects.toThrow(one)
+  })
+
+  test('rollout: --dwell, --min-launches and --replace-ramp need --ramp; --json needs --status', async () => {
+    await expect(rollout(['rollout', 'v1', '--pause', '--dwell', '2h'])).rejects.toThrow('--dwell needs --ramp')
+    await expect(rollout(['rollout', 'v1', '--status', '--min-launches', '30'])).rejects.toThrow(
+      '--min-launches needs --ramp',
+    )
+    await expect(rollout(['rollout', 'v1', '--cancel-ramp', '--replace-ramp'])).rejects.toThrow(
+      '--replace-ramp needs --ramp',
+    )
+    await expect(rollout(['rollout', 'v1', '--pause', '--json'])).rejects.toThrow('--json needs --status')
+    await expect(rollout(['rollout', 'v1', '--ramp', '1,100', '--dwell', '90m'])).rejects.toThrow(
+      /Use whole hours, such as 2h/,
+    )
+  })
+
+  test('the help lists every ramp flag', () => {
+    const publish = commandHelp('publish')
+    for (const flag of ['--ramp <p1,p2,…>', '--dwell', '--min-launches', '--replace-ramp']) {
+      expect(publish).toContain(flag)
+    }
+    const help = commandHelp('rollout')
+    for (const flag of [
+      '--ramp',
+      '--dwell',
+      '--min-launches',
+      '--replace-ramp',
+      '--cancel-ramp',
+      '--resume-ramp',
+      '--status',
+    ]) {
+      expect(help).toContain(flag)
+    }
   })
 })

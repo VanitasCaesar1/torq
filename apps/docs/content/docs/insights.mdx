@@ -51,6 +51,8 @@ gate: ios v13 0193c2a0-7d3e-7c1a-9b0e-5f6a8d2c4e11: failure-rate>5 (measured 8.0
 
 The exit code is 0 when no condition is met, 2 when one is, and 1 for an error such as a condition that cannot be read. With `--json`, the output has a `gate` object with the `conditions`, `minLaunches`, `tripped` and, for each release, its `platform`, `releaseId`, `label` (null when the server sent none), `launches`, `status` (`ok`, `tripped` or `too_few_launches`) and the conditions that `tripped` with their measured `value`. Nothing is printed besides the JSON.
 
+To gate on a [ramp](/docs/guarded-rollouts), read the ramp's own state with `torq rollout v14 --platform ios --status --json`: `ramp.state` is `held` when a step failed. It exits 0 whatever the state, so the script decides. The ramp counts the launches since its step started, while `--fail-if` reads the window of `--days`, so a job can use both.
+
 `torq publish` has no `--json`. It prints `Published ios release v13 (<id>) on channel ...` for each platform, and a release id belongs to one platform. This GitHub Actions step publishes iOS and keeps the release id. The pattern reads the id from the parentheses of a 0.4 server's line and from the plain line of an older server:
 
 ```yaml

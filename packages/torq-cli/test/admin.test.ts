@@ -6,6 +6,7 @@ import { runReleases } from '../src/commands/releases'
 import { runRollback } from '../src/commands/rollback'
 import { runRollout } from '../src/commands/rollout'
 import { makeApp, makeContext } from './helpers'
+import { rampFixture } from './ramp-fixtures'
 
 interface Call {
   method: string
@@ -15,6 +16,10 @@ interface Call {
 const calls: Call[] = []
 let server: ReturnType<typeof Bun.serve>
 let root: string
+/** An app whose torq.json also names a console, which is the same fake server. */
+let consoleRoot: string
+/** What `GET /v1/dash/ramps` answers. */
+let rampsAnswer: () => Response = () => Response.json({ current: [], ramps: [] })
 
 interface ReleaseFixture {
   paused?: boolean
@@ -82,9 +87,21 @@ beforeAll(async () => {
       if (url.pathname === '/v1/admin/insights') {
         return Response.json({ rows: insightRows })
       }
+      if (url.pathname === '/v1/dash/ramps') return rampsAnswer()
       return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
     },
   })
+  consoleRoot = await makeApp()
+  await Bun.write(
+    join(consoleRoot, 'torq.json'),
+    JSON.stringify({
+      appId: 'myapp',
+      channel: 'production',
+      server: `http://localhost:${server.port}`,
+      console: `http://localhost:${server.port}`,
+      workerName: 'torq',
+    }),
+  )
   root = await makeApp()
   await Bun.write(
     join(root, 'torq.json'),
@@ -262,6 +279,117 @@ describe('releases and insights', () => {
       'v2 r2',
       'v1 r1',
     ])
+  })
+
+  describe('ramps in the state column', () => {
+    const consoleCalls = () => calls.filter((c) => c.path.startsWith('/v1/dash/'))
+    const stateOf = (table: string | undefined, id: string) =>
+      table
+        ?.split('\n')
+        .find((line) => line.split(/\s+/)[1] === id)
+        ?.split(/\s{2,}/)[5]
+
+    test('shows the step, a hold, and a finished ramp, from one read per platform', async () => {
+      rampsAnswer = () =>
+        Response.json({
+          current: [],
+          ramps: [
+            rampFixture({ releaseId: 'r2', step: 1, steps: [1, 5, 25, 100] }),
+            rampFixture({ releaseId: 'r1', state: 'held' }),
+            rampFixture({ releaseId: 'r3', state: 'done', step: 3 }),
+          ],
+        })
+      try {
+        calls.length = 0
+        const { ctx, lines } = makeContext(consoleRoot, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        expect(consoleCalls().map((c) => c.path)).toEqual([
+          '/v1/dash/ramps?appId=myapp&platform=ios&channel=production&releases=r3%2Cr2%2Cr1',
+        ])
+        expect(stateOf(lines[0], 'r2')).toBe('live, ramp 2/4')
+        expect(stateOf(lines[0], 'r1')).toBe('paused, ramp held')
+        expect(stateOf(lines[0], 'r3')).toBe('stopped, ramp done')
+        expect(lines).toHaveLength(1)
+      } finally {
+        rampsAnswer = () => Response.json({ current: [], ramps: [] })
+      }
+    })
+
+    test('an ended ramp adds nothing, and a critical release keeps its mark before the ramp', async () => {
+      listed = [release('r2', true, 2, { critical: true })]
+      rampsAnswer = () =>
+        Response.json({
+          current: [],
+          ramps: [rampFixture({ releaseId: 'r2', state: 'ended', endReason: 'cancelled' })],
+        })
+      try {
+        const { ctx, lines } = makeContext(consoleRoot, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        expect(stateOf(lines[0], 'r2')).toBe('live, critical')
+        rampsAnswer = () => Response.json({ current: [], ramps: [rampFixture({ releaseId: 'r2' })] })
+        const again = makeContext(consoleRoot, env)
+        await runReleases(again.ctx, parse(['releases', '--platform', 'ios']))
+        expect(stateOf(again.lines[0], 'r2')).toBe('live, critical, ramp 2/4')
+      } finally {
+        listed = defaultListed
+        rampsAnswer = () => Response.json({ current: [], ramps: [] })
+      }
+    })
+
+    test('a console that cannot be read leaves the column as it was and says so in one line', async () => {
+      rampsAnswer = () => Response.json({ error: 'internal', message: 'boom' }, { status: 500 })
+      try {
+        const { ctx, lines } = makeContext(consoleRoot, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        expect(stateOf(lines[0], 'r2')).toBe('live')
+        expect(lines[1]).toBe('ramps: not shown (console unreachable)')
+        expect(lines).toHaveLength(2)
+      } finally {
+        rampsAnswer = () => Response.json({ current: [], ramps: [] })
+      }
+    })
+
+    test('without a console in torq.json it prints no line and calls no console', async () => {
+      calls.length = 0
+      const { ctx, lines } = makeContext(root, env)
+      await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+      expect(consoleCalls()).toEqual([])
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).not.toContain('ramp')
+    })
+
+    test('a platform with no releases asks nothing', async () => {
+      listed = []
+      try {
+        calls.length = 0
+        const { ctx, lines } = makeContext(consoleRoot, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        expect(lines).toEqual(['No releases on channel production.'])
+        expect(consoleCalls()).toEqual([])
+      } finally {
+        listed = defaultListed
+      }
+    })
+  })
+
+  test('rollout: --percent, --pause and the other existing actions make no console call, even with a console', async () => {
+    const { ctx } = makeContext(consoleRoot, env)
+    calls.length = 0
+    await runRollout(ctx, parse(['rollout', 'r2', '--percent', '50']))
+    await runRollout(ctx, parse(['rollout', 'r2', '--pause']))
+    await runRollout(ctx, parse(['rollout', 'r2', '--unpause']))
+    await runRollout(ctx, parse(['rollout', 'r2', '--stop']))
+    await runRollout(ctx, parse(['rollout', 'r2', '--resume']))
+    expect(calls.every((c) => c.path.startsWith('/v1/admin/'))).toBe(true)
+    expect(calls).toHaveLength(5)
+  })
+
+  test('rollout --help lists the ramp actions', () => {
+    const help = commandHelp('rollout')
+    expect(help).toMatch(/--ramp <p1,p2,…>\s+start a ramp/)
+    expect(help).toMatch(/--cancel-ramp\s+end the ramp/)
+    expect(help).toMatch(/--resume-ramp\s+a held ramp/)
+    expect(help).toMatch(/--status\s+show the ramp/)
   })
 
   test('releases leaves the label empty for a server that sends none', async () => {
