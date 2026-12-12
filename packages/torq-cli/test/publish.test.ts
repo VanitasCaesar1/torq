@@ -2061,3 +2061,109 @@ describe('source maps at publish', () => {
     expect(compileOptions.every((c) => !c.sourceMap)).toBe(true)
   })
 })
+
+describe('a bundle that reports error frames (error-reports.md, CUJ 6)', () => {
+  /** The same build, with app code that holds `js_error@` as `errorFrames.ts` does. */
+  const framed: BuildDeps = {
+    ...deps,
+    split: async (request) => ({
+      ...(await deps.split(request)),
+      app: sampleAppCode(`const reason = "js_error@" + frames.join("."); NitroModules.getHybridClass("storage.MMKV")`),
+    }),
+  }
+  const reset = () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    mapUploads.length = 0
+    events.length = 0
+    mapAnswer = 'stored'
+    MAP_UPLOAD_WAIT.delaysMs = [0, 0]
+  }
+  const consoleApp = async (): Promise<string> => {
+    const dir = await makeApp({ name: 'MyApp', ios: { project: 'ios/Native.xcodeproj' } })
+    await Bun.write(join(dir, '.torq/private-key.pem'), await Bun.file(join(root, '.torq/private-key.pem')).text())
+    await Bun.write(join(dir, '.torq/public-key.txt'), await Bun.file(join(root, '.torq/public-key.txt')).text())
+    await Bun.write(
+      join(dir, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: `http://localhost:${server.port}`,
+        console: `http://localhost:${server.port}`,
+        workerName: 'torq',
+      }),
+    )
+    return dir
+  }
+
+  test('is refused on a server of schema 12, before the map upload and any release', async () => {
+    reset()
+    const dir = await consoleApp()
+    healthSchema = 12
+    const { ctx } = makeContext(dir, env)
+    await expect(runPublish(ctx, options(['publish']), framed)).rejects.toThrow(
+      'This bundle reports error positions, which this server (schema 12) would count as unknown failure reasons. Run `torq deploy` first, or publish with --force.',
+    )
+    expect(events).toEqual([])
+    expect(mapUploads).toEqual([])
+    expect(posted).toEqual([])
+  })
+
+  test('publishes with --force, and keeps `reportsFrames` out of the manifest', async () => {
+    reset()
+    const dir = await consoleApp()
+    healthSchema = 12
+    const { ctx } = makeContext(dir, env)
+    expect(await runPublish(ctx, options(['publish', '--force']), framed)).toBe(0)
+    expect(posted).toHaveLength(2)
+    for (const item of posted) {
+      expect(parseManifest(item.manifest).requires).toEqual({ classes: ['storage.MMKV'], images: [], fonts: [] })
+      expect(item.manifest).not.toContain('reportsFrames')
+    }
+  })
+
+  test('publishes on a server that has error groups (schema 16)', async () => {
+    reset()
+    const dir = await consoleApp()
+    healthSchema = 16
+    try {
+      const { ctx } = makeContext(dir, env)
+      expect(await runPublish(ctx, options(['publish']), framed)).toBe(0)
+      expect(posted).toHaveLength(2)
+    } finally {
+      healthSchema = 12
+    }
+  })
+
+  test('a bundle without frames publishes on schema 12 as before', async () => {
+    reset()
+    const dir = await consoleApp()
+    healthSchema = 12
+    const { ctx } = makeContext(dir, env)
+    expect(await runPublish(ctx, options(['publish']), deps)).toBe(0)
+    expect(posted).toHaveLength(2)
+  })
+
+  test('--dry-run and doctor print it as a warning and exit 0, and upload nothing', async () => {
+    reset()
+    const dir = await consoleApp()
+    healthSchema = 12
+    for (const argv of [['publish', '--dry-run'], ['doctor']]) {
+      const { ctx, lines } = makeContext(dir, env)
+      expect(await runPublish(ctx, options(argv), framed)).toBe(0)
+      expect(lines).toContain(
+        'warning: This bundle reports error positions, which this server (schema 12) would count as unknown failure reasons. Run `torq deploy` first, or publish with --force.',
+      )
+    }
+    healthSchema = 16
+    try {
+      const { ctx, lines } = makeContext(dir, env)
+      await runPublish(ctx, options(['publish', '--dry-run']), framed)
+      expect(lines.some((l) => l.startsWith('warning: This bundle reports error positions'))).toBe(false)
+    } finally {
+      healthSchema = 12
+    }
+    expect(posted).toEqual([])
+    expect(mapUploads).toEqual([])
+  })
+})

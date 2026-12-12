@@ -26,12 +26,14 @@ export const PROJECTS: Project[] = [
     appId: 'my-app',
     name: null,
     feedbackEnabled: true,
+    errorReports: true,
     channels: [channel('ios', 'production'), channel('ios', 'staging'), channel('android', 'production')],
   },
   {
     appId: 'field-app',
     name: 'Field app',
     feedbackEnabled: false,
+    errorReports: true,
     channels: [channel('ios', 'production'), channel('android', 'production')],
   },
 ]
@@ -42,6 +44,7 @@ export const SETTINGS: DashSettings = {
   emailFrom: null,
   feedbackDailyReports: 500,
   feedbackDailyBytes: 209_715_200,
+  errorDaily: 2000,
 }
 
 export interface Call {
@@ -132,7 +135,12 @@ export async function mockFeedbackSettings(
       project.name = name === null ? null : (name as string).trim()
     }
     if (typeof body.feedbackEnabled === 'boolean') project.feedbackEnabled = body.feedbackEnabled
-    const saved: ProjectResponse = { appId, name: project.name, feedbackEnabled: project.feedbackEnabled }
+    const saved: ProjectResponse = {
+      appId,
+      name: project.name,
+      feedbackEnabled: project.feedbackEnabled,
+      errorReports: project.errorReports,
+    }
     return route.fulfill(answer(saved))
   })
 

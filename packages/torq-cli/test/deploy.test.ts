@@ -169,6 +169,7 @@ test('deploy creates resources, deploys both Workers in order and prints both bl
       { name: 'FEEDBACK_INSTALL_LIMIT', namespace_id: '1002', simple: { limit: 5, period: 60 } },
       { name: 'FEEDBACK_IP_LIMIT', namespace_id: '1003', simple: { limit: 10, period: 60 } },
       { name: 'REPLIES_LIMIT', namespace_id: '1004', simple: { limit: 30, period: 60 } },
+      { name: 'ERRORS_IP_LIMIT', namespace_id: '1005', simple: { limit: 20, period: 60 } },
     ],
   })
   const consoleConfig = JSON.parse(await Bun.file(join(root, '.torq/console/wrangler.jsonc')).text())

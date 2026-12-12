@@ -17,6 +17,8 @@ export interface DeviceEnv extends Env, KeyEnv {
   FEEDBACK_IP_LIMIT: RateLimit
   /** 30 requests per 60 seconds per IP on `GET /v1/feedback/replies`. Namespace 1004. */
   REPLIES_LIMIT: RateLimit
+  /** 20 launch requests with error frames per 60 seconds per IP (IPv6: per /64). Namespace 1005. */
+  ERRORS_IP_LIMIT: RateLimit
 }
 
 /**

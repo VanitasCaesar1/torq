@@ -11,7 +11,7 @@ import { actorOf } from './permissions'
 const MAX_NAME_LENGTH = 60
 const MAX_EMAIL_LENGTH = 254
 
-const DEFAULTS = { retentionDays: 180, feedbackDailyReports: 500, feedbackDailyBytes: 209_715_200 }
+const DEFAULTS = { retentionDays: 180, feedbackDailyReports: 500, feedbackDailyBytes: 209_715_200, errorDaily: 2000 }
 
 /** The API's key, and the `settings.key` it is stored under. */
 const KEYS = [
@@ -20,12 +20,15 @@ const KEYS = [
   ['emailFrom', 'email_from'],
   ['feedbackDailyReports', 'feedback_daily_reports'],
   ['feedbackDailyBytes', 'feedback_daily_bytes'],
+  ['errorDaily', 'error_daily'],
 ] as const
 
 type Key = keyof DashSettings
 
 async function readSettings(env: DashContext['env'], url: URL): Promise<DashSettings> {
-  const { results } = await env.DB.prepare('SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?, ?)')
+  const { results } = await env.DB.prepare(
+    `SELECT key, value FROM settings WHERE key IN (${KEYS.map(() => '?').join(', ')})`,
+  )
     .bind(...KEYS.map(([, column]) => column))
     .all<{ key: string; value: string }>()
   const stored = new Map(results.map((row) => [row.key, row.value]))
@@ -40,6 +43,7 @@ async function readSettings(env: DashContext['env'], url: URL): Promise<DashSett
     emailFrom: stored.get('email_from') ?? null,
     feedbackDailyReports: whole('feedback_daily_reports', DEFAULTS.feedbackDailyReports),
     feedbackDailyBytes: whole('feedback_daily_bytes', DEFAULTS.feedbackDailyBytes),
+    errorDaily: whole('error_daily', DEFAULTS.errorDaily),
   }
 }
 
@@ -47,7 +51,16 @@ export async function getSettings({ env, url }: DashContext): Promise<Response> 
   return json(await readSettings(env, url))
 }
 
+/** The most `errorDaily` takes. 0 is allowed: it stops new error groups. */
+const MAX_ERROR_DAILY = 50_000
+
 function wholeNumber(key: string, value: unknown): number {
+  if (key === 'errorDaily') {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > MAX_ERROR_DAILY) {
+      throw new HttpError('invalid_request', `errorDaily must be a whole number from 0 to ${MAX_ERROR_DAILY}`)
+    }
+    return value
+  }
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
     throw new HttpError('invalid_request', `${key} must be a whole number, 1 or more`)
   }
