@@ -57,6 +57,7 @@ export function createTorqProvider(
       native: runtime.native,
       runningUpdateId: globalThis.__torqUpdateId,
       frameworkId: runtime.frameworkId(),
+      framework: runtime.framework,
       // The gate restarts at once: it knows the running update just failed. App code goes through `Torq.reload()`.
       reload: () => runtime.reloadNow(),
       schedule: (callback, ms) => setTimeout(callback, ms),
@@ -65,6 +66,8 @@ export function createTorqProvider(
       bundleFile: runtime.bundleFile(),
     })
     core.updateStore().setStarted(gate)
+    // React Native: a load that began without a screen got one, so the window that counts starts now.
+    runtime.onCounted?.(() => gate?.restart())
     runtime.installErrorCapture((error) => gate?.onError(error))
     setReportSink((error) => gate?.onError(error))
     return gate

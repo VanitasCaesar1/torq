@@ -342,6 +342,7 @@ export class Device {
       native,
       runningUpdateId: this.running,
       frameworkId: this.options.frameworkId,
+      framework: 'nitro-ui',
       reload: () => {
         reloadRequested = true
       },
@@ -421,6 +422,7 @@ export class Device {
     return {
       native: this.native(),
       frameworkId: this.options.frameworkId,
+      framework: 'nitro-ui',
       hasHybridClass: (key) => this.options.classes.includes(key),
       hasImage: (name) => this.options.images.includes(name),
       fetch: async (url, init) => {

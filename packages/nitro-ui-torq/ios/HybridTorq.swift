@@ -8,11 +8,11 @@ final class HybridTorq: HybridTorqSpec {
   }
 
   static func markHealthy(ranUpdateId: String?, frameworkId: String) throws {
-    MainActor.assumeIsolated { TorqRuntime.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId) }
+    MainActor.assumeIsolated { _ = TorqRuntime.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId) }
   }
 
   static func reportFailure(reason: String) throws {
-    MainActor.assumeIsolated { TorqRuntime.store?.reportFailure(reason: reason) }
+    MainActor.assumeIsolated { _ = TorqRuntime.store?.reportFailure(reason: reason) }
   }
 
   static func rejectUpdate(manifest: String, reason: String) throws {
