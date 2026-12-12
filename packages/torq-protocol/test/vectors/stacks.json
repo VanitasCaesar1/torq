@@ -1,0 +1,106 @@
+[
+  {
+    "name": "a Hermes error with bytecode frames",
+    "stack": "Error: empty cart\n    at subtotal (address at main.hbc:1:3930)\n    at checkout (address at main.hbc:1:3978)\n    at global (address at main.hbc:1:146)",
+    "lines": [
+      {
+        "text": "Error: empty cart"
+      },
+      {
+        "text": "    at subtotal (address at main.hbc:1:3930)",
+        "offset": 3930
+      },
+      {
+        "text": "    at checkout (address at main.hbc:1:3978)",
+        "offset": 3978
+      },
+      {
+        "text": "    at global (address at main.hbc:1:146)",
+        "offset": 146
+      }
+    ]
+  },
+  {
+    "name": "a frame with no function name, and a file with a scheme",
+    "stack": "TypeError: x is not a function\n    at anonymous (address at main.hbc:1:226)\n    at ./app.js (address at app:///main.hbc:1:916)",
+    "lines": [
+      {
+        "text": "TypeError: x is not a function"
+      },
+      {
+        "text": "    at anonymous (address at main.hbc:1:226)",
+        "offset": 226
+      },
+      {
+        "text": "    at ./app.js (address at app:///main.hbc:1:916)",
+        "offset": 916
+      }
+    ]
+  },
+  {
+    "name": "a frame in InternalBytecode.js passes through",
+    "stack": "    at apply (address at InternalBytecode.js:1:1156)\n    at n (address at main.hbc:1:200)",
+    "lines": [
+      {
+        "text": "    at apply (address at InternalBytecode.js:1:1156)"
+      },
+      {
+        "text": "    at n (address at main.hbc:1:200)",
+        "offset": 200
+      }
+    ]
+  },
+  {
+    "name": "a frame with a real position passes through",
+    "stack": "    at f (address at main.hbc:2:17)\n    at g (/app/main.js:12:5)\n    at native (native)",
+    "lines": [
+      {
+        "text": "    at f (address at main.hbc:2:17)"
+      },
+      {
+        "text": "    at g (/app/main.js:12:5)"
+      },
+      {
+        "text": "    at native (native)"
+      }
+    ]
+  },
+  {
+    "name": "a frame must end its line",
+    "stack": "at n (address at main.hbc:1:3217) while loading\nError at n (address at main.hbc:1:3217)",
+    "lines": [
+      {
+        "text": "at n (address at main.hbc:1:3217) while loading"
+      },
+      {
+        "text": "Error at n (address at main.hbc:1:3217)",
+        "offset": 3217
+      }
+    ]
+  },
+  {
+    "name": "a stack with Windows line endings",
+    "stack": "Error: boom\r\n    at n (address at main.hbc:1:171)\r\n",
+    "lines": [
+      {
+        "text": "Error: boom"
+      },
+      {
+        "text": "    at n (address at main.hbc:1:171)",
+        "offset": 171
+      },
+      {
+        "text": ""
+      }
+    ]
+  },
+  {
+    "name": "empty text",
+    "stack": "",
+    "lines": [
+      {
+        "text": ""
+      }
+    ]
+  }
+]

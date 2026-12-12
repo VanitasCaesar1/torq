@@ -158,7 +158,7 @@ function isUnknownCriticalField(error: unknown): boolean {
 type SourceMapMode = PublishOptions['sourceMap']
 
 /** The sizes the source-map lines print: 612 B, 48 KB, 1.3 MB. */
-function sizeText(bytes: number): string {
+export function sizeText(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`

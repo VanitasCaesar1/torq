@@ -24,6 +24,8 @@ import { publishOptions, runPublish } from './commands/publish'
 import { runReleases } from './commands/releases'
 import { runRollback } from './commands/rollback'
 import { runRollout } from './commands/rollout'
+import { runSourceMap } from './commands/source-map'
+import { runSymbolicate } from './commands/symbolicate'
 import type { Context } from './context'
 import { CliError } from './errors'
 
@@ -90,6 +92,11 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         break
       case 'insights':
         return await runInsights(ctx, parsed)
+      case 'symbolicate':
+        return await runSymbolicate(ctx, parsed)
+      case 'source-map':
+        await runSourceMap(ctx, parsed)
+        break
       case 'login':
         await runLogin(ctx, parsed, { open: deps.open })
         break
