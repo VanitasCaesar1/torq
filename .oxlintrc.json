@@ -1,7 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": { "correctness": "error" },
-  "ignorePatterns": ["docs/designs/dashboard-mockups/**", "packages/nitro-ui-torq/nitrogen/generated/**"],
+  "ignorePatterns": [
+    "docs/designs/dashboard-mockups/**",
+    "packages/nitro-ui-torq/nitrogen/generated/**",
+    "packages/torq-cli/test/fixtures/maps/app.js"
+  ],
   "rules": {
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",

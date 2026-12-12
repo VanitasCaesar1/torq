@@ -1,0 +1,75 @@
+---
+title: Errors and source maps
+description: "How torq publish builds a source map for each release, stores it on your own server, and what happens when the upload fails."
+---
+
+An update's bytecode has no file names. A stack frame from a device reads `address at main.hbc:1:3217`: the number is a position in the bytecode. A **source map** turns that number back into a file, a line and a column, such as `src/cart.ts:7:37`.
+
+`torq publish` builds that map for every release and stores it on your own server, next to the release. It never goes to the device and never to a service of ours.
+
+## What publish builds
+
+For each platform, `torq publish` makes one map from the app's own build and the Hermes compiler's map, and sends it before it creates the release:
+
+1. NitroUI's split is run as before. The CLI also takes the source map of the app's code out of it, without changing a byte of the bundle.
+2. `hermesc` compiles the bytecode with `-output-source-map`. The bytecode is identical with and without the flag, so the release's SHA-256 and its framework id are what they would be without a map.
+3. The two maps are composed into one, gzip-compressed, and kept in `.torq/maps/<release id>.map.gz`.
+4. The map is sent to your console with `PUT /v1/dash/releases/<release id>/source-map`, with its SHA-256, and the server checks the hash as it stores the map.
+5. The release is created as before.
+
+The output has one more line for each platform:
+
+```text
+ios: Source map: 2 KB stored
+```
+
+The map holds file paths relative to your app, function names and positions. It holds no source text, so reading it does not show your code. Paths in `node_modules` are kept the way they are (`node_modules/nitro-ui-glass/src/index.ts`). A template app's map is a few KB; larger apps are larger.
+
+`torq doctor` and `torq publish --dry-run` build the map and print `Source map: built, 2 KB`, and upload nothing. `torq publish --check` never builds one.
+
+## When the upload fails
+
+A fix must never wait on a map, so by default a failed upload does not stop the publish:
+
+- The CLI retries a network error or a 5xx answer twice, then goes on.
+- It prints why, and keeps the map:
+
+  ```text
+  ios: Source map: not stored (server answered 503 (unavailable: try later))
+    Store it later with: torq source-map upload --release 01a256e7-eafe-7742-9f54-9accb9e98d76 .torq/maps/01a256e7-eafe-7742-9f54-9accb9e98d76.map.gz
+  ```
+
+- The release is created, and the command exits 0.
+
+Because the map goes up before the release, a failed publish leaves nothing visible: the release id of a map whose release was never created is not used again, and nothing reads that map.
+
+If a lost map would be worse for you than a delayed release, add `--require-source-map`. The command then stops before it creates any release, exits 1, and keeps the maps it built.
+
+A map that cannot be built is reported the same way, with the reason (`NitroUI's split changed` means a NitroUI version Torq has not been checked against), and there is nothing to store later. A torq.json with no `console`, or a server older than 0.5 (the console answers 404), is a failed upload too.
+
+## Keep `.torq/maps/` in CI
+
+A map you do not store cannot be rebuilt later: the bytecode of a release is fixed, but the map belongs to the exact build that made it. In a CI job, keep `.torq/maps/` as a build artifact, so a map that failed to upload can be stored later with `torq source-map upload`, and one that was stored is still on hand.
+
+```yaml
+- run: bunx torq publish
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: torq-source-maps
+    path: .torq/maps/
+```
+
+`.torq/` is ignored by git. The folder holds maps only; your keys are in other files of `.torq/`, so upload this folder, not `.torq/` itself.
+
+## Choosing a mode
+
+| Flag | Effect |
+| --- | --- |
+| `--source-map paths` (default) | Build the map and store it: mappings, paths and names, no source text. |
+| `--source-map none` | Skip the map. Nothing is built or stored, and the output says `Source map: skipped (--source-map none)`. |
+| `--require-source-map` | Stop before creating any release when a map is not stored. It cannot be used with `--source-map none`. |
+
+## What it needs
+
+A server and console upgraded with `torq deploy`, a `console` address in `torq.json` (which `torq deploy` writes; on Docker it is the server's own address), and a credential with the `release.upload` permission. The map is limited to 25 MiB after compression.

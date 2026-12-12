@@ -17,8 +17,8 @@ const nitro = { cliDir: '/cli', bundlerDir: '/bundler', hermesDir: '/hermes', cl
 let bytecode: Uint8Array
 const deps: BuildDeps = {
   resolve: async () => nitro,
-  split: async () => sampleAppCode(),
-  compile: async () => new Uint8Array(bytecode) as Uint8Array<ArrayBuffer>,
+  split: async () => ({ app: sampleAppCode() }),
+  compile: async () => ({ bytecode: new Uint8Array(bytecode) as Uint8Array<ArrayBuffer> }),
 }
 const cliDeps: CliDeps = { ...realCliDeps, build: deps }
 

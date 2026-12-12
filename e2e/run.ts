@@ -2045,9 +2045,14 @@ async function rolloutScenario(platform: Platform, baseline: string): Promise<vo
         `actors: ${rows.map((r) => r.actor)}`,
       )
       // Oldest first: the publish at 10%, the raise to 50%, a stop and resume, the raise to 100%, then the pause checks.
-      // The refused lowering wrote nothing.
+      // The refused lowering wrote nothing. The real CLI also stores the release's source map before it creates the
+      // release (`release.source_map`, error-reports.md). The synthetic world publishes without one, so that row is
+      // left out.
       assertEqual(
-        rows.map((r) => r.line).reverse(),
+        rows
+          .map((r) => r.line)
+          .filter((line) => !line.startsWith('release.source_map '))
+          .reverse(),
         [
           'release.created {"percent":10}',
           'release.rollout {"from":10,"to":50}',
