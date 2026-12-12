@@ -884,7 +884,7 @@ describe('0013_binary_registration over the earlier migrations', () => {
 
   it('keeps the earlier rows and marks them launched', async () => {
     await oldInsert('1.0.0/1').run()
-    await migrateBefore()
+    await migrateBefore('0014')
     expect(await binaryOf('1.0.0/1')).toMatchObject({
       first_seen: '2026-11-01T00:00:00.000Z',
       min_seq: 4,
@@ -928,7 +928,87 @@ describe('0013_binary_registration over the earlier migrations', () => {
   })
 
   it('applies again with no effect', async () => {
-    await migrateBefore()
+    await migrateBefore('0014')
     expect(await binaryOf('1.0.0/1')).toMatchObject({ launched: 1, min_seq: 4 })
+  })
+})
+
+describe('0014_ramps over the earlier migrations', () => {
+  const ramp = (releaseId: string, framework: string, state: string) =>
+    db
+      .prepare(
+        `INSERT INTO ramps (release_id, app_id, platform, channel, framework_id, steps, step, dwell_minutes, threshold,
+           min_sample, reference_devices, state, step_started_at, step_from, base_applied, base_failed, op, created_by,
+           created_at)
+         VALUES (?, 'ramp-app', 'ios', 'production', ?, '[5,100]', 0, 60, 0.05, 50, 0, ?, '2026-12-01T00:00:00.000Z',
+           0, 0, 0, 'op', 'admin-token', '2026-12-01T00:00:00.000Z')`,
+      )
+      .bind(releaseId, framework, state)
+
+  const count = async (table: string) =>
+    (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n as number
+
+  it('keeps every earlier row and adds an empty ramps table', async () => {
+    await migrateBefore('0014')
+    expect(await tables()).not.toContain('ramps')
+    const before = { releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }
+    await migrateBefore()
+    expect(await tables()).toContain('ramps')
+    expect({ releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }).toEqual(
+      before,
+    )
+    expect(await count('ramps')).toBe(0)
+    expect((await columns('ramps')).map((c) => c.name)).toEqual([
+      'release_id',
+      'app_id',
+      'platform',
+      'channel',
+      'framework_id',
+      'steps',
+      'step',
+      'dwell_minutes',
+      'threshold',
+      'min_sample',
+      'reference_devices',
+      'state',
+      'step_started_at',
+      'step_from',
+      'base_applied',
+      'base_failed',
+      'reason',
+      'detail',
+      'checked_at',
+      'end_reason',
+      'op',
+      'created_by',
+      'created_at',
+      'ended_by',
+      'ended_at',
+    ])
+  })
+
+  it('refuses a second current ramp for one framework id', async () => {
+    await ramp('r1', 'f1', 'active').run()
+    await expect(ramp('r2', 'f1', 'active').run()).rejects.toThrow(/UNIQUE constraint failed: ramps\./)
+    await expect(ramp('r3', 'f1', 'held').run()).rejects.toThrow(/UNIQUE constraint failed: ramps\./)
+  })
+
+  it('allows a current ramp for another framework id, and any number of ended ones', async () => {
+    await ramp('r4', 'f2', 'active').run()
+    await ramp('r5', 'f1', 'ended').run()
+    await ramp('r6', 'f1', 'done').run()
+    await ramp('r7', 'f1', 'ended').run()
+    expect(await count('ramps')).toBe(5)
+  })
+
+  it('allows a new current ramp once the first has ended, and refuses an unknown state', async () => {
+    await db.prepare("UPDATE ramps SET state = 'ended' WHERE release_id = 'r1'").run()
+    await ramp('r8', 'f1', 'held').run()
+    await expect(ramp('r9', 'f3', 'paused').run()).rejects.toThrow(/CHECK constraint failed/)
+  })
+
+  it('applies again with no effect', async () => {
+    await migrateBefore()
+    expect(await count('ramps')).toBe(6)
   })
 })

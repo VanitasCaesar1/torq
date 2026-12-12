@@ -57,7 +57,7 @@ export function platformQuery(url: URL): Platform {
   return platform
 }
 
-function channelQuery(url: URL): Channel {
+export function channelQuery(url: URL): Channel {
   return { appId: requireQuery(url, 'appId'), platform: platformQuery(url), channel: requireQuery(url, 'channel') }
 }
 
@@ -142,12 +142,27 @@ export async function audit({ env, url }: DashContext): Promise<Response> {
 }
 
 /**
+ * A `ramps` row as one JSON object with the API's `Ramp` fields. `steps` and `detail` are stored as JSON text, so
+ * `json()` keeps them objects. The release reads join it, and so does `ramps.ts`, so there is one mapping.
+ */
+export const RAMP_JSON_SQL = (alias: string): string =>
+  `json_object('releaseId', ${alias}.release_id, 'appId', ${alias}.app_id, 'platform', ${alias}.platform,
+    'channel', ${alias}.channel, 'frameworkId', ${alias}.framework_id, 'steps', json(${alias}.steps),
+    'step', ${alias}.step, 'dwellMinutes', ${alias}.dwell_minutes, 'threshold', ${alias}.threshold,
+    'minSample', ${alias}.min_sample, 'referenceDevices', ${alias}.reference_devices, 'state', ${alias}.state,
+    'stepStartedAt', ${alias}.step_started_at, 'stepFrom', ${alias}.step_from, 'reason', ${alias}.reason,
+    'detail', json(${alias}.detail), 'checkedAt', ${alias}.checked_at, 'endReason', ${alias}.end_reason,
+    'createdBy', ${alias}.created_by, 'createdAt', ${alias}.created_at, 'endedBy', ${alias}.ended_by,
+    'endedAt', ${alias}.ended_at)`
+
+/**
  * A release row with what the console shows beside it: its experiment's name, and whether a device has ever run it (a
  * `downloaded` stats row exists). The `EXISTS` reads the release's own `stats` rows in key order and stops at the first
  * `downloaded` one.
  */
 export const RELEASE_READ_SQL = `SELECT r.*, e.name AS experiment_name,
-    EXISTS (SELECT 1 FROM stats s WHERE s.release_id = r.id AND s.event = 'downloaded') AS ever_run
+    EXISTS (SELECT 1 FROM stats s WHERE s.release_id = r.id AND s.event = 'downloaded') AS ever_run,
+    (SELECT ${RAMP_JSON_SQL('p')} FROM ramps p WHERE p.release_id = r.id) AS ramp_json
   FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id`
 
 const EVENT_MARKS = EVENT_ACTIONS.map(() => '?').join(',')
