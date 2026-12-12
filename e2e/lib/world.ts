@@ -73,10 +73,6 @@ export async function adminJson<T>(server: LocalServer, path: string, init: Requ
   return JSON.parse(text) as T
 }
 
-export function hermesVersionOf(bytes: Uint8Array): number {
-  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(8, true)
-}
-
 export async function bundleOf(server: LocalServer, release: Release): Promise<Uint8Array> {
   const response = await fetch(`${server.url}/v1/bundles/${release.bundleSha256}`)
   if (!response.ok) throw new Error(`bundle ${release.bundleSha256} answered ${response.status}`)
