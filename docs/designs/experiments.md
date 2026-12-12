@@ -326,6 +326,8 @@ The docs say to publish all arms first and not to ship a store build while an ex
 
 ### 3. The experiment's life
 
+Amended by [guarded-rollouts.md](guarded-rollouts.md): a running arm cannot get a ramp (`experiment_arm`).
+
 #### Publishing an arm
 
 An arm is an ordinary release published stopped: `torq publish --stopped` sends a new multipart field `stopped: "1"`

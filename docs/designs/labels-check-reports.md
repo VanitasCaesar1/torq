@@ -86,6 +86,8 @@ nothing newer, `checkForUpdate()` and `lastCheckedAt` already say so.)
 
 ## Non-Goals
 
+Amended by [binary-registration.md](binary-registration.md): "A store-build registry" is superseded.
+
 *   **Byte patches, pull request previews and a shared key vault.** The owner ranked these second, for a later version.
 *   **Building or submitting store binaries.** Ranked last, and outside Torq's scope today.
 *   **Labels inside the release-signed manifest.** The CLI signs before the server picks the number. The server's signed
@@ -262,6 +264,9 @@ see after a rollback is the old one, which is what they asked for.
 
 Amended by [experiments.md](experiments.md): each platform entry gains `experiment`, and the text output names a running experiment; the exit codes are unchanged.
 
+Amended by [binary-registration.md](binary-registration.md): `ota` covers registered builds, with new keys, lines and
+`otherFrameworkIds`.
+
 The brief called this `torq check`. The CLI already has `torq checks` (alert checks), and two commands one letter
 apart would be mixed up, so it is a flag on the command whose refusal it predicts (Alternative F).
 
@@ -340,6 +345,8 @@ two pushes do not publish at once.
 
 ### 3. Install reports
 
+Amended by [update-assets.md](update-assets.md): asset failures map to existing steps and codes.
+
 An install is what happens after the server offers an update: download, verification, staging. Checks that end before
 an offer (no answer, a refused answer, `none`, a server rollback) are not installs; `checkForUpdate()` already returns
 them. This keeps the report about one release.
@@ -374,6 +381,17 @@ running when it ended; the table shows where each code comes from:
 | `stage` | `storage` | Native `stageUpdate` returned `write_failed`. |
 | `stage` | `unknown` | Native `stageUpdate` threw. |
 | `verify` | `unknown` | A manifest check threw (for example `hasHybridClass`). |
+
+Asset downloads, which run before the bundle's, map to the same steps and codes (update-assets.md section 4):
+
+| `fetchAssets` answer | Step | Code |
+|----------------------|------|------|
+| `hash` | `verify` | `hash` |
+| `missing`, `server` | `download` | `server` |
+| `network` | `download` | `network` |
+| `storage` | `stage` | `storage` |
+| `invalid`, `signature`, `incompatible`, `failed_before` | `verify` | the same word |
+| a rejected promise or a throw | `download` | `unknown` |
 
 The download step has no `unknown`: the download helper turns every throw into `NetworkFailure`. `server` exists only
 in the report: for `checkForUpdate()` an error status on the bundle stays `network`, with its 60-second retry floor, as
@@ -504,6 +522,8 @@ Those systems copy the old release as a new one, so a rollback to v12 shows up a
 
 ### Alternative H: A store-build registry (hot-updater)
 
+Amended by [binary-registration.md](binary-registration.md): this alternative is now adopted.
+
 CI would record each store build's framework id when it is made, so `--check` knows about a build before any device
 opens it.
 
@@ -555,6 +575,9 @@ Like expo-updates' recent-failure headers.
 
 ## Risks & Mitigations
 
+Amended by [binary-registration.md](binary-registration.md): the first-release-gap row is closed for builds registered
+before the release.
+
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | The old Worker publishes between migration and Worker deploy | Releases without labels | The trigger labels every insert, whichever Worker made it. |
@@ -598,6 +621,8 @@ Like expo-updates' recent-failure headers.
     expo-updates (recent-failure headers), eas-cli (`fingerprint:compare`), CodePush (history-length labels).
 
 ## Future Improvements
+
+Amended by [binary-registration.md](binary-registration.md): the store-build registry item is closed.
 
 *   **`torq binaries register`**, so `--check` knows a store build before a device opens it.
 *   **A native label** (Alternative D), if apps need it on the first render of a new update.
