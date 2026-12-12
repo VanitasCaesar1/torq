@@ -6,6 +6,7 @@ import {
   type CheckKind,
   type CheckSetting,
   type ItemSeverity,
+  type NewErrorGroupDetail,
   type Platform,
 } from 'torq-protocol'
 import { pickPrevious, type Positioned } from '../releases'
@@ -299,4 +300,74 @@ export function evaluate({ live, counts, settings, now, truncated }: EvaluateInp
     }
   }
   return { findings, regressionSkipped }
+}
+
+/** The columns of an `error_groups` row that the `new_error_group` check reads. */
+export interface GroupRead {
+  release_id: string
+  /** The first 3 frames: `3217.3301.40`. */
+  key: string
+  top: number
+  reports: number
+  failed: number
+  err: number
+}
+
+/** A release the run evaluates, its `applied` count over the window, and the new groups read for it. */
+export interface GroupedRelease {
+  release: LiveRelease
+  applied: number
+  groups: readonly GroupRead[]
+}
+
+/** The most groups an item's detail holds. */
+const DETAIL_GROUPS = 3
+
+/**
+ * The `new_error_group` check (error-reports.md, E18): one `report` finding per release that has at least `minSample`
+ * `applied` events and a group whose `reports - err` reaches the threshold. The detail holds the 3 largest such groups.
+ * It never pauses: the finding is not `pausable`, and only `failure_rate` pauses. A disabled kind finds nothing.
+ */
+export function newGroupFindings(
+  releases: readonly GroupedRelease[],
+  settings: ReadonlyMap<CheckKind, CheckSetting>,
+): Finding[] {
+  const setting = settings.get('new_error_group')
+  if (setting?.enabled !== true) return []
+  const threshold = setting.threshold as number
+  const minSample = setting.minSample as number
+  const findings: Finding[] = []
+  // Oldest first, as `evaluate` does, so a run numbers its items in the order the releases were published.
+  for (const { release, applied, groups } of [...releases].reverse()) {
+    if (applied < minSample) continue
+    const found = groups
+      .filter((group) => group.reports - group.err >= threshold)
+      .sort((a, b) => b.reports - b.err - (a.reports - a.err))
+    const top = found[0]
+    if (!top) continue
+    const detail: NewErrorGroupDetail = {
+      groups: found.slice(0, DETAIL_GROUPS).map((group) => ({
+        key: group.key.split('.').map(Number),
+        top: group.top,
+        reports: group.reports,
+        failed: group.failed,
+      })),
+      applied,
+      threshold,
+      minSample,
+    }
+    findings.push({
+      appId: release.app_id,
+      platform: release.platform,
+      channel: release.channel,
+      releaseId: release.id,
+      kind: 'new_error_group',
+      severity: 'report',
+      fingerprint: `new_error_group:${release.id}`,
+      title: `New error group with ${top.reports} reports`,
+      detail: { ...detail },
+      pausable: false,
+    })
+  }
+  return findings
 }

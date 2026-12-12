@@ -11,7 +11,7 @@ import { daysAgo } from './helpers'
  * wrote, and the wall time in this runtime. The CPU a deployed Worker spends is not measurable here.
  */
 describe('a run over the seed', () => {
-  it('opens items for the failing releases, stays within 12 queries, and reads about twice the raw stats rows', async () => {
+  it('opens items for the failing releases, stays within 13 queries, and reads about twice the raw stats rows', async () => {
     const data = seedChecks()
     expect(data.releases).toHaveLength(100)
     await env.DB.batch(
@@ -76,9 +76,9 @@ describe('a run over the seed', () => {
     )
     expect(steady.result.opened).toBe(0)
     // The day's first run also prunes feedback (3 more queries, 15 in all, as the design counts, the ramp read included); once
-    // that is done, the runs after it read one setting and stay within 12.
+    // that is done, the runs after it read one setting and stay within 13 (the new_error_group read is the 13th).
     expect(first.queries).toBeLessThanOrEqual(15)
-    expect(steady.queries).toBeLessThanOrEqual(12)
+    expect(steady.queries).toBeLessThanOrEqual(13)
     // The grouped read returns about 5 rows per release, but D1 counts the raw rows it scans to group them: each stats row
     // is read from the primary-key index and from the table, so a run reads about twice the raw rows.
     const grouped = await env.DB.prepare(STATS_SQL).bind(100, daysAgo(13), 3000).all()

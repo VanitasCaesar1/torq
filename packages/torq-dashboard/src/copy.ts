@@ -1076,6 +1076,9 @@ export const copy = {
       threshold: 'Threshold',
       cap: 'Failure cap',
       compared: 'Compared with',
+      errorGroup: 'Top group',
+      reports: 'Reports',
+      endedUpdate: 'Ended the update',
     },
     /** `ramp_held` and `ramp_waiting` items (docs/designs/guarded-rollouts.md, section 9). */
     ramp: {
@@ -1348,6 +1351,7 @@ export const copy = {
       server_outdated: 'Server outdated',
       server_keys: 'Server keys',
       rollout_waiting: 'Rollout waiting',
+      new_error_group: 'New error group',
     },
     lines: {
       failure_rate: 'Alerts when the lower bound of a release’s failure rate passes the threshold.',
@@ -1356,6 +1360,8 @@ export const copy = {
       server_outdated: 'Alerts when the device Worker is older than the console.',
       server_keys: 'Alerts when the server cannot sign launch answers for an app that needs them.',
       rollout_waiting: 'Reminds you when a healthy rollout hasn’t changed for this long.',
+      new_error_group:
+        'Sends a report when a release gets a new error group with this many reports. It never pauses a release.',
     },
     dockerLine: 'Not used on Docker: one process serves both.',
     /** A note under a check's line (docs/designs/guarded-rollouts.md, section 9). */
@@ -1368,6 +1374,7 @@ export const copy = {
       threshold: 'Threshold',
       minLaunches: 'Minimum launches',
       minDownloads: 'Minimum downloads',
+      reports: 'Reports',
       after: 'After',
     },
     units: { percent: '%', hours: 'hr.' },
@@ -1383,6 +1390,7 @@ export const copy = {
       percent: 'Enter a percentage from 0.1 to 99.9.',
       whole: 'Enter a whole number, 1 or more.',
       sample: 'Enter a whole number, 20 or more.',
+      reports: 'Enter a whole number from 1 to 10,000.',
     },
     switchLabel: (name: string) => `${name} check`,
     ownerOnly: 'Owners can change the checks.',

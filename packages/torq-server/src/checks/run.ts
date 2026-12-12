@@ -10,9 +10,11 @@ import { SUMMARY_DAYS, windowStart } from '../stats'
 import {
   evaluate,
   countsOf,
+  newGroupFindings,
   outdatedFinding,
   serverKeysFinding,
   type Finding,
+  type GroupRead,
   type LiveRelease,
   type StatRow,
 } from './evaluate'
@@ -89,6 +91,14 @@ export const STATS_SQL = `WITH live AS (SELECT id, seq FROM releases WHERE enabl
 
 /** The note on a run that skipped releases because the stats read was cut short. */
 const skippedNote = (n: number) => `Skipped ${n} release${n === 1 ? '' : 's'}: too many stats rows to read at once`
+
+/**
+ * The groups that first appeared yesterday or today, for the releases a run evaluates: a read on the primary key, so
+ * each release costs at most the 100 groups it can hold. There is no `ORDER BY`: D1 counts a sort's rows as read, which
+ * would double the cost, so `newGroupFindings` orders by `reports - err`. Binds: a JSON list of release ids, the first day.
+ */
+export const GROUPS_SQL = `SELECT release_id, key, top, reports, failed, err FROM error_groups
+  WHERE release_id IN (SELECT value FROM json_each(?)) AND first_day >= ?`
 
 const ITEM_COLUMNS = [
   'id',
@@ -251,6 +261,39 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
   const findings: Finding[] = [...evaluation.findings, ...rampFindings(rampChanges)]
   const undecided = new Set<CheckKind>()
   const notes: string[] = []
+  // The `new_error_group` check: one more read, for the releases that pass the minimum sample. A failed read leaves the
+  // kind's open items as they are for this run.
+  const groupSetting = settingsByKind(settings).get('new_error_group')
+  if (groupSetting?.enabled === true) {
+    const counts = countsOf(statResults)
+    const sampled = live.filter(
+      (release) => (counts.get(release.id)?.applied ?? 0) >= (groupSetting.minSample as number),
+    )
+    try {
+      const groups =
+        sampled.length === 0
+          ? []
+          : (
+              await db
+                .prepare(GROUPS_SQL)
+                .bind(JSON.stringify(sampled.map((release) => release.id)), windowStart(now, 2))
+                .all<GroupRead>()
+            ).results
+      findings.push(
+        ...newGroupFindings(
+          sampled.map((release) => ({
+            release,
+            applied: counts.get(release.id)?.applied ?? 0,
+            groups: groups.filter((group) => group.release_id === release.id),
+          })),
+          settingsByKind(settings),
+        ),
+      )
+    } catch (error) {
+      notes.push(`error_groups: ${error instanceof Error ? error.message : String(error)}`)
+      undecided.add('new_error_group')
+    }
+  }
   if (held.length > 0) notes.push(skippedNote(held.length))
   const outdated = settingsByKind(settings).get('server_outdated')?.enabled === true
   if (health === null) {
