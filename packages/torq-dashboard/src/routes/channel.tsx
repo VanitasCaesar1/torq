@@ -331,9 +331,7 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
                 <TableCell>
                   <span className="mono-12">{b.binaryVersion}</span>
                 </TableCell>
-                <TableCell className="text-muted-foreground">
-                  <RelTime at={b.firstSeen} />
-                </TableCell>
+                <TableCell className="text-muted-foreground">{b.firstSeen && <RelTime at={b.firstSeen} />}</TableCell>
                 <TableCell>{gets(b)}</TableCell>
               </TableRow>
             ))}
@@ -347,7 +345,7 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
             <li key={`${b.frameworkId}/${b.binaryVersion}`} className="px-4 py-2.5">
               <span className="mono-12 block">{b.binaryVersion}</span>
               <span className="t-secondary mt-0.5 block">
-                {c.firstSeen} <RelTime at={b.firstSeen} />
+                {c.firstSeen} {b.firstSeen && <RelTime at={b.firstSeen} />}
               </span>
               <span className="t-cell mt-1 block">
                 {c.gets} {gets(b, true)}
@@ -543,7 +541,10 @@ export function Channel() {
   const embedded = list.find((r) => r.summary.embedded)
   // Start needs releases; a channel with none shows only its empty state's action. The box is held while they load.
   const startable = releases.data === undefined || list.some((r) => !r.summary.embedded)
-  const newestBinary = [...(binaries.data?.binaries ?? [])].sort((a, b) => b.firstSeen.localeCompare(a.firstSeen))[0]
+  // Only launched rows: a build nobody has launched has no `firstSeen` and no devices on the Store build row.
+  const newestBinary = [...(binaries.data?.binaries ?? [])]
+    .filter((b): b is typeof b & { firstSeen: string } => b.firstSeen !== null)
+    .sort((a, b) => b.firstSeen.localeCompare(a.firstSeen))[0]
   const [r0, r1, r2] = revealOrder([
     // The experiments arrive with the table, so the row above it doesn't push it down.
     (releases.data !== undefined || releases.isError) && (experiments.data !== undefined || experiments.isError),

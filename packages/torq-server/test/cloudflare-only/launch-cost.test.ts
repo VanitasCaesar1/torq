@@ -1,9 +1,10 @@
 // D1 reports `meta.rows_read`; the SQLite adapter reports 0 (see `d1-sqlite.ts`), so the cost bound is checked on Cloudflare only.
 import { describe, expect, it } from 'vitest'
-import { queryCandidates, readStatement } from '../../src/launch'
+import { BINARY_UPSERT_SQL, queryCandidates, readStatement } from '../../src/launch'
 import { env } from '../target'
 import { arms, started } from '../experiments-helpers'
-import { freshApp, launchBody, patchRelease, publish, uuidv4 } from '../helpers'
+import { binaryRow, register, registerBody } from '../binary-helpers'
+import { FRAMEWORK, freshApp, launchBody, patchRelease, publish, uuidv4 } from '../helpers'
 
 describe('launch query cost (A7)', () => {
   it('reads about 21 rows for a known binary with 25 enabled releases, and few for an unknown one', async () => {
@@ -110,5 +111,44 @@ describe('statement read cost', () => {
     const found = await readStatement(env, app)
     expect(found.row?.app_id).toBe(app)
     expect(found.meta.rows_read).toBe(1)
+  })
+})
+
+describe('binary upsert cost', () => {
+  // What a launch wrote before registration existed: the statement the upsert replaced.
+  const OLD_SQL = `INSERT OR IGNORE INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers)
+    SELECT ?, ?, ?, ?, ?, COALESCE(MAX(seq), 0), ? FROM releases`
+  const at = '2026-12-01T00:00:00.000Z'
+
+  const upsert = (app: string, version: string) =>
+    env.DB.prepare(BINARY_UPSERT_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0, 'nitro-ui').run()
+  const before = (app: string, version: string) =>
+    env.DB.prepare(OLD_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0).run()
+
+  it('reads the same rows for a launch of a registered and of a launched build, one more than the statement it replaced', async () => {
+    const app = freshApp()
+    for (let i = 0; i < 25; i++) await publish({ appId: app })
+    // A launched build: the old statement ignores it, the upsert matches the conflict and its WHERE fails.
+    const launched = await before(app, '1.0.0')
+    const launchedNow = await upsert(app, '1.0.0')
+    // The conflict check reads the existing row to test `WHERE launched = 0`: one row more than the old statement.
+    expect(launchedNow.meta.rows_read).toBeLessThanOrEqual(launched.meta.rows_read + 1)
+    expect(launchedNow.meta.rows_written).toBe(0)
+    // A registered build's first launch reads the same rows as a launch of a launched build, and updates one row.
+    expect((await register(registerBody(app))).status).toBe(201)
+    const registered = await upsert(app, '2.0.0/7')
+    expect(registered.meta.rows_read).toBe(launchedNow.meta.rows_read)
+    expect(registered.meta.rows_written).toBeGreaterThan(0)
+    expect((await binaryRow(app))?.launched).toBe(1)
+  })
+
+  it('writes no row for the second launch of a build', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    expect((await upsert(app, '3.0.0/1')).meta.rows_written).toBeGreaterThan(0)
+    expect((await upsert(app, '3.0.0/1')).meta.rows_written).toBe(0)
+    expect((await register(registerBody(app, { binaryVersion: '3.0.0/2' }))).status).toBe(201)
+    expect((await upsert(app, '3.0.0/2')).meta.rows_written).toBeGreaterThan(0)
+    expect((await upsert(app, '3.0.0/2')).meta.rows_written).toBe(0)
   })
 })
