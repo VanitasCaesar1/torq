@@ -11,6 +11,10 @@ struct TorqEnvironment {
   var newUUID: () -> String
   /// Epoch milliseconds, for `rejected` entries.
   var nowMs: () -> Int64
+  /// The framework this SDK runs, which a manifest's `framework` must equal: `nitro-ui` or `react-native`.
+  var framework: String = "nitro-ui"
+  /// Writes `state.json`. Tests replace it with one that throws, to see what happens when a save fails.
+  var writeState: (Data, URL) throws -> Void = { data, url in try data.write(to: url, options: .atomic) }
 }
 
 struct BundleRef: Codable, Equatable {
@@ -196,15 +200,13 @@ private struct ParsedManifest {
   var sha256: String
   var size: Int
   var fonts: [String]
-  /// `nitro-ui` when the manifest has no `framework`; `?` when it is not text.
+  /// `nitro-ui` when the manifest has no `framework` (the protocol default); `?` when it is not text.
   var framework: String
 }
 
 /// Update state, staging and launch bookkeeping. Foundation only, so tests compile it on its own.
 final class TorqStore {
   static let maxEvents = 200
-  /// The framework this SDK runs, which a manifest's `framework` must equal (absent means this one).
-  static let framework = "nitro-ui"
   static let maxFailed = 50
   static let maxRejected = 10
   static let maxAnnouncements = 3
@@ -228,6 +230,8 @@ final class TorqStore {
   private(set) var launchRan = false
   /// The id native loaded in this process; nil for the embedded bundle. Never written to disk.
   private(set) var loaded: String?
+  /// Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`.
+  private(set) var counted = true
 
   init(environment: TorqEnvironment) {
     env = environment
@@ -256,23 +260,29 @@ final class TorqStore {
 
   func fileURL(forRelative path: String) -> URL { env.directory.appendingPathComponent(path) }
 
-  private func save() {
+  /// Writes `state.json` and returns whether it was written.
+  @discardableResult
+  private func save() -> Bool {
     do {
       try FileManager.default.createDirectory(at: env.directory, withIntermediateDirectories: true)
       var directory = env.directory
       var values = URLResourceValues()
       values.isExcludedFromBackup = true
       try? directory.setResourceValues(values)
-      try JSONEncoder().encode(state).write(to: stateFile, options: .atomic)
+      try env.writeState(JSONEncoder().encode(state), stateFile)
+      return true
     } catch {
       // A failed save leaves the previous state.json, which is still valid.
+      return false
     }
   }
 
   // MARK: Launch
 
   /// Once per load, before any JavaScript. Returns the update file to load, relative to the directory, or nil for the embedded bundle.
-  func beginLaunch() -> String? {
+  /// A load that shows no screen passes `counted: false`: it is not an attempt until `countLaunch()`.
+  func beginLaunch(counted: Bool = true) -> String? {
+    self.counted = counted
     if state.binaryKey != env.binaryKey {
       try? FileManager.default.removeItem(at: updatesDirectory)
       state.current = nil
@@ -298,7 +308,7 @@ final class TorqStore {
     if let current = state.current, let known = state.binaryFrameworkId, known != current.frameworkId {
       markFailed(current.id, reason: "incompatible")
     }
-    if var current = state.current, !current.confirmed {
+    if counted, var current = state.current, !current.confirmed {
       current.attempts += 1
       state.current = current
     }
@@ -306,6 +316,20 @@ final class TorqStore {
     launchRan = true
     save()
     return state.current.map { Self.relativeFile(for: $0.id) }
+  }
+
+  /// A screen appeared in a load that began uncounted: from now on it is counted, and an unconfirmed update gets its
+  /// attempt. Returns true when this call made the load counted.
+  @discardableResult
+  func countLaunch() -> Bool {
+    if counted { return false }
+    counted = true
+    if launchRan, let loaded, var current = state.current, current.id == loaded, !current.confirmed {
+      current.attempts += 1
+      state.current = current
+      save()
+    }
+    return true
   }
 
   /// The iOS fallback: the update that was just loaded threw. Returns the file to load next, or nil for the embedded bundle.
@@ -338,12 +362,14 @@ final class TorqStore {
 
   // MARK: Calls from JavaScript
 
-  func markHealthy(ranUpdateId: String?, frameworkId: String) {
+  /// During an uncounted load this does nothing and returns false. Otherwise it returns whether the state was saved.
+  @discardableResult
+  func markHealthy(ranUpdateId: String?, frameworkId: String) -> Bool {
+    guard counted else { return false }
     state.binaryFrameworkId = frameworkId
     guard launchRan else {
       queueEvent("hook_not_run", updateId: "embedded")
-      save()
-      return
+      return save()
     }
     if ranUpdateId != loaded {
       if let loaded { markFailed(loaded, reason: "hook_miss") }
@@ -354,13 +380,15 @@ final class TorqStore {
       queueEvent("applied", updateId: current.id)
     }
     removeUnusedUpdates()
-    save()
+    return save()
   }
 
-  func reportFailure(reason: String) {
-    guard launchRan, let loaded else { return }
+  /// Returns whether the failure was saved. False too during an uncounted load and with no loaded update.
+  @discardableResult
+  func reportFailure(reason: String) -> Bool {
+    guard counted, launchRan, let loaded else { return false }
     markFailed(loaded, reason: reason)
-    save()
+    return save()
   }
 
   func rejectUpdate(manifest: String, reason: String) {
@@ -649,7 +677,7 @@ final class TorqStore {
       TorqVerify.verifySignature(manifest: Data(manifest.utf8), signature: signature, spkiBase64: key)
     else { return fail(manifest, "signature") }
     guard parsed.appId == config.appId, parsed.platform == config.platform, parsed.channel == config.channel,
-      parsed.frameworkId == frameworkId, parsed.framework == Self.framework
+      parsed.frameworkId == frameworkId, parsed.framework == env.framework
     else { return fail(manifest, "incompatible") }
     guard parsed.size == bundle.count, parsed.sha256 == TorqVerify.sha256Hex(bundle) else {
       return rejectHash(parsed.id)
@@ -737,6 +765,6 @@ final class TorqStore {
     return ParsedManifest(
       id: id, keyId: keyId, appId: appId, platform: platform, channel: channel, frameworkId: frameworkId,
       sha256: sha256, size: size, fonts: fonts,
-      framework: object["framework"] == nil ? Self.framework : (object["framework"] as? String) ?? "?")
+      framework: object["framework"] == nil ? "nitro-ui" : (object["framework"] as? String) ?? "?")
   }
 }

@@ -184,6 +184,7 @@ export function launchHarness(
   const options: LaunchCheckOptions = {
     native,
     frameworkId: FRAMEWORK_ID,
+    framework: 'nitro-ui',
     hasHybridClass: () => true,
     hasImage: () => true,
     fetch: async (url, init) => {

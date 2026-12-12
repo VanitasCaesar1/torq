@@ -20,6 +20,11 @@ private func normalized(_ value: Any) -> Any {
   return value
 }
 
+/// Makes `writeState` throw while a step runs with `saveFails`.
+private final class SaveSwitch {
+  var failing = false
+}
+
 final class VectorTests: XCTestCase {
   func testBeginLaunchVectors() throws { try run("begin-launch") }
   func testOperationVectors() throws { try run("operations") }
@@ -29,6 +34,36 @@ final class VectorTests: XCTestCase {
   func testInstallReportVectors() throws { try run("install-report") }
   func testErrorReasonVectors() throws { try run("error-reasons") }
   func testLaunchAnswerVectors() throws { try run("launch-answer") }
+
+  func testLaunchRuleVectors() throws {
+    let file = try XCTUnwrap(readJSON(vectorsDirectory.appendingPathComponent("launch-rule.json")) as? [String: Any])
+    let cases = try XCTUnwrap(file["ios"] as? [[String: Any]])
+    XCTAssertFalse(cases.isEmpty)
+    for vector in cases {
+      let counts = TorqLaunchRule.counts(
+        scenesConnected: (vector["scenesConnected"] as! NSNumber).intValue,
+        applicationState: vector["applicationState"] as! String)
+      XCTAssertEqual(counts, vector["counts"] as? Bool, vector["name"] as! String)
+    }
+  }
+
+  func testBinaryVectors() throws {
+    let cases = try XCTUnwrap(readJSON(vectorsDirectory.appendingPathComponent("binary.json")) as? [[String: Any]])
+    XCTAssertFalse(cases.isEmpty)
+    for vector in cases {
+      let name = vector["name"] as! String
+      let parsed = TorqBinary.parse(Data((vector["text"] as! String).utf8), platform: vector["platform"] as! String)
+      if let expected = vector["parsed"] as? [String: Any] {
+        let binary = try XCTUnwrap(parsed, name)
+        XCTAssertEqual(binary.framework, expected["framework"] as? String, name)
+        XCTAssertEqual(binary.platform, expected["platform"] as? String, name)
+        XCTAssertEqual(binary.frameworkId, expected["frameworkId"] as? String, name)
+        XCTAssertEqual(binary.engine, expected["engine"] as? String, name)
+      } else {
+        XCTAssertNil(parsed, name)
+      }
+    }
+  }
 
   private func run(_ name: String) throws {
     let file = try XCTUnwrap(readJSON(vectorsDirectory.appendingPathComponent("\(name).json")) as? [String: Any])
@@ -77,6 +112,7 @@ final class VectorTests: XCTestCase {
     let fonts = Set(defaults["fonts"] as! [String])
     let embeddedVersion = UInt32(defaults["embeddedBytecodeVersion"] as! Int)
     var counter = 0
+    let failSaves = SaveSwitch()
     let nowMs = Int64((vector["nowMs"] as? NSNumber ?? defaults["nowMs"] as! NSNumber).int64Value)
     let environment = TorqEnvironment(
       directory: directory, config: config,
@@ -88,11 +124,23 @@ final class VectorTests: XCTestCase {
         counter += 1
         return "00000000-0000-4000-8000-" + String(format: "%012d", counter)
       },
-      nowMs: { nowMs })
-    let store = TorqStore(environment: environment)
+      nowMs: { nowMs },
+      framework: (vector["framework"] as? String) ?? "nitro-ui",
+      writeState: { data, url in
+        if failSaves.failing { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: url, options: .atomic)
+      })
+    var store = TorqStore(environment: environment)
 
     for step in vector["steps"] as! [[String: Any]] {
+      if step["op"] as! String == "restart" {
+        // A new process reads what the last one saved.
+        store = TorqStore(environment: environment)
+        continue
+      }
+      failSaves.failing = step["saveFails"] as? Bool ?? false
       let result: Any? = perform(step, on: store)
+      failSaves.failing = false
       if let expected = step["returnsJson"] {
         let text = try XCTUnwrap(result as? String, "\(name): \(step["op"]!) should return text")
         let actual = try JSONSerialization.jsonObject(with: Data(text.utf8))
@@ -101,6 +149,8 @@ final class VectorTests: XCTestCase {
       if let expected = step["returns"] {
         if expected is NSNull {
           XCTAssertNil(result, "\(name): \(step["op"]!) should return nil")
+        } else if let flag = expected as? Bool {
+          XCTAssertEqual(result as? Bool, flag, "\(name): \(step["op"]!) return value")
         } else {
           XCTAssertEqual(result as? String, expected as? String, "\(name): \(step["op"]!) return value")
         }
@@ -143,13 +193,15 @@ final class VectorTests: XCTestCase {
   private func perform(_ step: [String: Any], on store: TorqStore) -> Any? {
     switch step["op"] as! String {
     case "beginLaunch":
-      return store.beginLaunch()
+      return store.beginLaunch(counted: step["counted"] as? Bool ?? true)
+    case "countLaunch":
+      return store.countLaunch()
     case "loadFailed":
       return store.loadFailed(step["id"] as! String)
     case "markHealthy":
-      store.markHealthy(ranUpdateId: step["ranUpdateId"] as? String, frameworkId: step["frameworkId"] as! String)
+      return store.markHealthy(ranUpdateId: step["ranUpdateId"] as? String, frameworkId: step["frameworkId"] as! String)
     case "reportFailure":
-      store.reportFailure(reason: step["reason"] as! String)
+      return store.reportFailure(reason: step["reason"] as! String)
     case "rejectUpdate":
       store.rejectUpdate(manifest: step["manifest"] as! String, reason: step["reason"] as! String)
     case "reportEvent":

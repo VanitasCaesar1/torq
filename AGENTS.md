@@ -53,7 +53,9 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
 
 - A device runs a bundle only after checking its ECDSA P-256 signature, its SHA-256, the Hermes bytecode version and
   the framework id, for its own app id, platform and channel.
-- An update that throws or dies within its 5-second health window is rolled back and never retried on that device.
+- An update that throws or dies within its 5-second health window is rolled back and never retried on that device. In a
+  React Native app, a launch that shows no screen does not count as an attempt and does not fail the update; its errors
+  are reported.
 - Rollout percentages only go up. Lowering one is refused.
 - `torq publish` refuses a framework id that no device has reported and no build registered for that channel carries
   (`--force` overrides, and no device gets it). It also refuses, unless `--force`, code whose checkout does not contain
