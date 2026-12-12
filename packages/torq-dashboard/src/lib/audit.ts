@@ -196,6 +196,7 @@ const CHECKS: Record<string, string> = {
   server_outdated: 'Server-outdated check',
   server_keys: 'Server-keys check',
   rollout_waiting: 'Rollout-waiting check',
+  new_error_group: 'New-error-group check',
 }
 
 /** The ramp check writes as `guard` (guarded-rollouts.md, section 7), and the console names it in the checks' style. */

@@ -372,6 +372,26 @@ export const ITEMS: SeedItem[] = [
     first: at(0, '11:46:00'),
     assignee: null,
   },
+  {
+    app: 'my-app',
+    number: 13,
+    kind: 'new_error_group',
+    severity: 'report',
+    platform: 'ios',
+    channel: 'staging',
+    release: IDS.STAGING,
+    state: 'open',
+    title: 'New error group with 38 reports',
+    detail: {
+      groups: [{ key: [3217, 3301, 40], top: 3217, reports: 38, failed: 12 }],
+      applied: 410,
+      threshold: 20,
+      minSample: 50,
+    },
+    first: at(-1, '09:30:00'),
+    assignee: null,
+    tags: [],
+  },
 ]
 
 const itemRow = (i: SeedItem): Record<string, string | number | null> => ({

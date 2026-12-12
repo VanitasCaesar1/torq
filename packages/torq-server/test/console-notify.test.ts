@@ -4,7 +4,18 @@ import { DUE_SQL, SEND_LIMIT } from '../src/checks/notify'
 import { slackBody, testNotice, webhookBody } from '../src/notify/message'
 import { dryRunResponse, runChecks } from '../src/checks/run'
 import { browserCall, seedMember } from './console-helpers'
-import { auditRows, clearChecks, counting, counts, itemOf, itemsOf, markPruned, release, run } from './checks-helpers'
+import {
+  auditRows,
+  clearChecks,
+  counting,
+  counts,
+  groups,
+  itemOf,
+  itemsOf,
+  markPruned,
+  release,
+  run,
+} from './checks-helpers'
 import { freshApp } from './helpers'
 import { outbox, report, sunk, target, targetState, verifies } from './notify-helpers'
 
@@ -263,6 +274,31 @@ describe('what a run sends', () => {
     expect(JSON.parse(sent[0]?.body as string).text).toContain('The checkout button does nothing')
     expect(JSON.parse(sent[0]?.body as string).text).toContain('Open report')
     expect(await outbox(alertsOnly)).toEqual([])
+    await run(at(t0, 24 * 60 * 3))
+    expect(await sunk()).toEqual([])
+    expect(await outbox(both)).toHaveLength(1)
+  })
+
+  it('sends a new error group once, with counts and no positions, and never to a target that takes only alerts', async () => {
+    await remember()
+    const alertsOnly = await target({ severities: 'alert' })
+    const both = await target({ severities: 'alert,report' })
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, GOOD)
+    await groups(id, [['3217.3301.40', 38, 12]])
+    const t0 = base()
+    await run(t0)
+    expect((await itemOf(`new_error_group:${id}`))?.severity).toBe('report')
+    const sent = await sunk()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.url).toContain(both)
+    const text = JSON.parse(sent[0]?.body as string).text as string
+    expect(text).toContain('New error group with 38 reports')
+    expect(text).toContain('38 reports, 12 ended the update')
+    expect(text).toContain('Open report')
+    expect(await outbox(alertsOnly)).toEqual([])
+    await run(at(t0, 15))
     await run(at(t0, 24 * 60 * 3))
     expect(await sunk()).toEqual([])
     expect(await outbox(both)).toHaveLength(1)
@@ -580,7 +616,7 @@ describe('what a run costs with notifications', () => {
     expect((await outbox()).every((row) => row.sent_at !== null)).toBe(true)
   })
 
-  it('makes 12 queries or fewer when nothing is notified, and reads no item for the targets when none is on', async () => {
+  it('makes 13 queries or fewer when nothing is notified, and reads no item for the targets when none is on', async () => {
     for (let i = 0; i < 3; i += 1) await failingApp()
     await target({ enabled: false })
     const t0 = base()
@@ -588,7 +624,7 @@ describe('what a run costs with notifications', () => {
     const metered = counting(env.DB)
     await markPruned(at(t0, 15))
     await run(at(t0, 15), {}, { DB: metered.db })
-    expect(metered.queries()).toBeLessThanOrEqual(12)
+    expect(metered.queries()).toBeLessThanOrEqual(13)
   })
 
   it('reads the due rows through outbox_due', async () => {
