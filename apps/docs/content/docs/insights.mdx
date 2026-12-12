@@ -27,6 +27,31 @@ Adoption uses yesterday because today is incomplete. With `--days 1` the window 
 
 If many launches end before the 5 second health check with no JavaScript error caught (`not_marked`), insights prints a warning with the `hook_not_run` count on the embedded bundle. Either the update crashes early or `TorqProvider` is not running; test the release on a device before raising the rollout.
 
+## Top errors of a release
+
+With `--release`, `torq insights` ends with the release's error groups: the errors that devices reported while running it, grouped by the first three frames of their stack. The groups come from your console, so `torq.json` needs a `console` address, which `torq deploy` writes.
+
+```sh
+bunx torq insights --release v13 --platform ios
+```
+
+```text
+Top errors for v13 (3 of 5 groups)
+reports  failed  first day   last day    top frame
+214      41      2026-12-02  2026-12-03  src/cart.ts:7:37
+25-30    2       2026-12-03  2026-12-03  offset 4037 (no source position)
+9        0       2026-12-02  2026-12-03  src/cart.ts:12:17
+2 more: add --errors to list every group.
+```
+
+- `reports` counts the launch requests that carried the group. `failed` is how many of them came with a `failed` event. A range such as `25-30` is a group that took over the slot of a group with fewer reports in a release that had reached its group limit: its true count lies between the two numbers.
+- Frames are turned into files and lines with the release's stored [source map](/docs/errors). A frame the map cannot place prints as `offset 4037 (no source position)`. A release with no stored map shows bytecode offsets, and the output says how to store one.
+- `--errors` prints every group with its whole sample, one frame per line, in the form `torq symbolicate` uses. It needs `--release`.
+- `--json` adds a top-level `errors` array: the groups as the console returns them (`key`, `top`, `sample`, `reports`, `failed`, `err`, `firstDay`, `lastDay`), each with a `positions` array that has one `{ source, line, column }` for each frame of `sample`, or `null` where there is none. Without a map every position is `null`.
+- Without `console` in `torq.json`, or against a server older than error groups (schema 16), insights prints its numbers and one line that says the errors are not shown. With `--json` that line goes to standard error and the output has no `errors` key.
+
+There is no separate command for errors.
+
 ## Gate CI on update health
 
 `--fail-if` makes `torq insights` exit with code 2 when a release is unhealthy, so a CI job can stop there.
