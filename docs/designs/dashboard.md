@@ -1594,10 +1594,35 @@ that opens a dialog ends in "…".
 | Paused under 100% | Stop release…, Raise rollout…, Unpause rollout… | Unpause rollout…, unless an alert is open; then none |
 | Paused at 100% | Stop release…, Unpause rollout… (there is nothing to raise to) | Unpause rollout…, unless an alert is open; then none |
 | Stopped | Re-enable release… | none |
+| On a ramp (active), live, no open alert | Stop release…, Pause rollout…, Edit ramp… (menu: Raise rollout…, Cancel ramp…) | none |
+| On a ramp (active), live, open alert | Stop release…, Edit ramp…, Pause rollout… (menu: Raise rollout…, Cancel ramp…) | Pause rollout… |
+| On a ramp (active), paused | Stop release…, Raise rollout…, Unpause rollout… (menu: Edit ramp…, Cancel ramp…) | Unpause rollout…, unless an alert is open; then none |
+| On a ramp (held) | Stop release…, Resume ramp… (menu: Unpause rollout… with the hint "This ends the ramp.", Cancel ramp…) | none |
+
+A release with no ramp, under 100%, that is not stopped or an arm, has "Set up ramp…" in the `…` menu. A ramp that ends
+at the next check (its release stopped, or held and live) offers no ramp actions, and "Set up ramp…" again.
 
 A `…` icon button after them holds "Roll back…" (when the channel has another enabled release) and "Copy release id".
 Stop release… and Roll back… are secondary buttons on pages. Red appears only on the confirm button inside their
 dialogs, so a healthy page is never loudest in red.
+
+#### Ramp dialogs
+
+Added by [guarded-rollouts.md](guarded-rollouts.md), section 9; the strings are in `copy.ramp`. Four dialogs, the first
+three on the dialog/sheet layer of the other actions:
+
+*   **Set up ramp / Replace ramp** (`ramp-setup`). A Steps field with plan chips, a dwell field with preset chips and a
+    custom hours input, an Advanced toggle for Minimum launches, the caps block (the failure cap at the end of each dwell
+    for each step, from `rampCap`), warning callouts from `rampForecast`, placement from `placeRamp` with the raise's
+    estimate, and, when another release has a current ramp on the framework id, a warning and the button
+    "Replace ramp". It validates with `parseSteps` and `parseDwell`, as the CLI does.
+*   **Edit ramp** (`ramp-edit`). The same dialog opened on the ramp's values; "Save ramp" waits for a change.
+*   **Cancel ramp** (`ramp-cancel`). Says the release stays at its percent and keeps its state. Its cancel button reads
+    "Keep ramp".
+*   **Resume ramp** (`ramp-resume`). States the hold, and that the release is unpaused and the step starts again.
+
+Raise, Pause, Stop, Unpause and Roll back carry a line about the ramp when the release is on one. The Release page's
+"Ramp" Panel sits before Activity (see guarded-rollouts.md, section 9, for its states).
 
 #### Components
 
