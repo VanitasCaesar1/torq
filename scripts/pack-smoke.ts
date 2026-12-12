@@ -5,7 +5,7 @@
  * Nothing is published; a local `wrangler dev` server stands in for the user's Worker.
  *
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
- *                             [--framework nitro-ui|react-native]
+ *                             [--framework nitro-ui|react-native] [--expo 58|59]
  *
  * With `--framework react-native` it installs `react-native-torq` into a fresh React Native 0.89 app (the community
  * template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve. It runs
@@ -17,6 +17,12 @@
  * Native's own bundle phase fails under it on the 0.89 template.) Each product must hold `torq-binary.json`. It boots
  * no simulator. It needs CocoaPods and a Ruby with `bundle`; put a newer Ruby first on `PATH` when the system one is
  * too old.
+ *
+ * With `--expo 58|59` (React Native only) the app is the Expo bare template of that SDK
+ * (`expo-template-bare-minimum@58.0.38` or `@59.0.0`) instead of the community template. The plugin goes into
+ * `app.json`, `torq.json` holds a placeholder key, and `npx expo prebuild --clean` runs twice: the second run must
+ * leave the first run's files as they are (`git diff` is empty), and they must hold the plugin's edits. `--native`
+ * then builds what prebuild wrote, with no client-setup edit of the script's own (react-native.md, "PR 6").
  *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
@@ -34,6 +40,8 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const REPO = resolve(import.meta.dir, '..')
+/** The Expo bare template of each SDK the plugin supports (react-native.md, "PR 6"). */
+const EXPO_TEMPLATES = { '58': '58.0.38', '59': '59.0.0' } as const
 const { values } = parseArgs({
   options: {
     packs: { type: 'string' },
@@ -41,11 +49,15 @@ const { values } = parseArgs({
     'no-pack': { type: 'boolean' },
     native: { type: 'string' },
     framework: { type: 'string', default: 'nitro-ui' },
+    expo: { type: 'string' },
   },
 })
 const FRAMEWORK = values.framework
 if (FRAMEWORK !== 'nitro-ui' && FRAMEWORK !== 'react-native')
   throw new Error('--framework must be nitro-ui or react-native')
+const EXPO = values.expo
+if (EXPO !== undefined && EXPO !== '58' && EXPO !== '59') throw new Error('--expo must be 58 or 59')
+if (EXPO !== undefined && FRAMEWORK !== 'react-native') throw new Error('--expo needs --framework react-native')
 const NATIVE = values.native
 if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
@@ -103,7 +115,7 @@ const find = (prefix: string): string => {
 }
 
 if (FRAMEWORK === 'react-native') {
-  await reactNativeSmoke(find('react-native-torq'), NATIVE)
+  await reactNativeSmoke(find('react-native-torq'), NATIVE, EXPO)
   console.log('\npack smoke test passed')
   process.exit(0)
 }
@@ -236,16 +248,21 @@ export const Wrapped = TorqProvider;
 }
 
 /**
- * A fresh React Native app from the community template, with the packed `react-native-torq` installed and imported
- * first in `index.js`, bundled by Metro the way a Release build does. Nothing here needs Xcode or the Android SDK.
+ * A fresh React Native app from the community template, or with `expo` the Expo bare template, with the packed
+ * `react-native-torq` installed and imported first in `index.js`, bundled by Metro the way a Release build does.
+ * Nothing here needs Xcode or the Android SDK. With `expo` the plugin's `expo prebuild` run comes first (below).
  */
-async function reactNativeSmoke(torqTarball: string, native: 'ios' | 'android' | undefined): Promise<void> {
+async function reactNativeSmoke(
+  torqTarball: string,
+  native: 'ios' | 'android' | undefined,
+  expo: '58' | '59' | undefined,
+): Promise<void> {
   const templates = join(WORK, 'template')
   await mkdir(templates, { recursive: true })
-  await sh('npm pack the community template', [
+  await sh('npm pack the template', [
     'npm',
     'pack',
-    '@react-native-community/template@0.89.0',
+    expo ? `expo-template-bare-minimum@${EXPO_TEMPLATES[expo]}` : '@react-native-community/template@0.89.0',
     '--pack-destination',
     templates,
   ])
@@ -253,7 +270,9 @@ async function reactNativeSmoke(torqTarball: string, native: 'ios' | 'android' |
   assert(archive, 'the template tarball was downloaded')
   await sh('unpack the template', ['tar', '-xzf', join(templates, archive), '-C', templates])
   await mkdir(APP, { recursive: true })
-  await sh('copy template/', ['cp', '-R', `${join(templates, 'package/template')}/.`, APP])
+  await sh('copy template/', ['cp', '-R', `${join(templates, expo ? 'package' : 'package/template')}/.`, APP])
+  // npm does not pack a `.gitignore`; `expo init` renames this file.
+  if (expo) await rename(join(APP, 'gitignore'), join(APP, '.gitignore'))
 
   await sh('npm install', ['npm', 'install', '--no-audit', '--no-fund'], { cwd: APP })
   await sh(
@@ -278,29 +297,33 @@ async function reactNativeSmoke(torqTarball: string, native: 'ios' | 'android' |
   const entry = join(APP, 'index.js')
   await writeFile(entry, `import 'react-native-torq';\n${await readFile(entry, 'utf8')}`)
   const bundle = join(WORK, 'main.js')
-  await sh(
-    'react-native bundle',
-    [
-      'npx',
-      'react-native',
-      'bundle',
-      '--platform',
-      'ios',
-      '--dev',
-      'false',
-      '--entry-file',
-      'index.js',
-      '--bundle-output',
-      bundle,
-    ],
-    { cwd: APP },
-  )
-  const text = await readFile(bundle, 'utf8')
-  assert(text.includes('react-native-torq'), 'the bundle holds react-native-torq')
-  assert(text.includes('__torqClient'), 'the bundle sets __torqClient')
+  if (expo) {
+    await expoPrebuilds(expo)
+  } else {
+    await sh(
+      'react-native bundle',
+      [
+        'npx',
+        'react-native',
+        'bundle',
+        '--platform',
+        'ios',
+        '--dev',
+        'false',
+        '--entry-file',
+        'index.js',
+        '--bundle-output',
+        bundle,
+      ],
+      { cwd: APP },
+    )
+    const text = await readFile(bundle, 'utf8')
+    assert(text.includes('react-native-torq'), 'the bundle holds react-native-torq')
+    assert(text.includes('__torqClient'), 'the bundle sets __torqClient')
+  }
   try {
-    if (native === 'android') await reactNativeAndroidBuild()
-    if (native === 'ios') await reactNativeIosBuilds()
+    if (native === 'android') await reactNativeAndroidBuild(expo !== undefined)
+    if (native === 'ios') await reactNativeIosBuilds(expo !== undefined)
   } finally {
     await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
     await rm(join(APP, 'ios/Pods'), { recursive: true, force: true }).catch(() => {})
@@ -309,32 +332,117 @@ async function reactNativeSmoke(torqTarball: string, native: 'ios' | 'android' |
 }
 
 /**
+ * The Expo half of the smoke run (react-native.md, "PR 6"): the plugin in `app.json`, a `torq.json` with a placeholder
+ * key (nothing here contacts the server), then `expo prebuild --clean` twice. The second run has to leave the first
+ * run's files as they are. Then the native files must hold what the plugin makes. Neither run installs pods.
+ */
+async function expoPrebuilds(expo: '58' | '59'): Promise<void> {
+  const appJsonPath = join(APP, 'app.json')
+  const appJson = JSON.parse(await readFile(appJsonPath, 'utf8')) as { expo: Record<string, unknown> }
+  appJson.expo.plugins = ['react-native-torq']
+  appJson.expo.ios = { bundleIdentifier: 'dev.torq.smoke' }
+  appJson.expo.android = { package: 'dev.torq.smoke' }
+  await writeFile(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`)
+  await writeFile(
+    join(APP, 'torq.json'),
+    `${JSON.stringify(
+      {
+        appId: 'hello-world',
+        channel: 'production',
+        server: 'https://torq.example.com',
+        workerName: 'torq-hello-world',
+        publicKeys: ['00000000:AAAA'],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  // `--no-install` skips `pod install`: CocoaPods gives some of the project's objects new ids on every run, which is
+  // not the plugin's doing. `--native ios` runs `pod install` after the comparison.
+  const prebuild = (label: string) =>
+    sh(`expo prebuild ${label}`, ['npx', 'expo', 'prebuild', '--clean', '--no-install'], {
+      cwd: APP,
+      env: { CI: '1' },
+    })
+  const git = (label: string, ...args: string[]) =>
+    sh(`git ${label}`, ['git', '-c', 'user.name=torq', '-c', 'user.email=torq@example.com', ...args], { cwd: APP })
+
+  await prebuild('(first)')
+  await checkExpoFiles(expo)
+  await git('init', 'init', '--quiet')
+  await git('add', 'add', '-A')
+  await git('commit', 'commit', '--quiet', '-m', 'first prebuild')
+  await prebuild('(second)')
+  await git('add', 'add', '-A')
+  // `--cached` also catches a file the second run made new.
+  await git('diff', 'diff', '--cached', '--exit-code', '--stat')
+  console.log(`     expo ${expo}: the second prebuild changed nothing`)
+}
+
+/** What the plugin must have written into the native projects `expo prebuild` made. */
+async function checkExpoFiles(expo: '58' | '59'): Promise<void> {
+  const read = (path: string) => readFile(join(APP, path), 'utf8')
+  const delegate = await read('ios/HelloWorld/AppDelegate.swift')
+  assert(delegate.includes('import ReactNativeTorqLoader'), `Expo ${expo}: AppDelegate.swift imports the loader`)
+  assert(
+    delegate.includes('if let url = Torq.bundleURL() { return url }') &&
+      delegate.includes('Bundle.main.url(forResource: "main", withExtension: "jsbundle")'),
+    `Expo ${expo}: AppDelegate.swift asks Torq first and keeps the embedded bundle`,
+  )
+  const plist = await read('ios/HelloWorld/Info.plist')
+  assert(
+    plist.includes('<key>Torq</key>') && plist.includes('https://torq.example.com'),
+    `Expo ${expo}: Info.plist has the Torq dict`,
+  )
+  assert(
+    (await read('ios/HelloWorld.xcodeproj/project.pbxproj')).includes('Torq: check identity resource'),
+    `Expo ${expo}: the app target has the check phase`,
+  )
+  const application = (
+    await Array.fromAsync(new Bun.Glob('android/app/src/main/java/**/MainApplication.kt').scan(APP))
+  )[0]
+  assert(application, 'prebuild made a MainApplication.kt')
+  assert(
+    (await read(application)).includes('com.margelo.nitro.torq.reactnative.Torq.jsBundleFile(applicationContext)'),
+    `Expo ${expo}: MainApplication.kt passes Torq's bundle file`,
+  )
+  const manifest = await read('android/app/src/main/AndroidManifest.xml')
+  assert(
+    manifest.includes('dev.torq.SERVER') && manifest.includes('dev.torq.PUBLIC_KEYS'),
+    `Expo ${expo}: AndroidManifest.xml has the dev.torq meta-data`,
+  )
+}
+
+/**
  * The app's `MainApplication.kt` as react-native.md section 5 shows it, then a Release build. The app imports `Torq`
  * and calls it with no C++ or JNI type in sight; the build proves the generated Nitro binding compiles (R4) and that
  * the identity resource lands in the APK.
  */
-async function reactNativeAndroidBuild(): Promise<void> {
+async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
   const application = (
     await Array.fromAsync(new Bun.Glob('android/app/src/main/java/**/MainApplication.kt').scan(APP))
   )[0]
   assert(application, 'the app has a MainApplication.kt')
-  const path = join(APP, application)
-  const before = await readFile(path, 'utf8')
-  const after = before
-    .replace(
-      'import android.app.Application\n',
-      'import android.app.Application\nimport com.margelo.nitro.torq.reactnative.Torq\n',
+  if (!expo) {
+    const path = join(APP, application)
+    const before = await readFile(path, 'utf8')
+    const after = before
+      .replace(
+        'import android.app.Application\n',
+        'import android.app.Application\nimport com.margelo.nitro.torq.reactnative.Torq\n',
+      )
+      .replace(
+        /( *)context = applicationContext,\n/,
+        '$1context = applicationContext,\n$1jsBundleFilePath = Torq.jsBundleFile(applicationContext),\n$1exceptionHandler = Torq::handleInstanceException,\n',
+      )
+    assert(
+      after.includes('Torq.jsBundleFile(applicationContext)') &&
+        after.includes('import com.margelo.nitro.torq.reactnative.Torq'),
+      'the MainApplication.kt edit applied',
     )
-    .replace(
-      /( *)context = applicationContext,\n/,
-      '$1context = applicationContext,\n$1jsBundleFilePath = Torq.jsBundleFile(applicationContext),\n$1exceptionHandler = Torq::handleInstanceException,\n',
-    )
-  assert(
-    after.includes('Torq.jsBundleFile(applicationContext)') &&
-      after.includes('import com.margelo.nitro.torq.reactnative.Torq'),
-    'the MainApplication.kt edit applied',
-  )
-  await writeFile(path, after)
+    await writeFile(path, after)
+  }
 
   // One ABI keeps the native build short; the generated binding compiles the same for each.
   const out = await sh(
@@ -376,9 +484,10 @@ async function reactNativeAndroidBuild(): Promise<void> {
 /**
  * The iOS half of the React Native smoke run (react-native.md, "PR 5b"): the client setup of section 4 and section 2's
  * check phase, then two Release builds for the iphonesimulator SDK, each of which must put `torq-binary.json` in
- * the product.
+ * the product. With `expo`, `expo prebuild` and the plugin made the client setup, the check phase and the pods, so
+ * only the first build runs: the project as prebuild made it.
  */
-async function reactNativeIosBuilds(): Promise<void> {
+async function reactNativeIosBuilds(expo: boolean): Promise<void> {
   const ios = join(APP, 'ios')
   const env = { BUNDLE_PATH: join(WORK, 'gems'), BUNDLE_GEMFILE: join(APP, 'Gemfile') }
   const edit = async (path: string, change: (text: string) => string) => {
@@ -388,34 +497,36 @@ async function reactNativeIosBuilds(): Promise<void> {
     await writeFile(path, after)
   }
 
-  // `react-native init` renames this file; the template folder still has its package name.
-  if (existsSync(join(ios, '_xcode.env'))) await rename(join(ios, '_xcode.env'), join(ios, '.xcode.env'))
-  assert(existsSync(join(ios, '.xcode.env')), 'ios/.xcode.env exists')
-
-  // The config block `torq deploy` prints. Nothing here contacts the server, so the key is a placeholder.
-  const { infoPlistBlock, rnCheckPhaseScript } = await import('../packages/torq-cli/src/native-blocks')
-  const block = infoPlistBlock(
-    { appId: 'hello-world', channel: 'production' } as Parameters<typeof infoPlistBlock>[0],
-    'https://torq.example.com',
-    ['00000000:AAAA'],
-  )
-  await edit(join(ios, 'HelloWorld/Info.plist'), (text) => {
-    const end = text.lastIndexOf('</dict>')
-    return `${text.slice(0, end)}${block}\n${text.slice(end)}`
-  })
-  // Section 4, bare: `Torq.bundleURL()` first in Release, from the Swift-only loader pod.
-  await edit(join(ios, 'HelloWorld/SceneDelegate.swift'), (text) =>
-    text
-      .replace('import React\n', 'import React\nimport ReactNativeTorqLoader\n')
-      .replace(
-        '    Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
-        '    Torq.bundleURL() ?? Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
-      ),
-  )
-
-  await sh('bundle install', ['bundle', 'install'], { cwd: APP, env })
   const checkScript = join(WORK, 'torq-check-phase.sh')
-  await writeFile(checkScript, rnCheckPhaseScript())
+  const { infoPlistBlock, rnCheckPhaseScript } = await import('../packages/torq-cli/src/native-blocks')
+  if (!expo) {
+    // `react-native init` renames this file; the template folder still has its package name.
+    if (existsSync(join(ios, '_xcode.env'))) await rename(join(ios, '_xcode.env'), join(ios, '.xcode.env'))
+    assert(existsSync(join(ios, '.xcode.env')), 'ios/.xcode.env exists')
+
+    // The config block `torq deploy` prints. Nothing here contacts the server, so the key is a placeholder.
+    const block = infoPlistBlock(
+      { appId: 'hello-world', channel: 'production' } as Parameters<typeof infoPlistBlock>[0],
+      'https://torq.example.com',
+      ['00000000:AAAA'],
+    )
+    await edit(join(ios, 'HelloWorld/Info.plist'), (text) => {
+      const end = text.lastIndexOf('</dict>')
+      return `${text.slice(0, end)}${block}\n${text.slice(end)}`
+    })
+    // Section 4, bare: `Torq.bundleURL()` first in Release, from the Swift-only loader pod.
+    await edit(join(ios, 'HelloWorld/SceneDelegate.swift'), (text) =>
+      text
+        .replace('import React\n', 'import React\nimport ReactNativeTorqLoader\n')
+        .replace(
+          '    Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
+          '    Torq.bundleURL() ?? Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
+        ),
+    )
+
+    await sh('bundle install', ['bundle', 'install'], { cwd: APP, env })
+    await writeFile(checkScript, rnCheckPhaseScript())
+  }
   const xcodeproj = (code: string) =>
     sh('xcodeproj edit', ['bundle', 'exec', 'ruby', '-e', code, ios, checkScript], { cwd: APP, env })
   // The phase goes in after `pod install`, so it is the last phase of the app target, behind CocoaPods' resource copy.
@@ -477,6 +588,11 @@ async function reactNativeIosBuilds(): Promise<void> {
     return found
   }
 
+  if (expo) {
+    await sh('pod install', ['pod', 'install'], { cwd: ios })
+    await build('as expo prebuild made it')
+    return
+  }
   await podInstall()
   await build('as the template has it')
   await edit(join(ios, 'Podfile'), (text) =>
