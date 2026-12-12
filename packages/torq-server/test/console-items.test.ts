@@ -860,6 +860,7 @@ describe('POST /v1/dash/checks/run', () => {
       ]),
       resolved: [],
       paused: [],
+      ramps: [],
       send: [],
       skipped: 0,
       error: null,

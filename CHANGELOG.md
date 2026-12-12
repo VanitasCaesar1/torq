@@ -17,6 +17,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 ### Internal
 
 - The CLI reads Info.plist, Android manifests and zips of store builds, ready for `torq binaries register`; the Hermes header reader moved into `torq-protocol` (#123)
+- `torq-protocol` gains the ramp types, the failure cap, the stall forecast and the sentences for guarded rollouts, with the placeholders that let the server, CLI and console build with them (#129)
 
 ## 0.4.1 - 2026-12-10
 
