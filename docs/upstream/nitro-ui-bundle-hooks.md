@@ -4,14 +4,15 @@ For the Torq maintainer to propose to NitroUI. It is written against the publish
 
 ## Summary
 
-Tools that ship JavaScript updates need four things from a NitroUI Release build that it does not offer today:
+Tools that ship JavaScript updates need five things from a NitroUI Release build that it does not offer today:
 
 1. a way to choose which bytecode file a Release build runs;
 2. a way to try another file when evaluating the first one fails;
 3. a way to observe uncaught errors in Release builds;
-4. a framework chunk (and so a framework id) that does not depend on which exports the app imports.
+4. the source map of the app's chunk, so an error in an update can be traced to a file and line;
+5. a framework chunk (and so a framework id) that does not depend on which exports the app imports.
 
-Torq works around all four with NitroUI as published: the public `DevLoader` protocol on iOS, a call-order hook on Android, and JavaScript-side error capture. The workarounds depend on internals that can change. This proposal asks for small, explicit extension points that remove the dependence.
+Torq works around all five with NitroUI as published: the public `DevLoader` protocol on iOS, a call-order hook on Android, and JavaScript-side error capture. The workarounds depend on internals that can change. This proposal asks for small, explicit extension points that remove the dependence.
 
 ## What Torq does today
 
@@ -108,7 +109,15 @@ static void setListener(ErrorListener listener) noexcept;
 
 `reportError` calls the listener in Release builds as well, with the message already formatted. With no listener set, behavior is unchanged. This lets update tools and crash reporters count errors that never pass through JavaScript.
 
-### 4. A "full framework" release option
+### 4. `nitro-ui-bundler`: a `sourcemap` option on `splitStaticFramework`
+
+`splitStaticFramework` (`packages/bundler/src/staticFramework.ts`) sets Rolldown's `output` itself, with no `sourcemap`, and returns only `{ framework, app }`. A tool that ships updates cannot get the map of the app's chunk without changing the file it imports.
+
+Proposed: a `sourcemap` option in `BundleOptions`. With `sourcemap: true` the function passes `sourcemap: 'hidden'` to Rolldown (no `sourceMappingURL` comment, so the code is byte for byte what it is today) and returns `appMap` beside `framework` and `app`: an index map over the `app` string, with one section for each chunk in it, placed at the line the chunk's code starts on. The framework chunks are native code and have no section. Sources stay as Rolldown writes them (relative to its output folder); the tool makes them relative to the app. With the option off, nothing changes.
+
+Torq gets the same map today with an import redirect (error-reports.md, E1), which depends on the text of that file; with this option it would drop the redirect.
+
+### 5. A "full framework" release option
 
 `splitStaticFramework` (`packages/bundler/src/staticFramework.ts`) builds the framework chunk from the framework packages (`react`, `nitro-ui-core`, `-navigation`, `-renderer`, `-runtime`) after tree-shaking, so the chunk, and the id that is the SHA-256 of its code, depends on which exports the app imports. In Torq's measurement, 6 of 14 realistic app-only changes changed the id: importing an export the app did not use before (`useState`, `TextInput`, a new hook that uses `useEffect`) and turning the React Compiler off (compiled code imports `react/compiler-runtime`). Each of them forces a store build for what is otherwise a JavaScript-only change.
 
@@ -124,7 +133,7 @@ The default stays as it is, because tree-shaking is a size win for apps that nev
 
 ## Compatibility
 
-- The first three changes add open or protected members with defaults that match today's behavior, so existing apps need no changes.
+- The first three changes and the `sourcemap` option add open or protected members with defaults that match today's behavior, so existing apps need no changes.
 - Torq keeps working with NitroUI 0.3.x as published. If these changes ship, Torq adopts them in the next minor version and drops the `DevLoader` and call-order workarounds.
 
 ## What this removes from Torq
@@ -135,4 +144,5 @@ The default stays as it is, because tree-shaking is a size win for apps that nev
 | Android: an update that throws at startup ends the process, and rollback waits for the next launch | `onBundleFailed()` rolls back in the same launch, with reason `load_error` |
 | iOS: relies on `DevLoader` staying public | `bundleURL()` and `javaScriptDidFail()` |
 | Errors counted only if they pass through JavaScript guards | `GlobalErrorHandler.setListener` |
+| An import redirect in Torq's split child that reads `staticFramework.ts` and swaps its Rolldown import | `sourcemap: true` returns `appMap` |
 | A generated `torq-framework-pin.ts` that must be regenerated on upgrades and adds unused code the app imports | the full-framework option |

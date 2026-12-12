@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair, parseManifest, sha256Hex, verifyManifest, type Ramp } from 'torq-protocol'
 import type { BuildDeps } from '../src/bundle/build'
+import type { IndexMap } from '../src/bundle/maps'
 import type { SplitRequest } from '../src/bundle/split'
-import { publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
+import { MAP_UPLOAD_WAIT, publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
 import { parseCommand } from '../src/args'
 import { realCliDeps, runCli } from '../src/cli'
 import { makeServerKey } from '../src/keys'
@@ -31,6 +32,11 @@ let nextLabel: number | null = null
 let healthSchema = 12
 /** The current ramps `GET /v1/dash/ramps` answers. */
 let currentRamps: Ramp[] = []
+/** What the fake console answers to a map upload: stored, a 503, or a 404 like a 0.4 server's. */
+let mapAnswer: 'stored' | 'unavailable' | 'old' = 'stored'
+const mapUploads: { id: string; sha256: string | null; replace: string | null; body: Uint8Array<ArrayBuffer> }[] = []
+/** `map <id>` and `release <id>`, in the order the fake server got them. */
+const events: string[] = []
 const posted: Posted[] = []
 let root: string
 let publicSpki: string
@@ -39,16 +45,26 @@ let primaryKeyId: string
 const nitro = { cliDir: '/cli', bundlerDir: '/bundler', hermesDir: '/hermes', cliVersion: '0.3.0' }
 const splitCalls: SplitRequest[] = []
 const compileInputs: string[] = []
+const compileOptions: { sourceMap: boolean }[] = []
+const appMap = (await Bun.file(join(import.meta.dir, 'fixtures/maps/app.map.json')).json()) as IndexMap
+const hermesMap = await Bun.file(join(import.meta.dir, 'fixtures/maps/main.hbc.map')).text()
+/** What the next split says about the map: the fixture's, or a reason there is none. */
+let splitMap: { appMap: IndexMap } | { mapError: string } = { appMap }
 const fakeBytecode = new Uint8Array([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f, 96, 0, 0, 0, 1, 2, 3])
 const deps: BuildDeps = {
   resolve: async () => nitro,
   split: async (request) => {
     splitCalls.push(request)
-    return sampleAppCode(`NitroModules.getHybridClass("storage.MMKV"); "nitro_font_${'e'.repeat(64)}"`)
+    return {
+      app: sampleAppCode(`NitroModules.getHybridClass("storage.MMKV"); "nitro_font_${'e'.repeat(64)}"`),
+      ...(request.captureMaps ? splitMap : {}),
+    }
   },
-  compile: async (_nitro, code) => {
+  compile: async (_nitro, code, compile) => {
     compileInputs.push(code)
-    return new Uint8Array(fakeBytecode)
+    compileOptions.push(compile)
+    const bytecode = new Uint8Array(fakeBytecode)
+    return compile.sourceMap ? { bytecode, map: hermesMap } : { bytecode }
   },
 }
 
@@ -76,6 +92,22 @@ beforeAll(async () => {
         }))
         return Response.json({ frameworks })
       }
+      const mapRoute = /^\/v1\/dash\/releases\/([^/]+)\/source-map$/.exec(url.pathname)
+      if (mapRoute && request.method === 'PUT') {
+        const id = mapRoute[1] as string
+        events.push(`map ${id}`)
+        mapUploads.push({
+          id,
+          sha256: url.searchParams.get('sha256'),
+          replace: url.searchParams.get('replace'),
+          body: new Uint8Array(await request.arrayBuffer()),
+        })
+        if (mapAnswer === 'unavailable')
+          return Response.json({ error: 'unavailable', message: 'try later' }, { status: 503 })
+        if (mapAnswer === 'old') return Response.json({ error: 'not_found', message: 'no such route' }, { status: 404 })
+        const info = { bytes: 1, sha256: url.searchParams.get('sha256'), uploadedAt: 'x', uploadedBy: 'admin' }
+        return Response.json({ sourceMap: info })
+      }
       if (url.pathname === '/v1/dash/ramps') return Response.json({ current: currentRamps, ramps: [] })
       if (url.pathname === '/v1/admin/releases' && request.method === 'POST') {
         const form = await request.formData()
@@ -86,6 +118,7 @@ beforeAll(async () => {
           )
         }
         const bundle = form.get('bundle') as File
+        events.push(`release ${(JSON.parse(form.get('manifest') as string) as { id: string }).id}`)
         posted.push({
           stopped: form.get('stopped') as string | null,
           manifest: form.get('manifest') as string,
@@ -1834,5 +1867,197 @@ describe('registered builds', () => {
       world.frameworks = both([entryOf([version({ commit: old })])])
       expect((await check(world, '--platform', 'ios')).code).toBe(0)
     })
+  })
+})
+
+describe('source maps at publish', () => {
+  /** An app folder whose torq.json names a console, which is the same fake server. */
+  async function consoleApp(): Promise<string> {
+    const dir = await makeApp({ name: 'MyApp', ios: { project: 'ios/Native.xcodeproj' } })
+    await Bun.write(join(dir, '.torq/private-key.pem'), await Bun.file(join(root, '.torq/private-key.pem')).text())
+    await Bun.write(join(dir, '.torq/public-key.txt'), await Bun.file(join(root, '.torq/public-key.txt')).text())
+    await Bun.write(
+      join(dir, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: `http://localhost:${server.port}`,
+        console: `http://localhost:${server.port}`,
+        workerName: 'torq',
+      }),
+    )
+    return dir
+  }
+
+  const reset = () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    splitCalls.length = 0
+    compileOptions.length = 0
+    mapUploads.length = 0
+    events.length = 0
+    mapAnswer = 'stored'
+    splitMap = { appMap }
+    MAP_UPLOAD_WAIT.delaysMs = [0, 0]
+  }
+  const exists = (dir: string, id: string) => Bun.file(join(dir, '.torq/maps', `${id}.map.gz`)).exists()
+  const idOf = (index: number) => parseManifest((posted[index] as Posted).manifest).id
+
+  test('the map PUT comes before POST /v1/admin/releases, with the gzip hash and the release id', async () => {
+    reset()
+    const dir = await consoleApp()
+    const { ctx, lines } = makeContext(dir, env)
+    expect(await runPublish(ctx, options(['publish']), deps)).toBe(0)
+
+    expect(posted).toHaveLength(2)
+    expect(splitCalls.every((c) => c.captureMaps && c.appRoot === dir && c.appEntry === 'src/index.tsx')).toBe(true)
+    expect(compileOptions).toEqual([{ sourceMap: true }, { sourceMap: true }])
+    for (const [index] of posted.entries()) {
+      const id = idOf(index)
+      expect(events.indexOf(`map ${id}`)).toBeGreaterThanOrEqual(0)
+      expect(events.indexOf(`map ${id}`)).toBeLessThan(events.indexOf(`release ${id}`))
+      const upload = mapUploads.find((u) => u.id === id)
+      expect(upload?.replace).toBeNull()
+      expect(upload?.sha256).toBe(await sha256Hex(upload?.body as Uint8Array<ArrayBuffer>))
+      const map = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(upload?.body as Uint8Array<ArrayBuffer>))) as {
+        x_torq: Record<string, unknown>
+      }
+      expect(map.x_torq).toEqual({
+        v: 1,
+        releaseId: id,
+        platform: index === 0 ? 'ios' : 'android',
+        bundleSha256: await sha256Hex(fakeBytecode),
+      })
+      // The same bytes are kept for a later `torq source-map upload`.
+      expect(new Uint8Array(await Bun.file(join(dir, '.torq/maps', `${id}.map.gz`)).arrayBuffer())).toEqual(
+        upload?.body as Uint8Array<ArrayBuffer>,
+      )
+    }
+    expect(lines.filter((l) => l.includes('Source map:')).map((l) => l.replace(/\d+ (B|KB)/, 'N'))).toEqual([
+      'ios: Source map: N stored',
+      'android: Source map: N stored',
+    ])
+  })
+
+  test('an upload failure keeps the map, publishes, and exits 0', async () => {
+    reset()
+    mapAnswer = 'unavailable'
+    const dir = await consoleApp()
+    const { ctx, lines } = makeContext(dir, env)
+    expect(await runPublish(ctx, options(['publish', '--platform', 'ios']), deps)).toBe(0)
+
+    // Three tries: the first and two retries.
+    expect(mapUploads).toHaveLength(3)
+    expect(posted).toHaveLength(1)
+    const id = idOf(0)
+    expect(await exists(dir, id)).toBe(true)
+    expect(lines).toContain('ios: Source map: not stored (server answered 503 (unavailable: try later))')
+    expect(lines).toContain(`  Store it later with: torq source-map upload --release ${id} .torq/maps/${id}.map.gz`)
+    expect(lines.some((l) => l.startsWith('Published ios release'))).toBe(true)
+  })
+
+  test('the same failure with --require-source-map creates no release and exits 1', async () => {
+    reset()
+    mapAnswer = 'unavailable'
+    const dir = await consoleApp()
+    const { ctx, lines } = makeContext(dir, env)
+    const code = await runCli(['publish', '--require-source-map'], ctx, { ...realCliDeps, build: deps })
+    expect(code).toBe(1)
+    expect(posted).toEqual([])
+    expect(events.some((e) => e.startsWith('release'))).toBe(false)
+    // The map the CLI could not store is still on disk.
+    const id = mapUploads[0]?.id as string
+    expect(await exists(dir, id)).toBe(true)
+    expect(lines.some((l) => l.startsWith('Published'))).toBe(false)
+  })
+
+  test('a 404 from an old server prints the upload command and does not retry', async () => {
+    reset()
+    mapAnswer = 'old'
+    const dir = await consoleApp()
+    const { ctx, lines } = makeContext(dir, env)
+    expect(await runPublish(ctx, options(['publish', '--platform', 'android']), deps)).toBe(0)
+    expect(mapUploads).toHaveLength(1)
+    expect(posted).toHaveLength(1)
+    const id = idOf(0)
+    expect(lines).toContain(
+      'android: Source map: not stored (this server is too old to store source maps; run `torq deploy` to upgrade it)',
+    )
+    expect(lines).toContain(`  Store it later with: torq source-map upload --release ${id} .torq/maps/${id}.map.gz`)
+  })
+
+  test('a map the split could not make is not stored, and does not stop the publish unless it is required', async () => {
+    reset()
+    splitMap = { mapError: "NitroUI's split changed" }
+    const dir = await consoleApp()
+    const { ctx, lines } = makeContext(dir, env)
+    expect(await runPublish(ctx, options(['publish', '--platform', 'ios']), deps)).toBe(0)
+    expect(mapUploads).toEqual([])
+    expect(posted).toHaveLength(1)
+    expect(compileOptions).toEqual([{ sourceMap: false }])
+    expect(lines).toContain("ios: Source map: not stored (NitroUI's split changed)")
+    expect(lines.some((l) => l.includes('torq source-map upload'))).toBe(false)
+
+    posted.length = 0
+    const required = makeContext(dir, env)
+    await expect(
+      runPublish(required.ctx, options(['publish', '--platform', 'ios', '--require-source-map']), deps),
+    ).rejects.toThrow(/--require-source-map is set.*nothing was published/s)
+    expect(posted).toEqual([])
+  })
+
+  test('a torq.json without a console keeps the map and says why', async () => {
+    reset()
+    const { ctx, lines } = makeContext(root, env)
+    expect(await runPublish(ctx, options(['publish', '--platform', 'ios']), deps)).toBe(0)
+    expect(mapUploads).toEqual([])
+    expect(lines).toContain('ios: Source map: not stored (no console address in torq.json; run `torq deploy`)')
+    expect(await exists(root, idOf(0))).toBe(true)
+  })
+
+  test('--source-map none builds and uploads nothing', async () => {
+    reset()
+    const dir = await consoleApp()
+    const { ctx, lines } = makeContext(dir, env)
+    expect(await runPublish(ctx, options(['publish', '--platform', 'ios', '--source-map', 'none']), deps)).toBe(0)
+    expect(splitCalls.map((c) => c.captureMaps)).toEqual([false])
+    expect(compileOptions).toEqual([{ sourceMap: false }])
+    expect(mapUploads).toEqual([])
+    expect(lines).toContain('Source map: skipped (--source-map none)')
+    expect(posted).toHaveLength(1)
+  })
+
+  test('--source-map=x is refused, and so is --require-source-map with none', () => {
+    expect(() => options(['publish', '--source-map=x'])).toThrow('--source-map must be paths or none')
+    expect(() => options(['publish', '--source-map', 'none', '--require-source-map'])).toThrow(
+      '--require-source-map cannot be used with --source-map none',
+    )
+    expect(options(['publish', '--source-map=paths'])).toMatchObject({ sourceMap: 'paths', requireSourceMap: false })
+    expect(options(['publish', '--require-source-map'])).toMatchObject({ requireSourceMap: true })
+  })
+
+  test('--dry-run and doctor build the map, print its size, and upload nothing', async () => {
+    reset()
+    const dir = await consoleApp()
+    for (const argv of [['publish', '--dry-run'], ['doctor']]) {
+      mapUploads.length = 0
+      const { ctx, lines } = makeContext(dir, env)
+      await runPublish(ctx, options(argv), deps)
+      expect(lines.filter((l) => l.startsWith('  Source map: built, ')).length).toBe(2)
+      expect(mapUploads).toEqual([])
+      expect(posted).toEqual([])
+    }
+    const none = makeContext(dir, env)
+    await runPublish(none.ctx, options(['publish', '--dry-run', '--source-map', 'none']), deps)
+    expect(none.lines).toContain('  Source map: skipped (--source-map none)')
+  })
+
+  test('--check never builds a map', async () => {
+    reset()
+    const dir = await consoleApp()
+    const { ctx } = makeContext(dir, env)
+    await runPublish(ctx, options(['publish', '--check']), deps)
+    expect(splitCalls.every((c) => !c.captureMaps)).toBe(true)
+    expect(compileOptions.every((c) => !c.sourceMap)).toBe(true)
   })
 })

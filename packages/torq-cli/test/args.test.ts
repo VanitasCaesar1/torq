@@ -28,6 +28,8 @@ describe('parseCommand', () => {
       critical: true,
       stopped: false,
       ramp: null,
+      sourceMap: 'paths',
+      requireSourceMap: false,
       force: true,
       dryRun: true,
       check: false,

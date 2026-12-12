@@ -17,12 +17,27 @@ export function findHermesc(hermesDir: string): string {
   return join(dir, 'bin', 'hermesc')
 }
 
-/** Compiles app code to Hermes bytecode with `hermesc`. */
-export async function compileBytecode(hermescPath: string, code: string): Promise<Uint8Array<ArrayBuffer>> {
+/** What `compileBytecode` returns: the bytecode, and hermesc's own source map when one was asked for. */
+export interface Compiled {
+  bytecode: Uint8Array<ArrayBuffer>
+  /** The text of `main.hbc.map`. */
+  map?: string
+}
+
+/**
+ * Compiles app code to Hermes bytecode with `hermesc`. With `sourceMap`, hermesc also writes `main.hbc.map`; the flag
+ * leaves the bytecode itself unchanged.
+ */
+export async function compileBytecode(
+  hermescPath: string,
+  code: string,
+  options: { sourceMap: boolean },
+): Promise<Compiled> {
   const dir = await mkdtemp(join(tmpdir(), 'torq-hermesc-'))
   try {
     await writeFile(join(dir, 'main.js'), code)
-    const child = Bun.spawn([hermescPath, ...HERMESC_FLAGS, '-out', 'main.hbc', 'main.js'], {
+    const flags = options.sourceMap ? [...HERMESC_FLAGS, '-output-source-map'] : HERMESC_FLAGS
+    const child = Bun.spawn([hermescPath, ...flags, '-out', 'main.hbc', 'main.js'], {
       cwd: dir,
       stdout: 'pipe',
       stderr: 'pipe',
@@ -33,7 +48,8 @@ export async function compileBytecode(hermescPath: string, code: string): Promis
       child.exited,
     ])
     if (exit !== 0) throw new CliError(`hermesc failed (exit ${exit}):\n${(stderr || stdout).trim()}`)
-    return new Uint8Array(await readFile(join(dir, 'main.hbc')))
+    const bytecode = new Uint8Array(await readFile(join(dir, 'main.hbc')))
+    return options.sourceMap ? { bytecode, map: await readFile(join(dir, 'main.hbc.map'), 'utf8') } : { bytecode }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

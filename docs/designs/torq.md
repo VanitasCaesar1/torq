@@ -136,8 +136,9 @@ Amended by [update-assets.md](update-assets.md): the Non-Goal on shipping images
 *   Shipping SVGs, Android vector drawables, or NitroUI images that are not
     already in the binary; see update-assets.md. The device rejects an update
     that needs one.
-*   Stack traces, source maps or symbolication. Torq counts errors; it does not
-    collect crash reports or stack traces.
+*   Crash reports or stack traces. Torq counts errors; it does not collect
+    messages or stack text. It does store a source map for each release, and
+    (error-reports.md) records where errors were thrown as numbers.
 *   Changes to NitroUI. Torq works with NitroUI 0.3.x as published. An upstream
     proposal is written separately and is not required.
 *   Debug builds. In Debug, NitroUI loads from its dev server and Torq does not
@@ -410,7 +411,11 @@ Amended by [react-native.md](react-native.md): the React Native branch of the pi
     reactCompiler, assetCatalog | androidAssetsDirectory: <new temp directory>
     })`. This is NitroUI's own, unexported split function, so the output matches
     what the native build compiles. The child writes the `app` string to a temp
-    file and exits. The temp asset directory is deleted afterwards.
+    file and exits. The temp asset directory is deleted afterwards. With a
+    source map wanted (the default), the child first redirects the one Rolldown
+    import in `staticFramework.ts` to a wrapper that records each chunk's
+    source map, and also writes the app string's index map; the app string is
+    the same bytes either way (error-reports.md, E1 and E2).
 5.  Read the framework id from the app code with the regex
     `/framework\?\.id !== "([0-9a-f]{64})"/` (the check NitroUI writes at the
     top of the app code). Fail if it does not match exactly once.
@@ -422,7 +427,10 @@ Amended by [react-native.md](react-native.md): the React Native branch of the pi
 8.  Compile with `<hermesDir>`'s `hermescPath` and NitroUI's flags: `-O -g0
     -Xes6-block-scoping -Xasync-generators -emit-binary -out main.hbc main.js`.
     These flags mirror `nitro-ui-bundler`'s private `compilerFlags`; the
-    `NITRO_UI_EXAMPLE` test in Phase 3 item 22 guards against drift.
+    `NITRO_UI_EXAMPLE` test in Phase 3 item 22 guards against drift. With a
+    source map wanted, `-output-source-map` is added; it leaves `main.hbc`
+    byte-identical, and the CLI composes hermesc's map with the app's into one
+    gzip map (error-reports.md, E3).
 9.  Ask the console (`GET /v1/dash/binaries?group=framework`; with no console
     or a 0.4 one, `GET /v1/admin/binaries`) whether devices have reported this
     framework id for this app and platform, or a build registered for the
@@ -434,7 +442,11 @@ Amended by [react-native.md](react-native.md): the React Native branch of the pi
     `keyIdOf` on the private key) with a note on whether
     `.torq/public-key.txt` has the same keyId; `torq doctor` is
     `publish --dry-run`.
-10. Build the manifest, sign it, and send manifest, signature, bytecode and
+10. With a source map built, keep it in `.torq/maps/<id>.map.gz` and send it
+    to the console (`PUT /v1/dash/releases/<id>/source-map`) before the
+    release exists. A failure does not stop the publish unless
+    `--require-source-map` is given (error-reports.md, E8).
+11. Build the manifest, sign it, and send manifest, signature, bytecode and
     rollout percentage in one admin request.
 
 ### Server
@@ -2007,7 +2019,10 @@ data).
 
 ### Alternative E: Copy NitroUI's split into Torq
 
-Amended by [error-reports.md](error-reports.md): map capture redirects one import and copies nothing.
+Amended by [error-reports.md](error-reports.md): map capture redirects one import and copies nothing. The redirect
+swaps the text of the split's one Rolldown import for a wrapper that records chunks and asks Rolldown for hidden
+source maps; the split's own code, its options and its output are unchanged (a byte-parity test checks the app
+string with capture on).
 
 *   **Pros**: lets Torq add bundler plugins, needed for shipping new assets.
 *   **Cons**: drifts from NitroUI's code; needs pinning and a drift test.

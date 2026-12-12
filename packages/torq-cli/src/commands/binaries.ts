@@ -48,7 +48,7 @@ export async function proveArtifact(
   const app = await readAppJson(root)
   input.progress?.(`Building ${info.platform}`)
   const bare = await buildBundle(
-    { root, app, platform: info.platform, nitro, releaseId: PLACEHOLDER_RELEASE_ID, banner: false },
+    { root, app, platform: info.platform, nitro, releaseId: PLACEHOLDER_RELEASE_ID, sourceMap: false, banner: false },
     deps,
   )
   const offset = firstDifference(bare.bytecode, info.bundle)
