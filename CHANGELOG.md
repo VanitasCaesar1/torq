@@ -20,6 +20,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CLI: `torq symbolicate` turns bytecode offsets, or a stack on standard input, into source positions with a release's stored map (`--release`) or a local `.map` or `.map.gz` (`--map`), and `torq source-map upload` stores a map that `torq publish` could not, refusing one made for another bundle (`--replace` replaces a stored map) (#137)
 - Console: the release page shows a release's source map in its Details, and **Symbolicate a stack…** in the **…** menu turns a pasted stack into source positions in the browser, from the release's stored map (#138)
 - Server: the device Worker counts errors that carry frames in their reason (`js_error@3217.3301`) into error groups per release and first three frames. The write runs after the answer, so `stats` and `eventsAccepted` do not depend on it. `GET` and `DELETE /v1/dash/releases/:id/errors` list and clear a release's groups, `errorReports` on a project and `errorDaily` in settings limit them, and `torq publish` refuses a bundle that reports frames on a server that cannot read them (`--force` skips this). It needs `torq deploy`, which adds a table and a column (#139)
+- SDK: when an update throws, `nitro-ui-torq` sends where as up to 8 bytecode offsets in the failure's reason (`js_error@3217.3301`), so the server can group the error. No message or file name is sent, and the embedded bundle sends none. `<TorqProvider errorFrames={false}>` turns it off. It needs a server upgraded with `torq deploy` (#140)
 
 ### Internal
 

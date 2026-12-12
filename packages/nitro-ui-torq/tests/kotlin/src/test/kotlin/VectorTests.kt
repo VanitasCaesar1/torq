@@ -36,6 +36,7 @@ class VectorTests {
   @Test fun feedbackVectors() = run("feedback")
 
   @Test fun installReportVectors() = run("install-report")
+  @Test fun errorReasonVectors() = run("error-reasons")
 
   @Test fun launchAnswerVectors() = run("launch-answer")
 

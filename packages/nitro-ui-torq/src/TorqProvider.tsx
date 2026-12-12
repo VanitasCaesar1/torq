@@ -1,5 +1,6 @@
 import { Component, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { installErrorCapture } from './errors'
+import { bundleFileOf } from './errorFrames'
 import { createHealthGate, type HealthGate, type LaunchOutcome } from './launch'
 import { Torq as native } from './Torq.nitro'
 import { reloadNow } from './reload'
@@ -27,7 +28,7 @@ let waitForMs = 0
 let gate: HealthGate | null = null
 
 /** Once per JavaScript runtime: error capture, the health window and the update check. */
-function start(): HealthGate {
+function start(errorFrames: boolean): HealthGate {
   gate = createHealthGate({
     native,
     runningUpdateId: globalThis.__torqUpdateId,
@@ -35,6 +36,9 @@ function start(): HealthGate {
     // The gate restarts at once: it knows the running update just failed. App code goes through `Torq.reload()`.
     reload: reloadNow,
     schedule: (callback, ms) => setTimeout(callback, ms),
+    errorFrames,
+    // The self-probe: this code is inside the update's bytecode, so its own first frame names the update's file.
+    bundleFile: bundleFileOf(new Error().stack),
   })
   updateStore().setStarted(gate)
   installErrorCapture((error) => gate?.onError(error))
@@ -121,12 +125,18 @@ export function TorqProvider({
   children,
   waitOnLaunch,
   fallback,
+  errorFrames = true,
 }: {
   children: ReactNode
   /** Milliseconds to hold the app at startup for an update, at most 10,000. 0 (the default) turns it off. */
   waitOnLaunch?: number
   /** Shown instead of the children while waiting. Default: nothing, which is a blank screen. */
   fallback?: ReactNode
+  /**
+   * Record where an update's errors were thrown, as bytecode offsets, and send them with the failure. Read from the
+   * first render. Default true; false sends plain `js_error` reasons.
+   */
+  errorFrames?: boolean
 }) {
   const release = isRelease()
   if (release && !started) {
@@ -134,7 +144,7 @@ export function TorqProvider({
     // Before the startup check can change `pending`.
     holding = decideWait(waitOnLaunch)
     waitForMs = waitMs(waitOnLaunch)
-    start()
+    start(errorFrames)
   }
 
   const waiting = useSyncExternalStore(subscribeHold, () => holding)
