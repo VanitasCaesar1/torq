@@ -7,9 +7,10 @@ import {
   type Framework,
   type Manifest,
   type Platform,
+  type DashBinaryFrameworksResponse,
   type Release,
 } from 'torq-protocol'
-import { AdminApi } from '../api'
+import { AdminApi, BinariesApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
 import { findPackageDir } from '../bundle/resolve'
@@ -23,7 +24,8 @@ import {
   type TorqConfig,
 } from '../config'
 import type { Context } from '../context'
-import { CliError, HttpError } from '../errors'
+import { CliError, ConsoleUnreadableError, HttpError } from '../errors'
+import { containsCommit, headCommit, type Containment } from '../git'
 import { EXPERIMENTS_SCHEMA, readHealth, requireExperimentServer, schemaOf } from '../health'
 import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { describePin } from './pin'
@@ -68,12 +70,38 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
   }
 }
 
+/**
+ * Why a platform's framework id can or cannot ship as an update: a device has launched a build with it (`reported`),
+ * only a build registered for the channel carries it (`registered`), or neither (`no`). Null: not checked.
+ */
+type Known = 'reported' | 'registered' | 'no'
+
+/** A registered build of the framework id that no device has launched yet. */
+interface Unlaunched {
+  binaryVersion: string
+  channel: string | null
+  registeredAt: string | null
+  commit: string | null
+}
+
+type FrameworkEntry = DashBinaryFrameworksResponse['frameworks'][number]
+
 interface Built extends BuildResult {
   platform: Platform
   releaseId: string
-  reported: boolean | null
+  known: Known | null
+  /** Why `known` is null when the console failed: the reason `doctor` prints. Null when there was nothing to ask. */
+  notChecked: string | null
   /** The earliest `firstSeen` among the binaries that reported this framework id; null when none has. */
   firstSeen: string | null
+  /** The earliest time a build with this framework id was registered; null when none was. */
+  registeredAt: string | null
+  /** Versions of this framework id that are registered and not launched yet, for any channel. */
+  unlaunched: Unlaunched[]
+  /** Versions of this framework id that a device has launched, for the rebuilt-version note. */
+  launched: { binaryVersion: string; firstSeen: string }[]
+  /** The channels this id is registered for, when that is the only reason `known` is `no`. */
+  otherChannels: string[]
   /** Some binary of this platform reported with signed answers. */
   signedBinaries: boolean
 }
@@ -94,13 +122,29 @@ function isUnknownCriticalField(error: unknown): boolean {
   )
 }
 
-function describe(built: Built, critical: boolean): string[] {
+/** The `known to the server` value of `doctor`. */
+function knownText(built: Built): string {
+  if (built.known === null) return `not checked (${built.notChecked ?? 'no server or admin token'})`
+  if (built.known === 'no') return 'no'
+  if (built.known === 'registered') return `registered ${shortDate(built.registeredAt ?? '')}, not launched yet`
+  const since = built.firstSeen ? shortDate(built.firstSeen) : ''
+  return since ? `reported since ${since}` : 'reported'
+}
+
+function describe(built: Built, critical: boolean, guard: Guard, channel: string): string[] {
   const { requires } = built
-  const reported = built.reported === null ? 'not checked (no server or admin token)' : built.reported ? 'yes' : 'no'
+  const builds = built.unlaunched.map((v) => {
+    const where = v.channel === null ? '' : `, channel ${v.channel}`
+    const date = v.registeredAt ? ` ${shortDate(v.registeredAt)}` : ''
+    const check = guard.results.get(v.binaryVersion) ?? (v.channel === channel ? 'no commit recorded' : 'not guarded')
+    return `    build ${v.binaryVersion}: registered${date}${where}, not launched yet; ancestry check: ${check}`
+  })
   return [
     `${built.platform}:`,
     `  framework id: ${built.frameworkId}`,
-    `  reported by devices: ${reported}`,
+    `  known to the server: ${knownText(built)}`,
+    ...builds,
+    ...rebuiltNotes(built, channel).map((note) => `    note: ${note}`),
     `  bytecode: ${built.bytecode.byteLength} bytes`,
     `  requires: ${requires.classes.length} classes, ${requires.images.length} images, ${requires.fonts.length} fonts`,
     ...(critical ? ['  critical: yes'] : []),
@@ -207,39 +251,122 @@ interface FindingsOptions {
   deps: BuildDeps
   /** Where "Building ios" goes. */
   progress: (line: string) => void
+  /** Where a note goes: the console is old or unread. With `--check --json` it is stderr, so stdout stays one object. */
+  note: (line: string) => void
   /** Called with each platform as soon as it is checked, so a caller can report what was done before an error. */
   onBuilt?: (built: Built) => void
 }
 
+const NO_CONSOLE_NOTE =
+  'note: torq.json has no console, so registered builds look like launched ones; run torq deploy to add it'
+
+/** A registered version counts for the channel it was registered for; a launched one counts for every channel. */
+function classify(entry: FrameworkEntry | undefined, channel: string): Pick<Built, 'known' | 'otherChannels'> {
+  if (!entry) return { known: 'no', otherChannels: [] }
+  if (entry.source === 'reported' || entry.firstSeen !== null) return { known: 'reported', otherChannels: [] }
+  const registered = entry.versions.filter((v) => v.registeredAt !== null)
+  if (registered.some((v) => v.channel === channel)) return { known: 'registered', otherChannels: [] }
+  const others = registered.map((v) => v.channel).filter((c): c is string => c !== null && c !== channel)
+  return { known: 'no', otherChannels: [...new Set(others)] }
+}
+
 /**
- * What `publish`, `doctor` and `--check` all need before they sign anything: each platform's bundle and whether a
- * device has reported its framework id (iOS, then Android), then the signed-answer rules, once.
+ * What `publish`, `doctor` and `--check` all need before they sign anything: each platform's bundle and whether the
+ * server knows its framework id, by a device's launch or a registered build (iOS, then Android), then the
+ * signed-answer rules, once. It reads the console's framework list; with no console, or a 0.4 console, it reads the
+ * admin list, where every id counts as reported.
  */
 async function collectFindings(
   root: string,
   config: TorqConfig,
   api: AdminApi | null,
+  binaries: BinariesApi | null,
   ctx: Context,
-  options: FindingsOptions,
+  options: FindingsOptions & { channel: string; mode: 'check' | 'publish' | 'doctor'; force: boolean },
 ): Promise<Findings> {
   const built: Built[] = []
+  let adminNoted = false
+  // Set once the console fails in a way `--force` or `doctor` goes on from; later platforms do not ask again.
+  let unreadable: string | null = null
   for (const platform of platformsOf(options.platform)) {
     const releaseId = Bun.randomUUIDv7()
     options.progress(`Building ${platform}`)
     const { app, nitro, deps } = options
     const result = await buildBundle({ root, app, platform, nitro, releaseId }, deps)
-    let reported: boolean | null = null
-    let firstSeen: string | null = null
-    let signedBinaries = false
-    if (api) {
-      const binaries = await api.binaries({ appId: config.appId, platform })
-      const same = binaries.filter((b) => b.frameworkId === result.frameworkId)
-      reported = same.length > 0
-      for (const b of same)
-        if (firstSeen === null || Date.parse(b.firstSeen) < Date.parse(firstSeen)) firstSeen = b.firstSeen
-      signedBinaries = binaries.some((b) => b.signedAnswers === true)
+    const item: Built = {
+      ...result,
+      platform,
+      releaseId,
+      known: null,
+      notChecked: null,
+      firstSeen: null,
+      registeredAt: null,
+      unlaunched: [],
+      launched: [],
+      otherChannels: [],
+      signedBinaries: false,
     }
-    const item = { ...result, platform, releaseId, reported, firstSeen, signedBinaries }
+    if (api) {
+      let frameworks: FrameworkEntry[] | null = null
+      if (binaries && unreadable === null) {
+        try {
+          frameworks = await binaries.binaryFrameworks(config.appId, platform)
+        } catch (error) {
+          const failure =
+            error instanceof ConsoleUnreadableError
+              ? { reason: error.reason, url: error.consoleUrl }
+              : error instanceof HttpError && options.mode === 'doctor'
+                ? { reason: error.message, url: null }
+                : null
+          // A 401 or 403 stops `publish` even with `--force`: the upload would be refused too.
+          if (failure === null) throw error
+          if (options.mode === 'doctor') {
+            unreadable = failure.reason
+          } else if (options.force) {
+            unreadable = failure.reason
+            options.note(
+              `note: the console could not be read (${failure.reason}), so registered builds were not checked; publishing because of --force`,
+            )
+          } else {
+            throw new CliError(
+              `the console at ${failure.url} could not be read (${failure.reason}), so registered builds were not checked; try again${options.mode === 'publish' ? ', or pass --force' : ''}`,
+            )
+          }
+        }
+      }
+      if (unreadable !== null) {
+        item.notChecked = unreadable
+      } else if (frameworks !== null) {
+        const entry = frameworks.find((f) => f.frameworkId === result.frameworkId)
+        Object.assign(item, classify(entry, options.channel))
+        item.firstSeen = entry?.firstSeen ?? null
+        item.registeredAt = entry?.registeredAt ?? null
+        for (const v of entry?.versions ?? []) {
+          if (v.firstSeen !== null) item.launched.push({ binaryVersion: v.binaryVersion, firstSeen: v.firstSeen })
+          else if (v.registeredAt !== null) {
+            item.unlaunched.push({
+              binaryVersion: v.binaryVersion,
+              channel: v.channel,
+              registeredAt: v.registeredAt,
+              commit: v.commit,
+            })
+          }
+        }
+        item.signedBinaries = frameworks.some((f) => f.signedAnswers)
+      } else {
+        // No console, or a 0.4 one: the admin list names ids only registered too, and they count as reported.
+        if (!adminNoted) options.note(NO_CONSOLE_NOTE)
+        adminNoted = true
+        const rows = await api.binaries({ appId: config.appId, platform })
+        const same = rows.filter((b) => b.frameworkId === result.frameworkId)
+        item.known = same.length > 0 ? 'reported' : 'no'
+        for (const b of same) {
+          if (item.firstSeen === null || Date.parse(b.firstSeen) < Date.parse(item.firstSeen))
+            item.firstSeen = b.firstSeen
+        }
+        item.signedBinaries = rows.some((b) => b.signedAnswers === true)
+      }
+    }
     built.push(item)
     options.onBuilt?.(item)
   }
@@ -258,6 +385,91 @@ async function collectFindings(
   return { built, answerProblems, answerNotes }
 }
 
+/** What the ancestry guard (binary-registration.md D14) found for one platform. */
+interface Guard {
+  /** Why `publish` and `--check` refuse, one message each. */
+  refusals: string[]
+  /** Facts that do not refuse: a registered build with no commit. */
+  notes: string[]
+  /** Per guarded version, what `doctor` prints. */
+  results: Map<string, string>
+}
+
+const shortCommit = (commit: string) => commit.slice(0, 7)
+
+/**
+ * The guard: a registered build that no device has launched, on this channel, is offered the release on its first
+ * launch, so the release must not be older than that build's commit. Checks every such version against HEAD.
+ * `withForce` says whether a refusal may suggest `--force`, which `--check` does not take.
+ */
+async function ancestryGuard(root: string, item: Built, channel: string, withForce: boolean): Promise<Guard> {
+  const guard: Guard = { refusals: [], notes: [], results: new Map() }
+  const here = item.unlaunched.filter((v) => v.channel === channel)
+  for (const v of here) {
+    if (v.commit === null) {
+      guard.notes.push(
+        `build ${v.binaryVersion} was registered outside git; Torq cannot check this release is not older`,
+      )
+    }
+  }
+  const guarded = here.filter((v): v is Unlaunched & { commit: string; registeredAt: string } => {
+    return v.commit !== null && v.registeredAt !== null
+  })
+  if (guarded.length === 0) return guard
+  const since = guarded.map((v) => v.registeredAt).sort((a, b) => Date.parse(a) - Date.parse(b))[0] as string
+  const orForce = withForce ? ', or pass --force' : ''
+  const prefix = `${item.platform}: `
+  for (const v of guarded) {
+    const outcome: Containment = await containsCommit(root, v.commit, since)
+    if (outcome === 'ok') {
+      guard.results.set(v.binaryVersion, `HEAD contains commit ${shortCommit(v.commit)}`)
+    } else if (outcome === 'not_contained') {
+      const head = (await headCommit(root))?.commit
+      guard.results.set(v.binaryVersion, `HEAD does not contain commit ${shortCommit(v.commit)}`)
+      const ending = withForce
+        ? `Publish from a checkout that contains ${shortCommit(v.commit)}, publish old-line fixes to their own channel, or pass --force.`
+        : `Publish from a checkout that contains ${shortCommit(v.commit)}, or publish old-line fixes to their own channel.`
+      guard.refusals.push(
+        `${prefix}build ${v.binaryVersion} (channel ${channel}) was registered from commit ${shortCommit(v.commit)} and no device has launched it yet. This checkout${head ? ` (${shortCommit(head)})` : ''} does not contain that commit, so this release may be older than the code ${v.binaryVersion} ships with, and its devices would be offered it on their first launch. ${ending}`,
+      )
+    } else if (outcome === 'no_git') {
+      guard.results.set(v.binaryVersion, 'not a git checkout')
+      guard.refusals.push(
+        `${prefix}not a git checkout, so Torq cannot show this code is not older than build ${v.binaryVersion}; publish from the repository${orForce}`,
+      )
+      break
+    } else {
+      guard.results.set(v.binaryVersion, `fetching history from origin failed (${outcome.fetchFailed})`)
+      guard.refusals.push(
+        `${prefix}this clone is shallow and fetching its history from origin failed (${outcome.fetchFailed}), so Torq cannot show this release is not older than build ${v.binaryVersion}. Fetch the full history (actions/checkout \`fetch-depth: 0\`)${orForce}`,
+      )
+      break
+    }
+  }
+  return guard
+}
+
+/**
+ * D15: a registered version that is not launched yet, and a build of the same marketing version with another build
+ * number that a device launched after the registration. The uploaded file may not be the registered one.
+ */
+function rebuiltNotes(item: Built, channel: string): string[] {
+  const marketing = (version: string) => version.slice(0, Math.max(version.indexOf('/'), 0))
+  const notes: string[] = []
+  for (const v of item.unlaunched) {
+    if (v.channel !== channel || v.registeredAt === null || !v.binaryVersion.includes('/')) continue
+    for (const other of item.launched) {
+      if (other.binaryVersion === v.binaryVersion || marketing(other.binaryVersion) !== marketing(v.binaryVersion))
+        continue
+      if (Date.parse(other.firstSeen) <= Date.parse(v.registeredAt)) continue
+      notes.push(
+        `devices first reported ${other.binaryVersion} on this framework id after ${v.binaryVersion} was registered. If the store build is ${other.binaryVersion}, the uploaded file was not the registered one: register the file you upload. ${v.binaryVersion} stays registered.`,
+      )
+    }
+  }
+  return notes
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** `8 Dec`, in UTC. Empty when the server's date does not parse. */
@@ -266,12 +478,63 @@ function shortDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
 }
 
+/** Whether the framework id can ship as an update: a device launched it, or a build registered for the channel has it. */
+const isOta = (item: Built): boolean => item.known === 'reported' || item.known === 'registered'
+
 function checkLine(item: Built): string {
-  if (item.reported !== true) {
+  if (item.known === 'registered') {
+    const date = item.registeredAt ? ` ${shortDate(item.registeredAt)}` : ''
+    return `${item.platform}: can ship as an update (framework id ${item.frameworkId} registered${date}, no device has launched it yet)`
+  }
+  if (item.known !== 'reported') {
+    if (item.otherChannels.length > 0) {
+      const channels = item.otherChannels.join(' and ')
+      return `${item.platform}: needs a store build (framework id ${item.frameworkId} is registered for channel${item.otherChannels.length > 1 ? 's' : ''} ${channels} only)`
+    }
     return `${item.platform}: needs a store build (no device has reported framework id ${item.frameworkId})`
   }
   const since = item.firstSeen ? shortDate(item.firstSeen) : ''
   return `${item.platform}: can ship as an update (framework id ${item.frameworkId} reported${since ? ` since ${since}` : ''})`
+}
+
+/** The registered builds that no device has launched, on the channel being published. */
+const waiting = (item: Built, channel: string): Unlaunched[] => item.unlaunched.filter((v) => v.channel === channel)
+
+/** The notes `--check` prints under a platform's line; `guard` adds the registered-outside-git one. */
+function checkNotes(item: Built, channel: string, guard: Guard): string[] {
+  return [
+    ...waiting(item, channel).map(
+      (v) => `build ${v.binaryVersion} is registered; its devices get this update from their first launch.`,
+    ),
+    ...rebuiltNotes(item, channel),
+    ...guard.notes,
+  ]
+}
+
+/** The notes `publish` prints after "Published": the registered-build note (D7), then D15 and the outside-git one. */
+function publishNotes(item: Built, channel: string, guard: Guard): string[] {
+  return [
+    ...waiting(item, channel).map(
+      (v) =>
+        `build ${v.binaryVersion} is registered and no device has launched it yet. Its devices are offered this release from their first launch.`,
+    ),
+    ...rebuiltNotes(item, channel),
+    ...guard.notes,
+  ]
+}
+
+const NO_GUARD: Guard = { refusals: [], notes: [], results: new Map() }
+
+/** The guard for every platform that has something to guard, in platform order. */
+async function guardAll(
+  root: string,
+  built: Built[],
+  channel: string,
+  withForce: boolean,
+): Promise<Map<Platform, Guard>> {
+  const guards = new Map<Platform, Guard>()
+  for (const item of built) guards.set(item.platform, await ancestryGuard(root, item, channel, withForce))
+  return guards
 }
 
 /** The running experiment on a platform's framework id: its name and its arms' labels. */
@@ -287,6 +550,11 @@ interface CheckReport {
     ota: boolean
     frameworkId: string
     firstSeen: string | null
+    /** Why `ota` is true; null when it is false. */
+    source: 'reported' | 'registered' | null
+    registeredAt: string | null
+    /** The versions of this framework id that are registered and not launched yet. */
+    unlaunched: Unlaunched[]
     /** Null when none runs, with `--stopped`, and on a server older than 0.4.1. */
     experiment: CheckExperiment | null
   }[]
@@ -336,12 +604,15 @@ function checkReport(
   experiments: Map<Platform, CheckExperiment> = new Map(),
 ): CheckReport {
   return {
-    result: message !== null ? 'error' : built.some((b) => b.reported !== true) ? 'store_build' : 'ota',
+    result: message !== null ? 'error' : built.some((b) => !isOta(b)) ? 'store_build' : 'ota',
     platforms: built.map((b) => ({
       platform: b.platform,
-      ota: b.reported === true,
+      ota: isOta(b),
       frameworkId: b.frameworkId,
       firstSeen: b.firstSeen,
+      source: b.known === 'reported' || b.known === 'registered' ? b.known : null,
+      registeredAt: b.registeredAt,
+      unlaunched: b.unlaunched,
       experiment: experiments.get(b.platform) ?? null,
     })),
     error: message !== null ? { message } : null,
@@ -361,38 +632,49 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps):
     const config = await readTorqConfig(root)
     const nitro = await deps.resolve(root)
     if (!config.server) throw new CliError('torq.json has no server yet. Run `torq deploy` first')
-    const api = new AdminApi(config.server, await readCredential(root, ctx), ctx.fetch)
-    const { built, answerProblems } = await collectFindings(root, config, api, ctx, {
+    const token = await readCredential(root, ctx)
+    const api = new AdminApi(config.server, token, ctx.fetch)
+    const binaries = config.console ? new BinariesApi(config.console, token, ctx.fetch) : null
+    const channel = options.channel ?? config.channel
+    const progress = options.json ? (line: string) => console.error(line) : ctx.out
+    const { built, answerProblems } = await collectFindings(root, config, api, binaries, ctx, {
       platform: options.platform,
       app,
       nitro,
       deps,
-      progress: options.json ? (line) => console.error(line) : ctx.out,
+      progress,
+      note: progress,
       onBuilt: (item) => checked.push(item),
+      channel,
+      mode: 'check',
+      force: false,
     })
-    if (answerProblems.length === 0) {
-      const experiments = await runningExperiments(
-        ctx,
-        config,
-        api,
-        options.channel ?? config.channel,
-        built,
-        options.stopped,
-      )
-      const report = checkReport(built, null, experiments)
-      if (options.json) ctx.out(JSON.stringify(report))
-      else {
-        for (const item of built) {
-          ctx.out(checkLine(item))
-          const running = experiments.get(item.platform)
-          if (running) ctx.out(experimentLine(item.platform, running))
+    if (answerProblems.length > 0) {
+      message =
+        `the server cannot sign answers that this app's binaries accept, so no update would reach them:\n` +
+        answerProblems.map((p) => `  ${p}`).join('\n')
+    } else {
+      // `--check` takes no `--force`, so its refusals do not offer it.
+      const guards = await guardAll(root, built, channel, false)
+      const refusals = [...guards.values()].flatMap((g) => g.refusals)
+      if (refusals.length > 0) {
+        message = refusals.join('\n')
+      } else {
+        const experiments = await runningExperiments(ctx, config, api, channel, built, options.stopped)
+        const report = checkReport(built, null, experiments)
+        if (options.json) ctx.out(JSON.stringify(report))
+        else {
+          for (const item of built) {
+            ctx.out(checkLine(item))
+            for (const note of checkNotes(item, channel, guards.get(item.platform) ?? NO_GUARD))
+              ctx.out(`${item.platform}: note: ${note}`)
+            const running = experiments.get(item.platform)
+            if (running) ctx.out(experimentLine(item.platform, running))
+          }
         }
+        return report.result === 'ota' ? 0 : 10
       }
-      return report.result === 'ota' ? 0 : 10
     }
-    message =
-      `the server cannot sign answers that this app's binaries accept, so no update would reach them:\n` +
-      answerProblems.map((p) => `  ${p}`).join('\n')
   } catch (error) {
     message = error instanceof Error ? error.message : String(error)
   }
@@ -413,9 +695,12 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   const nitro = await deps.resolve(root)
 
   let api: AdminApi | null = null
+  let binaries: BinariesApi | null = null
   if (config.server) {
     try {
-      api = new AdminApi(config.server, await readCredential(root, ctx), ctx.fetch)
+      const token = await readCredential(root, ctx)
+      api = new AdminApi(config.server, token, ctx.fetch)
+      if (config.console) binaries = new BinariesApi(config.console, token, ctx.fetch)
     } catch (error) {
       if (!options.dryRun) throw error
     }
@@ -426,16 +711,23 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   // An older server would ignore `stopped` and store a live release, so ask before building or uploading anything.
   if (options.stopped && !options.dryRun) await requireExperimentServer(ctx, config.server as string)
 
-  const { built, answerProblems, answerNotes } = await collectFindings(root, config, api, ctx, {
+  const { built, answerProblems, answerNotes } = await collectFindings(root, config, api, binaries, ctx, {
     platform: options.platform,
     app,
     nitro,
     deps,
     progress: ctx.out,
+    note: ctx.out,
+    channel,
+    mode: options.dryRun ? 'doctor' : 'publish',
+    force: options.force,
   })
 
   if (options.dryRun) {
-    for (const item of built) for (const line of describe(item, options.critical)) ctx.out(line)
+    // `doctor` never refuses: it shows what the guard would say.
+    const guards = await guardAll(root, built, channel, true)
+    for (const item of built)
+      for (const line of describe(item, options.critical, guards.get(item.platform) ?? NO_GUARD, channel)) ctx.out(line)
     for (const line of await describePin(root)) ctx.out(line)
     for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     if (config.signedAnswers === true && !api) {
@@ -457,13 +749,21 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     )
   }
 
-  const unreported = built.filter((b) => b.reported === false)
-  if (unreported.length > 0 && !options.force) {
-    const lines = unreported.map((b) => `  ${b.platform}: ${b.frameworkId}`)
+  const unknown = built.filter((b) => b.known === 'no')
+  if (unknown.length > 0 && !options.force) {
+    const lines = unknown.map((b) => {
+      const only = b.otherChannels.length > 0 ? ` (registered for channel ${b.otherChannels.join(' and ')} only)` : ''
+      return `  ${b.platform}: ${b.frameworkId}${only}`
+    })
     throw new CliError(
-      `no device has reported this framework id, so no device can run the update. A store build is needed.\n${lines.join('\n')}\nUse --force to publish anyway.`,
+      `no device has reported this framework id and no build is registered for it on channel ${channel}, so no device can run the update. A store build is needed.\n${lines.join('\n')}\nIf the store build exists, register it: torq binaries register <artifact>\nUse --force to publish anyway.`,
     )
   }
+
+  // `--force` skips the guard and runs no git command. Nothing is uploaded before every platform passes.
+  const guards = options.force ? new Map<Platform, Guard>() : await guardAll(root, built, channel, true)
+  const refusals = [...guards.values()].flatMap((g) => g.refusals)
+  if (refusals.length > 0) throw new CliError(refusals.join('\n'))
 
   const keyId = await keyIdOfPrivatePem(privatePem as string)
   for (const item of built) {
@@ -506,8 +806,8 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
         ? `Published ${item.platform} release v${label} (${item.releaseId}) on ${where}`
         : `Published ${item.platform} release ${item.releaseId} (${where})`,
     )
-    if (item.reported === false)
-      ctx.out('  warning: no device has reported this framework id; no device will receive it')
+    if (item.known === 'no') ctx.out('  warning: no device has reported this framework id; no device will receive it')
+    for (const note of publishNotes(item, channel, guards.get(item.platform) ?? NO_GUARD)) ctx.out(`  note: ${note}`)
   }
   return 0
 }

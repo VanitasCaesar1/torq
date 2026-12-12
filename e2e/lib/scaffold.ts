@@ -7,6 +7,23 @@ import { must, run } from './util'
 
 export const NITRO_UI_VERSION = '0.3.0'
 
+/** The identity every git command of the harness uses: a CI runner has none. */
+export const GIT_IDENTITY = ['-c', 'user.name=torq-e2e', '-c', 'user.email=e2e@torq.invalid']
+
+/**
+ * Makes the app a git repository with one commit, when it is not one, so `torq binaries register` records a commit and
+ * `publish` can check it. `torq.json` and `.torq/` are written after this, and `node_modules` is not committed.
+ */
+async function ensureGit(root: string): Promise<void> {
+  if (existsSync(join(root, '.git'))) return
+  const git = (...args: string[]) =>
+    must(['git', ...GIT_IDENTITY, ...args], { cwd: root, env: { GIT_TERMINAL_PROMPT: '0' } })
+  await git('init', '-q', '-b', 'main')
+  await Bun.write(join(root, '.git/info/exclude'), 'node_modules/\n.torq/\ntorq.json\n')
+  await git('add', '-A')
+  await git('commit', '-q', '-m', 'e2e app')
+}
+
 export type AppSource = { kind: 'none'; reason: string } | { kind: 'app'; root: string; how: string }
 
 /**
@@ -33,10 +50,12 @@ export async function prepareApp(): Promise<AppSource> {
     if (clone.code !== 0) await must(['cp', '-R', given, root])
     await rm(join(root, 'torq.json'), { force: true })
     await rm(join(root, '.torq'), { recursive: true, force: true })
+    await ensureGit(root)
     return { kind: 'app', root, how: `copy of ${given}` }
   }
   await mkdir(WORK, { recursive: true })
   await must(['bunx', `create-nitro-ui@${NITRO_UI_VERSION}`, 'app'], { cwd: WORK, log: join(LOGS, 'scaffold.log') })
+  await ensureGit(root)
   return { kind: 'app', root, how: `bunx create-nitro-ui@${NITRO_UI_VERSION}` }
 }
 

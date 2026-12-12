@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { mkdir, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair, parseManifest, sha256Hex, verifyManifest } from 'torq-protocol'
 import type { BuildDeps } from '../src/bundle/build'
@@ -237,14 +239,14 @@ describe('publish', () => {
     await runPublish(ctx, options(['doctor', '--platform', 'ios']), deps)
     const text = lines.join('\n')
     expect(text).toContain(`framework id: ${FRAMEWORK_ID}`)
-    expect(text).toContain('reported by devices: yes')
+    expect(text).toContain('known to the server: reported since 1 Dec')
     expect(text).toContain('class storage.MMKV')
     expect(posted).toHaveLength(0)
 
     reported = []
     const second = makeContext(root, env)
     await runPublish(second.ctx, options(['doctor', '--platform', 'ios']), deps)
-    expect(second.lines.join('\n')).toContain('reported by devices: no')
+    expect(second.lines.join('\n')).toContain('known to the server: no')
   })
 
   test('dry run prints the signing keyId and whether .torq/public-key.txt matches', async () => {
@@ -593,8 +595,30 @@ describe('publish --check', () => {
   const OTHER_ID = 'b'.repeat(64)
   type Rows = { frameworkId: string; firstSeen: string }[]
 
+  /** What the console answers for launched builds: one entry per framework id, each with one launched version. */
+  const asFrameworks = (rows: Rows) =>
+    [...new Set(rows.map((r) => r.frameworkId))].map((frameworkId) => {
+      const same = rows
+        .filter((r) => r.frameworkId === frameworkId)
+        .sort((a, b) => a.firstSeen.localeCompare(b.firstSeen))
+      return {
+        frameworkId,
+        firstSeen: same[0]?.firstSeen ?? null,
+        registeredAt: null,
+        source: 'reported',
+        signedAnswers: false,
+        versions: same.map((r, i) => ({
+          binaryVersion: `1.0.0/${i + 1}`,
+          firstSeen: r.firstSeen,
+          registeredAt: null,
+          channel: null,
+          commit: null,
+        })),
+      }
+    })
+
   /** An app with no signing key at all: `--check` must not need one. */
-  async function checkApp(signedAnswers = false): Promise<string> {
+  async function checkApp(signedAnswers = false, withConsole = true): Promise<string> {
     const dir = await makeApp({ name: 'MyApp' })
     await Bun.write(
       join(dir, 'torq.json'),
@@ -602,6 +626,7 @@ describe('publish --check', () => {
         appId: 'myapp',
         channel: 'production',
         server: SERVER,
+        ...(withConsole ? { console: 'https://console.test' } : {}),
         workerName: 'torq',
         ...(signedAnswers ? { signedAnswers: true, minStatementSeq: 0 } : {}),
       }),
@@ -630,6 +655,11 @@ describe('publish --check', () => {
       const url = new URL(String(input))
       asked.push(`${init?.method ?? 'GET'} ${url.pathname}`)
       if (answer.network) throw new TypeError('connection refused')
+      if (url.pathname === '/v1/dash/binaries') {
+        if (answer.status) return Response.json({ error: 'internal', message: 'boom' }, { status: answer.status })
+        const platform = url.searchParams.get('platform') as 'ios' | 'android'
+        return Response.json({ frameworks: asFrameworks(answer[platform] ?? []) })
+      }
       if (url.pathname === '/v1/admin/binaries') {
         if (answer.status) return Response.json({ error: 'internal', message: 'boom' }, { status: answer.status })
         const platform = url.searchParams.get('platform') as 'ios' | 'android'
@@ -663,12 +693,24 @@ describe('publish --check', () => {
       result: 'ota',
       error: null,
       platforms: [
-        { platform: 'ios', ota: true, frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-08T18:20:01Z', experiment: null },
+        {
+          platform: 'ios',
+          ota: true,
+          frameworkId: FRAMEWORK_ID,
+          firstSeen: '2026-12-08T18:20:01Z',
+          source: 'reported',
+          registeredAt: null,
+          unlaunched: [],
+          experiment: null,
+        },
         {
           platform: 'android',
           ota: true,
           frameworkId: FRAMEWORK_ID,
           firstSeen: '2026-12-08T18:20:01Z',
+          source: 'reported',
+          registeredAt: null,
+          unlaunched: [],
           experiment: null,
         },
       ],
@@ -745,7 +787,11 @@ describe('publish --check', () => {
     expect(JSON.parse(net.stdout).result).toBe('error')
     const five = await check(['--json'], { status: 500 })
     expect(five.code).toBe(1)
-    expect(JSON.parse(five.stdout).error.message).toContain('boom')
+    expect(JSON.parse(five.stdout).error.message).toContain('500')
+    // Without a console the admin read answers, and its message carries the server's.
+    const admin = await check(['--json'], { status: 500 }, { dir: await checkApp(false, false) })
+    expect(admin.code).toBe(1)
+    expect(JSON.parse(admin.stdout).error.message).toContain('boom')
   })
 
   test('a missing server or credential is 1', async () => {
@@ -896,5 +942,626 @@ describe('publish --check', () => {
     )
     expect(JSON.parse(r.stdout).platforms.map((p: { experiment: unknown }) => p.experiment)).toEqual([null, null])
     expect(r.asked).not.toContain('GET /v1/admin/experiments')
+  })
+})
+
+describe('registered builds', () => {
+  const SERVER = 'https://torq.test'
+  const CONSOLE = 'https://console.test'
+  const REGISTERED = '2026-12-11T10:00:00Z'
+
+  interface Version {
+    binaryVersion: string
+    firstSeen: string | null
+    registeredAt: string | null
+    channel: string | null
+    commit: string | null
+  }
+  interface Entry {
+    frameworkId: string
+    firstSeen: string | null
+    registeredAt: string | null
+    source: 'reported' | 'registered'
+    signedAnswers: boolean
+    versions: Version[]
+  }
+  interface World {
+    dir: string
+    frameworks: { ios: Entry[]; android: Entry[] }
+    /** The admin list, for a console that is missing or 0.4. */
+    admin: { frameworkId: string; firstSeen: string }[]
+    /** Replaces the console's answer. */
+    consoleAnswer?: (url: URL) => Response | Promise<Response>
+    uploads: string[]
+    asked: string[]
+  }
+  interface Run {
+    code: number
+    stdout: string
+    stderr: string
+    lines: string[]
+  }
+
+  let keys: Awaited<ReturnType<typeof generateKeyPair>>
+  beforeAll(async () => {
+    keys = await generateKeyPair()
+  })
+
+  const version = (over: Partial<Version> = {}): Version => ({
+    binaryVersion: '2.4.0/45',
+    firstSeen: null,
+    registeredAt: REGISTERED,
+    channel: 'production',
+    commit: null,
+    ...over,
+  })
+  /** A launched build: a device reported it, and nobody registered it. */
+  const launched = (over: Partial<Version> = {}): Version =>
+    version({
+      binaryVersion: '2.3.0/40',
+      firstSeen: '2026-12-01T09:00:00Z',
+      registeredAt: null,
+      channel: null,
+      ...over,
+    })
+
+  const entryOf = (versions: Version[], frameworkId = FRAMEWORK_ID, signedAnswers = false): Entry => {
+    const seen = versions.flatMap((v) => (v.firstSeen ? [v.firstSeen] : [])).sort()
+    const registered = versions.flatMap((v) => (v.registeredAt ? [v.registeredAt] : [])).sort()
+    return {
+      frameworkId,
+      firstSeen: seen[0] ?? null,
+      registeredAt: registered[0] ?? null,
+      source: seen.length > 0 ? 'reported' : 'registered',
+      signedAnswers,
+      versions,
+    }
+  }
+  const both = (entries: Entry[]) => ({ ios: entries, android: entries })
+
+  const git = (cwd: string, ...args: string[]) =>
+    Bun.$`git -c user.name=torq-test -c user.email=test@torq.invalid ${args}`.cwd(cwd).quiet()
+  const head = async (cwd: string) => (await git(cwd, 'rev-parse', 'HEAD').text()).trim()
+
+  /** Writes a file and commits it; returns the commit. */
+  async function commit(dir: string, name: string): Promise<string> {
+    await Bun.write(join(dir, name), name)
+    await git(dir, 'add', '-A')
+    await git(dir, 'commit', '-q', '-m', name)
+    return head(dir)
+  }
+
+  /** An app folder with torq.json, the signing keys and, with `repo`, a git repository with one commit. */
+  async function makeWorld(
+    options: { console?: boolean; signedAnswers?: boolean; repo?: boolean; dir?: string } = {},
+  ): Promise<World> {
+    const dir = options.dir ?? (await makeApp({ name: 'MyApp' }))
+    await Bun.write(
+      join(dir, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: SERVER,
+        ...(options.console === false ? {} : { console: CONSOLE }),
+        workerName: 'torq',
+        ...(options.signedAnswers ? { signedAnswers: true, minStatementSeq: 0 } : {}),
+      }),
+    )
+    await Bun.write(join(dir, '.torq/private-key.pem'), keys.privatePem)
+    await Bun.write(join(dir, '.torq/public-key.txt'), `${keys.keyId}:${keys.publicSpkiBase64}\n`)
+    if (options.repo) {
+      await git(dir, 'init', '-q', '-b', 'main')
+      await Bun.write(join(dir, '.gitignore'), '.torq/\n')
+      await commit(dir, 'first.txt')
+    }
+    return { dir, frameworks: both([]), admin: [], uploads: [], asked: [] }
+  }
+
+  function fetcher(world: World, fallback?: typeof fetch): typeof fetch {
+    return (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      world.asked.push(`${init?.method ?? 'GET'} ${url.pathname}`)
+      if (url.pathname === '/v1/dash/binaries') {
+        if (world.consoleAnswer) return world.consoleAnswer(url)
+        const platform = url.searchParams.get('platform') as 'ios' | 'android'
+        return Response.json({ frameworks: world.frameworks[platform] })
+      }
+      if (url.pathname === '/v1/admin/binaries') return Response.json({ binaries: world.admin })
+      if (url.pathname === '/v1/admin/releases' && init?.method === 'POST') {
+        const form = init.body as FormData
+        world.uploads.push(parseManifest(form.get('manifest') as string).platform)
+        return Response.json({ release: {} })
+      }
+      if (fallback) return fallback(input, init)
+      if (url.pathname === '/v1/health') return Response.json({ ok: true, version: 'x', schema: 13 })
+      if (url.pathname === '/v1/admin/experiments') return Response.json({ experiments: [] })
+      return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
+    }) as typeof fetch
+  }
+
+  async function run(world: World, argv: string[], fallback?: typeof fetch): Promise<Run> {
+    const made = makeContext(world.dir, env)
+    made.ctx.fetch = fetcher(world, fallback)
+    const errors: string[] = []
+    const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => void errors.push(args.join(' ')))
+    try {
+      const code = await runCli(argv, made.ctx, { ...realCliDeps, build: deps })
+      return { code, stdout: made.lines.join('\n'), stderr: errors.join('\n'), lines: made.lines }
+    } finally {
+      spy.mockRestore()
+    }
+  }
+  const check = (world: World, ...argv: string[]) => run(world, ['publish', '--check', ...argv])
+  const publish = (world: World, ...argv: string[]) => run(world, ['publish', ...argv])
+
+  /** Runs `work` with no `git` on the PATH: a command that needs it would fail to start. */
+  async function withoutGit<T>(work: () => Promise<T>): Promise<T> {
+    const path = process.env.PATH
+    process.env.PATH = await mkdtemp(join(tmpdir(), 'torq-nogit-'))
+    try {
+      return await work()
+    } finally {
+      process.env.PATH = path
+    }
+  }
+
+  const PLATFORM_KEYS = [
+    'experiment',
+    'firstSeen',
+    'frameworkId',
+    'ota',
+    'platform',
+    'registeredAt',
+    'source',
+    'unlaunched',
+  ]
+
+  describe('--check', () => {
+    test('exits 0 for an id only registered, with source registered and firstSeen null', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([version()])])
+      const json = await check(world, '--json')
+      expect(json.code).toBe(0)
+      const report = JSON.parse(json.stdout)
+      expect(report.result).toBe('ota')
+      expect(report.platforms[0]).toEqual({
+        platform: 'ios',
+        ota: true,
+        frameworkId: FRAMEWORK_ID,
+        firstSeen: null,
+        source: 'registered',
+        registeredAt: REGISTERED,
+        unlaunched: [{ binaryVersion: '2.4.0/45', channel: 'production', registeredAt: REGISTERED, commit: null }],
+        experiment: null,
+      })
+      expect(world.asked.every((a) => a.startsWith('GET'))).toBe(true)
+
+      const text = await check(world, '--platform', 'ios')
+      expect(text.lines.filter((l) => !l.startsWith('Building'))).toEqual([
+        `ios: can ship as an update (framework id ${FRAMEWORK_ID} registered 11 Dec, no device has launched it yet)`,
+        'ios: note: build 2.4.0/45 is registered; its devices get this update from their first launch.',
+        'ios: note: build 2.4.0/45 was registered outside git; Torq cannot check this release is not older',
+      ])
+    })
+
+    test('exits 10 when the id is neither reported nor registered, and for an id registered for another channel', async () => {
+      const world = await makeWorld()
+      const neither = await check(world, '--json')
+      expect(neither.code).toBe(10)
+      expect(JSON.parse(neither.stdout).platforms[0]).toMatchObject({ ota: false, source: null, registeredAt: null })
+
+      world.frameworks = both([entryOf([version({ channel: 'beta' })])])
+      const other = await check(world, '--platform', 'ios')
+      expect(other.code).toBe(10)
+      expect(other.lines.filter((l) => !l.startsWith('Building'))).toEqual([
+        `ios: needs a store build (framework id ${FRAMEWORK_ID} is registered for channel beta only)`,
+      ])
+      const json = JSON.parse((await check(world, '--json')).stdout)
+      expect(json.platforms[0]).toMatchObject({ ota: false, source: null, registeredAt: REGISTERED })
+      expect(json.platforms[0].unlaunched).toHaveLength(1)
+    })
+
+    test('--channel decides which registrations count', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([version({ channel: 'beta' })])])
+      expect((await check(world, '--channel', 'beta')).code).toBe(0)
+      expect((await check(world)).code).toBe(10)
+    })
+
+    test('1 still beats 10: a store build on iOS and an ancestry refusal on Android', async () => {
+      const world = await makeWorld()
+      world.frameworks = { ios: [], android: [entryOf([version({ commit: 'a'.repeat(40) })])] }
+      const r = await check(world, '--json')
+      expect(r.code).toBe(1)
+      const report = JSON.parse(r.stdout)
+      expect(report.result).toBe('error')
+      expect(report.platforms.map((p: { platform: string }) => p.platform)).toEqual(['ios', 'android'])
+      expect(r.stderr).toContain('not a git checkout')
+    })
+
+    test('the platform keys are the same in every outcome', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([version()])])
+      const ota = await check(world, '--json')
+      world.frameworks = both([])
+      const store = await check(world, '--json')
+      world.frameworks = both([entryOf([version({ commit: 'a'.repeat(40) })])])
+      const error = await check(world, '--json')
+      expect([ota.code, store.code, error.code]).toEqual([0, 10, 1])
+      for (const r of [ota, store, error]) {
+        expect(r.lines).toHaveLength(1)
+        for (const platform of JSON.parse(r.stdout).platforms)
+          expect(Object.keys(platform).sort()).toEqual(PLATFORM_KEYS)
+      }
+    })
+
+    test('a registered build with signed answers triggers the signed-answer rules', async () => {
+      const world = await makeWorld({ signedAnswers: true })
+      world.frameworks = both([entryOf([version()], FRAMEWORK_ID, true)])
+      const old = cloudFetch(newCloud(), { v1: true })
+      const checked = await run(world, ['publish', '--check', '--json'], old)
+      expect(checked.code).toBe(1)
+      expect(JSON.parse(checked.stdout).error.message).toContain('older than protocol v2')
+      const published = await run(world, ['publish', '--force'], old)
+      expect(published.code).toBe(1)
+      expect(world.uploads).toEqual([])
+    })
+
+    test('names a rebuilt version: 2.4.0/46 reported after 2.4.0/45 was registered', async () => {
+      const world = await makeWorld()
+      const later = launched({ binaryVersion: '2.4.0/46', firstSeen: '2026-12-12T08:00:00Z' })
+      world.frameworks = both([entryOf([version(), later])])
+      const r = await check(world, '--platform', 'ios')
+      expect(r.code).toBe(0)
+      expect(r.lines).toContain(
+        'ios: note: devices first reported 2.4.0/46 on this framework id after 2.4.0/45 was registered. If the store build is 2.4.0/46, the uploaded file was not the registered one: register the file you upload. 2.4.0/45 stays registered.',
+      )
+      // The registered-build note still prints.
+      expect(r.stdout).toContain('build 2.4.0/45 is registered')
+
+      // Another marketing version is another build, and a launch before the registration says nothing.
+      world.frameworks = both([
+        entryOf([
+          version(),
+          launched({ binaryVersion: '2.4.1/47', firstSeen: '2026-12-12T08:00:00Z' }),
+          launched({ binaryVersion: '2.4.0/44', firstSeen: '2026-12-01T08:00:00Z' }),
+        ]),
+      ])
+      expect((await check(world, '--platform', 'ios')).stdout).not.toContain('devices first reported')
+    })
+  })
+
+  describe('publish', () => {
+    test('accepts a registered id without --force and prints the registered-build note', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([version()])])
+      const r = await publish(world)
+      expect(r.code).toBe(0)
+      expect(world.uploads).toEqual(['ios', 'android'])
+      const note =
+        '  note: build 2.4.0/45 is registered and no device has launched it yet. Its devices are offered this release from their first launch.'
+      expect(r.lines.filter((l) => l === note)).toHaveLength(2)
+      // The note follows its platform's "Published" line.
+      expect(r.lines.findIndex((l) => l.startsWith('Published ios'))).toBe(r.lines.indexOf(note) - 1)
+    })
+
+    test('prints the note when the id is also reported', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched(), version()])])
+      const r = await publish(world, '--platform', 'ios')
+      expect(r.code).toBe(0)
+      expect(r.stdout).toContain('build 2.4.0/45 is registered and no device has launched it yet')
+    })
+
+    test('still refuses an id that is neither reported nor registered, and says how to register', async () => {
+      const world = await makeWorld()
+      const r = await publish(world, '--platform', 'ios')
+      expect(r.code).toBe(1)
+      expect(world.uploads).toEqual([])
+      expect(r.stderr).toContain('no device has reported this framework id and no build is registered for it')
+      expect(r.stderr).toContain('torq binaries register <artifact>')
+      expect(r.stderr).toContain('--force')
+      // `--force` keeps its meaning: it publishes, and no device gets it.
+      const forced = await publish(world, '--platform', 'ios', '--force')
+      expect(forced.code).toBe(0)
+      expect(world.uploads).toEqual(['ios'])
+      expect(forced.stdout).toContain('warning: no device has reported this framework id; no device will receive it')
+    })
+
+    test('does not count a registration for another channel', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([version({ channel: 'beta' })])])
+      const r = await publish(world, '--platform', 'ios')
+      expect(r.code).toBe(1)
+      expect(r.stderr).toContain('registered for channel beta only')
+      expect(world.uploads).toEqual([])
+      expect((await publish(world, '--platform', 'ios', '--channel', 'beta')).code).toBe(0)
+    })
+
+    test('prints the rebuilt-version note after "Published"', async () => {
+      const world = await makeWorld()
+      const later = launched({ binaryVersion: '2.4.0/46', firstSeen: '2026-12-12T08:00:00Z' })
+      world.frameworks = both([entryOf([version(), later])])
+      const r = await publish(world, '--platform', 'ios')
+      expect(r.lines.some((l) => l.startsWith('  note: devices first reported 2.4.0/46'))).toBe(true)
+      expect(r.lines.findIndex((l) => l.startsWith('Published ios'))).toBeLessThan(
+        r.lines.findIndex((l) => l.startsWith('  note: devices first reported')),
+      )
+      world.frameworks = both([
+        entryOf([version(), launched({ binaryVersion: '2.4.1/47', firstSeen: '2026-12-12T08:00:00Z' })]),
+      ])
+      expect((await publish(world, '--platform', 'ios')).stdout).not.toContain('devices first reported')
+    })
+
+    test('prints the registered-outside-git note for a build with no commit', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([version()])])
+      const r = await publish(world, '--platform', 'ios')
+      expect(r.lines).toContain(
+        '  note: build 2.4.0/45 was registered outside git; Torq cannot check this release is not older',
+      )
+    })
+  })
+
+  describe('the console', () => {
+    const html = () => new Response('<html>proxy</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+    const answered = (status: number) => () =>
+      Response.json({ error: status === 401 ? 'unauthorized' : 'forbidden', message: 'no' }, { status })
+    const rows: [string, (url: URL) => Response | Promise<Response>, 'unreadable' | 'credential'][] = [
+      ['401', answered(401), 'credential'],
+      ['403', answered(403), 'credential'],
+      ['a 5xx answer', () => Response.json({ error: 'internal', message: 'boom' }, { status: 503 }), 'unreadable'],
+      [
+        'a network error',
+        () => {
+          throw new TypeError('connection refused')
+        },
+        'unreadable',
+      ],
+      [
+        'a timeout',
+        () => {
+          throw new DOMException('The operation timed out', 'TimeoutError')
+        },
+        'unreadable',
+      ],
+      ['a 200 that is HTML', html, 'unreadable'],
+    ]
+
+    for (const [name, answer, kind] of rows) {
+      test(`${name}: --check and publish both exit 1 and nothing is uploaded`, async () => {
+        const world = await makeWorld()
+        world.consoleAnswer = answer
+        world.admin = [{ frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-01' }]
+        const checked = await check(world, '--platform', 'ios')
+        const published = await publish(world, '--platform', 'ios')
+        expect([checked.code, published.code]).toEqual([1, 1])
+        expect(world.uploads).toEqual([])
+        if (kind === 'unreadable') {
+          expect(checked.stderr).toContain('the console at https://console.test could not be read')
+          expect(checked.stderr).toContain('so registered builds were not checked; try again')
+          expect(checked.stderr).not.toContain('--force')
+          expect(published.stderr).toContain('so registered builds were not checked; try again, or pass --force')
+        } else {
+          expect(published.stderr).not.toContain('could not be read')
+        }
+        // `--force` publishes past an unreadable console, never past a refused credential.
+        const forced = await publish(world, '--platform', 'ios', '--force')
+        expect(forced.code).toBe(kind === 'unreadable' ? 0 : 1)
+      })
+    }
+
+    test('a 0.4 answer reads the admin list, counts ids as reported, and prints the no-console note once', async () => {
+      const world = await makeWorld()
+      world.consoleAnswer = () => Response.json({ binaries: [] })
+      world.admin = [{ frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-01' }]
+      const checked = await check(world)
+      const published = await publish(world)
+      expect([checked.code, published.code]).toEqual([0, 0])
+      const note =
+        'note: torq.json has no console, so registered builds look like launched ones; run torq deploy to add it'
+      expect(checked.lines.filter((l) => l === note)).toHaveLength(1)
+      expect(published.lines.filter((l) => l === note)).toHaveLength(1)
+    })
+
+    test('no console URL reads the admin list the same way; with --json the note goes to stderr', async () => {
+      const world = await makeWorld({ console: false })
+      world.admin = [{ frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-01' }]
+      const checked = await check(world, '--json')
+      const published = await publish(world)
+      expect([checked.code, published.code]).toEqual([0, 0])
+      expect(world.asked.some((a) => a.includes('/v1/dash/'))).toBe(false)
+      expect(checked.lines).toHaveLength(1)
+      expect(checked.stderr).toContain('torq.json has no console')
+      expect(published.lines.filter((l) => l.includes('torq.json has no console'))).toHaveLength(1)
+      // The admin read has no registrations: an unknown id is a store build.
+      world.admin = []
+      expect((await check(world)).code).toBe(10)
+      expect((await publish(world)).code).toBe(1)
+    })
+
+    test('publish --force with an unreadable console prints the note, publishes and runs no git command', async () => {
+      const world = await makeWorld()
+      world.consoleAnswer = () => Response.json({ error: 'internal', message: 'boom' }, { status: 503 })
+      const r = await withoutGit(() => publish(world, '--force'))
+      expect(r.code).toBe(0)
+      expect(world.uploads).toEqual(['ios', 'android'])
+      expect(
+        r.lines.filter(
+          (l) =>
+            l ===
+            'note: the console could not be read (the console answered 503), so registered builds were not checked; publishing because of --force',
+        ),
+      ).toHaveLength(1)
+    })
+
+    test('doctor says "not checked" and exits 0 on either failure', async () => {
+      const world = await makeWorld()
+      world.consoleAnswer = () => Response.json({ error: 'internal', message: 'boom' }, { status: 503 })
+      const unreadable = await run(world, ['doctor', '--platform', 'ios'])
+      expect(unreadable.code).toBe(0)
+      expect(unreadable.lines).toContain('  known to the server: not checked (the console answered 503)')
+      world.consoleAnswer = answered(401)
+      const refused = await run(world, ['doctor', '--platform', 'ios'])
+      expect(refused.code).toBe(0)
+      expect(refused.stdout).toContain('known to the server: not checked (server answered 401')
+    })
+  })
+
+  describe('doctor', () => {
+    test('says how the server knows the framework id', async () => {
+      const world = await makeWorld()
+      const known = async () =>
+        (await run(world, ['doctor', '--platform', 'ios'])).lines.filter((l) => l.includes('known to the server'))
+      expect(await known()).toEqual(['  known to the server: no'])
+      world.frameworks = both([entryOf([launched()])])
+      expect(await known()).toEqual(['  known to the server: reported since 1 Dec'])
+      world.frameworks = both([entryOf([version()])])
+      expect(await known()).toEqual(['  known to the server: registered 11 Dec, not launched yet'])
+    })
+
+    test('lists each build not launched yet with the guard result, and the rebuilt-version note', async () => {
+      const world = await makeWorld({ repo: true })
+      const first = await head(world.dir)
+      await commit(world.dir, 'second.txt')
+      const later = launched({ binaryVersion: '2.4.0/46', firstSeen: '2026-12-12T08:00:00Z' })
+      world.frameworks = both([
+        entryOf([
+          version({ commit: first }),
+          version({ binaryVersion: '2.5.0/50', channel: 'beta', commit: first }),
+          version({ binaryVersion: '2.6.0/60', commit: null }),
+          later,
+        ]),
+      ])
+      const r = await run(world, ['doctor', '--platform', 'ios'])
+      expect(r.code).toBe(0)
+      expect(r.lines).toContain(
+        `    build 2.4.0/45: registered 11 Dec, channel production, not launched yet; ancestry check: HEAD contains commit ${first.slice(0, 7)}`,
+      )
+      expect(r.lines).toContain(
+        '    build 2.5.0/50: registered 11 Dec, channel beta, not launched yet; ancestry check: not guarded',
+      )
+      expect(r.lines).toContain(
+        '    build 2.6.0/60: registered 11 Dec, channel production, not launched yet; ancestry check: no commit recorded',
+      )
+      expect(r.stdout).toContain('    note: devices first reported 2.4.0/46')
+    })
+
+    test('never refuses, even when HEAD does not contain the commit', async () => {
+      const world = await makeWorld({ repo: true })
+      world.frameworks = both([entryOf([version({ commit: 'a'.repeat(40) })])])
+      const r = await run(world, ['doctor', '--platform', 'ios'])
+      expect(r.code).toBe(0)
+      expect(r.stdout).toContain('ancestry check: HEAD does not contain commit aaaaaaa')
+    })
+  })
+
+  describe('the ancestry guard', () => {
+    /** A repository whose HEAD is a descendant of `base` and is not a descendant of `side`. */
+    async function forked() {
+      const world = await makeWorld({ repo: true })
+      const base = await head(world.dir)
+      await git(world.dir, 'checkout', '-q', '-b', 'side')
+      const side = await commit(world.dir, 'side.txt')
+      await git(world.dir, 'checkout', '-q', 'main')
+      const tip = await commit(world.dir, 'tip.txt')
+      return { world, base, side, tip }
+    }
+
+    test('HEAD containing the commit publishes and passes --check', async () => {
+      const { world, base } = await forked()
+      world.frameworks = both([entryOf([version({ commit: base })])])
+      expect((await check(world)).code).toBe(0)
+      expect((await publish(world)).code).toBe(0)
+      expect(world.uploads).toEqual(['ios', 'android'])
+    })
+
+    test('HEAD not containing the commit refuses with exit 1, naming the build, commit and channel', async () => {
+      const { world, side, tip } = await forked()
+      world.frameworks = both([entryOf([version({ commit: side })])])
+      const checked = await check(world, '--json')
+      expect(checked.code).toBe(1)
+      expect(JSON.parse(checked.stdout).result).toBe('error')
+      const message = JSON.parse(checked.stdout).error.message as string
+      expect(message).toContain(`build 2.4.0/45 (channel production) was registered from commit ${side.slice(0, 7)}`)
+      expect(message).toContain(`This checkout (${tip.slice(0, 7)}) does not contain that commit`)
+      expect(message).not.toContain('--force')
+
+      const published = await publish(world)
+      expect(published.code).toBe(1)
+      expect(world.uploads).toEqual([])
+      expect(published.stderr).toContain(`was registered from commit ${side.slice(0, 7)}`)
+      expect(published.stderr).toContain('or pass --force')
+    })
+
+    test('--force skips the guard and runs no git command', async () => {
+      const { world, side } = await forked()
+      world.frameworks = both([entryOf([version({ commit: side })])])
+      const r = await withoutGit(() => publish(world, '--force'))
+      expect(r.code).toBe(0)
+      expect(world.uploads).toEqual(['ios', 'android'])
+    })
+
+    test('a build registered for another channel, and a launched one, are not guarded', async () => {
+      const { world, side } = await forked()
+      world.frameworks = both([entryOf([launched(), version({ channel: 'beta', commit: side })])])
+      expect((await check(world)).code).toBe(0)
+      world.frameworks = both([entryOf([version({ commit: side, firstSeen: '2026-12-12T00:00:00Z' })])])
+      expect((await check(world)).code).toBe(0)
+      expect((await publish(world)).code).toBe(0)
+    })
+
+    test('outside a git checkout it refuses, and says to publish from the repository', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([version({ commit: 'a'.repeat(40) })])])
+      const checked = await check(world, '--platform', 'ios')
+      expect(checked.code).toBe(1)
+      expect(checked.stderr).toContain(
+        'not a git checkout, so Torq cannot show this code is not older than build 2.4.0/45; publish from the repository',
+      )
+      expect(checked.stderr).not.toContain('--force')
+      const published = await publish(world, '--platform', 'ios')
+      expect(published.code).toBe(1)
+      expect(published.stderr).toContain('publish from the repository, or pass --force')
+      expect(world.uploads).toEqual([])
+    })
+
+    test('a shallow clone whose history cannot be fetched refuses and names the fix', async () => {
+      const source = await makeApp({ name: 'MyApp' })
+      await git(source, 'init', '-q', '-b', 'main')
+      await Bun.write(join(source, '.gitignore'), '.torq/\n')
+      const old = await commit(source, 'one.txt')
+      await commit(source, 'two.txt')
+      const cloneDir = join(await mkdtemp(join(tmpdir(), 'torq-clone-')), 'app')
+      await Bun.$`git clone -q --depth 1 file://${source} ${cloneDir}`.quiet()
+      await git(cloneDir, 'remote', 'set-url', 'origin', join(source, 'missing'))
+      await mkdir(join(cloneDir, 'src'), { recursive: true })
+      const world = await makeWorld({ dir: cloneDir })
+      world.frameworks = both([entryOf([version({ commit: old })])])
+      const checked = await check(world, '--platform', 'ios')
+      expect(checked.code).toBe(1)
+      expect(checked.stderr).toContain('this clone is shallow and fetching its history from origin failed (')
+      expect(checked.stderr).toContain('so Torq cannot show this release is not older than build 2.4.0/45')
+      expect(checked.stderr).toContain('(actions/checkout `fetch-depth: 0`)')
+      expect(checked.stderr).not.toContain('--force')
+      const published = await publish(world, '--platform', 'ios')
+      expect(published.code).toBe(1)
+      expect(published.stderr).toContain('`fetch-depth: 0`), or pass --force')
+      expect(world.uploads).toEqual([])
+    })
+
+    test('a shallow clone that can fetch its history passes', async () => {
+      const source = await makeApp({ name: 'MyApp' })
+      await git(source, 'init', '-q', '-b', 'main')
+      await Bun.write(join(source, '.gitignore'), '.torq/\n')
+      const old = await commit(source, 'one.txt')
+      await commit(source, 'two.txt')
+      const cloneDir = join(await mkdtemp(join(tmpdir(), 'torq-clone-')), 'app')
+      await Bun.$`git clone -q --depth 1 file://${source} ${cloneDir}`.quiet()
+      await mkdir(join(cloneDir, 'src'), { recursive: true })
+      const world = await makeWorld({ dir: cloneDir })
+      world.frameworks = both([entryOf([version({ commit: old })])])
+      expect((await check(world, '--platform', 'ios')).code).toBe(0)
+    })
   })
 })

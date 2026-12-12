@@ -16,7 +16,7 @@ bunx torq publish
 3. Runs NitroUI's own `splitStaticFramework` in a child `bun` process, in the directory the native build uses, so the output matches what the native build compiles.
 4. Reads the framework id from the app code and scans for the native classes and bundled images and fonts the app needs.
 5. Compiles the app code to Hermes bytecode with NitroUI's own `hermesc` and flags.
-6. Asks the server whether devices have reported that framework id for this app and platform. If none has, it stops and names the id.
+6. Asks the server whether devices have reported that framework id for this app and platform, or a build [registered](#register-a-store-build) for the channel carries it. If neither is true, it stops and names the id. If a registered build that no device has launched yet is on this channel, it also checks that your checkout contains the commit that build was registered from, and refuses an older checkout (see [Old code and a registered build](#old-code-and-a-registered-build)).
 7. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. The server gives the release its label (`v13`, counted per platform and channel, see [Release labels](/docs/how-it-works#release-labels)), and the CLI prints one line per platform: `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`. The id in parentheses is the whole id, for scripts. Against a server older than 0.4 there is no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
 
 ## Options
@@ -29,10 +29,10 @@ bunx torq publish
 | `--message <m>` | A note of up to 200 characters, shown in `torq releases`. |
 | `--stopped` | Store the release switched off, offered to no device, so it can be an arm of an [experiment](/docs/experiments). It cannot be combined with `--rollout`. |
 | `--critical` | Mark the release as critical in its signed manifest, so the app can tell the person to restart. See [Critical releases](#critical-releases). |
-| `--force` | Publish even if no device has reported the framework id. |
-| `--dry-run` | Stop after the device check and print the id, the requirements and whether devices reported it. With `--critical` it also prints `critical: yes`. |
+| `--force` | Publish even if no device has reported the framework id and no build is registered for it. No device gets such a release. It also skips the [ancestry check](#old-code-and-a-registered-build), and publishes when the console cannot be read. |
+| `--dry-run` | Stop after the server check and print the id, the requirements and what the server knows of it. With `--critical` it also prints `critical: yes`. |
 
-`torq doctor` is `torq publish --dry-run`. Besides the framework id, it prints the signing keyId (computed from your private key) and whether `.torq/public-key.txt` has the same keyId. If it says NO, devices would reject your signatures: fix the key before you publish. Also compare the keyId with the `PublicKeys` in the binaries you have shipped.
+`torq doctor` is `torq publish --dry-run`. Besides the framework id, it prints `known to the server` for each platform: `reported since 8 Dec`, `registered 11 Dec, not launched yet`, `no`, or `not checked (<reason>)` when the console cannot be read (it never exits 1 for that). Under it comes one line per registered build no device has launched, with what the ancestry check says. It also prints the signing keyId (computed from your private key) and whether `.torq/public-key.txt` has the same keyId. If it says NO, devices would reject your signatures: fix the key before you publish. Also compare the keyId with the `PublicKeys` in the binaries you have shipped.
 
 ## Critical releases
 
@@ -77,7 +77,7 @@ A missing native module is not caught at publish time. The device finds it, neve
 
 ## Check before you publish
 
-`torq publish --check` answers one question: can an update built from this code reach devices? It builds the bundle for each platform (iOS, then Android; `--platform` narrows it), asks the server which framework ids devices have reported, and stops. It publishes nothing and never reads your private signing key, so it runs in a pull-request job that has no signing secret. It needs a server in `torq.json` and a credential with the `read` permission, and it fails without them.
+`torq publish --check` answers one question: can an update built from this code reach devices? It builds the bundle for each platform (iOS, then Android; `--platform` narrows it), asks the server which framework ids devices have reported or a build has registered, and stops. It publishes nothing and never reads your private signing key, so it runs in a pull-request job that has no signing secret. It needs a server in `torq.json` and a credential with the `read` permission, and it fails without them.
 
 ```sh
 torq publish --check [--platform ios|android|all] [--channel <c>] [--json]
@@ -85,9 +85,9 @@ torq publish --check [--platform ios|android|all] [--channel <c>] [--json]
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Every platform checked can take this code as an update. |
-| 10 | At least one platform needs a store build: no device of this app and platform has reported the bundle's framework id. |
-| 1 | The check could not answer, or devices would refuse the answers: no server or credential, a network or server error, a failed build, or a [signed answers](/docs/cli-reference#signed-answers) problem. |
+| 0 | Every platform checked can take this code as an update: a device has reported the bundle's framework id, or a build registered for this channel carries it. |
+| 10 | At least one platform needs a store build: no device of this app and platform has reported the bundle's framework id, and no build registered for the channel carries it. |
+| 1 | The check could not answer, or devices would refuse the answers: no server or credential, a network or server error, a console that could not be read, a failed build, a [signed answers](/docs/cli-reference#signed-answers) problem, or a release older than a registered build that no device has launched yet. |
 
 1 beats 10: if one platform needs a store build and a later check fails, the exit code is 1. A server that cannot be reached is always 1, never 10. `--rollout`, `--message` and `--critical` are accepted and ignored, so a job can add `--check` to its publish line. `--force` and `--dry-run` with `--check` are refused with exit 1.
 
@@ -98,6 +98,10 @@ ios: can ship as an update (framework id 3751… reported since 8 Dec)
 android: needs a store build (no device has reported framework id df5c…)
 ```
 
+An id that only a registered build carries reads `ios: can ship as an update (framework id 9c0e… registered 11 Dec, no device has launched it yet)`, then `ios: note: build 2.4.0/45 is registered; its devices get this update from their first launch.` An id registered only for another channel reads `ios: needs a store build (framework id 9c0e… is registered for channel beta only)`, with exit code 10. A registration counts for the channel it was made for; a device's launch counts for every channel, because a launch request does not say which channel the device uses.
+
+When a build with the same version but another build number was first reported after a registration (2.4.0/46 after 2.4.0/45 was registered), a note says the uploaded file may not be the registered one: register the file you upload. A build with another version, such as a TestFlight 2.4.1, prints nothing.
+
 When an experiment runs on a platform's framework id, its line adds `ios: experiment checkout is running (v21, v22); publishing is refused until it ends.` A running experiment is not an error: the exit code is unchanged and it needs no store build. A CI job that publishes each platform should skip the ones with an experiment. See [CI while an experiment runs](/docs/experiments#ci-while-an-experiment-runs).
 
 With `--json`, stdout holds exactly one object and progress lines go to stderr. The keys are the same in every outcome:
@@ -107,15 +111,20 @@ With `--json`, stdout holds exactly one object and progress lines go to stderr. 
 | `result` | `ota` (exit 0), `store_build` (exit 10) or `error` (exit 1). |
 | `platforms` | One entry per platform checked, in order. After an error, the platforms checked before it. |
 | `platforms[].platform` | `ios` or `android`. |
-| `platforms[].ota` | `true` when a device has reported the framework id. `false` always means none has. |
+| `platforms[].ota` | `true` when a device has reported the framework id, or a build registered for the channel carries it. `false` always means neither is true. |
+| `platforms[].source` | Why `ota` is true: `reported` or `registered`. `null` when `ota` is false. |
+| `platforms[].registeredAt` | When a build with this framework id was registered, or `null`. |
+| `platforms[].unlaunched` | `{ binaryVersion, channel, registeredAt, commit }` for each build of this framework id that is registered and no device has launched, whatever its channel. |
 | `platforms[].frameworkId` | The bundle's framework id, 64 hex characters. |
 | `platforms[].experiment` | `{ "name": "checkout", "arms": ["v21", "v22"] }` when an [experiment](/docs/experiments) is running on that platform's framework id, else `null` (always `null` with `--stopped`, and against a server older than 0.4.1). `ota` keeps its meaning. |
-| `platforms[].firstSeen` | When a device first reported that id (the earliest across binary versions), or `null`. |
+| `platforms[].firstSeen` | When a device first reported that id (the earliest across binary versions), or `null`. It is `null` for an id only registered. |
 | `error` | `{ "message": "..." }` when `result` is `error`, else `null`. The message is for people; scripts should branch on `result`. |
 
 **What the check cannot see.** It predicts the refusals that happen before signing. It does not predict a credential without the `release.upload` permission, a missing signing key, `--critical` on a server older than 0.3, or a server error during the upload. It also does not repeat checks only the device can make: native classes, fonts and the Hermes bytecode version of a binary. `torq publish` has the same limits.
 
-**The first-release gap.** A framework id counts as reported only after a device has launched a binary that has it. A store build that is still in review, or that no one has opened yet, has reported nothing, so the check gives 10 for code that matches it. The same is true for the first update after a new store build ships. Open the build once on a device, then run the check again.
+**The first-release gap.** A framework id counts as reported only after a device has launched a binary that has it. A store build that is still in review, or that no one has opened yet, has reported nothing, so the check gives 10 for code that matches it unless you [register the build](#register-a-store-build): a registered build counts, and the check gives 0. Without registering, open the build once on a device, then run the check again.
+
+**The console.** `--check` and `publish` read the build list from the console in `torq.json`. A console that cannot be read (no answer, a timeout, a 5xx, or a page that is not JSON) makes both exit 1 with the same message, so a `--check` that passed is never followed by a `publish` that refuses on the same state; `publish --force` prints a note and publishes. A 401 or 403 exits 1 for both, even with `--force`. With no `console` in `torq.json`, or a console older than 0.5, they read the server's own list, where a registered build looks like a launched one, and print `note: torq.json has no console, so registered builds look like launched ones; run torq deploy to add it` once. With `--json` that note goes to stderr.
 
 For GitHub Actions, check first, publish on 0, and fail the job on anything else. `concurrency` per channel stops two pushes from publishing at once:
 
@@ -180,12 +189,22 @@ NitroUI builds the framework chunk from the framework packages and whatever of t
 
 A release is only offered to a binary version that first launched before the release was created. This stops a new store build whose framework id did not change from being offered a release older than the code it shipped with.
 
-- **A fix published while a store build is in review** must be published again after that build ships: releases created before a binary version's first launch are never offered to it.
-- **A hotfix for an older store version** published after a newer build's first launch still reaches the newer build if both share a framework id. Use one channel per store version you maintain, or disable the old-line releases.
+- **A fix published while a store build is in review** must be published again after that build ships, unless you registered the build: releases created before a binary version's first launch are never offered to it, and a [registered build](#register-a-store-build) takes its floor when it is registered, so a release published after that reaches it from its first launch. Publish the fix again only for builds nobody registered.
+- **A hotfix for an older store version** published after a newer build's first launch still reaches the newer build if both share a framework id. Use one channel per store version you maintain, or disable the old-line releases. From the moment a new build is registered for a channel, stop publishing old-line releases on it, not from when it ships; the [ancestry check](#old-code-and-a-registered-build) refuses one that would reach a registered build not launched yet.
 - **Reusing a version/build pair** in ad-hoc builds defeats the guard, because the server cannot tell the builds apart. Use a new build number for each.
 - A binary version the server has never seen gets no update on its first launch, and is recorded then.
 - A device keeps the update it already runs: its current release stays a candidate even when it is older than the binary version's first launch, so this rule never rolls a device back.
 - Stop old releases you no longer need. The server only looks at the 20 newest live releases (enabled and not paused) for a framework id.
+
+## Old code and a registered build
+
+A registered build that no device has launched is offered every release published after its registration, from its first launch. A release made from older code, such as a 2.3.x hotfix on the same framework id, would reach it and run code older than the build shipped with. So `torq publish` and `torq publish --check` refuse when the checkout's HEAD does not contain the commit the build was registered from, for builds registered for the channel being published. The message names the build, its commit and the channel. Publish from a checkout that contains the commit, publish old-line fixes to their own channel, or pass `--force` (`--check` takes none, and its refusal is exit 1).
+
+- **It stops at the first launch.** Once a device has launched the build, a later release is offered to it like any other.
+- **It does not look at uncommitted changes**, as `publish` never has.
+- **Shallow clones.** A CI job that clones with `actions/checkout` defaults has a depth of 1, so Torq runs `git fetch` against `origin` for the history it needs (back to about the registration, then the full history if that is not enough). It adds history to `.git` and never changes your files. A job with `persist-credentials: false` has no credential to fetch with: set `fetch-depth: 0` in `actions/checkout`. A fetch that fails or takes more than 120 seconds is a refusal that says so. Outside a git checkout it refuses too.
+- **A build registered outside git** (`register` found no commit) cannot be checked. `publish` prints `build 2.4.0/45 was registered outside git; Torq cannot check this release is not older` and goes on.
+- **`--force`** skips the check and runs no git command.
 
 ## Register a store build
 
