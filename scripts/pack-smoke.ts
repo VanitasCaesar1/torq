@@ -166,10 +166,16 @@ export const Wrapped = TorqProvider;
   for (const platform of ['ios', 'android']) {
     const doctor = await sh(`torq doctor ${platform}`, [torq, 'doctor', '--platform', platform], { cwd: APP, env })
     assert(doctor.includes('framework id'), `doctor ${platform} prints the framework id`)
-    await sh(`torq publish --dry-run ${platform}`, [torq, 'publish', '--platform', platform, '--dry-run'], {
-      cwd: APP,
-      env,
-    })
+    const dryRun = await sh(
+      `torq publish --dry-run ${platform}`,
+      [torq, 'publish', '--platform', platform, '--dry-run'],
+      { cwd: APP, env },
+    )
+    // The packed CLI builds a source map: its split child (with the capture wrapper) and hermesc's map both worked.
+    assert(
+      /Source map: built, /.test(dryRun),
+      `publish --dry-run ${platform} prints a "Source map: built" line\n${dryRun}`,
+    )
   }
   // The Docker target's templates are inside the packed CLI: init and deploy write the folder without a build or a login.
   const dockerApp = join(WORK, 'docker-app')

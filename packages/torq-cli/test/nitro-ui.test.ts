@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildBundle, buildCwd, realBuildDeps } from '../src/bundle/build'
 import { firstDifference } from '../src/bundle/compare'
+import { composeMap } from '../src/bundle/maps'
 import { HERMESC_FLAGS } from '../src/bundle/hermes'
 import { findPackageDir } from '../src/bundle/resolve'
 import { readAppJson } from '../src/config'
@@ -53,9 +54,19 @@ test.skipIf(!example)(
         const out = join(work, platform)
         const cwd = buildCwd(root, app, platform)
         const ours = await buildBundle(
-          { root, app, platform, nitro, releaseId: '00000000-0000-7000-8000-000000000000' },
+          { root, app, platform, nitro, releaseId: '00000000-0000-7000-8000-000000000000', sourceMap: true },
           realBuildDeps,
         )
+        expect(ours.mapError).toBeUndefined()
+        expect(ours.sourceMap?.byteLength).toBeGreaterThan(0)
+        // Both build folders give app-relative sources: the entry file by its own name, and nothing above the app root.
+        const { sources } = JSON.parse(
+          new TextDecoder().decode(Bun.gunzipSync(ours.sourceMap as Uint8Array<ArrayBuffer>)),
+        ) as {
+          sources: string[]
+        }
+        expect(sources).toContain(app.entry)
+        for (const source of sources) expect(source.startsWith('/') || source.startsWith('..')).toBe(false)
         const child = Bun.spawn(
           [process.execPath, reference, bundlerDir, join(root, app.entry), out, platform, String(app.reactCompiler)],
           { cwd, stdout: 'pipe', stderr: 'pipe' },
@@ -67,16 +78,75 @@ test.skipIf(!example)(
 
         // Byte parity (design Phase 3 item 22): without the __torqUpdateId line, Torq's compile is
         // byte-identical to NitroUI's own output, so the hermesc flags have not drifted.
+        // The build runs with map capture on and `-output-source-map` on, so this also proves that neither changes a byte.
         const bare = await buildBundle(
-          { root, app, platform, nitro, releaseId: '00000000-0000-7000-8000-000000000000', banner: false },
+          {
+            root,
+            app,
+            platform,
+            nitro,
+            releaseId: '00000000-0000-7000-8000-000000000000',
+            sourceMap: true,
+            banner: false,
+          },
           realBuildDeps,
         )
+        expect(bare.mapError).toBeUndefined()
+        expect(bare.sourceMap).toBeDefined()
         const referenceBytes = new Uint8Array(await readFile(join(out, 'main.hbc')))
         const offset = firstDifference(bare.bytecode, referenceBytes)
         expect(
           offset,
           `${platform}: Torq's main.hbc (${bare.bytecode.length} bytes) differs from NitroUI's (${referenceBytes.length} bytes) at first differing offset ${offset}`,
         ).toBe(-1)
+        // Both compiles of the same code, with and without `-output-source-map`, are identical.
+        const plain = await buildBundle(
+          {
+            root,
+            app,
+            platform,
+            nitro,
+            releaseId: '00000000-0000-7000-8000-000000000000',
+            sourceMap: false,
+            banner: false,
+          },
+          realBuildDeps,
+        )
+        expect(firstDifference(plain.bytecode, bare.bytecode)).toBe(-1)
+        expect(plain.sourceMap).toBeUndefined()
+
+        // What capture and composition cost for this app (printed, not asserted).
+        const request = {
+          bundlerDir,
+          entry: join(root, app.entry),
+          platform,
+          reactCompiler: app.reactCompiler,
+          cwd,
+          appRoot: root,
+          appEntry: app.entry,
+        }
+        const timed = async <T>(run: () => Promise<T>): Promise<[T, number]> => {
+          const start = performance.now()
+          const value = await run()
+          return [value, Number((performance.now() - start).toFixed(1))]
+        }
+        const [, splitOff] = await timed(() => realBuildDeps.split({ ...request, captureMaps: false }))
+        const [captured, splitOn] = await timed(() => realBuildDeps.split({ ...request, captureMaps: true }))
+        const [off, compileOff] = await timed(() => realBuildDeps.compile(nitro, captured.app, { sourceMap: false }))
+        const [on, compileOn] = await timed(() => realBuildDeps.compile(nitro, captured.app, { sourceMap: true }))
+        expect(firstDifference(off.bytecode, on.bytecode)).toBe(-1)
+        const [, compose] = await timed(async () =>
+          composeMap(captured.appMap as never, on.map as string, {
+            bannerLines: 0,
+            releaseId: '00000000-0000-7000-8000-000000000000',
+            platform,
+            bundleSha256: 'f'.repeat(64),
+          }),
+        )
+        console.log(
+          `maps ${platform}: split ${splitOff} ms without capture, ${splitOn} ms with; hermesc ${compileOff} ms without -output-source-map, ${compileOn} ms with; compose ${compose} ms`,
+        )
+
         // The banner is the only difference in what Torq publishes.
         expect(ours.bytecode.byteLength).toBeGreaterThan(bare.bytecode.byteLength)
         expect(ours.bytecode.byteLength).toBeGreaterThan(8)

@@ -46,6 +46,8 @@
     "prepublishOnly": "echo 'Publish the tarball made by `bun run pack` (see RELEASING.md), not this directory.' && exit 1"
   },
   "devDependencies": {
+    "@jridgewell/remapping": "2.3.5",
+    "@jridgewell/trace-mapping": "0.3.31",
     "torq-protocol": "workspace:*"
   }
 }

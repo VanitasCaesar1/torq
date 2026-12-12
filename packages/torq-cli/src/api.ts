@@ -26,6 +26,7 @@ import type {
   Platform,
   PutRampRequest,
   PutRampResponse,
+  PutSourceMapResponse,
   RampsResponse,
   CancelRampResponse,
   ResumeRampResponse,
@@ -98,6 +99,16 @@ export class ConsoleApi {
       method: 'POST',
     })
     return result.url
+  }
+
+  /**
+   * `PUT /v1/dash/releases/<id>/source-map?sha256=<hex of the gzip bytes>`. Publish never sends `replace=1`: a new
+   * release id has no map yet. The id need not name a release yet, because the map is stored before the release.
+   */
+  async putSourceMap(releaseId: string, gzip: Uint8Array<ArrayBuffer>, sha256: string): Promise<PutSourceMapResponse> {
+    const path = `/v1/dash/releases/${encodeURIComponent(releaseId)}/source-map?sha256=${sha256}`
+    const init = { method: 'PUT', headers: { 'content-type': 'application/gzip' }, body: gzip }
+    return callServer<PutSourceMapResponse>(this.console, this.token, this.doFetch, path, init)
   }
 
   /** Asks what the next run of the checks would do. Nothing is changed on the server. */

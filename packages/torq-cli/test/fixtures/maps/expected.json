@@ -1,0 +1,25 @@
+{
+  "note": "Offsets are hermesc columns on line 1; `line` is 1-based and `column` 0-based, as trace-mapping gives them.",
+  "releaseId": "00000000-0000-7000-8000-000000000000",
+  "platform": "android",
+  "bannerLines": 1,
+  "appSectionLine": [
+    4
+  ],
+  "cases": [
+    {
+      "name": "throw",
+      "source": "src/cart.ts",
+      "line": 7,
+      "offset": 3204,
+      "column": 36
+    },
+    {
+      "name": "crash line",
+      "source": "src/index.tsx",
+      "line": 5,
+      "offset": 3123,
+      "column": 5
+    }
+  ]
+}
