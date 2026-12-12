@@ -224,6 +224,33 @@ One table per release, headed with the platform, label and id (`ios v13 <id>`; t
 
 Exit codes: 0 when no condition is met, 1 for an error (including a condition that cannot be read), 2 when a condition is met. See [Gate CI on update health](/docs/insights#gate-ci-on-update-health).
 
+### torq symbolicate
+
+```text
+torq symbolicate (--release <id|vN> [--platform ios|android] [--channel <c>] | --map <file>) [--json] [<offset>...]
+```
+
+Turns bytecode offsets into source positions. With offsets as arguments (up to 100, each a whole number, the `3217` of `address at main.hbc:1:3217`) it prints one line each. Without any, it reads a stack from standard input and prints it back with each bytecode frame replaced by `at src/cart.ts:7:37`; lines that are not bytecode frames are printed as they came. A frame with no source position, such as bundler glue or code of the native framework, prints as `at 4050 (no source position)`. See [Errors and source maps](/docs/errors#symbolicate-a-stack).
+
+```sh
+pbpaste | bunx torq symbolicate --release v13 --platform ios
+bunx torq symbolicate --map .torq/maps/<release id>.map.gz 3217
+```
+
+- `--release <id|vN>`: download the release's stored map from the console and use it. A label such as `v13` needs `--platform`; `--channel` defaults to torq.json. The credential needs the `read` permission. A release with no map is an error.
+- `--map <file>`: read a local `.map` or `.map.gz`. It needs no server. With `--release` too, the file is used, and a warning is printed when its `x_torq.bundleSha256` is not the release's bundle; the frames are still symbolicated.
+- `--json`: print `[{ offset, position }]`, where `position` is `{ source, line, column }` (the column counts from 1) or `null`. Warnings go to standard error.
+
+Exit 0 when a map was read, even if some frames did not resolve; 1 when there is no map, no access or the file is not a source map. Nothing is sent to the server except the map download.
+
+### torq source-map
+
+```text
+torq source-map upload --release <id|vN> [--platform ios|android] [--channel <c>] [--replace] <file>
+```
+
+Stores a `.map` or `.map.gz` for a release: the map `torq publish` kept in `.torq/maps/` when its upload failed, or one you rebuilt. The CLI checks that the map's `x_torq.bundleSha256` is the SHA-256 of the release's bundle and refuses a map for another bundle before it uploads anything. A release that already has a map keeps it, and the command fails with exit 1; `--replace` replaces it. It needs a credential with the `release.upload` permission and prints `Source map: 2 KB stored for <release>`.
+
 ### torq login
 
 ```text

@@ -5,5 +5,5 @@
     "outDir": "dist",
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
-  "include": ["src", "test", "test/vectors/*.json"]
+  "include": ["src", "test", "test/vectors/*.json", "test/fixtures/symbolicate/*.json"]
 }

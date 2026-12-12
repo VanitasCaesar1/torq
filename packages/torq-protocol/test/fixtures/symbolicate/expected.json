@@ -1,0 +1,79 @@
+{
+  "note": "Positions are 1-based, as `torq symbolicate` prints them; `null` is \"no source position\". `init_src$1` is bundler glue whose nearest earlier mapping is src/cart.ts:13:2.",
+  "releaseId": "00000000-0000-7000-8000-000000000000",
+  "sources": [
+    "node_modules/nitro-ui-glass/src/LiquidGlassView.ts",
+    "node_modules/nitro-ui-glass/src/LiquidGlassContainerView.ts",
+    "node_modules/nitro-ui-glass/src/isLiquidGlassSupported.ts",
+    "src/App.tsx",
+    "src/cart.ts",
+    "src/index.tsx",
+    "node_modules/nitro-ui-glass/nitrogen/generated/shared/javascript/NativeLiquidGlassView.cjs",
+    "node_modules/nitro-ui-glass/nitrogen/generated/shared/javascript/NativeLiquidGlassContainerView.cjs",
+    "node_modules/nitro-ui-glass/nitrogen/generated/shared/javascript/LiquidGlass.cjs"
+  ],
+  "frames": [
+    {
+      "name": "subtotal#1",
+      "offset": 3930,
+      "position": {
+        "source": "src/cart.ts",
+        "line": 7,
+        "column": 37
+      }
+    },
+    {
+      "name": "checkout#1",
+      "offset": 3978,
+      "position": {
+        "source": "src/cart.ts",
+        "line": 12,
+        "column": 17
+      }
+    },
+    {
+      "name": "anonymous#1",
+      "offset": 4093,
+      "position": {
+        "source": "src/index.tsx",
+        "line": 5,
+        "column": 62
+      }
+    },
+    {
+      "name": "anonymous#2",
+      "offset": 434,
+      "position": null
+    },
+    {
+      "name": "init_src$1#1",
+      "offset": 4037,
+      "position": null
+    },
+    {
+      "name": "./app.js#1",
+      "offset": 916,
+      "position": null
+    },
+    {
+      "name": "r#1",
+      "offset": 306,
+      "position": null
+    },
+    {
+      "name": "start#1",
+      "offset": 241,
+      "position": null
+    },
+    {
+      "name": "anonymous#3",
+      "offset": 593,
+      "position": null
+    },
+    {
+      "name": "global#1",
+      "offset": 146,
+      "position": null
+    }
+  ]
+}

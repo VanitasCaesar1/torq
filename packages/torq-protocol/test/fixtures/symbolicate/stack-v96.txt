@@ -1,0 +1,11 @@
+Uncaught Error: empty cart
+    at subtotal (address at main.hbc:1:3930)
+    at checkout (address at main.hbc:1:3978)
+    at anonymous (address at main.hbc:1:4093)
+    at anonymous (address at main.hbc:1:434)
+    at init_src$1 (address at main.hbc:1:4037)
+    at ./app.js (address at main.hbc:1:916)
+    at r (address at main.hbc:1:306)
+    at start (address at main.hbc:1:241)
+    at anonymous (address at main.hbc:1:593)
+    at global (address at main.hbc:1:146)
