@@ -10,8 +10,13 @@
  * With `--framework react-native` it installs `react-native-torq` into a fresh React Native 0.89 app (the community
  * template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve. It runs
  * none of the NitroUI steps below. With `--native android` it also makes the `MainApplication.kt` edit of the design
- * (react-native.md, section 5) and builds a Release APK, which must hold `assets/torq-binary.json`; `--native ios`
- * is not supported with it yet.
+ * (react-native.md, section 5) and builds a Release APK, which must hold `assets/torq-binary.json`. With `--native ios`
+ * it makes the client-setup changes, runs `bundle install` and `bundle exec pod install`, and builds the app for the
+ * iphonesimulator SDK in Release twice (the plan's "PR 5b"): as the template has it, and with
+ * `use_frameworks! :linkage => :static`. (A build with the app target's user-script sandboxing on is not run: React
+ * Native's own bundle phase fails under it on the 0.89 template.) Each product must hold `torq-binary.json`. It boots
+ * no simulator. It needs CocoaPods and a Ruby with `bundle`; put a newer Ruby first on `PATH` when the system one is
+ * too old.
  *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
@@ -43,8 +48,6 @@ if (FRAMEWORK !== 'nitro-ui' && FRAMEWORK !== 'react-native')
   throw new Error('--framework must be nitro-ui or react-native')
 const NATIVE = values.native
 if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
-if (FRAMEWORK === 'react-native' && NATIVE === 'ios')
-  throw new Error('--native ios is not supported with --framework react-native yet')
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
 const WORK = resolve(values.work ?? join(tmpdir(), 'torq-pack-smoke'))
 process.env.TORQ_E2E_WORK = WORK // e2e/lib/paths.ts reads it when it is imported below.
@@ -53,6 +56,7 @@ const { startServer } = await import('../e2e/lib/server')
 
 const LOGS = join(WORK, 'logs')
 const APP = join(WORK, 'pack-app')
+const DERIVED = join(WORK, 'DerivedData')
 let step = 0
 
 async function sh(
@@ -99,7 +103,7 @@ const find = (prefix: string): string => {
 }
 
 if (FRAMEWORK === 'react-native') {
-  await reactNativeSmoke(find('react-native-torq'), NATIVE === 'android')
+  await reactNativeSmoke(find('react-native-torq'), NATIVE)
   console.log('\npack smoke test passed')
   process.exit(0)
 }
@@ -235,7 +239,7 @@ export const Wrapped = TorqProvider;
  * A fresh React Native app from the community template, with the packed `react-native-torq` installed and imported
  * first in `index.js`, bundled by Metro the way a Release build does. Nothing here needs Xcode or the Android SDK.
  */
-async function reactNativeSmoke(torqTarball: string, android: boolean): Promise<void> {
+async function reactNativeSmoke(torqTarball: string, native: 'ios' | 'android' | undefined): Promise<void> {
   const templates = join(WORK, 'template')
   await mkdir(templates, { recursive: true })
   await sh('npm pack the community template', [
@@ -295,9 +299,12 @@ async function reactNativeSmoke(torqTarball: string, android: boolean): Promise<
   assert(text.includes('react-native-torq'), 'the bundle holds react-native-torq')
   assert(text.includes('__torqClient'), 'the bundle sets __torqClient')
   try {
-    if (android) await reactNativeAndroidBuild()
+    if (native === 'android') await reactNativeAndroidBuild()
+    if (native === 'ios') await reactNativeIosBuilds()
   } finally {
     await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
+    await rm(join(APP, 'ios/Pods'), { recursive: true, force: true }).catch(() => {})
+    await rm(DERIVED, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -364,6 +371,123 @@ async function reactNativeAndroidBuild(): Promise<void> {
     merged.includes('TorqInitProvider') && merged.includes(':torq_restart'),
     'the merged manifest has the provider and the restart process',
   )
+}
+
+/**
+ * The iOS half of the React Native smoke run (react-native.md, "PR 5b"): the client setup of section 4 and section 2's
+ * check phase, then two Release builds for the iphonesimulator SDK, each of which must put `torq-binary.json` in
+ * the product.
+ */
+async function reactNativeIosBuilds(): Promise<void> {
+  const ios = join(APP, 'ios')
+  const env = { BUNDLE_PATH: join(WORK, 'gems'), BUNDLE_GEMFILE: join(APP, 'Gemfile') }
+  const edit = async (path: string, change: (text: string) => string) => {
+    const before = await readFile(path, 'utf8')
+    const after = change(before)
+    assert(after !== before, `client setup changed ${path}`)
+    await writeFile(path, after)
+  }
+
+  // `react-native init` renames this file; the template folder still has its package name.
+  if (existsSync(join(ios, '_xcode.env'))) await rename(join(ios, '_xcode.env'), join(ios, '.xcode.env'))
+  assert(existsSync(join(ios, '.xcode.env')), 'ios/.xcode.env exists')
+
+  // The config block `torq deploy` prints. Nothing here contacts the server, so the key is a placeholder.
+  const { infoPlistBlock, rnCheckPhaseScript } = await import('../packages/torq-cli/src/native-blocks')
+  const block = infoPlistBlock(
+    { appId: 'hello-world', channel: 'production' } as Parameters<typeof infoPlistBlock>[0],
+    'https://torq.example.com',
+    ['00000000:AAAA'],
+  )
+  await edit(join(ios, 'HelloWorld/Info.plist'), (text) => {
+    const end = text.lastIndexOf('</dict>')
+    return `${text.slice(0, end)}${block}\n${text.slice(end)}`
+  })
+  // Section 4, bare: `Torq.bundleURL()` first in Release, from the Swift-only loader pod.
+  await edit(join(ios, 'HelloWorld/SceneDelegate.swift'), (text) =>
+    text
+      .replace('import React\n', 'import React\nimport ReactNativeTorqLoader\n')
+      .replace(
+        '    Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
+        '    Torq.bundleURL() ?? Bundle.main.url(forResource: "main", withExtension: "jsbundle")\n',
+      ),
+  )
+
+  await sh('bundle install', ['bundle', 'install'], { cwd: APP, env })
+  const checkScript = join(WORK, 'torq-check-phase.sh')
+  await writeFile(checkScript, rnCheckPhaseScript())
+  const xcodeproj = (code: string) =>
+    sh('xcodeproj edit', ['bundle', 'exec', 'ruby', '-e', code, ios, checkScript], { cwd: APP, env })
+  // The phase goes in after `pod install`, so it is the last phase of the app target, behind CocoaPods' resource copy.
+  const addCheckPhase = () =>
+    xcodeproj(`
+      require 'xcodeproj'
+      project = Xcodeproj::Project.open(File.join(ARGV[0], 'HelloWorld.xcodeproj'))
+      target = project.targets.find { |t| t.name == 'HelloWorld' }
+      target.build_phases.select { |p| p.respond_to?(:name) && p.name == 'Torq: check identity resource' }
+        .each { |p| target.build_phases.delete(p) }
+      phase = target.new_shell_script_build_phase('Torq: check identity resource')
+      phase.shell_script = File.read(ARGV[1])
+      project.save
+    `)
+  const podInstall = async () => {
+    await rm(join(ios, 'Podfile.lock'), { force: true })
+    await sh('bundle exec pod install', ['bundle', 'exec', 'pod', 'install'], { cwd: ios, env })
+    await addCheckPhase()
+  }
+  const build = async (label: string): Promise<string> => {
+    await rm(DERIVED, { recursive: true, force: true })
+    const started = Date.now()
+    const out = await sh(
+      `xcodebuild Release iphonesimulator (${label})`,
+      [
+        'xcodebuild',
+        '-workspace',
+        'ios/HelloWorld.xcworkspace',
+        '-scheme',
+        'HelloWorld',
+        '-configuration',
+        'Release',
+        '-sdk',
+        'iphonesimulator',
+        '-derivedDataPath',
+        DERIVED,
+        'ARCHS=arm64',
+        'ONLY_ACTIVE_ARCH=YES',
+      ],
+      { cwd: APP, env },
+    )
+    console.log(`     ${label}: built in ${Math.round((Date.now() - started) / 1000)} s`)
+    assert(out.includes('BUILD SUCCEEDED'), `xcodebuild reported BUILD SUCCEEDED (${label})`)
+    const product = join(DERIVED, 'Build/Products/Release-iphonesimulator/HelloWorld.app')
+    const plain = join(product, 'ReactNativeTorq.bundle/torq-binary.json')
+    const framework = join(product, 'Frameworks/ReactNativeTorq.framework/ReactNativeTorq.bundle/torq-binary.json')
+    const found = [plain, framework].find((path) => existsSync(path))
+    assert(found, `torq-binary.json is in the product (${label})`)
+    const resource = JSON.parse(await readFile(found, 'utf8')) as Record<string, unknown>
+    assert(
+      resource.v === 1 &&
+        resource.framework === 'react-native' &&
+        resource.platform === 'ios' &&
+        /^[0-9a-f]{64}$/.test(String(resource.frameworkId)),
+      `torq-binary.json is a valid iOS resource (${label})`,
+    )
+    console.log(`     ${label}: torq-binary.json at ${found.slice(product.length + 1)}`)
+    await rm(DERIVED, { recursive: true, force: true })
+    return found
+  }
+
+  await podInstall()
+  await build('as the template has it')
+  await edit(join(ios, 'Podfile'), (text) =>
+    text.replace(
+      'prepare_react_native_project!\n',
+      'prepare_react_native_project!\nuse_frameworks! :linkage => :static\n',
+    ),
+  )
+  await rm(join(ios, 'Pods'), { recursive: true, force: true })
+  await podInstall()
+  await build('use_frameworks! static')
 }
 
 /** Client setup as `client-setup.mdx` describes it, then a Release build of the app for one platform. */

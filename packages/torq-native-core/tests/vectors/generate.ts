@@ -358,6 +358,18 @@ const operations: Case[] = [
     state({ pending: ref(2) }),
     [{ ...begin, returns: file(2) }, { op: "loadFailed", id: id(2), returns: null }],
     { state: state({ failed: [id(2)], events: [event(1, "failed", id(2), "load_error")] }), loaded: null, launchRan: true }, { only: "ios" }),
+  withState("iOS loadFailed during an uncounted load fails nothing and runs the embedded bundle (R9)",
+    state({ pending: ref(2) }),
+    [{ ...headless, returns: file(2) }, { op: "loadFailed", id: id(2), returns: null }],
+    { state: state({ current: cur(2, false, 0) }), loaded: null, launchRan: true }, { only: "ios" }),
+  withState("iOS loadFailed during an uncounted load, then countLaunch: no attempt for a bundle that did not run",
+    state({ pending: ref(2) }),
+    [
+      { ...headless, returns: file(2) },
+      { op: "loadFailed", id: id(2), returns: null },
+      { op: "countLaunch", returns: true },
+    ],
+    { state: state({ current: cur(2, false, 0) }), loaded: null, launchRan: true }, { only: "ios" }),
   withState("reportEvent queues active once per day and fills id and day",
     state(),
     [

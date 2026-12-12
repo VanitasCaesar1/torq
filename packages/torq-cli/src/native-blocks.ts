@@ -40,3 +40,22 @@ export function androidManifestBlock(config: TorqConfig, server: string, publicK
       : []),
   ].join('\n')
 }
+
+/**
+ * The script of the app-target build phase "Torq: check identity resource" (React Native, iOS). It runs last, and
+ * fails a Release build whose product has no `torq-binary.json`: the pod's own phase runs before the app copies the
+ * pod's resources, so only the app target can look at the product. The first path is a build without `use_frameworks!`,
+ * the second one with it.
+ */
+export function rnCheckPhaseScript(): string {
+  return [
+    'flags=" $SWIFT_ACTIVE_COMPILATION_CONDITIONS $GCC_PREPROCESSOR_DEFINITIONS "',
+    'case "$flags" in *" DEBUG "*|*" DEBUG=1 "*) exit 0;; esac',
+    'for f in "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ReactNativeTorq.bundle/torq-binary.json" \\',
+    '  "$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/ReactNativeTorq.framework/ReactNativeTorq.bundle/torq-binary.json"; do',
+    '  [ -f "$f" ] && exit 0',
+    'done',
+    'echo "error: Torq: torq-binary.json is not in the app. See https://torq.dev/docs/react-native"; exit 1',
+    '',
+  ].join('\n')
+}

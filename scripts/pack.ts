@@ -51,6 +51,11 @@ const MUST_HAVE: Record<string, string[]> = {
     'package/android/src/main/java/com/margelo/nitro/torq/reactnative/ReactNativeTorqPackage.kt',
     'package/android/src/main/java/com/margelo/nitro/torq/reactnative/HybridTorq.kt',
     'package/nitrogen/generated/android/ReactNativeTorq+autolinking.gradle',
+    'package/ReactNativeTorq.podspec',
+    'package/ReactNativeTorqLoader.podspec',
+    'package/ios/HybridTorq.swift',
+    'package/ios/loader/core/TorqStore.swift',
+    'package/nitrogen/generated/ios/ReactNativeTorq+autolinking.rb',
   ],
   'torq-cli': [
     'package/package.json',

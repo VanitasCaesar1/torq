@@ -196,6 +196,13 @@ A second copy for RN would drift.
 *   **Binding, decided by the author:** `react-native-nitro-modules` 0.37.2 (R4). Spike 1 generated the full spec; the
     generated code has not been compiled against React Native 0.89 yet. PR 5b does that first. If it cannot build,
     work stops and this design is amended before another binding is chosen.
+*   **Owner decision 2026-12-12: Swift loader pod; sandboxed smoke build dropped (React Native's own bundle phase fails
+    under sandboxing on the 0.89 template).** PR 5b's first Release build compiled the generated Nitro code, so R4
+    stands. What failed was the app's `import ReactNativeTorq`: the Nitro module's public headers pull in NitroModules
+    C++ headers (`HybridObjectPrototype.hpp` and the C++ standard library) that the app target cannot resolve. The app
+    imports a small Swift-only pod, `ReactNativeTorqLoader`, instead (section 4). The second smoke build of PR 5b (the
+    app target's user-script sandboxing on) is dropped: React Native's own "Bundle React Native code and images" phase
+    fails under it with `EPERM` (`scandir ios/<App>`), before any Torq code runs.
 
 ### Approved by the owner on 2026-12-12
 
@@ -314,9 +321,9 @@ Each item could change what the design does. Each names its fallback and the PR 
 | R2 | Shared code | `packages/torq-native-core` (private) holds the store, verification, config and the framework-neutral TypeScript, which takes a `TorqRuntime` object. `scripts/sync-core.ts` writes a copy into each published package; CI and `pack.ts` fail when a copy differs. | A fix to the store or verification reaches both SDKs in one change. Committed copies keep Xcode, Gradle, nitrogen and Metro reading files inside each package. | Symlinks; a runtime dependency |
 | R3 | Versions | React Native `>=0.88.0 <0.90.0`, new architecture, Hermes; Expo SDK 58 and 59. | The two newest minors and their SDKs; sources read for both. | |
 | R4 | Binding | A Nitro HybridObject on `react-native-nitro-modules` 0.37.x. If its generated code does not build, work stops and the design is amended. | Spike 1: nitrogen 0.37.2 generates the whole spec, including `ArrayBuffer` for bundle bytes. | TurboModule (D) |
-| R5 | Identity resource | `torq-binary.json` v1, written by a CocoaPods script phase (iOS) and a Gradle task (Android) in `react-native-torq` into every non-debug build. The device reads its fingerprint from it; `register` reads it from artifacts. | Needs no edit to the app's build files beyond section 2's check phase. Binary registration no longer defines this resource; this design does. | Reading the fingerprint from `Info.plist`: Android has no such file, and the app's own build settings would have to be edited |
+| R5 | Identity resource | `torq-binary.json` v1, written by a CocoaPods script phase (iOS) and a Gradle task (Android) in `react-native-torq` into every non-debug build. The device reads its fingerprint from it; `register` reads it from artifacts. | Needs no edit to the app's build files beyond section 2's check phase (the loader pod of section 4 is autolinked too). Binary registration no longer defines this resource; this design does. | Reading the fingerprint from `Info.plist`: Android has no such file, and the app's own build settings would have to be edited |
 | R6 | Fingerprint | `@expo/fingerprint` 0.22.0, pinned exactly and bundled into the CLI and the build step, with Torq's fixed options (section 3): native folders by tracked files only, values CI sets removed, per-platform Expo config, install scripts and the lockfile entries of native packages from outside the registry hashed. Engine `expo-fingerprint@0.22.0+torq1`, hashed into the id. | Spikes 3 and 4 found it stable across version bumps, JavaScript changes, folder moves and common CI changes with these options, and it bundles with no runtime dependency. It is what EAS users already build on. | Torq's own (C); its default options (K); the bytecode version as an input (N); a declared runtime version (O) |
-| R7 | iOS loading | The app's `bundleURL()` returns `Torq.bundleURL()` in Release when it is not nil. A reload re-reads it (`RCTHost._reloadWithShouldRestartSurfaces`). | One line, works with `RCTReactNativeFactory` and Expo's factory. Verified in RN 0.89 source. | An Expo module (E) |
+| R7 | iOS loading | The app's `bundleURL()` returns `Torq.bundleURL()` in Release when it is not nil. `Torq` comes from the Swift-only pod `ReactNativeTorqLoader` (section 4); the app imports only that pod. A reload re-reads it (`RCTHost._reloadWithShouldRestartSurfaces`). | One line, works with `RCTReactNativeFactory` and Expo's factory. Verified in RN 0.89 source. | An Expo module (E) |
 | R8 | Android loading and reload | `getDefaultReactHost(jsBundleFilePath = Torq.jsBundleFile(context))`; new bundles apply at the next cold start; `Torq.reload()` restarts the process through a trampoline activity. | RN reads the path once per process (`DefaultReactHost.kt:74-87`). A restart depends on no RN internals. | A custom `ReactHostDelegate` (A); an in-place content swap (B) |
 | R9 | Headless launches | **Counting rule** (**approved by the owner, 2026-12-11**): only UI launches count as attempts. iOS: counted when a scene is connected or `applicationState` is not `.background` at load, else at the first `UIScene.willEnterForegroundNotification` (section 4). Android: counted when a `ReactActivity` was created before the host asks for the bundle path (the launch gate, section 5), else when one is created. **Headless rule** (**approved by the owner, 2026-12-12**): an uncounted load never fails or confirms an update; its JavaScript errors are reported as `js_error` events (section 7). | hot-updater #1468: counting headless launches rolls back healthy updates whenever a push starts the app. A load or evaluation error also breaks the next UI launch, which fails the update as usual, so failing in the headless launch adds little for much machinery. | Count every load (I); a counter of uncounted loads (P); a bounded headless window (R) |
 | R10 | Fatal errors | iOS `RCTSetFatalHandler` and `RCTSetFatalExceptionHandler`; Android `getDefaultReactHost(exceptionHandler = ...)` (bare only). In a counted load inside the window of an unconfirmed update: mark failed, and once the failure is saved, reload (iOS) or restart (Android; a plain kill when the app is not in the foreground) into the previous bundle. Otherwise hand the error on unchanged. | Catches load errors and fatals that never reach JavaScript; keeps crash reporters working. | |
@@ -632,7 +639,7 @@ misses rare; the docs list what they cannot see.
 Bare (React Native 0.88 and 0.89 templates put the factory delegate in `SceneDelegate.swift`):
 
 ```swift
-import ReactNativeTorq
+import ReactNativeTorqLoader
 ...
 override func bundleURL() -> URL? {
   #if DEBUG
@@ -646,7 +653,31 @@ override func bundleURL() -> URL? {
 Expo SDK 58 and 59 put it in `AppDelegate.swift`'s `ReactNativeDelegate`; the plugin inserts
 `#if !DEBUG if let url = Torq.bundleURL() { return url } #endif` as the first lines of `bundleURL()`.
 
-`Torq.bundleURL()` (`ios/Torq.swift`, main thread):
+#### The loader pod
+
+`react-native-torq` has two pods on iOS. `ReactNativeTorq` is the Nitro module (`HybridTorq`, the generated code, the
+identity-resource script phase). `ReactNativeTorqLoader` (`ReactNativeTorqLoader.podspec`, files under `ios/loader/`)
+is Swift only, and nothing in its interface mentions C++ or Nitro. The app imports only the loader. It cannot import
+the Nitro pod: that module's public headers include NitroModules' C++ headers, which the app target cannot resolve
+(measured: `fatal error: 'HybridObjectPrototype.hpp' file not found`; with C++ interop on, still one more error in the
+generated Swift header).
+
+*   The loader owns everything needed at load time: the `TorqEnvironment` construction, the store queue, the store,
+    `Torq.bundleURL()`, the launch counting hooks, the fatal handlers and the read of `torq-binary.json`. The core
+    copies (`TorqStore` and the rest) are in `ios/loader/core/` and nowhere else, so no symbol is defined twice.
+*   `ReactNativeTorq` depends on the loader (`s.dependency`) and calls it through `TorqModuleAPI`, a public enum of
+    Foundation-typed functions meant for the module, not for apps.
+*   The loader finds the resource in `ReactNativeTorq.bundle`, in the app's bundle or, with dynamic frameworks, in
+    `Frameworks/ReactNativeTorq.framework` (section 2). The pod that writes the file stays `ReactNativeTorq`.
+*   **Autolinking.** React Native's autolinking reads one podspec per package, and a podspec cannot point a dependency
+    at a local path, so CocoaPods would not find the loader (`Unable to find a specification for
+    ReactNativeTorqLoader`, measured). While autolinking reads `ReactNativeTorq.podspec` inside the Podfile, the
+    podspec adds `pod 'ReactNativeTorqLoader', :path => <package folder>` to the current target, the same entry
+    autolinking makes for the module. The Podfile needs no edit. This leans on how `use_native_modules!` evaluates the
+    podspec (it checks that `autolinking.rb` is on the call stack, and does nothing in any other evaluation); the
+    `smoke:pack` runs check it on each React Native version Torq supports.
+
+`Torq.bundleURL()` (`ios/loader/Torq.swift`, main thread):
 
 1.  On first call: load `TorqConfig` and `TorqBinary`; nil if either is missing. Build the store, on the store thread
     (end of section 5), with `framework: "react-native"`, `embeddedBytecodeVersion` from `main.jsbundle`, `hasFont`
@@ -796,7 +827,7 @@ which is what `DefaultReactHostDelegate` does by default (`exceptionHandler: (Ex
 `jsBundleFile`, scene notifications, the launch gate's lifecycle callbacks), the JavaScript thread (every `HybridTorq`
 method) and the fatal handlers. So `react-native-torq` runs every `TorqStore` call on one store thread.
 
-*   **iOS:** a serial `DispatchQueue(label: "dev.torq.store")`, owned by `ios/Torq.swift`. A caller that needs a
+*   **iOS:** a serial `DispatchQueue(label: "dev.torq.store")`, owned by `ios/loader/Torq.swift`. A caller that needs a
     result uses `storeQueue.sync`; a call already on the queue (checked with `DispatchQueue.getSpecific`) runs
     inline, so a nested call never deadlocks.
 *   **Android:** a single-thread executor, `Executors.newSingleThreadExecutor` with one thread named `torq-store`,
@@ -806,7 +837,7 @@ method) and the fatal handlers. So `react-native-torq` runs every `TorqStore` ca
     `beginLaunch`, and `countLaunch` from the scene notification and the launch gate); the fatal handlers'
     `reportFailure`; the rollback's check of the saved state.
 *   **One construction site per platform.** `TorqEnvironment` is built only in
-    `packages/react-native-torq/ios/Torq.swift` and
+    `packages/react-native-torq/ios/loader/Torq.swift` and
     `packages/react-native-torq/android/src/main/java/com/margelo/nitro/torq/reactnative/Torq.kt`, the first time the
     store is needed. update-assets.md's UA PR 3 adds `TorqEnvironment.onStoreThread: (() -> Void) -> Void`, which
     must return only after the block has run. RN passes the same synchronous, inline-when-already-there dispatch as
@@ -1679,16 +1710,16 @@ Each PR builds and passes the checks, updates the docs pages of the behaviour it
 `scripts/sync-core.ts` holds this table. Each copy starts with the line
 `// Generated from packages/torq-native-core/<path>. Edit it there.` The NitroUI folders are
 `packages/nitro-ui-torq/ios/`, `packages/nitro-ui-torq/android/src/main/java/com/margelo/nitro/torq/` and
-`packages/nitro-ui-torq/src/`. The React Native folders are `packages/react-native-torq/ios/core/`,
+`packages/nitro-ui-torq/src/`. The React Native folders are `packages/react-native-torq/ios/loader/core/`,
 `packages/react-native-torq/android/src/main/java/com/margelo/nitro/torq/reactnative/` and
 `packages/react-native-torq/src/core/`. Kotlin copies keep `package com.margelo.nitro.torq` in either folder; Kotlin
 does not require a file's folder to match its package.
 
 | Core file (`packages/torq-native-core/`) | `nitro-ui-torq` copy | `react-native-torq` copy | Row added in |
 |------------------------------------------|----------------------|--------------------------|--------------|
-| `ios/TorqStore.swift`, `ios/TorqVerify.swift`, `ios/TorqConfig.swift` | same name in the NitroUI iOS folder | same name in `ios/core/` | PR 1; RN rows in PR 5b |
+| `ios/TorqStore.swift`, `ios/TorqVerify.swift`, `ios/TorqConfig.swift` | same name in the NitroUI iOS folder | same name in `ios/loader/core/` | PR 1; RN rows in PR 5b |
 | `ios/TorqScreenshotMath.swift` | same name in the NitroUI iOS folder | none (feedback screenshots are NitroUI's) | PR 1 |
-| `ios/TorqBinary.swift`, `ios/TorqLaunchRule.swift` | none (NitroUI reads no identity resource) | same name in `ios/core/` | PR 5b |
+| `ios/TorqBinary.swift`, `ios/TorqLaunchRule.swift` | none (NitroUI reads no identity resource) | same name in `ios/loader/core/` | PR 5b |
 | `android/TorqStore.kt`, `android/TorqVerify.kt`, `android/TorqConfig.kt` | same name in the NitroUI Kotlin folder | same name in the RN Kotlin folder | PR 1; RN rows in PR 5c |
 | `android/TorqScreenshotMath.kt` | same name in the NitroUI Kotlin folder | none | PR 1 |
 | `android/TorqBinary.kt`, `android/TorqLaunchRule.kt` | none | same name in the RN Kotlin folder | PR 5c |
@@ -2200,23 +2231,30 @@ Commit subject `React Native: the react-native-torq package`.
 ### PR 5b: `react-native-torq` on iOS
 
 Commit subject `React Native: the iOS module`. Its first Release build is the first compile of the generated Nitro
-code. If that build fails, work stops and the design is amended before another binding is chosen (R4).
+code. If that build fails, work stops and the design is amended before another binding is chosen (R4). That build
+compiled; the app's import of the Nitro pod did not, hence the loader pod (section 4, owner decision 2026-12-12).
 
-*   `packages/react-native-torq/ios/Torq.swift` (Create): the store queue and the one place that builds
+*   `packages/react-native-torq/ios/loader/Torq.swift` (Create): the store queue and the one place that builds
     `TorqEnvironment` (end of section 5); `Torq.bundleURL()` (section 4), its log line through
     `os_log` (subsystem `dev.torq`, category `launch`):
     `counted=<true|false> scenes=<n> sceneConnecting=<true|false> applicationState=<active|inactive|background>`.
-*   `packages/react-native-torq/ios/HybridTorq.swift` (Create): the spec, each method on the store queue; `onCounted`
+*   `packages/react-native-torq/ios/loader/TorqModuleAPI.swift` (Create): the public, Foundation-typed calls the Nitro
+    module makes into the loader (section 4, "The loader pod").
+*   `packages/react-native-torq/ios/HybridTorq.swift` (Create): the spec; each method calls `TorqModuleAPI`, which runs
+    it on the store queue; `onCounted`
     keeps one callback and calls it at once when the load was counted before registration; `reload()` (section 4).
-*   `packages/react-native-torq/ios/TorqFatal.swift` (Create): section 4's three cases, in order. Case 1, "JavaScript
-    already reported it", is `loaded` in `failed`, checked first. Case 2, "the window has not passed", is a counted load
-    whose `loaded` equals an unconfirmed `current`. Case 3 removes Torq's handlers, calls the previous fatal handlers
-    and puts Torq's back afterwards. A failed save logs `rollback not saved; not reloading`.
-*   `packages/react-native-torq/ios/core/` (Create): the `sync-core` copies. `scripts/sync-core.ts` (Modify): the iOS
-    rows.
+*   `packages/react-native-torq/ios/loader/TorqFatal.swift` (Create): section 4's three cases, in order. Case 1,
+    "JavaScript already reported it", is `loaded` in `failed`, checked first. Case 2, "the window has not passed", is a
+    counted load whose `loaded` equals an unconfirmed `current`. Case 3 removes Torq's handlers, calls the previous
+    fatal handlers and puts Torq's back afterwards. A failed save logs `rollback not saved; not reloading`.
+*   `packages/react-native-torq/ios/loader/core/` (Create): the `sync-core` copies. `scripts/sync-core.ts` (Modify):
+    the iOS rows.
+*   `packages/react-native-torq/ReactNativeTorqLoader.podspec` (Create): Swift only, `s.source_files =
+    "ios/loader/**/*.swift"`, `s.dependency "React-Core"`.
 *   `packages/react-native-torq/ReactNativeTorq.podspec` (Create), from Nitro 0.37.2's module template:
-    *   `s.platforms = { :ios => min_ios_version_supported }`, `s.source_files = "ios/**/*.swift"`,
-        `add_nitrogen_files(s)`, `install_modules_dependencies(s)`.
+    *   `s.platforms = { :ios => min_ios_version_supported }`, `s.source_files = "ios/*.swift"`,
+        `add_nitrogen_files(s)`, `install_modules_dependencies(s)`, `s.dependency "ReactNativeTorqLoader"`.
+    *   Before the spec, the autolinking hook of section 4 ("The loader pod") that adds the loader pod to the app target.
     *   `s.resource_bundles = { 'ReactNativeTorq' => [] }` (credit `EXUpdates.podspec`).
     *   `pod_target_xcconfig`: `ENABLE_USER_SCRIPT_SANDBOXING = NO`.
     *   The `script_phase` "Torq: write identity resource", `execution_position: :before_compile`,
@@ -2246,14 +2284,15 @@ code. If that build fails, work stops and the design is amended before another b
     ```
 
     The first path is a build without `use_frameworks!`, the second one with it.
-*   `packages/react-native-torq/package.json` (Modify): `files` gains `ios` and `ReactNativeTorq.podspec`.
-*   `scripts/pack.ts` (Modify): `MUST_HAVE` gains `package/ReactNativeTorq.podspec`, `package/ios/HybridTorq.swift`,
-    `package/ios/core/TorqStore.swift`, `package/nitrogen/generated/ios/ReactNativeTorq+autolinking.rb`.
+*   `packages/react-native-torq/package.json` (Modify): `files` gains `ios`, `ReactNativeTorq.podspec` and `ReactNativeTorqLoader.podspec`.
+*   `scripts/pack.ts` (Modify): `MUST_HAVE` gains `package/ReactNativeTorq.podspec`, `package/ReactNativeTorqLoader.podspec`,
+    `package/ios/HybridTorq.swift`, `package/ios/loader/core/TorqStore.swift`, `package/nitrogen/generated/ios/ReactNativeTorq+autolinking.rb`.
 *   `scripts/pack-smoke.ts` (Modify): `--framework react-native --native ios` applies section 4's `SceneDelegate.swift`
     edit and the check phase, runs `bundle install` and `bundle exec pod install` in `ios/`, builds Release with
     `xcodebuild -workspace ios/HelloWorld.xcworkspace -scheme HelloWorld -configuration Release -sdk iphonesimulator`,
-    and checks that `torq-binary.json` is in the product. A second build sets the app target's
-    `ENABLE_USER_SCRIPT_SANDBOXING` to YES; a third adds `use_frameworks! :linkage => :static` to the `Podfile`.
+    and checks that `torq-binary.json` is in the product. A second build adds `use_frameworks! :linkage => :static` to
+    the `Podfile`. The `SceneDelegate.swift` edit imports `ReactNativeTorqLoader`. (Owner decision 2026-12-12: the
+    build with the app target's user-script sandboxing on is dropped.)
 *   `docs/designs/torq.md` (Modify): "Native verification".
 
 ### PR 5c: `react-native-torq` on Android
@@ -2344,7 +2383,7 @@ Commit subject `React Native: the Expo config plugin`.
         `infoPlistBlock` and `androidManifestBlock` in `packages/torq-cli/src/native-blocks.ts` print for the same
         `torq.json` and keys.
     *   `withAppDelegate` (Swift only): `mergeContents` tag `react-native-torq-bundle-url`, anchor
-        `override func bundleURL() -> URL? {`, offset 1; tag `react-native-torq-import` for `import ReactNativeTorq`.
+        `override func bundleURL() -> URL? {`, offset 1; tag `react-native-torq-import` for `import ReactNativeTorqLoader`.
     *   `withMainApplication`: tag `react-native-torq-bundle-file`, anchor `getDefaultReactHost(`, offset 1, inserting
         `jsBundleFilePath = com.margelo.nitro.torq.reactnative.Torq.jsBundleFile(applicationContext),` (fully
         qualified, so no import).
