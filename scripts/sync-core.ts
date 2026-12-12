@@ -18,6 +18,7 @@ const NITRO_IOS = `${NITRO}/ios`
 const NITRO_KOTLIN = `${NITRO}/android/src/main/java/com/margelo/nitro/torq`
 const NITRO_JS = `${NITRO}/src`
 const RN_KOTLIN = 'packages/react-native-torq/android/src/main/java/com/margelo/nitro/torq/reactnative'
+const RN_IOS = 'packages/react-native-torq/ios/loader/core'
 const RN_JS = 'packages/react-native-torq/src/core'
 
 interface Row {
@@ -27,7 +28,7 @@ interface Row {
   into: string[]
 }
 
-const IOS = ['TorqStore.swift', 'TorqVerify.swift', 'TorqConfig.swift', 'TorqScreenshotMath.swift']
+const IOS = ['TorqStore.swift', 'TorqVerify.swift', 'TorqConfig.swift']
 const KOTLIN = ['TorqStore.kt', 'TorqVerify.kt', 'TorqConfig.kt']
 const JS = [
   'launch.ts',
@@ -47,10 +48,12 @@ const JS = [
 
 /** The table of `docs/designs/react-native.md` ("The sync-core table"). */
 export const ROWS: Row[] = [
-  ...IOS.map((name) => ({ source: `ios/${name}`, into: [NITRO_IOS] })),
+  ...IOS.map((name) => ({ source: `ios/${name}`, into: [NITRO_IOS, RN_IOS] })),
   ...KOTLIN.map((name) => ({ source: `android/${name}`, into: [NITRO_KOTLIN, RN_KOTLIN] })),
   // Feedback screenshots are NitroUI's; the identity resource and the counting rule are React Native's.
+  { source: 'ios/TorqScreenshotMath.swift', into: [NITRO_IOS] },
   { source: 'android/TorqScreenshotMath.kt', into: [NITRO_KOTLIN] },
+  ...['TorqBinary.swift', 'TorqLaunchRule.swift'].map((name) => ({ source: `ios/${name}`, into: [RN_IOS] })),
   ...['TorqBinary.kt', 'TorqLaunchRule.kt'].map((name) => ({ source: `android/${name}`, into: [RN_KOTLIN] })),
   ...JS.map((name) => ({ source: `js/${name}`, into: [NITRO_JS, RN_JS] })),
 ]

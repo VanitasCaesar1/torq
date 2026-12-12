@@ -7,7 +7,7 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "0e698f85:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAED7bK2d3gf8ofj6qqqc/9VCBhd15Gym5gE/9y/BC3XHsG23KebZbfa4/Scv8eDNRsH1xET6iHlHQlowSHExaxyA=="
+        "af4d05a8:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDgNID9sISbd1B1ueK1W4vjYxmEcVMwYvSl9PblJ1Xo6jtdxEOQlWG9gJtBHPUHhNcyf3y0/DmXSp3iu0JiTIMg=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
@@ -627,6 +627,122 @@
               "day": "2026-12-03"
             }
           ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      },
+      "only": "ios"
+    },
+    {
+      "name": "iOS loadFailed during an uncounted load fails nothing and runs the embedded bundle (R9)",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "counted": false,
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        },
+        {
+          "op": "loadFailed",
+          "id": "0193a5c0-0000-7000-8000-000000000002",
+          "returns": null
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      },
+      "only": "ios"
+    },
+    {
+      "name": "iOS loadFailed during an uncounted load, then countLaunch: no attempt for a bundle that did not run",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "counted": false,
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        },
+        {
+          "op": "loadFailed",
+          "id": "0193a5c0-0000-7000-8000-000000000002",
+          "returns": null
+        },
+        {
+          "op": "countLaunch",
+          "returns": true
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": false,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
           "lastActiveDay": null
         },
         "loaded": null,
