@@ -55,3 +55,12 @@ for (const marker of ['source_maps', 'maps/']) {
   }
 }
 console.log('worker.js does not mention source maps.')
+
+// Update assets belong to the console Worker (docs/designs/update-assets.md). Devices read them through the bundle route.
+for (const marker of ['asset_objects', '/v1/dash/assets']) {
+  if (device.includes(marker)) {
+    console.error(`worker.js contains "${marker}". Asset uploads are the console Worker's: do not import them here.`)
+    process.exit(1)
+  }
+}
+console.log('worker.js does not mention asset uploads.')
