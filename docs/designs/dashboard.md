@@ -1851,6 +1851,12 @@ Amended by [labels-check-reports.md](labels-check-reports.md): the channel table
         in a toast and fetches everything again; `experiment_running` and the other refusals stay in the dialog.
 *   **Binaries.** A table with Framework id (mono), Version (`2.3.0/41`, mono), First seen, and Gets. Gets reads
     `01JG8Q2M… at 10%, otherwise 01JF8K3P…`, and the ids are links.
+    Amended by [binary-registration.md](binary-registration.md): a build registered before any device launched it has
+    a row too. Its First seen cell reads "Not launched yet", with a muted second line "Registered 11 Dec". A row that is
+    registered and launched shows the first launch time and a muted "Registered", whose tooltip has the full date. Gets
+    names the release the build's devices get on their first launch, or "The store build" when there is none; a row not
+    launched yet and registered for another channel reads "Registered for beta" instead. Under 640 px the cards show the
+    same states. The Store build row of the release table reads only rows a device has launched.
 *   **Adoption by release.** A Panel with 16 px padding and a 280 px plot (200 under 640 px). The 7, 14, 30 and 90 day
     toggle sits at its top right, with a "Show as table" ghost button beside it.
 
@@ -2405,6 +2411,7 @@ here. Both ship in PR 24.
         | `owner.claimed`, `.recovered` | "Claimed the deployment", "Recovered the deployment" |
         | `passkey.added`, `.removed` | "Added a passkey", "Removed a passkey" |
         | `token.created`, `.revoked` | "Created the token laptop", "Revoked the token laptop" |
+        | `binary.registered`, `.unregistered` | "Registered store build 2.4.0/45", "Unregistered store build 2.4.0/45". A row with no version reads "Registered a store build", "Unregistered a store build". |
         | `server_statement.upload` | "Certified a server key" |
         | `settings.changed`, `check_settings.changed` | "Changed settings", "Changed check settings" |
         | `alert_target.changed` | "Added the target #releases" or "Deleted the target #releases" |
@@ -2494,7 +2501,7 @@ here. Both ship in PR 24.
 | Inbox, Open | "Nothing open" | "Alerts, reminders and feedback reports appear here." |
 | Any filter | "No items match" | `Clear filters` |
 | Inbox, an item that doesn't exist | "No such item" | "The link may be old, or it may belong to another deployment." |
-| Channel, binaries | "No binaries seen yet" | "A binary appears when an app that runs Torq first launches." |
+| Channel, binaries | "No binaries seen yet" | "A build appears when you register it with torq binaries register, or when it first launches." |
 | Settings → Audit | "Nothing logged yet" | "Changes to releases, members and settings appear here." |
 | Settings → Audit, filtered to a release | "Nothing logged for this release" | "Changes to it appear here." |
 | Chart | "No data in this range" | — |

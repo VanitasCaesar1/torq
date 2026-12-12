@@ -168,7 +168,11 @@ export const copy = {
     adoptionChart: 'Share of active devices',
     olderReleases: 'Older releases',
     emptyBinaries: 'No binaries seen yet',
-    emptyBinariesLine: 'A binary appears when an app that runs Torq first launches.',
+    emptyBinariesLine: 'A build appears when you register it with torq binaries register, or when it first launches.',
+    notLaunchedYet: 'Not launched yet',
+    registeredOn: (date: string) => `Registered ${date}`,
+    registered: 'Registered',
+    registeredFor: (channel: string) => `Registered for ${channel}`,
   },
 
   release: {
@@ -322,6 +326,10 @@ export const copy = {
     erased: (count: number) => `Erased an install’s reports (${count})`,
     tokenCreated: (label: string | null) => (label ? `Created the token ${label}` : 'Created a token'),
     tokenRevoked: (label: string | null) => (label ? `Revoked the token ${label}` : 'Revoked a token'),
+    binaryRegistered: (version: string | null) =>
+      version ? `Registered store build ${version}` : 'Registered a store build',
+    binaryUnregistered: (version: string | null) =>
+      version ? `Unregistered store build ${version}` : 'Unregistered a store build',
     joinedAs: (role: string) => `Joined as ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     invitedAs: (role: string) => `Invited ${/^[aeiou]/.test(role) ? 'an' : 'a'} ${role}`,
     // The row keeps the member's name from the day it was written. An older row has none, so the sentence says "a member".
@@ -373,6 +381,8 @@ export const copy = {
       'item.reply': 'Replied to an item',
       'feedback.erased': 'Erased an install’s reports',
       'project.updated': 'Changed a project',
+      'binary.registered': 'Registered a store build',
+      'binary.unregistered': 'Unregistered a store build',
       'announcement.created': 'Published an announcement',
       'announcement.ended': 'Ended an announcement',
       'member.invited': 'Invited a member',
