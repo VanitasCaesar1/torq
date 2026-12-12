@@ -50,7 +50,7 @@ A release page has four numbers at the top and four charts under them. A release
 
 These are the numbers `torq insights --days 14` prints, not a second estimate.
 
-The release's details list its size, signing key, framework id, Hermes bytecode version and message. The console reads the bytecode version from the first 12 bytes of the stored bundle, the same header the device compares. It shows a dash when the bundle is gone or has no Hermes header.
+The release's details list its size, signing key, framework id, Hermes bytecode version, source map and message. The source map row shows the stored map's size, or "None". The console reads the bytecode version from the first 12 bytes of the stored bundle, the same header the device compares. It shows a dash when the bundle is gone or has no Hermes header.
 
 A release published today has no count yet: no device has reported it on a complete day. Its tiles read **No count yet** instead of a zero. With fewer than 20 first launches the failure rate reads as counts, such as `3 of 11`, and says **Small sample**. A rate from so few launches would look exact and mean little.
 
@@ -88,6 +88,8 @@ A release page has its actions at the top right, and a bar at the bottom of the 
 | On a ramp, held | **Stop release…** and **Resume ramp…**. No button is primary. **Unpause rollout…** and **Cancel ramp…** are in the **…** menu, and **Unpause rollout…** says "This ends the ramp." |
 
 A release with no ramp has **Set up ramp…** in the **…** menu while it is under 100%. A running experiment's arm has no ramp actions.
+
+**Symbolicate a stack…** is in the **…** menu for everyone, viewers included. Paste a stack from a device, and each frame that reads `(address at main.hbc:1:3217)` is replaced by its source position, such as `src/cart.ts:7:37`. **Copy** copies the result. The console downloads the release's source map when the dialog opens and reads it in your browser; the stack is never sent anywhere. A release with no stored map says so and shows the command that stores one, `torq source-map upload`.
 
 **Copy release id** is always in the **…** menu. **Roll back…** is there too when the channel has another enabled release. The channel page has **Roll back…** as well, and hides it when the channel has no enabled release. Viewers can read everything and cannot change anything: the buttons are off, and hovering one says who can use it. On a phone the **Actions…** sheet says it in a line instead. They are off while you are offline too.
 

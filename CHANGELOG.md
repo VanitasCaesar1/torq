@@ -18,6 +18,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - Console: the release page has a Ramp panel (the steps, the sentence, the six gates and the next step), and the actions **Set up ramp…**, **Edit ramp…**, **Cancel ramp…** and **Resume ramp…** with their dialogs. The channel page tags a ramped release, the inbox shows the numbers of a held ramp, the audit log names the ramp guard, and Settings → Checks notes how ramps use the checks (#133)
 - CLI: `torq publish` builds a source map for each release, keeps it in `.torq/maps/<release id>.map.gz` and stores it on your console before the release is created; the bytecode, its SHA-256 and the framework id are the same as without it. A map that cannot be stored is reported and the publish goes on, unless `--require-source-map` stops it first. `--source-map none` skips the map, and `torq doctor` and `--dry-run` print its size. It needs a server upgraded with `torq deploy` (#136)
 - CLI: `torq symbolicate` turns bytecode offsets, or a stack on standard input, into source positions with a release's stored map (`--release`) or a local `.map` or `.map.gz` (`--map`), and `torq source-map upload` stores a map that `torq publish` could not, refusing one made for another bundle (`--replace` replaces a stored map) (#137)
+- Console: the release page shows a release's source map in its Details, and **Symbolicate a stack…** in the **…** menu turns a pasted stack into source positions in the browser, from the release's stored map (#138)
 
 ### Internal
 
