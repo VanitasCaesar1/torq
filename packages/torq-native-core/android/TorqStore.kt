@@ -47,6 +47,8 @@ class TorqEnvironment(
   val binaryHas: (key: String, sha256: String) -> Boolean = { _, _ -> false },
   /** One GET. Throws on a connection failure. Called off the native store's thread. */
   val fetchObject: (url: String) -> TorqFetched = TorqAssets::httpFetch,
+  /** Bytes free on the volume that holds `directory`. `File.usableSpace` also runs on the JVM test builds. */
+  val freeBytes: () -> Long = { directory.usableSpace },
 )
 
 /** Writes the bytes to a temporary file, flushes it to disk, then renames it over the target. */
@@ -371,6 +373,8 @@ class TorqStore(internal val env: TorqEnvironment) {
     this.counted = counted
     if (state.binaryKey != env.binaryKey) {
       updatesDirectory.deleteRecursively()
+      // The files were verified against an older binary's contents.
+      assetsDirectory.deleteRecursively()
       state.current = null
       state.previous = null
       state.pending = null
@@ -394,6 +398,7 @@ class TorqStore(internal val env: TorqEnvironment) {
     if (counted) state.current?.let { if (!it.confirmed) it.attempts += 1 }
     loaded = state.current?.id
     launchRan = true
+    removeTemporaryAssets()
     save()
     return state.current?.let { relativeFile(it.id) }
   }
@@ -454,7 +459,7 @@ class TorqStore(internal val env: TorqEnvironment) {
         queueEvent("applied", current.id)
       }
     }
-    removeUnusedUpdates()
+    cleanUp()
     return save()
   }
 
@@ -796,15 +801,19 @@ class TorqStore(internal val env: TorqEnvironment) {
     val version = TorqVerify.hermesVersion(bundle)
     if (version == null || version != env.embeddedBytecodeVersion()) return fail(manifest, "bytecode")
     var placed: Map<String, String>? = null
+    var shippedFonts: Set<String> = emptySet()
     parsed.assets?.let { assets ->
-      placed = presence(assets)
-      if (placed == null) {
+      val found = presence(assets)
+      placed = found?.placed
+      shippedFonts = found?.fonts ?: emptySet()
+      if (found == null) {
         // A download for this list ran in this process, so the file vanished after it was checked. Otherwise no
         // download ran (an older caller): nothing here can supply the file.
         return if ("${assets.sha256}.json" in held) "write_failed" else fail(manifest, "incompatible")
       }
     }
-    if (!parsed.fonts.all(env.hasFont)) return fail(manifest, "incompatible")
+    // A font is held by the binary, or shipped as a `fonts/<name>.<ext>` entry of the list.
+    if (!parsed.fonts.all { env.hasFont(it) || it in shippedFonts }) return fail(manifest, "incompatible")
     if (state.failed.contains(parsed.id)) return fail(manifest, "failed_before")
 
     try {
@@ -825,20 +834,24 @@ class TorqStore(internal val env: TorqEnvironment) {
     return ""
   }
 
+  /** What the presence check found: the key-to-file map of what the update supplies, and the fonts it ships. */
+  private class Present(val placed: Map<String, String>, val fonts: Set<String>)
+
   /**
    * `stageUpdate`'s presence check: the list in the asset store, and every entry held by the binary or shipped with
-   * its file in the asset store. Returns the key-to-file map of what the update supplies, or null when something is
-   * missing.
+   * its file in the asset store. Null when something is missing.
    */
-  private fun presence(ref: TorqAssetRef): Map<String, String>? {
+  private fun presence(ref: TorqAssetRef): Present? {
     val list = TorqAssets.readList(File(assetsDirectory, "${ref.sha256}.json"), ref.sha256) ?: return null
     val placed = linkedMapOf<String, String>()
+    val fonts = mutableSetOf<String>()
     for (entry in list.files) {
+      if (entry.isShipped) TorqAssets.fontName(entry.key)?.let { fonts.add(it) }
       if (env.binaryHas(entry.key, entry.sha256)) continue
       if (!entry.isShipped || !File(assetsDirectory, entry.fileName).isFile) return null
       placed[entry.key] = entry.fileName
     }
-    return placed
+    return Present(placed, fonts)
   }
 
   // Asset downloads: `TorqAssets.fetch` runs these inside `env.onStoreThread`.
@@ -868,6 +881,44 @@ class TorqStore(internal val env: TorqEnvironment) {
     fetching.add(name)
   }
 
+  internal sealed class AssetPlan {
+    /** The download is over: this is its answer. */
+    class Answer(val text: String) : AssetPlan()
+
+    /** The files to download, each once, in key order. Empty when nothing is needed. */
+    class Download(val files: List<TorqAssetDownload>) : AssetPlan()
+  }
+
+  /**
+   * Step 4: for each entry the binary does not hold, a binary-only entry is `incompatible`; a shipped entry's file name
+   * goes into `fetching`, whether or not the file exists; an existing file gets its modification time set to now, so
+   * the 24-hour rule keeps it; a missing file is needed. Entries with the same bytes are one download, whose file is
+   * copied under each extension the list uses.
+   */
+  internal fun planAssetDownloads(manifest: String, list: TorqAssetList, held: List<Boolean>): AssetPlan {
+    val downloads = ArrayList<TorqAssetDownload>()
+    val position = HashMap<String, TorqAssetDownload>()
+    for ((index, entry) in list.files.withIndex()) {
+      if (held[index]) continue
+      if (!entry.isShipped) return AssetPlan.Answer(fail(manifest, "incompatible"))
+      noteFetching(entry.fileName)
+      val file = File(assetsDirectory, entry.fileName)
+      if (file.isFile) {
+        file.setLastModified(env.nowMs())
+        continue
+      }
+      val known = position[entry.sha256]
+      if (known != null) {
+        if (entry.fileName !in known.names) known.names.add(entry.fileName)
+      } else {
+        val download = TorqAssetDownload(entry.sha256, entry.size, mutableListOf(entry.fileName))
+        position[entry.sha256] = download
+        downloads.add(download)
+      }
+    }
+    return AssetPlan.Download(downloads)
+  }
+
   internal fun endFetching() {
     fetching = mutableSetOf()
   }
@@ -879,25 +930,46 @@ class TorqStore(internal val env: TorqEnvironment) {
     return "missing"
   }
 
+  /** A placement record's `placed` map, or null when the record is missing or malformed. */
+  private fun placed(id: String): JSONObject? {
+    return try {
+      val record = JSONObject(placementFile(id).readText())
+      if (record.opt("v") != 1) return null
+      val placed = record.getJSONObject("placed")
+      for (key in placed.keys()) placed.getString(key)
+      placed
+    } catch (_: Exception) {
+      null
+    }
+  }
+
   /**
    * The loaded release's placement, for the React Native resolver: `""` when the embedded bundle runs or the release has
    * no list, else `{ v, storeUrl, binaryDir, placed }` (update-assets.md, "What JavaScript reads back").
    */
   fun loadedAssets(): String {
     val id = loaded ?: return ""
+    val placed = placed(id) ?: return ""
+    return JSONObject()
+      .put("v", 1)
+      .put("storeUrl", "file://" + assetsDirectory.absolutePath.trimEnd('/') + "/")
+      .put("binaryDir", JSONObject.NULL)
+      .put("placed", placed)
+      .toString()
+  }
+
+  /**
+   * The bytes of the loaded release's placed file for [key], or null when the embedded bundle runs, the key is not
+   * placed, or the file cannot be read. The name comes from the placement record and must be a store name.
+   */
+  fun readAssetFile(key: String): ByteArray? {
+    val id = loaded ?: return null
+    val name = placed(id)?.optString(key, "") ?: return null
+    if (!TorqAssets.isStoreName(name)) return null
     return try {
-      val record = JSONObject(placementFile(id).readText())
-      if (record.opt("v") != 1) return ""
-      val placed = record.getJSONObject("placed")
-      for (key in placed.keys()) placed.getString(key)
-      JSONObject()
-        .put("v", 1)
-        .put("storeUrl", "file://" + assetsDirectory.absolutePath.trimEnd('/') + "/")
-        .put("binaryDir", JSONObject.NULL)
-        .put("placed", placed)
-        .toString()
-    } catch (_: Exception) {
-      ""
+      File(assetsDirectory, name).readBytes()
+    } catch (_: IOException) {
+      null
     }
   }
 
@@ -931,11 +1003,53 @@ class TorqStore(internal val env: TorqEnvironment) {
     return reason
   }
 
-  /** Deletes update directories other than `current`, `previous` and `pending`. */
-  private fun removeUnusedUpdates() {
-    val keep = setOfNotNull(state.current?.id, state.previous?.id, state.pending?.id)
+  /**
+   * `markHealthy`'s cleanup (update-assets.md, section 4, "Cleanup"). It deletes the update folders no kept release
+   * names, then the asset store files nothing keeps. Kept releases are `current`, `previous`, `pending` and `loaded`.
+   * When a kept release's placement record cannot be read, no asset store file is deleted in this run.
+   */
+  private fun cleanUp() {
+    val keep = setOfNotNull(state.current?.id, state.previous?.id, state.pending?.id, loaded)
     for (directory in updatesDirectory.listFiles().orEmpty()) {
       if (directory.name !in keep) directory.deleteRecursively()
+    }
+
+    val kept = mutableSetOf<String>()
+    for (id in keep) {
+      val record = placementFile(id)
+      // A release with no record has no list.
+      if (!record.exists()) continue
+      kept.addAll(assetNames(record) ?: return)
+    }
+    val now = env.nowMs()
+    for (file in assetsDirectory.listFiles().orEmpty()) {
+      val name = file.name
+      if (name.startsWith(".tmp-") || name in kept || name in fetching || !file.isFile) continue
+      val modified = file.lastModified()
+      // A time after now (the clock moved back) counts as old, so no file is kept forever.
+      if (modified > now || now - modified > ASSET_KEEP_MS) file.delete()
+    }
+  }
+
+  /** The asset store names a placement record keeps: its list and every placed file. Null when it cannot be read. */
+  private fun assetNames(record: File): Set<String>? {
+    return try {
+      val json = JSONObject(record.readText())
+      val list = json.getString("list")
+      val placed = json.getJSONObject("placed")
+      if (json.opt("v") != 1 || !TorqAssets.isHex64(list)) return null
+      val names = mutableSetOf("$list.json")
+      for (key in placed.keys()) names.add(placed.getString(key))
+      names
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /** `beginLaunch`: a download that was running when the last process ended left a temporary file. */
+  private fun removeTemporaryAssets() {
+    for (file in assetsDirectory.listFiles().orEmpty()) {
+      if (file.name.startsWith(".tmp-")) file.delete()
     }
   }
 
@@ -981,6 +1095,9 @@ class TorqStore(internal val env: TorqEnvironment) {
     const val MAX_EVENTS = 200
     const val MAX_FAILED = 50
     const val MAX_REJECTED = 10
+
+    /** A file nothing keeps stays for this long, so a failed download's progress survives to the next try: 24 hours. */
+    const val ASSET_KEEP_MS = 24L * 60 * 60 * 1000
     const val MAX_ANNOUNCEMENTS = 3
     const val MAX_DISMISSED_ANNOUNCEMENTS = 50
     const val MAX_FEEDBACK_QUEUE = 5

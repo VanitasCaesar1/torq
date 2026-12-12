@@ -1918,6 +1918,38 @@ Checks: `bun run typecheck`; `bun run lint`; `bun run format:check`; `bun run sy
 `(cd packages/torq-native-core/tests/kotlin && ./gradlew test)`; `bun test packages/torq-native-core/js`;
 `bun run e2e`; `bun run e2e --target docker`.
 
+**Notes from building UA PR 4 (2026-12-13).**
+
+*   Step 5's check runs only when something needs downloading. With no needed file the bytes to download are 0, and a
+    device with under 20 MiB free would otherwise answer `storage` for a release it can stage from files it holds. The
+    check is `free < bytes + 20 MiB`, so exactly that much free space passes.
+*   iOS's `TorqAssets.freeBytes(in:)` measures the nearest folder that exists, because `assets/` and `torq/` may not
+    exist yet, and answers `Int64.max` when the system gives no number: a write that then fails is `storage` on its own.
+    On Android the default `directory.usableSpace` reads 0 for a folder that does not exist, so `fetch` creates
+    `torq/assets/` before it asks.
+*   UA PR 3 already had `stageUpdate`'s presence check and its `write_failed` answer, so this PR changes only the font
+    rule there. UA PR 3's step 4 was inline in `TorqAssets`; it is now `TorqStore.planAssetDownloads` (on the store's
+    thread, as the spec lists it), which also groups needed entries by SHA-256: the same bytes under two extensions are
+    one download, copied under the other name with a temporary file and a rename. It copies only from the file it just
+    downloaded. When one extension is already stored and the other is not, the other is downloaded.
+*   The font rule counts a `fonts/<name>.<ext>` entry only when it is shipped (`from: "update"`). The name is the key
+    after `fonts/` up to its last dot, and a key with another `/` after `fonts/` names no font.
+*   Cleanup never deletes a `.tmp-*` file. A download that runs when `markHealthy` does has one, and its modification
+    time is the real clock's while `env.nowMs()` may be another; `beginLaunch` is the only place that deletes them. A
+    kept release with no placement record has no list and keeps nothing; a record that exists but is not version 1, or
+    whose `list` is not a hash, or whose `placed` is not a map of text, is unreadable and stops the asset part of that
+    run.
+*   Vectors: the runners take `assetAges` (each pre-existing asset file's age against `nowMs`, a file with none is
+    modified at `nowMs`), `delays` and `delayAll` (the fake server waits before it answers), and expect
+    `requestsAnyOrder`, `maxInFlight` and `assetMtimes`. Concurrency is tested with delays of 40 to 200 ms, which leave
+    wide margins: the failing download of "a failure while three downloads run" answers at 50 ms, the three in flight
+    answer at 200 ms, and the two that never start are queued behind them. `generate.ts` adds `freeBytes` to the
+    shared `defaults`, so every file it writes carries it, and `begin-launch.json` and `operations.json` change only
+    there. UA PR 3's case "a shipped entry the binary lacks, with no file to supply it, is incompatible until files
+    download" is replaced by "a shipped file the server does not have (404) is missing".
+*   The device programs and `Device` apply the harness's clock and hooks on every request, so `nowMs` stays at the value
+    the harness set until it advances it. UA PR 7's tests move it by 25 hours.
+
 ### UA PR 5: NitroUI fonts (`NitroUI: fonts in updates`)
 
 1.  `packages/nitro-ui-torq/src/Torq.nitro.ts`, `packages/nitro-ui-torq/nitrogen/generated/**` (Modify, regenerated

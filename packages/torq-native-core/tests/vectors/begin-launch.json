@@ -7,12 +7,13 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "0e698f85:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAED7bK2d3gf8ofj6qqqc/9VCBhd15Gym5gE/9y/BC3XHsG23KebZbfa4/Scv8eDNRsH1xET6iHlHQlowSHExaxyA=="
+        "091cff9b:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJFL+yrUQce+NUSXwgjFugnmFnhnS3ES5eFGIDnYPyHCWOjRpOgCDatxUU4qD5h/LwQTsyvlydT3LC7T3lo6KZw=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
     "today": "2026-12-03",
     "nowMs": 1796292000000,
+    "freeBytes": 10737418240,
     "embeddedBytecodeVersion": 96,
     "fonts": [
       "nitro_font_present"

@@ -31,6 +31,13 @@ struct TorqAssetList: Equatable {
   var files: [TorqAssetEntry]
 }
 
+/// A file to download: its content hash and size, and the asset store names that hold the bytes, one per extension.
+struct TorqAssetDownload: Equatable {
+  var sha256: String
+  var size: Int64
+  var names: [String]
+}
+
 enum TorqAssets {
   static let maxListBytes = 2 * 1024 * 1024
   static let maxEntries = 10_000
@@ -61,6 +68,19 @@ enum TorqAssets {
   static func fileExtension(of key: String) -> String {
     guard let dot = key.lastIndex(of: ".") else { return "" }
     return key[key.index(after: dot)...].lowercased()
+  }
+
+  /// A name in the asset store: a content hash and an extension, as `TorqAssetEntry.fileName` builds it.
+  static func isStoreName(_ name: String) -> Bool {
+    name.range(of: #"\A[0-9a-f]{64}\.[a-z0-9]{1,8}\z"#, options: .regularExpression) != nil
+  }
+
+  /// The font a `fonts/<name>.<ext>` key names, or nil for any other key.
+  static func fontName(ofKey key: String) -> String? {
+    guard key.hasPrefix("fonts/") else { return nil }
+    let file = key.dropFirst("fonts/".count)
+    guard !file.contains("/"), let dot = file.lastIndex(of: "."), dot != file.startIndex else { return nil }
+    return String(file[..<dot])
   }
 
   /// A whole number JSON gave, within JavaScript's safe integers. Text, booleans and fractions are nil.
@@ -195,13 +215,50 @@ enum TorqAssets {
     return result!
   }
 
-  /// `fetchAssets`: checks the offer, downloads the manifest's asset list and decides, for each entry, whether the
-  /// binary or the asset store holds it. Answers `''` or one of `hash`, `missing`, `server`, `network`, `storage`,
-  /// `invalid`, `signature`, `incompatible`, `failed_before`. It blocks its caller, and one call runs at a time.
-  /// The steps that touch the store run inside `env.onStoreThread`; the rest run on the caller's thread.
-  ///
-  /// This slice downloads the list only. A shipped file that is neither in the binary nor in the asset store is
-  /// `incompatible` until files download (UA PR 4).
+  /// Free space the device keeps after the downloads: 20 MiB.
+  static let storageMargin: Int64 = 20 * 1024 * 1024
+  /// Downloads running at once.
+  static let concurrentDownloads = 4
+
+  /// Bytes free on the volume that holds `directory`, as the system counts space the app may use. A folder that does
+  /// not exist yet is measured through its nearest folder that does. When the system gives no number this answers the
+  /// largest one, so a write that then fails is `storage` on its own.
+  static func freeBytes(in directory: URL) -> Int64 {
+    var url = directory
+    while !FileManager.default.fileExists(atPath: url.path), url.path != "/" { url = url.deletingLastPathComponent() }
+    if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+      let free = values.volumeAvailableCapacityForImportantUsage
+    {
+      return free
+    }
+    if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
+      let free = (attributes[.systemFreeSize] as? NSNumber)?.int64Value
+    {
+      return free
+    }
+    return Int64.max
+  }
+
+  /// The first download that stops the step sets it; its reason is the step's answer.
+  private final class StopFlag {
+    private let lock = NSLock()
+    private var stopped: String?
+    var reason: String? {
+      lock.lock()
+      defer { lock.unlock() }
+      return stopped
+    }
+    func stop(_ reason: String) {
+      lock.lock()
+      defer { lock.unlock() }
+      if stopped == nil { stopped = reason }
+    }
+  }
+
+  /// `fetchAssets`: checks the offer, downloads the manifest's asset list and every file the binary and the asset store
+  /// lack, four at a time. Answers `''` or one of `hash`, `missing`, `server`, `network`, `storage`, `invalid`,
+  /// `signature`, `incompatible`, `failed_before`. It blocks its caller, and one call runs at a time. The steps that
+  /// touch the store run inside `env.onStoreThread`; the rest run on the caller's thread.
   static func fetch(store: TorqStore, manifest: String, signature: String, frameworkId: String) -> String {
     lock.lock()
     defer { lock.unlock() }
@@ -209,6 +266,10 @@ enum TorqAssets {
     // Any answer but `''` empties `fetching`; `''` keeps the names for `stageUpdate`.
     if answer != "" { onStore(store) { store.endFetching() } }
     return answer
+  }
+
+  private static func serverBase(_ env: TorqEnvironment) -> String {
+    env.config.server.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
   }
 
   private static func fetchLocked(store: TorqStore, manifest: String, signature: String, frameworkId: String)
@@ -232,8 +293,7 @@ enum TorqAssets {
     if assets == nil {
       // A stored list that does not match its name is replaced.
       try? FileManager.default.removeItem(at: listFile)
-      let base = env.config.server.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-      guard let url = URL(string: "\(base)/v1/bundles/\(list.sha256)") else { return "network" }
+      guard let url = URL(string: "\(serverBase(env))/v1/bundles/\(list.sha256)") else { return "network" }
       switch download(env, url: url, sha256: list.sha256, size: Int64(list.size), to: listFile) {
       case .stored: break
       case .hash: return onStore(store) { store.rejectHash(parsed.id) }
@@ -249,23 +309,74 @@ enum TorqAssets {
     // Step 3: what the binary holds, off the store's thread.
     let held = assets.files.map { env.binaryHas($0.key, $0.sha256) }
 
-    // Step 4: on the store's thread.
-    return onStore(store) {
-      var needed = false
-      for (entry, inBinary) in zip(assets.files, held) where !inBinary {
-        if !entry.isShipped { return store.fail(manifest, "incompatible") }
-        store.noteFetching(entry.fileName)
-        let file = store.assetsDirectory.appendingPathComponent(entry.fileName)
-        if FileManager.default.fileExists(atPath: file.path) {
-          setModificationTime(file, env.nowMs())
-        } else {
-          needed = true
+    // Step 4: on the store's thread, which files are needed.
+    let plan = onStore(store) { store.planAssetDownloads(manifest: manifest, list: assets, held: held) }
+    let needed: [TorqAssetDownload]
+    switch plan {
+    case .answer(let text): return text
+    case .download(let files): needed = files
+    }
+    if needed.isEmpty { return "" }
+
+    // Step 5: room for the files, and 20 MiB to spare.
+    let bytes = needed.reduce(Int64(0)) { $0 + $1.size }
+    let free = env.freeBytes?() ?? freeBytes(in: env.directory)
+    if free < bytes + storageMargin { return "storage" }
+
+    // Step 6: off the store's thread, four at a time.
+    let base = serverBase(env)
+    let flag = StopFlag()
+    let queue = OperationQueue()
+    queue.maxConcurrentOperationCount = concurrentDownloads
+    queue.qualityOfService = .utility
+    for file in needed {
+      queue.addOperation {
+        // No new download starts once one has stopped the step; those in flight finish.
+        if flag.reason != nil { return }
+        guard let url = URL(string: "\(base)/v1/bundles/\(file.sha256)") else { return flag.stop("network") }
+        let first = store.assetsDirectory.appendingPathComponent(file.names[0])
+        switch download(env, url: url, sha256: file.sha256, size: file.size, to: first) {
+        case .stored: break
+        case .hash: return flag.stop("hash")
+        case .missing: return flag.stop("missing")
+        case .server: return flag.stop("server")
+        case .network: return flag.stop("network")
+        case .storage: return flag.stop("storage")
+        }
+        // The same bytes under another extension: a local copy of the verified file, with no second download.
+        for name in file.names.dropFirst() {
+          if !copy(first, to: store.assetsDirectory.appendingPathComponent(name), nowMs: env.nowMs()) {
+            return flag.stop("storage")
+          }
         }
       }
-      // A needed file would be downloaded here (UA PR 4). Until then nothing can supply it.
-      if needed { return store.fail(manifest, "incompatible") }
-      return ""
     }
+    queue.waitUntilAllOperationsAreFinished()
+
+    // Step 7: the answer. A stop is recorded on the store's thread; every file that verified stays.
+    switch flag.reason {
+    case nil: return ""
+    case "hash": return onStore(store) { store.rejectHash(parsed.id) }
+    case "missing": return onStore(store) { store.rejectMissing(parsed.id) }
+    case let reason?: return reason
+    }
+  }
+
+  /// Copies `source` to `destination` through a temporary file in the same folder and a rename.
+  private static func copy(_ source: URL, to destination: URL, nowMs: Int64) -> Bool {
+    let temporary = destination.deletingLastPathComponent().appendingPathComponent(".tmp-\(UUID().uuidString.lowercased())")
+    do {
+      try FileManager.default.copyItem(at: source, to: temporary)
+      guard rename(temporary.path, destination.path) == 0 else {
+        try? FileManager.default.removeItem(at: temporary)
+        return false
+      }
+    } catch {
+      try? FileManager.default.removeItem(at: temporary)
+      return false
+    }
+    setModificationTime(destination, nowMs)
+    return true
   }
 
   // MARK: The network
