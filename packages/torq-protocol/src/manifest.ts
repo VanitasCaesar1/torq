@@ -19,6 +19,8 @@ export interface Manifest {
   /** Left out for `nitro-ui`, so a NitroUI manifest's bytes are the same as before the field existed. */
   framework?: Exclude<Framework, 'nitro-ui'>
   bundle: { sha256: string; size: number }
+  /** The release's asset list, a stored object (update-assets.md, section 1). Left out when the release lists no assets. */
+  assets?: { sha256: string; size: number }
   requires: { classes: string[]; images: string[]; fonts: string[] }
   createdAt: string
   message?: string
@@ -104,6 +106,17 @@ function stringList(value: unknown, key: string, pattern: RegExp): void {
   }
 }
 
+/** Checks a `{ sha256, size }` reference to a stored file, such as `bundle` or `assets`. */
+function fileRef(value: unknown, name: string): void {
+  if (!isRecord(value)) throw new ManifestError(`${name} must be an object`)
+  checkKeys(value, ['sha256', 'size'], name)
+  stringField(value, 'sha256', HEX64, `${name}.`)
+  const size = value.size
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
+    throw new ManifestError(`${name}.size must be a positive integer`)
+  }
+}
+
 /** Parses and validates a manifest string against the rules in "Bundle format". */
 export function parseManifest(text: string): Manifest {
   let raw: unknown
@@ -125,6 +138,7 @@ export function parseManifest(text: string): Manifest {
       'frameworkId',
       'framework',
       'bundle',
+      'assets',
       'requires',
       'createdAt',
       'message',
@@ -148,14 +162,8 @@ export function parseManifest(text: string): Manifest {
     }
   }
 
-  const bundle = raw.bundle
-  if (!isRecord(bundle)) throw new ManifestError('bundle must be an object')
-  checkKeys(bundle, ['sha256', 'size'], 'bundle')
-  stringField(bundle, 'sha256', HEX64, 'bundle.')
-  const size = bundle.size
-  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
-    throw new ManifestError('bundle.size must be a positive integer')
-  }
+  fileRef(raw.bundle, 'bundle')
+  if (raw.assets !== undefined) fileRef(raw.assets, 'assets')
 
   const requires = raw.requires
   if (!isRecord(requires)) throw new ManifestError('requires must be an object')
