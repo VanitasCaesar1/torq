@@ -6,6 +6,7 @@ import {
   type FeedbackInput,
   type FeedbackResult,
 } from '../../packages/nitro-ui-torq/src/feedback'
+import stacks from '../../packages/torq-protocol/test/vectors/stacks.json'
 import { readInstallReport, resetInstallReportMemory } from '../../packages/nitro-ui-torq/src/installReport'
 import { createFeedbackRepliesStore, type FeedbackRepliesStore } from '../../packages/nitro-ui-torq/src/feedbackReplies'
 import {
@@ -343,6 +344,8 @@ export class Device {
         if (ms !== HEALTHY_AFTER_MS) throw new Error(`unexpected timer ${ms}`)
         this.timers.push(callback)
       },
+      errorFrames: true,
+      bundleFile: 'main.hbc',
     })
     this.store = createUpdateStore({
       native,
@@ -355,7 +358,12 @@ export class Device {
     this.store.setStarted(this.gate)
     this.gate.onCommit()
     const behavior = this.lastLoaded ? (this.behaviors.get(this.lastLoaded) ?? 'ok') : 'ok'
-    if (behavior === 'js_error') this.gate.onError(new Error('boom'))
+    if (behavior === 'js_error') {
+      // A Hermes error: its stack is the first case of the shared vectors, frames in `main.hbc`.
+      const error = new Error('boom')
+      error.stack = stacks[0]?.stack
+      this.gate.onError(error)
+    }
     if (behavior === 'report_error') {
       // TorqProvider's wiring: the public Torq.reportError reaches the same gate as an uncaught error.
       const gate = this.gate
@@ -435,7 +443,10 @@ export class Device {
               reason?: string
             }>
             for (const event of sent) {
-              const key = `${event.updateId}|${event.day}|${event.type}|${event.reason ?? ''}`
+              // The server counts `js_error@<frames>` as a plain `js_error` failure, or as a `js_error` with no reason.
+              const encoded = event.reason?.startsWith('js_error@') === true
+              const reason = encoded ? (event.type === 'failed' ? 'js_error' : '') : (event.reason ?? '')
+              const key = `${event.updateId}|${event.day}|${event.type}|${reason}`
               this.accepted.set(key, (this.accepted.get(key) ?? 0) + 1)
             }
           }
