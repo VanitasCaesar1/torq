@@ -1,4 +1,16 @@
-import { Copy, Ellipsis, Pause, Play, Square, TrendingUp, Undo2, type LucideIcon } from 'lucide-react'
+import {
+  CircleX,
+  Copy,
+  Ellipsis,
+  Pause,
+  Pencil,
+  Play,
+  Route,
+  Square,
+  TrendingUp,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ReleaseListItem, ReleaseResponse } from 'torq-protocol'
 import { ActionBar } from '@/components/action-bar'
@@ -14,6 +26,7 @@ import { useExperiments, useMe, useReleases, type ChannelKey } from '@/lib/api'
 import { actionsFor, barFor, type ActionId } from '@/lib/actions'
 import { basisOf, type Basis } from '@/lib/estimates'
 import { runningArmOf } from '@/lib/experiments'
+import { livingRamp } from '@/lib/ramp-state'
 import { idWithLabel } from '@/lib/format'
 import { useIdleLoad } from '@/lib/idle-load'
 import { useOnline } from '@/lib/online'
@@ -29,6 +42,10 @@ const UnpauseDialog = lazy(() => loadDialogs().then((m) => ({ default: m.Unpause
 const EnableDialog = lazy(() => loadDialogs().then((m) => ({ default: m.EnableDialog })))
 const StopDialog = lazy(() => loadDialogs().then((m) => ({ default: m.StopDialog })))
 const RollbackDialog = lazy(() => loadDialogs().then((m) => ({ default: m.RollbackDialog })))
+const loadRampDialogs = () => import('@/components/release-actions/ramp-dialogs')
+const SetupRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.SetupRampDialog })))
+const CancelRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.CancelRampDialog })))
+const ResumeRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.ResumeRampDialog })))
 
 const ICONS: Record<ActionId, LucideIcon> = {
   stop: Square,
@@ -38,6 +55,10 @@ const ICONS: Record<ActionId, LucideIcon> = {
   enable: Play,
   rollback: Undo2,
   copy: Copy,
+  'ramp-setup': Route,
+  'ramp-edit': Pencil,
+  'ramp-cancel': CircleX,
+  'ramp-resume': Play,
 }
 
 type Layer = { kind: Exclude<ActionId, 'copy'>; from: string; snap: Snapshot }
@@ -90,6 +111,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
   const allowed = role !== 'viewer'
 
   useIdleLoad(loadDialogs)
+  useIdleLoad(loadRampDialogs)
   const [layer, setLayer] = useState<Layer | null>(null)
   const [sheet, setSheet] = useState(false)
   // A sheet belongs to the phone layout: leaving it (a window made wider) closes the sheet, so it can't open later.
@@ -157,6 +179,8 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     ? actionsFor(data.release, {
         alert: data.openAlert !== null,
         canRollBack: basis !== null && basis.releases.some((r) => r.enabled && r.id !== data.release.id),
+        // A ramp the next check will end (a stopped release, a held one made live) offers no ramp actions.
+        ramp: livingRamp(data.release.ramp, data.release),
         // An arm's percent is its experiment's. While the experiments load, an arm is taken to be running.
         arm: data.release.experimentId
           ? experiments.data
@@ -171,6 +195,9 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
   /** One line for the sheet and the bar, where a tooltip doesn't exist: why every action is off. */
   const note = !online ? copy.act.offlineTip : !allowed ? copy.act.roleSheet : undefined
   const blocked = (id: ActionId) => id !== 'copy' && (!online || !allowed || basis === null)
+  /** Under `Unpause rollout…` of a held ramp: unpausing ends the ramp. */
+  const hint = (id: ActionId): string | undefined =>
+    id === 'unpause' && data?.release.ramp?.state === 'held' ? copy.act.ramp.unpauseHint : undefined
 
   // ---- The header's buttons (from 640 px) ----
   const headerRef = useRef<HTMLDivElement | null>(null)
@@ -204,7 +231,14 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
         className={blocked(id) ? 'text-disabled [&>svg]:text-disabled' : undefined}
       >
         <Icon icon={ICONS[id]} />
-        {copy.act.labels[id]}
+        {hint(id) ? (
+          <span className="flex min-w-0 flex-col">
+            {copy.act.labels[id]}
+            <span className="t-secondary font-normal">{hint(id)}</span>
+          </span>
+        ) : (
+          copy.act.labels[id]
+        )}
       </DropdownMenuItem>
     </Tooltip>
   )
@@ -313,6 +347,10 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
     enable: (props) => <EnableDialog {...props} />,
     stop: (props) => <StopDialog {...props} />,
     rollback: (props) => <RollbackDialog {...props} />,
+    'ramp-setup': (props) => <SetupRampDialog {...props} mode="start" />,
+    'ramp-edit': (props) => <SetupRampDialog {...props} mode="edit" />,
+    'ramp-cancel': (props) => <CancelRampDialog {...props} />,
+    'ramp-resume': (props) => <ResumeRampDialog {...props} />,
   }
 
   const layers: ReactNode = (
@@ -328,6 +366,7 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
           ids={bar.sheet}
           note={note}
           blocked={blocked}
+          hint={hint}
           onChoose={(id) => run(id, 'actions')}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
@@ -357,6 +396,7 @@ function ActionsSheet({
   ids,
   note,
   blocked,
+  hint,
   onChoose,
   onCloseAutoFocus,
 }: {
@@ -366,6 +406,7 @@ function ActionsSheet({
   ids: ActionId[]
   note: string | undefined
   blocked: (id: ActionId) => boolean
+  hint: (id: ActionId) => string | undefined
   onChoose: (id: ActionId) => void
   onCloseAutoFocus: (event: Event) => void
 }) {
@@ -406,7 +447,14 @@ function ActionsSheet({
               <span className="text-muted-foreground">
                 <Icon icon={ICONS[id]} />
               </span>
-              {copy.act.labels[id]}
+              {hint(id) ? (
+                <span className="flex min-w-0 flex-col">
+                  {copy.act.labels[id]}
+                  <span className="t-secondary font-normal">{hint(id)}</span>
+                </span>
+              ) : (
+                copy.act.labels[id]
+              )}
             </button>
           ))}
         </div>

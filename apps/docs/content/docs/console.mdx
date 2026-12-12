@@ -39,7 +39,7 @@ An expired or used link shows one sentence and the command to run again. It does
 
 Open a project, then a channel such as `ios/production`, then a release. The channel page lists its releases, newest first, with the store build last, then the binaries and the adoption chart. A binary is a build a device has launched, or one you registered with `torq binaries register` before any device ran it. A registered build that no device has launched reads **Not launched yet**, with the day it was registered, and its Gets column names the release its devices will get on their first launch. Once a device launches it, the row shows the first launch and a muted **Registered**. A release with an open alert has an **Alert** badge in its row that opens the alert. Ids show their first eight characters, and the label (`v13`) sits beside them in muted type. A label is counted per platform and channel, so the same number on two channels is two releases. The release page shows it beside the id in its title, and the channel's chart table names a release's events with it. Point at a row, or tab to it, and a small copy button appears beside a release id (and beside a binary's framework id) that copies the whole id. On a touch screen the button is always there.
 
-A release page has four numbers at the top and four charts under them.
+A release page has four numbers at the top and four charts under them. A release on a ramp also has a **Ramp** section above its activity: the steps as a track, a sentence that says what the ramp waits for, and the six gates (failure cap, failure rate, regression, dwell, launches and point rate) with the numbers of the last check, which runs every 15 minutes. A held ramp is red and says why; a ramp that ends at the next check, or has finished or ended, is one line. Times in the panel are UTC. The channel page tags a ramped release **ramp 2/4**, or **ramp held**.
 
 | Tile | What it shows |
 | --- | --- |
@@ -83,6 +83,11 @@ A release page has its actions at the top right, and a bar at the bottom of the 
 | Live at 100% | **Stop release…** |
 | Paused | **Stop release…**, **Raise rollout…**, **Unpause rollout…** (the primary one, unless an alert is open). At 100% there is nothing to raise, so **Raise rollout…** is left out. |
 | Stopped | **Re-enable release…** |
+| On a ramp, rolling out | **Stop release…**, **Pause rollout…**, **Edit ramp…**. No button is primary. **Raise rollout…** and **Cancel ramp…** are in the **…** menu. With an open alert, **Pause rollout…** is primary and **Edit ramp…** comes before it. |
+| On a ramp, paused | **Stop release…**, **Raise rollout…**, **Unpause rollout…**. **Edit ramp…** and **Cancel ramp…** are in the **…** menu. |
+| On a ramp, held | **Stop release…** and **Resume ramp…**. No button is primary. **Unpause rollout…** and **Cancel ramp…** are in the **…** menu, and **Unpause rollout…** says "This ends the ramp." |
+
+A release with no ramp has **Set up ramp…** in the **…** menu while it is under 100%. A running experiment's arm has no ramp actions.
 
 **Copy release id** is always in the **…** menu. **Roll back…** is there too when the channel has another enabled release. The channel page has **Roll back…** as well, and hides it when the channel has no enabled release. Viewers can read everything and cannot change anything: the buttons are off, and hovering one says who can use it. On a phone the **Actions…** sheet says it in a line instead. They are off while you are offline too.
 
@@ -93,6 +98,10 @@ Every action opens a dialog (a sheet from the bottom on a phone) that says what 
 | Raise rollout | Moves the rollout up to a percentage you pick: 25%, 50%, 100% or anything between with the slider. The slider stops at the current value, because a rollout only goes up. On a paused release the dialog says the change takes effect when you unpause. |
 | Pause rollout | Keeps the devices that already have the release on it and gives it to no new device. A toast says **Paused at 10%.** and has **Unpause…** for eight seconds. It unpauses the release that was paused, even if you have opened another release since. |
 | Unpause rollout | Lets new devices get the release again. The dialog opens on **Cancel**. When an alert is open it says so, and when the failure-rate check paused the release it says that the check won't pause it again. |
+| Set up ramp | Opens with a steps field and plan chips (`1, 5, 25, 100`, `5, 25, 100` and `10, 50, 100`), a dwell in hours (1, 2, 6, 12 or 24, or your own) and, under **Advanced**, the minimum launches. It checks the fields as the CLI does, shows the failure cap each step may reach and warns about a step that may wait or adds no devices. It says where the release will sit: at the highest step at or below its percent, or raised to the first step now. When another release on the framework id has a ramp, the button reads **Replace ramp** and the dialog says that starting this one ends the other. |
+| Edit ramp | The same dialog with the ramp's values. **Save ramp** stays off until a field changes. |
+| Cancel ramp | Ends the ramp and changes nothing else: the release keeps its percent and state. The dialog's cancel button reads **Keep ramp**. |
+| Resume ramp | For a held ramp: unpauses the release at the held percent and starts the step again, with its dwell and launches counted from now. |
 | Stop release | Turns the release off. Devices move off it on their next launch, to the next release they qualify for or to the bundle in the store build. |
 | Re-enable release | Turns a stopped release back on at its stored percentage. Re-enabling a paused release also unpauses it. |
 | Roll back | Stops the newest release, or makes a specific release live, or sends every device back to the store build. Nothing is chosen at first and the button stays off until you choose. Stopping the newest release stops the one the button names, even if a newer release is published while the dialog is open. When the newest enabled release is an arm of a running experiment, the first option reads **Stop experiment checkout (v21, v22)**, its confirmation says "Stops v21 and v22 and ends experiment checkout. Their devices go back to v20.", and it ends the experiment with no winner. The other two options name the experiments they will end. |
@@ -288,6 +297,8 @@ Owners change the [background checks](/docs/checks-and-notifications) in **Setti
 | Server outdated | None. On Docker its line reads "Not used on Docker: one process serves both." |
 | Server keys | None. |
 | Rollout waiting | **After** (hours, 24). |
+
+Under **Failure rate** a note says that new ramps start with its threshold and minimum, and that ramps check their steps even when the check is off. Under **Rollout waiting** a note says that a release on a ramp gets a ramp reminder instead.
 
 A switched-off check keeps its settings, with the fields disabled. **Auto-pause** is a second switch: it pauses a rollout when its failure-rate alert opens, once per alert. It keeps the devices that already have the update on it. It only keeps new devices from getting it. Device counts aren't signed, so a forged spike can pause a rollout, but it can't move a device off an update.
 

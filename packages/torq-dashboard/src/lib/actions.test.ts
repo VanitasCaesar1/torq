@@ -17,7 +17,7 @@ describe('Release actions by state', () => {
     expect(actionsFor(rolling, alert)).toEqual({
       row: ['stop', 'pause'],
       primary: 'pause',
-      menu: ['raise', 'rollback', 'copy'],
+      menu: ['raise', 'ramp-setup', 'rollback', 'copy'],
     })
   })
 
@@ -56,8 +56,78 @@ describe('Release actions by state', () => {
   })
 
   test('the menu holds Roll back only when the channel has another enabled release, and always Copy', () => {
-    expect(actionsFor(rolling, on).menu).toEqual(['rollback', 'copy'])
-    expect(actionsFor(rolling, { alert: false, canRollBack: false }).menu).toEqual(['copy'])
+    expect(actionsFor(rolling, on).menu).toEqual(['ramp-setup', 'rollback', 'copy'])
+    expect(actionsFor(rolling, { alert: false, canRollBack: false }).menu).toEqual(['ramp-setup', 'copy'])
+  })
+})
+
+describe('Release actions with a ramp (guarded-rollouts.md, section 9)', () => {
+  const active = { state: 'active' } as const
+  const held = { state: 'held' } as const
+
+  test('live or paused with no ramp: as today, and Set up ramp… in the menu', () => {
+    expect(actionsFor(rolling, on)).toEqual({
+      row: ['stop', 'pause', 'raise'],
+      primary: null,
+      menu: ['ramp-setup', 'rollback', 'copy'],
+    })
+    expect(actionsFor(paused, on)).toEqual({
+      row: ['stop', 'raise', 'unpause'],
+      primary: 'unpause',
+      menu: ['ramp-setup', 'rollback', 'copy'],
+    })
+    expect(actionsFor(rolling, alert).menu).toEqual(['raise', 'ramp-setup', 'rollback', 'copy'])
+  })
+
+  test('there is nothing to ramp to at 100%, on a stopped release or on an arm', () => {
+    expect(actionsFor(live, on).menu).toEqual(['rollback', 'copy'])
+    expect(actionsFor({ state: 'paused', rolloutPercent: 100 }, on).menu).toEqual(['rollback', 'copy'])
+    expect(actionsFor(stopped, on).menu).toEqual(['rollback', 'copy'])
+    expect(actionsFor(rolling, { ...on, arm: true }).menu).toEqual(['rollback', 'copy'])
+    expect(actionsFor(rolling, { ...on, arm: true, ramp: active }).row).toEqual(['stop', 'pause'])
+  })
+
+  test('live, ramp active: stop, pause, Edit ramp…, no primary; Raise and Cancel ramp… in the menu', () => {
+    expect(actionsFor(rolling, { ...on, ramp: active })).toEqual({
+      row: ['stop', 'pause', 'ramp-edit'],
+      primary: null,
+      menu: ['raise', 'ramp-cancel', 'rollback', 'copy'],
+    })
+  })
+
+  test('live, ramp active, with an open alert: Pause stays the primary, last in the row', () => {
+    expect(actionsFor(rolling, { ...alert, ramp: active })).toEqual({
+      row: ['stop', 'ramp-edit', 'pause'],
+      primary: 'pause',
+      menu: ['raise', 'ramp-cancel', 'rollback', 'copy'],
+    })
+  })
+
+  test('paused, ramp active: stop, raise, unpause; Edit ramp… and Cancel ramp… in the menu', () => {
+    expect(actionsFor(paused, { ...on, ramp: active })).toEqual({
+      row: ['stop', 'raise', 'unpause'],
+      primary: 'unpause',
+      menu: ['ramp-edit', 'ramp-cancel', 'rollback', 'copy'],
+    })
+    expect(actionsFor(paused, { ...alert, ramp: active }).primary).toBeNull()
+  })
+
+  test('paused, ramp held: stop and Resume ramp…, no primary; Unpause and Cancel ramp… in the menu', () => {
+    for (const options of [on, alert]) {
+      expect(actionsFor(paused, { ...options, ramp: held })).toEqual({
+        row: ['stop', 'ramp-resume'],
+        primary: null,
+        menu: ['unpause', 'ramp-cancel', 'rollback', 'copy'],
+      })
+    }
+  })
+
+  test('a held ramp has no primary on a phone: the bar says Actions… and its sheet lists the row', () => {
+    expect(barFor(actionsFor(paused, { ...alert, ramp: held }))).toEqual({
+      button: 'actions',
+      sheet: ['stop', 'ramp-resume'],
+      more: ['unpause', 'ramp-cancel', 'rollback', 'copy'],
+    })
   })
 })
 
@@ -66,7 +136,7 @@ describe('the phone ActionBar', () => {
     expect(barFor(actionsFor(rolling, alert))).toEqual({
       button: 'pause',
       sheet: [],
-      more: ['stop', 'raise', 'rollback', 'copy'],
+      more: ['stop', 'raise', 'ramp-setup', 'rollback', 'copy'],
     })
   })
 
@@ -74,7 +144,7 @@ describe('the phone ActionBar', () => {
     expect(barFor(actionsFor(rolling, on))).toEqual({
       button: 'actions',
       sheet: ['stop', 'pause', 'raise'],
-      more: ['rollback', 'copy'],
+      more: ['ramp-setup', 'rollback', 'copy'],
     })
     expect(barFor(actionsFor(stopped, on)).button).toBe('actions')
     expect(barFor(actionsFor(paused, alert)).button).toBe('actions')

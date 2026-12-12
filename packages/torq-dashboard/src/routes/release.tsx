@@ -12,6 +12,7 @@ import { Link } from '@/components/link'
 import { PanelError, StaleRow } from '@/components/notices'
 import { BackLink, PageHeader } from '@/components/page-header'
 import { Panel } from '@/components/panel'
+import { RampPanel } from '@/components/ramp-panel'
 import { useReleaseActions } from '@/components/release-actions'
 import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
@@ -26,6 +27,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { copy } from '@/copy'
 import { useAudit, useMe, useRelease } from '@/lib/api'
 import { eventKind, sentence, whoText } from '@/lib/audit'
+import { panelModel } from '@/lib/ramps'
 import { compare, counts, noCount, rateOf, MIN_SAMPLE } from '@/lib/compare'
 import { DEFAULT_THRESHOLD, failureAxis, niceAxis } from '@/lib/chart-math'
 import { EMPTY, formatInt, formatInterval, formatRate, shortId } from '@/lib/format'
@@ -702,6 +704,20 @@ export function Release() {
           <Tiles data={data} />
         ) : null}
       </Region>
+
+      {data?.release.ramp ? (
+        <Section title={copy.ramp.title}>
+          <RampPanel
+            model={panelModel({
+              ramp: data.release.ramp,
+              release: data.release,
+              basis: actions.basis,
+              entries: audit.data?.entries,
+              me: me.data?.member ?? null,
+            })}
+          />
+        </Section>
+      ) : null}
 
       {data || !query.isError ? (
         <Section title={copy.release.activity} actions={toggle}>

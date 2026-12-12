@@ -23,6 +23,7 @@ import type {
   MembersResponse,
   PasskeysResponse,
   ProjectsResponse,
+  RampsResponse,
   ReleaseResponse,
   ReleasesResponse,
   TokensResponse,
@@ -132,6 +133,7 @@ export const keys = {
   release: (id: string) => ['release', id] as const,
   compare: (a: string, b: string, days: number) => ['compare', a, b, days] as const,
   experiments: (c: ChannelKey) => ['experiments', c.appId, c.platform, c.channel] as const,
+  ramps: (c: ChannelKey, frameworkId: string) => ['ramps', c.appId, c.platform, c.channel, frameworkId] as const,
   experiment: (id: string) => ['experiment', id] as const,
   binaries: (c: ChannelKey) => ['binaries', c.appId, c.platform, c.channel] as const,
   audit: (target: string) => ['audit', target] as const,
@@ -189,6 +191,17 @@ export const useExperiments = (c: ChannelKey, enabled = true): UseQueryResult<Li
     enabled,
   })
 
+/**
+ * The current ramp for a framework id on the channel (`current` is one entry at most): what the Set up dialog reads to
+ * warn that starting a ramp ends another release's.
+ */
+export const useRamps = (c: ChannelKey, frameworkId: string, enabled = true): UseQueryResult<RampsResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.ramps(c, frameworkId),
+    queryFn: () => api<RampsResponse>(`/v1/dash/ramps?${qs({ ...c, frameworkId })}`),
+    enabled,
+  })
+
 /** One experiment's numbers: its arms' counts over its window and a row for each day. */
 export const useExperiment = (id: string): UseQueryResult<ExperimentData, ApiError> =>
   useQuery({
@@ -213,8 +226,12 @@ export const useTokens = (): UseQueryResult<TokensResponse, ApiError> =>
   useQuery({ queryKey: keys.tokens, queryFn: () => api<TokensResponse>('/v1/dash/tokens') })
 
 /** Settings → Checks: one entry per kind, with the settings in force. */
-export const useCheckSettings = (): UseQueryResult<CheckSettingsResponse, ApiError> =>
-  useQuery({ queryKey: keys.checkSettings, queryFn: () => api<CheckSettingsResponse>('/v1/dash/check-settings') })
+export const useCheckSettings = (enabled = true): UseQueryResult<CheckSettingsResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.checkSettings,
+    queryFn: () => api<CheckSettingsResponse>('/v1/dash/check-settings'),
+    enabled,
+  })
 
 /** Settings → Feedback: the deployment's settings (retention and the daily caps). Only an owner can read them. */
 export const useSettings = (enabled = true): UseQueryResult<DashSettings, ApiError> =>
