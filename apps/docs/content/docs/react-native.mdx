@@ -1,9 +1,52 @@
 ---
 title: React Native and Expo
-description: "The fingerprint Torq computes for a React Native or Expo project: what moves it, what does not, nativeSalt, and why to commit Podfile.lock."
+description: "The Expo setup of react-native-torq and its publicKeys, the fingerprint Torq computes for a React Native or Expo project, nativeSalt, and why to commit Podfile.lock."
 ---
 
-React Native publishing is not in this build of `torq` yet. What exists today is the fingerprint: the number an update has to match, which `torq doctor` prints for a React Native project, and the Android module of `react-native-torq`, which is not released yet.
+React Native publishing is not in this build of `torq` yet. What exists today is the fingerprint: the number an update has to match, which `torq doctor` prints for a React Native project, and `react-native-torq` with its Expo config plugin, which is not released yet.
+
+## Expo setup
+
+Add the package and its plugin. The plugin runs in `npx expo prebuild`, on Expo SDK 58 and 59:
+
+```bash
+npx expo install react-native-torq react-native-nitro-modules
+```
+
+```json
+{ "expo": { "plugins": ["react-native-torq"] } }
+```
+
+The plugin reads `torq.json` in the project folder and edits the native projects `prebuild` writes:
+
+- `Info.plist` gets the `Torq` dictionary and `AndroidManifest.xml` gets the `dev.torq.*` meta-data, with the same keys and values `torq deploy` prints for a bare app.
+- `AppDelegate.swift` imports `ReactNativeTorqLoader` and, in a Release build, returns `Torq.bundleURL()` from `bundleURL()` when Torq has an update. Otherwise it returns the bundle in the app, as before.
+- `MainApplication.kt` passes `jsBundleFilePath = Torq.jsBundleFile(applicationContext)` to `getDefaultReactHost`.
+- The app target gets a build phase, "Torq: check identity resource", which fails a Release build whose product has no `torq-binary.json`.
+
+Each edit sits between `@generated begin react-native-torq-…` and `@generated end` comments. Running `prebuild` again, with or without `--clean`, gives the same files. The plugin writes no Android `exceptionHandler`, because `ExpoReactHostFactory` has none. On Android with Expo, a fatal error that JavaScript never sees ends the app instead of restarting it, and Torq rolls the update back on the next launch, because the update never confirmed it was healthy.
+
+The plugin refuses to run, and `prebuild` stops, in these cases:
+
+- The project depends on another update system: `expo-updates`, `react-native-code-push` (and its forks `@revopush/react-native-code-push` and `@code-push-next/react-native-code-push`), `@hot-updater/react-native`, `react-native-update` or `react-native-ota-hot-update`. Remove it first, because two systems would both choose the bundle.
+- `torq.json` is missing, has no `appId` or `channel`, or has no `server` yet.
+- No public key is found (see below).
+- `AppDelegate.swift` or `MainApplication.kt` does not have the lines the plugin edits next to. The message names the line and the file.
+
+### publicKeys
+
+A binary trusts only the public keys in its `Info.plist` and `AndroidManifest.xml`, so the plugin needs them wherever `prebuild` runs. It reads them from `publicKeys` in `torq.json`, a list of `<keyId>:<base64 SPKI DER>` lines with the signing key first:
+
+```json
+{
+  "appId": "my-app",
+  "channel": "production",
+  "server": "https://torq.example.com",
+  "publicKeys": ["0a1b2c3d:MFkwEwYH…", "4e5f6a7b:MFkwEwYH…"]
+}
+```
+
+Public keys are not secret, so commit `torq.json` with them and a CI or EAS build can run `prebuild`. Without `publicKeys` the plugin reads `.torq/public-key.txt` and then `.torq/backup-public-key.txt`, which exist on the machine that ran `torq init`. If it finds neither, it stops.
 
 ## The fingerprint
 

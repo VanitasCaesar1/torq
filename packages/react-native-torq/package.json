@@ -22,9 +22,9 @@
     "url": "git+https://github.com/VanitasCaesar1/torq.git",
     "directory": "packages/react-native-torq"
   },
-  "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./app.plugin.js": "./app.plugin.js",
     "./package.json": "./package.json"
   },
   "react-native": "./src/index.ts",
@@ -39,7 +39,9 @@
     "scripts",
     "ios",
     "ReactNativeTorq.podspec",
-    "ReactNativeTorqLoader.podspec"
+    "ReactNativeTorqLoader.podspec",
+    "app.plugin.js",
+    "plugin/build"
   ],
   "engines": {
     "bun": ">=1.4.0"
