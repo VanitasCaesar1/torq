@@ -202,6 +202,7 @@ The `::notice::` lines show in GitHub Actions; print whatever your CI reads. A j
 - **Two or three arms.** More arms need more launches each before any verdict.
 - **One running experiment per app, platform, channel and framework id.** iOS and Android are separate experiments, and a hotfix for another store build (another framework id) on the same channel is not blocked.
 - **No other release can go live in front of the arms.** Publishing live, resuming a release that would sit in front of them, and `rollback --to` a running arm are refused with `experiment_running` or `experiment_arm`.
+- **Arms can't ramp.** An arm's percent belongs to the experiment, so `torq rollout <arm> --ramp` is refused (`experiment_arm`). Once the experiment has ended, the winner is an ordinary release and can ramp: see [Guarded rollouts](/docs/guarded-rollouts).
 - **Reinstalls draw again.** A reinstall is a new install id, so it may land in another arm.
 - **Store builds first seen or registered during an experiment.** A binary only gets releases created after Torq first learned of it, by a registration or by its first launch. One first seen or registered between two arms' publish times sees only the later arms, so the split is skewed (the split check shows it). One first seen or registered after the last arm was published sees no arm and never gets the winner. Publish all arms first, and do not ship a store build while an experiment runs.
 - **Small apps.** See [How many launches you need](#how-many-launches-you-need).

@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import {
   canonicalManifest,
+  formatDwell,
   parseManifest,
   sha256Hex,
   signManifest,
@@ -10,7 +11,7 @@ import {
   type DashBinaryFrameworksResponse,
   type Release,
 } from 'torq-protocol'
-import { AdminApi, BinariesApi } from '../api'
+import { AdminApi, BinariesApi, RampApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
 import { findPackageDir } from '../bundle/resolve'
@@ -29,6 +30,8 @@ import { containsCommit, headCommit, type Containment } from '../git'
 import { EXPERIMENTS_SCHEMA, readHealth, requireExperimentServer, schemaOf } from '../health'
 import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { describePin } from './pin'
+import { putBody, putLines, rampFlags, rampOptions, requireRamps, type RampOptions } from './ramp'
+import { RELEASE_LIST_LIMIT } from '../releaseRef'
 
 export interface PublishOptions {
   platform: 'ios' | 'android' | 'all'
@@ -38,6 +41,8 @@ export interface PublishOptions {
   critical: boolean
   /** Store each release stopped, offered to no device: an arm for `torq experiment start`. */
   stopped: boolean
+  /** `--ramp` and its companions; null without a ramp. `rollout` is then the first step. */
+  ramp: RampOptions | null
   force: boolean
   dryRun: boolean
   /** Answer "can this code ship as an update?" with an exit code, and publish nothing. */
@@ -56,13 +61,17 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
   if (json && !check) throw new CliError('--json needs --check')
   const stopped = parsed.values.stopped === true
   if (stopped && parsed.values.rollout !== undefined) throw new CliError('--stopped cannot be used with --rollout')
+  const ramp = rampOptions(parsed.values)
+  if (ramp !== null && parsed.values.rollout !== undefined) throw new CliError('--ramp cannot be used with --rollout')
+  if (ramp !== null && stopped) throw new CliError('--ramp cannot be used with --stopped')
   return {
     platform: platformOption(parsed.values.platform, 'all'),
     channel: stringOption(parsed.values.channel),
-    rollout: intOption(parsed.values.rollout, 'rollout', 1, 100) ?? 100,
+    rollout: ramp !== null ? (ramp.steps[0] as number) : (intOption(parsed.values.rollout, 'rollout', 1, 100) ?? 100),
     message,
     critical: parsed.values.critical === true,
     stopped,
+    ramp,
     force: parsed.values.force === true,
     dryRun: isDoctor || parsed.values['dry-run'] === true,
     check,
@@ -763,6 +772,107 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps):
   return 1
 }
 
+/** `v14`, or the release id when the admin list does not have it (or has no labels). */
+async function releaseName(
+  api: AdminApi,
+  target: { appId: string; platform: Platform; channel: string },
+  releaseId: string,
+): Promise<string> {
+  try {
+    const releases = await api.listReleases({ ...target, limit: RELEASE_LIST_LIMIT })
+    const label = (releases.find((r) => r.id === releaseId) as { label?: unknown } | undefined)?.label
+    return typeof label === 'number' ? `v${label}` : releaseId
+  } catch {
+    return releaseId
+  }
+}
+
+/** A ramp that is running for a built platform's framework id, and how people name its release. */
+interface RunningRamp {
+  platform: Platform
+  name: string
+  step: number
+  of: number
+  percent: number
+}
+
+/** The current ramp for each built platform's framework id on the channel. Reads only. */
+async function runningRamps(
+  config: TorqConfig,
+  api: AdminApi,
+  ramps: RampApi,
+  channel: string,
+  built: Built[],
+): Promise<RunningRamp[]> {
+  const found: RunningRamp[] = []
+  for (const item of built) {
+    const { current } = await ramps.ramps({
+      appId: config.appId,
+      platform: item.platform,
+      channel,
+      frameworkId: item.frameworkId,
+    })
+    const other = current.find(
+      (r) => r.platform === item.platform && r.channel === channel && r.frameworkId === item.frameworkId,
+    )
+    if (!other) continue
+    found.push({
+      platform: item.platform,
+      name: await releaseName(api, { appId: config.appId, platform: item.platform, channel }, other.releaseId),
+      step: other.step + 1,
+      of: other.steps.length,
+      percent: other.steps[other.step] as number,
+    })
+  }
+  return found
+}
+
+const ARROW = ' → '
+
+/** What `--dry-run --ramp` prints: the plan, and what the console says about a ramp already running. */
+async function describeRamp(
+  ctx: Context,
+  options: PublishOptions & { ramp: RampOptions },
+  config: TorqConfig,
+  channel: string,
+  api: AdminApi | null,
+  ramps: RampApi | null,
+  built: Built[],
+): Promise<void> {
+  const { ramp } = options
+  const dwell = ramp.dwellMinutes === undefined ? '24h' : formatDwell(ramp.dwellMinutes)
+  ctx.out(`ramp: ${ramp.steps.map((s) => `${s}%`).join(ARROW)}, at least ${dwell} a step`)
+  ctx.out('  caps and forecast: shown when the ramp starts')
+  if (!config.console) {
+    ctx.out('ramp: not checked (no console in torq.json)')
+    return
+  }
+  if (!api || !ramps) {
+    ctx.out('ramp: not checked (no admin token)')
+    return
+  }
+  let running: RunningRamp[]
+  try {
+    running = await runningRamps(config, api, ramps, channel, built)
+  } catch (error) {
+    ctx.out(`ramp: not checked (${error instanceof Error ? error.message : String(error)})`)
+    return
+  }
+  for (const item of built) {
+    const other = running.find((r) => r.platform === item.platform)
+    if (!other) {
+      ctx.out(`${item.platform}: ramp: none is running for this framework id`)
+      continue
+    }
+    const where = `${other.name} is on a ramp for this framework id on ${item.platform}/${channel} (step ${other.step} of ${other.of}, ${other.percent}%)`
+    ctx.out(
+      ramp.replace
+        ? `${item.platform}: ramp: ${where}; --replace-ramp would end it`
+        : `${item.platform}: ramp: ${where}; publishing would be refused without --replace-ramp`,
+    )
+  }
+}
+
 export async function runPublish(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<number> {
   if (options.check) return runCheck(ctx, options, deps)
   const root = findAppRoot(ctx.cwd)
@@ -774,11 +884,13 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
 
   let api: AdminApi | null = null
   let binaries: BinariesApi | null = null
+  let ramps: RampApi | null = null
   if (config.server) {
     try {
       const token = await readCredential(root, ctx)
       api = new AdminApi(config.server, token, ctx.fetch)
       if (config.console) binaries = new BinariesApi(config.console, token, ctx.fetch)
+      if (config.console) ramps = new RampApi(config.console, token, ctx.fetch)
     } catch (error) {
       if (!options.dryRun) throw error
     }
@@ -788,6 +900,8 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
 
   // An older server would ignore `stopped` and store a live release, so ask before building or uploading anything.
   if (options.stopped && !options.dryRun) await requireExperimentServer(ctx, config.server as string)
+  // The ramp routes are the console's, and an older server would ignore the ramp: ask before building anything.
+  if (options.ramp !== null && !options.dryRun) await requireRamps(ctx, config)
 
   const { built, answerProblems, answerNotes } = await collectFindings(root, config, api, binaries, ctx, {
     platform: options.platform,
@@ -807,6 +921,9 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     for (const item of built)
       for (const line of describe(item, options.critical, guards.get(item.platform) ?? NO_GUARD, channel)) ctx.out(line)
     if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
+    if (options.ramp !== null) {
+      await describeRamp(ctx, { ...options, ramp: options.ramp }, config, channel, api, ramps, built)
+    }
     for (const line of await describePin(root)) ctx.out(line)
     for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     if (config.signedAnswers === true && !api) {
@@ -844,6 +961,23 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   const refusals = [...guards.values()].flatMap((g) => g.refusals)
   if (refusals.length > 0) throw new CliError(refusals.join('\n'))
 
+  // A running ramp for the same framework id stops the publish here, before anything is uploaded. `--replace-ramp`
+  // ends it in the same request that starts the new one.
+  if (options.ramp !== null) {
+    const running = await runningRamps(config, api as AdminApi, ramps as RampApi, channel, built)
+    if (!options.ramp.replace && running.length > 0) {
+      throw new CliError(
+        running
+          .map(
+            (r) =>
+              `${r.name} is on a ramp for this framework id on ${r.platform}/${channel} (step ${r.step} of ${r.of}, ${r.percent}%). Add --replace-ramp to end it and start this one.`,
+          )
+          .join('\n'),
+      )
+    }
+  }
+
+  const rampFailures: string[] = []
   const keyId = await keyIdOfPrivatePem(privatePem as string)
   for (const item of built) {
     const manifest: Manifest = {
@@ -885,11 +1019,26 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
         ? `Published ${item.platform} release v${label} (${item.releaseId}) on ${where}`
         : `Published ${item.platform} release ${item.releaseId} (${where})`,
     )
+    if (options.ramp !== null) {
+      const name = typeof label === 'number' ? `v${label}` : item.releaseId
+      try {
+        const answer = await (ramps as RampApi).put(item.releaseId, putBody(options.ramp))
+        for (const line of putLines(answer)) ctx.out(line)
+      } catch (error) {
+        const why = error instanceof HttpError ? (error.detail ?? error.message) : String(error)
+        const channelFlag = options.channel === undefined ? '' : ` --channel ${channel}`
+        rampFailures.push(
+          `Published ${item.platform} release ${name} at ${options.rollout}%, but its ramp was not set (${why}). Set it with: torq rollout ${name} --platform ${item.platform}${channelFlag} ${rampFlags(options.ramp)}`,
+        )
+      }
+    }
     if (item.known === 'no') ctx.out('  warning: no device has reported this framework id; no device will receive it')
     for (const note of publishNotes(item, channel, guards.get(item.platform) ?? NO_GUARD)) ctx.out(`  note: ${note}`)
   }
   // A note, never an error: it follows every "Published" line.
   for (const item of built) for (const line of reachLines(item)) ctx.out(`${item.platform}: ${line}`)
   if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
+  // The release is out, so this is an error after the fact: bin.ts prints it and exits 1.
+  if (rampFailures.length > 0) throw new CliError(rampFailures.join('\n'))
   return 0
 }

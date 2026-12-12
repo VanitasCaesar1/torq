@@ -14,6 +14,8 @@ bunx torq rollout v13 --platform ios --percent 100
 
 A release is named by its id or by its label. `torq publish` prints both. A label, such as `v13`, is counted per platform and channel, so `torq rollout` needs `--platform` with it (and `--channel` when it is not the one in `torq.json`). Without a platform, or with `--platform all`, the command stops and names the flag.
 
+To have the checks raise the percentage for you while the release stays healthy, publish with a ramp: see [Guarded rollouts](/docs/guarded-rollouts).
+
 A device is in a release's rollout when a stable hash of its install id and the release id, modulo 100, is below the rollout percentage. Raising the percentage only adds devices. Each release picks its own independent subset, so the same devices are not always first.
 
 | Command | Effect |
@@ -45,7 +47,7 @@ Pause is for holding a rollout while you look at the numbers. Nothing is taken a
 
 ## Ramps
 
-A release can carry a ramp: steps such as 5%, 25%, 100% and a dwell, which the 15-minute [checks](/docs/checks-and-notifications#the-ramp-check) move on when the step is healthy. The ramp raises the release; it never lowers a percentage, stops a release or rolls one back. When a step fails, it pauses the release and holds the ramp until a person resumes it.
+A release can carry a ramp (see [Guarded rollouts](/docs/guarded-rollouts) for how to start one): steps such as 5%, 25%, 100% and a dwell, which the 15-minute [checks](/docs/checks-and-notifications#the-ramp-check) move on when the step is healthy. The ramp raises the release; it never lowers a percentage, stops a release or rolls one back. When a step fails, it pauses the release and holds the ramp until a person resumes it.
 
 A ramp ends when:
 

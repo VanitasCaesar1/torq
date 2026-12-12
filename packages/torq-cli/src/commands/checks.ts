@@ -1,4 +1,4 @@
-import type { ChecksDryRunResponse, PlannedItem } from 'torq-protocol'
+import type { ChecksDryRunResponse, PlannedItem, PlannedRamp } from 'torq-protocol'
 import { ConsoleApi } from '../api'
 import type { ParsedCommand } from '../args'
 import { readCredential } from '../config'
@@ -14,6 +14,28 @@ function where(item: { appId: string; platform: string | null; channel: string |
 
 function itemLine(item: PlannedItem): string {
   return `  ${item.number === null ? 'new' : `#${item.number}`}  ${where(item)}  ${item.title}`
+}
+
+/** One planned ramp change: `  ios v14: would move to 25%`. A refresh only updates a held ramp's numbers and is not shown. */
+function rampLine(ramp: PlannedRamp): string {
+  const name = `${ramp.platform} ${ramp.label === null ? ramp.releaseId : `v${ramp.label}`}`
+  const at = ramp.toPercent ?? ramp.fromPercent
+  const reason = ramp.reason === null ? '' : ` (${ramp.reason})`
+  switch (ramp.change) {
+    case 'advance':
+      return `  ${name}: would move to ${at}%`
+    case 'done':
+      return `  ${name}: would move to ${at}% and finish the ramp`
+    case 'hold':
+      return `  ${name}: would hold at ${ramp.fromPercent}%${reason}`
+    case 'move':
+      return `  ${name}: would move to the step at ${at}% after a raise by hand`
+    case 'end':
+      return `  ${name}: would end the ramp${ramp.endReason === null ? '' : ` (${ramp.endReason})`}`
+    case 'wait':
+    case 'refresh':
+      return `  ${name}: waits${reason}`
+  }
 }
 
 function section(ctx: Context, heading: string, lines: string[]): void {
@@ -37,6 +59,11 @@ export function printDryRun(ctx: Context, result: ChecksDryRunResponse): void {
     ),
   )
   section(ctx, 'Would send', result.send.map(itemLine))
+  // A server older than ramps answers without the list.
+  const ramps = (result.ramps ?? []).filter((r) => r.change !== 'refresh')
+  if (ramps.length > 0) {
+    section(ctx, 'Would change ramps', ramps.map(rampLine))
+  }
   if (result.skipped > 0) {
     ctx.out('')
     ctx.out(
