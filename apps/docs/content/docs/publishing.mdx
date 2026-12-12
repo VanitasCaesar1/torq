@@ -15,9 +15,10 @@ bunx torq publish
 2. Finds NitroUI from your app and refuses unless `nitro-ui-cli` satisfies `>=0.3.0 <0.4.0`.
 3. Runs NitroUI's own `splitStaticFramework` in a child `bun` process, in the directory the native build uses, so the output matches what the native build compiles.
 4. Reads the framework id from the app code and scans for the native classes and bundled images and fonts the app needs.
-5. Compiles the app code to Hermes bytecode with NitroUI's own `hermesc` and flags.
+5. Compiles the app code to Hermes bytecode with NitroUI's own `hermesc` and flags. The bytecode is the same as without a source map.
 6. Asks the server whether devices have reported that framework id for this app and platform, or a build [registered](#register-a-store-build) for the channel carries it. If neither is true, it stops and names the id. If a registered build that no device has launched yet is on this channel, it also checks that your checkout contains the commit that build was registered from, and refuses an older checkout (see [Old code and a registered build](#old-code-and-a-registered-build)).
-7. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. The server gives the release its label (`v13`, counted per platform and channel, see [Release labels](/docs/how-it-works#release-labels)), and the CLI prints one line per platform: `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`. The id in parentheses is the whole id, for scripts. Against a server older than 0.4 there is no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
+7. Builds a source map for each platform, keeps it in `.torq/maps/` and stores it on your console before the release exists (see [Errors and source maps](/docs/errors)). A map that cannot be stored does not stop the publish unless you pass `--require-source-map`.
+8. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. The server gives the release its label (`v13`, counted per platform and channel, see [Release labels](/docs/how-it-works#release-labels)), and the CLI prints one line per platform: `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`. The id in parentheses is the whole id, for scripts. Against a server older than 0.4 there is no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
 
 ## Options
 
@@ -33,8 +34,10 @@ bunx torq publish
 | `--replace-ramp` | With `--ramp`: end the ramp already running for this framework id on the channel, and start this one. Without it, a running ramp stops the publish before anything is uploaded. |
 | `--stopped` | Store the release switched off, offered to no device, so it can be an arm of an [experiment](/docs/experiments). It cannot be combined with `--rollout`. |
 | `--critical` | Mark the release as critical in its signed manifest, so the app can tell the person to restart. See [Critical releases](#critical-releases). |
+| `--source-map paths\|none` | `paths` (the default) builds a source map for each release and stores it; `none` skips it. See [Errors and source maps](/docs/errors). |
+| `--require-source-map` | Stop before creating any release when a map is not stored. Without it, a failed map upload is kept in `.torq/maps/` and the publish goes on. |
 | `--force` | Publish even if no device has reported the framework id and no build is registered for it. No device gets such a release. It also skips the [ancestry check](#old-code-and-a-registered-build), and publishes when the console cannot be read. |
-| `--dry-run` | Stop after the server check and print the id, the requirements and what the server knows of it. With `--critical` it also prints `critical: yes`. |
+| `--dry-run` | Stop after the server check and print the id, the requirements, what the server knows of it and the size of the source map it built. With `--critical` it also prints `critical: yes`. |
 
 `torq doctor` is `torq publish --dry-run`. Besides the framework id, it prints `known to the server` for each platform: `reported since 8 Dec`, `registered 11 Dec, not launched yet`, `no`, or `not checked (<reason>)` when the console cannot be read (it never exits 1 for that). Under it comes one line per registered build no device has launched, with what the ancestry check says, then the [reach line](#check-before-you-publish) naming the builds on other framework ids that will not get the update. It also prints the signing keyId (computed from your private key) and whether `.torq/public-key.txt` has the same keyId. If it says NO, devices would reject your signatures: fix the key before you publish. Also compare the keyId with the `PublicKeys` in the binaries you have shipped.
 

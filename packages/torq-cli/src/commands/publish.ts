@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   canonicalManifest,
@@ -11,7 +12,7 @@ import {
   type DashBinaryFrameworksResponse,
   type Release,
 } from 'torq-protocol'
-import { AdminApi, BinariesApi, RampApi } from '../api'
+import { AdminApi, BinariesApi, ConsoleApi, RampApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
 import { findPackageDir } from '../bundle/resolve'
@@ -43,6 +44,10 @@ export interface PublishOptions {
   stopped: boolean
   /** `--ramp` and its companions; null without a ramp. `rollout` is then the first step. */
   ramp: RampOptions | null
+  /** `paths` builds and stores a source map for each release; `none` skips it (error-reports.md, E5). */
+  sourceMap: 'paths' | 'none'
+  /** Stop before creating any release when a map is not stored. */
+  requireSourceMap: boolean
   force: boolean
   dryRun: boolean
   /** Answer "can this code ship as an update?" with an exit code, and publish nothing. */
@@ -61,6 +66,11 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
   if (json && !check) throw new CliError('--json needs --check')
   const stopped = parsed.values.stopped === true
   if (stopped && parsed.values.rollout !== undefined) throw new CliError('--stopped cannot be used with --rollout')
+  const sourceMap = stringOption(parsed.values['source-map']) ?? 'paths'
+  if (sourceMap !== 'paths' && sourceMap !== 'none') throw new CliError('--source-map must be paths or none')
+  const requireSourceMap = parsed.values['require-source-map'] === true
+  if (requireSourceMap && sourceMap === 'none')
+    throw new CliError('--require-source-map cannot be used with --source-map none')
   const ramp = rampOptions(parsed.values)
   if (ramp !== null && parsed.values.rollout !== undefined) throw new CliError('--ramp cannot be used with --rollout')
   if (ramp !== null && stopped) throw new CliError('--ramp cannot be used with --stopped')
@@ -72,6 +82,8 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
     critical: parsed.values.critical === true,
     stopped,
     ramp,
+    sourceMap,
+    requireSourceMap,
     force: parsed.values.force === true,
     dryRun: isDoctor || parsed.values['dry-run'] === true,
     check,
@@ -143,6 +155,101 @@ function isUnknownCriticalField(error: unknown): boolean {
   )
 }
 
+type SourceMapMode = PublishOptions['sourceMap']
+
+/** The sizes the source-map lines print: 612 B, 48 KB, 1.3 MB. */
+function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** What `doctor` and `--dry-run` say about the map: built (with its gzip size), not built, or skipped. */
+function mapBuiltLine(built: Built, mode: SourceMapMode): string {
+  if (mode === 'none') return 'Source map: skipped (--source-map none)'
+  if (built.sourceMap) return `Source map: built, ${sizeText(built.sourceMap.byteLength)}`
+  return `Source map: not built (${built.mapError ?? 'no reason given'})`
+}
+
+/** The waits before each retry of a map upload, in milliseconds; a test sets them to 0. */
+export const MAP_UPLOAD_WAIT = { delaysMs: [500, 2000] }
+
+/**
+ * Stores a map with `PUT /v1/dash/releases/<id>/source-map`. It retries a network error or a 5xx after each wait in
+ * `MAP_UPLOAD_WAIT`, so three tries in all; any other answer ends it. Returns null when stored, else why not.
+ */
+async function uploadMap(api: ConsoleApi, releaseId: string, gzip: Uint8Array<ArrayBuffer>): Promise<string | null> {
+  const sha256 = await sha256Hex(gzip)
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await api.putSourceMap(releaseId, gzip, sha256)
+      return null
+    } catch (error) {
+      if (
+        error instanceof HttpError &&
+        error.status === 404 &&
+        (error.code === null || error.detail === 'no such route')
+      )
+        return 'this server is too old to store source maps; run `torq deploy` to upgrade it'
+      const retryable = error instanceof HttpError ? error.status >= 500 : error instanceof CliError
+      const wait = MAP_UPLOAD_WAIT.delaysMs[attempt]
+      if (!retryable || wait === undefined) {
+        return error instanceof Error ? error.message : String(error)
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  }
+}
+
+/**
+ * Publish pipeline step 8a (error-reports.md, E8): keeps each platform's map in `.torq/maps/<id>.map.gz` and stores it
+ * before any release is created, so a failure with `--require-source-map` leaves nothing published. Without that flag
+ * a failure is a line of output and the publish goes on: a fix must never wait on a map.
+ */
+async function storeMaps(
+  root: string,
+  ctx: Context,
+  options: PublishOptions,
+  items: Built[],
+  api: ConsoleApi | null,
+): Promise<void> {
+  if (options.sourceMap === 'none') {
+    ctx.out('Source map: skipped (--source-map none)')
+    return
+  }
+  const failures: string[] = []
+  for (const item of items) {
+    const { platform, releaseId } = item
+    let reason: string | null
+    let kept = false
+    if (!item.sourceMap) {
+      reason = item.mapError ?? 'no map was built'
+    } else {
+      const file = join('.torq', 'maps', `${releaseId}.map.gz`)
+      await mkdir(join(root, '.torq', 'maps'), { recursive: true })
+      await writeFile(join(root, file), item.sourceMap)
+      kept = true
+      reason =
+        api === null
+          ? 'no console address in torq.json; run `torq deploy`'
+          : await uploadMap(api, releaseId, item.sourceMap)
+    }
+    if (reason === null) {
+      ctx.out(`${platform}: Source map: ${sizeText((item.sourceMap as Uint8Array).byteLength)} stored`)
+      continue
+    }
+    ctx.out(`${platform}: Source map: not stored (${reason})`)
+    if (kept)
+      ctx.out(`  Store it later with: torq source-map upload --release ${releaseId} .torq/maps/${releaseId}.map.gz`)
+    failures.push(`${platform}: ${reason}`)
+  }
+  if (options.requireSourceMap && failures.length > 0) {
+    throw new CliError(
+      `--require-source-map is set and a source map was not stored, so nothing was published:\n${failures.map((f) => `  ${f}`).join('\n')}`,
+    )
+  }
+}
+
 /** The `known to the server` value of `doctor`. */
 function knownText(built: Built): string {
   if (built.known === null) return `not checked (${built.notChecked ?? 'no server or admin token'})`
@@ -152,7 +259,7 @@ function knownText(built: Built): string {
   return since ? `reported since ${since}` : 'reported'
 }
 
-function describe(built: Built, critical: boolean, guard: Guard, channel: string): string[] {
+function describe(built: Built, critical: boolean, guard: Guard, channel: string, sourceMap: SourceMapMode): string[] {
   const { requires } = built
   const builds = built.unlaunched.map((v) => {
     const where = v.channel === null ? '' : `, channel ${v.channel}`
@@ -168,6 +275,7 @@ function describe(built: Built, critical: boolean, guard: Guard, channel: string
     ...rebuiltNotes(built, channel).map((note) => `    note: ${note}`),
     ...reachLines(built).map((line) => `  ${line}`),
     `  bytecode: ${built.bytecode.byteLength} bytes`,
+    `  ${mapBuiltLine(built, sourceMap)}`,
     `  requires: ${requires.classes.length} classes, ${requires.images.length} images, ${requires.fonts.length} fonts`,
     ...(critical ? ['  critical: yes'] : []),
     ...requires.classes.map((c) => `    class ${c}`),
@@ -271,6 +379,8 @@ interface FindingsOptions {
   app: Awaited<ReturnType<typeof readAppJson>>
   nitro: Awaited<ReturnType<BuildDeps['resolve']>>
   deps: BuildDeps
+  /** Build each platform's source map too (never with `--check`). */
+  sourceMap: boolean
   /** Where "Building ios" goes. */
   progress: (line: string) => void
   /** Where a note goes: the console is old or unread. With `--check --json` it is stderr, so stdout stays one object. */
@@ -371,7 +481,7 @@ async function collectFindings(
     const releaseId = Bun.randomUUIDv7()
     options.progress(`Building ${platform}`)
     const { app, nitro, deps } = options
-    const result = await buildBundle({ root, app, platform, nitro, releaseId }, deps)
+    const result = await buildBundle({ root, app, platform, nitro, releaseId, sourceMap: options.sourceMap }, deps)
     const item: Built = {
       ...result,
       platform,
@@ -727,6 +837,7 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps):
       app,
       nitro,
       deps,
+      sourceMap: false,
       progress,
       note: progress,
       onBuilt: (item) => checked.push(item),
@@ -885,12 +996,14 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   let api: AdminApi | null = null
   let binaries: BinariesApi | null = null
   let ramps: RampApi | null = null
+  let maps: ConsoleApi | null = null
   if (config.server) {
     try {
       const token = await readCredential(root, ctx)
       api = new AdminApi(config.server, token, ctx.fetch)
       if (config.console) binaries = new BinariesApi(config.console, token, ctx.fetch)
       if (config.console) ramps = new RampApi(config.console, token, ctx.fetch)
+      if (config.console) maps = new ConsoleApi(config.console, token, ctx.fetch)
     } catch (error) {
       if (!options.dryRun) throw error
     }
@@ -908,6 +1021,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     app,
     nitro,
     deps,
+    sourceMap: options.sourceMap === 'paths',
     progress: ctx.out,
     note: ctx.out,
     channel,
@@ -919,7 +1033,14 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     // `doctor` never refuses: it shows what the guard would say.
     const guards = await guardAll(root, built, channel, true)
     for (const item of built)
-      for (const line of describe(item, options.critical, guards.get(item.platform) ?? NO_GUARD, channel)) ctx.out(line)
+      for (const line of describe(
+        item,
+        options.critical,
+        guards.get(item.platform) ?? NO_GUARD,
+        channel,
+        options.sourceMap,
+      ))
+        ctx.out(line)
     if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
     if (options.ramp !== null) {
       await describeRamp(ctx, { ...options, ramp: options.ramp }, config, channel, api, ramps, built)
@@ -976,6 +1097,9 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       )
     }
   }
+
+  // The maps go up before any release exists (step 8a), so `--require-source-map` can stop with nothing published.
+  await storeMaps(root, ctx, options, built, maps)
 
   const rampFailures: string[] = []
   const keyId = await keyIdOfPrivatePem(privatePem as string)

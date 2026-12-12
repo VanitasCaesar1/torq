@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CliError } from '../errors'
+import type { IndexMap } from './maps'
 
 export interface SplitRequest {
   bundlerDir: string
@@ -13,10 +14,25 @@ export interface SplitRequest {
   reactCompiler: boolean
   /** Working directory the native build uses. */
   cwd: string
+  /** Also get the app chunk's source map out of the split (error-reports.md, E1). */
+  captureMaps: boolean
+  /** The app root, absolute. */
+  appRoot: string
+  /** `app.json`'s `entry`, relative to the app root. */
+  appEntry: string
 }
 
-/** Produces the app half of NitroUI's static-framework split (the `app` string). */
-export type SplitFunction = (request: SplitRequest) => Promise<string>
+/** What the split gives back. */
+export interface SplitResult {
+  app: string
+  /** The app string's index map; set only when capture was asked for and worked. */
+  appMap?: IndexMap
+  /** Why there is no `appMap` although capture was asked for. */
+  mapError?: string
+}
+
+/** Produces the app half of NitroUI's static-framework split (the `app` string), and with capture its source map. */
+export type SplitFunction = (request: SplitRequest) => Promise<SplitResult>
 
 /** `split-child.js` next to the bundled CLI, or `split-child.ts` when run from source. */
 export function splitChildPath(): string {
@@ -40,6 +56,9 @@ export const splitInChild: SplitFunction = async (request) => {
       reactCompiler: request.reactCompiler,
       assetsDir,
       outFile,
+      captureMaps: request.captureMaps,
+      appRoot: request.appRoot,
+      appEntry: request.appEntry,
     }
     const child = Bun.spawn([process.execPath, splitChildPath(), JSON.stringify(input)], {
       cwd: request.cwd,
@@ -53,7 +72,11 @@ export const splitInChild: SplitFunction = async (request) => {
     ])
     if (exit !== 0)
       throw new CliError(`NitroUI split failed for ${request.platform} (exit ${exit}):\n${(stderr || stdout).trim()}`)
-    return await readFile(outFile, 'utf8')
+    const app = await readFile(outFile, 'utf8')
+    if (!request.captureMaps) return { app }
+    // The child writes an index map, or `{ mapError }` when it could not make one.
+    const answer = JSON.parse(await readFile(join(work, 'app.map.json'), 'utf8')) as IndexMap | { mapError: string }
+    return 'mapError' in answer ? { app, mapError: answer.mapError } : { app, appMap: answer }
   } finally {
     await rm(work, { recursive: true, force: true })
   }

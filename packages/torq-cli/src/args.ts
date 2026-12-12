@@ -91,13 +91,15 @@ export const COMMANDS = {
   },
   publish: {
     usage:
-      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--force] [--dry-run] [--check] [--json]',
+      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--source-map paths|none] [--require-source-map] [--force] [--dry-run] [--check] [--json]',
     summary: 'Build, sign and upload an update',
     notes: [
       '--ramp <p1,p2,…>     publish at the first percent and let the checks raise the release step by step while it is healthy, such as 1,5,25,100 (2 to 10 steps, each above the one before). It takes no --rollout or --stopped, and needs the console and a server upgraded with `torq deploy`',
       '--dwell <time>       with --ramp: the least time a step lasts, in whole hours (6h) or days (2d), from 1h to 7d. Default 24h',
       "--min-launches <n>   with --ramp: the launches a step needs before it may move on, 20 or more. Default: the checks' minimum",
       '--replace-ramp       with --ramp: end the ramp that is running for this framework id on this channel, and start this one. Without it, a running ramp stops the publish before anything is uploaded',
+      '--source-map <mode>  paths (the default) builds a source map for each release and stores it on your server before the release is created, so an error can be traced to a file and line; none skips it. The map has paths and names, never source text. `torq doctor` and --dry-run build it and print its size',
+      '--require-source-map stop before creating any release when a map is not stored. Without it, a map that fails to upload is kept in .torq/maps/ and the publish goes on; the output names the command that uploads it later',
       '--stopped            store the release stopped, offered to no device, as an arm for `torq experiment start`. It takes no --rollout and needs a server upgraded with `torq deploy`',
       '--check              publish nothing; exit 0 when the code can ship as an update (a device has reported its framework id, or a build registered for the channel carries it), 10 when a platform needs a store build, 1 when the check could not answer: an error, an unreadable console, or a release older than a registered build (the ancestry guard). It needs no signing key.',
       '--json               with --check, print one JSON object instead of a line per platform. Each platform has `source` (reported, registered or null), `registeredAt`, `unlaunched` (the registered builds no device has launched), `otherFrameworkIds` (the other framework ids known for the app and platform, newest first, each with `frameworkId`, `source`, `firstSeen`, `registeredAt` and `binaryVersions`) and `experiment`: the running experiment on its framework id ({ name, arms }), or null. A running experiment is not an error: publishing is refused until it ends',
@@ -110,6 +112,8 @@ export const COMMANDS = {
       message: { type: 'string' },
       critical: { type: 'boolean' },
       stopped: { type: 'boolean' },
+      'source-map': { type: 'string' },
+      'require-source-map': { type: 'boolean' },
       ramp: { type: 'string' },
       dwell: { type: 'string' },
       'min-launches': { type: 'string' },

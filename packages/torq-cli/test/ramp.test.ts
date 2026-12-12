@@ -48,9 +48,9 @@ const deps: BuildDeps = {
   resolve: async () => nitro,
   split: async () => {
     world.builds++
-    return sampleAppCode()
+    return { app: sampleAppCode() }
   },
-  compile: async () => new Uint8Array(fakeBytecode),
+  compile: async () => ({ bytecode: new Uint8Array(fakeBytecode) }),
 }
 
 let keys: Awaited<ReturnType<typeof generateKeyPair>>
@@ -202,7 +202,8 @@ describe('torq publish --ramp', () => {
     ]
     const result = await run(['publish', '--platform', 'ios', '--ramp', '1,5,25,100', '--dwell', '2h'])
     expect(result.code).toBe(0)
-    expect(result.lines.filter((l) => !l.startsWith('Building'))).toEqual([
+    // The fake split makes no map, so publish says so; that line is not what this test is about.
+    expect(result.lines.filter((l) => !l.startsWith('Building') && !l.includes('Source map:'))).toEqual([
       expect.stringMatching(/^Published ios release v14 \([0-9a-f-]{36}\) on channel production, rollout 1%$/),
       '  ramp 1% → 5% → 25% → 100%, at least 2h a step; the checks move it on while it is healthy',
       '  failure caps at the end of each dwell: 5, 8, 40 (from about 16,000 active devices on this build)',

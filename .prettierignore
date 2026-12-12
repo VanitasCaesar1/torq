@@ -28,6 +28,9 @@ e2e/RESULTS.md
 apps/docs/next-env.d.ts
 packages/torq-dashboard/_headers
 packages/torq-cli/test/__snapshots__
+packages/torq-cli/test/fixtures/maps/app.js
+packages/torq-cli/test/fixtures/maps/app.map.json
+packages/torq-cli/test/fixtures/maps/expected.json
 packages/torq-protocol/test/vectors
 packages/nitro-ui-torq/tests/vectors
 packages/torq-dashboard/tests/__screenshots__
