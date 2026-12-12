@@ -167,6 +167,72 @@ describe('createRuntime', () => {
     expect(kept.previous).toHaveLength(1)
   })
 
+  test('a rollback waits for beforeReload, reloads once, and keeps later errors from the previous handler', async () => {
+    const fx = fixture({ failureAccepted: true })
+    let settle = () => {}
+    let asked = 0
+    fx.deps.beforeReload = () => {
+      asked++
+      return new Promise<void>((resolve) => (settle = resolve))
+    }
+    const { runtime } = withGate(fx)
+    fx.handler()(new Error('boom'))
+    expect(asked).toBe(1)
+    expect(names(fx.native)).toEqual(['reportFailure'])
+    // The failing bundle goes on throwing while it waits: nothing reaches React Native's handler or reloads again.
+    fx.handler()(new Error('again'), true)
+    runtime.reloadNow()
+    expect(asked).toBe(1)
+    expect(fx.previous).toHaveLength(0)
+    settle()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(names(fx.native)).toEqual(['reportFailure', 'reload'])
+  })
+
+  test('a reload goes ahead when beforeReload rejects, throws, or never settles', async () => {
+    const rejects = fixture({ failureAccepted: true })
+    rejects.deps.beforeReload = () => Promise.reject(new Error('offline'))
+    withGate(rejects)
+    rejects.handler()(new Error('boom'))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(names(rejects.native)).toEqual(['reportFailure', 'reload'])
+
+    const throws = fixture({ failureAccepted: true })
+    throws.deps.beforeReload = () => {
+      throw new Error('no fetch')
+    }
+    withGate(throws)
+    throws.handler()(new Error('boom'))
+    expect(names(throws.native)).toEqual(['reportFailure', 'reload'])
+
+    const hangs = fixture({ failureAccepted: true })
+    hangs.deps.beforeReload = () => new Promise(() => {})
+    hangs.deps.beforeReloadMs = 5
+    withGate(hangs)
+    hangs.handler()(new Error('boom'))
+    expect(names(hangs.native)).toEqual(['reportFailure'])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(names(hangs.native)).toEqual(['reportFailure', 'reload'])
+  })
+
+  test('a reload that throws lets errors reach the previous handler again, and can be asked for again', () => {
+    const fx = fixture()
+    let fail = true
+    fx.native.reload = () => {
+      fx.native.calls.push({ name: 'reload', args: [] })
+      if (fail) throw new Error('no host')
+    }
+    const runtime = createRuntime(fx.deps)
+    expect(() => runtime.reloadNow()).toThrow('no host')
+    fx.handler()(new Error('boom'))
+    expect(fx.previous).toHaveLength(1)
+    fail = false
+    runtime.reloadNow()
+    expect(names(fx.native).filter((name) => name === 'reload')).toHaveLength(2)
+  })
+
   test('the window starts at the first commit and again after onCounted', () => {
     const fx = fixture()
     const { gate, scheduled } = withGate(fx)

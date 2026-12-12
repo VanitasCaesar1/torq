@@ -15,6 +15,8 @@ const runtime = createRuntime({
   dev: __DEV__,
   // React Native's types leave out `addCustomSourceTransformer`, which the function has had since 0.43.
   assets: { resolveAssetSource: Image.resolveAssetSource as unknown as ResolveAssetSource, platform: Platform.OS },
+  // iOS only: a reload waits until React Native's networking module has handled a request (see `beforeReload`).
+  beforeReload: Platform.OS === 'ios' ? () => fetch('data:,') : undefined,
 })
 const core = createTorqCore(runtime)
 

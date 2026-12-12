@@ -36,7 +36,19 @@ export interface RuntimeDeps {
    * is created. Left out, no resolver is installed (the tests that do not touch assets).
    */
   assets?: { resolveAssetSource: ResolveAssetSource; platform: string }
+  /**
+   * Run before every reload, which waits for it to settle (at most `beforeReloadMs`). iOS passes a `data:` fetch. React
+   * Native builds an instance's networking handlers once, on the first request that instance handles, from its module
+   * registry; when that first request is handled after the reload has torn the registry down, the app aborts (found by
+   * the device proof, react-native.md). A request sent now is handled while the registry is alive, after any the
+   * failing bundle sent before it, so the handlers are built in time.
+   */
+  beforeReload?: () => Promise<unknown>
+  /** The longest a reload waits for `beforeReload`. Default 1000 ms. */
+  beforeReloadMs?: number
 }
+
+const BEFORE_RELOAD_MS = 1000
 
 /**
  * The `TorqRuntime` of React Native (react-native.md, section 6). It installs the global error handler, the rejection
@@ -49,7 +61,7 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
   const assets: Assets | null = deps.assets === undefined ? null : installAssets({ native, dev, ...deps.assets })
   const counted: Array<() => void> = []
   let sink: ErrorSink | null = null
-  let rollingBack = false
+  let reloading = false
   let binaryText: string | undefined
   let frameworkIdValue: string | undefined
   let file: string | null | undefined
@@ -107,7 +119,9 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
     const previous = errorUtils.getGlobalHandler()
     errorUtils.setGlobalHandler((error, isFatal) => {
       if (isRelease()) {
-        rollingBack = false
+        // This runtime is being replaced (a rollback, or a reload waiting on `beforeReload`); React Native's handler
+        // would crash the app before the new one starts.
+        if (reloading) return
         try {
           // With a health gate connected the gate decides; before that (a headless launch) the error is only reported.
           if (sink === null) reportEvent(error)
@@ -115,8 +129,7 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
         } catch {
           // Capture must never stop the app's own handler.
         }
-        // A rollback is reloading the runtime; React Native's handler would crash the app during it.
-        if (rollingBack) return
+        if (reloading) return
       }
       previous(error, isFatal)
     })
@@ -158,8 +171,35 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
       hasImage: () => true,
     }),
     reloadNow: () => {
-      rollingBack = true
-      native.reload()
+      if (reloading) return
+      reloading = true
+      const reload = () => {
+        try {
+          native.reload()
+        } catch (error) {
+          reloading = false
+          throw error
+        }
+      }
+      const before = deps.beforeReload
+      if (before === undefined) return reload()
+      let done = false
+      const go = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        try {
+          reload()
+        } catch {
+          // Nothing called this synchronously, so there is no caller left to fall back; the runtime keeps running.
+        }
+      }
+      const timer = setTimeout(go, deps.beforeReloadMs ?? BEFORE_RELOAD_MS)
+      try {
+        void before().then(go, go)
+      } catch {
+        go()
+      }
     },
     // The timer wrappers of `errors.ts` stay out: React Native routes timer errors to the global handler already.
     installErrorCapture: (next) => {
