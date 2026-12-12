@@ -6,7 +6,7 @@ plugins {
 // A device for the end-to-end test: the real TorqStore and TorqVerify from the Android module,
 // compiled on the JVM, behind a line-based JSON protocol on two named pipes.
 // A plain JVM has no org.json, so the build brings it.
-val androidSources = layout.projectDirectory.dir("../../../packages/nitro-ui-torq/android/src/main/java/com/margelo/nitro/torq")
+val androidSources = layout.projectDirectory.dir("../../../packages/torq-native-core/android")
 
 repositories {
   mavenCentral()

@@ -22,6 +22,7 @@ jobs:
       - run: bun run format:check
       - run: bun run lint
       - run: bun run typecheck
+      - run: bun run sync-core --check
       - run: bun run test
       # The device Worker loads on every app launch. This holds its minified size to the size at f91b853 plus 12 KB.
       - run: bun run --cwd packages/torq-server size
@@ -66,6 +67,7 @@ jobs:
               - 'packages/torq-server/**'
               - 'packages/torq-protocol/**'
               - 'packages/nitro-ui-torq/**'
+              - 'packages/torq-native-core/**'
               - 'packages/torq-cli/src/wrangler-config.ts'
               - 'packages/torq-cli/src/errors.ts'
               - 'e2e/lib/**'
@@ -76,6 +78,9 @@ jobs:
               - '.github/workflows/ci.yml'
             native:
               - 'packages/nitro-ui-torq/ios/**'
+              - 'packages/torq-native-core/ios/**'
+              - 'packages/torq-native-core/android/**'
+              - 'scripts/sync-core.ts'
               - 'packages/nitro-ui-torq/android/**'
               - 'packages/nitro-ui-torq/nitro.json'
               - 'packages/nitro-ui-torq/Package.swift'
@@ -302,6 +307,8 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - run: swift test --package-path packages/nitro-ui-torq/tests/swift
+      - run: swift test --package-path packages/torq-native-core/tests/swift
+      - run: ./gradlew test
+        working-directory: packages/torq-native-core/tests/kotlin
       - run: ./gradlew test
         working-directory: packages/nitro-ui-torq/tests/kotlin

@@ -1,0 +1,64 @@
+import type { ComponentType } from 'react'
+import { runLaunchCheck } from './launch'
+import { createReload } from './reload'
+import { reportError } from './report'
+import { createTorqProvider, type TorqProviderProps } from './provider'
+import type { TorqRuntime } from './runtime'
+import { createUpdateStore, type CheckResult, type UpdateStore } from './updateStore'
+import { createUseTorq, type TorqInfo } from './useTorq'
+
+export interface TorqCore {
+  /** The one update store of this JavaScript runtime. */
+  updateStore(): UpdateStore
+  /** `Torq.checkForUpdate()`. */
+  checkForUpdate(): Promise<CheckResult>
+  /** `Torq.applyUpdate()`. */
+  applyUpdate(): boolean
+  /** `Torq.reload()`: see `createReload`. */
+  reload(): void
+  /** `Torq.reportError()`. */
+  reportError(error: unknown): void
+  TorqProvider: ComponentType<TorqProviderProps>
+  useTorq(): TorqInfo
+}
+
+/**
+ * The shared update logic of one SDK, wired to that SDK's runtime. The SDK calls this once and exports from the result.
+ * `updateStore.ts` and `reload.ts` stay pure; this is where they meet the native module.
+ */
+export function createTorqCore(runtime: TorqRuntime): TorqCore {
+  let store: UpdateStore | undefined
+  let restart: (() => void) | undefined
+
+  function reload(): void {
+    restart ??= createReload({
+      getState: () => runtime.native.getState(),
+      runningUpdateId: globalThis.__torqUpdateId,
+      getGate: () => updateStore().getGate(),
+      reloadNow: () => runtime.reloadNow(),
+    })
+    restart()
+  }
+
+  function updateStore(): UpdateStore {
+    return (store ??= createUpdateStore({
+      native: runtime.native,
+      now: Date.now,
+      runningUpdateId: globalThis.__torqUpdateId,
+      runLaunchCheck: () =>
+        runLaunchCheck({ ...runtime.launchOptions(), native: runtime.native, frameworkId: runtime.frameworkId() }),
+      reload,
+    }))
+  }
+
+  return {
+    updateStore,
+    checkForUpdate: () =>
+      runtime.isRelease() ? updateStore().check() : Promise.resolve({ status: 'error', reason: 'unavailable' }),
+    applyUpdate: () => runtime.isRelease() && updateStore().applyUpdate(),
+    reload,
+    reportError,
+    TorqProvider: createTorqProvider(runtime, { updateStore }),
+    useTorq: createUseTorq({ updateStore }, runtime),
+  }
+}

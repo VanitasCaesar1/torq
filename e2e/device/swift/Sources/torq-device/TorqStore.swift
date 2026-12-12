@@ -1,1 +1,1 @@
-../../../../../packages/nitro-ui-torq/ios/TorqStore.swift
+../../../../../packages/torq-native-core/ios/TorqStore.swift

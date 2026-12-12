@@ -23,7 +23,7 @@ export async function buildDevices(kinds: DeviceKind[]): Promise<void> {
   if (kinds.includes('kotlin')) {
     await must(
       [
-        join(E2E, '../packages/nitro-ui-torq/tests/kotlin/gradlew'),
+        join(E2E, '../packages/torq-native-core/tests/kotlin/gradlew'),
         '-p',
         join(E2E, 'device/kotlin'),
         'installDist',

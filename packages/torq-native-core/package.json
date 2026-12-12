@@ -1,0 +1,16 @@
+{
+  "name": "torq-native-core",
+  "version": "0.4.1",
+  "private": true,
+  "description": "The device code both Torq SDKs share. Edit it here and run `bun run sync-core`; the SDKs hold copies.",
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "react": "19.2.0",
+    "torq-protocol": "workspace:*"
+  },
+  "scripts": {
+    "test": "bun test js"
+  }
+}

@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/js/launch.ts. Edit it there.
 import {
   installForStageReason,
   installForThrow,
@@ -6,7 +7,7 @@ import {
   type InstallEnding,
 } from './installReport'
 import { encodeFrames, framesOf } from './errorFrames'
-import type { LaunchResponse, TorqEvent, TorqNative, TorqState } from './types'
+import type { LaunchResponse, TorqEvent, TorqLaunchNative, TorqState } from './types'
 
 export const HEALTHY_AFTER_MS = 5000
 export const LAUNCH_TIMEOUT_MS = 10000
@@ -30,7 +31,7 @@ export function failedUpdateIdsFor(state: Pick<TorqState, 'failed' | 'rejected'>
 }
 
 export interface HealthGateOptions {
-  native: TorqNative
+  native: TorqLaunchNative
   /** `globalThis.__torqUpdateId`: the update this runtime runs, undefined for the embedded bundle. */
   runningUpdateId: string | undefined
   frameworkId: string
@@ -106,7 +107,7 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
 }
 
 export interface LaunchCheckOptions {
-  native: TorqNative
+  native: TorqLaunchNative
   fetch: (url: string, init?: any) => Promise<any>
   frameworkId: string
   hasHybridClass: (key: string) => boolean
@@ -203,7 +204,7 @@ async function fetchWithTimeout<T>(
  * run on a binary built with an older SDK. Reading an unknown property of a native module may throw or give
  * `undefined`: both mean v1.
  */
-function hasSignedLaunch(native: TorqNative): boolean {
+function hasSignedLaunch(native: TorqLaunchNative): boolean {
   try {
     return typeof native.newLaunchNonce === 'function' && typeof native.verifyLaunchAnswer === 'function'
   } catch {
@@ -381,7 +382,7 @@ function storeAnnouncements(options: LaunchCheckOptions, answer: LaunchResponse)
   try {
     const list = answer.announcements
     if (list !== undefined && !Array.isArray(list)) return
-    options.native.setAnnouncements(JSON.stringify(list ?? []))
+    options.native.setAnnouncements?.(JSON.stringify(list ?? []))
     options.onAnnouncements?.()
   } catch {
     // Announcements are optional.

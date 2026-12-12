@@ -1,6 +1,6 @@
 // Generates install-report.json for the Swift and Kotlin tests. It reads the defaults (config, binary key, clock) from
 // operations.json, so it needs no new signing key and leaves the other vector files alone.
-// Run: bun packages/nitro-ui-torq/tests/vectors/generate-install-report.ts
+// Run: bun packages/torq-native-core/tests/vectors/generate-install-report.ts
 //
 // The case format is the one in generate.ts, with these steps:
 //   { op: "setInstallReport", json }              the text JavaScript gives native, stored as it is

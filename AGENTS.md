@@ -16,6 +16,9 @@ last good bundle when an update fails in its first 5 seconds.
   entry (`src/bun.ts` and the `Dockerfile`). Private; the Workers are bundled into the CLI, and the image is built from
   this folder and pushed by the owner.
 - `packages/torq-cli`: the `torq` command. Published to npm as `torq-cli`.
+- `packages/torq-native-core`: the device code both SDKs share (the Swift and Kotlin store and verification, and the
+  framework-neutral TypeScript), with its native tests and vectors. Private. Edit shared device code here, then run
+  `bun run sync-core`: the published packages hold generated copies, and CI fails when one differs.
 - `packages/nitro-ui-torq`: the Swift and Kotlin native module and `<TorqProvider>`. Published as `nitro-ui-torq`.
 - `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
 - `e2e`: the end-to-end harness. `e2e/RESULTS.md` is its latest tracked result.
@@ -30,10 +33,12 @@ bun run lint                                                 # oxlint, with type
 bun run test                                                 # unit tests; the server's run in the Workers runtime, then `bun test` for the Docker entry
 bun run --cwd packages/torq-server test:bun-target           # the same server suite on the Bun target (SQLite, a folder, in-memory limits)
 bun run --cwd packages/torq-server size                      # build both Workers; hold worker.js to its size limit
-swift test --package-path packages/nitro-ui-torq/tests/swift # iOS native store and verification
-(cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android native store and verification
+bun run sync-core --check                                    # the SDKs' copies of the core match it; `bun run sync-core` rewrites them
+swift test --package-path packages/torq-native-core/tests/swift # iOS native store and verification
+(cd packages/torq-native-core/tests/kotlin && ./gradlew test) # Android native store and verification
+(cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android load hook
 bun run smoke:pack                                           # pack both packages and install them into a fresh app
-bun run smoke:pack -- --native ios                           # also a Release build of that app (or android); after native changes
+bun run smoke:pack -- --native ios                           # also a Release build of that app (or android); after changes to nitro-ui-torq's or the core's ios and android folders
 bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
 bun run e2e --target docker                                  # the same harness against `bun dist/bun.js`, no container
 docker build --tag torq-server:ci packages/torq-server       # the image, after `bun run --cwd packages/torq-server build`; needs Docker (CI's `docker` job runs it)
