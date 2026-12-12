@@ -1460,7 +1460,11 @@ not the fallback's, so the wait does not use up the 5 seconds. Without
 what an uncaught error does. Before `markHealthy` with an update running:
 `reportFailure("js_error")`, then `reloadNow()`. Before `markHealthy` with the
 embedded bundle running: a `js_error` event, and `markHealthy` is skipped for
-this run. After the launch is healthy: a `js_error` event. It does nothing
+this run. After the launch is healthy: a `js_error` event. When an update is
+running, the error has frames in the update's own file, and `errorFrames` is on
+(the default), the reason is `js_error@<frames>` instead of `js_error`, on the
+failure and on the event after `markHealthy` (error-reports.md, E11). The
+embedded bundle sends plain reasons. It does nothing
 outside Release builds and before `TorqProvider` has installed capture. It is
 JavaScript only: no native, server or cost change.
 

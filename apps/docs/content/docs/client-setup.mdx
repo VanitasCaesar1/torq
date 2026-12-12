@@ -150,6 +150,18 @@ class AppBoundary extends React.Component<{ children: React.ReactNode }, { faile
 
 `Torq.reportError` does exactly what an uncaught error does. In the first 5 seconds of a launch that runs an update, Torq marks the update failed with `js_error` and reloads into the previous good bundle. On the embedded bundle it counts a `js_error` and skips the health mark for that run. After the launch is healthy it only counts a `js_error`. It does nothing in Debug builds, and before `TorqProvider` has started.
 
+When an update throws, Torq also records where: up to 8 bytecode offsets from the error's stack, sent in the failure's reason (`js_error@3217.3301`) inside the launch request the device already makes. No message, file name or user data leaves the device. With the source map `torq publish` stores, `torq symbolicate` turns offsets into source positions. The embedded bundle sends no offsets, because it has no map. To stop sending them in code, set `errorFrames` to `false` on the provider, in the app's next update:
+
+```tsx
+<TorqProvider errorFrames={false}>
+  <App />
+</TorqProvider>
+```
+
+The setting is read at the provider's first render. Errors are still counted as `js_error`.
+
+Offsets are diagnostics data. In the App Store privacy label, declare "Crash Data" under "Diagnostics", not linked to the user and not used for tracking. In Google Play's data safety form, declare "Crash logs" under "App info and performance", collected and not linked to a user.
+
 Report only errors that mean the bundle is broken. Do not report recoverable ones such as network errors or bad data: a failed update is never retried, so one reported error in the first 5 seconds can roll a good release back for that device.
 
 ## Build and test a Release build
