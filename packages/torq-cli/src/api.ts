@@ -41,6 +41,39 @@ import type {
 import { CliError, ConsoleUnreadableError, HttpError } from './errors'
 import { RAMPS_TOO_OLD } from './health'
 
+/** The error for a non-2xx answer. A body of the server's own JSON shape gives the code and the sentence. */
+function failure(response: Response, text: string): HttpError {
+  let detail = text.slice(0, 200)
+  let code: string | null = null
+  let sentence: string | null = null
+  try {
+    const body = JSON.parse(text) as ApiError
+    detail = `${body.error}: ${body.message}`
+    code = body.error
+    sentence = body.message
+  } catch {
+    // Not JSON; keep the raw text.
+  }
+  return new HttpError(response.status, code, `server answered ${response.status} (${detail})`, sentence)
+}
+
+/** Sends one bearer-authenticated request. A network failure is a `CliError`. */
+async function send(
+  base: string,
+  token: string,
+  doFetch: typeof fetch,
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
+  const headers = new Headers(init.headers)
+  headers.set('authorization', `Bearer ${token}`)
+  try {
+    return await doFetch(`${base}${path}`, { ...init, headers })
+  } catch (error) {
+    throw new CliError(`could not reach ${base}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 /** Sends one bearer-authenticated request and returns the parsed JSON. Failures are `CliError`s (`HttpError` for a non-2xx answer). */
 async function callServer<T>(
   base: string,
@@ -49,29 +82,9 @@ async function callServer<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const headers = new Headers(init.headers)
-  headers.set('authorization', `Bearer ${token}`)
-  let response: Response
-  try {
-    response = await doFetch(`${base}${path}`, { ...init, headers })
-  } catch (error) {
-    throw new CliError(`could not reach ${base}: ${error instanceof Error ? error.message : String(error)}`)
-  }
+  const response = await send(base, token, doFetch, path, init)
   const text = await response.text()
-  if (!response.ok) {
-    let detail = text.slice(0, 200)
-    let code: string | null = null
-    let sentence: string | null = null
-    try {
-      const body = JSON.parse(text) as ApiError
-      detail = `${body.error}: ${body.message}`
-      code = body.error
-      sentence = body.message
-    } catch {
-      // Not JSON; keep the raw text.
-    }
-    throw new HttpError(response.status, code, `server answered ${response.status} (${detail})`, sentence)
-  }
+  if (!response.ok) throw failure(response, text)
   return JSON.parse(text) as T
 }
 
@@ -103,12 +116,30 @@ export class ConsoleApi {
 
   /**
    * `PUT /v1/dash/releases/<id>/source-map?sha256=<hex of the gzip bytes>`. Publish never sends `replace=1`: a new
-   * release id has no map yet. The id need not name a release yet, because the map is stored before the release.
+   * release id has no map yet; `torq source-map upload --replace` does. The id need not name a release yet, because the
+   * map is stored before the release.
    */
-  async putSourceMap(releaseId: string, gzip: Uint8Array<ArrayBuffer>, sha256: string): Promise<PutSourceMapResponse> {
-    const path = `/v1/dash/releases/${encodeURIComponent(releaseId)}/source-map?sha256=${sha256}`
+  async putSourceMap(
+    releaseId: string,
+    gzip: Uint8Array<ArrayBuffer>,
+    sha256: string,
+    options: { replace?: boolean } = {},
+  ): Promise<PutSourceMapResponse> {
+    const replace = options.replace === true ? '&replace=1' : ''
+    const path = `/v1/dash/releases/${encodeURIComponent(releaseId)}/source-map?sha256=${sha256}${replace}`
     const init = { method: 'PUT', headers: { 'content-type': 'application/gzip' }, body: gzip }
     return callServer<PutSourceMapResponse>(this.console, this.token, this.doFetch, path, init)
+  }
+
+  /**
+   * `GET /v1/dash/releases/<id>/source-map`: the stored gzip bytes, not JSON. A release with no map is an `HttpError`
+   * with status 404 and the code `not_found`; a server with no such route answers 404 with no code.
+   */
+  async getSourceMap(releaseId: string): Promise<Uint8Array<ArrayBuffer>> {
+    const path = `/v1/dash/releases/${encodeURIComponent(releaseId)}/source-map`
+    const response = await send(this.console, this.token, this.doFetch, path, {})
+    if (!response.ok) throw failure(response, await response.text())
+    return new Uint8Array(await response.arrayBuffer())
   }
 
   /** Asks what the next run of the checks would do. Nothing is changed on the server. */

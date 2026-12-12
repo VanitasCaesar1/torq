@@ -209,6 +209,44 @@ export const COMMANDS = {
     positionals: 0,
     optionalPositionals: 1,
   },
+  symbolicate: {
+    usage:
+      'torq symbolicate (--release <id|vN> [--platform ios|android] [--channel <c>] | --map <file>) [--json] [<offset>...]',
+    summary: 'Turn bytecode offsets, or a stack from standard input, into source positions',
+    notes: [
+      "--release <id|vN>   read the release's stored source map from the console; a label such as v13 needs --platform. It needs a token that can read",
+      "--map <file>        read a local .map or .map.gz instead, with no server. With both, the map is the file; a warning says so when its bundle is not the release's",
+      '<offset>...         up to 100 bytecode offsets, the number in `(address at main.hbc:1:3217)`. Without any, a stack is read from standard input and printed back with each frame replaced by `at src/cart.ts:7:37`; other lines are unchanged',
+      'A frame with no source position prints as `at <offset> (no source position)`. Exit 0 when the map was read, even if frames did not resolve; 1 when there is no map or no access.',
+      '--json              print [{ offset, position }] instead of lines; position is { source, line, column } (column from 1) or null',
+    ],
+    options: { release: { type: 'string' }, platform, channel, map: { type: 'string' }, json: { type: 'boolean' } },
+    positionals: 0,
+    optionalPositionals: 100,
+  },
+  'source-map': {
+    usage: 'torq source-map upload --release <id|vN> [--platform ios|android] [--channel <c>] [--replace] <file>',
+    summary: "Store a release's source map",
+    notes: [
+      'Run `torq source-map <subcommand> --help` for the options.',
+      'The map is stored by `torq publish`, which keeps a copy in .torq/maps/<release id>.map.gz. Upload one that failed to store, or one rebuilt for a release.',
+    ],
+    options: {},
+    positionals: 0,
+    subcommands: {
+      upload: {
+        usage: 'torq source-map upload --release <id|vN> [--platform ios|android] [--channel <c>] [--replace] <file>',
+        summary: 'Store a .map or .map.gz for a release',
+        notes: [
+          "--release <id|vN>   the release the map belongs to; a label such as v13 needs --platform. The map's bundle hash must be the release's: a map for another bundle is refused",
+          '--replace           replace a map the release already has. Without it, a stored map stays and the command fails',
+          'It needs a token that can upload releases.',
+        ],
+        options: { release: { type: 'string' }, platform, channel, replace: { type: 'boolean' } },
+        positionals: 1,
+      },
+    },
+  },
   experiment: {
     usage: 'torq experiment <list|status|start|raise|end>',
     summary: 'Test two or three releases against each other on a share of devices',

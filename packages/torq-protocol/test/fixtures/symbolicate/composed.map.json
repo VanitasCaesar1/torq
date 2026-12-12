@@ -1,0 +1,54 @@
+{
+  "version": 3,
+  "sources": [
+    "node_modules/nitro-ui-glass/src/LiquidGlassView.ts",
+    "node_modules/nitro-ui-glass/src/LiquidGlassContainerView.ts",
+    "node_modules/nitro-ui-glass/src/isLiquidGlassSupported.ts",
+    "src/App.tsx",
+    "src/cart.ts",
+    "src/index.tsx",
+    "node_modules/nitro-ui-glass/nitrogen/generated/shared/javascript/NativeLiquidGlassView.cjs",
+    "node_modules/nitro-ui-glass/nitrogen/generated/shared/javascript/NativeLiquidGlassContainerView.cjs",
+    "node_modules/nitro-ui-glass/nitrogen/generated/shared/javascript/LiquidGlass.cjs"
+  ],
+  "names": [
+    "registerView",
+    "viewPropsSetters",
+    "NativeLiquidGlassView",
+    "processColor",
+    "NativeLiquidGlassContainerView",
+    "LiquidGlass",
+    "useColorScheme",
+    "_jsx",
+    "Image",
+    "logo",
+    "colorScheme === 'dark' ? 'white' : 'black'",
+    "Text",
+    "<Text fontSize={28} color={colorScheme === 'dark' ? 'white' : 'black'}>NitroUI</Text>",
+    "_jsxs",
+    "View",
+    "() => {\n      Linking.openURL('https://nitro-ui.com').catch(console.error)\n    }",
+    "Tab.Screen",
+    "homeIcon",
+    "NavigationContainer",
+    "Tab.Navigator",
+    "exploreIcon",
+    "createBottomTabNavigator",
+    "registerApp"
+  ],
+  "mappings": "8hCA4B+BA,SAAmE,EAC7FC,YAD6F,IAEhG,SAFgG,KAGhG,SAHgG,KAIhG,SAJgG,KAKhG,SALgG,KAMhG,SANgG,KAOhG,SAPgG,SAAtD,KAAbD,OAAlB,MAA+B,AAA6BE,kCAEvE,KAAyD,SAAd,QAAmC,EAC9E,KAA0C,WAAT,QAA6B,EAC9D,KAAgD,SAAX,QAA4B,EACjE,OAAkE,UAAqC,IAArC,GAApB,MAAyE,EACvH,OAAmD,IAAsCC,iBAAtC,GAAZ,MAA0E,EACjH,KAAyD,WAAd,QAAsC,sIClB3CH,SAAqF,EACxHC,YADwH,IAE3H,SAF2H,SAAxE,KAAbD,SAAa,AAAsCI,kCAEzF,KAA6C,SAAV,QAAuB,uHChBtBC,cAAzB,8mBCUb,sBACsBC,qGAGfC,SAAAC,SAAD,EAAcC,IAAd,IAA4B,UAA5B,IAACF,qBAC0B,WAAAG,iBAA3BH,SAACI,SAAD,gBAAAJ,MAA2BG,+CAC1BH,SAAAI,SAAD,UAAiC,SAAjC,MAACJ,gBADDK,iBAFFC,SAACC,SAAD,0BAAAD,MAEED,cAHJ,EASF,sBACsBN,mDAEF,cAAI,oBACJS,IAAR,MAGD,uDAGO,UACZR,SAACI,SAAD,UAAAJ,+DAGS,SAAgC,IAAhC,IACC,mCAGK,WAAAG,oBARjBG,SAACC,SAAD,cAEEP,SAAC,IAAD,oBAMEA,SAACI,SAAD,cAAAJ,MANF,IAAAA,MAFF,QAAAM,MAQiBH,cATnB,EALkB,AACd,iBAAQ,cAAgC,OAAM,WAAN,OAC1C,EAkBJ,4DAISM,kBAAD,UAAmC,IAAnC,IAAwD,EAAcC,IAAd,IAAxD,IAACD,iDAFJT,SAAAW,SAAD,EACEL,SAACM,SAAD,UAEEZ,SAACS,SAAD,UAAsC,IAAtC,IAA8D,EAAcI,IAAd,IAA9D,IAAAb,MAFF,QAAAM,MADF,IAACN,aADH,oJAxCUc,aAAN,IAEmB,aAAnB,MCRN,GAGM,OAAJ,IACa,kBAAb,IADkC,8BAAV,EACX,GAA4B,KAAa,KAAb,OAAN,MAGrC,AACgB,mBACP,oBAAP,kECRG,WAAL,GAA6D,IAAS,IAAT,KAC7DC,SAAY,IAAZA,SCEQ,2BAEJ,IAEa,EACf,SADe,SAAV,QACL,AACM,SAAJ,IACgB,IAAa,cAA3B,IAEK,IAAP,ICTI,2BAEJ,IAEa,EACf,SADe,SAAV,QACL,AACM,SAAJ,IACgB,IAAa,cAA3B,IAEK,IAAP,ICTI,2BAEJ,IAEa,EACf,SADe,SAAV,QACL,AACM,SAAJ,IACgB,IAAa,cAA3B,IAEK,IAAP",
+  "x_hermes_function_offsets": {
+    "0": [
+      0, 152, 156, 194, 203, 212, 248, 389, 412, 449, 472, 532, 633, 922, 958, 990, 1026, 1187, 1221, 1245, 1271, 1295,
+      1327, 1366, 1392, 1428, 1460, 1496, 1583, 1617, 1641, 1677, 1709, 1745, 1778, 1814, 1845, 1881, 1896, 1932, 2013,
+      2028, 2064, 2079, 2115, 2196, 2211, 2247, 2262, 2298, 2379, 2394, 2837, 3336, 3394, 3690, 3726, 3872, 3940, 3966,
+      4007, 4043, 4118, 4179, 4220, 4281, 4322, 4383
+    ]
+  },
+  "x_torq": {
+    "v": 1,
+    "releaseId": "00000000-0000-7000-8000-000000000000",
+    "platform": "android",
+    "bundleSha256": "a278e11306a361b4e3e4c7ae24222e0f377d4fc8d58b8be95b3856bbfafc7d17"
+  }
+}

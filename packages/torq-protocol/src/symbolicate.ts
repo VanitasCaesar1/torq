@@ -1,0 +1,105 @@
+// Turns Hermes bytecode offsets into source positions (error-reports.md, E4). It imports `@jridgewell/trace-mapping`, so
+// the package index does not re-export it: the device Worker must not bundle it. Use `torq-protocol/symbolicate`.
+import { TraceMap, decodedMappings } from '@jridgewell/trace-mapping'
+
+/** One line of a stack: its text, and the bytecode offset when it is a frame `(address at <file>:1:<offset>)`. */
+export interface StackLine {
+  text: string
+  offset?: number
+}
+
+/** A source position. `line` and `column` are 1-based, as an editor shows them. */
+export interface Position {
+  source: string
+  line: number
+  column: number
+}
+
+/** A composed map as stored: a version 3 map whose line 1 holds one segment per bytecode position. */
+export interface ComposedMap {
+  version: number
+  sources: (string | null)[]
+  names?: string[]
+  mappings: string
+  /** hermesc's `{ "0": [start offset of each function] }`. */
+  x_hermes_function_offsets?: Record<string, number[]>
+  [key: string]: unknown
+}
+
+/** `at f (address at main.hbc:1:3217)` ends a line so. Real positions, and `InternalBytecode.js`, do not match. */
+const FRAME = /\(address at (.+?):1:(\d+)\)\s*$/
+
+/**
+ * Splits a stack into lines. A line is a bytecode frame when it ends in `(address at <file>:1:<offset>)`: the format
+ * Hermes prints for bytecode with no debug info (Sentry's `rewriteframes.ts` matches it too). Every other line, among
+ * them frames with real positions and `InternalBytecode.js` frames, comes back as text alone.
+ */
+export function parseStack(text: string): StackLine[] {
+  return text.split(/\r?\n/).map((line) => {
+    const found = FRAME.exec(line)
+    if (!found || (found[1] as string).endsWith('InternalBytecode.js')) return { text: line }
+    return { text: line, offset: Number(found[2]) }
+  })
+}
+
+interface Prepared {
+  trace: TraceMap
+  /** Line 1's segments, and their columns. */
+  segments: ReturnType<typeof decodedMappings>[number]
+  columns: number[]
+  /** Ascending start offsets of the functions. */
+  starts: number[]
+}
+
+const prepared = new WeakMap<object, Prepared>()
+
+function prepare(map: ComposedMap): Prepared {
+  let found = prepared.get(map)
+  if (!found) {
+    // `x_hermes_function_offsets` is not a field `TraceMap` keeps, so it is read from the map itself.
+    const starts = [...(map.x_hermes_function_offsets?.['0'] ?? [])].sort((a, b) => a - b)
+    const trace = new TraceMap(map as ConstructorParameters<typeof TraceMap>[0])
+    const segments = decodedMappings(trace)[0] ?? []
+    found = { trace, segments, columns: segments.map((segment) => segment[0]), starts }
+    prepared.set(map, found)
+  }
+  return found
+}
+
+/** The index of the last element at or below `value`, or -1. `list` is ascending. */
+function lastAtOrBelow(list: ArrayLike<number>, value: number): number {
+  let low = 0
+  let high = list.length - 1
+  let answer = -1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if ((list[middle] as number) <= value) {
+      answer = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return answer
+}
+
+/**
+ * E4: the line-1 segment with the greatest column at or below the offset (trace-mapping's columns are 0-based, and the
+ * printed offset needs no adjustment). It has no source position when that segment has no source, when there is none,
+ * or when it starts before the frame's function: that is bundler glue, which would otherwise show the line of the
+ * function before it. Columns in the answer are 1-based.
+ */
+export function symbolicate(map: ComposedMap, offsets: readonly number[]): (Position | null)[] {
+  const { trace, segments, columns, starts } = prepare(map)
+  return offsets.map((offset) => {
+    const at = lastAtOrBelow(columns, offset)
+    const segment = segments[at]
+    if (!segment || segment.length < 4) return null
+    const [column, sourceIndex, line, sourceColumn] = segment as [number, number, number, number]
+    const start = starts[lastAtOrBelow(starts, offset)]
+    if (start !== undefined && column < start) return null
+    const source = trace.sources[sourceIndex]
+    if (source === null || source === undefined) return null
+    return { source, line: line + 1, column: sourceColumn + 1 }
+  })
+}

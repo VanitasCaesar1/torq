@@ -180,3 +180,43 @@ describe('ramp flags', () => {
     }
   })
 })
+
+describe('symbolicate and source-map', () => {
+  test('symbolicate takes a release or a map, and up to 100 offsets', () => {
+    expect(
+      parseCommand(['symbolicate', '--release', 'v13', '--platform', 'ios', '--channel', 'beta', '1', '2']),
+    ).toMatchObject({
+      command: 'symbolicate',
+      positionals: ['1', '2'],
+      values: { release: 'v13', platform: 'ios', channel: 'beta' },
+    })
+    expect(parseCommand(['symbolicate', '--map', 'a.map', '--json'])).toMatchObject({
+      values: { map: 'a.map', json: true },
+      positionals: [],
+    })
+    const offsets = Array.from({ length: 100 }, (_, i) => String(i))
+    expect(parseCommand(['symbolicate', '--map', 'a.map', ...offsets])).toMatchObject({ positionals: offsets })
+    expect(() => parseCommand(['symbolicate', '--map', 'a.map', ...offsets, '100'])).toThrow(
+      /expected 0 to 100 argument/,
+    )
+    expect(() => parseCommand(['symbolicate', '--nope'])).toThrow(CliError)
+    expect(commandHelp('symbolicate')).toContain('--map <file>')
+  })
+
+  test('source-map upload takes one file and its options, strictly', () => {
+    expect(
+      parseCommand(['source-map', 'upload', '--release', 'v13', '--platform', 'ios', '--replace', 'a.map.gz']),
+    ).toMatchObject({
+      command: 'source-map',
+      subcommand: 'upload',
+      positionals: ['a.map.gz'],
+      values: { release: 'v13', platform: 'ios', replace: true },
+    })
+    expect(() => parseCommand(['source-map', 'upload', '--release', 'v13'])).toThrow(/Usage: torq source-map upload/)
+    expect(() => parseCommand(['source-map', 'upload', 'a', 'b'])).toThrow(CliError)
+    expect(() => parseCommand(['source-map', 'upload', '--force', 'a'])).toThrow(CliError)
+    expect(() => parseCommand(['source-map', 'nope'])).toThrow(/unknown subcommand "nope"/)
+    expect(parseCommand(['source-map', '--help'])).toMatchObject({ subcommand: null, help: true })
+    expect(commandHelp('source-map', 'upload')).toContain('--replace')
+  })
+})
