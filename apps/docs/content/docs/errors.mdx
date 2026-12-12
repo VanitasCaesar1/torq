@@ -62,6 +62,29 @@ A map you do not store cannot be rebuilt later: the bytecode of a release is fix
 
 `.torq/` is ignored by git. The folder holds maps only; your keys are in other files of `.torq/`, so upload this folder, not `.torq/` itself.
 
+## Symbolicate a stack
+
+`torq symbolicate` turns the offsets of a stack back into files and lines. It reads the release's stored map from your console, or a local file, and sends nothing else anywhere:
+
+```sh
+pbpaste | bunx torq symbolicate --release v13 --platform ios
+```
+
+```text
+Error: empty cart
+    at src/cart.ts:7:37
+    at src/cart.ts:12:17
+    at src/index.tsx:5:62
+```
+
+Each line that ends in `(address at main.hbc:1:<offset>)` is a bytecode frame and is replaced; every other line comes back unchanged. Columns count from 1, as an editor shows them.
+
+- A frame that the map cannot place prints as `at 4037 (no source position)`. That is code the bundler wrote (the glue between modules) or code of the native framework, which has no file of yours. The CLI says so instead of showing the line of the function before it.
+- The offsets can be arguments instead: `torq symbolicate --release v13 --platform ios 3930 3978`.
+- `--map .torq/maps/<release id>.map.gz` uses the map `torq publish` kept, with no server. If you also name `--release`, the CLI checks that the file belongs to that release's bundle and warns when it does not.
+
+If a release has no map because its upload failed, store the kept file with `torq source-map upload --release <id> .torq/maps/<id>.map.gz`. The command refuses a map built for another bundle, and refuses to overwrite a stored map unless you add `--replace`.
+
 ## Choosing a mode
 
 | Flag | Effect |
