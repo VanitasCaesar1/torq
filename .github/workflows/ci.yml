@@ -94,6 +94,9 @@ jobs:
               - 'packages/react-native-torq/nitrogen/**'
               - 'packages/react-native-torq/nitro.json'
               - 'packages/react-native-torq/package.json'
+              - 'packages/react-native-torq/plugin/**'
+              - 'packages/react-native-torq/app.plugin.js'
+              - 'packages/react-native-torq/build.ts'
               - 'packages/torq-cli/src/bundle/**'
               - 'packages/torq-cli/src/artifact/**'
               - 'scripts/pack-smoke.ts'
@@ -303,6 +306,12 @@ jobs:
       # A Release build of a React Native app with `react-native-torq`: the first compile of its generated Nitro code.
       - run: bun run smoke:pack -- --no-pack --framework react-native --work "$RUNNER_TEMP/torq-native-rn" --native ${{ matrix.platform }}
         if: matrix.platform == 'android'
+      # The Expo config plugin: Expo 58 prebuilds twice (the second run must change nothing), then Expo 59 does the same
+      # and builds the Release APK of what prebuild wrote. Expo 58's native build is not run, to keep this job short.
+      - run: |
+          bun run smoke:pack -- --no-pack --framework react-native --expo 58 --work "$RUNNER_TEMP/torq-native-rn-expo58"
+          bun run smoke:pack -- --no-pack --framework react-native --expo 59 --work "$RUNNER_TEMP/torq-native-rn-expo59" --native android
+        if: matrix.platform == 'android'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -310,6 +319,8 @@ jobs:
           path: |
             ${{ runner.temp }}/torq-native/logs
             ${{ runner.temp }}/torq-native-rn/logs
+            ${{ runner.temp }}/torq-native-rn-expo58/logs
+            ${{ runner.temp }}/torq-native-rn-expo59/logs
   macos:
     runs-on: macos-latest
     steps:
