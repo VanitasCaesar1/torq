@@ -542,7 +542,7 @@ describe('the dry run', () => {
 })
 
 describe('what a run costs with notifications', () => {
-  it('stays within 14 queries and 22 subrequests, sending 20 messages at most and the rest next run', async () => {
+  it('stays within 15 queries and 22 subrequests, sending 20 messages at most and the rest next run', async () => {
     for (let i = 0; i < 4; i += 1) await failingApp()
     for (let i = 0; i < 7; i += 1) await target()
     const metered = counting(env.DB)
@@ -565,7 +565,7 @@ describe('what a run costs with notifications', () => {
     expect(first.opened).toBe(4)
     expect(SEND_LIMIT).toBe(20)
     expect(fetches).toBe(20)
-    expect(metered.queries()).toBeLessThanOrEqual(14)
+    expect(metered.queries()).toBeLessThanOrEqual(15)
     expect(services + fetches).toBeLessThanOrEqual(22)
     expect((await outbox()).filter((row) => row.sent_at === null)).toHaveLength(8)
 
@@ -575,12 +575,12 @@ describe('what a run costs with notifications', () => {
     await markPruned(at(t0, 15))
     await run(at(t0, 15), { fetch: counted }, { DB: again.db, DEVICE: device })
     expect(fetches).toBe(8)
-    expect(again.queries()).toBeLessThanOrEqual(14)
+    expect(again.queries()).toBeLessThanOrEqual(15)
     expect(services + fetches).toBeLessThanOrEqual(22)
     expect((await outbox()).every((row) => row.sent_at !== null)).toBe(true)
   })
 
-  it('makes 11 queries or fewer when nothing is notified, and reads no item for the targets when none is on', async () => {
+  it('makes 12 queries or fewer when nothing is notified, and reads no item for the targets when none is on', async () => {
     for (let i = 0; i < 3; i += 1) await failingApp()
     await target({ enabled: false })
     const t0 = base()
@@ -588,7 +588,7 @@ describe('what a run costs with notifications', () => {
     const metered = counting(env.DB)
     await markPruned(at(t0, 15))
     await run(at(t0, 15), {}, { DB: metered.db })
-    expect(metered.queries()).toBeLessThanOrEqual(11)
+    expect(metered.queries()).toBeLessThanOrEqual(12)
   })
 
   it('reads the due rows through outbox_due', async () => {

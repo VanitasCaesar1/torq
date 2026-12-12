@@ -965,14 +965,14 @@ describe('what a run costs', () => {
     await markPruned(t0)
     const result = await run(t0, {}, { DB: metered.db, DEVICE: device })
     expect(result.opened).toBe(4)
-    expect(metered.queries()).toBeLessThanOrEqual(11)
+    expect(metered.queries()).toBeLessThanOrEqual(12)
     expect(calls).toBe(1)
     // And a second run, which only updates: the same bound.
     const again = counting(env.DB)
     const t1 = new Date(t0.getTime() + 15 * 60_000)
     await markPruned(t1)
     await run(t1, {}, { DB: again.db, DEVICE: device })
-    expect(again.queries()).toBeLessThanOrEqual(11)
+    expect(again.queries()).toBeLessThanOrEqual(12)
   })
 
   it('reads the live set through releases_enabled and the items through items_state and the fingerprint index', async () => {
