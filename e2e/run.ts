@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import {
   experimentDraw,
   generateKeyPair,
+  hermesVersion,
   inExperiment,
   inRollout,
   signLaunchAnswer,
@@ -41,7 +42,7 @@ import {
   sleep,
   utcToday,
 } from './lib/util'
-import { adminJson, bundleOf, CliWorld, hermesVersionOf, SyntheticWorld, type Platform, type World } from './lib/world'
+import { adminJson, bundleOf, CliWorld, SyntheticWorld, type Platform, type World } from './lib/world'
 
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7)
 /** Also copy the results into the tracked e2e/RESULTS.md (otherwise they go only to the work directory). */
@@ -266,7 +267,7 @@ async function platformFlow(platform: Platform): Promise<void> {
     r1 = await world.publish(platform, { message: 'e2e r1' })
     const release = (await world.releases(platform)).find((r) => r.id === r1) as Release
     // The store learns the embedded bytecode version when the process starts, so restart the app once.
-    d.options.hermesVersion = hermesVersionOf(await bundleOf(server, release))
+    d.options.hermesVersion = hermesVersion(await bundleOf(server, release))
     await d.coldLaunch({ check: false })
     const actions = await d.foreground()
     assertEqual(actions, ['update'], 'actions')
@@ -434,8 +435,8 @@ async function updateControlScenario(platform: Platform): Promise<void> {
   const message = 'e2e update control'
   const id = await world.publish(platform, { message })
   const release = (await world.releases(platform)).find((r) => r.id === id) as Release
-  const hermesVersion = hermesVersionOf(await bundleOf(server, release))
-  const d = newDevice(platform, 'control', { hermesVersion })
+  const version = hermesVersion(await bundleOf(server, release))
+  const d = newDevice(platform, 'control', { hermesVersion: version })
   let first: { result: CheckResult; actions: string[] } | undefined
   let requests = 0
   d.onRequest = () => requests++
@@ -670,8 +671,8 @@ async function installReportScenario(platform: Platform): Promise<void> {
   section(`${platform} install reports`)
   const bad = await world.publish(platform, { message: 'e2e install report: damaged bundle' })
   const release = (await world.releases(platform)).find((r) => r.id === bad) as Release
-  const hermesVersion = hermesVersionOf(await bundleOf(server, release))
-  const d = newDevice(platform, 'reports', { hermesVersion })
+  const version = hermesVersion(await bundleOf(server, release))
+  const d = newDevice(platform, 'reports', { hermesVersion: version })
   const damaged = (bytes: Uint8Array) => {
     const copy = bytes.slice()
     copy[copy.length - 5] = (copy[copy.length - 5] as number) ^ 0xff
@@ -719,7 +720,7 @@ async function installReportScenario(platform: Platform): Promise<void> {
   })
 
   await check('a binary without the native methods keeps the report until the next restart', async () => {
-    const old = newDevice(platform, 'reports-old', { hermesVersion, v1Native: true, signedAnswers: false })
+    const old = newDevice(platform, 'reports-old', { hermesVersion: version, v1Native: true, signedAnswers: false })
     await old.coldLaunch({ check: false })
     old.tamperBundle = damaged
     const id = await world.publish(platform, { message: 'e2e install report: old binary' })
@@ -743,9 +744,9 @@ async function signedAnswersScenario(platform: Platform): Promise<void> {
   section(`${platform} signed launch answers (${KIND[platform]} store, real server signatures, a man in the middle)`)
   const rs = await world.publish(platform, { message: 'e2e signed answers' })
   const release = (await world.releases(platform)).find((r) => r.id === rs) as Release
-  const hermesVersion = hermesVersionOf(await bundleOf(server, release))
+  const version = hermesVersion(await bundleOf(server, release))
   const phone = (name: string, patch: Partial<DeviceOptions> = {}) =>
-    newDevice(platform, name, { hermesVersion, signedAnswers: true, minStatementSeq: 0, ...patch })
+    newDevice(platform, name, { hermesVersion: version, signedAnswers: true, minStatementSeq: 0, ...patch })
   const statementSeq = async (appId: string) =>
     (
       await adminJson<{ statements: { appId: string; seq: number }[] }>(server, '/v1/admin/server-statements')
@@ -997,8 +998,8 @@ async function rotationScenario(cli: CliWorld): Promise<void> {
       const yRelease = await y.publish(platform, { message: 'e2e rotation y' })
       const xBundle = await bundleOf(server, (await world.releases(platform)).find((r) => r.id === xRelease) as Release)
       const yBundle = await bundleOf(server, (await y.releases(platform)).find((r) => r.id === yRelease) as Release)
-      x.options.hermesVersion = hermesVersionOf(xBundle)
-      yDevice.options.hermesVersion = hermesVersionOf(yBundle)
+      x.options.hermesVersion = hermesVersion(xBundle)
+      yDevice.options.hermesVersion = hermesVersion(yBundle)
       // The store learns the embedded bytecode version when the process starts, so restart the app once.
       await x.coldLaunch({ check: false })
       await yDevice.coldLaunch({ check: false })
@@ -1896,7 +1897,7 @@ async function verifyMatrix(): Promise<void> {
     for (const platform of platforms) {
       const release = (await world.releases(platform))[0] as Release
       const bundle = await bundleOf(server, release)
-      const version = hermesVersionOf(bundle)
+      const version = hermesVersion(bundle)
       const [keyId, spki] = (world.publicKeys[0] as string).split(':') as [string, string]
       const stage = async (
         label: string,
@@ -2006,7 +2007,7 @@ async function verifyMatrix(): Promise<void> {
       await stage('bundle truncated', 'hash', { bundle: bundle.subarray(0, bundle.length - 1) })
       await stage('bundle extended', 'hash', { bundle: new Uint8Array([...bundle, 0]) })
       await stage('bundle empty', 'hash', { bundle: new Uint8Array(0) })
-      await stage('embedded bytecode version differs', 'bytecode', { version: version + 1 })
+      await stage('embedded bytecode version differs', 'bytecode', { version: version! + 1 })
       await stage('embedded bytecode version unknown', 'bytecode', { version: null })
       await stage('device framework id differs', 'incompatible', { fw: 'e'.repeat(64) })
       await stage('device config is another app', 'incompatible', { config: { appId: 'someone-else' } })
