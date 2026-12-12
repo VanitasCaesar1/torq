@@ -81,6 +81,10 @@ export async function errorsServerProblem(ctx: Pick<Context, 'fetch'>, server: s
   return schema < ERRORS_SCHEMA ? errorsTooOld(schema) : null
 }
 
+/** What `torq insights` prints in place of a release's errors when the server is older than error groups. */
+export const errorsReadTooOld = (schema: number | null): string =>
+  `Errors not shown: this server${schema === null ? '' : ` (schema ${schema})`} is too old for error groups. Run \`torq deploy\` to upgrade it.`
+
 /** Stops, before anything is uploaded, when a bundle that reports error frames meets a server older than error groups. */
 export async function refuseOldErrorsServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
   const problem = await errorsServerProblem(ctx, server)

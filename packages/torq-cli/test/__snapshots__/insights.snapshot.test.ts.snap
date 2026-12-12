@@ -715,3 +715,166 @@ exports[`--json output carries the label on every row, and the release summaries
   ]
 }"
 `;
+
+exports[`top errors with a map 1`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+Top errors for r2 (3 of 4 groups)
+reports  failed  first day   last day    top frame
+214      41      2026-12-02  2026-12-03  src/cart.ts:7:37
+25-30    2       2026-12-03  2026-12-03  offset 4037 (no source position)
+9        0       2026-12-02  2026-12-03  src/cart.ts:12:17
+1 more: add --errors to list every group."
+`;
+
+exports[`--errors lists every group with its symbolicated sample 1`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+Errors for r2 (4 groups)
+
+214 reports, 41 failed, 2026-12-02 to 2026-12-03
+  at src/cart.ts:7:37
+  at src/cart.ts:12:17
+  at src/index.tsx:5:62
+  at 434 (no source position)
+
+25 to 30 reports, 2 failed, 2026-12-03
+  at 4037 (no source position)
+  at 916 (no source position)
+
+9 reports, 0 failed, 2026-12-02 to 2026-12-03
+  at src/cart.ts:12:17
+
+2 reports, 0 failed, 2026-12-02 to 2026-12-03
+  at 434 (no source position)"
+`;
+
+exports[`top errors without a map show offsets and how to store one 1`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+Top errors for r2 (3 of 4 groups)
+reports  failed  first day   last day    top frame
+214      41      2026-12-02  2026-12-03  offset 3930
+25-30    2       2026-12-03  2026-12-03  offset 4037
+9        0       2026-12-02  2026-12-03  offset 3978
+1 more: add --errors to list every group.
+No source map is stored for r2, so frames are bytecode offsets. Store one with \`torq source-map upload --release r2 <file>\`."
+`;
+
+exports[`top errors without a map show offsets and how to store one 2`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+Errors for r2 (4 groups)
+
+214 reports, 41 failed, 2026-12-02 to 2026-12-03
+  at 3930
+  at 3978
+  at 4093
+  at 434
+
+25 to 30 reports, 2 failed, 2026-12-03
+  at 4037
+  at 916
+
+9 reports, 0 failed, 2026-12-02 to 2026-12-03
+  at 3978
+
+2 reports, 0 failed, 2026-12-02 to 2026-12-03
+  at 434
+No source map is stored for r2, so frames are bytecode offsets. Store one with \`torq source-map upload --release r2 <file>\`."
+`;
+
+exports[`a release with no groups says so 1`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+No errors reported for r2."
+`;
+
+exports[`without console in torq.json, the numbers print and one line says why the errors are missing 1`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+Errors not shown: torq.json has no console. Run \`torq deploy\` first."
+`;
+
+exports[`a server older than error groups says so 1`] = `
+"r2
+day         downloaded  applied  active  failed  js_error  failure reasons
+2026-12-04  0           0        9       0       0
+2026-12-03  0           20       44      0       0
+2026-12-02  25          50       31      21      0         load_error:3 not_marked:6 incompatible:12
+2026-12-01  40          0        0       0       0
+failure rate: 11.4% (failed excluding incompatible / (applied + failed excluding incompatible))
+incompatible: 12
+not yet run (approx., upper bound): 0
+adoption on 2026-12-03 (latest complete UTC day): 44.0%
+active: 84 device-days
+warning: Many launches ended before the 5 s health check with no JavaScript error caught. Either the update crashes early (a top-level module error, an evaluate error, a native crash) or TorqProvider isn't running. Check hook_not_run and test the release on a device before raising the rollout. hook_not_run on embedded: 7.
+
+Errors not shown: this server (schema 15) is too old for error groups. Run \`torq deploy\` to upgrade it."
+`;
