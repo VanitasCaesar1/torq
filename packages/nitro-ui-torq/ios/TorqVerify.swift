@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/ios/TorqVerify.swift. Edit it there.
 import CryptoKit
 import Foundation
 import Security

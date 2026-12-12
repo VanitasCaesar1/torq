@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/android/TorqConfig.kt. Edit it there.
 package com.margelo.nitro.torq
 
 import android.content.Context

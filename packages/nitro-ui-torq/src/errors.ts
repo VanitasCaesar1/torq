@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/js/errors.ts. Edit it there.
 export type ErrorSink = (error: unknown) => void
 
 type Callback = (...args: any[]) => void

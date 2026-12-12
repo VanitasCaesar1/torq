@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/ios/TorqStore.swift. Edit it there.
 import Foundation
 
 struct TorqEnvironment {

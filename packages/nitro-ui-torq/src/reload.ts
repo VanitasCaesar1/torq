@@ -1,14 +1,6 @@
+// Generated from packages/torq-native-core/js/reload.ts. Edit it there.
 import type { HealthGate } from './launch'
-import { nitroProxy } from './proxy'
 import type { TorqState } from './types'
-
-/**
- * Reloads the JavaScript runtime now, so a staged update (or a rollback) loads without a cold launch. The health gate
- * calls this one: it already knows the running bundle's health. App code gets `createReload` instead.
- */
-export function reloadNow(): void {
-  nitroProxy().getHybridClass('renderer.Application').reloadRuntime()
-}
 
 export interface ReloadDeps {
   /** Native `getState()`: JSON. */

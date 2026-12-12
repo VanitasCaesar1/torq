@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { installErrorCapture } from '../src/errors'
+import { installErrorCapture } from './errors'
 import {
   createHealthGate,
   failedUpdateIdsFor,
@@ -8,8 +8,8 @@ import {
   REJECTED_WINDOW_MS,
   runLaunchCheck,
   type LaunchCheckOptions,
-} from '../src/launch'
-import { reportError, setReportSink } from '../src/report'
+} from './launch'
+import { reportError, setReportSink } from './report'
 import {
   FRAMEWORK_ID,
   bundle,

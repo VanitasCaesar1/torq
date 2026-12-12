@@ -1,6 +1,6 @@
 // Generates feedback.json for the Swift and Kotlin tests. It reads the defaults (config, binary key, clock) from
 // operations.json, so it needs no new signing key and leaves the other vector files alone.
-// Run: bun packages/nitro-ui-torq/tests/vectors/generate-feedback.ts
+// Run: bun packages/torq-native-core/tests/vectors/generate-feedback.ts
 //
 // The case format is the one in generate.ts, with these additions:
 //   case.feedbackFiles:  { "<path under the store's directory>": "<text>" } written before the steps

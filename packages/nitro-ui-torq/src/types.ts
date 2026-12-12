@@ -1,31 +1,22 @@
-import type { Torq } from './Torq.nitro'
-
-/** The native module, passed in so the logic can run against a fake. */
-export type TorqNative = Pick<
-  typeof Torq,
-  | 'getState'
-  | 'markHealthy'
-  | 'reportFailure'
-  | 'rejectUpdate'
-  | 'reportEvent'
-  | 'dropEvents'
-  | 'stageUpdate'
-  | 'resetToEmbedded'
-  | 'hasFont'
-  | 'getAnnouncements'
-  | 'setAnnouncements'
-  | 'dismissAnnouncement'
-  | 'getDeviceInfo'
-  | 'captureScreenshot'
-  | 'queueFeedback'
-  | 'getQueuedFeedback'
-  | 'dropQueuedFeedback'
-  | 'readQueuedScreenshot'
-  | 'getSentFeedback'
-  | 'recordFeedbackReplies'
-> &
-  /** Protocol v2. A binary built with an older SDK has neither, so they are optional (see `runLaunchCheck`). */
-  Partial<Pick<typeof Torq, 'newLaunchNonce' | 'verifyLaunchAnswer' | 'setInstallReport' | 'getInstallReport'>>
+// Generated from packages/torq-native-core/js/types.ts. Edit it there.
+/** The store methods the shared launch code calls. Each SDK's native module satisfies it. */
+export interface TorqLaunchNative {
+  getState(): string
+  markHealthy(ranUpdateId: string | undefined, frameworkId: string): void
+  reportFailure(reason: string): void
+  rejectUpdate(manifest: string, reason: string): void
+  reportEvent(eventJson: string): void
+  dropEvents(idsJson: string): void
+  stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer, frameworkId: string): string
+  resetToEmbedded(): void
+  /** NitroUI only: React Native v1 has no announcements. */
+  setAnnouncements?(json: string): void
+  /** Protocol v2. A binary built with an older SDK has none of these (see `runLaunchCheck`). */
+  newLaunchNonce?(): string
+  verifyLaunchAnswer?(requestBody: string, status: number, responseBody: string): string
+  setInstallReport?(json: string): void
+  getInstallReport?(): string
+}
 
 /**
  * Why an install ended. `network`, `invalid`, `incompatible`, `signature`, `hash`, `bytecode` and `failed_before` are the
