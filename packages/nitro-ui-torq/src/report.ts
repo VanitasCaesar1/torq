@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/js/report.ts. Edit it there.
 import type { ErrorSink } from './errors'
 
 let sink: ErrorSink | null = null

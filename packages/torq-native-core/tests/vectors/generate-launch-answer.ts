@@ -1,7 +1,7 @@
 // Generates launch-answer.json for the Swift and Kotlin tests: what the device does with a launch answer's check result
 // (protocol-v2.md, "Device"). The check itself is tested with torq-protocol/test/vectors/launch.json. Signatures are
 // randomized, so run this once and commit the JSON. The keys in the file are throwaway test keys.
-// Run: bun packages/nitro-ui-torq/tests/vectors/generate-launch-answer.ts
+// Run: bun packages/torq-native-core/tests/vectors/generate-launch-answer.ts
 //
 // The case format is the one in generate.ts, with these differences:
 //   defaults.config and a case's `config` (merged over the defaults) may carry `signedAnswers` and `minStatementSeq`.

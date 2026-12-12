@@ -101,6 +101,15 @@
         "vite": "8.4.1",
       },
     },
+    "packages/torq-native-core": {
+      "name": "torq-native-core",
+      "version": "0.4.1",
+      "devDependencies": {
+        "@types/react": "19.2.2",
+        "react": "19.2.0",
+        "torq-protocol": "workspace:*",
+      },
+    },
     "packages/torq-protocol": {
       "name": "torq-protocol",
       "version": "0.4.1",
@@ -1288,6 +1297,8 @@
     "torq-docs": ["torq-docs@workspace:apps/docs"],
 
     "torq-e2e": ["torq-e2e@workspace:e2e"],
+
+    "torq-native-core": ["torq-native-core@workspace:packages/torq-native-core"],
 
     "torq-protocol": ["torq-protocol@workspace:packages/torq-protocol"],
 

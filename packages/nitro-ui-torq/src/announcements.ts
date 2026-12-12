@@ -1,4 +1,5 @@
-import type { Announcement, TorqNative } from './types'
+import type { Announcement } from './types'
+import type { TorqNative } from './nitroNative'
 
 type AnnouncementNative = Pick<TorqNative, 'getAnnouncements' | 'dismissAnnouncement'>
 

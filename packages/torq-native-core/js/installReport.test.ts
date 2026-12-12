@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { readInstallReport, resetInstallReportMemory, writeInstallReport } from '../src/installReport'
-import { runLaunchCheck } from '../src/launch'
-import { createUpdateStore } from '../src/updateStore'
-import type { InstallReport } from '../src/types'
+import { readInstallReport, resetInstallReportMemory, writeInstallReport } from './installReport'
+import { runLaunchCheck } from './launch'
+import { createUpdateStore } from './updateStore'
+import type { InstallReport } from './types'
 import {
   FRAMEWORK_ID,
   bundle,

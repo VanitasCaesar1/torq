@@ -1,5 +1,5 @@
 // Generates begin-launch.json, operations.json and stage-update.json for the Swift and Kotlin tests.
-// Run: bun packages/nitro-ui-torq/tests/vectors/generate.ts
+// Run: bun packages/torq-native-core/tests/vectors/generate.ts
 //
 // Case format (all three files):
 //   defaults: config, binaryKey, today, nowMs (epoch ms), embeddedBytecodeVersion, fonts

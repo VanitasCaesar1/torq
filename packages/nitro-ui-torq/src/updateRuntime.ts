@@ -1,12 +1,15 @@
 import { announcementStore } from './useTorqAnnouncements'
-import { runLaunchCheck, type LaunchCheckOptions } from './launch'
+import { bundleFileOf } from './errorFrames'
+import { installErrorCapture } from './errors'
+import { createTorqCore } from './core'
+import { flushFeedbackAtLaunch } from './feedbackRuntime'
 import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
-import { createReload, reloadNow } from './reload'
-import { createUpdateStore, type CheckResult, type UpdateStore } from './updateStore'
+import type { TorqRuntime } from './runtime'
+import { feedbackRepliesStore } from './useTorqFeedbackReplies'
 
-// The runtime singletons of the update logic. `updateStore.ts` and `reload.ts` stay pure; this file wires them to the
-// native module. `TorqProvider`, `useTorq` and `index` import it, and it imports none of them.
+// NitroUI's `TorqRuntime`, and the one core of this JavaScript runtime. `TorqProvider`, `useTorq` and `index` import
+// it, and it imports none of them.
 
 export function isRelease(): boolean {
   return (globalThis as any).NitroModulesProxy?.buildType === 'release'
@@ -16,49 +19,41 @@ export function frameworkId(): string {
   return globalThis.__nitroUIFramework?.id ?? ''
 }
 
-/** What a launch check runs on in the app: the native module, the runtime's `fetch` and the class registry. */
-export function launchOptions(): LaunchCheckOptions {
-  return {
-    native,
-    fetch: (url, init) => fetch(url, init),
-    frameworkId: frameworkId(),
-    hasHybridClass: (key) => nitroProxy().hasHybridClass(key),
-    hasImage: (name) => nitroProxy().getHybridClass('renderer.ImageFactory').hasResource(name),
-    onAnnouncements: () => announcementStore().refresh(),
+/**
+ * Reloads the JavaScript runtime now, so a staged update (or a rollback) loads without a cold launch. The health gate
+ * calls this one: it already knows the running bundle's health. App code gets `Torq.reload()` instead.
+ */
+export function reloadNow(): void {
+  nitroProxy().getHybridClass('renderer.Application').reloadRuntime()
+}
+
+/** After the update check: reports that were waiting go out, and replies to open reports are read. Apart from updates. */
+async function afterLaunchCheck(): Promise<void> {
+  try {
+    await flushFeedbackAtLaunch()
+    await feedbackRepliesStore().refreshDue()
+  } catch {
+    // Feedback is optional.
   }
 }
 
-let store: UpdateStore | undefined
-let restart: (() => void) | undefined
-
-/** `Torq.reload()`: see `createReload`. */
-export function reload(): void {
-  restart ??= createReload({
-    getState: () => native.getState(),
-    runningUpdateId: globalThis.__torqUpdateId,
-    getGate: () => updateStore().getGate(),
-    reloadNow,
-  })
-  restart()
+const runtime: TorqRuntime = {
+  framework: 'nitro-ui',
+  native,
+  isRelease,
+  frameworkId,
+  // What a launch check runs on in the app: the runtime's `fetch` and the class registry.
+  launchOptions: () => ({
+    fetch: (url, init) => fetch(url, init),
+    hasHybridClass: (key) => nitroProxy().hasHybridClass(key),
+    hasImage: (name) => nitroProxy().getHybridClass('renderer.ImageFactory').hasResource(name),
+    onAnnouncements: () => announcementStore().refresh(),
+  }),
+  reloadNow,
+  installErrorCapture,
+  afterLaunchCheck,
+  errorFrames: true,
+  bundleFile: () => bundleFileOf(new Error().stack),
 }
 
-/** The one update store of this JavaScript runtime. */
-export function updateStore(): UpdateStore {
-  return (store ??= createUpdateStore({
-    native,
-    now: Date.now,
-    runningUpdateId: globalThis.__torqUpdateId,
-    runLaunchCheck: () => runLaunchCheck(launchOptions()),
-    reload,
-  }))
-}
-
-/** `Torq.checkForUpdate()`. */
-export function checkForUpdate(): Promise<CheckResult> {
-  return isRelease() ? updateStore().check() : Promise.resolve({ status: 'error', reason: 'unavailable' })
-}
-
-/** `Torq.applyUpdate()`. */
-export function applyUpdate(): boolean {
-  return isRelease() && updateStore().applyUpdate()
-}
+export const { updateStore, checkForUpdate, applyUpdate, reload, TorqProvider, useTorq } = createTorqCore(runtime)
