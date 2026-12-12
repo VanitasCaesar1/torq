@@ -146,6 +146,68 @@ describe('torq checks', () => {
     )
   })
 
+  test('prints the planned ramp changes after the five lists', async () => {
+    const planned = (
+      label: number,
+      platform: 'ios' | 'android',
+      change: ChecksDryRunResponse['ramps'][number]['change'],
+      over: Partial<ChecksDryRunResponse['ramps'][number]> = {},
+    ): ChecksDryRunResponse['ramps'][number] => ({
+      appId: 'myapp',
+      releaseId: `r${label}`,
+      label,
+      platform,
+      channel: 'production',
+      change,
+      fromPercent: 5,
+      toPercent: null,
+      reason: null,
+      endReason: null,
+      ...over,
+    })
+    answer = () =>
+      Response.json({
+        ...plan,
+        opened: [],
+        resolved: [],
+        paused: [],
+        skipped: 0,
+        ramps: [
+          planned(14, 'ios', 'advance', { toPercent: 25 }),
+          planned(15, 'ios', 'hold', { reason: 'failure_rate' }),
+          planned(8, 'android', 'wait', { reason: 'sample' }),
+          planned(9, 'android', 'done', { fromPercent: 25, toPercent: 100 }),
+          planned(10, 'android', 'end', { endReason: 'stopped' }),
+          planned(11, 'ios', 'move', { toPercent: 25 }),
+          planned(12, 'ios', 'refresh', { reason: 'failure_rate' }),
+        ],
+      })
+    const result = await run(['checks', 'run', '--dry-run'])
+    expect(result.out).toBe(
+      [
+        'Dry run: nothing was changed.',
+        '',
+        'Would open: none',
+        'Would update: none',
+        'Would resolve: none',
+        'Would pause: none',
+        'Would send: none',
+        'Would change ramps (6):',
+        '  ios v14: would move to 25%',
+        '  ios v15: would hold at 5% (failure_rate)',
+        '  android v8: waits (sample)',
+        '  android v9: would move to 100% and finish the ramp',
+        '  android v10: would end the ramp (stopped)',
+        '  ios v11: would move to the step at 25% after a raise by hand',
+      ].join('\n'),
+    )
+    // A server older than ramps sends no list, and a run with none prints nothing about ramps.
+    answer = () => Response.json({ ...plan, ramps: undefined })
+    expect((await run(['checks', 'run', '--dry-run'])).out).not.toContain('ramps')
+    answer = () => Response.json(plan)
+    expect((await run(['checks', 'run', '--dry-run'])).out).not.toContain('ramps')
+  })
+
   test('uses a personal token before the admin token, as every console command does', async () => {
     calls = []
     await run(['checks', 'run', '--dry-run'], { TORQ_TOKEN: PERSONAL })

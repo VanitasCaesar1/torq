@@ -24,6 +24,12 @@ import type {
   MeResponse,
   PatchReleaseRequest,
   Platform,
+  PutRampRequest,
+  PutRampResponse,
+  RampsResponse,
+  CancelRampResponse,
+  ResumeRampResponse,
+  ReleaseResponse,
   Release,
   RegisterBinaryRequest,
   RegisterBinaryResponse,
@@ -32,6 +38,7 @@ import type {
   StartExperimentResponse,
 } from 'torq-protocol'
 import { CliError, ConsoleUnreadableError, HttpError } from './errors'
+import { RAMPS_TOO_OLD } from './health'
 
 /** Sends one bearer-authenticated request and returns the parsed JSON. Failures are `CliError`s (`HttpError` for a non-2xx answer). */
 async function callServer<T>(
@@ -53,14 +60,16 @@ async function callServer<T>(
   if (!response.ok) {
     let detail = text.slice(0, 200)
     let code: string | null = null
+    let sentence: string | null = null
     try {
       const body = JSON.parse(text) as ApiError
       detail = `${body.error}: ${body.message}`
       code = body.error
+      sentence = body.message
     } catch {
       // Not JSON; keep the raw text.
     }
-    throw new HttpError(response.status, code, `server answered ${response.status} (${detail})`)
+    throw new HttpError(response.status, code, `server answered ${response.status} (${detail})`, sentence)
   }
   return JSON.parse(text) as T
 }
@@ -252,6 +261,69 @@ export class BinariesApi {
       throw error
     }
     return Array.isArray(body?.frameworks) ? body.frameworks : null
+  }
+}
+
+/** The ramp routes, on the same console. A route the console does not have is a console older than ramps. */
+export class RampApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    try {
+      return await callServer<T>(this.console, this.token, this.doFetch, path, init)
+    } catch (error) {
+      // "no such release" is a 404 too: then the release is missing, not the route.
+      if (
+        error instanceof HttpError &&
+        error.status === 404 &&
+        (error.code === null || error.detail === 'no such route')
+      ) {
+        throw new CliError(RAMPS_TOO_OLD)
+      }
+      throw error
+    }
+  }
+
+  private json(method: string, body: unknown): RequestInit {
+    return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+  }
+
+  /** The current ramps on the channel (one framework id with `frameworkId`), and the ramps of the listed releases. */
+  ramps(query: {
+    appId: string
+    platform: Platform
+    channel: string
+    frameworkId?: string
+    releases?: string[]
+  }): Promise<RampsResponse> {
+    const params = new URLSearchParams({ appId: query.appId, platform: query.platform, channel: query.channel })
+    if (query.frameworkId !== undefined) params.set('frameworkId', query.frameworkId)
+    if (query.releases !== undefined) params.set('releases', query.releases.join(','))
+    return this.call<RampsResponse>(`/v1/dash/ramps?${params}`)
+  }
+
+  /** The release as the console shows it, with its ramp. */
+  release(id: string): Promise<ReleaseResponse> {
+    return this.call<ReleaseResponse>(`/v1/dash/releases/${encodeURIComponent(id)}`)
+  }
+
+  /** Starts a ramp, or edits the active one. */
+  put(id: string, request: PutRampRequest): Promise<PutRampResponse> {
+    return this.call<PutRampResponse>(`/v1/dash/releases/${encodeURIComponent(id)}/ramp`, this.json('PUT', request))
+  }
+
+  cancel(id: string): Promise<CancelRampResponse> {
+    return this.call<CancelRampResponse>(`/v1/dash/releases/${encodeURIComponent(id)}/ramp`, { method: 'DELETE' })
+  }
+
+  resume(id: string): Promise<ResumeRampResponse> {
+    return this.call<ResumeRampResponse>(`/v1/dash/releases/${encodeURIComponent(id)}/ramp/resume`, {
+      method: 'POST',
+    })
   }
 }
 

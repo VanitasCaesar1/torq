@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { generateKeyPair, parseManifest, sha256Hex, verifyManifest } from 'torq-protocol'
+import { generateKeyPair, parseManifest, sha256Hex, verifyManifest, type Ramp } from 'torq-protocol'
 import type { BuildDeps } from '../src/bundle/build'
 import type { SplitRequest } from '../src/bundle/split'
 import { publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
@@ -11,6 +11,7 @@ import { realCliDeps, runCli } from '../src/cli'
 import { makeServerKey } from '../src/keys'
 import { cloudFetch, newCloud, type Cloud } from './cloud'
 import { FRAMEWORK_ID, makeApp, makeContext, sampleAppCode } from './helpers'
+import { rampFixture } from './ramp-fixtures'
 
 interface Posted {
   stopped: string | null
@@ -28,6 +29,8 @@ let oldServer = false
 let nextLabel: number | null = null
 /** The schema `/v1/health` reports; 11 answers like a 0.4.0 server, which does not know `stopped`. */
 let healthSchema = 12
+/** The current ramps `GET /v1/dash/ramps` answers. */
+let currentRamps: Ramp[] = []
 const posted: Posted[] = []
 let root: string
 let publicSpki: string
@@ -62,6 +65,18 @@ beforeAll(async () => {
       if (url.pathname === '/v1/admin/binaries') {
         return Response.json({ binaries: reported.map((frameworkId) => ({ frameworkId, firstSeen: '2026-12-01' })) })
       }
+      if (url.pathname === '/v1/dash/binaries') {
+        const frameworks = reported.map((frameworkId) => ({
+          frameworkId,
+          firstSeen: '2026-12-01',
+          registeredAt: null,
+          source: 'reported',
+          signedAnswers: false,
+          versions: [],
+        }))
+        return Response.json({ frameworks })
+      }
+      if (url.pathname === '/v1/dash/ramps') return Response.json({ current: currentRamps, ramps: [] })
       if (url.pathname === '/v1/admin/releases' && request.method === 'POST') {
         const form = await request.formData()
         if (oldServer && (form.get('manifest') as string).includes('"critical"')) {
@@ -172,6 +187,71 @@ describe('publish', () => {
     expect(lines.filter((l) => l.startsWith('Published'))).toEqual([
       `Published ios release ${id} (channel production, rollout 100%)`,
     ])
+  })
+
+  describe('--ramp refusals', () => {
+    /** An app folder whose torq.json names a console, which is the same fake server. */
+    async function rampApp(): Promise<string> {
+      const dir = await makeApp({ name: 'MyApp' })
+      await Bun.write(join(dir, '.torq/private-key.pem'), await Bun.file(join(root, '.torq/private-key.pem')).text())
+      await Bun.write(
+        join(dir, 'torq.json'),
+        JSON.stringify({
+          appId: 'myapp',
+          channel: 'production',
+          server: `http://localhost:${server.port}`,
+          console: `http://localhost:${server.port}`,
+          workerName: 'torq',
+        }),
+      )
+      return dir
+    }
+
+    const refuse = async (dir: string, argv: string[]) => {
+      reported = [FRAMEWORK_ID]
+      posted.length = 0
+      splitCalls.length = 0
+      const { ctx } = makeContext(dir, env)
+      return runPublish(ctx, options(argv), deps).then(
+        () => null,
+        (error: Error) => error.message,
+      )
+    }
+
+    test('no upload and no createRelease when the post-build check refuses, though the bundle was built', async () => {
+      healthSchema = 14
+      currentRamps = [rampFixture({ step: 2, steps: [5, 10, 25, 100] })]
+      try {
+        const message = await refuse(await rampApp(), ['publish', '--platform', 'ios', '--ramp', '5,100'])
+        expect(message).toMatch(
+          /is on a ramp for this framework id on ios\/production \(step 3 of 4, 25%\)\. Add --replace-ramp/,
+        )
+        expect(splitCalls).toHaveLength(1)
+        expect(posted).toEqual([])
+      } finally {
+        healthSchema = 12
+        currentRamps = []
+      }
+    })
+
+    test('no build when torq.json has no console', async () => {
+      const message = await refuse(root, ['publish', '--ramp', '5,100'])
+      expect(message).toBe('Ramps need the console. Run `torq deploy` first.')
+      expect(splitCalls).toEqual([])
+      expect(posted).toEqual([])
+    })
+
+    test('no build when the server is too old for ramps', async () => {
+      healthSchema = 13
+      try {
+        const message = await refuse(await rampApp(), ['publish', '--ramp', '5,100'])
+        expect(message).toBe('This server is too old for ramps. Run `torq deploy` to upgrade it, then try again.')
+        expect(splitCalls).toEqual([])
+        expect(posted).toEqual([])
+      } finally {
+        healthSchema = 12
+      }
+    })
   })
 
   test('--critical sets the key and nothing else does', async () => {
