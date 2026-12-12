@@ -274,6 +274,10 @@ reading
 
 ### 1. Source maps at publish
 
+Amended by [react-native.md](react-native.md): for React Native the app map is Metro's own, wrapped as one section, and
+`composeMap` runs with `bannerLines: 1` (the `__torqUpdateId` banner is one line). hermesc's map comes from
+`-output-source-map` on Android and from the same flag added by `compileBytecode` on iOS.
+
 #### What the spike showed
 
 The spike ran on a fresh `create-nitro-ui@0.3.0` app with its own pinned toolchain: `nitro-ui-bundler` 0.3.0, Rolldown

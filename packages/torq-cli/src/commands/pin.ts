@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readAppJson, findAppRoot } from '../config'
+import { detectFramework, readAppJson, findAppRoot } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { findPackageDir, resolveNitroUI } from '../bundle/resolve'
@@ -220,7 +220,11 @@ export async function writePin(root: string): Promise<string[]> {
 }
 
 export async function runPin(ctx: Context): Promise<void> {
-  for (const line of await writePin(findAppRoot(ctx.cwd))) ctx.out(line)
+  const root = findAppRoot(ctx.cwd)
+  if (detectFramework(root).framework === 'react-native') {
+    throw new CliError('the framework pin is for NitroUI; React Native uses a fingerprint (see torq doctor)')
+  }
+  for (const line of await writePin(root)) ctx.out(line)
 }
 
 /** Lines for `torq doctor`. Empty when the pin is current. */

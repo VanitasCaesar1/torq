@@ -7,9 +7,10 @@
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
  *                             [--framework nitro-ui|react-native] [--expo 58|59]
  *
- * With `--framework react-native` it installs `react-native-torq` into a fresh React Native 0.89 app (the community
- * template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve. It runs
- * none of the NitroUI steps below. With `--native android` it also makes the `MainApplication.kt` edit of the design
+ * With `--framework react-native` it installs `react-native-torq` and `torq-cli` into a fresh React Native 0.89 app (the
+ * community template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve.
+ * Against the local server it then runs `torq init`, `torq keys certify`, `torq doctor` and `torq publish --dry-run` for
+ * both platforms (react-native.md, "PR 7"). It runs none of the NitroUI steps below. With `--native android` it also makes the `MainApplication.kt` edit of the design
  * (react-native.md, section 5) and builds a Release APK, which must hold `assets/torq-binary.json`. With `--native ios`
  * it makes the client-setup changes, runs `bundle install` and `bundle exec pod install`, and builds the app for the
  * iphonesimulator SDK in Release twice (the plan's "PR 5b"): as the template has it, and with
@@ -20,9 +21,11 @@
  *
  * With `--expo 58|59` (React Native only) the app is the Expo bare template of that SDK
  * (`expo-template-bare-minimum@58.0.38` or `@59.0.0`) instead of the community template. The plugin goes into
- * `app.json`, `torq.json` holds a placeholder key, and `npx expo prebuild --clean` runs twice: the second run must
- * leave the first run's files as they are (`git diff` is empty), and they must hold the plugin's edits. `--native`
- * then builds what prebuild wrote, with no client-setup edit of the script's own (react-native.md, "PR 6").
+ * `app.json`, `torq init` writes `torq.json` with the public keys, and `npx expo prebuild --clean` runs twice: the
+ * second run must leave the first run's files as they are (`git diff` is empty), and they must hold the plugin's edits.
+ * `--native` then builds what prebuild wrote, with no client-setup edit of the script's own (react-native.md, "PR 6").
+ * With `--native ios`, the identity resource of each Release build must hold the framework id that `torq doctor`
+ * printed just before it.
  *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
@@ -115,7 +118,7 @@ const find = (prefix: string): string => {
 }
 
 if (FRAMEWORK === 'react-native') {
-  await reactNativeSmoke(find('react-native-torq'), NATIVE, EXPO)
+  await reactNativeSmoke(find('react-native-torq'), find('torq-cli'), NATIVE, EXPO)
   console.log('\npack smoke test passed')
   process.exit(0)
 }
@@ -254,6 +257,7 @@ export const Wrapped = TorqProvider;
  */
 async function reactNativeSmoke(
   torqTarball: string,
+  cliTarball: string,
   native: 'ios' | 'android' | undefined,
   expo: '58' | '59' | undefined,
 ): Promise<void> {
@@ -280,6 +284,9 @@ async function reactNativeSmoke(
     ['npm', 'install', '--no-audit', '--no-fund', torqTarball, 'react-native-nitro-modules@0.37.2'],
     { cwd: APP },
   )
+  await sh('npm install torq-cli tarball', ['npm', 'install', '--no-audit', '--no-fund', '--save-dev', cliTarball], {
+    cwd: APP,
+  })
   const pkg = JSON.parse(await readFile(join(APP, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
   assert(!JSON.stringify(pkg).includes('workspace:'), 'app package.json has no workspace: link')
   for (const path of [
@@ -297,8 +304,52 @@ async function reactNativeSmoke(
   const entry = join(APP, 'index.js')
   await writeFile(entry, `import 'react-native-torq';\n${await readFile(entry, 'utf8')}`)
   const bundle = join(WORK, 'main.js')
+  const local = await startServer()
+  try {
+    await reactNativeApp(local, bundle, native, expo)
+  } finally {
+    await local.stop()
+    await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
+    await rm(join(APP, 'ios/Pods'), { recursive: true, force: true }).catch(() => {})
+    await rm(DERIVED, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/**
+ * Everything after the installs (react-native.md, "PR 7"): `torq init`, the Expo prebuilds, `torq keys certify`, `torq
+ * doctor` and `torq publish --dry-run` for both platforms against the local server, then the native builds.
+ */
+async function reactNativeApp(
+  local: { url: string; token: string; serverKey: string },
+  bundle: string,
+  native: 'ios' | 'android' | undefined,
+  expo: '58' | '59' | undefined,
+): Promise<void> {
+  const torq = join(APP, 'node_modules/.bin/torq')
+  const env = { TORQ_ADMIN_TOKEN: local.token }
+  await sh('torq init', [torq, 'init'], { cwd: APP, env })
+  const read = async () => JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as Record<string, unknown>
+  const initial = await read()
+  assert(initial.framework === 'react-native', 'torq init wrote framework react-native')
+  assert(!existsSync(join(APP, 'src/torq-framework-pin.ts')), 'torq init pinned nothing')
+  assert(
+    existsSync(join(APP, '.torq/private-key.pem')) && existsSync(join(APP, '.torq/public-key.txt')),
+    'torq init wrote the signing keys',
+  )
+  // Public keys are in torq.json for an Expo app, whose prebuild may run where `.torq/` does not exist, and only there.
+  assert(
+    expo ? Array.isArray(initial.publicKeys) : initial.publicKeys === undefined,
+    'publicKeys are written for Expo only',
+  )
+  await writeFile(join(APP, 'torq.json'), `${JSON.stringify({ ...initial, server: local.url }, null, 2)}\n`)
+  const pin = await sh('torq pin is refused', [torq, 'pin'], { cwd: APP, env }).then(
+    () => null,
+    (error: Error) => error,
+  )
+  assert(pin !== null, 'torq pin exits 1 for a React Native project')
+
   if (expo) {
-    await expoPrebuilds(expo)
+    await expoPrebuilds(expo, local.url)
   } else {
     await sh(
       'react-native bundle',
@@ -321,43 +372,76 @@ async function reactNativeSmoke(
     assert(text.includes('react-native-torq'), 'the bundle holds react-native-torq')
     assert(text.includes('__torqClient'), 'the bundle sets __torqClient')
   }
-  try {
-    if (native === 'android') await reactNativeAndroidBuild(expo !== undefined)
-    if (native === 'ios') await reactNativeIosBuilds(expo !== undefined)
-  } finally {
-    await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
-    await rm(join(APP, 'ios/Pods'), { recursive: true, force: true }).catch(() => {})
-    await rm(DERIVED, { recursive: true, force: true }).catch(() => {})
+
+  // The fingerprint counts the native folders by the files git tracks, as it does in a store build's checkout.
+  await commitAll('the app, set up')
+
+  // What `torq deploy` does for a real server: the local server holds a key, so copy its public half and certify the app.
+  await writeFile(join(APP, '.torq/server-key.pub'), `${local.serverKey}\n`)
+  await sh('torq keys certify', [torq, 'keys', 'certify'], { cwd: APP, env })
+  const certified = await read()
+  assert(
+    certified.signedAnswers === true && typeof certified.minStatementSeq === 'number' && certified.minStatementSeq > 0,
+    'torq keys certify wrote minStatementSeq',
+  )
+  assert(certified.framework === 'react-native', 'torq keys certify kept the framework')
+  if (expo) {
+    const keys = (await readFile(join(APP, '.torq/public-key.txt'), 'utf8')).trim()
+    assert(
+      Array.isArray(certified.publicKeys) && certified.publicKeys[0] === keys,
+      'publicKeys in torq.json is the key of .torq/public-key.txt',
+    )
   }
+
+  for (const platform of ['ios', 'android'] as const) {
+    const doctor = await sh(`torq doctor ${platform}`, [torq, 'doctor', '--platform', platform], { cwd: APP, env })
+    assert(
+      new RegExp(`^${platform}: fingerprint [0-9a-f]{64}$`, 'm').test(doctor),
+      `doctor ${platform} prints the fingerprint`,
+    )
+    assert(
+      /hermesc .*\(Hermes bytecode version \d+\)/.test(doctor),
+      `doctor ${platform} prints hermesc and its version`,
+    )
+    assert(doctor.includes(`${platform}: __torqClient: found`), `doctor ${platform} found __torqClient\n${doctor}`)
+    assert(doctor.includes(`${platform}: engine check: ok`), `doctor ${platform}'s engine check passes\n${doctor}`)
+    const dryRun = await sh(
+      `torq publish --dry-run ${platform}`,
+      [torq, 'publish', '--platform', platform, '--dry-run'],
+      { cwd: APP, env },
+    )
+    // The packed CLI bundles with Metro, compiles with hermesc and composes the two maps.
+    assert(
+      /Source map: built, /.test(dryRun),
+      `publish --dry-run ${platform} prints a "Source map: built" line\n${dryRun}`,
+    )
+  }
+
+  if (native === 'android') await reactNativeAndroidBuild(expo !== undefined)
+  if (native === 'ios') await reactNativeIosBuilds(expo !== undefined, local.token)
+}
+
+/** `git init` and one commit of everything but what `.gitignore` names, for the fingerprint's tracked-files rule. */
+async function commitAll(message: string): Promise<void> {
+  const git = (label: string, ...args: string[]) =>
+    sh(`git ${label}`, ['git', '-c', 'user.name=torq', '-c', 'user.email=torq@example.com', ...args], { cwd: APP })
+  await git('init', 'init', '--quiet')
+  await git('add', 'add', '-A')
+  await git('commit', 'commit', '--quiet', '--allow-empty', '-m', message)
 }
 
 /**
- * The Expo half of the smoke run (react-native.md, "PR 6"): the plugin in `app.json`, a `torq.json` with a placeholder
- * key (nothing here contacts the server), then `expo prebuild --clean` twice. The second run has to leave the first
+ * The Expo half of the smoke run (react-native.md, "PR 6"): the plugin in `app.json`, which reads the `torq.json` that
+ * `torq init` wrote (with the local server's address), then `expo prebuild --clean` twice. The second run has to leave the first
  * run's files as they are. Then the native files must hold what the plugin makes. Neither run installs pods.
  */
-async function expoPrebuilds(expo: '58' | '59'): Promise<void> {
+async function expoPrebuilds(expo: '58' | '59', serverUrl: string): Promise<void> {
   const appJsonPath = join(APP, 'app.json')
   const appJson = JSON.parse(await readFile(appJsonPath, 'utf8')) as { expo: Record<string, unknown> }
   appJson.expo.plugins = ['react-native-torq']
   appJson.expo.ios = { bundleIdentifier: 'dev.torq.smoke' }
   appJson.expo.android = { package: 'dev.torq.smoke' }
   await writeFile(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`)
-  await writeFile(
-    join(APP, 'torq.json'),
-    `${JSON.stringify(
-      {
-        appId: 'hello-world',
-        channel: 'production',
-        server: 'https://torq.example.com',
-        workerName: 'torq-hello-world',
-        publicKeys: ['00000000:AAAA'],
-      },
-      null,
-      2,
-    )}\n`,
-  )
-
   // `--no-install` skips `pod install`: CocoaPods gives some of the project's objects new ids on every run, which is
   // not the plugin's doing. `--native ios` runs `pod install` after the comparison.
   const prebuild = (label: string) =>
@@ -369,7 +453,7 @@ async function expoPrebuilds(expo: '58' | '59'): Promise<void> {
     sh(`git ${label}`, ['git', '-c', 'user.name=torq', '-c', 'user.email=torq@example.com', ...args], { cwd: APP })
 
   await prebuild('(first)')
-  await checkExpoFiles(expo)
+  await checkExpoFiles(expo, serverUrl)
   await git('init', 'init', '--quiet')
   await git('add', 'add', '-A')
   await git('commit', 'commit', '--quiet', '-m', 'first prebuild')
@@ -381,7 +465,7 @@ async function expoPrebuilds(expo: '58' | '59'): Promise<void> {
 }
 
 /** What the plugin must have written into the native projects `expo prebuild` made. */
-async function checkExpoFiles(expo: '58' | '59'): Promise<void> {
+async function checkExpoFiles(expo: '58' | '59', serverUrl: string): Promise<void> {
   const read = (path: string) => readFile(join(APP, path), 'utf8')
   const delegate = await read('ios/HelloWorld/AppDelegate.swift')
   assert(delegate.includes('import ReactNativeTorqLoader'), `Expo ${expo}: AppDelegate.swift imports the loader`)
@@ -391,10 +475,7 @@ async function checkExpoFiles(expo: '58' | '59'): Promise<void> {
     `Expo ${expo}: AppDelegate.swift asks Torq first and keeps the embedded bundle`,
   )
   const plist = await read('ios/HelloWorld/Info.plist')
-  assert(
-    plist.includes('<key>Torq</key>') && plist.includes('https://torq.example.com'),
-    `Expo ${expo}: Info.plist has the Torq dict`,
-  )
+  assert(plist.includes('<key>Torq</key>') && plist.includes(serverUrl), `Expo ${expo}: Info.plist has the Torq dict`)
   assert(
     (await read('ios/HelloWorld.xcodeproj/project.pbxproj')).includes('Torq: check identity resource'),
     `Expo ${expo}: the app target has the check phase`,
@@ -497,7 +578,7 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
  * the product. With `expo`, `expo prebuild` and the plugin made the client setup, the check phase and the pods, so
  * only the first build runs: the project as prebuild made it.
  */
-async function reactNativeIosBuilds(expo: boolean): Promise<void> {
+async function reactNativeIosBuilds(expo: boolean, adminToken: string): Promise<void> {
   const ios = join(APP, 'ios')
   const env = { BUNDLE_PATH: join(WORK, 'gems'), BUNDLE_GEMFILE: join(APP, 'Gemfile') }
   const edit = async (path: string, change: (text: string) => string) => {
@@ -557,6 +638,15 @@ async function reactNativeIosBuilds(expo: boolean): Promise<void> {
     await addCheckPhase()
   }
   const build = async (label: string): Promise<string> => {
+    // The fingerprint `torq doctor` prints for the project as it stands is the one the build writes into the product.
+    await commitAll(`before the build (${label})`)
+    const doctor = await sh(
+      `torq doctor ios (${label})`,
+      [join(APP, 'node_modules/.bin/torq'), 'doctor', '--platform', 'ios'],
+      { cwd: APP, env: { TORQ_ADMIN_TOKEN: adminToken } },
+    )
+    const doctorId = /^ios: fingerprint ([0-9a-f]{64})$/m.exec(doctor)?.[1]
+    assert(doctorId, `doctor printed the iOS fingerprint (${label})`)
     await rm(DERIVED, { recursive: true, force: true })
     const started = Date.now()
     const out = await sh(
@@ -593,6 +683,11 @@ async function reactNativeIosBuilds(expo: boolean): Promise<void> {
         /^[0-9a-f]{64}$/.test(String(resource.frameworkId)),
       `torq-binary.json is a valid iOS resource (${label})`,
     )
+    assert(
+      resource.frameworkId === doctorId,
+      `the identity resource's frameworkId equals doctor's (${label}): ${String(resource.frameworkId)} against ${doctorId}`,
+    )
+    console.log(`     ${label}: frameworkId ${doctorId} equals doctor's`)
     console.log(`     ${label}: torq-binary.json at ${found.slice(product.length + 1)}`)
     await rm(DERIVED, { recursive: true, force: true })
     return found

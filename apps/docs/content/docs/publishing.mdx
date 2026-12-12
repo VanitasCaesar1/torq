@@ -20,6 +20,21 @@ bunx torq publish
 7. Builds a source map for each platform, keeps it in `.torq/maps/` and stores it on your console before the release exists (see [Errors and source maps](/docs/errors)). A map that cannot be stored does not stop the publish unless you pass `--require-source-map`.
 8. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. The server gives the release its label (`v13`, counted per platform and channel, see [Release labels](/docs/how-it-works#release-labels)), and the CLI prints one line per platform: `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`. The id in parentheses is the whole id, for scripts. Against a server older than 0.4 there is no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
 
+## React Native
+
+In a React Native project (see [React Native and Expo](/docs/react-native)) `torq publish` runs these steps for each platform instead of 2 to 5 above:
+
+1. Computes the [fingerprint](/docs/react-native#the-fingerprint) and checks that the installed `react-native-torq` names the same fingerprint engine as this CLI. It finds `hermesc` the way React Native's build does (on iOS the one in `ios/Pods` when there is one, else the one in `hermes-compiler`) and reads its Hermes bytecode version.
+2. Refuses when a build you registered on this fingerprint has another bytecode version: a device on it would refuse the update. The message names the build and both versions.
+3. Bundles with the command the store build runs: `react-native/scripts/bundle.js`, or `export:embed` of `@expo/cli` for an Expo app. It runs under Node 22.11 or later (`NODE_BINARY` names another Node) with `NODE_ENV=production`, so a Babel config's `env.production` applies as in a store build. `EXPO_PUBLIC_*` values are inlined, so run `publish` with the store build's environment.
+4. Refuses a bundle without `__torqClient`: `import 'react-native-torq'` first in the app's entry file.
+5. Compiles with the flags React Native's own build uses for the platform, plus `-g0`, and checks that the file has the bytecode version `hermesc` reported.
+6. Composes Metro's source map with hermesc's, and stores it as in step 7 above. `--source-map none` skips it.
+
+The release's manifest says `"framework": "react-native"` and lists no classes, images or fonts. React Native updates carry no assets yet.
+
+`torq publish --check` for React Native stops after step 2. It does not bundle, so it needs no Node and takes seconds; it reports the same exit codes as above. `torq pin` does not apply: React Native has a fingerprint instead.
+
 ## Options
 
 | Option | Effect |

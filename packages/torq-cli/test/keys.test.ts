@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -6,12 +6,13 @@ import { base64UrlDecode, statementText, validateServerStatement } from 'torq-pr
 import { parseCommand, type ParsedCommand } from '../src/args'
 import { realCliDeps, runCli } from '../src/cli'
 import { readTorqConfig, writeTorqConfig } from '../src/config'
-import { runKeys } from '../src/commands/keys'
+import { printNativeConfig, runKeys } from '../src/commands/keys'
 import { DOCKER_DIR, envFile, parseEnvFile } from '../src/docker'
 import { makeServerKey, readServerKeyPub, writeServerKeyPub, type ServerKeyPub } from '../src/keys'
 import { cloudFetch, newCloud, secretWrangler, type Cloud } from './cloud'
 import { makeApp, makeContext } from './helpers'
 import { runInit } from '../src/commands/init'
+import { makeRnApp } from './rn-helpers'
 
 const SERVER = 'https://torq.test'
 const ADMIN = 'admin-token-for-tests'
@@ -421,4 +422,59 @@ test('a Docker app with no .env cannot rotate, and says to deploy', async () => 
   const cloud = newCloud()
   const x = await app(cloud, 'AppX', { target: 'docker' })
   await expect(x.keys(['rotate-server'])).rejects.toThrow(/\.torq\/docker\/\.env not found\. Run `torq deploy`/)
+})
+
+describe('printNativeConfig for a React Native app', () => {
+  const cng = async (publicKeys: string[]) => {
+    const root = await makeRnApp({ publicKeys, server: SERVER }, { expo: true })
+    await mkdir(join(root, '.torq'), { recursive: true })
+    return root
+  }
+  const printed = async (root: string) => {
+    const { ctx, lines } = makeContext(root)
+    await printNativeConfig(ctx, root, await readTorqConfig(root), SERVER)
+    return lines.join('\n')
+  }
+  const KEY = (id: string) => `${id}:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE`
+
+  test('an Expo CNG app gets one line instead of the blocks, and a rotated key reaches torq.json', async () => {
+    const root = await cng([KEY('00000001')])
+    await Bun.write(join(root, '.torq/public-key.txt'), `${KEY('00000002')}\n`)
+    await Bun.write(join(root, '.torq/backup-public-key.txt'), `${KEY('00000003')}\n`)
+    const first = await printed(root)
+    expect(first).toContain('The react-native-torq plugin writes these at prebuild.')
+    expect(first).toContain('Updated publicKeys in torq.json.')
+    expect(first).not.toContain('Info.plist')
+    expect((await readTorqConfig(root)).publicKeys).toEqual([KEY('00000002'), KEY('00000003')])
+    // The same keys again: no rewrite, no message.
+    const again = await printed(root)
+    expect(again).toContain('The react-native-torq plugin writes these at prebuild.')
+    expect(again).not.toContain('Updated publicKeys')
+  })
+
+  test('a bare React Native app, and a NitroUI app, still get the blocks', async () => {
+    const bare = await makeRnApp({ server: SERVER })
+    await mkdir(join(bare, '.torq'), { recursive: true })
+    await Bun.write(join(bare, '.torq/public-key.txt'), `${KEY('00000002')}\n`)
+    const out = await printed(bare)
+    expect(out).toContain('Add this to Info.plist:')
+    expect(out).toContain('dev.torq.PUBLIC_KEYS')
+    expect((await readTorqConfig(bare)).publicKeys).toBeUndefined()
+  })
+
+  test('an Expo app with its native folders in git is not CNG: it gets the blocks', async () => {
+    const root = await cng([KEY('00000001')])
+    await mkdir(join(root, 'ios'), { recursive: true })
+    await Bun.write(join(root, '.torq/public-key.txt'), `${KEY('00000001')}\n`)
+    expect(await printed(root)).toContain('Add this to Info.plist:')
+  })
+
+  test('an Expo app that git-ignores ios/ and android/ is CNG even with the folders on disk', async () => {
+    const root = await cng([KEY('00000001')])
+    await mkdir(join(root, 'ios'), { recursive: true })
+    await mkdir(join(root, 'android'), { recursive: true })
+    await Bun.write(join(root, '.gitignore'), '/ios\nandroid/\n.torq/\n')
+    await Bun.write(join(root, '.torq/public-key.txt'), `${KEY('00000001')}\n`)
+    expect(await printed(root)).toContain('The react-native-torq plugin writes these at prebuild.')
+  })
 })
