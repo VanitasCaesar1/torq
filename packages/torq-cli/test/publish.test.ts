@@ -701,6 +701,7 @@ describe('publish --check', () => {
           source: 'reported',
           registeredAt: null,
           unlaunched: [],
+          otherFrameworkIds: [],
           experiment: null,
         },
         {
@@ -711,6 +712,7 @@ describe('publish --check', () => {
           source: 'reported',
           registeredAt: null,
           unlaunched: [],
+          otherFrameworkIds: [],
           experiment: null,
         },
       ],
@@ -864,6 +866,8 @@ describe('publish --check', () => {
     expect(r.lines.filter((l) => !l.startsWith('Building'))).toEqual([
       `ios: can ship as an update (framework id ${FRAMEWORK_ID} reported since 8 Dec)`,
       `android: needs a store build (no device has reported framework id ${FRAMEWORK_ID})`,
+      "android: builds on other framework ids won't get this update: bbbb… (1.0.0/1)",
+      'note: Torq does not record which channel a device uses, so the builds listed above are those of every channel',
     ])
     expect(r.lines.filter((l) => !l.startsWith('Building'))).toMatchSnapshot()
   })
@@ -1110,6 +1114,7 @@ describe('registered builds', () => {
     'firstSeen',
     'frameworkId',
     'ota',
+    'otherFrameworkIds',
     'platform',
     'registeredAt',
     'source',
@@ -1132,6 +1137,7 @@ describe('registered builds', () => {
         source: 'registered',
         registeredAt: REGISTERED,
         unlaunched: [{ binaryVersion: '2.4.0/45', channel: 'production', registeredAt: REGISTERED, commit: null }],
+        otherFrameworkIds: [],
         experiment: null,
       })
       expect(world.asked.every((a) => a.startsWith('GET'))).toBe(true)
@@ -1453,6 +1459,191 @@ describe('registered builds', () => {
       const r = await run(world, ['doctor', '--platform', 'ios'])
       expect(r.code).toBe(0)
       expect(r.stdout).toContain('ancestry check: HEAD does not contain commit aaaaaaa')
+    })
+  })
+
+  describe('the reach report', () => {
+    const idOf = (head: string) => head.padEnd(64, '0')
+    const CHANNEL_NOTE =
+      'note: Torq does not record which channel a device uses, so the builds listed above are those of every channel'
+    const others = () => [
+      entryOf([launched({ binaryVersion: '2.3.0/41', firstSeen: '2026-11-20T09:00:00Z' })], idOf('5d27')),
+      entryOf(
+        [
+          launched({ binaryVersion: '2.3.1/42', firstSeen: '2026-12-08T09:00:00Z' }),
+          launched({ binaryVersion: '2.3.2/43', firstSeen: '2026-12-09T09:00:00Z' }),
+        ],
+        idOf('7e11'),
+      ),
+    ]
+    const reach = (r: Run) => r.lines.filter((l) => l.includes("won't get this update"))
+
+    test('--check lists the other ids newest first, with their versions, and says it covers every channel', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()]), ...others()])
+      const r = await check(world, '--platform', 'ios')
+      expect(r.code).toBe(0)
+      expect(r.lines.filter((l) => !l.startsWith('Building'))).toEqual([
+        `ios: can ship as an update (framework id ${FRAMEWORK_ID} reported since 1 Dec)`,
+        "ios: builds on other framework ids won't get this update: 7e11… (2.3.1/42, 2.3.2/43), 5d27… (2.3.0/41)",
+        CHANNEL_NOTE,
+      ])
+    })
+
+    test('--check --json holds the same ids in otherFrameworkIds, newest first', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()]), ...others()])
+      const json = JSON.parse((await check(world, '--json', '--platform', 'ios')).stdout)
+      expect(json.platforms[0].otherFrameworkIds).toEqual([
+        {
+          frameworkId: idOf('7e11'),
+          source: 'reported',
+          firstSeen: '2026-12-08T09:00:00Z',
+          registeredAt: null,
+          binaryVersions: ['2.3.1/42', '2.3.2/43'],
+        },
+        {
+          frameworkId: idOf('5d27'),
+          source: 'reported',
+          firstSeen: '2026-11-20T09:00:00Z',
+          registeredAt: null,
+          binaryVersions: ['2.3.0/41'],
+        },
+      ])
+    })
+
+    test('a registered id is listed with its source and registration time', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()]), entryOf([version({ binaryVersion: '2.5.0/50' })], idOf('9c0e'))])
+      const json = JSON.parse((await check(world, '--json', '--platform', 'ios')).stdout)
+      expect(json.platforms[0].otherFrameworkIds).toEqual([
+        {
+          frameworkId: idOf('9c0e'),
+          source: 'registered',
+          firstSeen: null,
+          registeredAt: REGISTERED,
+          binaryVersions: ['2.5.0/50'],
+        },
+      ])
+    })
+
+    test('prints at most five ids per platform, then "and N more"', async () => {
+      const world = await makeWorld()
+      const many = ['aa01', 'aa02', 'aa03', 'aa04', 'aa05', 'aa06', 'aa07'].map((head, i) =>
+        entryOf([launched({ binaryVersion: `1.${i}.0/1`, firstSeen: `2026-11-0${i + 1}T09:00:00Z` })], idOf(head)),
+      )
+      world.frameworks = both([entryOf([launched()]), ...many])
+      const r = await check(world, '--platform', 'ios')
+      expect(reach(r)).toEqual([
+        "ios: builds on other framework ids won't get this update: aa07… (1.6.0/1), aa06… (1.5.0/1), aa05… (1.4.0/1), aa04… (1.3.0/1), aa03… (1.2.0/1), and 2 more",
+      ])
+      // The JSON is not capped.
+      const json = JSON.parse((await check(world, '--json', '--platform', 'ios')).stdout)
+      expect(json.platforms[0].otherFrameworkIds).toHaveLength(7)
+      // Exactly five prints no "more".
+      world.frameworks = both([entryOf([launched()]), ...many.slice(0, 5)])
+      expect(reach(await check(world, '--platform', 'ios'))[0]).not.toContain('more')
+    })
+
+    test('prints nothing, and no channel note, when there is no other id; the JSON key is an empty array', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()])])
+      const r = await check(world)
+      expect(reach(r)).toEqual([])
+      expect(r.lines).not.toContain(CHANNEL_NOTE)
+      expect(JSON.parse((await check(world, '--json')).stdout).platforms.map((p: any) => p.otherFrameworkIds)).toEqual([
+        [],
+        [],
+      ])
+    })
+
+    test('the key is in every outcome: a store build and an error', async () => {
+      const world = await makeWorld()
+      world.frameworks = both(others())
+      const storeBuild = JSON.parse((await check(world, '--json', '--platform', 'ios')).stdout)
+      expect(storeBuild.result).toBe('store_build')
+      expect(storeBuild.platforms[0].otherFrameworkIds).toHaveLength(2)
+      // An ancestry refusal is an error; the platforms checked before it still carry the key.
+      world.frameworks = both([entryOf([version({ commit: 'a'.repeat(40) })]), ...others()])
+      const failed = JSON.parse((await check(world, '--json', '--platform', 'ios')).stdout)
+      expect(failed.result).toBe('error')
+      expect(failed.platforms[0].otherFrameworkIds).toHaveLength(2)
+    })
+
+    test('with --json the channel note is not printed', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()]), ...others()])
+      const r = await check(world, '--json')
+      expect(r.lines).toHaveLength(1)
+      expect(r.stderr).not.toContain('every channel')
+    })
+
+    test('publish prints the lines after every "Published" line, as a note and not an error', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()]), ...others()])
+      const r = await publish(world)
+      expect(r.code).toBe(0)
+      const published = r.lines.map((l, i) => (l.startsWith('Published') ? i : -1)).filter((i) => i >= 0)
+      const first = r.lines.findIndex((l) => l.includes("won't get this update"))
+      expect(first).toBeGreaterThan(Math.max(...published))
+      expect(reach(r)).toHaveLength(2)
+      expect(r.lines.filter((l) => l === CHANNEL_NOTE)).toHaveLength(1)
+      expect(r.lines.at(-1)).toBe(CHANNEL_NOTE)
+    })
+
+    test('doctor prints the lines under each platform, then the channel note once', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()]), ...others()])
+      const r = await run(world, ['doctor'])
+      expect(r.code).toBe(0)
+      expect(reach(r)).toEqual([
+        "  builds on other framework ids won't get this update: 7e11… (2.3.1/42, 2.3.2/43), 5d27… (2.3.0/41)",
+        "  builds on other framework ids won't get this update: 7e11… (2.3.1/42, 2.3.2/43), 5d27… (2.3.0/41)",
+      ])
+      expect(r.lines.filter((l) => l === CHANNEL_NOTE)).toHaveLength(1)
+    })
+
+    test('publish --force still prints the lines', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()]), ...others()])
+      expect(reach(await publish(world, '--force', '--platform', 'ios'))).toHaveLength(1)
+    })
+
+    test('the admin read names the other ids without versions or registration times', async () => {
+      const world = await makeWorld({ console: false })
+      world.admin = [
+        { frameworkId: FRAMEWORK_ID, firstSeen: '2026-12-01' },
+        { frameworkId: idOf('5d27'), firstSeen: '2026-11-20' },
+        { frameworkId: idOf('5d27'), firstSeen: '2026-11-10' },
+        { frameworkId: idOf('7e11'), firstSeen: '2026-12-05' },
+      ]
+      const text = await check(world, '--platform', 'ios')
+      expect(reach(text)).toEqual(["ios: builds on other framework ids won't get this update: 7e11…, 5d27…"])
+      const json = JSON.parse((await check(world, '--json', '--platform', 'ios')).stdout)
+      expect(json.platforms[0].otherFrameworkIds).toEqual([
+        {
+          frameworkId: idOf('7e11'),
+          source: 'reported',
+          firstSeen: '2026-12-05',
+          registeredAt: null,
+          binaryVersions: [],
+        },
+        {
+          frameworkId: idOf('5d27'),
+          source: 'reported',
+          firstSeen: '2026-11-10',
+          registeredAt: null,
+          binaryVersions: [],
+        },
+      ])
+    })
+
+    test('a platform the console could not be read for has no other ids', async () => {
+      const world = await makeWorld()
+      world.consoleAnswer = () => Response.json({ error: 'internal', message: 'boom' }, { status: 503 })
+      const r = await run(world, ['doctor', '--platform', 'ios'])
+      expect(r.code).toBe(0)
+      expect(reach(r)).toEqual([])
     })
   })
 

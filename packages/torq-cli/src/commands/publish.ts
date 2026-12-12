@@ -86,6 +86,16 @@ interface Unlaunched {
 
 type FrameworkEntry = DashBinaryFrameworksResponse['frameworks'][number]
 
+/** Another framework id known for the app and platform: builds on it will not get this update. */
+interface OtherFramework {
+  frameworkId: string
+  /** `reported` also covers an id read from the admin list, which cannot tell registered ids from launched ones. */
+  source: 'reported' | 'registered'
+  firstSeen: string | null
+  registeredAt: string | null
+  binaryVersions: string[]
+}
+
 interface Built extends BuildResult {
   platform: Platform
   releaseId: string
@@ -104,6 +114,8 @@ interface Built extends BuildResult {
   otherChannels: string[]
   /** Some binary of this platform reported with signed answers. */
   signedBinaries: boolean
+  /** Every other framework id known for the app and platform, newest first (the reach report). */
+  others: OtherFramework[]
 }
 
 /** The framework this CLI publishes for. Torq 0.3 adds React Native; until then every release is NitroUI. */
@@ -145,6 +157,7 @@ function describe(built: Built, critical: boolean, guard: Guard, channel: string
     `  known to the server: ${knownText(built)}`,
     ...builds,
     ...rebuiltNotes(built, channel).map((note) => `    note: ${note}`),
+    ...reachLines(built).map((line) => `  ${line}`),
     `  bytecode: ${built.bytecode.byteLength} bytes`,
     `  requires: ${requires.classes.length} classes, ${requires.images.length} images, ${requires.fonts.length} fonts`,
     ...(critical ? ['  critical: yes'] : []),
@@ -270,6 +283,63 @@ function classify(entry: FrameworkEntry | undefined, channel: string): Pick<Buil
   return { known: 'no', otherChannels: [...new Set(others)] }
 }
 
+/** When an id last showed up: the later of its first launch and its registration. */
+const newestOf = (entry: { firstSeen: string | null; registeredAt: string | null }): number =>
+  Math.max(entry.firstSeen ? Date.parse(entry.firstSeen) : 0, entry.registeredAt ? Date.parse(entry.registeredAt) : 0)
+
+/** The other ids of the console's framework list, newest first. */
+function othersOf(frameworks: FrameworkEntry[], own: string): OtherFramework[] {
+  return frameworks
+    .filter((f) => f.frameworkId !== own)
+    .map((f) => ({
+      frameworkId: f.frameworkId,
+      source: f.source,
+      firstSeen: f.firstSeen,
+      registeredAt: f.registeredAt,
+      binaryVersions: f.versions.map((v) => v.binaryVersion),
+    }))
+    .sort((a, b) => newestOf(b) - newestOf(a) || a.frameworkId.localeCompare(b.frameworkId))
+}
+
+/** The other ids of the admin list, which names no versions and counts every id as reported. */
+function othersOfAdmin(rows: { frameworkId: string; firstSeen: string }[], own: string): OtherFramework[] {
+  const byId = new Map<string, OtherFramework>()
+  for (const row of rows) {
+    if (row.frameworkId === own) continue
+    const seen = byId.get(row.frameworkId)
+    if (!seen) {
+      byId.set(row.frameworkId, {
+        frameworkId: row.frameworkId,
+        source: 'reported',
+        firstSeen: row.firstSeen,
+        registeredAt: null,
+        binaryVersions: [],
+      })
+    } else if (seen.firstSeen === null || Date.parse(row.firstSeen) < Date.parse(seen.firstSeen)) {
+      seen.firstSeen = row.firstSeen
+    }
+  }
+  return [...byId.values()].sort((a, b) => newestOf(b) - newestOf(a) || a.frameworkId.localeCompare(b.frameworkId))
+}
+
+/** How many other ids the reach report names per platform. */
+const REACH_LIMIT = 5
+
+const REACH_CHANNEL_NOTE =
+  'note: Torq does not record which channel a device uses, so the builds listed above are those of every channel'
+
+/** The reach line of one platform (D8): the other framework ids, newest first, at most five. Empty with none. */
+function reachLines(item: Built): string[] {
+  if (item.others.length === 0) return []
+  const shown = item.others.slice(0, REACH_LIMIT).map((o) => {
+    const id = `${o.frameworkId.slice(0, 4)}…`
+    return o.binaryVersions.length > 0 ? `${id} (${o.binaryVersions.join(', ')})` : id
+  })
+  const more = item.others.length - shown.length
+  if (more > 0) shown.push(`and ${more} more`)
+  return [`builds on other framework ids won't get this update: ${shown.join(', ')}`]
+}
+
 /**
  * What `publish`, `doctor` and `--check` all need before they sign anything: each platform's bundle and whether the
  * server knows its framework id, by a device's launch or a registered build (iOS, then Android), then the
@@ -305,6 +375,7 @@ async function collectFindings(
       launched: [],
       otherChannels: [],
       signedBinaries: false,
+      others: [],
     }
     if (api) {
       let frameworks: FrameworkEntry[] | null = null
@@ -353,6 +424,7 @@ async function collectFindings(
           }
         }
         item.signedBinaries = frameworks.some((f) => f.signedAnswers)
+        item.others = othersOf(frameworks, result.frameworkId)
       } else {
         // No console, or a 0.4 one: the admin list names ids only registered too, and they count as reported.
         if (!adminNoted) options.note(NO_CONSOLE_NOTE)
@@ -365,6 +437,7 @@ async function collectFindings(
             item.firstSeen = b.firstSeen
         }
         item.signedBinaries = rows.some((b) => b.signedAnswers === true)
+        item.others = othersOfAdmin(rows, result.frameworkId)
       }
     }
     built.push(item)
@@ -555,6 +628,8 @@ interface CheckReport {
     registeredAt: string | null
     /** The versions of this framework id that are registered and not launched yet. */
     unlaunched: Unlaunched[]
+    /** The other framework ids known for the app and platform, newest first. */
+    otherFrameworkIds: OtherFramework[]
     /** Null when none runs, with `--stopped`, and on a server older than 0.4.1. */
     experiment: CheckExperiment | null
   }[]
@@ -613,6 +688,7 @@ function checkReport(
       source: b.known === 'reported' || b.known === 'registered' ? b.known : null,
       registeredAt: b.registeredAt,
       unlaunched: b.unlaunched,
+      otherFrameworkIds: b.others,
       experiment: experiments.get(b.platform) ?? null,
     })),
     error: message !== null ? { message } : null,
@@ -668,9 +744,11 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps):
             ctx.out(checkLine(item))
             for (const note of checkNotes(item, channel, guards.get(item.platform) ?? NO_GUARD))
               ctx.out(`${item.platform}: note: ${note}`)
+            for (const line of reachLines(item)) ctx.out(`${item.platform}: ${line}`)
             const running = experiments.get(item.platform)
             if (running) ctx.out(experimentLine(item.platform, running))
           }
+          if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
         }
         return report.result === 'ota' ? 0 : 10
       }
@@ -728,6 +806,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     const guards = await guardAll(root, built, channel, true)
     for (const item of built)
       for (const line of describe(item, options.critical, guards.get(item.platform) ?? NO_GUARD, channel)) ctx.out(line)
+    if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
     for (const line of await describePin(root)) ctx.out(line)
     for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     if (config.signedAnswers === true && !api) {
@@ -809,5 +888,8 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     if (item.known === 'no') ctx.out('  warning: no device has reported this framework id; no device will receive it')
     for (const note of publishNotes(item, channel, guards.get(item.platform) ?? NO_GUARD)) ctx.out(`  note: ${note}`)
   }
+  // A note, never an error: it follows every "Published" line.
+  for (const item of built) for (const line of reachLines(item)) ctx.out(`${item.platform}: ${line}`)
+  if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
   return 0
 }
