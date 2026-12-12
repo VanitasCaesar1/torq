@@ -2,6 +2,7 @@
 // calls it every 15 minutes. It reads the enabled releases and their stats in a handful of queries, decides, and writes
 // every result in one batch.
 import type { CheckKind, ChecksDryRunResponse, Platform, PlannedItem } from 'torq-protocol'
+import { randomToken } from '../encoding'
 import { healthBody } from '../health'
 import { pickPrevious } from '../releases'
 import type { KeyEnv } from '../server-key'
@@ -15,9 +16,19 @@ import {
   type LiveRelease,
   type StatRow,
 } from './evaluate'
-import { changeStatements, planChanges, plannedItem, type Change, type ItemRow } from './lifecycle'
+import { changeStatements, isRampChange, planChanges, plannedItem, type Change, type ItemRow } from './lifecycle'
 import { notifyStatements, plannedSends, sendDue } from './notify'
 import { pruneFeedback } from './prune'
+import {
+  RAMPS_SQL,
+  evaluateRamps,
+  plannedRamp,
+  rampFindings,
+  rampStatements,
+  rampsBinds,
+  type RampChange,
+  type RampReadRow,
+} from './ramp'
 import { SETTINGS_SQL, effectiveSettings, settingsByKind, type SettingsRow } from './settings'
 
 /** What a run needs of the console Worker's bindings. `DEVICE` is missing on Docker, where one process serves both. */
@@ -62,7 +73,8 @@ export const SIGNED_APPS_SQL = `SELECT b.app_id, s.key_id FROM (SELECT DISTINCT 
 
 /** The newest enabled releases. One more than the cap is read, to know whether older ones were left out. */
 export const LIVE_SQL = `SELECT r.seq, r.id, r.app_id, r.platform, r.channel, r.framework_id, r.enabled, r.paused,
-  r.rollout_percent, r.created_at, r.updated_at, r.experiment_id, COALESCE(e.state = 'running', 0) AS arm_running
+  r.rollout_percent, r.created_at, r.updated_at, r.experiment_id, COALESCE(e.state = 'running', 0) AS arm_running,
+  EXISTS (SELECT 1 FROM ramps p WHERE p.release_id = r.id AND p.state IN ('active', 'held')) AS ramped
   FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id WHERE r.enabled = 1 ORDER BY r.seq DESC LIMIT ?`
 
 /**
@@ -111,6 +123,8 @@ export const ITEMS_SQL = `SELECT ${columns()} FROM items WHERE state IN ('open',
 
 export interface Plan {
   changes: Change[]
+  /** What the ramp check does to each current ramp, each with the `op` its write gives the row. */
+  rampChanges: RampChange[]
   /** Releases not checked, or not checked for regressions. */
   skipped: number
   /** The alerts a dry run would send; empty in a real run, which sends the outbox instead. */
@@ -149,7 +163,8 @@ async function deviceHealth(device: Fetcher): Promise<DeviceHealth> {
 
 /**
  * The items a run did not judge, so it leaves them as they are instead of counting a clean run. That is every item of a
- * held-back release, and the `regression` item of a judged release whose previous release was held back.
+ * held-back release, and the `regression` item of a judged release whose previous release was held back. The ramp check
+ * judges every current ramp at every run, whatever the stats read held back, so its two kinds are never left alone.
  */
 function leaveAlone(
   allLive: readonly LiveRelease[],
@@ -164,6 +179,8 @@ function leaveAlone(
     }),
   )
   return (item) =>
+    item.kind !== 'ramp_held' &&
+    item.kind !== 'ramp_waiting' &&
     item.release_id !== null &&
     (heldIds.has(item.release_id) || (item.kind === 'regression' && regressionHeld.has(item.release_id)))
 }
@@ -174,7 +191,7 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
   const statRowCap = options.statRowCap ?? STAT_ROW_CAP
   const db = env.DB
 
-  const [settingsRows, liveRows, statRows, health, signedApps] = await Promise.all([
+  const [settingsRows, liveRows, statRows, health, signedApps, rampRows] = await Promise.all([
     db.prepare(SETTINGS_SQL).all<SettingsRow>(),
     db
       .prepare(LIVE_SQL)
@@ -183,6 +200,10 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     db.prepare(STATS_SQL).bind(releaseCap, windowStart(now, SUMMARY_DAYS), statRowCap).all<StatRow>(),
     env.DEVICE ? deviceHealth(env.DEVICE) : Promise.resolve(null),
     db.prepare(SIGNED_APPS_SQL).all<{ app_id: string; key_id: string | null }>(),
+    db
+      .prepare(RAMPS_SQL)
+      .bind(...rampsBinds(now))
+      .all<RampReadRow>(),
   ])
 
   const settings = effectiveSettings(settingsRows.results)
@@ -200,7 +221,7 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     if (statResults.every((row) => row.release_id === last.release_id)) {
       // Even the newest release's rows fill the read, so there is nothing to judge a release on.
       const error = `stats_truncated: one release has ${statRowCap} or more stats rows, more than a run can read at once`
-      return { changes: [], skipped: 0, send: [], error, failed: true }
+      return { changes: [], rampChanges: [], skipped: 0, send: [], error, failed: true }
     }
     live = allLive.filter((release) => release.seq > last.seq)
     held = allLive.filter((release) => release.seq <= last.seq)
@@ -221,7 +242,13 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     // With the older releases held back, a release's previous one may be missing from `live`, as with the release cap.
     truncated: truncated || held.length > 0,
   })
-  const findings: Finding[] = [...evaluation.findings]
+  // The ramp check does not depend on the live set or the stats read: it judges every current ramp from its own read. Each
+  // change draws the `op` its write gives the ramp row, once, so a retry of an unapplied batch writes the same rows.
+  const rampChanges: RampChange[] = evaluateRamps({ ramps: rampRows.results, now }).map((change) => ({
+    ...change,
+    op: randomToken(12),
+  }))
+  const findings: Finding[] = [...evaluation.findings, ...rampFindings(rampChanges)]
   const undecided = new Set<CheckKind>()
   const notes: string[] = []
   if (held.length > 0) notes.push(skippedNote(held.length))
@@ -260,7 +287,14 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     leave: leaveAlone(allLive, held),
   })
   const error = notes.length > 0 ? notes.join('; ') : null
-  return { changes, skipped: cut + held.length + evaluation.regressionSkipped, send: [], error, failed: false }
+  return {
+    changes,
+    rampChanges,
+    skipped: cut + held.length + evaluation.regressionSkipped,
+    send: [],
+    error,
+    failed: false,
+  }
 }
 
 /** The dry run's answer. */
@@ -286,7 +320,7 @@ export function dryRunResponse(plan: Plan): ChecksDryRunResponse {
     updated: of('touch', 'clean'),
     resolved: of('resolve'),
     paused,
-    ramps: [],
+    ramps: plan.rampChanges.map(plannedRamp),
     send: plan.send,
     skipped: plan.skipped,
     error: plan.error,
@@ -338,7 +372,16 @@ export async function runChecks(env: ChecksEnv, now: Date, options: RunOptions =
       // The results and the outbox rows for the items that need a message go in one batch: an item the run wrote and an
       // item a member changed meanwhile are both read as the batch leaves them. One more try: a clash on an item number,
       // or any other passing failure, leaves the batch unapplied.
-      const statements = () => [...changeStatements(db, plan.changes, now), ...notifyStatements(db, now)]
+      // In order: the check items (with auto-pause, so it lands first), the ramp check's writes, the ramp items, which are
+      // conditional on what those wrote, and the outbox rows, so a hold's message goes out in this run.
+      const checkChanges = plan.changes.filter((change) => !isRampChange(change))
+      const rampItems = plan.changes.filter(isRampChange)
+      const statements = () => [
+        ...changeStatements(db, checkChanges, now),
+        ...rampStatements(db, plan.rampChanges, now),
+        ...changeStatements(db, rampItems, now),
+        ...notifyStatements(db, now),
+      ]
       try {
         await db.batch(statements())
       } catch {

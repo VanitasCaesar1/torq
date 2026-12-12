@@ -144,7 +144,7 @@ describe('the Resend call', () => {
     const first = await run(t0, { fetch: counted }, { DB: metered.db, RESEND_API_KEY: KEY })
     expect(first.opened).toBe(4)
     expect(fetches).toBe(SEND_LIMIT)
-    expect(metered.queries()).toBeLessThanOrEqual(13)
+    expect(metered.queries()).toBeLessThanOrEqual(14)
     expect(fetches + 1).toBeLessThanOrEqual(22)
     expect((await outbox()).filter((row) => row.sent_at === null)).toHaveLength(8)
     fetches = 0

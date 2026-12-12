@@ -103,6 +103,15 @@ function numbersLine(notice: Notice): string | null {
     case 'no_healthy_launches':
       if (!isNumber(detail.downloaded) || !isNumber(detail.hoursLive)) return null
       return `${detail.downloaded} downloads and no launch applied, ${Math.round(detail.hoursLive)} hours live. ${NOT_AUTHENTICATED}`
+    case 'ramp_held': {
+      // The ramp check wrote the sentence from the ramp's numbers (`rampSentence`), so it is fixed text and numbers.
+      if (typeof detail.sentence !== 'string') return null
+      const resume =
+        notice.label !== null && notice.platform !== null
+          ? ` Resume it with torq rollout v${notice.label} --platform ${notice.platform} --resume-ramp, or roll back.`
+          : ''
+      return `${detail.sentence}${resume}`
+    }
     case 'server_outdated':
       if (!isNumber(detail.consoleSchema)) return null
       return `Device Worker schema ${isNumber(detail.deviceSchema) ? detail.deviceSchema : 'none'}, console schema ${detail.consoleSchema}.`

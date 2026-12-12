@@ -50,9 +50,34 @@ Turn on **auto-pause** for `failure_rate` and a failing live release is paused w
 - It happens at most once for an item. Once an item has paused its release, it never pauses it again, even after you unpause.
 - It never pauses a release that is already paused, or an item you have acknowledged.
 
+## The ramp check
+
+A release can carry a **ramp**: a list of rollout steps and a dwell, which the same run moves on. The ramp check has no row in Settings, and it runs whether or not the `failure_rate` and `regression` checks are switched on. For every ramp that is `active` or `held` it decides one of: raise the release to the next step, wait, hold, move the ramp after a raise by hand, or end it. Every row it writes has the actor `guard`: its raises (`release.rollout`, with the step), its pauses (`release.paused`) and the `ramp.*` rows.
+
+A step is judged on the launches the server received since it started, not on the 14 days the other checks read. The ramp moves on only when six gates pass:
+
+| Gate | Passes when | When it fails |
+| --- | --- | --- |
+| Failure cap | The step's failed launches are under the cap: at least 5, and three times the threshold of the launches the step was expected to collect by now, worked out from the app's active devices before the ramp started. | Hold |
+| Failure rate | The step has fewer launches than the minimum, or the lower bound of its failure rate is at or under the threshold. | Hold |
+| Regression | The step does not fail more often than the previous release (the same rule as the `regression` check) by at least 1 percentage point. | Wait |
+| Dwell | The step has lasted its dwell, on the server's clock. | Wait |
+| Launches | The step has the minimum number of launches. | Wait |
+| Point rate | The step's failure rate is under the threshold. | Wait |
+
+A **wait** records why, with the numbers of every gate. A **hold** pauses the release (the same pause as auto-pause, once per hold), freezes the ramp, and opens one alert, `ramp_held`, in the same run. Nothing the check does lowers a percentage, stops a release or rolls one back. A held ramp moves only when a person resumes it. A stop, a rollback, an unpause of a held release and a newer release at 100% on the same framework id end a ramp, as [Rollouts and rollbacks](/docs/rollouts-and-rollbacks#ramps) describes.
+
+- **`ramp_held`** is an alert, found by `ramp_held:<release id>`. It is sent to every target that takes alerts, in the run that holds, and again every 24 hours while it is open and not acknowledged. The message says what failed and how to leave the hold. It sits beside the `failure_rate` and `regression` alerts a bad step can also raise. Starting, resuming or cancelling the ramp resolves it at once, so the next hold opens it again and sends it. Once a ramp is no longer held (it ended), two clean runs resolve it.
+- **`ramp_waiting`** is a reminder, found by `ramp_waiting:<release id>`. It opens when an active ramp is still on its step a day after the step's dwell ended, whatever it waits on, and shows in the inbox only. An advance, a hold or the ramp's end makes it false, and two clean runs resolve it.
+- **`rollout_waiting`** skips a release that has a current ramp, because the ramp raises it.
+- **Writes are conditional.** Each statement names the ramp's version as the run read it, so a person who cancelled, paused, stopped or edited the ramp in the meantime wins: the raise is not made, and neither is an audit row, an item or a message.
+- **Frozen when the checks stop.** A ramp moves only when a run happens. While the checks are not running, a ramp does not advance and a failing step is not held.
+
+Counts are not authenticated, as for every check. A step judged on forged healthy launches can look better than it is: the failure cap counts only failures and is fixed before the ramp starts, which is what holds a release that fails on every device. A ramp sees only what a device reports in the first seconds of a launch, so a bundle that breaks later in a session passes every gate.
+
 ## What a run costs
 
-On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 14 queries and 22 subrequests: one service call (to the device Worker's health route) and at most 20 notifications. It takes a 5-minute lease first, so two runs never overlap, and writes its results, with the outbox rows for the messages they need, in one batch.
+On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 16 queries and 22 subrequests: one service call (to the device Worker's health route) and at most 20 notifications. It takes a 5-minute lease first, so two runs never overlap, and writes its results, with the outbox rows for the messages they need, in one batch.
 
 Measured on this repository's test database with 100 enabled releases, each with 14 days of stats, and 44 open items, with no target added:
 
@@ -60,6 +85,8 @@ Measured on this repository's test database with 100 enabled releases, each with
 | --- | --- | --- | --- |
 | A first run, which opens every item | 9 | about 10,300 | 367 |
 | A later run, which refreshes them | 9 | about 10,000 | 94 |
+
+The ramp check adds one read to every run, of the current ramps (at most one per app, platform, channel and framework id), and no other query: a run with nothing to do makes 12 queries, and a UTC day's first run 14. Its writes go into the same batch.
 
 A run reads each stats row once for the index and once for the table, so it reads about twice the stats rows there are for the 100 releases. At 96 runs a day that is about 1,000,000 of the free plan's 5,000,000 rows read. Each open item is rewritten on every run. The CPU a deployed Worker spends has not been measured yet.
 
