@@ -18,6 +18,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.0"
+      # The fingerprint package's Node test runs the program that React Native builds run, under Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.11.0"
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint

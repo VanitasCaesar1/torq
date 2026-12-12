@@ -16,13 +16,16 @@ import { AdminApi, BinariesApi, ConsoleApi, RampApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
 import { findPackageDir } from '../bundle/resolve'
+import { fingerprint } from 'torq-rn-fingerprint'
 import {
+  detectFramework,
   findAppRoot,
   readCredential,
   readAppJson,
   readPrivateKey,
   readPublicKeys,
   readTorqConfig,
+  torqJsonPath,
   type TorqConfig,
 } from '../config'
 import type { Context } from '../context'
@@ -991,7 +994,40 @@ async function describeRamp(
   }
 }
 
+/**
+ * `torq doctor` for a React Native project, until publishing exists (react-native.md, PR 7): per platform the
+ * fingerprint, the engine and the number of sources. `publish` and `--check` refuse.
+ */
+async function runReactNative(ctx: Context, root: string, options: PublishOptions): Promise<number> {
+  if (!options.dryRun || options.check) throw new CliError('torq publish does not support React Native projects yet.')
+  const config = (await Bun.file(torqJsonPath(root)).exists()) ? await readTorqConfig(root) : null
+  for (const platform of platformsOf(options.platform)) {
+    let result: Awaited<ReturnType<typeof fingerprint>>
+    try {
+      result = await fingerprint({ root, platform, salt: config?.nativeSalt })
+    } catch (error) {
+      throw new CliError(`${platform}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    ctx.out(`${platform}: fingerprint ${result.frameworkId}`)
+    ctx.out(`${platform}: engine ${result.engine}`)
+    ctx.out(`${platform}: ${result.sources.length} sources`)
+  }
+  ctx.out('React Native publishing is not in this build of torq yet; doctor stops here.')
+  return 0
+}
+
 export async function runPublish(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<number> {
+  // A missing app is the NitroUI path's error to report, in the form each mode prints it.
+  const appRoot = (() => {
+    try {
+      return findAppRoot(ctx.cwd)
+    } catch {
+      return null
+    }
+  })()
+  if (appRoot !== null && detectFramework(appRoot).framework === 'react-native') {
+    return runReactNative(ctx, appRoot, options)
+  }
   if (options.check) return runCheck(ctx, options, deps)
   const root = findAppRoot(ctx.cwd)
   const app = await readAppJson(root)

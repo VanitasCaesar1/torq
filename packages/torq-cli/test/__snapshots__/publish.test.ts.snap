@@ -8,3 +8,15 @@ exports[`publish --check the human lines, one per platform 1`] = `
   "note: Torq does not record which channel a device uses, so the builds listed above are those of every channel",
 ]
 `;
+
+exports[`React Native projects doctor prints the fingerprint, the engine and the source count for each platform, and exits 0 1`] = `
+[
+  "ios: fingerprint <id>",
+  "ios: engine expo-fingerprint@0.22.0+torq1",
+  "ios: <n> sources",
+  "android: fingerprint <id>",
+  "android: engine expo-fingerprint@0.22.0+torq1",
+  "android: <n> sources",
+  "React Native publishing is not in this build of torq yet; doctor stops here.",
+]
+`;

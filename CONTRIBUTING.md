@@ -21,6 +21,7 @@ bun run test
 | `packages/torq-protocol` | The manifest format, signing and shared types. Private; bundled into the CLI.  |
 | `packages/torq-server`   | The Workers, the Docker entry and its `Dockerfile`, and the D1 migrations. Private. |
 | `packages/torq-cli`      | The `torq` command, published to npm as `torq-cli`.                            |
+| `packages/torq-rn-fingerprint` | A React Native project's native fingerprint and the program that writes `torq-binary.json`. Private; bundled into the CLI. Its Node test needs Node 22.11 or later. |
 | `packages/torq-native-core` | The device code both SDKs share, with its native tests. Private; edit it here and run `bun run sync-core`. |
 | `packages/nitro-ui-torq` | The NitroUI native module and `<TorqProvider>`, published as `nitro-ui-torq`.  |
 | `apps/docs`              | The documentation site (Next.js and Fumadocs).                                 |

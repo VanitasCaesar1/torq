@@ -31,7 +31,8 @@
     "dist/bin.js",
     "dist/split-child.js",
     "dist/pin-child.js",
-    "dist/server"
+    "dist/server",
+    "dist/ExpoConfigLoader.js"
   ],
   "engines": {
     "bun": ">=1.4.0"
@@ -46,8 +47,10 @@
     "prepublishOnly": "echo 'Publish the tarball made by `bun run pack` (see RELEASING.md), not this directory.' && exit 1"
   },
   "devDependencies": {
+    "@expo/fingerprint": "0.22.0",
     "@jridgewell/remapping": "2.3.5",
     "@jridgewell/trace-mapping": "0.3.31",
-    "torq-protocol": "workspace:*"
+    "torq-protocol": "workspace:*",
+    "torq-rn-fingerprint": "workspace:*"
   }
 }

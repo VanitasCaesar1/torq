@@ -129,6 +129,7 @@ export const COMMANDS = {
     usage: 'torq doctor [--platform ios|android|all] [--channel <c>]',
     summary: 'Same as `torq publish --dry-run`',
     notes: [
+      'For a React Native project it prints, for each platform, the fingerprint (the framework id of builds of this checkout), the engine that computed it and the number of sources.',
       'It prints `known to the server` for each platform (reported, registered, no, or not checked when the console cannot be read), each registered build no device has launched with what the ancestry guard says, the other framework ids whose builds will not get the update, and never refuses.',
     ],
     options: { platform, channel },

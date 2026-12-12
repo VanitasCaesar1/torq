@@ -51,6 +51,8 @@ An update runs on a binary only if all of these hold:
 
 App bytecode throws at startup on a binary with a different framework id. That is why Torq checks the id on the CLI, the server and the device.
 
+A React Native app has no framework code to hash, so its framework id is a [fingerprint](/docs/react-native) of the project's native inputs instead: the `ios/` and `android/` folders, the native packages React Native autolinks, and the Expo config. The server and the device compare it exactly as they compare a NitroUI id.
+
 ## Bundle format
 
 An update is app bytecode plus a manifest and a signature. The manifest is canonical JSON (keys sorted at every level, no whitespace) with the fields `v`, `id`, `keyId`, `appId`, `platform`, `channel`, `frameworkId`, `bundle` (SHA-256 and size), `requires` (classes, images, fonts), `createdAt` and an optional `message`.

@@ -4,7 +4,8 @@
   "ignorePatterns": [
     "docs/designs/dashboard-mockups/**",
     "packages/nitro-ui-torq/nitrogen/generated/**",
-    "packages/torq-cli/test/fixtures/maps/app.js"
+    "packages/torq-cli/test/fixtures/maps/app.js",
+    "packages/torq-rn-fingerprint/test/fixtures/**"
   ],
   "rules": {
     "typescript/no-floating-promises": "error",
@@ -24,6 +25,12 @@
     "typescript/triple-slash-reference": "off"
   },
   "overrides": [
+    {
+      "files": ["**/test-node/**"],
+      "rules": {
+        "typescript/no-floating-promises": "off"
+      }
+    },
     {
       "files": ["**/test/**", "**/test-bun/**", "**/tests/**", "**/*.test.ts", "**/*.spec.ts"],
       "rules": {

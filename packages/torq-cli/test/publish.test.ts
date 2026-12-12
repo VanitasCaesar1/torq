@@ -13,6 +13,7 @@ import { makeServerKey } from '../src/keys'
 import { cloudFetch, newCloud, type Cloud } from './cloud'
 import { FRAMEWORK_ID, makeApp, makeContext, sampleAppCode } from './helpers'
 import { rampFixture } from './ramp-fixtures'
+import { makeRepo, removeAll, write } from '../../torq-rn-fingerprint/test/repo.mjs'
 
 interface Posted {
   stopped: string | null
@@ -2165,5 +2166,93 @@ describe('a bundle that reports error frames (error-reports.md, CUJ 6)', () => {
     }
     expect(posted).toEqual([])
     expect(mapUploads).toEqual([])
+  })
+})
+
+describe('React Native projects', () => {
+  afterAll(removeAll)
+
+  /** The fingerprint lines with the ids and the source count masked: they follow the installed Expo and React Native. */
+  const masked = (lines: string[]) =>
+    lines.map((line) => line.replace(/[0-9a-f]{64}/, '<id>').replace(/: \d+ sources/, ': <n> sources'))
+
+  test('doctor prints the fingerprint, the engine and the source count for each platform, and exits 0', async () => {
+    const app = makeRepo('expo-59-cng')
+    const { ctx, lines } = makeContext(app)
+    expect(await runCli(['doctor'], ctx, { ...realCliDeps, build: deps })).toBe(0)
+    expect(masked(lines)).toMatchSnapshot()
+    expect(lines[0]).toMatch(/^ios: fingerprint [0-9a-f]{64}$/)
+    expect(lines[3]).toMatch(/^android: fingerprint [0-9a-f]{64}$/)
+    expect(lines[0]?.slice(-64)).not.toBe(lines[3]?.slice(-64))
+  })
+
+  test('--platform limits it to one platform', async () => {
+    const app = makeRepo('expo-59-cng')
+    const { ctx, lines } = makeContext(app)
+    expect(await runCli(['doctor', '--platform', 'android'], ctx, { ...realCliDeps, build: deps })).toBe(0)
+    expect(lines.filter((line) => line.startsWith('ios:'))).toEqual([])
+    expect(lines.filter((line) => line.startsWith('android:'))).toHaveLength(3)
+  })
+
+  test('doctor works from a folder inside the app and reads nativeSalt from torq.json', async () => {
+    const app = makeRepo('expo-59-cng')
+    const idOf = async () => {
+      const { ctx, lines } = makeContext(join(app, 'src'))
+      expect(await runCli(['doctor', '--platform', 'ios'], ctx, { ...realCliDeps, build: deps })).toBe(0)
+      return lines[0]
+    }
+    write(app, 'src/x.js', '')
+    const plain = await idOf()
+    write(
+      app,
+      'torq.json',
+      JSON.stringify({ appId: 'x', channel: 'production', server: null, workerName: 'w', nativeSalt: 'one' }),
+    )
+    const salted = await idOf()
+    expect(salted).not.toBe(plain)
+    write(
+      app,
+      'torq.json',
+      JSON.stringify({ appId: 'x', channel: 'production', server: null, workerName: 'w', nativeSalt: 'two' }),
+    )
+    expect(await idOf()).not.toBe(salted)
+  })
+
+  test('doctor names the platform and the fix when the fingerprint cannot see native packages', async () => {
+    const app = makeRepo('bare-089', { autolinking: null })
+    const { ctx, lines } = makeContext(app)
+    await expect(runPublish(ctx, options(['doctor', '--platform', 'ios']), deps)).rejects.toThrow(
+      /^ios: the fingerprint has no .*npx react-native config/,
+    )
+    expect(lines).toEqual([])
+  })
+
+  test('publish and --check exit 1 and publish nothing', async () => {
+    const app = makeRepo('expo-59-cng')
+    for (const args of [
+      ['publish'],
+      ['publish', '--check'],
+      ['publish', '--check', '--json'],
+      ['publish', '--force'],
+    ]) {
+      posted.length = 0
+      const { ctx } = makeContext(app, env)
+      const errors = spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        expect(await runCli(args, ctx, { ...realCliDeps, build: deps }), args.join(' ')).toBe(1)
+        expect(errors.mock.calls.flat().join('\n')).toContain(
+          'torq publish does not support React Native projects yet.',
+        )
+      } finally {
+        errors.mockRestore()
+      }
+      expect(posted).toHaveLength(0)
+    }
+  })
+
+  test('a NitroUI app still takes the NitroUI path', async () => {
+    const { ctx, lines } = makeContext(root, env)
+    await runPublish(ctx, options(['doctor', '--platform', 'ios']), deps)
+    expect(lines.join('\n')).toContain('framework id:')
   })
 })
