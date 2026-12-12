@@ -47,7 +47,12 @@ export function createTorqCore(runtime: TorqRuntime): TorqCore {
       now: Date.now,
       runningUpdateId: globalThis.__torqUpdateId,
       runLaunchCheck: () =>
-        runLaunchCheck({ ...runtime.launchOptions(), native: runtime.native, frameworkId: runtime.frameworkId() }),
+        runLaunchCheck({
+          ...runtime.launchOptions(),
+          native: runtime.native,
+          frameworkId: runtime.frameworkId(),
+          framework: runtime.framework,
+        }),
       reload,
     }))
   }

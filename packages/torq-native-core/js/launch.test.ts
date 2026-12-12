@@ -39,6 +39,7 @@ function gateFor(
     native,
     runningUpdateId,
     frameworkId: FRAMEWORK_ID,
+    framework: 'nitro-ui',
     reload: () => {
       reloads++
       native.calls.push({ name: 'reload', args: [] })
@@ -808,6 +809,193 @@ describe('a rejected answer', () => {
     const native = fakeV2Native(signedState())
     await runLaunchCheck(launchHarness(native, [async () => Promise.reject(new Error('offline'))]).options)
     expect(names(native)).not.toContain('verifyLaunchAnswer')
+  })
+})
+
+describe('a React Native runtime', () => {
+  const rnGate = (native: FakeNative, runningUpdateId: string | undefined = 'upd-1') => {
+    const timers: Array<{ callback: () => void; ms: number }> = []
+    let reloads = 0
+    const gate = createHealthGate({
+      native,
+      runningUpdateId,
+      frameworkId: FRAMEWORK_ID,
+      framework: 'react-native',
+      reload: () => {
+        reloads++
+      },
+      schedule: (callback, ms) => timers.push({ callback, ms }),
+      errorFrames: false,
+      bundleFile: null,
+    })
+    return { gate, timers, reloads: () => reloads }
+  }
+  const jsErrors = (native: FakeNative) =>
+    native.calls.filter((c) => c.name === 'reportEvent').map((c) => JSON.parse(c.args[0] as string))
+
+  test('a failure native did not make (false) neither reloads nor stays silent', () => {
+    const native = fakeNative()
+    native.reportFailure = () => false
+    const { gate, reloads } = rnGate(native)
+    gate.onCommit()
+    gate.onError(new Error('boom'))
+    expect(reloads()).toBe(0)
+    expect(jsErrors(native)).toEqual([{ event: 'js_error' }])
+  })
+
+  test('a false failure sends the error with its frames', () => {
+    const native = fakeNative()
+    native.reportFailure = () => false
+    const timers: Array<() => void> = []
+    const gate = createHealthGate({
+      native,
+      runningUpdateId: 'upd-1',
+      frameworkId: FRAMEWORK_ID,
+      framework: 'react-native',
+      reload: () => {},
+      schedule: (callback) => timers.push(callback),
+      errorFrames: true,
+      bundleFile: 'main.hbc',
+    })
+    gate.onError(hermesError())
+    const [event] = jsErrors(native)
+    expect(event.event).toBe('js_error')
+    expect(event.reason).toStartWith('js_error@')
+  })
+
+  test('a failure native saved (true) reloads and sends no event of its own', () => {
+    const native = fakeNative()
+    native.reportFailure = () => true
+    const { gate, reloads } = rnGate(native)
+    gate.onCommit()
+    gate.onError(new Error('boom'))
+    expect(reloads()).toBe(1)
+    expect(jsErrors(native)).toEqual([])
+  })
+
+  test('a failure with no result (an older binary, or NitroUI) reloads', () => {
+    const native = fakeNative()
+    const { gate, reloads } = rnGate(native)
+    gate.onCommit()
+    gate.onError(new Error('boom'))
+    expect(reloads()).toBe(1)
+    expect(jsErrors(native)).toEqual([])
+  })
+
+  test('restart before the first commit does nothing', () => {
+    const native = fakeNative()
+    const { gate, timers } = rnGate(native)
+    gate.restart()
+    expect(timers).toHaveLength(0)
+  })
+
+  test('restart after the first commit runs the window 5 seconds from the call, and only the newest window acts', () => {
+    const native = fakeNative()
+    const { gate, timers } = rnGate(native)
+    gate.onCommit()
+    gate.restart()
+    expect(timers.map((t) => t.ms)).toEqual([HEALTHY_AFTER_MS, HEALTHY_AFTER_MS])
+    timers[0]?.callback()
+    expect(names(native)).toEqual([])
+    timers[1]?.callback()
+    expect(names(native)).toEqual(['markHealthy'])
+  })
+
+  test('a window native refused (false) is not healthy: the restart tries again', () => {
+    const native = fakeNative()
+    let counted = false
+    native.markHealthy = () => {
+      native.calls.push({ name: 'markHealthy', args: [] })
+      return counted
+    }
+    const { gate, timers } = rnGate(native)
+    gate.onCommit()
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    timers[0]?.callback()
+    expect(ran).toBe(0)
+    counted = true
+    gate.restart()
+    timers[1]?.callback()
+    expect(ran).toBe(1)
+    gate.restart()
+    expect(timers).toHaveLength(2)
+  })
+
+  test('an error refused while uncounted does not stop the counted window from confirming', () => {
+    const native = fakeNative()
+    let counted = false
+    native.reportFailure = () => counted
+    native.markHealthy = () => {
+      native.calls.push({ name: 'markHealthy', args: [] })
+      return counted
+    }
+    const { gate, timers, reloads } = rnGate(native)
+    gate.onCommit()
+    gate.onError(new Error('headless'))
+    expect(reloads()).toBe(0)
+    counted = true
+    gate.restart()
+    timers[1]?.callback()
+    expect(names(native)).toContain('markHealthy')
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    expect(ran).toBe(1)
+  })
+
+  test('an error in the counted window after an uncounted one fails the update and reloads', () => {
+    const native = fakeNative()
+    let counted = false
+    native.reportFailure = () => counted
+    const { gate, reloads } = rnGate(native)
+    gate.onCommit()
+    gate.onError(new Error('headless'))
+    counted = true
+    gate.restart()
+    gate.onError(new Error('on screen'))
+    expect(reloads()).toBe(1)
+  })
+
+  test('a failure refused in a counted load (its save failed) never lets the window confirm', () => {
+    const native = fakeNative()
+    native.reportFailure = () => false
+    const { gate, timers, reloads } = rnGate(native)
+    gate.onCommit()
+    gate.onError(new Error('boom'))
+    timers[0]?.callback()
+    expect(names(native)).not.toContain('markHealthy')
+    expect(reloads()).toBe(0)
+  })
+
+  test('restart after the update is healthy does nothing', () => {
+    const native = fakeNative()
+    const { gate, timers } = rnGate(native)
+    gate.onCommit()
+    timers[0]?.callback()
+    gate.restart()
+    expect(timers).toHaveLength(1)
+  })
+
+  test('the launch request names the runtime framework and a manifest must match it', async () => {
+    const native = fakeV2Native(signedState())
+    const withoutFramework = manifestText()
+    const { options, sent } = launchHarness(native, [reply(200, envelope(update(withoutFramework)))], {
+      framework: 'react-native',
+    })
+    await runLaunchCheck(options)
+    expect(JSON.parse(sent[0]?.init.body).framework).toBe('react-native')
+    expect(native.calls.find((c) => c.name === 'rejectUpdate')?.args).toEqual([withoutFramework, 'incompatible'])
+    expect(names(native)).not.toContain('stageUpdate')
+  })
+
+  test('a react-native manifest is downloaded and staged', async () => {
+    const native = fakeV2Native(signedState())
+    const manifest = manifestText({ framework: 'react-native' })
+    const { options } = launchHarness(native, [reply(200, envelope(update(manifest))), bundle()], {
+      framework: 'react-native',
+    })
+    await runLaunchCheck(options)
+    expect(names(native)).toContain('stageUpdate')
   })
 })
 

@@ -35,7 +35,29 @@ class TorqEnvironment(
   val newUUID: () -> String,
   /** Epoch milliseconds, for `rejected` entries. */
   val nowMs: () -> Long,
+  /** The framework this SDK runs, which a manifest's `framework` must equal: `nitro-ui` or `react-native`. */
+  val framework: String = "nitro-ui",
+  /** Writes `state.json`. Tests replace it with one that throws an `IOException`, to see a failed save. */
+  val writeState: (File, ByteArray) -> Unit = ::writeAtomicallyDefault,
 )
+
+/** Writes the bytes to a temporary file, flushes it to disk, then renames it over the target. */
+fun writeAtomicallyDefault(target: File, bytes: ByteArray) {
+  target.parentFile?.mkdirs()
+  val temp = File(target.parentFile, target.name + ".tmp")
+  try {
+    // Flush to disk before the rename, so a power loss never leaves a renamed but empty file.
+    FileOutputStream(temp).use { out ->
+      out.write(bytes)
+      out.flush()
+      out.fd.sync()
+    }
+    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+  } catch (error: IOException) {
+    temp.delete()
+    throw error
+  }
+}
 
 private class BundleRef(val id: String, val frameworkId: String) {
   fun toJson() = JSONObject().put("id", id).put("frameworkId", frameworkId)
@@ -269,7 +291,7 @@ private class ParsedManifest(
   val sha256: String,
   val size: Int,
   val fonts: List<String>,
-  /** `nitro-ui` when the manifest has no `framework`; `?` when it is not text. */
+  /** `nitro-ui` when the manifest has no `framework` (the protocol default); `?` when it is not text. */
   val framework: String,
 )
 
@@ -283,6 +305,10 @@ class TorqStore(private val env: TorqEnvironment) {
 
   /** The id native loaded in this process; null for the embedded bundle. Never written to disk. */
   var loaded: String? = null
+    private set
+
+  /** Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`. */
+  var counted = true
     private set
 
   init {
@@ -303,36 +329,24 @@ class TorqStore(private val env: TorqEnvironment) {
 
   fun hasFont(name: String): Boolean = env.hasFont(name)
 
-  private fun save() {
+  /** Writes `state.json` and returns whether it was written. */
+  private fun save(): Boolean =
     try {
       env.directory.mkdirs()
-      writeAtomically(stateFile, state.toJson().toString().toByteArray())
+      env.writeState(stateFile, state.toJson().toString().toByteArray())
+      true
     } catch (_: IOException) {
       // A failed save leaves the previous state.json, which is still valid.
+      false
     }
-  }
 
-  private fun writeAtomically(target: File, bytes: ByteArray) {
-    target.parentFile?.mkdirs()
-    val temp = File(target.parentFile, target.name + ".tmp")
-    try {
-      // Flush to disk before the rename, so a power loss never leaves a renamed but empty file.
-      FileOutputStream(temp).use { out ->
-        out.write(bytes)
-        out.flush()
-        out.fd.sync()
-      }
-      Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    } catch (error: IOException) {
-      temp.delete()
-      throw error
-    }
-  }
+  private fun writeAtomically(target: File, bytes: ByteArray) = writeAtomicallyDefault(target, bytes)
 
   // Launch
 
   /** Once per load, before any JavaScript. Returns the update file to load, relative to the directory, or null for the embedded bundle. */
-  fun beginLaunch(): String? {
+  fun beginLaunch(counted: Boolean = true): String? {
+    this.counted = counted
     if (state.binaryKey != env.binaryKey) {
       updatesDirectory.deleteRecursively()
       state.current = null
@@ -355,11 +369,26 @@ class TorqStore(private val env: TorqEnvironment) {
       val known = state.binaryFrameworkId
       if (known != null && known != current.frameworkId) markFailed(current.id, "incompatible")
     }
-    state.current?.let { if (!it.confirmed) it.attempts += 1 }
+    if (counted) state.current?.let { if (!it.confirmed) it.attempts += 1 }
     loaded = state.current?.id
     launchRan = true
     save()
     return state.current?.let { relativeFile(it.id) }
+  }
+
+  /**
+   * A screen appeared in a load that began uncounted: from now on it is counted, and an unconfirmed update gets its
+   * attempt. Returns true when this call made the load counted.
+   */
+  fun countLaunch(): Boolean {
+    if (counted) return false
+    counted = true
+    val current = state.current
+    if (launchRan && current != null && current.id == loaded && !current.confirmed) {
+      current.attempts += 1
+      save()
+    }
+    return true
   }
 
   private fun relativeFile(id: String) = "updates/$id/main.hbc"
@@ -384,12 +413,13 @@ class TorqStore(private val env: TorqEnvironment) {
 
   // Calls from JavaScript
 
-  fun markHealthy(ranUpdateId: String?, frameworkId: String) {
+  /** During an uncounted load this does nothing and returns false. Otherwise it returns whether the state was saved. */
+  fun markHealthy(ranUpdateId: String?, frameworkId: String): Boolean {
+    if (!counted) return false
     state.binaryFrameworkId = frameworkId
     if (!launchRan) {
       queueEvent("hook_not_run", "embedded")
-      save()
-      return
+      return save()
     }
     val ranLoaded = loaded
     if (ranUpdateId != ranLoaded) {
@@ -403,14 +433,15 @@ class TorqStore(private val env: TorqEnvironment) {
       }
     }
     removeUnusedUpdates()
-    save()
+    return save()
   }
 
-  fun reportFailure(reason: String) {
+  /** Returns whether the failure was saved. False too during an uncounted load and with no loaded update. */
+  fun reportFailure(reason: String): Boolean {
     val ranLoaded = loaded
-    if (!launchRan || ranLoaded == null) return
+    if (!counted || !launchRan || ranLoaded == null) return false
     markFailed(ranLoaded, reason)
-    save()
+    return save()
   }
 
   fun rejectUpdate(manifest: String, reason: String) {
@@ -712,7 +743,7 @@ class TorqStore(private val env: TorqEnvironment) {
     val key = TorqVerify.parsePublicKeys(config.publicKeys)[parsed.keyId]
     if (key == null || !TorqVerify.verifySignature(manifest.toByteArray(), signature, key)) return fail(manifest, "signature")
     if (parsed.appId != config.appId || parsed.platform != config.platform || parsed.channel != config.channel ||
-      parsed.frameworkId != frameworkId || parsed.framework != FRAMEWORK
+      parsed.frameworkId != frameworkId || parsed.framework != env.framework
     ) return fail(manifest, "incompatible")
     if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) return rejectHash(parsed.id)
     val version = TorqVerify.hermesVersion(bundle)
@@ -784,15 +815,13 @@ class TorqStore(private val env: TorqEnvironment) {
       else ParsedManifest(
         id, json.getString("keyId"), json.getString("appId"), json.getString("platform"), json.getString("channel"),
         json.getString("frameworkId"), bundle.getString("sha256"), bundle.getInt("size"), fonts,
-        if (json.has("framework")) json.opt("framework") as? String ?: "?" else FRAMEWORK,
+        if (json.has("framework")) json.opt("framework") as? String ?: "?" else "nitro-ui",
       )
     } catch (_: JSONException) {
       null
     }
 
   companion object {
-    /** The framework this SDK runs, which a manifest's `framework` must equal (absent means this one). */
-    const val FRAMEWORK = "nitro-ui"
     const val MAX_EVENTS = 200
     const val MAX_FAILED = 50
     const val MAX_REJECTED = 10

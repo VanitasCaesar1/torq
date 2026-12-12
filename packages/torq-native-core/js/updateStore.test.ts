@@ -39,7 +39,7 @@ const signedState = (overrides: Parameters<typeof makeState>[0] = {}) => {
   return { ...state, config: { ...state.config, signedAnswers: true, statementSeq: 1790000000 } }
 }
 
-const gate: HealthGate = { onCommit() {}, onError() {}, whenHealthy() {} }
+const gate: HealthGate = { onCommit() {}, onError() {}, whenHealthy() {}, restart() {} }
 
 interface Options {
   /** The update this runtime runs; undefined for the embedded bundle. */

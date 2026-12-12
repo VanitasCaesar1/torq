@@ -1,0 +1,178 @@
+[
+  {
+    "name": "a good iOS file",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": {
+      "framework": "react-native",
+      "platform": "ios",
+      "frameworkId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "engine": "expo-fingerprint@0.22.0+torq1"
+    }
+  },
+  {
+    "name": "a good Android file",
+    "platform": "android",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"android\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": {
+      "framework": "react-native",
+      "platform": "android",
+      "frameworkId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "engine": "expo-fingerprint@0.22.0+torq1"
+    }
+  },
+  {
+    "name": "sources and writer are not needed",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\"}",
+    "parsed": {
+      "framework": "react-native",
+      "platform": "ios",
+      "frameworkId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "engine": "expo-fingerprint@0.22.0+torq1"
+    }
+  },
+  {
+    "name": "unknown fields are ignored",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\",\"extra\":1}",
+    "parsed": {
+      "framework": "react-native",
+      "platform": "ios",
+      "frameworkId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "engine": "expo-fingerprint@0.22.0+torq1"
+    }
+  },
+  {
+    "name": "a file for the other platform",
+    "platform": "android",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "an Android file on iOS",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"android\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "v is 2",
+    "platform": "ios",
+    "text": "{\"v\":2,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "v is text",
+    "platform": "ios",
+    "text": "{\"v\":\"1\",\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "v is missing",
+    "platform": "ios",
+    "text": "{\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "framework is nitro-ui",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"nitro-ui\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "framework is missing",
+    "platform": "ios",
+    "text": "{\"v\":1,\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "platform is missing",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "platform is not a platform",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"web\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "frameworkId has 63 characters",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "frameworkId has 65 characters",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefa\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "frameworkId has uppercase hex",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "frameworkId is not hex",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "frameworkId is a number",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":1,\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "frameworkId is missing",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"engine\":\"expo-fingerprint@0.22.0+torq1\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "engine is empty",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":\"\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "engine is a number",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"engine\":3,\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "engine is missing",
+    "platform": "ios",
+    "text": "{\"v\":1,\"framework\":\"react-native\",\"platform\":\"ios\",\"frameworkId\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"sources\":[{\"type\":\"dir\",\"id\":\"ios\",\"hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}],\"writer\":\"react-native-torq@0.5.0\"}",
+    "parsed": null
+  },
+  {
+    "name": "invalid JSON",
+    "platform": "ios",
+    "text": "{not json",
+    "parsed": null
+  },
+  {
+    "name": "an empty file",
+    "platform": "ios",
+    "text": "",
+    "parsed": null
+  },
+  {
+    "name": "a JSON array",
+    "platform": "ios",
+    "text": "[]",
+    "parsed": null
+  },
+  {
+    "name": "JSON null",
+    "platform": "ios",
+    "text": "null",
+    "parsed": null
+  }
+]

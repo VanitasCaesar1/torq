@@ -65,7 +65,9 @@ On every launch, `beginLaunch()` runs natively before any JavaScript:
 2. If an update is staged, it becomes the current one, unconfirmed, with zero attempts.
 3. If the current update is unconfirmed and was already attempted once, it is marked failed with `not_marked`.
 4. If the current update's framework id differs from the binary's, it is marked failed with `incompatible`.
-5. It counts an attempt and returns the file to load: the update, or the embedded bundle.
+5. If the launch is counted, it counts an attempt. It returns the file to load: the update, or the embedded bundle.
+
+A NitroUI launch is always counted. A React Native app counts a launch only when it shows a screen. A launch that starts without one (a silent push, a background task) is not counted when it begins, and it counts once a screen appears in the same process. While a launch is not counted, it cannot confirm or fail an update, and `<TorqProvider>` starts the 5-second window again when the launch becomes counted.
 
 Then `<TorqProvider>` sends one `POST /v1/launch` request with the device's current update id and its queued events. The server answers `none`, `update` (with the signed manifest and a bundle URL) or `rollBackToEmbedded`. For an update, JavaScript checks compatibility (the framework id, and the manifest's `framework`, which is `nitro-ui` unless the manifest says otherwise), downloads the bundle, and native verifies and stages it. A binary built with [signed answers](#signed-launch-answers) checks the answer first.
 
@@ -101,7 +103,7 @@ A launch is healthy when the root component has committed, and no uncaught JavaS
 - If the embedded bundle is running, Torq only counts the error. It never reloads, because that would run the same bundle again.
 - If an update throws while loading, iOS marks it failed with `load_error` and loads the previous bundle in the same launch. On Android the process ends, and the attempt counter rolls the update back on the next launch.
 
-The attempt limit is 1. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`. On iOS this includes an app that was started in the background (silent push, background task) and killed before any scene connected; see [iOS background launches](/docs/client-setup#ios-background-launches). On Android, `beginLaunch()` runs only where `TorqActivity` starts a `JSRuntime`, so background processes without an Activity count no attempt.
+The attempt limit is 1. In a React Native app a launch that shows no screen is not an attempt, so it neither counts toward the limit nor fails the update; a launch that does show one decides. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`. On iOS this includes an app that was started in the background (silent push, background task) and killed before any scene connected; see [iOS background launches](/docs/client-setup#ios-background-launches). On Android, `beginLaunch()` runs only where `TorqActivity` starts a `JSRuntime`, so background processes without an Activity count no attempt.
 
 ## Loaders
 

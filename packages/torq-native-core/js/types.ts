@@ -1,8 +1,13 @@
 /** The store methods the shared launch code calls. Each SDK's native module satisfies it. */
 export interface TorqLaunchNative {
   getState(): string
-  markHealthy(ranUpdateId: string | undefined, frameworkId: string): void
-  reportFailure(reason: string): void
+  /**
+   * React Native returns whether the state was saved (false during a load that shows no screen, too). NitroUI returns
+   * nothing, which reads as saved.
+   */
+  markHealthy(ranUpdateId: string | undefined, frameworkId: string): boolean | void
+  /** As `markHealthy`: `false` means the update was not failed, so there is nothing to reload for. */
+  reportFailure(reason: string): boolean | void
   rejectUpdate(manifest: string, reason: string): void
   reportEvent(eventJson: string): void
   dropEvents(idsJson: string): void
