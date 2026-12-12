@@ -29,6 +29,17 @@ export function formatRelative(then: Date, now: Date, locale?: string): string {
   )
 }
 
+/** "11 Dec", with the year when it isn't this year: a date with no relative form, for "Registered 11 Dec". */
+export function formatDay(then: Date, now: Date, locale?: string): string {
+  return threeLetterMonth(
+    new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      ...(then.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+    }).format(then),
+  )
+}
+
 /** "3 Dec 2026, 14:05 (UTC 14:05)": the local time and the UTC time, for a tooltip. */
 export function formatFull(then: Date, locale?: string): string {
   const local = threeLetterMonth(

@@ -56,6 +56,16 @@ describe('chart events', () => {
     expect(sentence(entry('item.resolved', { number: 12 }))).toBe('Alert #12 resolved')
   })
 
+  test('store build sentences name the version, and read plainly without one', () => {
+    expect(sentence(entry('binary.registered', { binaryVersion: '2.4.0/45' }))).toBe('Registered store build 2.4.0/45')
+    expect(sentence(entry('binary.registered'))).toBe('Registered a store build')
+    expect(sentence(entry('binary.registered', { binaryVersion: '' }))).toBe('Registered a store build')
+    expect(sentence(entry('binary.unregistered', { binaryVersion: '2.4.0/45' }))).toBe(
+      'Unregistered store build 2.4.0/45',
+    )
+    expect(sentence(entry('binary.unregistered'))).toBe('Unregistered a store build')
+  })
+
   test('the team sentences name the role and the removed member', () => {
     expect(sentence(entry('member.invited', { role: 'releaser' }))).toBe('Invited a releaser')
     expect(sentence(entry('member.invited', { role: 'owner' }))).toBe('Invited an owner')

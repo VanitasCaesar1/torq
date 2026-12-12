@@ -68,6 +68,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip } from '@/components/ui/tooltip'
+import type { DashBinary, ReleaseListItem } from 'torq-protocol'
+import { Binaries } from '@/routes/channel'
 import { copy } from '@/copy'
 import { usePage } from '@/lib/page'
 import { useThemePref, type ThemePref } from '@/lib/theme'
@@ -479,6 +481,111 @@ function Meters() {
   )
 }
 
+const KIT_FRAMEWORK = '9c0e'.padEnd(64, '0')
+const KIT_OLD_FRAMEWORK = '5d27'.padEnd(64, '0')
+const KIT_RELEASE_ID = '01JG8Q2M3K5N7P9R2T4V6X8Z0B'
+const KIT_BINARY = {
+  framework: 'nitro-ui',
+  engine: 'nitro-ui@0.3.0',
+  bytecodeVersion: 96,
+  bundleSha256: 'a'.repeat(64),
+}
+const KIT_BINARIES: DashBinary[] = [
+  {
+    ...KIT_BINARY,
+    frameworkId: KIT_FRAMEWORK,
+    binaryVersion: '2.4.0/45',
+    source: 'registered',
+    firstSeen: null,
+    registeredAt: '2026-12-11T09:00:00.000Z',
+    channel: 'production',
+    getsNow: KIT_RELEASE_ID,
+  },
+  {
+    ...KIT_BINARY,
+    frameworkId: KIT_FRAMEWORK,
+    binaryVersion: '2.4.0/44',
+    source: 'registered',
+    firstSeen: null,
+    registeredAt: '2026-12-10T09:00:00.000Z',
+    channel: 'beta',
+    getsNow: null,
+  },
+  {
+    ...KIT_BINARY,
+    frameworkId: KIT_FRAMEWORK,
+    binaryVersion: '2.3.1/42',
+    source: 'reported',
+    firstSeen: '2026-12-08T09:00:00.000Z',
+    registeredAt: '2026-12-07T09:00:00.000Z',
+    channel: 'production',
+    getsNow: null,
+  },
+  {
+    ...KIT_BINARY,
+    frameworkId: KIT_OLD_FRAMEWORK,
+    binaryVersion: '2.3.0/41',
+    source: 'reported',
+    firstSeen: '2026-11-20T09:00:00.000Z',
+    registeredAt: null,
+    channel: null,
+    engine: null,
+    getsNow: null,
+  },
+]
+const KIT_RELEASES: ReleaseListItem[] = [
+  {
+    seq: 14,
+    id: KIT_RELEASE_ID,
+    label: 14,
+    appId: 'my-app',
+    platform: 'ios',
+    channel: 'production',
+    frameworkId: KIT_FRAMEWORK,
+    manifest: '',
+    signature: '',
+    bundleSha256: 'a'.repeat(64),
+    bundleSize: 1_258_291,
+    rolloutPercent: 100,
+    enabled: true,
+    paused: false,
+    state: 'live',
+    message: null,
+    createdAt: '2026-12-10T12:00:00.000Z',
+    updatedAt: null,
+    openAlert: null,
+    summary: {
+      releaseId: KIT_RELEASE_ID,
+      embedded: false,
+      downloaded: 0,
+      applied: 0,
+      activeDeviceDays: 0,
+      failed: 0,
+      incompatible: 0,
+      failureRate: null,
+      notYetRun: null,
+      adoptionPercent: null,
+      adoptionDay: '2026-12-11',
+      notMarked: 0,
+      failedJsError: 0,
+      hookNotRun: 0,
+      warnings: [],
+    },
+  },
+]
+
+/** The Binaries table and cards with a build not launched yet, one registered for another channel and a launched one. */
+function StoreBuilds() {
+  return (
+    <Binaries
+      binaries={KIT_BINARIES}
+      releases={KIT_RELEASES}
+      channel="production"
+      now={new Date('2026-12-12T10:42:00Z')}
+    />
+  )
+}
+
 function Loading() {
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -656,6 +763,9 @@ export default function Kit() {
       </Section>
       <Section title="Loading, empty, error">
         <Loading />
+      </Section>
+      <Section title="Store builds" note="The channel page's Binaries: a registered build, launched and not yet.">
+        <StoreBuilds />
       </Section>
       <Section title="ActionBar">
         <div className="relative h-[72px] overflow-hidden rounded-8 border border-border">
