@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { TriangleAlert } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import { CHECK_KINDS, MIN_SAMPLE_FLOOR, type CheckKind, type CheckSetting } from 'torq-protocol'
+import { CHECK_KINDS, MAX_GROUP_THRESHOLD, MIN_SAMPLE_FLOOR, type CheckKind, type CheckSetting } from 'torq-protocol'
 import { Icon } from '@/components/icon'
 import { PanelError } from '@/components/notices'
 import { Panel } from '@/components/panel'
@@ -24,8 +24,8 @@ interface Input_ {
   id: FieldId
   label: string
   unit?: string
-  /** `percent` is 0.1 to 99.9 (the server takes a fraction below 1); `hours` and `count` are whole numbers. */
-  rule: 'percent' | 'hours' | 'count'
+  /** `percent` is 0.1 to 99.9 (the server takes a fraction below 1); `hours`, `count` and `reports` are whole numbers. */
+  rule: 'percent' | 'hours' | 'count' | 'reports'
 }
 
 const words = copy.checks
@@ -44,6 +44,10 @@ const INPUTS: Record<CheckKind, Input_[]> = {
   server_outdated: [],
   server_keys: [],
   rollout_waiting: [{ id: 'threshold', label: words.labels.after, unit: words.units.hours, rule: 'hours' }],
+  new_error_group: [
+    { id: 'threshold', label: words.labels.reports, rule: 'reports' },
+    { id: 'minSample', label: words.labels.minLaunches, rule: 'count' },
+  ],
 }
 
 /** The text a field shows for a stored value: a fraction becomes a percentage. */
@@ -62,6 +66,7 @@ export function problemOf(rule: Input_['rule'], text: string): string | null {
   if (rule === 'percent') return n >= 0.1 && n <= 99.9 ? null : words.errors.percent
   if (!Number.isInteger(n)) return words.errors.whole
   if (rule === 'hours') return n >= 1 ? null : words.errors.whole
+  if (rule === 'reports') return n >= 1 && n <= MAX_GROUP_THRESHOLD ? null : words.errors.reports
   return n >= MIN_SAMPLE_FLOOR ? null : words.errors.sample
 }
 

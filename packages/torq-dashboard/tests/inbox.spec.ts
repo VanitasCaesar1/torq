@@ -37,13 +37,13 @@ test.describe('the list', () => {
     page,
   }) => {
     await go(page, '/inbox')
-    await expect(rows(page)).toHaveCount(6)
+    await expect(rows(page)).toHaveCount(7)
     const keys = await rows(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.key))
-    expect(keys).toEqual(['my-app/12', 'other-app/2', 'my-app/9', 'my-app/11', 'my-app/10', '*/1'])
+    expect(keys).toEqual(['my-app/12', 'other-app/2', 'my-app/9', 'my-app/13', 'my-app/11', 'my-app/10', '*/1'])
     // The count is critical-tinted while an alert is open, and the title leads with it.
     const count = page.locator('[data-slot="top-bar"] [data-slot="count"]').first()
-    await expect(count).toHaveText('6')
-    await expect(page).toHaveTitle('(6) Inbox · Torq')
+    await expect(count).toHaveText('7')
+    await expect(page).toHaveTitle('(7) Inbox · Torq')
     // The deployment's own item says so.
     await expect(row(page, '*/1')).toContainText('Deployment')
   })
@@ -62,9 +62,9 @@ test.describe('the list', () => {
     for (const [name, count] of [
       ['Mine', 1],
       ['Alerts', 4],
-      ['Reports', 1],
+      ['Reports', 2],
       ['Reminders', 1],
-      ['Open', 6],
+      ['Open', 7],
     ] as const) {
       await filter(name).click()
       await expect(rows(page)).toHaveCount(count)
@@ -78,7 +78,7 @@ test.describe('the list', () => {
     await go(page, '/inbox?filter=mine&appId=other-app')
     await expect(page.getByRole('heading', { name: 'No items match' })).toBeVisible()
     await page.getByRole('button', { name: 'Clear filters' }).click()
-    await expect(rows(page)).toHaveCount(6)
+    await expect(rows(page)).toHaveCount(7)
     await expect(page).not.toHaveURL(/filter=|appId=/)
   })
 
@@ -115,7 +115,7 @@ test.describe('the list', () => {
       .getByRole('link', { name: /Inbox$/ })
       .first()
       .click()
-    await expect(rows(page)).toHaveCount(6)
+    await expect(rows(page)).toHaveCount(7)
   })
 
   test('the inbox refetches every 5 minutes, and only while the page is visible', async ({ page, context }) => {
@@ -313,7 +313,7 @@ test.describe('the keys', () => {
     await page.locator('#page-title').focus()
     await page.keyboard.press('r')
     await page.waitForTimeout(300)
-    await expect(rows(page)).toHaveCount(6)
+    await expect(rows(page)).toHaveCount(7)
   })
 
   test('shortcuts don’t fire in a text field, and g then i goes to the inbox', async ({ page }) => {

@@ -103,6 +103,13 @@ function numbersLine(notice: Notice): string | null {
     case 'no_healthy_launches':
       if (!isNumber(detail.downloaded) || !isNumber(detail.hoursLive)) return null
       return `${detail.downloaded} downloads and no launch applied, ${Math.round(detail.hoursLive)} hours live. ${NOT_AUTHENTICATED}`
+    case 'new_error_group': {
+      // Counts from the group, no source positions: nothing in the console Worker reads maps.
+      const first = Array.isArray(detail.groups) ? (detail.groups[0] as Record<string, unknown> | undefined) : undefined
+      if (first === undefined || !isNumber(first.reports) || !isNumber(first.failed)) return null
+      const ended = first.failed > 0 ? `, ${first.failed} ended the update` : ''
+      return `${first.reports} reports${ended}. ${NOT_AUTHENTICATED}`
+    }
     case 'ramp_held': {
       // The ramp check wrote the sentence from the ramp's numbers (`rampSentence`), so it is fixed text and numbers.
       if (typeof detail.sentence !== 'string') return null
