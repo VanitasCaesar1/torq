@@ -13,6 +13,7 @@ export interface SeedRelease {
   platform?: 'ios' | 'android'
   channel?: string
   frameworkId?: string
+  framework?: 'react-native'
   enabled?: boolean
   paused?: boolean
   percent?: number
@@ -26,8 +27,8 @@ export async function release(options: SeedRelease): Promise<string> {
   const id = crypto.randomUUID()
   await env.DB.prepare(
     `INSERT INTO releases (id, app_id, platform, channel, framework_id, manifest, signature, bundle_sha256, bundle_size,
-       rollout_percent, enabled, paused, message, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, '{}', 'sig', ?, 1, ?, ?, ?, NULL, ?, ?)`,
+       rollout_percent, enabled, paused, message, created_at, updated_at, framework)
+     VALUES (?, ?, ?, ?, ?, '{}', 'sig', ?, 1, ?, ?, ?, NULL, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -41,6 +42,7 @@ export async function release(options: SeedRelease): Promise<string> {
       options.paused ? 1 : 0,
       (options.createdAt ?? new Date(Date.now() - 10 * DAY)).toISOString(),
       options.updatedAt ? options.updatedAt.toISOString() : null,
+      options.framework ?? 'nitro-ui',
     )
     .run()
   return id

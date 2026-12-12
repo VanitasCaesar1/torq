@@ -52,7 +52,9 @@ window. It does not see an update that breaks later in a session (Technical Plan
     **stopped** (no device is offered it, and devices that had it fall back). **Enabled** means live or paused.
 *   **Framework id:** the SHA-256 of the framework JavaScript compiled into an app binary ([torq.md](torq.md),
     "Terms"). A release runs only on binaries with its framework id, so releases for different framework ids reach
-    different devices.
+    different devices. Amended by [react-native.md](react-native.md): for React Native, the framework id is the
+    fingerprint. Ramps, reference devices (the devices on a ramp's framework id that size its failure cap) and the
+    one-current-ramp rule key on it unchanged.
 *   **How releases share devices:** a device is offered the newest enabled release for its app, platform, channel and
     framework id whose rollout percent includes it. Each release picks its share from a hash of the install id and the
     release id, and raising a percent only adds devices. So releases on one framework id overlap: a newer one at 25%

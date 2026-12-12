@@ -67,6 +67,19 @@ describe('POST /v1/dash/binaries', () => {
     expect((await listOf(app, 'channel=beta')).find((b) => b.binaryVersion === VERSION)?.getsNow).toBeNull()
   })
 
+  it("names the release of the binary's own framework in getsNow, not a NitroUI one on the same id and channel", async () => {
+    const app = freshApp()
+    await register(registerBody(app, { framework: 'react-native', engine: 'expo-fingerprint@0.22.0+torq1' }))
+    await register(registerBody(app, { binaryVersion: '3.0.0/1' }))
+    const native = (await publish({ appId: app, framework: 'react-native' })).id
+    // The newer release is NitroUI's, on the same framework id and channel.
+    const nitro = (await publish({ appId: app })).id
+    const rows = await listOf(app)
+    const row = (version: string) => rows.find((b) => b.binaryVersion === version)
+    expect(row(VERSION)).toMatchObject({ framework: 'react-native', getsNow: native })
+    expect(row('3.0.0/1')).toMatchObject({ framework: 'nitro-ui', getsNow: nitro })
+  })
+
   it('answers 200 alreadyRegistered to the same request again, with no second audit row', async () => {
     const app = freshApp()
     const first = (await (await register(registerBody(app))).json()) as RegisterBinaryResponse

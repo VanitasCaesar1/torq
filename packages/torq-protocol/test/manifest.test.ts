@@ -126,6 +126,13 @@ describe('framework', () => {
     expect(parseManifest(text)).toEqual(manifest)
   })
 
+  test('a react-native manifest with empty requires parses', () => {
+    const manifest = sampleManifest({ framework: 'react-native', requires: { classes: [], images: [], fonts: [] } })
+    const parsed = parseManifest(canonicalManifest(manifest))
+    expect(parsed.framework).toBe('react-native')
+    expect(parsed.requires).toEqual({ classes: [], images: [], fonts: [] })
+  })
+
   test('an explicit nitro-ui and an unknown value are refused', () => {
     const base = JSON.parse(canonicalManifest(sampleManifest()))
     expect(() => parseManifest(JSON.stringify({ ...base, framework: 'nitro-ui' }))).toThrow(ManifestError)
