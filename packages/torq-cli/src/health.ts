@@ -68,6 +68,25 @@ export async function requireRegisterServer(ctx: Pick<Context, 'fetch'>, server:
   }
 }
 
+/** The first migration with error groups (`0016`). A server on an earlier schema counts `js_error@...` reasons as new `stats` rows. */
+export const ERRORS_SCHEMA = 16
+
+/** What a person reads when a bundle reports error frames and the server, on `schema`, is older than error groups. */
+export const errorsTooOld = (schema: number): string =>
+  `This bundle reports error positions, which this server (schema ${schema}) would count as unknown failure reasons. Run \`torq deploy\` first, or publish with --force.`
+
+/** The refusal for a server older than error groups, or null. Reads `/v1/health`. */
+export async function errorsServerProblem(ctx: Pick<Context, 'fetch'>, server: string): Promise<string | null> {
+  const schema = schemaOf(await readHealth(ctx, server))
+  return schema < ERRORS_SCHEMA ? errorsTooOld(schema) : null
+}
+
+/** Stops, before anything is uploaded, when a bundle that reports error frames meets a server older than error groups. */
+export async function refuseOldErrorsServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
+  const problem = await errorsServerProblem(ctx, server)
+  if (problem !== null) throw new CliError(problem)
+}
+
 /** The first migration with ramps (`0014`). A server on an earlier schema does not know the ramp routes. */
 export const RAMPS_SCHEMA = 14
 

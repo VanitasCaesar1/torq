@@ -8,7 +8,7 @@ const input = {
   bucketName: 'torq-bundles',
 }
 
-test('the device Worker has the database, the bucket, its three feedback limits and no Node compatibility, assets or service binding', () => {
+test('the device Worker has the database, the bucket, its feedback and error limits and no Node compatibility, assets or service binding', () => {
   expect(deviceConfig(input)).toEqual({
     name: 'torq',
     main: 'worker.js',
@@ -19,6 +19,7 @@ test('the device Worker has the database, the bucket, its three feedback limits 
       { name: 'FEEDBACK_INSTALL_LIMIT', namespace_id: '1002', simple: { limit: 5, period: 60 } },
       { name: 'FEEDBACK_IP_LIMIT', namespace_id: '1003', simple: { limit: 10, period: 60 } },
       { name: 'REPLIES_LIMIT', namespace_id: '1004', simple: { limit: 30, period: 60 } },
+      { name: 'ERRORS_IP_LIMIT', namespace_id: '1005', simple: { limit: 20, period: 60 } },
     ],
   })
 })
@@ -61,12 +62,12 @@ test('only the console Worker rate-limits sign-in, 30 a minute, in namespace 100
   expect(device.map((limit) => limit.name)).not.toContain('AUTH_LIMIT')
 })
 
-test('the four limits have their own namespace ids', () => {
+test('the five limits have their own namespace ids', () => {
   const all = [
     ...(consoleConfig(input) as { ratelimits: { namespace_id: string }[] }).ratelimits,
     ...(deviceConfig(input) as { ratelimits: { namespace_id: string }[] }).ratelimits,
   ]
-  expect(all.map((limit) => limit.namespace_id)).toEqual(['1001', '1002', '1003', '1004'])
+  expect(all.map((limit) => limit.namespace_id)).toEqual(['1001', '1002', '1003', '1004', '1005'])
 })
 
 test('the console Worker is named after the device Worker', () => {

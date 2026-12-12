@@ -12,7 +12,7 @@ description: "What Torq does not do, and what can stop an update from reaching a
 - **Your own deployment.** There is no hosted Torq service, and one deployment serves your own apps.
 - **No check on foreground.** Torq checks at each runtime start and when the app calls `Torq.checkForUpdate()`. NitroUI 0.3 gives JavaScript no foreground or background events, so Torq cannot check when the app comes back, or pick a safe moment to restart. An app that stays open for days calls `Torq.checkForUpdate()` itself.
 - **Release builds.** In Debug builds NitroUI loads from its dev server and Torq does not change which bundle loads.
-- **Counts, not errors.** Torq does not collect stack traces. It does store a source map for each release, on your own server (see [Errors and source maps](/docs/errors)).
+- **Counts, not errors.** Torq does not collect error messages, function names or stack text. When an update throws, the device sends up to 8 bytecode offsets (numbers) from the update's own code, and the server counts the errors per release and per first 3 offsets. It stores a source map for each release on your own server, which turns offsets into files and lines. Each release keeps at most 100 groups; a release that is full replaces its rarest group, and the count of a replaced group is then a range. The groups are best effort and are not the place for exact counts: [Insights](/docs/insights) has those. See [Errors and source maps](/docs/errors).
 
 ## When an update cannot reach a device
 

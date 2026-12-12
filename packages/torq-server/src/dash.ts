@@ -16,6 +16,7 @@ import {
 } from './dash-experiments'
 import { cancelDashRamp, listDashRamps, putDashRamp, resumeDashRamp } from './dash-ramps'
 import { registerBinary, unregisterBinary } from './dash-binaries'
+import { clearErrors, getErrors } from './dash-errors'
 import { getSourceMap, putSourceMap } from './dash-maps'
 import { audit, binaries, channelDays, compare, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
@@ -139,6 +140,13 @@ export const ROUTES: Route[] = [
     handler: putSourceMap,
   },
   { method: 'GET', pattern: /^\/v1\/dash\/releases\/([^/]+)\/source-map$/, action: 'read', handler: getSourceMap },
+  { method: 'GET', pattern: /^\/v1\/dash\/releases\/([^/]+)\/errors$/, action: 'read', handler: getErrors },
+  {
+    method: 'DELETE',
+    pattern: /^\/v1\/dash\/releases\/([^/]+)\/errors$/,
+    action: 'feedback.admin',
+    handler: clearErrors,
+  },
   { method: 'GET', pattern: /^\/v1\/dash\/compare$/, action: 'read', handler: compare },
   { method: 'GET', pattern: /^\/v1\/dash\/binaries$/, action: 'read', handler: binaries },
   { method: 'POST', pattern: /^\/v1\/dash\/binaries$/, action: 'release.upload', handler: (c) => registerBinary(c) },

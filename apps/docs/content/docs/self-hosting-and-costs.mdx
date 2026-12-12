@@ -69,6 +69,8 @@ Under Bun there is no separate device Worker, so the console reports no `deviceW
 
 Run it again to deploy a new server version. Existing databases, buckets and secrets are reused.
 
+**Deploy before you ship a build with `nitro-ui-torq` 0.5.** The new SDK reports where an error was thrown as numbers in the reason of an event. A server from before Torq 0.5 would count each distinct list as an unknown failure reason, so `torq publish` refuses a bundle that reports them while the server's schema is older than 16 (publish with `--force` to override), and `torq doctor` warns.
+
 ## Use your own domain
 
 ```sh
@@ -98,6 +100,8 @@ An app that restarts into an update with `Torq.applyUpdate()` makes one more lau
 Requests are the limit, so the safe ceiling is about 25,000 daily active devices on a release day. At 15,000 daily active devices a release day already uses about 60,000 of the 100,000 requests. Above about 15,000, use the Workers Paid plan ($5 a month): it leaves room on release days.
 
 Above the limit, Cloudflare answers with errors until 00:00 UTC. Devices treat that like any network error and keep running what they have. The Workers Paid plan ($5 a month) raises the limits beyond any app Torq is designed for.
+
+A launch whose events carry error offsets also runs, after it has answered, one rate-limit call, one database read and one batch of writes: 3 more subrequests, of the 50 the free plan allows. Updating an existing error group writes 1 row. Only a new group, or one that replaces another in a full release, is charged to a daily budget (100 a release and 2,000 for the deployment, the `errorDaily` setting), which bounds error groups at about 10,000 rows written a day, 10% of the free plan. When a budget is spent, existing groups still count and the launch is unaffected. A launch without error offsets costs what it did.
 
 A normal day writes 1 database row per device (the `active` event). A release day writes 3 (`active`, `downloaded`, `applied`). The `releases` query reads at most 20 rows, so the cost of a launch does not grow as releases pile up.
 

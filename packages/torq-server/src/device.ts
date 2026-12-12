@@ -22,7 +22,7 @@ import { handleLaunch } from './launch'
 import { actorOf, allows, TOKEN_ROWS, type TokenAction } from './permissions'
 import { authenticateBearer } from './tokens'
 
-async function route(request: Request, env: DeviceEnv): Promise<Response> {
+async function route(request: Request, env: DeviceEnv, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname
   const method = request.method
@@ -30,7 +30,7 @@ async function route(request: Request, env: DeviceEnv): Promise<Response> {
   if (path === '/v1/health') {
     return method === 'GET' ? json(await healthBody(env, { keys: true })) : methodNotAllowed()
   }
-  if (path === '/v1/launch') return method === 'POST' ? handleLaunch(env, request) : methodNotAllowed()
+  if (path === '/v1/launch') return method === 'POST' ? handleLaunch(env, request, ctx) : methodNotAllowed()
   if (path === '/v1/feedback') return method === 'POST' ? handleFeedback(env, request) : methodNotAllowed()
   if (path === '/v1/feedback/replies') return method === 'GET' ? handleReplies(env, request) : methodNotAllowed()
   const bundle = /^\/v1\/bundles\/([^/]+)$/.exec(path)
@@ -89,9 +89,9 @@ async function route(request: Request, env: DeviceEnv): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: DeviceEnv): Promise<Response> {
+  async fetch(request: Request, env: DeviceEnv, ctx?: ExecutionContext): Promise<Response> {
     try {
-      return await route(request, env)
+      return await route(request, env, ctx)
     } catch (error) {
       if (error instanceof HttpError) return errorResponse(error.code, error.message)
       return errorResponse('internal', 'internal error')

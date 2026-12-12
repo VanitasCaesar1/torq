@@ -121,6 +121,10 @@ gains the R9 and R19 sentences.
     an earlier release, and rolling back to the embedded bundle.
 *   Per-release daily counts of downloads, first healthy launches, active
     devices, failures by reason, and JavaScript errors.
+*   Per-release error groups: where an update's errors were thrown, as numbers,
+    counted per release and per first three frames, and a source map stored for
+    each release to turn those numbers into source positions
+    ([error-reports.md](error-reports.md)).
 
 ## Non-Goals
 
@@ -442,7 +446,15 @@ Amended by [react-native.md](react-native.md): the React Native branch of the pi
     `keyIdOf` on the private key) with a note on whether
     `.torq/public-key.txt` has the same keyId; `torq doctor` is
     `publish --dry-run`.
-10. With a source map built, keep it in `.torq/maps/<id>.map.gz` and send it
+10. Before any upload, when the app code contains `js_error@` (the bundle
+    reports error frames) and `GET /v1/health` reports a `schema` below 16 (the
+    error-groups migration), stop with exit code 1: "This bundle reports error
+    positions, which this server (schema 12) would count as unknown failure
+    reasons. Run `torq deploy` first, or publish with --force." An older server
+    would store each encoded reason as a new `stats` row and miscount `failed`
+    and `js_error`. `--force` skips the refusal; `--dry-run` and `torq doctor`
+    print it as a warning (error-reports.md, CUJ 6).
+    With a source map built, keep it in `.torq/maps/<id>.map.gz` and send it
     to the console (`PUT /v1/dash/releases/<id>/source-map`) before the
     release exists. A failure does not stop the publish unless
     `--require-source-map` is given (error-reports.md, E8).
@@ -505,6 +517,16 @@ Amended by [error-reports.md](error-reports.md): the `js_error@` reason form and
     sends it, with `reason` one of `unsigned`, `bad_statement`, `old_statement`
     and `bad_signature`, when it ignored an answer. An older server drops the
     type.
+
+    **Error frames in a reason.** A `failed` or `js_error` event may carry a
+    reason of the form `js_error@3217.3301` (error-reports.md, E12): `js_error@`
+    and one to eight decimal integers, each one to ten digits, separated by
+    dots. They are bytecode offsets, the top of the stack first. `stats` counts
+    such an event as it always counted these: a `failed` event with the reason
+    `js_error`, a `js_error` event with no reason, whatever the frames. A reason
+    of this form on any other event type is stored as sent and never read. The
+    server then reads the integers for the error groups (below, in "Handling a
+    launch request"), which never changes the answer.
 
     The server answers 400 only when a top-level field is invalid. Each event is
     checked on its own and an invalid one is dropped, so an unknown event type
@@ -754,7 +776,7 @@ such as pausing a stopped release. `payload_too_large` and `rate_limited` come
 from the feedback routes. `bad_gateway` is an alert target that did not take a
 message. The codes are listed in `packages/torq-protocol/src/api.ts`.
 
-#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql`, `0010_protocol_v2.sql`, `0011_release_labels.sql`, `0013_binary_registration.sql` and `0015_source_maps.sql`)
+#### D1 schema (`migrations/0001_init.sql`, then `0002_binary_version.sql`, `0003_release_state.sql`, `0004_accounts.sql`, `0010_protocol_v2.sql`, `0011_release_labels.sql`, `0013_binary_registration.sql`, `0015_source_maps.sql` and `0016_error_groups.sql`)
 
 Amended by [labels-check-reports.md](labels-check-reports.md): `0011_release_labels.sql` adds the `label` column, its trigger and its unique index.
 
@@ -762,7 +784,7 @@ Amended by [binary-registration.md](binary-registration.md): the new `binaries` 
 `first_seen` are set.
 
 Amended by [error-reports.md](error-reports.md): `source_maps`, `error_groups` and `project_settings.error_reports`.
-`0015` adds `source_maps`; `error_groups` and `project_settings.error_reports` arrive with the error-groups migration.
+`0015` adds `source_maps`; `0016` adds `error_groups` and `project_settings.error_reports`.
 
 `0002` recreates `binaries` with the v4 key and `min_seq`. It drops the v3 rows,
 which had no binary version, so after a server upgrade each binary version is
@@ -804,6 +826,14 @@ because the column cannot be NULL.
 `maps/<release id>`, which only the console Worker reads. The table has no foreign key to `releases`, because
 `torq publish` uploads a map before it creates its release, and neither the device Worker nor a 0.4 console Worker
 reads it, so both keep serving while `torq deploy` applies it.
+
+`0016` adds `project_settings.error_reports` (INTEGER NOT NULL DEFAULT 1: an app with no row, and every row that
+exists, is on) and the table `error_groups` (error-reports.md, "D1 schema"): `release_id` and `key` (the first three
+frames, as `3217.3301.40`) form the primary key, with `top` (the first frame), `sample` (up to eight frames of one
+error), `reports` (launch requests that carried the key), `failed` (of those, the ones with a `failed` event), `err`
+(the Space-Saving error bound), `first_day` and `last_day`. A release holds at most 100 rows, and the primary key is the
+only index. Both changes are additive: an older Worker reads neither, so both keep serving while `torq deploy` applies
+them.
 
 `0011` adds `releases.label` (INTEGER, a release's number within its app id,
 platform and channel), numbers the existing rows in the order they were
@@ -939,9 +969,28 @@ Amended by [binary-registration.md](binary-registration.md): step 4 is an upsert
     the device keeps those events and sends them again with a launch that
     verifies, and the answer says `eventsAccepted: false`. An `answer_rejected`
     event is counted in `stats` against the bundle in its `updateId`, as
-    `failed` is.
+    `failed` is. A `failed` or `js_error` event whose reason starts with
+    `js_error@` is counted under the plain reason (`js_error` for `failed`, none
+    for `js_error`) and, unless its release is `embedded`, goes on a list for
+    the error groups.
 5.  If the batch fails, answer anyway with `eventsAccepted: false`; the device
     keeps the events and sends them again.
+6.  After a successful `stats` batch, when the list is not empty, run the error
+    group write (`recordErrorGroups`, error-reports.md "In the device Worker"):
+    parse each reason (`^js_error@\d{1,10}(\.\d{1,10}){0,7}$`, numbers below
+    2^31, the key being the first three frames), keep one report per release and
+    key (`failed` keys first, at most five), take one call of the per-IP limit
+    `ERRORS_IP_LIMIT` (20 requests with frames a minute per IP, IPv6 per /64),
+    read which keys exist, and run one batch of guarded writes: a report added to
+    an existing group, a new group while the release has fewer than 100 and its
+    budget lasts, or the group with the fewest reports replaced by the new key
+    (which inherits its count as `err`). New and replaced groups are charged to
+    the `usage` counters `eg:<release id>`: 100 a UTC day per release, and the
+    `error_daily` setting (2,000) for the deployment. A project with
+    `error_reports = 0` stores nothing. On Cloudflare the work runs in
+    `ctx.waitUntil` after the answer; without an execution context (the Docker
+    entry, the server tests) it is awaited. Its errors are ignored, and the
+    answer, including `eventsAccepted`, depends only on the `stats` batch.
 
 #### Cost model
 
@@ -972,6 +1021,14 @@ D1 rows written per device per day:
     launch of a registered one, and registration writes happen on the console, never on a launch. It reads the
     existing row to test `launched`, so a launch reads one more row than `INSERT OR IGNORE` did (measured: 2, not 1).
 *   A normal day costs 1 row per device. A release day costs 3 rows.
+
+Error frames (error-reports.md, "Cost") add no request from the device. A launch whose events carry frames also
+runs, after its answer, one rate-limit call, one D1 read and one D1 batch: 3 more subrequests, against 50 on the free
+plan. An update to an existing group writes 1 row (at most 5 a launch); a new group writes 2 rows, and 3 when it
+replaces another, plus 1 for the release's charge, or 2 on its first charge of the day. At most 2,004 new or replaced
+groups a day (the 2,000 budget plus the 4 that a request crossing it can add) put the writes at about 10,000 rows a
+day, 10% of the free plan. A launch without frames runs exactly as before. The device Worker's size budget grows by
+3 KB for it (`scripts/size-check.ts`).
 
 Protocol v2 adds one D1 row read per launch, the app's `server_statements` row by
 primary key, in parallel with the other reads and with no new write. Signing a
@@ -2105,8 +2162,9 @@ hot-updater, CodePush, Pushy, Shorebird and Capgo. These ideas were rejected:
     writes budget. Accept a small overcount and document it.
 *   Sharded counters, HLL unique users, per-device rows: they multiply D1 writes
     and break "the install id is not stored".
-*   Uploading error text (`Expo-Fatal-Error`): stack traces are a non-goal and
-    error text may hold personal data.
+*   Uploading error text (`Expo-Fatal-Error`): error text may hold personal data, so it stays rejected. Numeric frames
+    are accepted: up to eight bytecode offsets in the reason of an event the device already queues, with no new
+    request and no text (error-reports.md, E11 and E12).
 *   Runtime override of the server URL or channel: config lives in the signed
     binary; Expo itself gates this.
 *   Blocking launch wait and `WIFI_ONLY`: Torq's check runs in JavaScript after
@@ -2184,6 +2242,10 @@ Amended by [error-reports.md](error-reports.md): "Security" gains what error rep
     stores framework ids and daily counters. Release data holds no user ids,
     IP addresses or device models. Feedback, when the developer turns it on,
     stores what the app user sends, including the device model (see Feedback).
+    Error groups store up to eight bytecode offsets per error, as numbers, with
+    counts and days per release: no message, name, file name, install id or
+    user data, and the client IP is used by the rate limiter only
+    ([error-reports.md](error-reports.md), "Privacy").
 *   **Availability**: network errors, server errors and Cloudflare limits never
     block launch.
 *   **Cost**: see Cost model.
@@ -2215,7 +2277,8 @@ See also [labels-check-reports.md](labels-check-reports.md), which adds `torq bi
 *   Ship new images and fonts in updates (`ImageLoader` with `ArrayBuffer`
     sources, `Fonts.registerFont`); needs a bundler plugin and therefore a copy
     of the split. Done in update-assets.md, except NitroUI images.
-*   Source maps and symbolicated errors.
+*   Source maps and symbolicated errors. Done in error-reports.md: maps are stored per release, and error groups
+    count where updates threw.
 *   Automatic server-side rollback when a release's failure rate passes a
     threshold; an opt-in automatic pause is in [dashboard.md](dashboard.md).
 *   `pendingUpdateId` in `useTorq()`: replaced by `pendingUpdate` and the rest of

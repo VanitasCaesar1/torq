@@ -94,19 +94,30 @@ export async function screenshot({ env }: DashContext, match: RegExpExecArray): 
 }
 
 /**
- * `PUT /v1/dash/projects/:appId`: a project's display name and its feedback switch. A project is an app id that has a
+ * `PUT /v1/dash/projects/:appId`: a project's display name, its feedback switch and its error reports switch. A project is an app id that has a
  * release, so any other id is 404. Only changes are written and logged, in one batch, as `project.updated`.
  */
 export async function putProject({ env, request, principal }: DashContext, match: RegExpExecArray): Promise<Response> {
   const appId = decodeURIComponent(match[1] ?? '')
   const body = await readObject(request)
   for (const key of Object.keys(body)) {
-    if (key !== 'name' && key !== 'feedbackEnabled') throw new HttpError('invalid_request', `unknown field: ${key}`)
+    if (key !== 'name' && key !== 'feedbackEnabled' && key !== 'errorReports')
+      throw new HttpError('invalid_request', `unknown field: ${key}`)
   }
-  const { name, feedbackEnabled } = body
-  if (name === undefined && feedbackEnabled === undefined) throw new HttpError('invalid_request', 'nothing to change')
-  if (feedbackEnabled !== undefined && typeof feedbackEnabled !== 'boolean') {
-    throw new HttpError('invalid_request', 'feedbackEnabled must be true or false')
+  const { name } = body
+  // Checked to be booleans just below.
+  const feedbackEnabled = body.feedbackEnabled as boolean | undefined
+  const errorReports = body.errorReports as boolean | undefined
+  if (name === undefined && feedbackEnabled === undefined && errorReports === undefined) {
+    throw new HttpError('invalid_request', 'nothing to change')
+  }
+  for (const [field, value] of [
+    ['feedbackEnabled', feedbackEnabled],
+    ['errorReports', errorReports],
+  ] as const) {
+    if (value !== undefined && typeof value !== 'boolean') {
+      throw new HttpError('invalid_request', `${field} must be true or false`)
+    }
   }
   let newName: string | null | undefined
   if (name !== undefined) {
@@ -116,32 +127,34 @@ export async function putProject({ env, request, principal }: DashContext, match
     }
   }
   const db = env.DB
-  const [exists, current] = await db.batch<{ found: number } | { name: string | null; feedback_enabled: number }>([
+  type Settings = { name: string | null; feedback_enabled: number; error_reports: number }
+  const [exists, current] = await db.batch<{ found: number } | Settings>([
     db.prepare('SELECT 1 AS found FROM releases WHERE app_id = ? LIMIT 1').bind(appId),
-    db.prepare('SELECT name, feedback_enabled FROM project_settings WHERE app_id = ?').bind(appId),
+    db.prepare('SELECT name, feedback_enabled, error_reports FROM project_settings WHERE app_id = ?').bind(appId),
   ])
   if (!exists?.results[0]) throw new HttpError('not_found', 'no such project')
-  const before = (current?.results[0] as { name: string | null; feedback_enabled: number } | undefined) ?? {
-    name: null,
-    feedback_enabled: 0,
-  }
+  // No row means feedback off and error reports on.
+  const before = (current?.results[0] as Settings | undefined) ?? { name: null, feedback_enabled: 0, error_reports: 1 }
   const after: ProjectResponse = {
     appId,
     name: newName === undefined ? before.name : newName,
     feedbackEnabled: feedbackEnabled === undefined ? before.feedback_enabled === 1 : feedbackEnabled,
+    errorReports: errorReports === undefined ? before.error_reports === 1 : errorReports,
   }
   const changed = {
     ...(after.name === before.name ? {} : { name: after.name }),
     ...(after.feedbackEnabled === (before.feedback_enabled === 1) ? {} : { feedbackEnabled: after.feedbackEnabled }),
+    ...(after.errorReports === (before.error_reports === 1) ? {} : { errorReports: after.errorReports }),
   }
   if (Object.keys(changed).length > 0) {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO project_settings (app_id, name, feedback_enabled) VALUES (?, ?, ?)
-           ON CONFLICT (app_id) DO UPDATE SET name = excluded.name, feedback_enabled = excluded.feedback_enabled`,
+          `INSERT INTO project_settings (app_id, name, feedback_enabled, error_reports) VALUES (?, ?, ?, ?)
+           ON CONFLICT (app_id) DO UPDATE SET name = excluded.name, feedback_enabled = excluded.feedback_enabled,
+             error_reports = excluded.error_reports`,
         )
-        .bind(appId, after.name, after.feedbackEnabled ? 1 : 0),
+        .bind(appId, after.name, after.feedbackEnabled ? 1 : 0, after.errorReports ? 1 : 0),
       db
         .prepare('INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, NULL, ?)')
         .bind(

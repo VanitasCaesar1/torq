@@ -50,6 +50,8 @@ export const FEEDBACK_INSTALL_LIMIT = {
 }
 export const FEEDBACK_IP_LIMIT = { name: 'FEEDBACK_IP_LIMIT', namespace_id: '1003', simple: { limit: 10, period: 60 } }
 export const REPLIES_LIMIT = { name: 'REPLIES_LIMIT', namespace_id: '1004', simple: { limit: 30, period: 60 } }
+/** 20 launch requests that carry error frames per 60 seconds per IP (IPv6: per /64), error-reports.md "Limits". */
+export const ERRORS_IP_LIMIT = { name: 'ERRORS_IP_LIMIT', namespace_id: '1005', simple: { limit: 20, period: 60 } }
 
 /**
  * The checks' cron trigger: every 15 minutes, 96 runs a day, one of the account's five free cron triggers. Only the
@@ -63,7 +65,7 @@ function routes(domain: string | undefined, host: (domain: string) => string): o
 
 /**
  * The device Worker: the code every app launch runs. It serves the launch, bundle, admin and feedback routes, and its
- * three `ratelimits` bindings limit the feedback ones.
+ * `ratelimits` bindings limit the feedback routes and the launches that carry error frames.
  */
 export function deviceConfig(input: WranglerConfigInput): Record<string, unknown> {
   return {
@@ -79,7 +81,7 @@ export function deviceConfig(input: WranglerConfigInput): Record<string, unknown
       },
     ],
     r2_buckets: [{ binding: 'BUNDLES', bucket_name: input.bucketName }],
-    ratelimits: [FEEDBACK_INSTALL_LIMIT, FEEDBACK_IP_LIMIT, REPLIES_LIMIT],
+    ratelimits: [FEEDBACK_INSTALL_LIMIT, FEEDBACK_IP_LIMIT, REPLIES_LIMIT, ERRORS_IP_LIMIT],
     ...routes(input.domain, (domain) => domain),
   }
 }

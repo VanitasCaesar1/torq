@@ -50,6 +50,7 @@ export const SETTINGS: DashSettings = {
   emailFrom: null,
   feedbackDailyReports: 500,
   feedbackDailyBytes: 209_715_200,
+  errorDaily: 2000,
 }
 
 export interface Call {

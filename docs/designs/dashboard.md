@@ -601,6 +601,7 @@ Amended by [error-reports.md](error-reports.md): the frames limit on the device 
 | Route | Cloudflare (`ratelimits` binding; per location, approximate) | Docker (in-memory) |
 |-------|-------------------------------------------------------------|--------------------|
 | `POST /v1/launch` | None. The update answer is never refused. | None by default. `TORQ_LAUNCH_LIMIT` can turn on a per-IP limit. |
+| `POST /v1/launch` carrying error frames | 20 per 60 s per IP (IPv6: per /64), `ERRORS_IP_LIMIT`, namespace 1005. A limited request keeps its launch and its `stats`; only its error groups are dropped. | Same, in memory |
 | `POST /v1/feedback` | 5 per 60 s per install id, and 10 per 60 s per IP | Same |
 | `POST /v1/feedback` (in D1) | 50 per day per install id, and the deployment's daily cap (default 500 reports and 200 MB of screenshots) | Same |
 | `GET /v1/feedback/replies` | 30 per 60 s per IP | Same |
@@ -610,7 +611,8 @@ Amended by [error-reports.md](error-reports.md): the frames limit on the device 
 *   The rate limit binding needs wrangler 4.36 or later. Torq pins 4.170.0.
 *   **Bindings.** `wrangler-config.ts` generates them. The namespace ids are fixed numbers in that file.
     *   The console Worker gets `AUTH_LIMIT` in PR 7.
-    *   The device Worker gets `FEEDBACK_INSTALL_LIMIT`, `FEEDBACK_IP_LIMIT` and `REPLIES_LIMIT` in PR 21.
+    *   The device Worker gets `FEEDBACK_INSTALL_LIMIT`, `FEEDBACK_IP_LIMIT` and `REPLIES_LIMIT` in PR 21, and
+        `ERRORS_IP_LIMIT` (namespace 1005) with the error groups (error-reports.md).
 *   On Docker, the client IP comes from `X-Forwarded-For` only when `TORQ_TRUST_PROXY=1`. The compose file sets it,
     and Caddy is the only peer. Otherwise the socket address is used.
 
@@ -625,6 +627,9 @@ Amended by [error-reports.md](error-reports.md): what error reports store.
     *   "Erase this install", which deletes its reports, messages, items, tags and screenshots;
     *   a JSON export of a report.
 *   **Release data** is unchanged: aggregate counts, with no user ids, IP addresses or device models.
+*   **Error groups** hold up to eight bytecode offsets per error, as numbers, with counts and days per release. No
+    message, name, file name, install id or user data. The client IP is read by the rate limiter and not stored. An
+    owner switches them off per project (`errorReports`) and clears a release's groups from its page.
 *   **Members:** name, passkeys and sessions. No IP address and no user agent.
 *   **The torq.md amendment** (PR 20) changes the Non-Functional Requirements line "No user ids, IP addresses or device
     models are stored" to apply to release data. It adds that feedback stores what the app user sends, including the
@@ -686,7 +691,27 @@ CREATE TABLE source_maps (
   uploaded_at TEXT NOT NULL,
   uploaded_by TEXT NOT NULL    -- the member or token that uploaded it, named as the audit log names actors
 );
+
+-- 0016_error_groups.sql (error reports, PR 6). Additive; an older Worker reads neither change.
+ALTER TABLE project_settings ADD COLUMN error_reports INTEGER NOT NULL DEFAULT 1;   -- no row means on
+CREATE TABLE error_groups (
+  release_id TEXT NOT NULL,
+  key TEXT NOT NULL,           -- the first 3 frames: '3217.3301.40'
+  top INTEGER NOT NULL,        -- the first frame
+  sample TEXT NOT NULL,        -- up to 8 frames of one error in the group, top first
+  reports INTEGER NOT NULL,    -- launch requests that carried the key (at most 1 per request)
+  failed INTEGER NOT NULL,     -- of those, requests where the key came with a failed event
+  err INTEGER NOT NULL,        -- Space-Saving error bound: the true count is between reports - err and reports
+  first_day TEXT NOT NULL,
+  last_day TEXT NOT NULL,
+  PRIMARY KEY (release_id, key)
+);
 ```
+
+*   **Error groups** hold at most 100 rows per release, and the primary key is their only index. The device Worker
+    writes them (error-reports.md, "In the device Worker"). `usage` rows with the key `eg:<release id>` count the day's
+    new or replaced groups per release, and the `settings` key `error_daily` (default 2,000, set in Settings →
+    Feedback) caps their sum per UTC day.
 
 *   **Additive only.** Migrations only add tables, columns or indexes. The running Workers keep serving while
     `wrangler d1 migrations apply` runs.
@@ -942,7 +967,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | Method and path | Role | Response or body |
 |-----------------|------|-------------------|
 | `GET /v1/dash/me` | viewer | `{ member: { id, name, role }, deployment: { name, version, schema, target: 'cloudflare' \| 'docker' }, checks: { lastOk, skipped }, deviceWorker: { version, schema } \| null, thresholds: [{ kind, threshold }] }`. `thresholds` is empty until PR 14. |
-| `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
+| `GET /v1/dash/projects` | viewer | `{ projects: [{ appId, name, feedbackEnabled, errorReports, channels: [{ platform, channel, live: ReleaseSummary \| null, rollingOut: ReleaseSummary[], openItems, openAlerts }] }] }` |
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary, openAlert }], activeOnDay: { day, total, embedded } }`. `openAlert` is the release's open alert, the same `{ number, openedAt, autoPausedAt }` as on the release page, or null. One read of the channel's open alerts serves the whole page. |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
 | `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, bytecodeVersion, sourceMap, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n }, rejectedReasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. `sourceMap` is `{ bytes, sha256, uploadedAt, uploadedBy }` for the release's stored map, or null. `bytecodeVersion` is the Hermes bytecode version, read from the first 12 bytes of the release's stored bundle (the magic, then a little-endian uint32), or null when the bundle is missing or has no Hermes header. |
@@ -951,6 +976,8 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `DELETE /v1/dash/binaries?appId&platform&frameworkId&binaryVersion` | releaser | Removes a registered build no device has launched (`{ ok: true }`). 409 `binary_reported` when devices have launched it, 404 when there is no such row. Audit action `binary.unregistered`. |
 | `PUT /v1/dash/releases/:id/source-map?sha256=<hex>[&replace=1]` | releaser | The gzip bytes of the release's composed source map, `content-type: application/gzip`, with a `content-length` and at most 25 MiB; `:id` is a UUID and the release need not exist yet. R2 (or the folder adapter) checks the body against `sha256` while it stores it at `maps/<id>`. Returns `{ sourceMap: { bytes, sha256, uploadedAt, uploadedBy } }`. 409 `conflict` when a map is stored and `replace=1` is absent (the stored map stays), 400 `hash_mismatch` (nothing is stored), 400 `invalid_request` (no `content-length`, an `:id` that is not a UUID, a `sha256` that is not 64 hex characters), 413 `payload_too_large`. Audit action `release.source_map`. |
 | `GET /v1/dash/releases/:id/source-map` | viewer | The gzip bytes, with `content-type: application/gzip`, `content-disposition: attachment`, `content-security-policy: sandbox`, `x-content-type-options: nosniff`, `cache-control: private, max-age=0` and `etag: "<sha256>"`. 404 when the release has no map or does not exist. |
+| `GET /v1/dash/releases/:id/errors` | viewer | `{ groups: ErrorGroup[], sourceMap: SourceMapInfo \| null }`, where `ErrorGroup` is `{ key: number[], top, sample: number[], reports, failed, err, firstDay, lastDay }`, most reports first. 404 for an unknown release. |
+| `DELETE /v1/dash/releases/:id/errors` | owner | `{ cleared: n }`. Deletes the release's groups and today's `eg:` counter for it, so new groups can form at once. Audit action `release.errors_cleared`. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
 | `PUT /v1/dash/releases/:id/ramp` | releaser | `{ steps, dwellMinutes?, minSample?, replace? }`. Starts a ramp, or edits the release's active one. Returns `{ release, ramp, replaced, warnings }`. 409 `ramp_active` when another release has a current ramp on the framework id and `replace` is not set, `experiment_arm` for a running arm, `conflict` for a stopped release or a held ramp. A ramp whose release was stopped, or is held and live, is ended first, as the next check would. See guarded-rollouts.md section 5. |
@@ -962,7 +989,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `POST /v1/dash/items/:appId/:number` | releaser | `{ state?, assignee?, addTags?, removeTags? }` |
 | `POST /v1/dash/items/:appId/:number/messages` | releaser | `{ body }` (1-4,000 characters) |
 | `GET /v1/dash/items/:appId/:number/screenshot` | viewer | The image |
-| `PUT /v1/dash/projects/:appId` | owner | `{ name?, feedbackEnabled? }` |
+| `PUT /v1/dash/projects/:appId` | owner | `{ name?, feedbackEnabled?, errorReports? }` (`errorReports` switches an app's error groups off and on; an app with no row is on) |
 | `DELETE /v1/dash/feedback?appId&installId` | owner | `{ erased: n }` |
 | `GET /v1/dash/feedback/:appId/:number/export` | owner | The report, its messages and a screenshot URL, as JSON |
 | `GET /v1/dash/announcements?appId&show=current\|ended&before=`, `GET /v1/dash/announcements/:id` | viewer | `{ announcements: Announcement[] }` and one announcement. `current` (`ends_at` after now: showing and scheduled) is ordered `starts_at DESC, id`, and `ended` is ordered `ends_at DESC, id`. The cursor is the last row's `(time, id)` in base64url. Each has the `announcements` columns in camelCase plus `createdByName`; `endsAt` is null when open-ended. The console works out Showing and Scheduled from `startsAt`. |
@@ -971,7 +998,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET`/`POST /v1/dash/invites`, `DELETE /v1/dash/invites/:id` | owner, session | `POST { role }` returns `{ id, url, expiresAt }`, and the `url` is shown once |
 | `GET`/`POST /v1/dash/alert-targets`, `PATCH`/`DELETE /v1/dash/alert-targets/:id`, `POST /v1/dash/alert-targets/:id/test`, `POST /v1/dash/alert-targets/:id/resend` | owner, session | `POST` returns the webhook secret once. Each target has `undelivered`, a count (see Notifications → Delivery). `PATCH` takes `{ enabled?, severities? }` (`severities` is a non-empty subset of `alert` and `report`), returns the target, and writes `alert_target.updated`. Nothing else about a target can be edited. A `PATCH` that changes nothing returns 200 and writes no audit row. `resend` is Send again: it takes no body (an empty object is fine, any field is refused), answers `{ queued: n }`, 404 for no such target and 409 `conflict` ("switch the target on first") for one that is off, and writes `alert_target.resent`. It sends nothing itself. |
 | `GET`/`PUT /v1/dash/check-settings` | owner, session | `[{ kind, enabled, threshold, minSample, autoPause }]` |
-| `GET`/`PATCH /v1/dash/settings` | owner, session | `GET` returns `{ name, retentionDays, emailFrom, feedbackDailyReports, feedbackDailyBytes }`. `PATCH` takes any subset of those keys and writes `settings.changed` with the changed keys. |
+| `GET`/`PATCH /v1/dash/settings` | owner, session | `GET` returns `{ name, retentionDays, emailFrom, feedbackDailyReports, feedbackDailyBytes, errorDaily }` (`errorDaily`: new or replaced error groups a UTC day for the deployment, 2,000 by default, 0 to 50,000, 0 stops new groups). `PATCH` takes any subset of those keys and writes `settings.changed` with the changed keys. |
 | `GET`/`POST`/`DELETE /v1/dash/tokens` | session (own personal tokens); owner (service tokens) | `POST { kind, label, role? }` returns `{ token }` once |
 | `GET /v1/dash/audit?target=<release id>` | viewer | `{ entries: AuditEntry[] }`, where `AuditEntry` is `{ id, at, actor, actorName, action, target, channel, detail }`. `channel` is `ios/production` when `target` is a release and null otherwise. `target` is optional. |
 | `POST /v1/dash/claim`, `POST /v1/dash/recover` | admin token | `{ url }` |
@@ -993,6 +1020,8 @@ All types live in `packages/torq-protocol/src/console.ts`.
     written at the time, so the log still reads when the member is gone. Older rows have no `assigneeName`.
 *   **Source maps:** `release.source_map`, written in the batch that stores a map. `target` is the release id and
     `detail` is `{ bytes, sha256, replacedSha256 }`; `replacedSha256` is null for a first upload.
+*   **Error groups:** `release.errors_cleared`, written in the batch that clears a release's groups. `target` is the
+    release id and `detail` is `{ cleared }`. `project.updated` carries `errorReports` when the switch changes.
 *   **Ramps:** `ramp.started`, `ramp.edited`, `ramp.resumed`, `ramp.ended`, and the ramp check's `ramp.moved`, `ramp.held`
     and `ramp.done` (guarded-rollouts.md, section 7). A ramp's raise is a `release.rollout` row with `ramp: { step, of }`.
 *   **Announcements:** `announcement.created`, `announcement.ended`.

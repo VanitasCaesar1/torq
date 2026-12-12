@@ -1021,7 +1021,7 @@ describe('0015_source_maps over the earlier migrations', () => {
     await migrateBefore('0015')
     const before = { releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }
     expect(await tables()).not.toContain('source_maps')
-    await migrateBefore()
+    await migrateBefore('0016')
     expect(await tables()).toContain('source_maps')
     expect({ releases: await count('releases'), audit: await count('audit'), stats: await count('stats') }).toEqual(
       before,
@@ -1041,7 +1041,65 @@ describe('0015_source_maps over the earlier migrations', () => {
       db.prepare("INSERT INTO source_maps VALUES ('rel-1', ?, 10, '2026-12-01T00:00:00.000Z', 'admin-token')").bind(sha)
     await row('a'.repeat(64)).run()
     await expect(row('b'.repeat(64)).run()).rejects.toThrow(/UNIQUE constraint failed: source_maps\./)
-    await migrateBefore()
+    await migrateBefore('0016')
     expect(await count('source_maps')).toBe(1)
+  })
+})
+
+describe('0016_error_groups over the earlier migrations', () => {
+  const count = async (table: string) =>
+    (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n as number
+
+  it('adds error_reports to the project_settings rows that exist, as on, and an empty error_groups table', async () => {
+    await migrateBefore('0016')
+    expect((await columns('project_settings')).map((c) => c.name)).not.toContain('error_reports')
+    await db.batch([
+      db.prepare("INSERT INTO project_settings (app_id, name, feedback_enabled) VALUES ('old-on', 'Old', 1)"),
+      db.prepare("INSERT INTO project_settings (app_id, name, feedback_enabled) VALUES ('old-off', NULL, 0)"),
+    ])
+    const before = { releases: await count('releases'), stats: await count('stats'), usage: await count('usage') }
+    expect(await tables()).not.toContain('error_groups')
+    await migrateBefore()
+    expect(await tables()).toContain('error_groups')
+    expect({ releases: await count('releases'), stats: await count('stats'), usage: await count('usage') }).toEqual(
+      before,
+    )
+    const { results } = await db
+      .prepare(
+        "SELECT app_id, name, feedback_enabled, error_reports FROM project_settings WHERE app_id LIKE 'old-%' ORDER BY app_id",
+      )
+      .all()
+    expect(results).toEqual([
+      { app_id: 'old-off', name: null, feedback_enabled: 0, error_reports: 1 },
+      { app_id: 'old-on', name: 'Old', feedback_enabled: 1, error_reports: 1 },
+    ])
+    expect((await columns('project_settings')).find((c) => c.name === 'error_reports')).toEqual({
+      name: 'error_reports',
+      notnull: 1,
+      dflt_value: '1',
+    })
+    expect(await count('error_groups')).toBe(0)
+    expect(await columns('error_groups')).toEqual([
+      { name: 'release_id', notnull: 1, dflt_value: null },
+      { name: 'key', notnull: 1, dflt_value: null },
+      { name: 'top', notnull: 1, dflt_value: null },
+      { name: 'sample', notnull: 1, dflt_value: null },
+      { name: 'reports', notnull: 1, dflt_value: null },
+      { name: 'failed', notnull: 1, dflt_value: null },
+      { name: 'err', notnull: 1, dflt_value: null },
+      { name: 'first_day', notnull: 1, dflt_value: null },
+      { name: 'last_day', notnull: 1, dflt_value: null },
+    ])
+  })
+
+  it('keeps one row per release and key, and applies again with no effect', async () => {
+    const row = (sample: string) =>
+      db
+        .prepare("INSERT INTO error_groups VALUES ('rel-1', '1.2.3', 1, ?, 1, 0, 0, '2026-12-01', '2026-12-01')")
+        .bind(sample)
+    await row('1.2.3').run()
+    await expect(row('1.2.3.4').run()).rejects.toThrow(/UNIQUE constraint failed: error_groups\./)
+    await migrateBefore()
+    expect(await count('error_groups')).toBe(1)
   })
 })
