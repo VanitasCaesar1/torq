@@ -22,6 +22,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - The CLI reads Info.plist, Android manifests and zips of store builds, ready for `torq binaries register`; the Hermes header reader moved into `torq-protocol` (#123)
 - `torq-protocol` gains the ramp types, the failure cap, the stall forecast and the sentences for guarded rollouts, with the placeholders that let the server, CLI and console build with them (#129)
 - Server: the `ramps` table (migration `0014`) and the console routes that start, edit, cancel and resume a ramp, with `ramp` on the release reads. Nothing moves a ramp yet (#130)
+- Server: the console stores a release's source map: `PUT /v1/dash/releases/:id/source-map` (the gzip bytes, at most 25 MiB, checked against the `sha256` sent) and `GET` read it back, `GET /v1/dash/releases/:id` gains `sourceMap`, and migration `0015` adds the `source_maps` table. The upload helpers in `src/upload.ts` and the folder adapter's `put` check a body's SHA-256 as they store it. Nothing sends a map yet, and the device Worker is unchanged (#135)
 - The end-to-end harness runs the console Worker's cron at times it picks and drives a ramp through its dwell, an advance, a hold, a resume and a rollback; it skips that scenario on `--target docker` (#134)
 
 ## 0.4.1 - 2026-12-10

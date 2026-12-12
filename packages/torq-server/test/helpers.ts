@@ -58,6 +58,8 @@ export interface PublishOptions extends Target {
   critical?: true
   /** Publish with `stopped: "1"`: the release is stored with `enabled = 0`, offered to no device. */
   stopped?: true
+  /** The release id, for a test that uploads something keyed by it first. A UUIDv7 is made when it is left out. */
+  id?: string
 }
 
 const registered = new Set<string>()
@@ -78,7 +80,7 @@ export async function publish(options: PublishOptions): Promise<{ id: string; sh
   await registerBinary(options)
   const bytes = options.bytes ?? new TextEncoder().encode(`bundle-${crypto.randomUUID()}`)
   const sha256 = await sha256Hex(bytes)
-  const id = uuidv7()
+  const id = options.id ?? uuidv7()
   const manifest: Manifest = {
     v: 1,
     id,
