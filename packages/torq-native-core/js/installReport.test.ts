@@ -84,7 +84,7 @@ describe('an install report: how each ending is written', () => {
       runLaunchCheck: () => check(native, async () => ({ ok: false, status: 500 })),
       reload: () => {},
     })
-    store.setStarted({ onCommit() {}, onError() {}, whenHealthy() {} })
+    store.setStarted({ onCommit() {}, onError() {}, whenHealthy() {}, restart() {} })
     expect(await store.check()).toEqual({ status: 'error', reason: 'network' })
     clock += 59_000
     expect(await store.check()).toEqual({ status: 'error', reason: 'network' })

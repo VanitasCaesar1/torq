@@ -1,8 +1,12 @@
+import com.margelo.nitro.torq.TorqBinary
 import com.margelo.nitro.torq.TorqConfig
 import com.margelo.nitro.torq.TorqEnvironment
+import com.margelo.nitro.torq.TorqLaunchRule
 import com.margelo.nitro.torq.TorqStore
 import com.margelo.nitro.torq.TorqVerify
+import com.margelo.nitro.torq.writeAtomicallyDefault
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.Base64
 import org.json.JSONArray
@@ -39,6 +43,37 @@ class VectorTests {
   @Test fun errorReasonVectors() = run("error-reasons")
 
   @Test fun launchAnswerVectors() = run("launch-answer")
+
+  @Test
+  fun launchRuleVectors() {
+    val cases = JSONObject(File(vectors, "launch-rule.json").readText()).getJSONArray("android")
+    assertTrue(cases.length() > 0)
+    for (i in 0 until cases.length()) {
+      val case = cases.getJSONObject(i)
+      assertEquals(case.getString("name"), case.getBoolean("counts"), TorqLaunchRule.counts(case.getBoolean("activityIsReact")))
+    }
+  }
+
+  @Test
+  fun binaryVectors() {
+    val cases = JSONArray(File(vectors, "binary.json").readText())
+    assertTrue(cases.length() > 0)
+    for (i in 0 until cases.length()) {
+      val case = cases.getJSONObject(i)
+      val name = case.getString("name")
+      val parsed = TorqBinary.parse(case.getString("text").toByteArray(), case.getString("platform"))
+      val expected = case.optJSONObject("parsed")
+      if (expected == null) {
+        assertNull(name, parsed)
+      } else {
+        assertTrue(name, parsed != null)
+        assertEquals(name, expected.getString("framework"), parsed!!.framework)
+        assertEquals(name, expected.getString("platform"), parsed.platform)
+        assertEquals(name, expected.getString("frameworkId"), parsed.frameworkId)
+        assertEquals(name, expected.getString("engine"), parsed.engine)
+      }
+    }
+  }
 
   private fun run(name: String) {
     val file = JSONObject(File(vectors, "$name.json").readText())
@@ -84,8 +119,9 @@ class VectorTests {
       val fonts = defaults.getJSONArray("fonts").let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }
       val embeddedVersion = defaults.getInt("embeddedBytecodeVersion")
       var counter = 0
+      var failSaves = false
       val nowMs = if (case.has("nowMs")) case.getLong("nowMs") else defaults.getLong("nowMs")
-      val store =
+      val newStore = {
         TorqStore(
           TorqEnvironment(
             directory = directory,
@@ -99,20 +135,34 @@ class VectorTests {
               "00000000-0000-4000-8000-%012d".format(counter)
             },
             nowMs = { nowMs },
+            framework = case.optString("framework", "nitro-ui"),
+            writeState = { file, bytes ->
+              if (failSaves) throw IOException("disk full")
+              writeAtomicallyDefault(file, bytes)
+            },
           ),
         )
+      }
+      var store = newStore()
 
       val steps = case.getJSONArray("steps")
       for (s in 0 until steps.length()) {
         val step = steps.getJSONObject(s)
+        if (step.getString("op") == "restart") {
+          // A new process reads what the last one saved.
+          store = newStore()
+          continue
+        }
+        failSaves = step.optBoolean("saveFails", false)
         val result = perform(step, store, directory)
+        failSaves = false
         if (step.has("returnsJson")) {
           val expectedJson = step.get("returnsJson")
-          val actualJson = if (expectedJson is JSONArray) JSONArray(result!!) else JSONObject(result!!)
+          val actualJson = if (expectedJson is JSONArray) JSONArray(result as String) else JSONObject(result as String)
           assertEquals("$name: ${step.getString("op")} return value", plain(expectedJson), plain(actualJson))
         }
         if (step.has("returns")) {
-          val expected = if (step.isNull("returns")) null else step.getString("returns")
+          val expected = if (step.isNull("returns")) null else step.get("returns")
           assertEquals("$name: ${step.getString("op")} return value", expected, result)
         }
       }
@@ -151,12 +201,13 @@ class VectorTests {
     }
   }
 
-  private fun perform(step: JSONObject, store: TorqStore, directory: File): String? {
+  private fun perform(step: JSONObject, store: TorqStore, directory: File): Any? {
     when (val op = step.getString("op")) {
-      "beginLaunch" -> return store.beginLaunch()
+      "beginLaunch" -> return store.beginLaunch(step.optBoolean("counted", true))
+      "countLaunch" -> return store.countLaunch()
       "markHealthy" ->
-        store.markHealthy(if (step.isNull("ranUpdateId")) null else step.getString("ranUpdateId"), step.getString("frameworkId"))
-      "reportFailure" -> store.reportFailure(step.getString("reason"))
+        return store.markHealthy(if (step.isNull("ranUpdateId")) null else step.getString("ranUpdateId"), step.getString("frameworkId"))
+      "reportFailure" -> return store.reportFailure(step.getString("reason"))
       "rejectUpdate" -> store.rejectUpdate(step.getString("manifest"), step.getString("reason"))
       "reportEvent" -> store.reportEvent(step.getJSONObject("event").toString())
       "dropEvents" -> store.dropEvents(step.getJSONArray("ids").toString())

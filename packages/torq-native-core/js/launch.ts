@@ -12,8 +12,8 @@ export const HEALTHY_AFTER_MS = 5000
 export const LAUNCH_TIMEOUT_MS = 10000
 const MAX_EVENTS_PER_LAUNCH = 40
 const MAX_FAILED_UPDATE_IDS = 50
-/** The framework this SDK runs, sent in the launch request and compared with the manifest's. */
-export const FRAMEWORK = 'nitro-ui'
+/** What a manifest without `framework` means: the protocol default. */
+const DEFAULT_FRAMEWORK = 'nitro-ui'
 export const REJECTED_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /**
@@ -34,6 +34,8 @@ export interface HealthGateOptions {
   /** `globalThis.__torqUpdateId`: the update this runtime runs, undefined for the embedded bundle. */
   runningUpdateId: string | undefined
   frameworkId: string
+  /** The framework this SDK runs. */
+  framework: 'nitro-ui' | 'react-native'
   reload: () => void
   schedule: (callback: () => void, ms: number) => unknown
   /** `<TorqProvider errorFrames>`: record where an update's errors were thrown. */
@@ -52,6 +54,11 @@ export interface HealthGate {
    * fails its window instead, the callback never runs: the gate's own reload does.
    */
   whenHealthy(callback: () => void): void
+  /**
+   * The load became counted (React Native, `countLaunch()`): start the window again, so it runs while the load is
+   * counted. Does nothing before the first commit, or once the window has marked the bundle healthy.
+   */
+  restart(): void
 }
 
 /** Decides when a launch counts as healthy, and what an early error does. */
@@ -61,6 +68,15 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
   let healthy = false
   let confirmed = false
   let failureHandled = false
+  let started = false
+  /**
+   * Native refused a failure (`false`) before the load was counted. Only `restart()`, which native calls when the load
+   * becomes counted, clears it. A failure refused in a counted load (its save failed) keeps the gate errored, so the
+   * window never confirms that update.
+   */
+  let refusedUncounted = false
+  /** Each window takes the next number, and only the newest one acts. */
+  let window = 0
   const waiting: Array<() => void> = []
 
   /** `js_error@<frames>` for an update's own error, else null. The embedded bundle has no map, so it sends none. */
@@ -70,16 +86,34 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
     return frames.length > 0 ? encodeFrames(frames) : null
   }
 
+  const startWindow = () => {
+    const mine = ++window
+    schedule(() => {
+      if (mine !== window || errored || healthy) return
+      // Nitro's optional converter accepts undefined and rejects null.
+      // `false`: native did not mark it (the load shows no screen yet, or the save failed), so it is not healthy.
+      if (native.markHealthy(runningUpdateId ?? undefined, frameworkId) === false) return
+      healthy = true
+      confirmed = true
+      for (const callback of waiting.splice(0)) callback()
+    }, HEALTHY_AFTER_MS)
+  }
+
   return {
     onCommit() {
-      schedule(() => {
-        if (errored || healthy) return
-        healthy = true
-        // Nitro's optional converter accepts undefined and rejects null.
-        native.markHealthy(runningUpdateId ?? undefined, frameworkId)
-        confirmed = true
-        for (const callback of waiting.splice(0)) callback()
-      }, HEALTHY_AFTER_MS)
+      started = true
+      startWindow()
+    },
+    restart() {
+      if (!started || healthy) return
+      // The load is counted now (R9, R11). An error before this was refused while uncounted, so it neither failed nor
+      // confirmed the update: the counted window starts clean, and an error in it fails the update as usual.
+      if (refusedUncounted) {
+        refusedUncounted = false
+        errored = false
+        failureHandled = false
+      }
+      startWindow()
     },
     whenHealthy(callback) {
       if (confirmed) callback()
@@ -99,7 +133,14 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       }
       if (failureHandled) return
       failureHandled = true
-      native.reportFailure(reasonFor(error) ?? 'js_error')
+      const reason = reasonFor(error)
+      if (native.reportFailure(reason ?? 'js_error') === false) {
+        // Nothing was rolled back (the load shows no screen, or the save failed), so there is nothing to reload for.
+        // The `failed` event that would carry the reason does not exist, so the error goes as an event of its own.
+        native.reportEvent(JSON.stringify(reason === null ? { event: 'js_error' } : { event: 'js_error', reason }))
+        refusedUncounted = true
+        return
+      }
       reload()
     },
   }
@@ -109,6 +150,8 @@ export interface LaunchCheckOptions {
   native: TorqLaunchNative
   fetch: (url: string, init?: any) => Promise<any>
   frameworkId: string
+  /** The framework this SDK runs: sent in the launch request, and a manifest's `framework` must equal it. */
+  framework: 'nitro-ui' | 'react-native'
   hasHybridClass: (key: string) => boolean
   hasImage: (name: string) => boolean
   setTimeout?: (callback: () => void, ms: number) => unknown
@@ -145,7 +188,7 @@ function parseManifest(text: string): ParsedManifest | null {
       createdAt: typeof value.createdAt === 'string' ? value.createdAt : '',
       critical: value.critical === true,
       framework:
-        value.framework === undefined ? FRAMEWORK : typeof value.framework === 'string' ? value.framework : '?',
+        value.framework === undefined ? DEFAULT_FRAMEWORK : typeof value.framework === 'string' ? value.framework : '?',
       requires: {
         classes: Array.isArray(requires.classes) ? requires.classes : [],
         images: Array.isArray(requires.images) ? requires.images : [],
@@ -281,7 +324,7 @@ export async function runLaunchCheck(options: LaunchCheckOptions): Promise<Launc
     }
     if (v2) {
       fields.nonce = native.newLaunchNonce!()
-      fields.framework = FRAMEWORK
+      fields.framework = options.framework
       if (config.signedAnswers) fields.statementSeq = config.statementSeq ?? 0
     }
     // The exact bytes sent: the native check hashes them.
@@ -457,7 +500,7 @@ async function stageOffered(
   }
   const compatible =
     manifest.frameworkId === options.frameworkId &&
-    manifest.framework === FRAMEWORK &&
+    manifest.framework === options.framework &&
     manifest.requires.classes.every(options.hasHybridClass) &&
     manifest.requires.images.every(options.hasImage)
   if (!compatible) {

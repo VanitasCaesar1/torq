@@ -380,6 +380,7 @@ describe('feedback and updates stay apart', () => {
       native,
       fetch,
       frameworkId: 'a'.repeat(64),
+      framework: 'nitro-ui',
       hasHybridClass: () => true,
       hasImage: () => true,
     })
@@ -407,6 +408,7 @@ describe('feedback and updates stay apart', () => {
       native,
       fetch,
       frameworkId: 'a'.repeat(64),
+      framework: 'nitro-ui',
       hasHybridClass: () => true,
       hasImage: () => true,
     })
