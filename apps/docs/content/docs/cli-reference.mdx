@@ -210,7 +210,7 @@ Refusals, each exit 1, with the code the server sends:
 ### torq insights
 
 ```text
-torq insights [--platform ios|android|all] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--json]
+torq insights [--platform ios|android|all] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--errors] [--json]
 torq insights --compare <a> [<b>] --platform ios|android [--channel <c>] [--days 14] [--json]
 ```
 
@@ -220,6 +220,7 @@ One table per release, headed with the platform, label and id (`ios v13 <id>`; t
 - `--fail-if <condition>`: exit with code 2 when a release meets the condition. Repeat it for more than one. A condition is `failure-rate>N` (a percentage from 0 to 100, such as `5` or `2.5`) or `failed>N` (a whole number of failed launches, not counting `incompatible`). Quote it, because the shell reads `>` as a redirect. Every release in the window is checked, including stopped and rolled-back ones, but not the embedded bundle. After the normal output, one line per release names the condition and the measured value. With `--json`, the output gets a `gate` object instead.
 - `--min-launches <n>`: a release with fewer launches than `n` (applied plus failed, not counting `incompatible`) is printed as "too few launches" and never meets a condition. The default is 50, the same as the background checks. It needs `--fail-if`.
 
+- `--errors`: with `--release`, list every error group of the release with its sample, one source position per frame, instead of the first 3 groups in a table. Insights reads the groups from the console, so it needs `console` in `torq.json` and a server on schema 16 or later; without them it prints its numbers and one line saying the errors are not shown. With `--json`, an `errors` array holds the groups, each with a `positions` array, whether or not `--errors` is given. See [Top errors of a release](/docs/insights#top-errors-of-a-release).
 - `--compare <a> [<b>]`: put two releases side by side over the same UTC days: launches, failures, failure rate with its 95% interval, JavaScript errors per 1,000 active device-days and `not_marked`, then a verdict line. `<a>` and `<b>` are ids or labels, and `--platform` is required. `<b>` defaults to the release before `<a>`. `--days` (1 to 90, default 14) sets the window, and `--json` prints `{ since, until, a, b, result }`. It exits 0 whatever the verdict and cannot be combined with `--release` or `--fail-if`. See [Compare two releases](/docs/insights#compare-two-releases).
 
 Exit codes: 0 when no condition is met, 1 for an error (including a condition that cannot be read), 2 when a condition is met. See [Gate CI on update health](/docs/insights#gate-ci-on-update-health).

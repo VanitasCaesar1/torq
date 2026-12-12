@@ -188,13 +188,14 @@ export const COMMANDS = {
   },
   insights: {
     usage:
-      'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--json]\n       torq insights --compare <a> [<b>] --platform ios|android [--channel <c>] [--days 14] [--json]',
+      'torq insights [--platform ios|android] [--channel <c>] [--days 14] [--release <id|vN>] [--fail-if <condition>]... [--min-launches 50] [--errors] [--json]\n       torq insights --compare <a> [<b>] --platform ios|android [--channel <c>] [--days 14] [--json]',
     summary: 'Show per-release daily counts and derived health fields',
     notes: [
       '--compare <a> [<b>]   put two releases (ids or labels such as v23) side by side over the same days. <b> is the release before <a> when left out. Exit 0 whatever the verdict; it takes no --release or --fail-if',
       '--release <id|vN>     only this release; a label such as v13 needs one --platform',
       '--fail-if <cond>      exit with 2 when a release meets the condition; repeat it for more. failure-rate>N (a percentage) or failed>N (a count). Quote it: the shell reads > as a redirect',
       '--min-launches <n>    a release with fewer launches (applied plus failed) than this is never checked; the default is 50',
+      '--errors              with --release: list every error group with its symbolicated sample, not the first 3. Needs the console in torq.json',
     ],
     options: {
       platform,
@@ -204,6 +205,7 @@ export const COMMANDS = {
       'fail-if': { type: 'string', multiple: true },
       'min-launches': { type: 'string' },
       compare: { type: 'string' },
+      errors: { type: 'boolean' },
       json: { type: 'boolean' },
     },
     positionals: 0,

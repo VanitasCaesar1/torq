@@ -89,6 +89,10 @@ If a release has no map because its upload failed, store the kept file with `tor
 
 A release's page in the console has an **Errors** section, and an inbox item for a failure rate or a regression shows the release's top three. The rows follow [the console](/docs/console#errors): the source position of the top frame, the reports, the devices whose update ended, and the days. Without a stored map they show bytecode offsets, and the section says so. **Clear groups…**, in the section's `…` menu for owners, deletes the release's groups; counts in Failure reasons stay, and new groups start at once. **Settings → Projects** has an **Error reports** switch for each app, and **Settings → Feedback** has **New error groups per day**, the budget for the whole deployment.
 
+## Errors in `torq insights`
+
+`torq insights --release v13 --platform ios` lists the release's top error groups, with the same stored map turning their frames into files and lines. `--errors` lists every group with its sample. See [Top errors of a release](/docs/insights#top-errors-of-a-release).
+
 ## Choosing a mode
 
 | Flag | Effect |

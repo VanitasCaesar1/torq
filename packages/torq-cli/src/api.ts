@@ -13,6 +13,7 @@ import type {
   EndedExperiment,
   EraseFeedbackResponse,
   Experiment,
+  ErrorsResponse,
   ExperimentResponse,
   FeedbackExport,
   InsightsResponse,
@@ -140,6 +141,15 @@ export class ConsoleApi {
     const response = await send(this.console, this.token, this.doFetch, path, {})
     if (!response.ok) throw failure(response, await response.text())
     return new Uint8Array(await response.arrayBuffer())
+  }
+
+  /**
+   * `GET /v1/dash/releases/<id>/errors`: the release's error groups, most reports first, and its stored map's details.
+   * A server older than error groups answers 404 with no code, which `isMissingRoute` recognises.
+   */
+  getErrors(releaseId: string): Promise<ErrorsResponse> {
+    const path = `/v1/dash/releases/${encodeURIComponent(releaseId)}/errors`
+    return callServer<ErrorsResponse>(this.console, this.token, this.doFetch, path)
   }
 
   /** Asks what the next run of the checks would do. Nothing is changed on the server. */
