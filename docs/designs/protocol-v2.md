@@ -135,6 +135,7 @@ compatibility break.
     the device checks both.
 *   **React Native support itself.** This change only adds the field and the server rule. The React Native SDK, its
     framework id and its publish pipeline are Torq 0.3 work, with their own design.
+    Amended by [react-native.md](react-native.md): that design is the one, and it ships in Torq 0.5.
 *   **A new manifest format version** (Alternative E).
 *   **Signing console or admin API responses.** They are not shown to app users.
 *   **Signing feedback replies** (`GET /v1/feedback/replies`). They are plain text with no link field, and the SDK opens
@@ -719,7 +720,8 @@ Amended by [binary-registration.md](binary-registration.md): "Which binaries use
 
 ## Future Improvements
 
-*   React Native support in Torq 0.3, with its own design, using the `framework` field.
+*   React Native support in Torq 0.3, with its own design, using the `framework` field. Amended by
+    [react-native.md](react-native.md): that design is the one.
 *   Signing feedback replies, with their own prefix.
 *   Before 2038, a wider `seq`. `MinStatementSeq` would then be written as a string meta-data value that Android does not
     parse as a number.
@@ -1080,7 +1082,8 @@ smoke:pack`.
         *   a higher `seq` is stored, and a lower one then fails with `old_statement`;
         *   `MinStatementSeq` sets `statementSeq` on a fresh install;
         *   `answer_rejected` is queued once per reason, day and `updateId`;
-        *   a manifest with `framework: 'react-native'` fails `stageUpdate` with `incompatible`.
+        *   a manifest with `framework: 'react-native'` fails `stageUpdate` with `incompatible` on a NitroUI binary
+            (amended by [react-native.md](react-native.md): a React Native binary accepts it).
     *   **Android.** The Kotlin tests use a real 10-digit `MIN_STATEMENT_SEQ` in the parsing they compile. *Not
         verified:* `TorqConfig.kt`'s meta-data read, which the JVM test build does not compile. It already reads
         values with `toString()`, which keeps an integer exact.

@@ -516,14 +516,14 @@ export interface BinaryRow {
 
 /**
  * The dash read of `binaries`: ends before `WHERE`, and binds the asked channel as `?1`. `getsNow` is the newest enabled,
- * unpaused release above the row's `min_seq` on that channel. `binaries` keeps a framework only since Torq 0.5, and
- * every earlier binary is NitroUI's, so only NitroUI releases count. A row not launched yet was registered for one
- * channel, and its devices never ask another, so it gets nothing from the others.
+ * unpaused release above the row's `min_seq` on that channel. Binaries keep their
+ * framework (migration 0013), so only releases of the binary's framework count. A row not launched yet was registered
+ * for one channel, and its devices never ask another, so it gets nothing from the others.
  */
 export const BINARY_SELECT = `SELECT b.framework_id, b.binary_version, b.first_seen, b.launched, b.min_seq, b.registered_at,
        b.framework, b.engine, b.bytecode_version, b.bundle_sha256, b.registered_channel, b.registration_id,
        (SELECT r.id FROM releases r WHERE r.app_id = b.app_id AND r.platform = b.platform AND r.channel = ?1
-          AND r.framework_id = b.framework_id AND r.framework = 'nitro-ui' AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
+          AND r.framework_id = b.framework_id AND r.framework = b.framework AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
           AND (b.launched = 1 OR b.registered_channel = ?1)
         ORDER BY r.seq DESC LIMIT 1) AS gets_now
      FROM binaries b`

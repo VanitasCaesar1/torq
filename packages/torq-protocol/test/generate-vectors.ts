@@ -1,5 +1,9 @@
 // Generates vectors/signing.json for the Swift and Kotlin tests (Phase 4).
 // Run: bun packages/torq-protocol/test/generate-vectors.ts
+//
+// That rewrites the whole file with fresh signatures, which the native tests do not need. A later design adds its case
+// with an `--append-<name>` flag instead, so the vectors already in the file keep their bytes.
+// Run: bun packages/torq-protocol/test/generate-vectors.ts --append-react-native
 import { canonicalManifest, generateKeyPair, signManifest, verifyManifest } from '../src'
 import { sampleManifest } from './helpers'
 
@@ -14,6 +18,36 @@ interface Vector {
 function fromBase64Url(text: string): Uint8Array {
   const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4)
   return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0))
+}
+
+const out = new URL('./vectors/signing.json', import.meta.url)
+
+// React Native, without assets (react-native.md, section 9): appended after the existing cases, never regenerated.
+if (process.argv.includes('--append-react-native')) {
+  const existing = (await Bun.file(out).json()) as Vector[]
+  const name = 'valid: react-native manifest without assets'
+  if (existing.some((v) => v.name === name)) throw new Error(`already in signing.json: ${name}`)
+  const key = await generateKeyPair()
+  const manifest = canonicalManifest(
+    sampleManifest({
+      id: Bun.randomUUIDv7(),
+      keyId: key.keyId,
+      framework: 'react-native',
+      requires: { classes: [], images: [], fonts: [] },
+    }),
+  )
+  const signature = await signManifest(manifest, key.privatePem)
+  if (!(await verifyManifest(manifest, signature, key.publicSpkiBase64))) throw new Error(`self-check failed: ${name}`)
+  await Bun.write(
+    out,
+    JSON.stringify(
+      [...existing, { name, valid: true, publicSpkiBase64: key.publicSpkiBase64, manifest, signature }],
+      null,
+      2,
+    ) + '\n',
+  )
+  console.log(`appended "${name}"`)
+  process.exit(0)
 }
 
 const isZeroLead = (part: Uint8Array) => part[0] === 0
@@ -105,6 +139,5 @@ for (const v of invalid) {
   if (await verifyManifest(v.manifest, v.signature, v.publicSpkiBase64)) throw new Error(`should be invalid: ${v.name}`)
 }
 
-const out = new URL('./vectors/signing.json', import.meta.url)
 await Bun.write(out, JSON.stringify([...valid, ...invalid], null, 2) + '\n')
 console.log(`wrote ${valid.length + invalid.length} vectors`, counts)
