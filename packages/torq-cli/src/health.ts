@@ -67,3 +67,14 @@ export async function requireRegisterServer(ctx: Pick<Context, 'fetch'>, server:
     throw new CliError('This server is too old to register builds. Run `torq deploy` to upgrade it, then try again.')
   }
 }
+
+/** The first migration with ramps (`0014`). A server on an earlier schema does not know the ramp routes. */
+export const RAMPS_SCHEMA = 14
+
+/** What a person reads when the server, or a ramp route on its console, is older than ramps. */
+export const RAMPS_TOO_OLD = 'This server is too old for ramps. Run `torq deploy` to upgrade it, then try again.'
+
+/** Stops, before anything is uploaded or sent, when the server is too old for ramps. */
+export async function requireRampServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
+  if (schemaOf(await readHealth(ctx, server)) < RAMPS_SCHEMA) throw new CliError(RAMPS_TOO_OLD)
+}
