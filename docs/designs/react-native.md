@@ -222,8 +222,11 @@ Each item could change what the design does. Each names its fallback and the PR 
     as v96 does (error-reports.md). Fallback: RN failures are recorded without frames. Settled by PR 11's iOS run,
     step 3.
 *   **Metro output across machines:** whether one checkout bundles to the same bytes on two machines. Fallback:
-    `register`'s bundle parity check becomes a warning, and `limitations.mdx` says so (section 8). Settled by the manual
-    check in the Verification Plan, run with PR 8.
+    `register`'s bundle parity check becomes a warning, and `limitations.mdx` says so (section 8). Checked with PR 8
+    (2026-12-13) on one Mac only: the same checkout bundled at two paths gives the same bytes, and two Xcode builds
+    embed the same bundle. Not checked: a second machine. The check itself changed, because the compiled files differ
+    by the input path hermesc records (see PR 8's note): `register` compares the header's source hash and bytecode
+    version. A second machine remains open.
 *   **User-script sandboxing:** whether the pod's script phase runs when the app's project turns sandboxing on.
     Fallback: the docs tell the app to turn it off for the Pods project. Settled by PR 5b, which builds both.
 *   **`NODE_ENV` in the store build:** what React Native's and Expo's build phases set. Fallback: `register`'s bundle
@@ -1020,8 +1023,9 @@ byte. Two checks make `register` the CI gate before a store upload:
     from this checkout will not reach this build", with the sources that differ. Run it from the build's commit and
     environment. There is no warn-only mode: a build no checkout reproduces would get no updates for its whole life.
 *   **Bundle parity, where it can run.** `register` bundles the checkout with the settings `publish` uses (step 2),
-    without the banner, compiles it with React Native's flags exactly (no `-g0`), and compares the SHA-256 with the
-    embedded bundle. Equal means the checkout, its bundle settings, its environment and its hermesc make the store
+    without the banner, compiles it with React Native's flags exactly (no `-g0`), and compares the Hermes header's
+    bytecode version and 20-byte source hash with the embedded bundle's (not the whole file: hermesc records the
+    absolute path of its input in the bytecode, which differs between build folders; PR 8's note). Equal means the checkout, its bundle settings, its environment and its hermesc make the store
     build's bundle, so `publish` will bundle what the build runs. Different: exit 1 naming the likely causes (another
     commit, bundle settings missing from `torq.json`, environment such as `EXPO_PUBLIC_*`, another hermesc).
     `--skip-bundle-parity` records the build without the check, with a warning, for a build whose bundle step can't be
@@ -2605,6 +2609,39 @@ Commit subject `CLI: register React Native store builds`. Uses BR PR 3 and 4.
 *   Docs (Modify): `apps/docs/content/docs/cli-reference.mdx`, `binaries register` for RN;
     `apps/docs/content/docs/react-native.mdx`, run `register` before every store upload, from the build's commit;
     `docs/designs/binary-registration.md`, the note on `register` for RN.
+
+*   **Result of the parity check on real builds (2026-12-13).** One Mac, the community template 0.89.0 with
+    `react-native-torq`, iOS Release for the simulator (`scripts/pack-smoke.ts --framework react-native --native ios`
+    with `TORQ_SMOKE_KEEP=1`, which keeps each product). Not tested: a second machine, Android, a device build.
+    1.  Two Xcode builds of one checkout (as the template has it, and with `use_frameworks!`) embed byte-identical
+        `main.jsbundle` files (1,226,264 bytes).
+    2.  The `store: true` rebuild of that checkout (`buildRnBundle`, no banner, React Native's flags) is **not**
+        byte-equal. Two causes, one fixed here:
+        *   Fixed: `rnBundleCommand` always passed `--sourcemap-output`, which makes Metro append
+            `//# sourceMappingURL=main.js.map` to the bundle. Xcode's phase passes none, so the JavaScript differed and
+            so did the source hash in the Hermes header (bytes 12 to 32). The store command now omits the map on iOS
+            (on Android it names `index.android.bundle.packager.map`, as `BundleHermesCTask.kt` does; not checked
+            against a Gradle build).
+        *   Found (answered by item 4): with that fixed, the Hermes header's source hash is equal and the first differing byte is 32 (the
+            file length). The only other difference is a string: hermesc records the **absolute path of its input
+            file** in the bytecode, and Xcode's phase passes `$CONFIGURATION_BUILD_DIR/main.jsbundle`
+            (`/…/DerivedData/Build/Products/Release-iphonesimulator/main.jsbundle`), so the embedded bundle is 92 bytes
+            longer. Compiling Torq's Metro output at that exact path gives a file byte-equal to the embedded one, so
+            nothing else differs (Metro, hermesc and its flags agree). Torq compiles in a temporary folder with a
+            relative name, so the byte comparison of this section cannot pass for an Xcode build, on this machine or
+            another: the build folder differs by machine, and Torq cannot create an arbitrary path to compile at.
+    3.  A copy of the app at another path (with `node_modules`) rebuilds to bytes equal to the rebuild at the original
+        path: Metro's output holds no absolute path, so the root folder does not matter.
+    4.  Decision taken by the orchestrator 2026-12-13, for owner review: `register` compares the Hermes header's
+        bytecode version and 20-byte source hash (bytes 12 to 32, the SHA-1 of the compiled JavaScript), not the whole
+        file. `--skip-bundle-parity` is unchanged. The header layout (`magic`, `version`, `sourceHash`, `fileLength`) is
+        Hermes' `BytecodeFileFormat.h`; that header is not among this repository's dependencies, so it was checked
+        against real files instead (equal hashes for one source at two input paths, another hash after one more line).
+    5.  Run on a fresh build of the same template (`.ipa` made from the `use_frameworks!` product, `register --dry-run`,
+        no hand edits): the identity resource reads, the fingerprint equals the checkout's and the parity check passes
+        although the files' bytes differ. After one JavaScript line is added to `App.tsx` it exits 1 and prints both
+        source hashes; `--skip-bundle-parity` still passes. Not run: a registration request against a real console,
+        an Android build, a second machine, an Expo app.
 
 ### PR 9: Console
 

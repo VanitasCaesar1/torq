@@ -1,20 +1,20 @@
+import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { sha256Hex, type Framework, type Platform, type RegisterBinaryRequest } from 'torq-protocol'
+import { hermesSourceHash, sha256Hex, type Framework, type Platform, type RegisterBinaryRequest } from 'torq-protocol'
 import { BinariesApi } from '../api'
 import { stringOption, type ParsedCommand } from '../args'
 import { readArtifact, type ArtifactInfo } from '../artifact/read'
+import { diffSources, type Source } from 'torq-rn-fingerprint'
 import { buildBundle, type BuildDeps } from '../bundle/build'
 import { firstDifference } from '../bundle/compare'
+import { buildRnBundle, realRnBuildDeps, rnIdentity, type RnBuildDeps } from '../bundle/rn/build'
 import type { NitroUI } from '../bundle/resolve'
-import { findAppRoot, readAppJson, readCredential, readTorqConfig } from '../config'
+import { detectFramework, findAppRoot, readAppJson, readCredential, readTorqConfig, type TorqConfig } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
 import { requireRegisterServer } from '../health'
 import { consoleUrl } from './console'
-
-/** The framework this CLI registers builds for. React Native comes with its own design. */
-const FRAMEWORK = 'nitro-ui' as Framework
 
 /** With `banner: false` the release id is not in the output, so any value does. */
 const PLACEHOLDER_RELEASE_ID = '00000000-0000-7000-8000-000000000000'
@@ -25,8 +25,31 @@ const OUTSIDE_GIT =
 /** What `register` read and proved. */
 interface Proof {
   info: ArtifactInfo
+  framework: Framework
   frameworkId: string
   engine: string
+  /** What was proved, for the line `register` prints. */
+  proved: string
+  warnings: string[]
+}
+
+/** What the React Native branch of `proveArtifact` needs from the checkout. */
+export interface RnProofInput {
+  config: TorqConfig
+  expo: boolean
+  deps: RnBuildDeps
+  skipBundleParity: boolean
+}
+
+const describeSource = (source: Source) => `${source.id} (${source.type})`
+
+/** The lines that name what differs between a build's fingerprint sources and the checkout's. */
+function sourceLines(build: Source[], checkout: Source[]): string[] {
+  return diffSources(build, checkout).map((item) => {
+    if (item.op === 'added') return `  only in this checkout: ${describeSource(item.source)}`
+    if (item.op === 'removed') return `  only in the build:     ${describeSource(item.source)}`
+    return `  changed:               ${describeSource(item.after)}`
+  })
 }
 
 /**
@@ -35,16 +58,35 @@ interface Proof {
  * is equal app code, so the framework id of the build is the artifact's.
  */
 export async function proveArtifact(
-  input: { root: string; artifact: string; appId: string; nitro: NitroUI; progress?: (line: string) => void },
+  input: {
+    root: string
+    artifact: string
+    appId: string
+    /** The NitroUI of a NitroUI checkout. */
+    nitro?: NitroUI
+    /** Set for a React Native checkout. */
+    rn?: RnProofInput
+    progress?: (line: string) => void
+  },
   deps: Pick<BuildDeps, 'split' | 'compile'>,
 ): Promise<Proof> {
-  const { root, artifact, appId, nitro } = input
-  const info = await readArtifact(artifact)
+  const { root, artifact, appId, rn } = input
+  const info = await readArtifact(artifact, undefined, rn ? 'react-native' : 'nitro-ui')
   if (info.config.appId !== appId) {
     throw new CliError(
       `this build's Torq config block names app "${info.config.appId}", but torq.json has appId "${appId}"; register the build of this app`,
     )
   }
+  if (info.framework === 'react-native') {
+    if (!rn) {
+      throw new CliError(
+        'this is a React Native build, but this checkout is a NitroUI app; run `torq binaries register` in the React Native app that made it',
+      )
+    }
+    return proveRn({ ...input, rn }, info)
+  }
+  const nitro = input.nitro
+  if (!nitro) throw new CliError('this checkout is a React Native app, but this build is not one')
   const app = await readAppJson(root)
   input.progress?.(`Building ${info.platform}`)
   const bare = await buildBundle(
@@ -63,7 +105,115 @@ export async function proveArtifact(
       ].join('\n'),
     )
   }
-  return { info, frameworkId: bare.frameworkId, engine: `nitro-ui@${nitro.cliVersion}` }
+  return {
+    info,
+    framework: 'nitro-ui',
+    frameworkId: bare.frameworkId,
+    engine: `nitro-ui@${nitro.cliVersion}`,
+    proved: "embedded bundle equals this checkout's build",
+    warnings: [],
+  }
+}
+
+/**
+ * The React Native proof (react-native.md, section 8). First the fingerprint: the resource's must equal the checkout's,
+ * or updates published from this checkout would never reach the build. Then the bundle: the checkout's, built the way
+ * the store build was, must equal the embedded one, unless `skipBundleParity`.
+ */
+async function proveRn(
+  input: { root: string; rn: RnProofInput; progress?: (line: string) => void },
+  info: ArtifactInfo,
+): Promise<Proof> {
+  const { root, rn } = input
+  const platform = info.platform
+  input.progress?.(`Fingerprinting ${platform}`)
+  const identity = await rnIdentity({ root, config: rn.config, platform }, rn.deps, { lenient: true })
+  const buildSources = info.sources ?? []
+  if (info.engine !== identity.engine) {
+    throw new CliError(
+      `this build's fingerprint engine is ${info.engine}, and this CLI computes ${identity.engine}, so the two cannot be compared and updates published from this checkout will not reach this build. Use the torq-cli that matches the react-native-torq in the build`,
+    )
+  }
+  if (info.frameworkId !== identity.frameworkId) {
+    throw new CliError(
+      [
+        "updates published from this checkout will not reach this build: its fingerprint is not this checkout's",
+        `  build's fingerprint:    ${info.frameworkId}`,
+        `  this checkout's:        ${identity.frameworkId}`,
+        ...sourceLines(buildSources, identity.sources),
+        'Run `torq binaries register` from the commit, with the same dependencies and environment, that made the build.',
+      ].join('\n'),
+    )
+  }
+  if (identity.engineProblem !== null) throw new CliError(`${platform}: ${identity.engineProblem}`)
+  const warnings: string[] = []
+  if (rn.skipBundleParity) {
+    warnings.push(
+      'the bundle parity check was skipped (--skip-bundle-parity): Torq did not check that this checkout builds the bundle this build runs',
+    )
+    return {
+      info,
+      framework: 'react-native',
+      frameworkId: identity.frameworkId,
+      engine: identity.engine,
+      proved: "fingerprint equals this checkout's; bundle parity skipped",
+      warnings,
+    }
+  }
+  input.progress?.(`Building ${platform}`)
+  const build = await buildRnBundle(
+    {
+      root,
+      config: rn.config,
+      platform,
+      expo: rn.expo,
+      releaseId: PLACEHOLDER_RELEASE_ID,
+      sourceMap: false,
+      identity,
+      store: true,
+    },
+    rn.deps,
+  )
+  try {
+    // Not the whole file: hermesc records the absolute path of its input in the bytecode, and Xcode's and Gradle's
+    // folders differ from machine to machine, so the bytes of the same JavaScript never match across build folders
+    // (react-native.md, PR 8, 2026-12-13). The header's source hash is the SHA-1 of the compiled JavaScript, and the
+    // version names the bytecode format, so equal both means this checkout bundles the code the build runs.
+    const embeddedHash = hermesSourceHash(info.bundle)
+    const builtHash = hermesSourceHash(build.bytecode)
+    const causes =
+      'Likely causes: another commit; bundle settings the build uses that torq.json lacks (`bundle` in torq.json); environment such as EXPO_PUBLIC_* variables; another hermesc. Run it in the checkout and environment that made the build, or pass --skip-bundle-parity when the bundle step cannot be repeated here.'
+    if (build.bytecodeVersion !== info.bytecodeVersion) {
+      throw new CliError(
+        [
+          `this build's embedded bundle was not built from this checkout`,
+          `  embedded bytecode version: ${info.bytecodeVersion}`,
+          `  this checkout's build:     ${build.bytecodeVersion}`,
+          causes,
+        ].join('\n'),
+      )
+    }
+    if (embeddedHash === null || embeddedHash !== builtHash) {
+      throw new CliError(
+        [
+          `this build's embedded bundle was not built from this checkout`,
+          `  embedded bundle source hash: ${embeddedHash}`,
+          `  this checkout's build:       ${builtHash}`,
+          causes,
+        ].join('\n'),
+      )
+    }
+  } finally {
+    await rm(build.tmp, { recursive: true, force: true })
+  }
+  return {
+    info,
+    framework: 'react-native',
+    frameworkId: identity.frameworkId,
+    engine: identity.engine,
+    proved: "fingerprint and bundle source equal this checkout's",
+    warnings,
+  }
 }
 
 /** The `binary` object of the JSON output. */
@@ -92,7 +242,7 @@ interface RegisterReport {
 const short = (hash: string) => `${hash.slice(0, 6)}…`
 
 /** The block `register` prints once the build is read and proved. */
-function describeBinary(info: ArtifactInfo, binary: BinaryReport, dirty: boolean): string[] {
+function describeBinary(info: ArtifactInfo, binary: BinaryReport, proved: string, dirty: boolean): string[] {
   const answers = info.config.signedAnswers ? ', signed answers' : ''
   const commit =
     binary.commit === null
@@ -100,14 +250,14 @@ function describeBinary(info: ArtifactInfo, binary: BinaryReport, dirty: boolean
       : `${binary.commit.slice(0, 7)}${dirty ? ' (uncommitted changes in the working tree)' : ''}`
   return [
     `${binary.platform} ${binary.binaryVersion} (${info.bundleId}, channel ${binary.channel}${answers})`,
-    `  framework id: ${short(binary.frameworkId)}  (${binary.engine}, proved: embedded bundle equals this checkout's build)`,
+    `  framework id: ${short(binary.frameworkId)}  (${binary.engine}, proved: ${proved})`,
     `  bytecode: Hermes ${binary.bytecodeVersion}, ${info.bundle.byteLength.toLocaleString('en-US')} bytes, sha256 ${short(binary.bundleSha256)}`,
     `  commit: ${commit}`,
   ]
 }
 
 /** `torq binaries register <artifact> [--dry-run] [--json]`. Returns the exit code. */
-async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps): Promise<number> {
+async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rnDeps: RnBuildDeps): Promise<number> {
   const json = parsed.values.json === true
   const dryRun = parsed.values['dry-run'] === true
   const artifact = resolve(ctx.cwd, parsed.positionals[0] as string)
@@ -122,9 +272,35 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps): P
   try {
     const root = findAppRoot(ctx.cwd)
     const config = await readTorqConfig(root)
-    const nitro = await deps.resolve(root)
-    const proof = await proveArtifact({ root, artifact, appId: config.appId, nitro, progress }, deps)
+    const { framework, expo } = detectFramework(root)
+    if (framework !== 'react-native' && parsed.values['skip-bundle-parity'] === true) {
+      throw new CliError('--skip-bundle-parity applies to React Native builds only')
+    }
+    // A React Native app has no NitroUI, so it is looked for only when the checkout is a NitroUI app.
+    const proof =
+      framework === 'react-native'
+        ? await proveArtifact(
+            {
+              root,
+              artifact,
+              appId: config.appId,
+              rn: { config, expo, deps: rnDeps, skipBundleParity: parsed.values['skip-bundle-parity'] === true },
+              progress,
+            },
+            deps,
+          )
+        : await proveArtifact(
+            {
+              root,
+              artifact,
+              appId: config.appId,
+              nitro: await deps.resolve(root),
+              progress,
+            },
+            deps,
+          )
     const { info } = proof
+    for (const text of proof.warnings) warn(text)
     if (info.versionCodeMajor !== 0) {
       warn(
         `this build sets versionCodeMajor (${info.versionCodeMajor}), so only devices on Android 9 (API 28) or later report ${info.binaryVersion}; devices on Android 8.1 or earlier report the version code alone and match no registered row`,
@@ -139,13 +315,13 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps): P
       commit: git?.commit ?? null,
       minSeq: null,
       frameworkId: proof.frameworkId,
-      framework: FRAMEWORK,
+      framework: proof.framework,
       engine: proof.engine,
       bytecodeVersion: info.bytecodeVersion,
       bundleSha256: info.bundleSha256,
       signedAnswers: info.config.signedAnswers,
     }
-    if (!json) for (const line of describeBinary(info, binary, git?.dirty === true)) ctx.out(line)
+    if (!json) for (const line of describeBinary(info, binary, proof.proved, git?.dirty === true)) ctx.out(line)
     if (git === null) warn(OUTSIDE_GIT)
     else if (git.dirty) warn('the working tree has uncommitted changes; the recorded commit does not hold them')
 
@@ -161,7 +337,7 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps): P
         platform: binary.platform,
         frameworkId: binary.frameworkId,
         binaryVersion: binary.binaryVersion,
-        framework: FRAMEWORK,
+        framework: binary.framework,
         engine: binary.engine,
         bytecodeVersion: binary.bytecodeVersion,
         bundleSha256: binary.bundleSha256,
@@ -244,10 +420,15 @@ async function unregister(ctx: Context, parsed: ParsedCommand): Promise<number> 
 }
 
 /** `torq binaries register | unregister`. Returns the exit code. */
-export async function runBinaries(ctx: Context, parsed: ParsedCommand, deps: BuildDeps): Promise<number> {
+export async function runBinaries(
+  ctx: Context,
+  parsed: ParsedCommand,
+  deps: BuildDeps,
+  rnDeps: RnBuildDeps = realRnBuildDeps,
+): Promise<number> {
   switch (parsed.subcommand) {
     case 'register':
-      return register(ctx, parsed, deps)
+      return register(ctx, parsed, deps, rnDeps)
     case 'unregister':
       return unregister(ctx, parsed)
     default:

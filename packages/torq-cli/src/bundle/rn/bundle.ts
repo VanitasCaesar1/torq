@@ -18,8 +18,10 @@ export interface RnBundleCommand {
   env: Record<string, string | undefined>
   /** The app root, where the child runs. */
   cwd: string
-  /** The folder holding `main.js`, `main.js.map` and `assets/`. */
+  /** The folder holding `main.js`, its map and `assets/`. */
   tmp: string
+  /** The map's file name in `tmp`: `main.js.map` when absent, null when the command writes none. */
+  map?: string | null
 }
 
 export interface RnBundleResult {
@@ -102,8 +104,16 @@ export function rnBundleCommand(input: {
   tmp: string
   entry: string
   env?: Record<string, string | undefined>
+  /**
+   * The command of the store build rather than of `publish`. Metro writes `//# sourceMappingURL=<map file name>` at the
+   * end of the bundle when it is given a map to write, and that line is compiled in, so the store build's flags decide
+   * the bytes. Xcode's phase passes no map (unless the build sets `SOURCEMAP_FILE`). Gradle's task always does, as
+   * `index.android.bundle.packager.map` (`BundleHermesCTask.kt`, not checked against a build).
+   */
+  store?: boolean
 }): RnBundleCommand {
   const { root, platform, expo, settings, tmp, entry } = input
+  const map = input.store === true ? (platform === 'ios' ? null : 'index.android.bundle.packager.map') : 'main.js.map'
   const env = input.env ?? process.env
   const config = settings?.config
   return {
@@ -123,16 +133,14 @@ export function rnBundleCommand(input: {
       '--reset-cache',
       '--bundle-output',
       join(tmp, 'main.js'),
-      '--sourcemap-output',
-      join(tmp, 'main.js.map'),
-      '--sourcemap-sources-root',
-      root,
+      ...(map === null ? [] : ['--sourcemap-output', join(tmp, map), '--sourcemap-sources-root', root]),
       '--assets-dest',
       join(tmp, 'assets'),
     ],
     env: { ...env, NODE_ENV: 'production' },
     cwd: root,
     tmp,
+    map,
   }
 }
 
@@ -177,7 +185,7 @@ export async function runRnBundle(command: RnBundleCommand): Promise<RnBundleRes
   if (exit !== 0) throw new CliError(`the bundle command failed (exit ${exit}):\n${(stderr || stdout).trim()}`)
   return {
     code: await readFile(join(command.tmp, 'main.js'), 'utf8'),
-    map: await readFile(join(command.tmp, 'main.js.map'), 'utf8'),
+    map: command.map === null ? '' : await readFile(join(command.tmp, command.map ?? 'main.js.map'), 'utf8'),
     assetsDir,
   }
 }

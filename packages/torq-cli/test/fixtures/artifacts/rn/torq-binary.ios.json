@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "framework": "react-native",
+  "platform": "ios",
+  "frameworkId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "engine": "expo-fingerprint@0.22.0+torq1",
+  "sources": [
+    { "type": "dir", "id": "ios", "hash": "1111111111111111111111111111111111111111111111111111111111111111" },
+    {
+      "type": "package",
+      "id": "node_modules/react-native/package.json",
+      "hash": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ],
+  "writer": "react-native-torq@0.5.0"
+}

@@ -120,7 +120,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
         await runInbox(ctx, parsed)
         break
       case 'binaries':
-        return await runBinaries(ctx, parsed, deps.build)
+        return await runBinaries(ctx, parsed, deps.build, deps.rnBuild)
       case 'announce':
         await runAnnounce(ctx, parsed)
         break

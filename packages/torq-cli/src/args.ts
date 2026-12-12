@@ -542,14 +542,20 @@ export const COMMANDS = {
     ],
     subcommands: {
       register: {
-        usage: 'torq binaries register <artifact> [--dry-run] [--json]',
+        usage: 'torq binaries register <artifact> [--dry-run] [--skip-bundle-parity] [--json]',
         summary: 'Read a store build (.ipa, .app, .apk or .aab), prove its framework id, and record it',
         notes: [
           'Run it in the checkout, with the dependencies, that made the build: Torq builds the bundle again and registers the build only when the two are byte-equal. Register the exact file you upload to the store.',
           '--dry-run   read and prove the build, and send nothing. It needs no console or token',
+          '--skip-bundle-parity   React Native only: record the build without building the bundle again and comparing it with the embedded one, with a warning. The fingerprint check still runs',
           '--json      print one JSON object: result (registered, already_registered, checked or error), binary, warnings and error',
+          'A React Native build is read from its torq-binary.json: register exits 1 when the checkout fingerprint differs from it (updates published from this checkout would not reach the build) and when the checkout does not build the embedded bundle.',
         ],
-        options: { 'dry-run': { type: 'boolean' }, json: { type: 'boolean' } },
+        options: {
+          'dry-run': { type: 'boolean' },
+          'skip-bundle-parity': { type: 'boolean' },
+          json: { type: 'boolean' },
+        },
         positionals: 1,
       },
       unregister: {
