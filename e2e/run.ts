@@ -20,6 +20,7 @@ import {
   inRollout,
   signLaunchAnswer,
   type Experiment,
+  type Item,
   type Release,
 } from 'torq-protocol'
 import type { Announcement } from '../packages/nitro-ui-torq/src/types'
@@ -497,6 +498,7 @@ async function platformFlow(platform: Platform): Promise<void> {
   await feedbackScenario(platform)
   await installReportScenario(platform)
   await experimentScenario(platform)
+  await rampScenario(platform)
   if (cli) await signedAnswersScenario(platform)
 }
 
@@ -734,6 +736,244 @@ async function experimentScenario(platform: Platform): Promise<void> {
     return `${moved} devices moved to the winner`
   })
 
+  await world.rollbackEmbedded(platform)
+}
+
+/**
+ * Ramps (guarded-rollouts.md, PR 7): the console Worker's cron trigger runs at times the harness picks, ahead of the
+ * request clock, on the real Workers, database and routes. A ramp waits on its dwell, advances, holds on failed
+ * launches, resumes, and ends when its release is rolled back.
+ *
+ * The cron times come from the ramp's own `stepStartedAt`, which the server sets from the clock it ran at, so no test
+ * waits an hour. The Docker entry's timer runs on the real clock, so the scenario skips there.
+ */
+async function rampScenario(platform: Platform): Promise<void> {
+  section(`${platform} ramps`)
+  if (server.target === 'docker') {
+    console.log(
+      "  SKIPPED: the Docker entry's timer runs on the real clock, which the harness can't move; the server suite's Bun target covers the same rules with runScheduled",
+    )
+    return
+  }
+  const sql = server.sql as NonNullable<LocalServer['sql']>
+  const N = 2000
+  const STEPS = [10, 50, 100]
+  const DWELL_MINUTES = 60
+  const MIN_LAUNCHES = 50
+  const minutes = (from: string, plus: number) => new Date(Date.parse(from) + plus * 60_000)
+  const ids = Array.from({ length: N }, (_, i) => installIdFor(i, `ramp-${platform}`))
+  const today = utcToday()
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+  const event = (type: string, updateId: string, day: string, reason?: string) => ({
+    id: crypto.randomUUID(),
+    type,
+    updateId,
+    day,
+    ...(reason === undefined ? {} : { reason }),
+  })
+  /** The fixed ids that a launch with nothing installed offers this release. */
+  const offeredTo = async (releaseId: string): Promise<Set<number>> => {
+    const answers = await pool(N, 40, (i) => launchBody(platform, ids[i] as string))
+    return new Set(
+      answers.flatMap((a, i) =>
+        a.body.action === 'update' && (JSON.parse(a.body.manifest) as { id: string }).id === releaseId ? [i] : [],
+      ),
+    )
+  }
+  const releaseOf = async (id: string) => (await world.releases(platform)).find((r) => r.id === id) as Release
+  const audit = async (id: string) => (await auditOf(id)).reverse().map((r) => `${r.actor}: ${r.line}`)
+  const rampItems = async (id: string) =>
+    (await adminJson<{ items: Item[] }>(server, `/v1/dash/items?appId=${world.appId}&kind=ramp_held`)).items.filter(
+      (i) => i.releaseId === id,
+    )
+  const targetId = `e2e-ramp-${platform}`
+
+  await world.rollbackEmbedded(platform)
+  const baseline = await world.publish(platform, { message: 'e2e ramp baseline' })
+  let rel = ''
+  let started = ''
+
+  await check(
+    '2,000 fixed install ids report active on the previous day: the baseline has 2,000 reference devices',
+    async () => {
+      await pool(N, 40, (i) =>
+        launchBody(platform, ids[i] as string, { events: [event('active', baseline, yesterday)] }),
+      )
+      const rows = await world.insights(platform)
+      const active = rows.filter((r) => r.releaseId === baseline && r.event === 'active' && r.day === yesterday)
+      assertEqual(
+        active.reduce((n, r) => n + r.count, 0),
+        N,
+        `active rows of ${yesterday}`,
+      )
+    },
+  )
+
+  let at10 = new Set<number>()
+  await check(
+    'publish --ramp 10,50,100 --dwell 1h --min-launches 50 starts at 10% with the plan and 2,000 reference devices',
+    async () => {
+      rel = await world.publishWithRamp(platform, STEPS, {
+        dwellMinutes: DWELL_MINUTES,
+        minSample: MIN_LAUNCHES,
+        message: 'e2e ramp',
+      })
+      const ramp = await world.ramp(platform, rel)
+      started = ramp.stepStartedAt
+      assertEqual(
+        [ramp.state, ramp.step, ramp.steps, ramp.dwellMinutes, ramp.minSample, ramp.referenceDevices],
+        ['active', 0, STEPS, DWELL_MINUTES, MIN_LAUNCHES, N],
+        'the ramp',
+      )
+      const release = await releaseOf(rel)
+      assertEqual([release.rolloutPercent, release.enabled, release.paused], [10, true, false], 'the release')
+    },
+  )
+
+  await check('devices in the first step launch and report applied', async () => {
+    at10 = await offeredTo(rel)
+    const pct = (at10.size / N) * 100
+    assert(Math.abs(pct - 10) <= 3, `${pct.toFixed(2)}% offered`)
+    const indexes = [...at10]
+    await pool(indexes.length, 40, (k) =>
+      launchBody(platform, ids[indexes[k] as number] as string, {
+        currentUpdateId: rel,
+        events: [event('applied', rel, today)],
+      }),
+    )
+    assertEqual(sumRows(await world.insights(platform), rel, 'applied'), at10.size, 'applied rows')
+    return `${at10.size} of ${N} applied`
+  })
+
+  await check('cron at +30 minutes: the ramp waits on its dwell, and the release stays at 10%', async () => {
+    await world.runCron(minutes(started, 30))
+    const ramp = await world.ramp(platform, rel)
+    assertEqual([ramp.state, ramp.step, ramp.reason], ['active', 0, 'dwell'], 'state, step, reason')
+    const detail = ramp.detail as NonNullable<typeof ramp.detail>
+    assertEqual(
+      [detail.gates.dwell, detail.gates.sample, detail.gates.failure_cap, detail.applied, detail.failed],
+      ['waiting', 'passed', 'passed', at10.size, 0],
+      'the gates and the step counts',
+    )
+    assertEqual((await releaseOf(rel)).rolloutPercent, 10, 'rollout percent')
+    assert(!(await audit(rel)).some((line) => line.startsWith('guard: release.rollout')), 'no raise by guard yet')
+  })
+
+  let at50 = new Set<number>()
+  let advanced = ''
+  await check(
+    'cron at +65 minutes: the ramp advances to 50% with a release.rollout row by guard, and about half the ids are offered it',
+    async () => {
+      await world.runCron(minutes(started, 65))
+      const ramp = await world.ramp(platform, rel)
+      advanced = ramp.stepStartedAt
+      assertEqual([ramp.state, ramp.step, ramp.stepFrom], ['active', 1, 10], 'state, step, step_from')
+      assertEqual((await releaseOf(rel)).rolloutPercent, 50, 'rollout percent')
+      const lines = await audit(rel)
+      assert(
+        lines.includes('guard: release.rollout {"from":10,"to":50,"ramp":{"step":2,"of":3}}'),
+        `audit: ${lines.join(' | ')}`,
+      )
+      at50 = await offeredTo(rel)
+      const pct = (at50.size / N) * 100
+      assert(Math.abs(pct - 50) <= 4, `${pct.toFixed(2)}% offered`)
+      for (const i of at10) assert(at50.has(i), `install ${i} left the rollout`)
+      return `${pct.toFixed(2)}% offered`
+    },
+  )
+
+  await check(
+    'devices in the new step fail: the next cron holds the ramp, pauses the release and opens a ramp_held alert with an outbox row',
+    async () => {
+      await sql(
+        `INSERT INTO alert_targets (id, kind, name, url, secret, severities, created_by)
+         VALUES ('${targetId}', 'webhook', 'e2e ramp', 'https://hooks.e2e.invalid/torq', 'whsec_${crypto.randomUUID()}', 'alert', 'e2e')`,
+      )
+      const fresh = [...at50].filter((i) => !at10.has(i)).slice(0, 30)
+      assertEqual(fresh.length, 30, 'devices that joined at the second step')
+      await pool(fresh.length, 20, (k) =>
+        launchBody(platform, ids[fresh[k] as number] as string, {
+          failedUpdateIds: [rel],
+          events: [event('failed', rel, today, 'js_error')],
+        }),
+      )
+      await world.runCron(minutes(advanced, 35))
+      const ramp = await world.ramp(platform, rel)
+      assertEqual([ramp.state, ramp.step, ramp.reason], ['held', 1, 'failure_cap'], 'state, step, reason')
+      assertEqual((ramp.detail as NonNullable<typeof ramp.detail>).failed, 30, 'failed launches on the step')
+      const release = await releaseOf(rel)
+      assertEqual([release.enabled, release.paused, release.rolloutPercent], [true, true, 50], 'the release')
+      const lines = await audit(rel)
+      assert(lines.includes('guard: release.paused {"percent":50}'), `audit: ${lines.join(' | ')}`)
+      assert(
+        lines.some((line) => line.startsWith('guard: ramp.held {"reason":"failure_cap","step":2,"percent":50')),
+        `audit: ${lines.join(' | ')}`,
+      )
+      assertEqual(
+        (await rampItems(rel)).map((i) => [i.kind, i.severity, i.state]),
+        [['ramp_held', 'alert', 'open']],
+        'the ramp_held item',
+      )
+      const queued = await sql(
+        `SELECT o.target_id AS target FROM outbox o JOIN items i ON i.id = o.item_id
+         WHERE i.release_id = '${rel}' AND i.kind = 'ramp_held'`,
+      )
+      assertEqual(
+        queued.map((r) => r.target),
+        [targetId],
+        'outbox rows of the item',
+      )
+    },
+  )
+
+  await check('a held ramp offers its release to no new install, and devices already on it keep it', async () => {
+    assertEqual((await offeredTo(rel)).size, 0, 'offered to new installs')
+    const holders = [...at10].slice(0, 100)
+    const answers = await pool(holders.length, 20, (k) =>
+      launchBody(platform, ids[holders[k] as number] as string, { currentUpdateId: rel }),
+    )
+    assert(
+      answers.every((a) => a.body.action === 'none'),
+      'a device on the held release is left alone',
+    )
+  })
+
+  await check('resume unpauses the release and starts the step again', async () => {
+    await world.resumeRamp(rel)
+    const ramp = await world.ramp(platform, rel)
+    assertEqual([ramp.state, ramp.step, ramp.reason], ['active', 1, 'new'], 'state, step, reason')
+    assert(ramp.stepStartedAt !== advanced, 'the step has a new start')
+    const release = await releaseOf(rel)
+    assertEqual([release.enabled, release.paused, release.rolloutPercent], [true, false, 50], 'the release')
+    assertEqual(
+      (await rampItems(rel)).map((i) => i.state),
+      ['resolved'],
+      'the ramp_held item',
+    )
+    const pct = ((await offeredTo(rel)).size / N) * 100
+    assert(Math.abs(pct - 50) <= 4, `${pct.toFixed(2)}% offered after the resume`)
+  })
+
+  await check(
+    'rolling back to the previous release stops the release, and the next cron ends the ramp as stopped',
+    async () => {
+      await world.rollbackTo(platform, world instanceof CliWorld ? await world.labelRef(platform, baseline) : baseline)
+      assertEqual((await releaseOf(rel)).enabled, false, 'the ramp release is stopped')
+      // A day ahead of the request clock: the end comes from the release being stopped, not from the stop row's time.
+      await world.runCron(minutes(advanced, 24 * 60))
+      const ramp = await world.ramp(platform, rel)
+      assertEqual([ramp.state, ramp.endReason], ['ended', 'stopped'], 'state, end reason')
+      const lines = await audit(rel)
+      assert(
+        lines.includes('guard: ramp.ended {"cause":"stopped","step":2,"percent":50,"by":"admin-token"}'),
+        `audit: ${lines.join(' | ')}`,
+      )
+      const live = (await world.releases(platform)).filter((r) => r.enabled).map((r) => r.id)
+      assertEqual(live, [baseline], 'only the baseline is live')
+    },
+  )
+
+  await sql(`DELETE FROM alert_targets WHERE id = '${targetId}'`)
   await world.rollbackEmbedded(platform)
 }
 
