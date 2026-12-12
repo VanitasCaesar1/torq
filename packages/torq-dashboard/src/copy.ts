@@ -229,11 +229,13 @@ export const copy = {
     detailTerms: {
       size: 'Size',
       key: 'Signing key',
+      frameworkName: 'Framework',
       framework: 'Framework id',
       bytecode: 'Bytecode version',
       message: 'Message',
       sourceMap: 'Source map',
     },
+    frameworkNames: { 'nitro-ui': 'NitroUI', 'react-native': 'React Native' } as Record<string, string>,
     noSourceMap: 'None',
     comparison: {
       higher: ' points higher than ',

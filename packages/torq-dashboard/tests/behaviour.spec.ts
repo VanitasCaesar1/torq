@@ -33,6 +33,16 @@ test('a new release reads "No count yet"', async ({ page }) => {
   await expect(tiles.filter({ hasText: 'Failure rate' })).toContainText('No count yet')
 })
 
+test('the Details list names the framework: React Native from the manifest, NitroUI when it says nothing', async ({
+  page,
+}) => {
+  await open(page, screen('release-react-native'))
+  const row = page.locator('dl > div').filter({ has: page.getByText('Framework', { exact: true }) })
+  await expect(row).toContainText('React Native')
+  await open(page, screen('release'))
+  await expect(row).toContainText('NitroUI')
+})
+
 test('a registered build no device has launched reads "Not launched yet", and the Store build row ignores it', async ({
   page,
 }) => {

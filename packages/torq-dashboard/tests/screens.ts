@@ -554,6 +554,8 @@ export const SCREENS: Screen[] = [
   { name: 'channel', path: '/p/my-app/ios/production', role: 'owner' },
   { name: 'release', path: `/r/${IDS.NEW}`, role: 'owner' },
   { name: 'release-no-count', path: `/r/${IDS.OTHER_NEW}`, role: 'owner' },
+  // A React Native release: its Details name the framework.
+  { name: 'release-react-native', path: `/r/${IDS.RN}`, role: 'owner' },
   // The checks banner: no run yet, and a last good run of 10:42 against the clock's 12:00.
   { name: 'checks-banner-never', path: '/', role: 'owner', before: (page) => patchLastOk(page, null) },
   {
