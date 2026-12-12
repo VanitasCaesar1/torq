@@ -81,6 +81,8 @@ jobs:
               - 'packages/nitro-ui-torq/Package.swift'
               - 'packages/nitro-ui-torq/nitrogen/**'
               - 'packages/nitro-ui-torq/package.json'
+              - 'packages/torq-cli/src/bundle/**'
+              - 'packages/torq-cli/src/artifact/**'
               - 'scripts/pack-smoke.ts'
               - 'scripts/pack.ts'
               - '.github/workflows/ci.yml'

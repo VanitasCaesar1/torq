@@ -33,7 +33,10 @@ description: "What Torq does not do, and what can stop an update from reaching a
 - **Rollbacks can meet migrated data.** Older code may not read data a newer update migrated. Prefer fixing forward. See [Rollouts and rollbacks](/docs/rollouts-and-rollbacks#rollbacks-and-your-data).
 - **`binaryVersion` is not authenticated.** A device (or anyone calling the public endpoint) can report a future version early, which moves that version's start. The effect is limited to older, still signed releases; [delete the row](/docs/self-hosting-and-costs#remove-a-wrong-binary-row) to reset it.
 - **A leaked signing key stays trusted** by every binary that lists it. The backup key covers loss, not a leak.
-- **A fix for a store build in review must be published again** after that build ships. See [Publishing](/docs/publishing#releases-and-store-builds).
+- **A fix for a store build in review must be published again** after that build ships, unless you registered the build first. See [Publishing](/docs/publishing#releases-and-store-builds).
+- **A registration is trusted from your credential.** The server never sees the build, so it cannot check the proof `torq binaries register` made. Whoever holds a releaser credential can record a build with any framework id.
+- **A registered build that never ships stays registered.** It counts as a build devices will run until you remove it with `torq binaries unregister`, so `torq publish --check` keeps answering 0 for its framework id.
+- **Register on the build host.** Torq's proof is measured for macOS builds registered on macOS and Linux builds registered on Linux. A Mac build registered on Linux is not measured.
 
 ## Store policies
 

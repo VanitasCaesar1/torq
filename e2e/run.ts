@@ -237,6 +237,29 @@ async function platformFlow(platform: Platform): Promise<void> {
     })
   }
 
+  if (cli && platform === 'ios') {
+    await check('register records a store build before any device launches it', async () => {
+      const build = await cli.writeStoreBuild()
+      const first = await cli.torq(['binaries', 'register', build.folder, '--json'])
+      assert(first.code === 0, `exit ${first.code}: ${first.stderr}`)
+      const report = JSON.parse(first.stdout) as {
+        result: string
+        binary: { binaryVersion: string; frameworkId: string; minSeq: number | null; commit: string | null }
+      }
+      assertEqual(report.result, 'registered', 'first run')
+      assertEqual(report.binary.binaryVersion, build.binaryVersion, 'binaryVersion')
+      assertEqual(
+        report.binary.frameworkId,
+        cli.frameworkId(platform),
+        'the proved framework id is the one doctor prints',
+      )
+      assertEqual(report.binary.minSeq, 0, 'floor: no release exists yet')
+      const again = await cli.torq(['binaries', 'register', build.folder, '--json'])
+      assert(again.code === 0, `rerun exit ${again.code}: ${again.stderr}`)
+      assertEqual((JSON.parse(again.stdout) as { result: string }).result, 'already_registered', 'rerun')
+    })
+  }
+
   await check('embedded first launch: no release, server answers none, events accepted', async () => {
     const out = await d.coldLaunch()
     assertEqual(out.actions, ['none'], 'actions')
@@ -285,6 +308,23 @@ async function platformFlow(platform: Platform): Promise<void> {
       'downloaded queued',
     )
   })
+
+  if (cli && platform === 'ios') {
+    await check(
+      'a registered build is offered a release published after registration on its first launch',
+      async () => {
+        // `9.0.0/90` is the build registered above; no device has launched it. The contrast is the never-seen binary
+        // version below, which gets none on its first launch.
+        const registered = newDevice(platform, 'registered', {
+          binaryVersion: '9.0.0/90',
+          hermesVersion: d.options.hermesVersion,
+        })
+        const out = await registered.coldLaunch({ check: true })
+        assertEqual(out.actions, ['update'], 'first launch of a registered build')
+        assertEqual(registered.state().pending?.id, r1, 'it is offered the release published after registration')
+      },
+    )
+  }
 
   await check('relaunch runs the update and the health window confirms it (applied counted)', async () => {
     const out = await d.coldLaunch()

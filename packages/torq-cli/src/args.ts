@@ -454,6 +454,41 @@ export const COMMANDS = {
       },
     },
   },
+  binaries: {
+    usage: 'torq binaries <register|unregister>',
+    summary: 'Record a store build before any device launches it, or remove one that no device has launched',
+    options: {},
+    positionals: 0,
+    notes: [
+      'A registered build gets the releases published after it, from its first launch, and `torq publish --check` counts its framework id.',
+      'The commands use the console, so they need a token: TORQ_TOKEN, .torq/token or the admin token. They need a releaser or an owner.',
+    ],
+    subcommands: {
+      register: {
+        usage: 'torq binaries register <artifact> [--dry-run] [--json]',
+        summary: 'Read a store build (.ipa, .app, .apk or .aab), prove its framework id, and record it',
+        notes: [
+          'Run it in the checkout, with the dependencies, that made the build: Torq builds the bundle again and registers the build only when the two are byte-equal. Register the exact file you upload to the store.',
+          '--dry-run   read and prove the build, and send nothing. It needs no console or token',
+          '--json      print one JSON object: result (registered, already_registered, checked or error), binary, warnings and error',
+        ],
+        options: { 'dry-run': { type: 'boolean' }, json: { type: 'boolean' } },
+        positionals: 1,
+      },
+      unregister: {
+        usage: 'torq binaries unregister --platform ios|android --version <v> [--framework-id <id>]',
+        summary: 'Remove a registered build that no device has launched',
+        notes: [
+          '--platform      ios or android',
+          '--version       the binary version as devices report it, such as 2.4.0/45 (version/build)',
+          '--framework-id  needed when more than one framework id has that version',
+          'Registering the build again takes a new floor: it is offered the releases published after that.',
+        ],
+        options: { platform, version: { type: 'string' }, 'framework-id': { type: 'string' } },
+        positionals: 0,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>
 
 export type CommandName = keyof typeof COMMANDS
