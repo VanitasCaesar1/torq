@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>dev.example.app</string>
+	<key>CFBundleName</key>
+	<string>Caf&#233; &amp; Co</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.4.0</string>
+	<key>CFBundleVersion</key>
+	<string>45</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>Torq</key>
+	<dict>
+		<key>Server</key>
+		<string>https://torq.example.com</string>
+		<key>AppId</key>
+		<string>dev.example.app</string>
+		<key>Channel</key>
+		<string>production</string>
+		<key>SignedAnswers</key>
+		<true/>
+	</dict>
+</dict>
+</plist>
