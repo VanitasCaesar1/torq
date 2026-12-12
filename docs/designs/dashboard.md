@@ -479,7 +479,7 @@ Amended by [binary-registration.md](binary-registration.md): the two binary writ
 |--------|:-:|:-:|:-:|:-:|:-:|:-:|
 | Read projects, releases, charts, binaries, inbox, feedback, announcements, audit, deployment details | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Raise, pause, unpause, stop, re-enable, roll back | | ✓ | ✓ | ✓ | releaser | |
-| Upload a release (`torq publish`) | | ✓ | ✓ | ✓ | releaser | |
+| Upload a release (`torq publish`), register or unregister a store build (`release.upload`) | | ✓ | ✓ | ✓ | releaser | |
 | Item state, tags, assignee; reply to feedback | | ✓ | ✓ | ✓ | releaser | |
 | Publish and end announcements | | ✓ | ✓ | ✓ | releaser | |
 | Turn feedback on or off; delete or export an app user's feedback | | | ✓ | ✓ | | |
@@ -659,6 +659,20 @@ The results go into `.egm/research/auth-spike.md`, and the D3 row is updated in 
 ### Data model
 
 Amended by [binary-registration.md](binary-registration.md): the new `binaries` columns.
+
+```sql
+-- 0013_binary_registration.sql (binary registration, PR 2). Additive; `launched` defaults to 1, so every row an old
+-- Worker writes reads as launched.
+ALTER TABLE binaries ADD COLUMN launched INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE binaries ADD COLUMN registered_at TEXT;
+ALTER TABLE binaries ADD COLUMN framework TEXT NOT NULL DEFAULT 'nitro-ui';
+ALTER TABLE binaries ADD COLUMN engine TEXT;
+ALTER TABLE binaries ADD COLUMN bytecode_version INTEGER;
+ALTER TABLE binaries ADD COLUMN bundle_sha256 TEXT;
+ALTER TABLE binaries ADD COLUMN registered_channel TEXT;
+ALTER TABLE binaries ADD COLUMN registered_commit TEXT;
+ALTER TABLE binaries ADD COLUMN registration_id TEXT;
+```
 
 Amended by [error-reports.md](error-reports.md): the error-report tables and settings.
 
@@ -920,7 +934,9 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET /v1/dash/releases?appId&platform&channel` | viewer | `{ releases: [Release & { state, paused, updatedAt, summary: ReleaseSummary, openAlert }], activeOnDay: { day, total, embedded } }`. `openAlert` is the release's open alert, the same `{ number, openedAt, autoPausedAt }` as on the release page, or null. One read of the channel's open alerts serves the whole page. |
 | `GET /v1/dash/channel-days?appId&platform&channel&days=14` | viewer | `{ days: [{ day, active: { [releaseId \| 'embedded']: n } }], events: AuditEntry[], eventsTruncated: bool }`, for the adoption chart. `days` is 1 to 90. |
 | `GET /v1/dash/releases/:id?days=30` (1 to 90) | viewer | `{ release, openAlert, bytecodeVersion, summary, days: [{ day, downloaded, applied, active, failed, jsError, reasons: { [reason]: n }, rejectedReasons: { [reason]: n } }], events: AuditEntry[], eventsTruncated: bool, previous }` (`previous` is under Numbers). `openAlert` is `{ number, openedAt, autoPausedAt }` for the release's open alert (`openedAt` is when the item first opened, `autoPausedAt` when the failure-rate check paused the release for it, or null), or null. `bytecodeVersion` is the Hermes bytecode version, read from the first 12 bytes of the release's stored bundle (the magic, then a little-endian uint32), or null when the bundle is missing or has no Hermes header. |
-| `GET /v1/dash/binaries?appId&platform&channel` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen, getsNow: releaseId \| null }] }`, newest `firstSeen` first, at most 100. `channel` is optional. With it, `getsNow` is the release a new install of that binary gets on the channel (the newest enabled, unpaused release for its framework id above its `min_seq`). Without it, `getsNow` is null on every row. |
+| `GET /v1/dash/binaries?appId&platform&channel` | viewer | `{ binaries: [{ frameworkId, binaryVersion, firstSeen: string \| null, getsNow: releaseId \| null, source: 'reported' \| 'registered', registeredAt, framework, engine, bytecodeVersion, bundleSha256, channel }] }`, ordered by `first_seen` newest first, at most 100. `firstSeen` is null while no device has launched the build (`source` is `registered`). `channel` is optional. With it, `getsNow` is the release a new install of that binary gets on the channel (the newest enabled, unpaused release for its framework id above its `min_seq`); a build not launched yet and registered for another channel has none. Without it, `getsNow` is null on every row. With `group=framework` the response is `{ frameworks: [{ frameworkId, firstSeen, registeredAt, source, versions: [{ binaryVersion, firstSeen, registeredAt, channel, commit }], signedAnswers }] }` instead, one entry per framework id, with no row limit and `versions` sorted by `binaryVersion`. |
+| `POST /v1/dash/binaries` | releaser | `RegisterBinaryRequest`: `{ appId, platform, frameworkId, binaryVersion, framework, engine, bytecodeVersion, bundleSha256, signedAnswers, channel, commit }`. Returns `{ binary, minSeq, alreadyRegistered, sameVersion }`: 201 for a new registration, 200 with `alreadyRegistered` when the same build and bundle are registered already. 409 `binary_conflict` for another embedded bundle; 400 `invalid_request` for a bad field. Audit action `binary.registered`. |
+| `DELETE /v1/dash/binaries?appId&platform&frameworkId&binaryVersion` | releaser | Removes a registered build no device has launched (`{ ok: true }`). 409 `binary_reported` when devices have launched it, 404 when there is no such row. Audit action `binary.unregistered`. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
 | `GET /v1/dash/items?state&kind&appId&assignee` | viewer | `{ items: Item[] }`. Each item carries its `tags`, sorted, so a list row can show its first two. They come from one more read in the same batch, whatever the page size. |

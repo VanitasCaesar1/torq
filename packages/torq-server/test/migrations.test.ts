@@ -750,7 +750,7 @@ describe('0011_release_labels over the earlier migrations', () => {
       insertOld('vv-2', 'multi-app', 'android', 'production'),
       insertOld('uu-3', 'multi-app', 'ios', 'production'),
     ])
-    await migrateBefore()
+    await migrateBefore('0013')
 
     expect(await labelsOf('upgrade-app', 'ios', 'production')).toEqual([1, 2, 3, 4])
     expect(await labelsOf('accounts-app', 'android', 'production')).toEqual([1, 2])
@@ -819,7 +819,7 @@ describe('0011_release_labels over the earlier migrations', () => {
   })
 
   it('applies again with no effect', async () => {
-    await migrateBefore()
+    await migrateBefore('0013')
     expect(await labelsOf('upgrade-app', 'ios', 'production')).toEqual([1, 2, 3, 4])
   })
 })
@@ -835,7 +835,7 @@ describe('0012_experiments over the earlier migrations', () => {
       .bind(id, frameworkId, name, state)
 
   it('adds the three nullable columns and leaves every earlier release without an experiment', async () => {
-    await migrateBefore()
+    await migrateBefore('0013')
     const names = (await columns('releases')).filter((c) => ['experiment_id', 'arm_lo', 'arm_hi'].includes(c.name))
     expect(names.map((c) => c.name).sort()).toEqual(['arm_hi', 'arm_lo', 'experiment_id'])
     expect(names.every((c) => c.notnull === 0 && c.dflt_value === null)).toBe(true)
@@ -864,5 +864,71 @@ describe('0012_experiments over the earlier migrations', () => {
       .all<{ name: string; sql: string }>()
     expect(results.map((r) => r.name).sort()).toEqual(['experiments_by_channel', 'experiments_running'])
     expect(results.find((r) => r.name === 'experiments_running')?.sql).toMatch(/UNIQUE[\s\S]*WHERE state = 'running'/)
+  })
+})
+
+describe('0013_binary_registration over the earlier migrations', () => {
+  const oldInsert = (version: string) =>
+    db
+      .prepare(
+        `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers)
+         VALUES ('reg-app', 'ios', ?, ?, '2026-11-01T00:00:00.000Z', 4, 1)`,
+      )
+      .bind('a'.repeat(64), version)
+
+  const binaryOf = (version: string) =>
+    db
+      .prepare('SELECT * FROM binaries WHERE app_id = ? AND binary_version = ?')
+      .bind('reg-app', version)
+      .first<Record<string, unknown>>()
+
+  it('keeps the earlier rows and marks them launched', async () => {
+    await oldInsert('1.0.0/1').run()
+    await migrateBefore()
+    expect(await binaryOf('1.0.0/1')).toMatchObject({
+      first_seen: '2026-11-01T00:00:00.000Z',
+      min_seq: 4,
+      signed_answers: 1,
+      launched: 1,
+      framework: 'nitro-ui',
+      registered_at: null,
+      engine: null,
+      bytecode_version: null,
+      bundle_sha256: null,
+      registered_channel: null,
+      registered_commit: null,
+      registration_id: null,
+    })
+  })
+
+  it('adds nine columns and keeps the seven it had', async () => {
+    const names = (await columns('binaries')).map((c) => c.name)
+    expect(names).toHaveLength(16)
+    expect(names.slice(0, 7)).toEqual([
+      'app_id',
+      'platform',
+      'framework_id',
+      'binary_version',
+      'first_seen',
+      'min_seq',
+      'signed_answers',
+    ])
+  })
+
+  it('reads a row the old Worker inserts afterwards as launched', async () => {
+    // The 0.4 Worker's statement names its seven columns only, so the new ones take their defaults.
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers)
+         SELECT 'reg-app', 'ios', ?, '1.1.0/2', '2026-12-01T00:00:00.000Z', COALESCE(MAX(seq), 0), 0 FROM releases`,
+      )
+      .bind('a'.repeat(64))
+      .run()
+    expect(await binaryOf('1.1.0/2')).toMatchObject({ launched: 1, framework: 'nitro-ui', registered_at: null })
+  })
+
+  it('applies again with no effect', async () => {
+    await migrateBefore()
+    expect(await binaryOf('1.0.0/1')).toMatchObject({ launched: 1, min_seq: 4 })
   })
 })

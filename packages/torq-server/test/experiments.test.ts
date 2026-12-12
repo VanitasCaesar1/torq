@@ -6,6 +6,7 @@ import { createRelease } from '../src/admin'
 import { endExperiment, raiseExperiment, startExperiment } from '../src/experiments'
 import { changeRelease, rollBack } from '../src/releases'
 import { effectiveSettings, settingsByKind } from '../src/checks/settings'
+import { register, registerBody } from './binary-helpers'
 import { adminHeaders, consoleCall } from './console-helpers'
 import {
   OTHER_FRAMEWORK,
@@ -227,6 +228,19 @@ describe('Start', () => {
     const labels = [(await row(a)).label, (await row(b)).label]
     expect(warning).toBe(
       `Store build 2.3.0 was first seen after v${labels[0]} was published: its devices can get v${labels[1]} but not v${labels[0]}. The split check will show the skew.`,
+    )
+  })
+
+  it('says a registered build not launched yet was registered, not first seen, after the arm', async () => {
+    const app = freshApp()
+    const target = { appId: app }
+    const a = (await publish({ ...target, stopped: true })).id
+    expect((await register(registerBody(app, { binaryVersion: '2.5.0/9' }))).status).toBe(201)
+    const b = (await publish({ ...target, stopped: true })).id
+    const { warning } = await started(app, [a, b])
+    const labels = [(await row(a)).label, (await row(b)).label]
+    expect(warning).toBe(
+      `Store build 2.5.0/9 was registered after v${labels[0]} was published: its devices can get v${labels[1]} but not v${labels[0]}. The split check will show the skew.`,
     )
   })
 
