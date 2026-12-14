@@ -269,7 +269,7 @@ Exit 0 when a map was read, even if some frames did not resolve; 1 when there is
 torq source-map upload --release <id|vN> [--platform ios|android] [--channel <c>] [--replace] <file>
 ```
 
-Stores a `.map` or `.map.gz` for a release: the map `torq publish` kept in `.torq/maps/` when its upload failed, or one you rebuilt. The CLI checks that the map's `x_torq.bundleSha256` is the SHA-256 of the release's bundle and refuses a map for another bundle before it uploads anything. A release that already has a map keeps it, and the command fails with exit 1; `--replace` replaces it. It needs a credential with the `release.upload` permission and prints `Source map: 2 KB stored for <release>`.
+Stores a `.map` or `.map.gz` for a release: the map `torq publish` kept in `.torq/maps/` when its upload failed, or one you rebuilt. The CLI checks that the map's `x_torq.bundleSha256` is the SHA-256 of the release's bundle and refuses a map for another bundle before it uploads anything. A release that already has another map keeps it, and the command fails with exit 1; `--replace` replaces it. Sending the stored map again succeeds and changes nothing, so a retry is safe. It needs a credential with the `release.upload` permission and prints `Source map: 2 KB stored for <release>`.
 
 ### torq login
 

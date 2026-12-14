@@ -1213,14 +1213,17 @@ async function errorReportsScenario(platform: Platform): Promise<void> {
     async () => {
       const before = (await groupsOf(rel.id, 0)).sourceMap
       assert(before !== null, 'a map is stored')
-      const refused = await torqCli(['source-map', 'upload', '--release', rel.id, '--platform', platform, rel.mapFile])
-      assert(refused.code !== 0 && /already has a source map/.test(refused.stderr), `not refused: ${refused.stderr}`)
+      // The stored bytes again (a retry after a lost answer): accepted, and the stored map is the same.
+      await mustTorqCli(['source-map', 'upload', '--release', rel.id, '--platform', platform, rel.mapFile])
+      assertEqual((await groupsOf(rel.id, 0)).sourceMap?.sha256, before.sha256, 'a retry leaves the map')
       // The same map, rebuilt: one more field, so the stored bytes (and their hash) change.
       const rebuilt = join(rel.root, '.torq/maps', `${rel.id}.rebuilt.map`)
       await writeFile(
         rebuilt,
         JSON.stringify({ ...gunzipMap(new Uint8Array(await readFile(rel.mapFile))), x_e2e: 'rebuilt' }),
       )
+      const refused = await torqCli(['source-map', 'upload', '--release', rel.id, '--platform', platform, rebuilt])
+      assert(refused.code !== 0 && /already has a source map/.test(refused.stderr), `not refused: ${refused.stderr}`)
       await mustTorqCli(['source-map', 'upload', '--release', rel.id, '--platform', platform, '--replace', rebuilt])
       const after = (await groupsOf(rel.id, 0)).sourceMap
       assert(after !== null && after.sha256 !== before.sha256, 'the stored map changed')
