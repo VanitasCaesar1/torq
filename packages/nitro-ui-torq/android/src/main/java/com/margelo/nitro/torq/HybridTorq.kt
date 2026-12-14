@@ -1,12 +1,17 @@
 package com.margelo.nitro.torq
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.core.Promise
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 /** The store for this process. Nil until `TorqActivity` creates it, or when the manifest has no Torq config. */
 internal object TorqRuntime {
@@ -19,6 +24,8 @@ internal object TorqRuntime {
     val context = activity.applicationContext
     val config = TorqConfigLoader.load(context) ?: return
     val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    // NitroUI stores fonts as Android font resources.
+    val hasFont: (String) -> Boolean = { name -> context.resources.getIdentifier(name, "font", context.packageName) != 0 }
     store =
       TorqStore(
         TorqEnvironment(
@@ -33,15 +40,43 @@ internal object TorqRuntime {
               null
             }
           },
-          // NitroUI stores fonts as Android font resources.
-          hasFont = { name -> context.resources.getIdentifier(name, "font", context.packageName) != 0 },
+          hasFont = hasFont,
           today = { synchronized(day) { day.format(java.util.Date()) } },
           newUUID = { UUID.randomUUID().toString() },
           nowMs = { System.currentTimeMillis() },
+          // The asset download runs its store steps on the main thread, where JavaScript and the store live.
+          onStoreThread = ::onMainThread,
+          // Only a font can be in the binary: a `fonts/<name>.<format>` key is held when the binary has `<name>`.
+          binaryHas = { key, _ -> TorqAssets.fontName(key)?.let(hasFont) ?: false },
         ),
       )
   }
+
+  /** Runs [block] on the main thread and waits for it: inline when already there, else posted to the main looper. */
+  private fun onMainThread(block: () -> Unit) {
+    val main = Looper.getMainLooper()
+    if (Looper.myLooper() == main) return block()
+    val done = CountDownLatch(1)
+    var failure: Throwable? = null
+    val posted =
+      Handler(main).post {
+        try {
+          block()
+        } catch (error: Throwable) {
+          failure = error
+        } finally {
+          done.countDown()
+        }
+      }
+    // A refused post would leave this thread waiting for ever, with the asset lock held.
+    if (!posted) throw IllegalStateException("Torq: main looper is not running")
+    done.await()
+    failure?.let { throw it }
+  }
 }
+
+/** The asset download blocks its thread, so it runs here, never on JavaScript's thread (the main thread). */
+private val assetsExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "torq-assets").apply { isDaemon = true } }
 
 // JSRuntime runs JavaScript on the main thread, so Nitro calls these synchronous methods there.
 class HybridTorq : HybridTorqSpec() {
@@ -87,6 +122,29 @@ class HybridTorq : HybridTorqSpec() {
     }
 
     override fun hasFont(name: String): Boolean = TorqRuntime.store?.hasFont(name) ?: false
+
+    override fun fetchAssets(manifest: String, signature: String, frameworkId: String): Promise<String> {
+      val promise = Promise<String>()
+      val store = TorqRuntime.store
+      assetsExecutor.execute {
+        try {
+          promise.resolve(
+            if (store == null) "invalid" else TorqAssets.fetch(store, manifest, signature, frameworkId)
+          )
+        } catch (error: Throwable) {
+          promise.reject(error)
+        }
+      }
+      return promise
+    }
+
+    override fun getLoadedAssets(): String = TorqRuntime.store?.loadedAssets() ?: ""
+
+    // A key that is not placed throws, so a font that should be there stops the bundle instead of going missing.
+    override fun readAssetFile(key: String): ArrayBuffer {
+      val bytes = TorqRuntime.store?.readAssetFile(key) ?: throw IllegalStateException("Torq: no placed file for $key")
+      return ArrayBuffer.copy(bytes)
+    }
 
     override fun getAnnouncements(): String = TorqRuntime.store?.announcementsJson() ?: "[]"
 

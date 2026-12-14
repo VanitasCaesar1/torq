@@ -35,6 +35,28 @@ final class HybridTorq: HybridTorqSpec {
     }
   }
 
+  static func fetchAssets(manifest: String, signature: String, frameworkId: String) throws -> any Promise<String> {
+    // The download blocks its thread, so it runs on a background queue, never on JavaScript's (the main thread). Its
+    // store steps hop back to the main thread through `TorqEnvironment.onStoreThread`.
+    nonisolated(unsafe) let store = MainActor.assumeIsolated { TorqRuntime.store }
+    return .parallel(.global(qos: .utility)) {
+      guard let store else { return "invalid" }
+      return TorqAssets.fetch(store: store, manifest: manifest, signature: signature, frameworkId: frameworkId)
+    }
+  }
+
+  static func getLoadedAssets() throws -> String {
+    MainActor.assumeIsolated { TorqRuntime.store?.loadedAssets() ?? "" }
+  }
+
+  static func readAssetFile(key: String) throws -> ArrayBuffer {
+    // A key that is not placed throws, so a font that should be there stops the bundle instead of going missing.
+    guard let data = MainActor.assumeIsolated({ TorqRuntime.store?.readAssetFile(key) }) else {
+      throw RuntimeError("Torq: no placed file for \(key)")
+    }
+    return try ArrayBuffer.copy(data: data)
+  }
+
   static func resetToEmbedded() throws {
     MainActor.assumeIsolated { TorqRuntime.store?.resetToEmbedded() }
   }

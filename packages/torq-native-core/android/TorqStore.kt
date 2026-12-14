@@ -330,6 +330,8 @@ class TorqStore(internal val env: TorqEnvironment) {
   var counted = true
     private set
 
+  private var sweptTemporaryAssets = false
+
   init {
     state =
       try {
@@ -398,7 +400,11 @@ class TorqStore(internal val env: TorqEnvironment) {
     if (counted) state.current?.let { if (!it.confirmed) it.attempts += 1 }
     loaded = state.current?.id
     launchRan = true
-    removeTemporaryAssets()
+    // Only the first launch of the process: a later reload may run while a download is still writing its files.
+    if (!sweptTemporaryAssets) {
+      sweptTemporaryAssets = true
+      removeTemporaryAssets()
+    }
     save()
     return state.current?.let { relativeFile(it.id) }
   }

@@ -201,6 +201,37 @@ public final class HybridTorqSpec_cxx {
     }
   }
 
+  public class func fetchAssets(manifest: String, signature: String, frameworkId: String, __outResult: UnsafeMutableRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.fetchAssets(manifest: manifest, signature: signature, frameworkId: frameworkId)
+      __outResult.initializeMemory(as: margelo.nitro.torq.swift_bridge.Promise_swift__String.self, repeating: value.toCpp(), count: 1)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func getLoadedAssets(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.getLoadedAssets()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func readAssetFile(key: String) -> bridge.Result_ArrayBuffer {
+    do {
+      let value = try HybridTorq.readAssetFile(key: key)
+      return bridge.Result_ArrayBuffer.withValue(value)
+    } catch {
+      return bridge.Result_ArrayBuffer.withError(error.toCpp())
+    }
+  }
+
   public class func resetToEmbedded() -> bridge.Result_void {
     do {
       try HybridTorq.resetToEmbedded()

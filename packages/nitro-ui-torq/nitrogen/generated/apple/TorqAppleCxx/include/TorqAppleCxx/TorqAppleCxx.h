@@ -10,6 +10,7 @@
 // Forward declaration of `HybridTorqSpec_cxx` to properly resolve imports.
 namespace Torq { class HybridTorqSpec_cxx; }
 namespace swift { class String; }
+#include <NitroModules/Promise.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
 #ifndef SWIFT_SWIFT_H
 namespace swift { template <class T> class Optional; }
@@ -28,9 +29,15 @@ namespace margelo::nitro::torq::swift_bridge {
   }
   std__shared_ptr_margelo__nitro__torq__HybridTorqSpec_ create_std__shared_ptr_margelo__nitro__torq__HybridTorqSpec_(void* NON_NULL pointer);
   void* NON_NULL get_std__shared_ptr_margelo__nitro__torq__HybridTorqSpec_(const std::shared_ptr<HybridObject>& value);
+  using Promise_swift__String = Promise<swift::String>;
+  Promise_swift__String create_Promise_swift__String();
+  void reject_Promise_swift__String(const Promise_swift__String& promise, std::exception_ptr error);
+  void listenRejected_Promise_swift__String(const Promise_swift__String& promise, std::function<void(const std::exception_ptr&)> listener);
+  void resolve_Promise_swift__String(const Promise_swift__String& promise, const void* NON_NULL value);
+  void listen_Promise_swift__String(const Promise_swift__String& promise, std::function<void(const void* NON_NULL)> listener);
   // Distinct specializations prevent duplicate Swift metadata across module headers.
   struct ResultTag {};
   using Result_void = Result<void, margelo::nitro::torq::swift_bridge::ResultTag>;
-  using Result_bool = Result<bool, margelo::nitro::torq::swift_bridge::ResultTag>;
   using Result_ArrayBuffer = Result<ArrayBuffer, margelo::nitro::torq::swift_bridge::ResultTag>;
+  using Result_bool = Result<bool, margelo::nitro::torq::swift_bridge::ResultTag>;
 } // namespace margelo::nitro::torq::swift_bridge

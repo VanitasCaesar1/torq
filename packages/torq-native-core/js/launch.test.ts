@@ -1596,10 +1596,12 @@ describe('the asset download step', () => {
     expect(names(native)).not.toContain('fetchAssets')
   })
 
-  test('a native module without fetchAssets skips the step and stages as before', async () => {
+  test('a native module without fetchAssets (shaped like 0.4) skips the step and stages as before', async () => {
     const native = fakeNative()
+    expect('fetchAssets' in native).toBe(false)
     const { options } = launchHarness(native, [json(update(withAssets())), bundle()])
     expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged' })
+    expect(names(native)).not.toContain('fetchAssets')
     expect(names(native)).toContain('stageUpdate')
   })
 

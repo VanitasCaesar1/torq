@@ -51,6 +51,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - Server: the console stores a release's source map: `PUT /v1/dash/releases/:id/source-map` (the gzip bytes, at most 25 MiB, checked against the `sha256` sent) and `GET` read it back, `GET /v1/dash/releases/:id` gains `sourceMap`, and migration `0015` adds the `source_maps` table. The upload helpers in `src/upload.ts` and the folder adapter's `put` check a body's SHA-256 as they store it. Nothing sends a map yet, and the device Worker is unchanged (#135)
 - The end-to-end harness runs the console Worker's cron at times it picks and drives a ramp through its dwell, an advance, a hold, a resume and a rollback; it skips that scenario on `--target docker` (#134)
 - The end-to-end harness follows an error report from the device to the console: a release's map (built by `torq publish` with an app, or a synthetic one stored with `torq source-map upload`), `torq symbolicate`, the 409 and `--replace` of `torq source-map upload`, a fake device's encoded failure, the error group, `torq insights --release`, clearing groups, and a count of frame-bearing launches that fails the run at 20 in a minute from one address (#144)
+- `nitro-ui-torq` takes part in asset downloads: `fetchAssets`, `getLoadedAssets` and `readAssetFile` on the native module, a `binaryHas` that finds a font by name, store steps on the main thread, and fonts a release placed are registered with NitroUI's `Fonts` before the first render. Nothing is shipped until the CLI sends fonts (#162)
 
 ## 0.4.1 - 2026-12-10
 
