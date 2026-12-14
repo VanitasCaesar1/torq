@@ -142,6 +142,8 @@ Some native inputs no file in the checkout shows: a Gradle dependency resolved f
 
 ## Android setup (bare apps)
 
+`react-native-torq` supports Android 7.0 (API 24) and later, the React Native default. CI lints the library for calls that need a newer API.
+
 `react-native-torq` adds three things to an Android app: a Gradle task that writes `torq-binary.json` into every build type but `debug`, a launch gate that tells a launch that shows a screen from one that does not, and a restart. The app makes one edit, in `MainApplication.kt`:
 
 ```kotlin

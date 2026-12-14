@@ -923,6 +923,26 @@ describe('a React Native runtime', () => {
     expect(timers).toHaveLength(2)
   })
 
+  test('a markHealthy that throws is treated as false: no error escapes the timer, and the restart tries again', () => {
+    const native = fakeNative()
+    let broken = true
+    native.markHealthy = () => {
+      native.calls.push({ name: 'markHealthy', args: [] })
+      if (broken) throw new Error('NoSuchMethodError')
+      return true
+    }
+    const { gate, timers } = rnGate(native)
+    gate.onCommit()
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    expect(() => timers[0]?.callback()).not.toThrow()
+    expect(ran).toBe(0)
+    broken = false
+    gate.restart()
+    timers[1]?.callback()
+    expect(ran).toBe(1)
+  })
+
   test('an error refused while uncounted does not stop the counted window from confirming', () => {
     const native = fakeNative()
     let counted = false
@@ -1467,7 +1487,7 @@ describe('whenHealthy', () => {
     gate.onCommit()
     let ran = 0
     gate.whenHealthy(() => ran++)
-    expect(() => timers[0]?.callback()).toThrow()
+    expect(() => timers[0]?.callback()).not.toThrow()
     expect(ran).toBe(0)
   })
 })
