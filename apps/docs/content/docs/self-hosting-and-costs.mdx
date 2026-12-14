@@ -39,7 +39,7 @@ Settings come from the environment, and the process lists every problem it finds
 | `TORQ_DATA` | Where `torq.db`, `objects/` and `backups/` live. Default `/data`. |
 | `PORT` | Default `8787`. |
 | `TORQ_TRUST_PROXY` | `1` when a proxy in front sets `X-Forwarded-For`. |
-| `TORQ_LAUNCH_LIMIT` | Launches per minute per IP on `/v1/launch`. Off when not set. |
+| `TORQ_LAUNCH_LIMIT` | Launches per minute per IP on `/v1/launch` (an IPv6 address counts as its /64). Off when not set. |
 | `RESEND_API_KEY` | Optional. Same meaning as on Cloudflare. |
 | `TORQ_DEV` | `1` for a local server on `localhost`: the cookies drop `Secure` and `__Host-`. |
 
@@ -113,7 +113,7 @@ The console Worker does the work of an upload: it parses and hashes a list of at
 
 ## Public endpoints
 
-Anyone can call `/v1/launch`. Events are aggregated and only accepted for real releases of your app, but a flood of requests can use up the daily limit and pause update checks until 00:00 UTC. Devices keep working. Cloudflare's Workers rate-limiting binding can restrict this.
+Anyone can call `/v1/launch`. Events are aggregated and only accepted for real releases of your app, but a flood of requests can use up the daily limit and pause update checks until 00:00 UTC. Devices keep working. The device Worker refuses a launch body over 256 KiB (a real one is a few KB) before it reads it all, and the feedback endpoint refuses one over 1.6 MB the same way. Cloudflare's Workers rate-limiting binding can restrict the rest, and counts an IPv6 address as its /64.
 
 ## Signing keys, backup and rotation
 

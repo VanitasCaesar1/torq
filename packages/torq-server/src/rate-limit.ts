@@ -6,7 +6,9 @@ import { HttpError } from './http'
  * counted per Cloudflare location). The IP is Cloudflare's own header, which a client can't set.
  */
 export async function limitAuth(env: Pick<ConsoleEnv, 'AUTH_LIMIT'>, request: Request): Promise<void> {
-  const { success } = await env.AUTH_LIMIT.limit({ key: `${new URL(request.url).pathname}:${clientIp(request)}` })
+  const { success } = await env.AUTH_LIMIT.limit({
+    key: `${new URL(request.url).pathname}:${limitKey(clientIp(request))}`,
+  })
   if (!success) throw new HttpError('rate_limited', 'too many requests; wait a minute and try again')
 }
 
