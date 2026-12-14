@@ -291,7 +291,7 @@ test('deploy refuses --domain, a missing server and a server that is not an http
   const config = await readTorqConfig(root)
   await writeTorqConfig(root, { ...config, server: null })
   await expect(runDockerDeploy(ctx, {}, '0.1.0')).rejects.toThrow(/no server/)
-  await writeTorqConfig(root, { ...config, server: 'http://torq.example.com' })
+  await writeTorqConfig(root, { ...config, server: 'https://torq.example.com/path' })
   await expect(runDockerDeploy(ctx, {}, '0.1.0')).rejects.toThrow(/not a server address for Docker/)
   expect(await Bun.file(join(root, DOCKER_DIR, '.env')).exists()).toBe(false)
 })

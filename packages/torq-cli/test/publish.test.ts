@@ -793,7 +793,7 @@ describe('publish --check', () => {
   /** Runs the CLI with `--check` against a fake server whose binaries are given per platform. */
   async function check(
     argv: string[],
-    answer: { ios?: Rows; android?: Rows; status?: number; network?: boolean },
+    answer: { ios?: Rows; android?: Rows; status?: number; network?: boolean; raw?: string },
     setup: { dir?: string; env?: Record<string, string>; deps?: BuildDeps; fallback?: typeof fetch } = {},
   ): Promise<Run> {
     const dir = setup.dir ?? (await checkApp())
@@ -803,6 +803,7 @@ describe('publish --check', () => {
       const url = new URL(String(input))
       asked.push(`${init?.method ?? 'GET'} ${url.pathname}`)
       if (answer.network) throw new TypeError('connection refused')
+      if (answer.raw !== undefined) return new Response(answer.raw, { status: 502 })
       if (url.pathname === '/v1/dash/binaries') {
         if (answer.status) return Response.json({ error: 'internal', message: 'boom' }, { status: answer.status })
         const platform = url.searchParams.get('platform') as 'ios' | 'android'
@@ -929,6 +930,18 @@ describe('publish --check', () => {
       `ios: needs a store build (no device has reported framework id ${FRAMEWORK_ID})`,
     ])
     expect(r.stderr).toContain('torq: hermes crashed')
+  })
+
+  test('server text that is not JSON is cleaned of control codes before it reaches standard error', async () => {
+    // Without a console the admin read answers, and its message carries the server's text.
+    const r = await check(
+      [],
+      { raw: 'bad gateway\u001b]52;c;AAAA\u0007\u001b[2K' },
+      { dir: await checkApp(false, false) },
+    )
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('bad gateway?]52;c;AAAA??[2K')
+    expect(r.stderr).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/)
   })
 
   test('a network failure is 1, never 10, and a server error is 1', async () => {

@@ -163,6 +163,18 @@ describe('torq feedback', () => {
     expect(result.out).toContain('Sam: Thanks, fixing it')
   })
 
+  test('show and list strip control codes a device put in its text', async () => {
+    const evil = { ...feedback, message: 'hi\u001b]52;c;AAAA\u0007\u001b[2Kthere\nsecond', screen: 'A\u009bB' }
+    answer = () => Response.json({ item: item(2, 'x\u001b[31mred'), feedback: evil, messages: [], tags: [] })
+    const shown = await run(['feedback', 'show', '2'])
+    expect(shown.out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/)
+    expect(shown.out).toContain('hi?]52;c;AAAA??[2Kthere\nsecond')
+    answer = () => Response.json({ items: [item(2, 'x\u001b[31mred\nrow')] })
+    const listed = await run(['feedback', 'list'])
+    expect(listed.out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/)
+    expect(listed.out.split('\n')).toHaveLength(2)
+  })
+
   test('show refuses an item that is not feedback, and a number that is not one', async () => {
     answer = () => Response.json({ item: item(3, 'Failure rate'), tags: [] })
     const notFeedback = await run(['feedback', 'show', '3'])

@@ -5,6 +5,8 @@ export interface Context {
   cwd: string
   env: Record<string, string | undefined>
   out: (line: string) => void
+  /** One line for standard error: errors, warnings and progress that must stay out of piped output. */
+  err: (line: string) => void
   fetch: typeof fetch
   /** Everything piped to the command's standard input. Refuses when standard input is a terminal. */
   readStdin: () => Promise<string>
@@ -72,6 +74,7 @@ export function defaultContext(): Context {
     cwd: process.cwd(),
     env: process.env,
     out: (line) => console.log(line),
+    err: (line) => console.error(line),
     fetch: globalThis.fetch,
     readStdin: readPipedStdin,
     readSecret: promptHidden,

@@ -36,5 +36,16 @@ export function makeContext(
     stdin === undefined ? Promise.reject(new Error('no stdin expected')) : Promise.resolve(stdin)
   const readSecret = () =>
     secret === undefined ? Promise.reject(new Error('no prompt expected')) : Promise.resolve(secret)
-  return { ctx: { cwd, env, out: (line) => lines.push(line), fetch: globalThis.fetch, readStdin, readSecret }, lines }
+  return {
+    ctx: {
+      cwd,
+      env,
+      out: (line) => lines.push(line),
+      err: (line) => console.error(line),
+      fetch: globalThis.fetch,
+      readStdin,
+      readSecret,
+    },
+    lines,
+  }
 }

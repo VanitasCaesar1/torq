@@ -176,3 +176,32 @@ describe('torq.json fields for React Native', () => {
     }
   })
 })
+
+describe('readTorqConfig addresses', () => {
+  const withUrls = (urls: Record<string, unknown>) => tree({ 'torq.json': { ...base, ...urls } })
+
+  test('refuses an http server or console that is not on this machine, naming the field', async () => {
+    await expect(readTorqConfig(await withUrls({ server: 'http://torq.example.com' }))).rejects.toThrow(
+      /torq.json: server must be an https/,
+    )
+    await expect(readTorqConfig(await withUrls({ console: 'http://torq.example.com' }))).rejects.toThrow(
+      /torq.json: console must be an https/,
+    )
+    await expect(readTorqConfig(await withUrls({ server: 'ftp://torq.example.com' }))).rejects.toThrow(/https/)
+    await expect(readTorqConfig(await withUrls({ server: 'http://localhost.evil.com' }))).rejects.toThrow(/https/)
+    await expect(readTorqConfig(await withUrls({ server: 'torq.example.com' }))).rejects.toThrow(/not a URL/)
+  })
+
+  test('accepts https, and http for localhost, 127.0.0.1 and [::1]', async () => {
+    for (const server of [
+      'https://torq.example.com/',
+      'http://localhost:8787',
+      'http://127.0.0.1:9',
+      'http://[::1]:8787',
+    ]) {
+      expect((await readTorqConfig(await withUrls({ server, console: server }))).server).toBe(
+        server.replace(/\/+$/, ''),
+      )
+    }
+  })
+})

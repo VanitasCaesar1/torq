@@ -170,7 +170,7 @@ export async function runSymbolicate(ctx: Context, parsed: ParsedCommand): Promi
   }
   if (loaded === null) throw new CliError('no source map')
   if (warning !== null) {
-    if (json) console.error(`warning: ${warning}`)
+    if (json) ctx.err(`warning: ${warning}`)
     else ctx.out(`warning: ${warning}`)
   }
 

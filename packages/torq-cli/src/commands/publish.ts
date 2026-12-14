@@ -1052,7 +1052,7 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps, 
     const api = new AdminApi(config.server, token, ctx.fetch)
     const binaries = config.console ? new BinariesApi(config.console, token, ctx.fetch) : null
     const channel = options.channel ?? config.channel
-    const progress = options.json ? (line: string) => console.error(line) : ctx.out
+    const progress = options.json ? ctx.err : ctx.out
     const { built, answerProblems } = await collectFindings(root, config, api, binaries, ctx, {
       platform: options.platform,
       nitro,
@@ -1099,7 +1099,7 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps, 
   // What was checked before the error is still printed, as `platforms` in the JSON; the exit code says it is not the answer.
   if (options.json) ctx.out(JSON.stringify(checkReport(checked, message)))
   else for (const item of checked) ctx.out(checkLine(item))
-  console.error(`torq: ${message}`)
+  ctx.err(`torq: ${message}`)
   return 1
 }
 

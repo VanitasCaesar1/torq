@@ -175,8 +175,8 @@ describe('--json errors', () => {
     const config = {
       appId: 'myapp',
       channel: 'production',
-      server: 'http://s',
-      console: 'http://c',
+      server: 'https://s',
+      console: 'https://c',
       workerName: 'torq',
     }
     await Bun.write(join(root, 'torq.json'), JSON.stringify(config))
@@ -206,6 +206,7 @@ describe('--json errors', () => {
       cwd: root,
       env: { TORQ_ADMIN_TOKEN: 'secret' },
       out: (line: string) => lines.push(line),
+      err: (line: string) => console.error(line),
       fetch: fetchAll as unknown as typeof fetch,
       readStdin: () => Promise.reject(new Error('no stdin expected')),
       readSecret: () => Promise.reject(new Error('no prompt expected')),

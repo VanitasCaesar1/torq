@@ -261,7 +261,7 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
   const json = parsed.values.json === true
   const dryRun = parsed.values['dry-run'] === true
   const artifact = resolve(ctx.cwd, parsed.positionals[0] as string)
-  const progress = json ? (line: string) => console.error(line) : ctx.out
+  const progress = json ? ctx.err : ctx.out
   const warnings: string[] = []
   const warn = (text: string) => {
     warnings.push(text)
@@ -368,7 +368,7 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
       const report: RegisterReport = { result: 'error', binary, warnings, error: { message } }
       ctx.out(JSON.stringify(report))
     }
-    console.error(`torq: ${message}`)
+    ctx.err(`torq: ${message}`)
     return 1
   }
   if (json) {
