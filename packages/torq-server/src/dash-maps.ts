@@ -7,7 +7,7 @@ import type { DashContext } from './dash'
 import { HttpError, badRequest, json } from './http'
 import { actorOf } from './permissions'
 import { AUDIT_INSERT } from './releases'
-import { HashMismatchError, streamUploadBody } from './upload'
+import { isHashMismatch, streamUploadBody } from './upload'
 
 /** The most a stored (gzip) map may be. */
 export const MAX_MAP_BYTES = 25 * 1024 * 1024
@@ -22,6 +22,9 @@ interface SourceMapRow {
   uploaded_by: string
 }
 
+/** The R2 key of a release's map with this hash. */
+const mapKey = (id: string, sha256: string) => `maps/${id}/${sha256}`
+
 const SELECT = 'SELECT sha256, bytes, uploaded_at, uploaded_by FROM source_maps WHERE release_id = ?'
 
 function toInfo(row: SourceMapRow): SourceMapInfo {
@@ -34,15 +37,11 @@ export async function readSourceMap(db: D1Database, releaseId: string): Promise<
   return row ? toInfo(row) : null
 }
 
-/** R2 refuses a body whose SHA-256 differs with error 10037 ("BadDigest"); the folder adapter throws its own class. */
-function isHashMismatch(error: unknown): boolean {
-  return error instanceof HashMismatchError || (error instanceof Error && /\(10037\)/.test(error.message))
-}
-
 /**
- * `PUT /v1/dash/releases/:id/source-map?sha256=<hex>[&replace=1]`: stores the gzip bytes at `maps/<id>`. The release
- * need not exist yet, because `torq publish` uploads the map first. The Worker never hashes the body: R2 (or the folder
- * adapter) checks it against `sha256` while it stores it.
+ * `PUT /v1/dash/releases/:id/source-map?sha256=<hex>[&replace=1]`: stores the gzip bytes at `maps/<id>/<sha256>`. The
+ * release need not exist yet, because `torq publish` uploads the map first. The Worker never hashes the body: R2 (or the
+ * folder adapter) checks it against `sha256` while it stores it. The key holds the hash, so two uploads for one release
+ * never overwrite each other's object, and the row decides which one is the map.
  */
 export async function putSourceMap({ env, request, url, principal }: DashContext, match: RegExpExecArray) {
   const id = decodeURIComponent(match[1] ?? '')
@@ -51,15 +50,20 @@ export async function putSourceMap({ env, request, url, principal }: DashContext
   if (!SHA256.test(sha256)) throw badRequest('sha256 must be 64 hexadecimal characters')
   const replace = url.searchParams.get('replace') === '1'
 
+  const hash = sha256.toLowerCase()
   // The old hash for the audit row comes from this row, never from R2.
   const stored = await env.DB.prepare(SELECT).bind(id).first<SourceMapRow>()
-  if (stored && !replace) throw new HttpError('conflict', 'this release already has a source map; send replace=1')
+  if (stored && !replace) {
+    // The same bytes again is a retry: the map is stored, so answer as the first upload did and write nothing.
+    if (stored.sha256 === hash) return json({ sourceMap: toInfo(stored) } satisfies PutSourceMapResponse)
+    throw new HttpError('conflict', 'this release already has a source map; send replace=1')
+  }
 
   const { body } = streamUploadBody(request, { maxBytes: MAX_MAP_BYTES })
   let object: { size: number }
   try {
-    object = await env.BUNDLES.put(`maps/${id}`, body, {
-      sha256: sha256.toLowerCase(),
+    object = await env.BUNDLES.put(mapKey(id, hash), body, {
+      sha256: hash,
       httpMetadata: { contentType: 'application/gzip' },
     })
   } catch (error) {
@@ -73,17 +77,30 @@ export async function putSourceMap({ env, request, url, principal }: DashContext
 
   const at = requestNow(env, request).toISOString()
   const actor = actorOf(principal)
-  const hash = sha256.toLowerCase()
-  await env.DB.batch([
+  // Without `replace=1` the insert leaves an existing row alone, so a second upload that passed the read above is refused
+  // here, in the write. The audit row is written only when the map row was.
+  const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO source_maps (release_id, sha256, bytes, uploaded_at, uploaded_by) VALUES (?1, ?2, ?3, ?4, ?5)
-       ON CONFLICT (release_id) DO UPDATE SET sha256 = excluded.sha256, bytes = excluded.bytes,
-         uploaded_at = excluded.uploaded_at, uploaded_by = excluded.uploaded_by`,
+       ON CONFLICT (release_id) DO ${
+         replace
+           ? `UPDATE SET sha256 = excluded.sha256, bytes = excluded.bytes,
+         uploaded_at = excluded.uploaded_at, uploaded_by = excluded.uploaded_by`
+           : 'NOTHING'
+       }`,
     ).bind(id, hash, object.size, at, actor),
     env.DB.prepare(
-      `${AUDIT_INSERT} VALUES (?, ?, 'release.source_map', ?, json_object('bytes', ?, 'sha256', ?, 'replacedSha256', ?))`,
+      `${AUDIT_INSERT} SELECT ?, ?, 'release.source_map', ?, json_object('bytes', ?, 'sha256', ?, 'replacedSha256', ?)
+       WHERE changes() = 1`,
     ).bind(at, actor, id, object.size, hash, stored?.sha256 ?? null),
   ])
+  // The object this request stored stays: it is under its own hash, and the winner of the race may be the same bytes.
+  if (results[0]?.meta.changes === 0) {
+    // The same bytes won the race: this is a retry of an upload that is stored, not a conflict.
+    const winner = await env.DB.prepare(SELECT).bind(id).first<SourceMapRow>()
+    if (winner?.sha256 === hash) return json({ sourceMap: toInfo(winner) } satisfies PutSourceMapResponse)
+    throw new HttpError('conflict', 'this release already has a source map; send replace=1')
+  }
   const sourceMap: SourceMapInfo = { bytes: object.size, sha256: hash, uploadedAt: at, uploadedBy: actor }
   return json({ sourceMap } satisfies PutSourceMapResponse)
 }
@@ -100,7 +117,7 @@ export async function getSourceMap({ env }: DashContext, match: RegExpExecArray)
     UUID.test(id) ? env.DB.prepare('SELECT 1 AS found FROM releases WHERE id = ?').bind(id).first() : null,
   ])
   if (!row || !release) throw new HttpError('not_found', 'this release has no source map')
-  const object = await env.BUNDLES.get(`maps/${id}`)
+  const object = await env.BUNDLES.get(mapKey(id, row.sha256))
   if (!object) throw new HttpError('not_found', 'this release has no source map')
   return new Response(object.body, {
     headers: {

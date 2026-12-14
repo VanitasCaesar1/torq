@@ -235,7 +235,7 @@ same row, with no section of its own.
 | E3 | Composition | hermesc's `-output-source-map` on the same compile, then `@jridgewell/remapping` (MIT) in the CLI. Keep hermesc's `x_hermes_function_offsets` in the stored map. | Measured: the `.hbc` is byte-identical with the flag. Composing once at publish costs the server nothing. | hermesc's `-source-map=<input>` (E) |
 | E4 | Lookup rules | Line 1, the printed column as a 0-based column, greatest lower bound. A frame whose nearest mapping lies before its function's start has no source position. Print 1-based columns. | Measured: the printed column needs no adjustment. The function-start check gives "no source position" instead of a wrong line for bundler glue. | |
 | E5 | Map modes | `--source-map=paths` (default) or `none`. No mode stores source text. | File, line and column are what a team needs to find the code, which it already has. Source text on the server would be readable by every read token. | `full` with `sourcesContent` (Q) |
-| E6 | Where maps are stored | R2 at `maps/<release id>`, gzip, private. One row per map in a new `source_maps` table. | A release id is a UUID, never 64 hex characters, so `GET /v1/bundles/:sha256` can never serve a map. A table keeps the `releases` row, which every launch reads, unchanged. | A column on `releases` (inline) |
+| E6 | Where maps are stored | R2 at `maps/<release id>/<sha256>`, gzip, private. One row per map in a new `source_maps` table. | A release id is a UUID, never 64 hex characters, so `GET /v1/bundles/:sha256` can never serve a map. A table keeps the `releases` row, which every launch reads, unchanged. | A column on `releases` (inline) |
 | E7 | Map routes | Console Worker only: `PUT` and `GET /v1/dash/releases/:id/source-map`. The device Worker's code never names `source_maps` or `maps/`, and the size check fails if it does. | Maps can't leak from a route that can't name them. The console Worker has no size budget, and a map upload does not belong on the launch path's Worker. | An extra part on the publish request (F) |
 | E8 | Recovering a missing map | The map is uploaded before the release is created; `--require-source-map` stops the publish when that fails. Otherwise the map stays in `.torq/maps/`, and `torq source-map upload` stores it later. | The strict option makes a map a precondition for teams that need one; the saved file covers the rest when CI keeps it. Rebuilding from a commit needs the commit on the release and byte-identical rebuilds across machines, which are not measured. | Rebuild from a recorded commit (R) |
 | E9 | Who can read a map | Every member and every token that can read the console (`read`). Upload needs `release.upload`. | A map with paths reveals file names and line numbers, not code. | Releasers only (G) |
@@ -257,7 +257,7 @@ torq publish (per platform)
   split child: NitroUI splitStaticFramework ──(E1 wrapper)──▶ app string + app chunk map
   CLI: banner line + app string = main.js ─▶ hermesc -O -g0 ... -output-source-map ─▶ main.hbc + main.hbc.map
   CLI: chunk map (at its line + 1) ∘ main.hbc.map ─▶ composed map ─▶ gzip ─▶ .torq/maps/<id>.map.gz
-  CLI ──composed map (gzip)──▶ console Worker PUT /v1/dash/releases/:id/source-map ─▶ R2 maps/<id>
+  CLI ──composed map (gzip)──▶ console Worker PUT /v1/dash/releases/:id/source-map ─▶ R2 maps/<id>/<sha256>
   CLI ──manifest + signature + main.hbc──▶ device Worker POST /v1/admin/releases
 
 device (Release build, an update running)
@@ -463,11 +463,12 @@ CREATE TABLE error_groups (
 |-----|------|-----------|
 | `<64 hex>` | Release bytecode (today) | `GET /v1/bundles/:sha256`, device Worker |
 | `feedback/<uuid>` | Screenshots (today) | Console Worker only |
-| `maps/<release id>` | Composed map, gzip | Console Worker only |
+| `maps/<release id>/<sha256>` | Composed map, gzip | Console Worker only |
 
 A release id is a UUID, so a map key never matches the 64-hex-character names the bundle route accepts. The Docker
-adapter stores it at `<data>/objects/maps/<id>`, as it does feedback screenshots. Maps are kept as long as their
-release, like bundles. The template app's map was 2,511 bytes; larger apps' maps are not measured, and R2's free plan
+adapter stores it at `<data>/objects/maps/<id>/<sha256>`, as it does feedback screenshots. The `source_maps` row names
+the live object. An object that a replace supersedes, or that a losing upload stored, stays as an orphan and is not
+deleted. The template app's map was 2,511 bytes; larger apps' maps are not measured, and R2's free plan
 holds 10 GB.
 
 #### Console routes
@@ -513,15 +514,20 @@ ErrorGroup    = { key: number[], top, sample: number[], reports, failed, err, fi
         old SHA-256 for the audit row comes from that row, never from R2's `head()`.
     2.  Calls `streamUploadBody` with 25 MiB. The Worker does not hash the body: hashing 25 MiB is expected to cost
         more than the free plan's 10 ms of CPU.
-    3.  Streams the body to R2 with `put('maps/<id>', body, { sha256 })`. R2 refuses a body with another hash. The
+    3.  Streams the body to R2 with `put('maps/<id>/<sha256>', body, { sha256 })`. R2 refuses a body with another hash. The
         folder adapter (`src/adapters/r2-disk.ts`) checks the same hash while it writes and throws
         `HashMismatchError` (defined in `src/upload.ts`, so the console Worker never imports `node:fs`), leaving no
         file. The route answers either refusal with 400 `hash_mismatch`, and nothing is
         stored.
-    4.  Writes one batch: the `source_maps` upsert and the audit row.
+    4.  Writes one batch: the `source_maps` insert and the audit row. Without `replace=1` the insert is `ON CONFLICT DO
+        NOTHING` and the audit row is written only when the insert changed a row. With `replace=1` it is an upsert.
 
-    Two first uploads for one release at the same moment can both pass step 1; the last one wins, and both audit rows
-    stay. The CLI checks the gzip header before it sends; the server does not.
+    Two first uploads for one release at the same moment can both pass step 1. The first insert wins; the second
+    changes no row and writes no audit row. It answers 409 `conflict`, unless the stored row has the same SHA-256: an
+    upload of the stored bytes (the CLI's retry after a network error) answers 200 with the stored info, before or
+    after the insert. Each request's object sits under its own hash, so neither overwrites the other's. The losing
+    object, and the object a replace supersedes, stay as orphans. The CLI checks the gzip header before it sends; the
+    server does not.
 *   **Who replaces a map.** A `PUT` with `replace=1` replaces a stored map. Only `torq source-map upload --replace`
     sends it; `torq publish` never does. The audit row records the old and new SHA-256, so a wrong map can be traced
     and replaced again.
@@ -1265,7 +1271,7 @@ writes the content of the sections its change amends.
 4.  `packages/torq-server/src/dash-maps.ts` (Create): the `PUT` route, as in "Storing a map". Unknown release ids are
     accepted.
 5.  `packages/torq-server/src/dash-maps.ts`: the `GET` route reads the `source_maps` row and the release, answers 404
-    without either, and streams `maps/<id>` with the headers in the routes table.
+    without either, and streams `maps/<id>/<sha256>` with the headers in the routes table.
 6.  `packages/torq-server/src/dash.ts` (Modify): both paths; `release.upload` for `PUT`, `read` for `GET`.
 7.  `packages/torq-server/src/dash-reads.ts` (Modify): `sourceMap` on `GET /v1/dash/releases/:id`.
 8.  `packages/torq-server/scripts/size-check.ts` (Modify): fail when `dist/worker.js` contains `source_maps` or

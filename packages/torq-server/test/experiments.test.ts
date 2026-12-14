@@ -553,7 +553,7 @@ describe('publishing and resuming in front of a running experiment', () => {
     await expect(publish({ appId: app, stopped: true, rolloutPercent: 10 })).rejects.toThrow(/400/)
   })
 
-  it('deletes the bundle it stored when a Start commits between the read and the insert', async () => {
+  it('keeps the bundle it stored when a Start commits between the read and the insert, for a publish of the same bytes that skipped its put', async () => {
     const app = freshApp()
     const [a, b] = await arms(app)
     const bytes = new TextEncoder().encode(`raced-${crypto.randomUUID()}`)
@@ -569,7 +569,7 @@ describe('publishing and resuming in front of a running experiment', () => {
       'admin-token',
     )
     await expect(refused).rejects.toMatchObject({ code: 'experiment_running' })
-    expect(await listKeys(await sha(bytes))).toEqual([])
+    expect(await listKeys(await sha(bytes))).toHaveLength(1)
     const { results } = await env.DB.prepare(
       'SELECT id FROM releases WHERE app_id = ? AND enabled = 1 AND experiment_id IS NULL',
     )
