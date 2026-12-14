@@ -16,6 +16,15 @@ export declare class Torq extends HybridObject {
   static dropEvents(idsJson: string): void
   /** Returns an empty string on success, or the first failing reason. */
   static stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer, frameworkId: string): string
+  /**
+   * Downloads the asset list the manifest names and checks every entry against the binary and the asset store, before
+   * the bundle is downloaded. Resolves `''` or a reason (see `assetsOutcome` in `launch.ts`).
+   */
+  static fetchAssets(manifest: string, signature: string, frameworkId: string): Promise<string>
+  /** The loaded release's placement as JSON, or "" for the embedded bundle and for a release with no asset list. */
+  static getLoadedAssets(): string
+  /** The bytes of the loaded release's placed file for `key`. Throws when the key is not placed or cannot be read. */
+  static readAssetFile(key: string): ArrayBuffer
   static resetToEmbedded(): void
   /** 16 fresh random bytes from the OS, as 22 base64url characters. Native keeps nothing. */
   static newLaunchNonce(): string

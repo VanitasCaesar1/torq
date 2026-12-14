@@ -8,7 +8,7 @@ import type { TorqState } from '../src/types'
 
 export * from '../../torq-native-core/js/fakes'
 
-/** The core's fake plus the NitroUI methods: announcements, fonts, device info, screenshots and feedback. */
+/** The core's fake plus the NitroUI methods: announcements, fonts, placed assets, device info, screenshots and feedback. */
 export type FakeNative = FakeLaunchNative & TorqNative
 
 export function fakeNative(state: TorqState = makeState()): FakeNative {
@@ -20,6 +20,8 @@ export function fakeNative(state: TorqState = makeState()): FakeNative {
     }
   return Object.assign(native, {
     hasFont: () => true,
+    getLoadedAssets: () => '',
+    readAssetFile: () => new ArrayBuffer(0),
     getAnnouncements: () => '[]',
     dismissAnnouncement: record('dismissAnnouncement'),
     getDeviceInfo: () => '{}',

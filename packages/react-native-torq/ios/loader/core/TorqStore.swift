@@ -250,6 +250,7 @@ final class TorqStore {
   private(set) var loaded: String?
   /// Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`.
   private(set) var counted = true
+  private var sweptTemporaryAssets = false
   /// The asset store names a download in this process holds on to: the list's and the shipped files'. In memory only.
   private(set) var fetching: Set<String> = []
 
@@ -341,7 +342,11 @@ final class TorqStore {
     }
     loaded = state.current?.id
     launchRan = true
-    removeTemporaryAssets()
+    // Only the first launch of the process: a later reload may run while a download is still writing its files.
+    if !sweptTemporaryAssets {
+      sweptTemporaryAssets = true
+      removeTemporaryAssets()
+    }
     save()
     return state.current.map { Self.relativeFile(for: $0.id) }
   }

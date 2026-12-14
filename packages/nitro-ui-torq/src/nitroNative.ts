@@ -17,7 +17,9 @@ export type TorqNative = TorqLaunchNative &
     | 'readQueuedScreenshot'
     | 'getSentFeedback'
     | 'recordFeedbackReplies'
-  >
+  > &
+  // A binary built before update assets has neither (the e2e device stands in for one).
+  Partial<Pick<typeof Torq, 'getLoadedAssets' | 'readAssetFile'>>
 
 // A type check that NitroUI's module still fits the core.
 export const _fits = (native: typeof Torq): TorqLaunchNative => native
