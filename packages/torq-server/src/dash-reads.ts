@@ -201,6 +201,14 @@ function channelRelease(row: ReleaseRow, summary: ReleaseSummary): ChannelReleas
 }
 
 /**
+ * The window's stats rows for the releases and for each channel's embedded bundle. The ids come from `releases`, so
+ * the read is a primary-key seek per id and a day range inside it. A bare `WHERE day >= ?` could not use the key and
+ * would read every row the table has ever held. Binds: the first day.
+ */
+export const PROJECT_STATS_SQL = `SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?
+  AND release_id IN (SELECT id FROM releases UNION SELECT 'embedded:' || app_id || ':' || platform || ':' || channel FROM releases)`
+
+/**
  * Every project, with its channels. A channel's `live` is its newest enabled release, paused or not (null when all
  * are stopped), and `rollingOut` lists its enabled, unpaused releases under 100%, newest first.
  */
@@ -211,9 +219,7 @@ export async function projects({ env, request }: DashContext): Promise<Response>
       'SELECT seq, id, label, app_id, platform, channel, enabled, paused, rollout_percent FROM releases ORDER BY seq DESC',
     ),
     env.DB.prepare('SELECT app_id, name, feedback_enabled, error_reports FROM project_settings'),
-    env.DB.prepare('SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?').bind(
-      windowStart(now, SUMMARY_DAYS),
-    ),
+    env.DB.prepare(PROJECT_STATS_SQL).bind(windowStart(now, SUMMARY_DAYS)),
     // Items that are open or acknowledged, per channel, and how many of them are alerts (not reports or reminders).
     // The deployment's own item has no channel.
     env.DB.prepare(

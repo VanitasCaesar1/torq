@@ -1,7 +1,7 @@
 import { env, TARGET, type TestEnv } from './target'
 import { hermesVersion, summarize, type InsightsRow } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
-import { AUDIT_SQL, EVENTS_SQL } from '../src/dash-reads'
+import { AUDIT_SQL, EVENTS_SQL, PROJECT_STATS_SQL } from '../src/dash-reads'
 import { PREVIOUS_SQL, pickPrevious, previousRelease, type ReleaseRow } from '../src/releases'
 import { register, registerBody } from './binary-helpers'
 import { adminHeaders, consoleCall, seedMember, type SeededMember } from './console-helpers'
@@ -348,6 +348,22 @@ describe('GET /v1/dash/projects', () => {
     expect(byName['android/production'].rollingOut).toHaveLength(1)
     // Items arrive in PR 14.
     expect(byName['ios/production']).toMatchObject({ openItems: 0, openAlerts: 0 })
+  })
+
+  it('reads the window’s rows of each release and embedded bundle, and no others', async () => {
+    const appId = freshApp()
+    const id = await release({ appId })
+    const embedded = `embedded:${appId}:ios:production`
+    await stat(id, daysAgo(1), 'active', 5)
+    await stat(id, daysAgo(40), 'active', 6)
+    await stat(embedded, daysAgo(1), 'active', 7)
+    await stat(`embedded:${appId}:ios:beta`, daysAgo(1), 'active', 8)
+    await stat(crypto.randomUUID(), daysAgo(1), 'active', 9)
+    const { results } = await env.DB.prepare(PROJECT_STATS_SQL).bind(daysAgo(13)).all<{ release_id: string }>()
+    const mine = results.filter((r) => r.release_id === id || r.release_id.includes(appId))
+    expect(mine.map((r) => r.release_id).sort()).toEqual([embedded, id].sort())
+    const project = (await get('/v1/dash/projects')).body.projects.find((p: { appId: string }) => p.appId === appId)
+    expect(project.channels[0].live.activeDeviceDays).toBe(5)
   })
 
   it('has no name and feedback off for a project with no settings row', async () => {
