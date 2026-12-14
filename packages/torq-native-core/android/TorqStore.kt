@@ -1,10 +1,9 @@
 package com.margelo.nitro.torq
 
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -51,6 +50,32 @@ class TorqEnvironment(
   val freeBytes: () -> Long = { directory.usableSpace },
 )
 
+/**
+ * Renames [from] over [to] in one step. `java.nio.file` needs Android API 26 and the library runs on 24, so this is
+ * `File.renameTo`, which is rename(2) there: atomic within one volume, and it replaces an existing file. A failed
+ * rename throws and leaves [to] as it was; it never deletes [to] first, because that would lose the old file if the
+ * next step failed.
+ */
+internal fun moveReplacing(from: File, to: File) {
+  if (!from.renameTo(to)) throw IOException("Could not rename ${from.name} to ${to.name}")
+}
+
+/** Copies [source] to [destination], which must not exist yet, and flushes it to disk. Works on API 24. */
+internal fun copyFileToDisk(source: File, destination: File) {
+  FileInputStream(source).use { input ->
+    FileOutputStream(destination).use { out ->
+      val buffer = ByteArray(64 * 1024)
+      while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        out.write(buffer, 0, read)
+      }
+      out.flush()
+      out.fd.sync()
+    }
+  }
+}
+
 /** Writes the bytes to a temporary file, flushes it to disk, then renames it over the target. */
 fun writeAtomicallyDefault(target: File, bytes: ByteArray) {
   target.parentFile?.mkdirs()
@@ -62,8 +87,8 @@ fun writeAtomicallyDefault(target: File, bytes: ByteArray) {
       out.flush()
       out.fd.sync()
     }
-    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-  } catch (error: IOException) {
+    moveReplacing(temp, target)
+  } catch (error: Throwable) {
     temp.delete()
     throw error
   }
@@ -369,8 +394,9 @@ class TorqStore(internal val env: TorqEnvironment) {
       env.directory.mkdirs()
       env.writeState(stateFile, state.toJson().toString().toByteArray())
       true
-    } catch (_: IOException) {
-      // A failed save leaves the previous state.json, which is still valid.
+    } catch (_: Throwable) {
+      // A failed save leaves the previous state.json, which is still valid. Nothing here may reach JavaScript: not an
+      // IOException, and not an Error such as a missing API on an old Android.
       false
     }
 
@@ -710,7 +736,7 @@ class TorqStore(internal val env: TorqEnvironment) {
       if (screenshotPath.isNotEmpty() && File(screenshotPath).canonicalFile == screenshotCaptureFile.canonicalFile) {
         hasScreenshot =
           try {
-            Files.move(screenshotCaptureFile.toPath(), screenshotFile(id).toPath(), StandardCopyOption.REPLACE_EXISTING)
+            moveReplacing(screenshotCaptureFile, screenshotFile(id))
             true
           } catch (_: IOException) {
             false
@@ -871,7 +897,7 @@ class TorqStore(internal val env: TorqEnvironment) {
         val record = JSONObject().put("v", 1).put("list", assets.sha256).put("placed", JSONObject(map))
         writeAtomically(placementFile(parsed.id), record.toString().toByteArray())
       }
-    } catch (_: IOException) {
+    } catch (_: Exception) {
       return "write_failed"
     }
     state.pending = BundleRef(parsed.id, frameworkId)

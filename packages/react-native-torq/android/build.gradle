@@ -73,8 +73,12 @@ android {
     }
   }
 
-  lintOptions {
-    disable "GradleCompatible"
+  // The library runs on API 24, and the shared Kotlin must call nothing newer (`java.nio.file` and `java.util.Base64`
+  // are API 26). Gradle does not lint a library when an app builds, so the smoke run calls `:react-native-torq:lintRelease`.
+  lint {
+    checkOnly "NewApi"
+    error "NewApi"
+    abortOnError true
   }
 
   compileOptions {

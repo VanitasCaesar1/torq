@@ -20,7 +20,7 @@ sourceSets {
   main {
     kotlin {
       srcDir(androidSources)
-      include("TorqStore.kt", "TorqAssets.kt", "TorqVerify.kt", "Main.kt")
+      include("TorqStore.kt", "TorqAssets.kt", "TorqVerify.kt", "TorqBase64.kt", "Main.kt")
       srcDir("src/main/kotlin")
     }
   }

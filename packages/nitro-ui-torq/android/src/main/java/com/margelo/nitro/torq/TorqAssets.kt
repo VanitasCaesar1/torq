@@ -6,8 +6,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -172,7 +170,7 @@ object TorqAssets {
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
         if (total != size || actual != sha256) return Downloaded.HASH
         try {
-          Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+          moveReplacing(temporary, destination)
         } catch (_: IOException) {
           return Downloaded.STORAGE
         }
@@ -334,8 +332,8 @@ object TorqAssets {
   private fun copy(source: File, destination: File, nowMs: Long): Boolean {
     val temporary = File(destination.parentFile, ".tmp-${UUID.randomUUID()}")
     return try {
-      Files.copy(source.toPath(), temporary.toPath())
-      Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+      copyFileToDisk(source, temporary)
+      moveReplacing(temporary, destination)
       destination.setLastModified(nowMs)
       true
     } catch (_: IOException) {

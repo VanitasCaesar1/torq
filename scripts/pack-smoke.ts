@@ -581,8 +581,17 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
       cwd: join(APP, 'android'),
     },
   )
-  await stopGradle(join(APP, 'android'))
   assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
+  // The library's minSdk is 24: lint fails the run on a call that needs a newer API (NewApi is an error in its build.gradle).
+  const lint = await sh(
+    'gradlew :react-native-torq:lintRelease',
+    ['./gradlew', ':react-native-torq:lintRelease', '-PreactNativeArchitectures=arm64-v8a'],
+    {
+      cwd: join(APP, 'android'),
+    },
+  )
+  assert(lint.includes('BUILD SUCCESSFUL'), 'lint found no API 26 call in react-native-torq (minSdk 24)')
+  await stopGradle(join(APP, 'android'))
   const apk = join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
   assert(existsSync(apk), 'the release APK exists')
   const listing = await sh('list the APK', ['unzip', '-Z1', apk])

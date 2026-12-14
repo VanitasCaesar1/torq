@@ -24,6 +24,7 @@ sourceSets {
         "TorqStore.kt",
         "TorqAssets.kt",
         "TorqVerify.kt",
+        "TorqBase64.kt",
         "TorqLaunchRule.kt",
         "TorqBinary.kt",
         "TorqLaunchGateState.kt",

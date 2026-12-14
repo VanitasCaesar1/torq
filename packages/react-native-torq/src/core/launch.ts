@@ -129,7 +129,14 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       if (mine !== window || errored || healthy) return
       // Nitro's optional converter accepts undefined and rejects null.
       // `false`: native did not mark it (the load shows no screen yet, or the save failed), so it is not healthy.
-      if (native.markHealthy(runningUpdateId ?? undefined, frameworkId) === false) {
+      // A throw (a native storage failure) counts as `false`: it must never reach React Native's fatal error handler.
+      let marked: boolean | void
+      try {
+        marked = native.markHealthy(runningUpdateId ?? undefined, frameworkId)
+      } catch {
+        marked = false
+      }
+      if (marked === false) {
         windowOver = true
         return
       }
