@@ -4,11 +4,13 @@
  *
  *   bun run --cwd e2e test            everything
  *   bun e2e/run.ts --only=stability   only the framework-id measurement
+ *   bun e2e/run.ts --only=assets      only the updates-with-assets scenario
  *   --update-results                  also rewrite the tracked e2e/RESULTS.md
  *   --target docker                   run against `bun dist/bun.js` (the Docker entry, no container) instead of the Workers
  *
  * Environment: TORQ_E2E_APP (NitroUI app to copy), TORQ_E2E_WORK (scratch directory), CI.
  */
+import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -30,6 +32,7 @@ import type { Announcement } from '../packages/nitro-ui-torq/src/types'
 import type { CheckResult } from '../packages/nitro-ui-torq/src/updateStore'
 import { readAppJson } from '../packages/torq-cli/src/config'
 import { buildDevices, NativeBridge, type DeviceKind } from './lib/bridge'
+import { CountingProxy } from './lib/counting-proxy'
 import { Device, type Behavior, type DeviceOptions, type Proxy } from './lib/device'
 import { syntheticMapText, type MapPoint } from './lib/maps'
 import { CLI_BIN, LOGS, WORK } from './lib/paths'
@@ -64,6 +67,7 @@ let server: LocalServer
 let world: World
 const devices: Device[] = []
 const bridges: NativeBridge[] = []
+const proxies: CountingProxy[] = []
 
 function newDevice(platform: Platform, name: string, patch: Partial<DeviceOptions> = {}): Device {
   const device = new Device({
@@ -1455,6 +1459,311 @@ async function reactNativeScenario(platform: Platform): Promise<void> {
     }
     const s = d.state()
     assertEqual([s.current?.id, s.current?.attempts, s.current?.confirmed, s.failed], [id, 0, false, []], 'untouched')
+  })
+  setCheckPrefix('')
+}
+
+/**
+ * Updates that ship files (update-assets.md, sections 3 and 4): releases with lists and files uploaded through the
+ * console routes, the real Swift or Kotlin store downloading and keeping them, the real JavaScript launch code asking
+ * for them. A counting proxy sits in front of the server, so each download is seen by object.
+ */
+async function assetsScenario(platform: Platform): Promise<void> {
+  setCheckPrefix(platform)
+  section(`${platform} updates with assets (${KIND[platform]} store, console uploads, a counting proxy)`)
+  const proxy = await CountingProxy.start(server.url)
+  proxies.push(proxy)
+  const HOUR = 60 * 60 * 1000
+  const blob = (size = 2048): Uint8Array => new Uint8Array(randomBytes(size))
+
+  /** A new app with its own world, and a phone that has launched its binary, so the server offers it every release. */
+  const app = async (name: string) => {
+    const ua = await SyntheticWorld.create(server, { appId: `synthetic-assets-${name}-${platform}` })
+    const phone = (label: string, release: Release, patch: Partial<DeviceOptions> = {}): Promise<Device> =>
+      bundleOf(server, release).then((bytes) => {
+        const device = new Device({
+          kind: KIND[platform],
+          platform,
+          server: proxy.url,
+          appId: ua.appId,
+          channel: ua.channel,
+          publicKeys: ua.publicKeys,
+          frameworkId: ua.frameworkId(platform),
+          hermesVersion: hermesVersion(bytes),
+          classes: ua.classes(),
+          images: [],
+          name: `assets-${name}-${label}-${platform}`,
+          ...patch,
+        })
+        devices.push(device)
+        return device
+      })
+    const seed = new Device({
+      kind: KIND[platform],
+      platform,
+      server: proxy.url,
+      appId: ua.appId,
+      channel: ua.channel,
+      publicKeys: ua.publicKeys,
+      frameworkId: ua.frameworkId(platform),
+      hermesVersion: null,
+      classes: ua.classes(),
+      images: [],
+      name: `assets-${name}-seed-${platform}`,
+    })
+    devices.push(seed)
+    assertEqual((await seed.coldLaunch()).actions, ['none'], `${name}: the binary's first launch`)
+    const release = async (id: string) => (await ua.releases(platform)).find((r) => r.id === id) as Release
+    return { ua, phone, release }
+  }
+  const listed = (d: Device, name: string) => existsSync(join(d.dir, 'assets', name))
+  const stored = (d: Device, hash: string, key: string) => listed(d, `${hash}.${key.split('.').pop()?.toLowerCase()}`)
+  const readStored = (d: Device, hash: string, key: string) =>
+    readFileSync(join(d.dir, 'assets', `${hash}.${key.split('.').pop()?.toLowerCase()}`))
+  const folder = (d: Device, id: string) => existsSync(join(d.dir, 'updates', id, 'main.hbc'))
+  const placed = (d: Device, id: string) => existsSync(join(d.dir, 'updates', id, '.torq-assets.json'))
+
+  const [a, b, c, e, f] = [blob(), blob(), blob(), blob(), blob()]
+  const g = blob()
+  const img = { a: 'images/a.png', b: 'images/b.png', c: 'images/c.jpg', e: 'images/e.png', f: 'images/f.png' }
+  const shipped = (...pairs: Array<[string, Uint8Array]>) => pairs.map(([key, bytes]) => ({ key, bytes }))
+
+  // One phone follows five releases of one app.
+  const main = await app('main')
+  const first = await main.ua.publishWithAssets(platform, shipped([img.a, a], [img.b, b], [img.c, c]), {
+    message: 'e2e assets: three new files',
+  })
+  const d = await main.phone('main', await main.release(first.id))
+  await proxy.reset()
+
+  await check('three new files stage only after all verify', async () => {
+    await d.coldLaunch({ check: false })
+    const found = await d.checkForUpdate()
+    assert(found.result.status === 'ready', `result ${JSON.stringify(found.result)}`)
+    assertEqual(d.state().pending?.id, first.id, 'pending')
+    for (const [key, bytes] of [
+      [img.a, a],
+      [img.b, b],
+      [img.c, c],
+    ] as const) {
+      const hash = first.hashes[key] as string
+      assert(Buffer.from(readStored(d, hash, key)).equals(bytes), `${key} is stored, byte for byte`)
+      assertEqual(await proxy.count(hash), 1, `${key} downloaded once`)
+    }
+    assertEqual(await proxy.count(first.listSha256), 1, 'the list downloaded once')
+    assert(listed(d, `${first.listSha256}.json`), 'the list is in the asset store')
+    assert(folder(d, first.id) && placed(d, first.id), 'the release folder holds its bundle and placement record')
+    assertEqual(d.installReport()?.install, { outcome: 'staged' }, 'install report')
+    assertEqual(
+      readdirSync(join(d.dir, 'assets')).filter((n) => n.startsWith('.tmp-')),
+      [],
+      'no temporary file is left',
+    )
+  })
+
+  await check('a second release sharing two files downloads one file', async () => {
+    assertEqual((await d.coldLaunch({ check: false })).ran, first.id, 'the first release runs')
+    const second = await main.ua.publishWithAssets(platform, shipped([img.a, a], [img.b, b], [img.e, e]), {
+      message: 'e2e assets: shares two files',
+    })
+    await proxy.reset()
+    const found = await d.checkForUpdate()
+    assert(found.result.status === 'ready', `result ${JSON.stringify(found.result)}`)
+    assertEqual(d.state().pending?.id, second.id, 'pending')
+    const hashes = second.hashes
+    assertEqual(
+      [
+        await proxy.count(hashes[img.a] as string),
+        await proxy.count(hashes[img.b] as string),
+        await proxy.count(hashes[img.e] as string),
+      ],
+      [0, 0, 1],
+      'only the new file downloaded',
+    )
+    assertEqual(await proxy.count(second.listSha256), 1, 'its list downloaded')
+    assert(stored(d, hashes[img.e] as string, img.e), 'the new file is stored')
+  })
+
+  await check('a release that changes no asset downloads no list and no file', async () => {
+    const files = shipped([img.a, a], [img.b, b], [img.e, e])
+    await d.coldLaunch({ check: false })
+    const third = await main.ua.publishWithAssets(platform, files, { message: 'e2e assets: same files' })
+    const release = await main.release(third.id)
+    await proxy.reset()
+    const found = await d.checkForUpdate()
+    assert(found.result.status === 'ready', `result ${JSON.stringify(found.result)}`)
+    assertEqual(d.state().pending?.id, third.id, 'pending')
+    assertEqual(await proxy.all(), { [release.bundleSha256]: 1 }, 'only the bundle downloaded')
+  })
+
+  const fourth = async (files: Array<{ key: string; bytes: Uint8Array }>, message: string) => {
+    await d.coldLaunch({ check: false })
+    return main.ua.publishWithAssets(platform, files, { message })
+  }
+  const base = shipped([img.a, a], [img.b, b], [img.e, e])
+  let tampered: Awaited<ReturnType<typeof fourth>>
+
+  await check('a damaged file answers hash after one retry, and downloads only that file 25 hours later', async () => {
+    tampered = await fourth([...base, { key: img.f, bytes: f }], 'e2e assets: a damaged file')
+    const fHash = tampered.hashes[img.f] as string
+    d.tamper = [fHash]
+    await proxy.reset()
+    const found = await d.checkForUpdate()
+    assertEqual(found.result, { status: 'error', reason: 'failed', detail: 'assets:hash' }, 'result')
+    assertEqual(await proxy.count(fHash), 2, 'downloaded twice: one retry')
+    assertEqual(d.installReport()?.install, { outcome: 'failed', step: 'verify', code: 'hash' }, 'install report')
+    const s = d.state()
+    assertEqual([s.pending?.id === tampered.id, s.rejected.some((r) => r.id === tampered.id)], [false, true], 'state')
+    assert(!folder(d, tampered.id), 'nothing was staged')
+    assert(!stored(d, fHash, img.f), 'the damaged file never reached its final name')
+    // 25 hours later on the phone's one clock, with the damage gone.
+    d.nowMs += 25 * HOUR
+    d.tamper = []
+    await proxy.reset()
+    assertEqual(await d.foreground(), ['update'], 'offered again after 24 hours')
+    assertEqual(d.state().pending?.id, tampered.id, 'staged')
+    assertEqual(await proxy.count(fHash), 1, 'the file downloaded once')
+    assertEqual(await proxy.count(tampered.listSha256), 0, 'the list was not downloaded again')
+    for (const key of [img.a, img.b, img.e])
+      assertEqual(await proxy.count(tampered.hashes[key] as string), 0, `${key} kept`)
+    assert(Buffer.from(readStored(d, fHash, img.f)).equals(f), 'the file is stored, byte for byte')
+  })
+
+  await check('a file the server does not have skips the release for 24 hours', async () => {
+    await d.coldLaunch({ check: false })
+    const missing = await main.ua.publishWithAssets(platform, [...base, ...shipped([img.f, f], ['images/g.png', g])], {
+      message: 'e2e assets: a file the server lacks',
+    })
+    const gHash = missing.hashes['images/g.png'] as string
+    await proxy.missing([gHash])
+    await proxy.reset()
+    const found = await d.checkForUpdate()
+    assertEqual(found.result, { status: 'error', reason: 'network' }, 'result')
+    // The proxy answers the 404, so it sees every request the store makes for the file.
+    assertEqual(await proxy.count(gHash), 1, 'one request and no retry for a 404')
+    assertEqual(d.installReport()?.install, { outcome: 'failed', step: 'download', code: 'server' }, 'install report')
+    const s = d.state()
+    assertEqual(
+      [s.pending, s.rejected.some((r) => r.id === missing.id), s.failed.includes(missing.id)],
+      [null, true, false],
+      'rejected, not failed',
+    )
+    d.nowMs += HOUR
+    await proxy.reset()
+    assertEqual(await d.foreground(), ['none'], 'not offered again within 24 hours')
+    assertEqual(await proxy.all(), {}, 'nothing downloaded')
+    d.nowMs += 24 * HOUR
+    await proxy.missing([])
+    assertEqual(await d.foreground(), ['update'], 'offered again after 24 hours')
+    assertEqual(d.state().pending?.id, missing.id, 'staged')
+    assertEqual(await proxy.count(gHash), 1, 'the file downloaded once')
+  })
+
+  await check('a binary whose JavaScript hides fetchAssets is refused incompatible by stageUpdate', async () => {
+    const id = (await main.ua.releases(platform))[0]!.id
+    const release = await main.release(id)
+    const old = await main.phone('old', release, { noFetchAssets: true })
+    await old.coldLaunch({ check: false })
+    await proxy.reset()
+    const found = await old.checkForUpdate()
+    assertEqual(found.result, { status: 'error', reason: 'failed', detail: 'staging:incompatible' }, 'result')
+    assertEqual(old.installReport()?.install, { outcome: 'failed', step: 'verify', code: 'incompatible' }, 'report')
+    assert(old.state().failed.includes(id), 'the release is marked failed')
+    assert(!existsSync(join(old.dir, 'assets')) || readdirSync(join(old.dir, 'assets')).length === 0, 'no file stored')
+    assertEqual(await proxy.all(), { [release.bundleSha256]: 1 }, 'only the bundle was downloaded')
+  })
+
+  // Three healthy releases, a clock 25 hours on, and the first release's files go.
+  const aging = await app('aging')
+  const one = await aging.ua.publishWithAssets(platform, shipped(['a/one.png', blob()], ['a/two.png', blob()]), {})
+  const p = await aging.phone('aging', await aging.release(one.id))
+  const step = async (release: { id: string }) => {
+    await p.coldLaunch({ check: false })
+    const found = await p.checkForUpdate()
+    assert(found.result.status === 'ready', `result ${JSON.stringify(found.result)}`)
+    assertEqual(p.state().pending?.id, release.id, 'pending')
+  }
+
+  let two!: typeof one
+  await check('after a third healthy release 25 hours on, the first release files are gone', async () => {
+    await step(one)
+    two = await aging.ua.publishWithAssets(platform, shipped(['b/one.png', blob()]), {})
+    assertEqual((await p.coldLaunch({ check: false })).ran, one.id, 'first release runs')
+    await step(two)
+    const three = await aging.ua.publishWithAssets(platform, shipped(['c/one.png', blob()]), {})
+    assertEqual((await p.coldLaunch({ check: false })).ran, two.id, 'second release runs')
+    await step(three)
+    const everyFile = (r: typeof one) => Object.values(r.hashes)
+    for (const hash of [...everyFile(one), one.listSha256]) {
+      const name = readdirSync(join(p.dir, 'assets')).find((n) => n.startsWith(hash))
+      assert(name !== undefined, 'the first release files are stored before the clock moves')
+    }
+    // Now the first release names nothing, but its files are not 24 hours old: its folder goes, its files stay.
+    assertEqual((await p.coldLaunch({ check: false })).ran, three.id, 'third release runs')
+    assert(!folder(p, one.id), 'its folder is gone')
+    const young = readdirSync(join(p.dir, 'assets'))
+    for (const hash of [...everyFile(one), one.listSha256])
+      assert(
+        young.some((n) => n.startsWith(hash)),
+        `the first release's ${hash.slice(0, 8)} stays until 24 hours have passed`,
+      )
+    p.nowMs += 25 * HOUR
+    await p.coldLaunch({ check: false })
+    const left = readdirSync(join(p.dir, 'assets'))
+    for (const hash of [...everyFile(one), one.listSha256]) {
+      assert(!left.some((n) => n.startsWith(hash)), `the first release's ${hash.slice(0, 8)} is gone`)
+    }
+    for (const r of [two, three]) {
+      for (const hash of [...everyFile(r), r.listSha256])
+        assert(
+          left.some((n) => n.startsWith(hash)),
+          'a kept release keeps its files',
+        )
+    }
+    assert(!folder(p, one.id), 'its folder is gone')
+    assert(folder(p, two.id) && folder(p, three.id), 'previous and current stay')
+  })
+
+  await check('offering previous again after a disable stages it again, with nothing to download', async () => {
+    await p.coldLaunch({ check: false })
+    await aging.ua.rollbackPlain(platform)
+    await proxy.reset()
+    assertEqual(await p.foreground(), ['update'], 'the previous release is offered')
+    assertEqual(p.state().pending?.id, two.id, 'and staged again')
+    const release = await aging.release(two.id)
+    assertEqual(await proxy.all(), { [release.bundleSha256]: 1 }, 'only its bundle downloaded')
+    assert(folder(p, two.id) && placed(p, two.id), 'its folder and record are whole')
+    assertEqual((await p.coldLaunch({ check: false })).ran, two.id, 'it runs')
+  })
+
+  // A rollBackToEmbedded answer clears `current` while an update still runs: that update keeps its files.
+  const keep = await app('keep')
+  const early = await keep.ua.publishWithAssets(platform, shipped(['k/early.png', blob()]), {})
+  const q = await keep.phone('keep', await keep.release(early.id))
+
+  await check('a rollBackToEmbedded while an update runs keeps its files', async () => {
+    await q.coldLaunch({ check: false })
+    assert((await q.checkForUpdate()).result.status === 'ready', 'early staged')
+    assertEqual((await q.coldLaunch({ check: false })).ran, early.id, 'early runs')
+    const late = await keep.ua.publishWithAssets(platform, shipped(['k/late.png', blob()]), {})
+    assert((await q.checkForUpdate()).result.status === 'ready', 'late staged')
+    // The next process runs `late`; its health window is still open.
+    assertEqual((await q.coldLaunch({ check: false, healthy: false })).ran, late.id, 'late runs')
+    await keep.ua.rollbackEmbedded(platform)
+    assertEqual(await q.foreground(), ['rollBackToEmbedded'], 'answer')
+    const s = q.state()
+    assertEqual([s.current, s.previous, s.pending], [null, null, null], 'native is on the embedded bundle')
+    q.nowMs += 25 * HOUR
+    q.advanceHealthWindow()
+    const left = readdirSync(join(q.dir, 'assets'))
+    for (const hash of [...Object.values(late.hashes), late.listSha256])
+      assert(
+        left.some((n) => n.startsWith(hash)),
+        'the running update keeps its files',
+      )
+    assert(folder(q, late.id) && placed(q, late.id), 'and its folder')
+    for (const hash of [...Object.values(early.hashes), early.listSha256])
+      assert(!left.some((n) => n.startsWith(hash)), 'the earlier release, kept by nothing, lost its files')
   })
   setCheckPrefix('')
 }
@@ -2931,6 +3240,8 @@ async function main(): Promise<void> {
   // The tracked results are the Workers' run. Another target has other check names.
   if (updateResults && TARGET !== 'cloudflare')
     throw new Error('--update-results records the cloudflare target; run it without --target')
+  if (updateResults && only !== undefined)
+    throw new Error('--update-results records the whole run; run it without --only')
   await mkdir(LOGS, { recursive: true })
   const started = Date.now()
   console.log(`torq e2e. work dir ${WORK}`)
@@ -2958,31 +3269,37 @@ async function main(): Promise<void> {
   let stability = ''
   try {
     setCheckPrefix('')
-    await serverBasics()
-    if (source.kind === 'app') {
-      console.log(`NitroUI app: ${source.how} at ${source.root}`)
-      await initTorq(source.root, server)
-      world = await CliWorld.create(server, source.root)
+    if (only === 'assets') {
+      for (const platform of PLATFORMS) await assetsScenario(platform)
     } else {
-      console.log(`NOTE: ${source.reason}`)
-      world = await SyntheticWorld.create(server)
-    }
-    for (const platform of PLATFORMS) await platformFlow(platform)
-    for (const platform of PLATFORMS) await reactNativeScenario(platform)
-    if (world instanceof CliWorld) await rotationScenario(world)
-    await errorLimitCheck()
-    await verifyMatrix()
-    if (world instanceof CliWorld && source.kind === 'app') {
-      await cliExtras(world, source.how)
-      stability = await measureFrameworkStability(source.root, source.how)
-    } else {
-      console.log(
-        '\nSKIPPED: torq CLI extras and framework-id stability (no NitroUI app; set TORQ_E2E_APP or unset CI)',
-      )
+      await serverBasics()
+      if (source.kind === 'app') {
+        console.log(`NitroUI app: ${source.how} at ${source.root}`)
+        await initTorq(source.root, server)
+        world = await CliWorld.create(server, source.root)
+      } else {
+        console.log(`NOTE: ${source.reason}`)
+        world = await SyntheticWorld.create(server)
+      }
+      for (const platform of PLATFORMS) await platformFlow(platform)
+      for (const platform of PLATFORMS) await reactNativeScenario(platform)
+      for (const platform of PLATFORMS) await assetsScenario(platform)
+      if (world instanceof CliWorld) await rotationScenario(world)
+      await errorLimitCheck()
+      await verifyMatrix()
+      if (world instanceof CliWorld && source.kind === 'app') {
+        await cliExtras(world, source.how)
+        stability = await measureFrameworkStability(source.root, source.how)
+      } else {
+        console.log(
+          '\nSKIPPED: torq CLI extras and framework-id stability (no NitroUI app; set TORQ_E2E_APP or unset CI)',
+        )
+      }
     }
   } finally {
     for (const device of devices) device.stop()
     for (const bridge of bridges) bridge.stop()
+    for (const proxy of proxies) proxy.stop()
     await server.stop()
     await sleep(300)
   }

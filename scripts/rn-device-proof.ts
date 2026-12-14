@@ -1,7 +1,7 @@
 /**
  * Builds the React Native device proof (react-native.md, section 12) and prints the steps to run it by hand.
  *
- *   bun scripts/rn-device-proof.ts --platform ios|android [--work <dir>] [--port <n>] [--rebuild] [--abi <abi>]
+ *   bun scripts/rn-device-proof.ts --platform ios|android [--work <dir>] [--port <n>] [--rebuild] [--abi <abi>] [--assets]
  *
  * It builds the proof app: the React Native 0.89 community template with the packed `react-native-torq` and `torq-cli`,
  * a legacy native module of its own, `CrashNow` (it aborts the process; React Native 0.89 loads it through its interop
@@ -17,15 +17,22 @@
  * is made new each time, so the app is certified and registered again. `--rebuild` starts from the template.
  * `proof.env` in the work folder holds the admin token of the local server; the steps `source` it, nothing prints it.
  *
+ * With `--assets` (update-assets.md, UA PR 7) the proof app is a different one: it shows an image from its own
+ * `assets/proof.png` and loads a font with `expo-font`'s `useFonts`, so it carries `expo` and `expo-font` (added with
+ * `install-expo-modules`). The script builds it in Release, registers the build and publishes two stopped updates:
+ * `assets-same`, which changes no file, and `assets-changed`, which changes the image and adds the `Display` font. It
+ * prints the relaunch and screenshot steps and keeps the server running; it does not drive a device.
+ *
  * The iOS path needs Xcode, CocoaPods and a Ruby with `bundle` (put a newer Ruby first on `PATH`). The Android path
  * needs JDK 17 and the Android SDK, and builds a Release APK for one ABI (`arm64-v8a`, which an emulator on an Apple
  * silicon Mac runs; pass `--abi x86_64` for an Intel one).
  */
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { deflateSync } from 'node:zlib'
 import type { TorqConfig } from '../packages/torq-cli/src/config'
 import { androidManifestBlock, infoPlistBlock, rnCheckPhaseScript } from '../packages/torq-cli/src/native-blocks'
 
@@ -37,10 +44,21 @@ const { values } = parseArgs({
     port: { type: 'string', default: '8799' },
     abi: { type: 'string', default: 'arm64-v8a' },
     rebuild: { type: 'boolean' },
+    assets: { type: 'boolean' },
+    help: { type: 'boolean' },
   },
 })
+if (values.help) {
+  console.log(
+    'bun scripts/rn-device-proof.ts --platform ios|android [--work <dir>] [--port <n>] [--rebuild] [--abi <abi>] [--assets]\n' +
+      '  --assets   (iOS) build the assets proof app and publish an update that changes no file and one that changes an image and adds a font',
+  )
+  process.exit(0)
+}
 const PLATFORM = values.platform
 if (PLATFORM !== 'ios' && PLATFORM !== 'android') throw new Error('--platform must be ios or android')
+const ASSETS = values.assets === true
+if (ASSETS && PLATFORM !== 'ios') throw new Error('--assets is run on iOS: pass --platform ios')
 const PORT = Number(values.port)
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) throw new Error('--port must be a port from 1024 to 65535')
 const WORK = resolve(values.work ?? join(tmpdir(), `torq-rn-proof-${PLATFORM}`))
@@ -57,6 +75,9 @@ const SERVER_URL = `http://127.0.0.1:${PORT}`
 const APPLICATION_ID = 'com.helloworld'
 const BUNDLE_ID = 'org.reactjs.native.example.HelloWorld'
 const VARIANTS = ['ok', 'throw-on-render', 'crash-on-load', 'throw-at-3s', 'reject-at-start', 'throw-in-task'] as const
+const ASSET_VARIANTS = ['assets-same', 'assets-changed'] as const
+/** A font whose face nobody mistakes for the system one. It is copied into the proof app and never committed. */
+const FONT_SOURCE = '/System/Library/Fonts/Supplemental/Chalkduster.ttf'
 let step = 0
 
 async function sh(
@@ -165,6 +186,98 @@ const styles = StyleSheet.create({
   line: { fontSize: 15 },
 })
 `
+
+/**
+ * The `--assets` proof app: an image from the app's own folder, a font from \`useFonts\`, the running update id and the
+ * install report. \`proof-fonts.ts\` is rewritten per publish: it names no font in the build and the \`Display\` font in
+ * \`assets-changed\`.
+ */
+const ASSETS_APP_TSX = `import React from 'react'
+import { Image, StyleSheet, Text, View } from 'react-native'
+import { useFonts } from 'expo-font'
+import { Torq, TorqProvider } from 'react-native-torq'
+import { behavior } from './proof-behavior'
+import { fonts } from './proof-fonts'
+
+function Screen() {
+  const [loaded] = useFonts(fonts)
+  const report = Torq.getLastInstallReport()
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>Torq assets proof: {behavior}</Text>
+      <Text testID="update-id" style={styles.line}>
+        __torqUpdateId: {String(globalThis.__torqUpdateId ?? 'embedded')}
+      </Text>
+      <Image source={require('./assets/proof.png')} style={styles.image} />
+      <Text style={[styles.display, loaded && 'Display' in fonts ? { fontFamily: 'Display' } : null]}>
+        Set in Display
+      </Text>
+      <Text style={styles.line}>install: {JSON.stringify(report?.install ?? null)}</Text>
+    </View>
+  )
+}
+
+export default function App() {
+  return (
+    <TorqProvider>
+      <Screen />
+    </TorqProvider>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
+  title: { fontSize: 20, fontWeight: '600' },
+  line: { fontSize: 14 },
+  image: { width: 160, height: 160 },
+  display: { fontSize: 34 },
+})
+`
+
+/** A solid PNG of one colour, for the proof's image: the update changes its bytes and so its colour. */
+function png(width: number, height: number, [red, green, blue]: [number, number, number]): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    return c >>> 0
+  })
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff
+    for (const byte of bytes) c = (crcTable[(c ^ byte) & 0xff] as number) ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc(body), body.length + 4)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2, 0, 0, 0], 8)
+  const row = Buffer.concat([
+    Buffer.from([0]),
+    Buffer.from(Array.from({ length: width }, () => [red, green, blue]).flat()),
+  ])
+  const raw = Buffer.concat(Array.from({ length: height }, () => row))
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const writeFonts = (named: boolean) =>
+  writeFile(
+    join(APP, 'proof-fonts.ts'),
+    named
+      ? `// Rewritten by scripts/rn-device-proof.ts before each build and publish.\nexport const fonts = { Display: require('./assets/Display.ttf') }\n`
+      : `// Rewritten by scripts/rn-device-proof.ts before each build and publish.\nexport const fonts: Record<string, never> = {}\n`,
+  )
 
 const CRASH_NOW_M = `#import <React/RCTBridgeModule.h>
 
@@ -293,7 +406,20 @@ async function createApp(): Promise<void> {
   )
 
   // The proof's JavaScript. `react-native-torq` is first in \`index.js\`, so its error capture is in place before the app runs.
-  await writeFile(join(APP, 'App.tsx'), APP_TSX)
+  if (ASSETS) {
+    // `useFonts` is expo-font's, so the bare app gets the Expo modules (SDK 59 pairs with React Native 0.89).
+    // install-expo-modules 0.18.3 refuses React Native 0.89 (it knows no SDK 59); 0.19.0 installs it.
+    await sh(
+      'npm install expo and expo-font',
+      ['npm', 'install', '--no-audit', '--no-fund', 'expo@~59.0.0', 'expo-font@~59.0.0'],
+      { cwd: APP },
+    )
+    await sh('install-expo-modules', ['npx', '--yes', 'install-expo-modules@0.19.0', '--non-interactive'], { cwd: APP })
+    await mkdir(join(APP, 'assets'), { recursive: true })
+    await writeFile(join(APP, 'assets/proof.png'), png(160, 160, [200, 40, 40]))
+    await writeFonts(false)
+  }
+  await writeFile(join(APP, 'App.tsx'), ASSETS ? ASSETS_APP_TSX : APP_TSX)
   await writeBehavior('embedded')
   await edit(join(APP, 'index.js'), (text) => `import 'react-native-torq';\n${text}`)
 
@@ -327,7 +453,10 @@ async function buildIos(config: TorqConfig, keys: string[], env: Record<string, 
     const end = text.lastIndexOf('</dict>')
     return `${text.slice(0, end)}${block}\n${text.slice(end)}`
   })
-  await edit(join(ios, 'HelloWorld/SceneDelegate.swift'), (text) =>
+  // install-expo-modules (`--assets`) moves `bundleURL()` from the scene delegate to the app delegate's
+  // `ReactNativeDelegate`, with the same Release line.
+  const delegate = ASSETS ? 'AppDelegate.swift' : 'SceneDelegate.swift'
+  await edit(join(ios, 'HelloWorld', delegate), (text) =>
     text
       .replace('import React\n', 'import React\nimport ReactNativeTorqLoader\n')
       .replace(
@@ -452,6 +581,7 @@ interface Published {
 /** Registers the build, then publishes each variant stopped. The first run's embedded bundle is what `register` compares. */
 async function publishVariants(env: Record<string, string>, product: string): Promise<Published[]> {
   await writeBehavior('embedded')
+  if (ASSETS) await assetState('embedded')
   const register = async (extra: string[]) =>
     sh(
       `torq binaries register${extra.length > 0 ? ' (parity skipped)' : ''}`,
@@ -466,8 +596,9 @@ async function publishVariants(env: Record<string, string>, product: string): Pr
     await register(['--skip-bundle-parity'])
   })
   const published: Published[] = []
-  for (const name of VARIANTS) {
+  for (const name of ASSETS ? ASSET_VARIANTS : VARIANTS) {
     await writeBehavior(name)
+    if (ASSETS) await assetState(name === 'assets-changed' ? 'changed' : 'embedded')
     const out = await sh(
       `torq publish ${name}`,
       [torqBin, 'publish', '--platform', PLATFORM as string, '--stopped', '--message', `proof: ${name}`],
@@ -478,7 +609,20 @@ async function publishVariants(env: Record<string, string>, product: string): Pr
     published.push({ name, id: found[2], label: found[1] ? `v${found[1]}` : found[2] })
   }
   await writeBehavior('embedded')
+  if (ASSETS) await assetState('embedded')
   return published
+}
+
+/** The proof app's files: the build's (a red image, no font) or `assets-changed` (a blue image and the Display font). */
+async function assetState(which: 'embedded' | 'changed'): Promise<void> {
+  await writeFile(join(APP, 'assets/proof.png'), png(160, 160, which === 'changed' ? [40, 60, 200] : [200, 40, 40]))
+  if (which === 'changed') {
+    assert(existsSync(FONT_SOURCE), `${FONT_SOURCE} exists (the proof loads a system font)`)
+    await copyFile(FONT_SOURCE, join(APP, 'assets/Display.ttf'))
+  } else {
+    await rm(join(APP, 'assets/Display.ttf'), { force: true })
+  }
+  await writeFonts(which === 'changed')
 }
 
 function steps(published: Published[], product: string): string[] {
@@ -492,6 +636,44 @@ function steps(published: Published[], product: string): string[] {
   const events = (name: string) => `${torq} insights --platform ${PLATFORM} --release ${rel(name).label}`
   const out: string[] = []
   const say = (...lines: string[]) => out.push(...lines)
+  if (ASSETS) {
+    say(
+      'Releases (both stopped; each step turns one on):',
+      ...published.map((p) => `  ${p.label.padEnd(5)} ${p.id}  ${p.name}`),
+      '',
+      'Every command below is run in a shell of your own. `source proof.env` sets TORQ_ADMIN_TOKEN; nothing prints it.',
+      '',
+      `iOS Simulator, one Release run. Product: ${product}`,
+      '  Setup: pick one simulator you own, then',
+      `    xcrun simctl install <udid> ${product}`,
+      `    xcrun simctl launch <udid> ${BUNDLE_ID}`,
+      `    xcrun simctl terminate <udid> ${BUNDLE_ID}    # to end a launch`,
+      '    xcrun simctl io <udid> screenshot <file>.png    # a screenshot, for each check below',
+      '',
+      '  1. The embedded bundle\'s image shows. Launch the app: a red square, "__torqUpdateId: embedded", "install: null".',
+      '',
+      '  2. An update that changes no asset still shows the same image (the resolver).',
+      `       ${enable('assets-same')}`,
+      '     Launch the app (it stages the update), terminate it, launch it again: "__torqUpdateId" is the update id of',
+      `     ${rel('assets-same').id}, the red square still shows, and the last line reads install: {"outcome":"staged"}.`,
+      `       ${disable('assets-same')}`,
+      '',
+      '  3. An update with a changed image and a new `useFonts` font shows both, read from torq/assets/.',
+      `       ${enable('assets-changed')}`,
+      '     Launch, terminate, launch: the update id is that of ' +
+        rel('assets-changed').id +
+        ', the square is blue and',
+      '     "Set in Display" is set in Chalkduster. The files are in the app\'s data folder:',
+      `       find "$(xcrun simctl get_app_container <udid> ${BUNDLE_ID} data)" -path '*torq/assets/*'`,
+      '     The last line reads install: {"outcome":"staged"} (Torq.getLastInstallReport()).',
+      `       ${events('assets-changed')}`,
+      `       ${disable('assets-changed')}`,
+      '',
+      `Left for the record: \`${torq} releases --platform ${PLATFORM}\` lists the releases; Ctrl-C in this terminal stops the local server.`,
+      'This run is "simulator, not a phone"; Android is not run on a device.',
+    )
+    return out
+  }
   say(
     `Releases (all stopped; each step turns one on and, when it is done, stops it again):`,
     ...published.map((p) => `  ${p.label.padEnd(5)} ${p.id}  ${p.name}`),
@@ -597,7 +779,12 @@ let product: string
 try {
   const built = existsSync(BUILT) && !values.rebuild
   if (built) {
-    product = (JSON.parse(await readFile(BUILT, 'utf8')) as { product: string }).product
+    const record = JSON.parse(await readFile(BUILT, 'utf8')) as { product: string; assets?: boolean }
+    assert(
+      (record.assets === true) === ASSETS,
+      `the build in ${WORK} is the ${record.assets === true ? 'assets' : 'plain'} app; run with --rebuild, or give --work another folder`,
+    )
+    product = record.product
     assert(existsSync(product), `the build ${product} is still there; run with --rebuild to make it again`)
     // The server is new, so it needs the app's statement again (the build's own floor is lower, which is fine).
     await writeFile(join(APP, '.torq/server-key.pub'), `${local.serverKey}\n`)
@@ -605,7 +792,7 @@ try {
   } else {
     await createApp()
     product = await buildApp(local)
-    await writeFile(BUILT, `${JSON.stringify({ platform: PLATFORM, product }, null, 2)}\n`)
+    await writeFile(BUILT, `${JSON.stringify({ platform: PLATFORM, product, assets: ASSETS }, null, 2)}\n`)
   }
   await writeFile(ENV_FILE, `export TORQ_ADMIN_TOKEN=${local.token}\n`)
   await chmod(ENV_FILE, 0o600)
