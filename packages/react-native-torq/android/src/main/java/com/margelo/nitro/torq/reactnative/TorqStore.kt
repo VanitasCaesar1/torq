@@ -394,6 +394,7 @@ class TorqStore(internal val env: TorqEnvironment) {
       state.pending = null
     }
     state.current?.let { if (!it.confirmed && it.attempts >= 1) markFailed(it.id, "not_marked") }
+    dropMissingFiles()
     state.current?.let { current ->
       val known = state.binaryFrameworkId
       if (known != null && known != current.frameworkId) markFailed(current.id, "incompatible")
@@ -430,6 +431,22 @@ class TorqStore(internal val env: TorqEnvironment) {
   private fun queueEvent(type: String, updateId: String, reason: String? = null) {
     state.events.add(QueuedEvent(env.newUUID(), type, updateId, reason, env.today()))
     while (state.events.size > MAX_EVENTS) state.events.removeAt(0)
+  }
+
+  /**
+   * An update that has not run yet (attempts 0, or confirmed) and whose `main.hbc` is gone cannot run and did nothing
+   * wrong: fall back to the previous update, or to the embedded bundle, without a `failed` event. One that already ran
+   * and never became healthy was failed by `not_marked` before this runs.
+   */
+  private fun dropMissingFiles() {
+    fun present(id: String) = fileFor(relativeFile(id)).exists()
+    val current = state.current ?: return
+    if (present(current.id)) return
+    val previous = state.previous
+    state.current =
+      if (previous != null && present(previous.id)) CurrentBundle(previous.id, previous.frameworkId, confirmed = true, attempts = 0)
+      else null
+    state.previous = null
   }
 
   private fun markFailed(id: String, reason: String) {
