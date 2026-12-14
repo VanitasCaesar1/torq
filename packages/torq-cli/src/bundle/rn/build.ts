@@ -165,6 +165,8 @@ export interface RnBuild {
   transformers: { set: number; add: number }
   /** The bundle can send error frames: it holds the text `js_error@`. Not part of the manifest. */
   reportsFrames: boolean
+  /** The bundle holds the text `__torqAssets`, which an SDK that places update files sets. Not part of the manifest. */
+  hasAssetsMarker: boolean
   /** The command that made the bundle, for `doctor`. */
   command: RnBundleCommand
   /** The folder holding `assetsDir`; the caller removes it when it is done with the assets. */
@@ -271,6 +273,7 @@ export async function buildRnBundle(
         add: (bundle.code.match(/\.addCustomSourceTransformer\(/g) ?? []).length,
       },
       reportsFrames: bundle.code.includes('js_error@'),
+      hasAssetsMarker: bundle.code.includes('__torqAssets'),
       command,
       tmp,
     }

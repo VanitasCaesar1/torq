@@ -17,6 +17,7 @@ import {
   frameworkEntry,
   installTorqPackage,
   makeRnApp,
+  resetFakeConsole,
   RN_ID,
   startFakeConsole,
   type FakeConsole,
@@ -30,19 +31,7 @@ afterAll(() => {
   fake.stop()
   removeAll()
 })
-afterEach(() => {
-  fake.frameworks.length = 0
-  fake.rows.length = 0
-  fake.reads.length = 0
-  fake.posted.length = 0
-  fake.maps.length = 0
-  fake.lists.length = 0
-  fake.missingAsked.length = 0
-  fake.assetStatuses.length = 0
-  fake.events.length = 0
-  fake.oldParser = false
-  fake.schema = 17
-})
+afterEach(() => resetFakeConsole(fake))
 
 interface Ran {
   code: number
@@ -430,7 +419,7 @@ function bundleWith(files: Record<string, string>, code?: string) {
         await writeFile(join(assetsDir, path), text)
       }
       return {
-        code: code ?? "globalThis.__torqClient = {}\nconsole.log('app')\n",
+        code: code ?? "globalThis.__torqClient = {}\nglobalThis.__torqAssets = 1\nconsole.log('app')\n",
         map: '{"version":3,"sources":[],"names":[],"mappings":""}',
         assetsDir,
       }
@@ -450,15 +439,16 @@ describe('assets', () => {
     const [list] = fake.lists as [(typeof fake.lists)[number]]
     const parsed = JSON.parse(list.text) as { v: number; files: { key: string; from: string; size: number }[] }
     expect(parsed.files.map((f) => f.key)).toEqual(['assets/src/a.png', 'assets/src/b.png', 'drawable-mdpi/c.png'])
-    expect(parsed.files.every((f) => f.from === 'binary')).toBe(true)
+    expect(parsed.files.every((f) => f.from === 'update')).toBe(true)
     expect(parsed.files.map((f) => f.size)).toEqual([2, 3, 3])
     const manifest = parseManifest((fake.posted[0] as (typeof fake.posted)[number]).manifest)
     expect(manifest.assets).toEqual({ sha256: list.sha256, size: new TextEncoder().encode(list.text).byteLength })
     expect(await sha256Hex(new TextEncoder().encode(list.text))).toBe(list.sha256)
-    expect(fake.missingAsked).toEqual([[list.sha256]])
-    // The list is stored before the release.
-    expect(fake.events.map((e) => e.split(' ')[0])).toEqual(['list', 'release'])
-    expect(out).toContain('ios: Assets: 3 files, 8 B, all from the app binary. Uploaded the list.')
+    expect(fake.missingAsked).toHaveLength(1)
+    expect(fake.missingAsked[0]).toContain(list.sha256)
+    // The files, then the list, then the release.
+    expect(fake.events.map((e) => e.split(' ')[0])).toEqual(['file', 'file', 'file', 'list', 'release'])
+    expect(out).toContain('ios: Assets: 3 files, 8 B. Uploaded 3 files (8 B) and the list.')
   })
 
   test('no files: no assets in the manifest, no asset request, and an old server is fine', async () => {
@@ -520,7 +510,7 @@ describe('assets', () => {
       bundleWith(FILES).deps,
     )
     expect(code).toBe(0)
-    expect(out).toContain('ios: assets: 3 files, 8 B, all from the app binary')
+    expect(out).toContain('ios: assets: 3 files, 8 B; 3 ship in the update (8 B)')
     expect(out).toContain('server: takes update assets (schema 17)')
     expect(fake.lists).toEqual([])
     expect(fake.missingAsked).toEqual([])
@@ -546,15 +536,16 @@ describe('assets', () => {
     const before = [...UPLOAD_WAIT.delaysMs]
     UPLOAD_WAIT.delaysMs = [0, 0]
     try {
-      // `missing` answers, then the list PUT fails twice and the third try stores it.
-      fake.assetStatuses.push(200, 503, 503)
+      // `missing` answers, the three files are stored, then the list PUT fails twice and the third try stores it.
+      fake.assetStatuses.push(200, 200, 200, 200, 503, 503)
       const { code } = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
       expect(code).toBe(0)
       expect(fake.lists).toHaveLength(3)
       expect(fake.posted).toHaveLength(1)
       fake.lists.length = 0
       fake.posted.length = 0
-      fake.assetStatuses.push(200, 503, 503, 503)
+      fake.stored.clear()
+      fake.assetStatuses.push(200, 200, 200, 200, 503, 503, 503)
       const failed = await run(await deployedApp(), ['publish', '--platform', 'ios'], bundleWith(FILES).deps)
       expect(failed.code).toBe(1)
       expect(fake.lists).toHaveLength(3)
@@ -572,7 +563,7 @@ describe('assets', () => {
     await writeFile(join(root, 'android/app/build.gradle'), 'apply plugin: "com.facebook.react"\n')
     await mkdir(join(root, 'ios/App'), { recursive: true })
     await writeFile(join(root, 'ios/App/Info.plist'), '<dict><key>RCTUseAssetCatalog</key>\n<true/></dict>')
-    const code = `${'globalThis.__torqClient = {}'}\nx.addCustomSourceTransformer(a)\ny.addCustomSourceTransformer(b)\n`
+    const code = `${'globalThis.__torqClient = {}'}\nglobalThis.__torqAssets = 1\nx.addCustomSourceTransformer(a)\ny.addCustomSourceTransformer(b)\n`
     const { out } = await run(root, ['doctor'], bundleWith(FILES, code).deps)
     const text = out.join('\n')
     expect(text).toContain('warning: android/app/build.gradle does not apply react-native-torq')

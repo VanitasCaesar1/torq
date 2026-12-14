@@ -1107,6 +1107,10 @@ Native it checks:
 
 For both frameworks it checks whether the server takes assets (`health.schema`).
 
+`doctor` has no `--no-assets`, so for a NitroUI release two cases are warnings in `doctor` and refusals in `publish`:
+a server older than assets, and app code without `__torqAssets` (an app on `nitro-ui-torq` 0.4). Both messages name
+`--no-assets`. For React Native they are problems in both commands.
+
 ### 8. Delivery order
 
 React Native can't ship usable updates without the resolver, and the resolver needs nothing from file downloads or file

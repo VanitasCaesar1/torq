@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { generateKeyPair, parseManifest, sha256Hex, verifyManifest, type Ramp } from 'torq-protocol'
 import type { BuildDeps } from '../src/bundle/build'
 import type { IndexMap } from '../src/bundle/maps'
-import type { SplitRequest } from '../src/bundle/split'
+import type { SplitFont, SplitRequest } from '../src/bundle/split'
 import { publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
 import { parseCommand } from '../src/args'
 import { UPLOAD_WAIT } from '../src/upload-retry'
@@ -51,6 +51,8 @@ const appMap = (await Bun.file(join(import.meta.dir, 'fixtures/maps/app.map.json
 const hermesMap = await Bun.file(join(import.meta.dir, 'fixtures/maps/main.hbc.map')).text()
 /** What the next split says about the map: the fixture's, or a reason there is none. */
 let splitMap: { appMap: IndexMap } | { mapError: string } = { appMap }
+/** The fonts the next split reports; none by default, so a release lists no assets. */
+const splitFonts: SplitFont[] = []
 const fakeBytecode = new Uint8Array([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f, 96, 0, 0, 0, 1, 2, 3])
 const deps: BuildDeps = {
   resolve: async () => nitro,
@@ -58,6 +60,7 @@ const deps: BuildDeps = {
     splitCalls.push(request)
     return {
       app: sampleAppCode(`NitroModules.getHybridClass("storage.MMKV"); "nitro_font_${'e'.repeat(64)}"`),
+      fonts: splitFonts,
       ...(request.captureMaps ? splitMap : {}),
     }
   },
@@ -2035,6 +2038,11 @@ describe('source maps at publish', () => {
     )
     expect(options(['publish', '--source-map=paths'])).toMatchObject({ sourceMap: 'paths', requireSourceMap: false })
     expect(options(['publish', '--require-source-map'])).toMatchObject({ requireSourceMap: true })
+  })
+
+  test('--no-assets is an option of publish, and off by default', () => {
+    expect(options(['publish', '--no-assets'])).toMatchObject({ noAssets: true })
+    expect(options(['publish'])).toMatchObject({ noAssets: false })
   })
 
   test('--dry-run and doctor build the map, print its size, and upload nothing', async () => {

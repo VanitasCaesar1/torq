@@ -1,0 +1,87 @@
+---
+title: Images and fonts in updates
+description: "What an update ships besides its bytecode: image and font files, how a device checks them, fonts that keep their name, and what asset-catalog apps and old store builds cost in requests."
+---
+
+An update can carry the images and fonts it changed. `torq publish` lists the files, uploads the ones your server does not have, and signs the list's hash into the manifest. A device downloads what its store build lacks, checks every file, and runs the update only when each file is there.
+
+This needs a server upgraded with `torq deploy` (schema 17 and later) and the `console` in `torq.json`, which stores the files. The SDK in the app must place the files: `react-native-torq` or `nitro-ui-torq` 0.5. `torq publish` stops when the JavaScript it is about to compile does not contain `__torqAssets`, the marker that SDK sets.
+
+## What ships
+
+| | Listed | Shipped in the update | Never shipped |
+| --- | --- | --- | --- |
+| React Native | Every file the bundle command wrote next to the bundle, such as `assets/src/logo.png` or `drawable-mdpi/logo.png` | Each of them | Android `.xml` files and any file over 25 MiB: they are listed as `binary`, and the device checks that its store build holds them |
+| NitroUI | Each font the app imports, as `fonts/<name>.<format>` | Each font | Images (see [below](#nitroui-images-not-yet)) |
+
+A React Native release lists every file, because only the device knows which ones its store build already holds. A file the store build holds is read from the build; a file it lacks is downloaded. A release that changes no file has the same list as the release before it, and a device that has that list downloads nothing.
+
+The bundle itself is not a listed file. It travels as it always did.
+
+## The list, and how a device checks files
+
+The list is a small stored object with one entry per file: its path, SHA-256, size and where it comes from, `update` or `binary`. The signed manifest names the list by its hash in `assets`, so the signature covers every file.
+
+Before it downloads the bundle, a device downloads the list, then each `update` file its store build and its asset store lack, four at a time. Each file goes to a temporary file, is hashed as it is written, and is renamed only when its size and SHA-256 match. A file that fails its hash is downloaded once more; a second failure is a `hash` failure in [`torq insights`](/docs/insights). A release whose file the server does not have is refused, and a phone with less free space than the download plus 20 MiB downloads nothing. How the asset store is laid out and cleaned is in [How it works](/docs/how-it-works#files-in-an-update).
+
+## What publish checks
+
+Before anything is uploaded or signed, `torq publish` exits 1 when:
+
+- the server is older than assets;
+- a file's path breaks the key rule, and the message names the file;
+- the list has more than 10,000 files;
+- the release ships more than 100 MiB of distinct files (the same content under two paths counts once): `This release ships 140 MiB of assets; the limit is 100 MiB. Move some files into the store build.`;
+- `torq.json` has no `console`;
+- the JavaScript does not contain `__torqAssets`: update `react-native-torq`, or update `nitro-ui-torq` to 0.5.
+
+It warns, and goes on, when a file is over 25 MiB (it is listed as `binary`), when a NitroUI release ships more than 4 MiB of fonts, and when the release may use up the Workers Free plan's day (see [The cost](#the-cost)). `torq publish --dry-run` and `torq doctor` run the same checks and upload nothing.
+
+The report is one line per platform: `ios: Assets: 214 files, 3.1 MB. Uploaded 6 files (412 KB) and the list; 208 files already stored.` A file already on your server from an earlier release is not sent again. The counts are listed files, so two paths with the same bytes count twice; the sizes are bytes. A NitroUI font over 25 MiB, or an empty file, stops the publish before anything is uploaded.
+
+## Fonts that keep their name
+
+A changed font file ships like any other file. Two things decide whether the new glyphs show.
+
+**React Native with `expo-font`.** Say the app loads `Inter.ttf` with `useFonts({ Inter: require('./Inter.ttf') })`, the designer fixes a glyph, and the new file keeps the PostScript name `Inter-Regular`. After the next cold start the new glyph shows on both platforms. If the app applies the update with an in-process reload, the old font stays until the next cold start, because `expo-font` skips a family it has already loaded in this process.
+
+**A font the store build also embeds.** If the binary embeds the same font (`UIAppFonts` in `Info.plist`, or the `expo-font` config plugin), iOS keeps serving the embedded one: CoreText refuses a second font with the same PostScript name. Rename the font, or load it under a new family name, so the update's file is the one the app uses.
+
+**NitroUI.** A changed font gets a new content name (`nitro_font_<sha256>`), so a font never keeps its name. The manifest's `requires.fonts` names it and the list ships `fonts/nitro_font_<sha256>.otf`. A device on `nitro-ui-torq` 0.5 downloads and verifies the file, and registers it before the first screen draws. NitroUI does not register fonts with the system, so the PostScript name does not matter. A device on `nitro-ui-torq` 0.4 refuses the update as `incompatible` and stays on its release.
+
+Fonts are read from flash on the main thread before the first render. A NitroUI release that ships more than 4 MiB of fonts prints a warning, because those reads then take a few milliseconds.
+
+## The cost
+
+Every device makes the [4 requests](/docs/self-hosting-and-costs) any release costs. A release with files adds:
+
+- 1 for the list, or none when the device already holds it;
+- 1 for each file the device needs;
+- 1 more for each file that fails its hash and is downloaded again.
+
+| Case | Requests on top of the 4 |
+| --- | --- |
+| A release that changes no file, on a device that has the last list | 0 |
+| Six changed files | 7 |
+| A new install of an old store build that is 180 files behind | 181 |
+| An iOS app with `RCTUseAssetCatalog` and 600 catalog images, on the first release that ships files | about 601 |
+
+An iOS app with `RCTUseAssetCatalog` keeps its images in an asset catalog, not as files in the app, so a device cannot tell which listed images its build holds. It downloads every image once, on the first release that ships files, and `torq doctor` says so. An Android build without the [asset index](/docs/react-native#android-asset-index) holds no listed file but `.xml`, so it downloads the rest the same way. The same goes for a new install of an old store build.
+
+On the Workers Free plan (100,000 requests a day) a release day with six changed files costs about 11 requests per device, so about 9,100 devices. `torq publish` estimates this: it takes yesterday's active devices on the platform and channel, and the files the newest release did not already ship, and when the product is above 50,000 requests it prints, for example:
+
+```text
+ios: warning: 12,000 iOS devices were active yesterday. Each makes at least 11 requests for this release (4 for every release, 7 for its assets): at least 132,000 on its first day, before other apps, channels and platforms on this account. The Workers Free plan allows 100,000 a day; above that, devices keep their current release until 00:00 UTC. Workers Paid lifts the limit.
+```
+
+The number is a lower bound. Other apps, channels and platforms on the account, devices on older releases and new installs add to it. When a release ships more than 50 files, the CLI also prints how many requests a device that holds none of them makes, such as 215 for 210 files.
+
+## `--no-assets`
+
+`torq publish --no-assets` is for NitroUI. It names no list, so a device requires every font from its store build, as in 0.4. Use it against a server that predates assets, or when you want the fonts to stay in the store build. React Native refuses the flag: its release always lists its files, because the resolver needs the list to tell store files from shipped ones.
+
+A NitroUI app that imports fonts needs two things to ship them: a server on schema 17 or later (`torq deploy`) and a store build with `nitro-ui-torq` 0.5, whose JavaScript holds `__torqAssets`. Until both are in place, `torq publish` stops with a message that names `--no-assets`, and the release in hand goes out with `--no-assets` and the fonts from the store build, as in 0.4. `torq doctor` has no such flag, so it prints a warning, not a problem, for these two cases.
+
+## NitroUI images, not yet
+
+A NitroUI update ships fonts only. A new image still needs a store build, and a device refuses an update that requires an image its build lacks. See [Limitations](/docs/limitations).

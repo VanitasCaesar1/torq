@@ -6,7 +6,7 @@ description: "What Torq does not do, and what can stop an update from reaching a
 ## Scope
 
 - **JavaScript only.** Torq does not build or submit native binaries, and it does not manage signing credentials.
-- **No new assets.** An update cannot ship images, fonts or SVGs that are not already in the binary. The device rejects an update that needs one.
+- **Files in updates.** A React Native update ships every image and font file it changed, and a NitroUI update ships fonts. A NitroUI update cannot ship a new image or SVG: the device rejects an update that needs one the binary lacks. See [Images and fonts in updates](/docs/assets).
 - **NitroUI 0.3.x.** `torq publish` refuses other versions.
 - **Cloudflare or Docker.** The server runs on your Cloudflare account or, with [Docker](/docs/self-hosting-docker), on your own host. There are no other deploy targets.
 - **Your own deployment.** There is no hosted Torq service, and one deployment serves your own apps.
@@ -19,11 +19,11 @@ description: "What Torq does not do, and what can stop an update from reaching a
 - **Framework id.** An upgrade of React or NitroUI, a changed lockfile layout, or moving the app so `node_modules` sits at a different relative path changes the id. Without the [framework pin](/docs/framework-pin), a newly used React or NitroUI export or turning the React Compiler off does too. Those fixes need a store build. `torq publish` refuses and names the id.
 - **Native modules.** A missing native class is found on the device, not at publish time.
 - **Bytecode version.** An update compiled for a different Hermes bytecode version is rejected.
-- **Images in React Native updates.** An update lists its image files, and a device refuses it as `incompatible` when its build does not hold one of them (an image added since the store build). Two kinds of app see more refusals than others: an Android build without the [asset index](/docs/react-native#android-asset-index), which can then hold only `.xml` files, and an iOS app with `RCTUseAssetCatalog` on, whose images are not files in the app. Updates do not ship files yet.
+- **Files that still need a store build.** A React Native update does not ship an Android `.xml` file or a file over 25 MiB: a device runs it only when its build holds the file, and refuses it as `incompatible` otherwise. A release ships at most 100 MiB of distinct files and lists at most 10,000, and `torq publish` stops above either. A NitroUI release can ship fonts, not images. An iOS app with `RCTUseAssetCatalog`, an Android build without the [asset index](/docs/react-native#android-asset-index) and a new install of an old store build download every file they lack once, so a release that ships many files costs each of them many requests (see [The cost](/docs/assets#the-cost)).
 - **20 releases.** Only the 20 newest live releases (enabled and not paused) for one framework id are ever served. Stop old releases.
 - **Experiments.** Two or three arms; one running experiment per app, platform, channel and framework id; a reinstall draws its arm again. See [Experiments](/docs/experiments#limits).
 - **Ramps.** One current ramp per app, platform, channel and framework id; 2 to 10 steps, a dwell of 1 hour to 7 days, and a minimum of 20 launches or more. A ramp moves only when the 15-minute checks run. See [Checks and notifications](/docs/checks-and-notifications#the-ramp-check).
-- **Cloudflare limits.** Above about 25,000 daily active devices on a release day, the free tier answers with errors until 00:00 UTC. Devices keep what they have.
+- **Cloudflare limits.** Above about 25,000 daily active devices on a release day, the free tier answers with errors until 00:00 UTC. A release that ships files costs each device more requests, and `torq publish` warns when it estimates more than half of the free plan's day. Devices keep what they have.
 
 ## Risks to know
 

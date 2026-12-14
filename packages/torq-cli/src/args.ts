@@ -93,7 +93,7 @@ export const COMMANDS = {
   },
   publish: {
     usage:
-      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--source-map paths|none] [--require-source-map] [--force] [--dry-run] [--check] [--json]',
+      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--source-map paths|none] [--require-source-map] [--no-assets] [--force] [--dry-run] [--check] [--json]',
     summary: 'Build, sign and upload an update',
     notes: [
       "In a React Native project it bundles with the command the store build runs (`react-native/scripts/bundle.js`, or `expo export:embed` for Expo) and Node 22.11 or later, then compiles with the hermesc of `hermes-compiler`. Run it with the environment of the store build (for EAS, the profile's `env`). `torq.json` `bundle` holds the settings the app changed. It refuses a bundle without `__torqClient`, an engine that differs from the installed react-native-torq, and a registered build on this fingerprint with another Hermes bytecode version. --check stops after the fingerprint and bytecode version, without bundling.",
@@ -106,6 +106,7 @@ export const COMMANDS = {
       '--stopped            store the release stopped, offered to no device, as an arm for `torq experiment start`. It takes no --rollout and needs a server upgraded with `torq deploy`',
       '--check              publish nothing; exit 0 when the code can ship as an update (a device has reported its framework id, or a build registered for the channel carries it), 10 when a platform needs a store build, 1 when the check could not answer: an error, an unreadable console, or a release older than a registered build (the ancestry guard). It needs no signing key.',
       '--json               with --check, print one JSON object instead of a line per platform. Each platform has `source` (reported, registered or null), `registeredAt`, `unlaunched` (the registered builds no device has launched), `otherFrameworkIds` (the other framework ids known for the app and platform, newest first, each with `frameworkId`, `source`, `firstSeen`, `registeredAt` and `binaryVersions`) and `experiment`: the running experiment on its framework id ({ name, arms }), or null. A running experiment is not an error: publishing is refused until it ends',
+      '--no-assets          NitroUI only: publish without an asset list, so a device reads every font from its store build, as in 0.4. Use it with a server that predates assets. A React Native release always lists its assets, and this flag is refused there',
       '--force              publish even when the framework id is neither reported nor registered (no device gets it), and when the console cannot be read. It skips the ancestry guard',
     ],
     options: {
@@ -121,6 +122,7 @@ export const COMMANDS = {
       dwell: { type: 'string' },
       'min-launches': { type: 'string' },
       'replace-ramp': { type: 'boolean' },
+      'no-assets': { type: 'boolean' },
       force: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       check: { type: 'boolean' },
