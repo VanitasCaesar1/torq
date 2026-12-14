@@ -5,6 +5,7 @@
     "client-setup",
     "react-native",
     "publishing",
+    "assets",
     "framework-pin",
     "rollouts-and-rollbacks",
     "guarded-rollouts",

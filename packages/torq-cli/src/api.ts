@@ -189,6 +189,12 @@ export class AssetsApi {
     return result.missing
   }
 
+  /** `PUT /v1/dash/assets/<sha256>`: one file. 201 when stored now, 200 when it already was. A wrong hash is a 400 `hash_mismatch`. */
+  putFile(sha256: string, bytes: Uint8Array<ArrayBuffer>): Promise<AssetPutResponse> {
+    const init = { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: bytes }
+    return callServer<AssetPutResponse>(this.console, this.token, this.doFetch, `/v1/dash/assets/${sha256}`, init)
+  }
+
   /** `PUT /v1/dash/assets/<sha256>?kind=list`: the canonical list. 201 when stored now, 200 when it already was. */
   putList(sha256: string, bytes: Uint8Array<ArrayBuffer>): Promise<AssetPutResponse> {
     const init = { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: bytes }

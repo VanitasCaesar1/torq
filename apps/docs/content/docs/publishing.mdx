@@ -30,18 +30,28 @@ In a React Native project (see [React Native and Expo](/docs/react-native)) `tor
 4. Refuses a bundle without `__torqClient`: `import 'react-native-torq'` first in the app's entry file.
 5. Compiles with the flags React Native's own build uses for the platform, plus `-g0`, and checks that the file has the bytecode version `hermesc` reported.
 6. Composes Metro's source map with hermesc's, and stores it as in step 7 above. `--source-map none` skips it.
-7. Lists the files the bundle command wrote (images and other assets) and stores the list on your console before the release exists. Each entry has the file's path, SHA-256, size and `from: "binary"`: the update ships no files yet, and a device checks that its own build already holds each one, so an update that names an image the store build lacks is refused as `incompatible`.
+7. Lists the files the bundle command wrote (images and other assets), uploads the ones your server does not have, four at a time, and then stores the list on your console, all before the release exists. Each entry has the file's path, SHA-256, size and where it comes from: `update` for a file the release ships, and `binary` for an Android `.xml` file and any file over 25 MiB, which the device must already hold in its store build. A device downloads the files its build lacks and runs the update only when each file is there. See [Images and fonts in updates](/docs/assets).
 
-The release's manifest says `"framework": "react-native"` and lists no classes, images or fonts. When the bundle command wrote files, it also has `assets`, the SHA-256 and size of the list. The CLI prints `ios: Assets: 214 files, 3.1 MB, all from the app binary. Uploaded the list.` for each platform. A release with no files has no `assets`, and nothing below applies to it.
+The release's manifest says `"framework": "react-native"` and lists no classes, images or fonts. When the bundle command wrote files, it also has `assets`, the SHA-256 and size of the list. The CLI prints `ios: Assets: 214 files, 3.1 MB. Uploaded 6 files (412 KB) and the list; 208 files already stored.` for each platform. A release with no files has no `assets`, and nothing below applies to it.
+
+A NitroUI release lists the fonts its app imports in the same way (`fonts/<name>.<format>`, always `update`); `--no-assets` leaves them out. NitroUI images do not ship.
+
+Each file and the list are retried twice on a network error, a 5xx or a 400 `hash_mismatch`. If the list's upload answers 409, a file went missing: the CLI exits 1 with the server's message and publishes nothing. A file that is already stored is not sent again, and a failed publish leaves the files it stored in place, so the next one sends only the rest.
 
 Before anything is uploaded or signed, a release with a list stops with exit code 1 when:
 
-- the server is older than assets (`torq deploy` upgrades it; schema 17 and later take them);
+- the server is older than assets (`torq deploy` upgrades it; schema 17 and later take them). A NitroUI release can publish with `--no-assets` instead;
 - a file's path breaks the key rule (letters, digits and `_ . @ + -`, no part starting with a dot, an extension of 1 to 8 characters, at most 200 characters), and the message names the file;
 - the list has more than 10,000 files;
-- `torq.json` has no `console`, which stores the list.
+- the release ships more than 100 MiB of distinct files: `This release ships 140 MiB of assets; the limit is 100 MiB. Move some files into the store build.`;
+- `torq.json` has no `console`, which stores the list;
+- the JavaScript to compile does not contain `__torqAssets`, so the app's SDK would not place the files: update `react-native-torq`, or update `nitro-ui-torq` to 0.5.
 
-`--dry-run` and `torq doctor` run the same checks and upload nothing. `doctor` also reports whether the server takes assets, whether `android/app/build.gradle` applies the [asset index](/docs/react-native#android-asset-index), whether the iOS app has `RCTUseAssetCatalog` on, and whether the bundle calls another source transformer. If the server answers 404 for an asset route, or 400 with `unknown field "assets"`, it is between versions and the CLI says `the server is being updated; try again`.
+`--no-assets` with React Native exits 1 before the build: `--no-assets is for NitroUI; a React Native release always lists its assets.`
+
+It warns, and publishes, when a file is over 25 MiB (listed as `binary`), when a NitroUI release ships more than 4 MiB of fonts, and when the release may exceed what the Workers Free plan allows on its first day. The last one multiplies yesterday's active devices by the requests each makes (4, 1 for the list and 1 for each shipped file the newest release did not ship); above 50,000 it prints the lower bound, as in [The cost](/docs/assets#the-cost). When more than 50 files ship it adds how many requests a device that holds none of them makes.
+
+`--dry-run` and `torq doctor` run the same checks, print the same warnings and upload nothing. `doctor` also reports whether the server takes assets, whether `android/app/build.gradle` applies the [asset index](/docs/react-native#android-asset-index), whether the iOS app has `RCTUseAssetCatalog` on, and whether the bundle calls another source transformer. If the server answers 404 for an asset route, or 400 with `unknown field "assets"`, it is between versions and the CLI says `the server is being updated; try again`.
 
 `torq publish --check` for React Native stops after step 2. It does not bundle, so it needs no Node and takes seconds; it reports the same exit codes as above. `torq pin` does not apply: React Native has a fingerprint instead.
 
@@ -61,6 +71,7 @@ Before anything is uploaded or signed, a release with a list stops with exit cod
 | `--critical` | Mark the release as critical in its signed manifest, so the app can tell the person to restart. See [Critical releases](#critical-releases). |
 | `--source-map paths\|none` | `paths` (the default) builds a source map for each release and stores it; `none` skips it. See [Errors and source maps](/docs/errors). |
 | `--require-source-map` | Stop before creating any release when a map is not stored. Without it, a failed map upload is kept in `.torq/maps/` and the publish goes on. |
+| `--no-assets` | NitroUI only: publish without an asset list, so a device requires every font from its store build, as in 0.4. React Native refuses it. See [Images and fonts in updates](/docs/assets#--no-assets). |
 | `--force` | Publish even if no device has reported the framework id and no build is registered for it. No device gets such a release. It also skips the [ancestry check](#old-code-and-a-registered-build), and publishes when the console cannot be read. |
 | `--dry-run` | Stop after the server check and print the id, the requirements, what the server knows of it and the size of the source map it built. With `--critical` it also prints `critical: yes`. |
 

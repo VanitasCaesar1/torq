@@ -157,7 +157,7 @@ describe('torq binaries register for React Native builds', () => {
     resolve: async () => {
       throw new Error('NitroUI was looked for in a React Native app')
     },
-    split: async () => ({ app: '' }),
+    split: async () => ({ app: '', fonts: [] }),
     compile: async () => ({ bytecode: new Uint8Array() as Uint8Array<ArrayBuffer> }),
   }
 

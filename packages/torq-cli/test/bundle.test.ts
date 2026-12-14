@@ -115,7 +115,7 @@ test('buildBundle prepends the update id banner and reads the framework id', asy
           appRoot: '/app',
           appEntry: 'src/main.tsx',
         })
-        return { app: sampleAppCode() }
+        return { app: sampleAppCode(), fonts: [] }
       },
       compile: async (_nitro, code, options) => {
         expect(options).toEqual({ sourceMap: false })
@@ -232,6 +232,17 @@ export async function splitStaticFramework(entry: string, options: object) {
   expect(result.app).toBe('app-string fake')
 })
 
+test("buildBundle gives back the split's fonts", async () => {
+  const app = { name: 'A', entry: 'src/index.tsx', reactCompiler: true, iosProject: 'ios/NitroUI.xcodeproj' }
+  const nitro = { cliDir: '', bundlerDir: '/b', hermesDir: '/h', cliVersion: '0.3.0' }
+  const fonts = [{ name: `nitro_font_${'a'.repeat(64)}`, format: 'otf', bytes: new Uint8Array([1, 2]) }]
+  const built = await buildBundle(
+    { root: '/app', app, platform: 'ios', nitro, releaseId: 'id-1', sourceMap: false },
+    { split: async () => ({ app: sampleAppCode(), fonts }), compile: async () => ({ bytecode: new Uint8Array([1]) }) },
+  )
+  expect(built.fonts).toEqual(fonts)
+})
+
 test('buildBundle composes the map and asks hermesc for its own only when the split gave one', async () => {
   const appMap = (await Bun.file(join(import.meta.dir, 'fixtures/maps/app.map.json')).json()) as IndexMap
   const hermesMap = await Bun.file(join(import.meta.dir, 'fixtures/maps/main.hbc.map')).text()
@@ -245,12 +256,12 @@ test('buildBundle composes the map and asks hermesc for its own only when the sp
   }
   const input = { root: '/app', app, platform: 'android' as const, nitro, releaseId: 'id-1', sourceMap: true }
 
-  const built = await buildBundle(input, { split: async () => ({ app: sampleAppCode(), appMap }), compile })
+  const built = await buildBundle(input, { split: async () => ({ app: sampleAppCode(), fonts: [], appMap }), compile })
   expect(built.mapError).toBeUndefined()
   expect([built.sourceMap?.[0], built.sourceMap?.[1]]).toEqual([0x1f, 0x8b])
 
   const failed = await buildBundle(input, {
-    split: async () => ({ app: sampleAppCode(), mapError: 'no map' }),
+    split: async () => ({ app: sampleAppCode(), fonts: [], mapError: 'no map' }),
     compile,
   })
   expect(failed.sourceMap).toBeUndefined()
@@ -259,7 +270,7 @@ test('buildBundle composes the map and asks hermesc for its own only when the sp
 
   const off = await buildBundle(
     { ...input, sourceMap: false },
-    { split: async () => ({ app: sampleAppCode() }), compile },
+    { split: async () => ({ app: sampleAppCode(), fonts: [] }), compile },
   )
   expect(off.sourceMap).toBeUndefined()
   expect(off.mapError).toBeUndefined()
