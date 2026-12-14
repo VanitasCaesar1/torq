@@ -45,6 +45,8 @@ class LaunchGateTests {
     val directory = Files.createTempDirectory("torq-rn-").toFile().also { directories.add(it) }
     File(directory, "updates/u1").mkdirs()
     File(directory, "updates/u1/main.hbc").writeText("x")
+    File(directory, "updates/u0").mkdirs()
+    File(directory, "updates/u0/main.hbc").writeText("x")
     val state =
       JSONObject()
         .put("v", 1)

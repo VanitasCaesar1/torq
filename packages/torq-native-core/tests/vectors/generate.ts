@@ -11,6 +11,7 @@
 // Steps: beginLaunch (counted: false for a load with no screen), countLaunch, markHealthy, reportFailure (these return
 // a boolean), and restart (a new store reads state.json, as a new process would). A step with saveFails: true runs with
 // a writeState that throws an I/O error.
+// An update id that stateFile names as current, previous or pending gets its main.hbc, unless the case lists it in omitFiles.
 // Asset cases (stage-update.json and asset-fetch.json) also take:
 //   binaryHeld ({ key: sha256 }: what the binary holds), assetFiles ({ name: base64 }: asset store files that exist before),
 //   preFiles ({ path: text }: other files under the directory before), server ({ "/v1/bundles/<sha256>": response or
@@ -89,6 +90,7 @@ interface Case {
   nowMs?: number;
   freeBytes?: number;
   files?: string[];
+  omitFiles?: string[]; // update ids the state names whose main.hbc is left out
   only?: "ios" | "android"; // the case runs on this platform only
   framework?: string;
   binaryHeld?: Record<string, string>;
@@ -166,6 +168,33 @@ const beginLaunch: Case[] = [
     (() => { const old = state(); delete old.rejected; return old; })(),
     [{ ...begin, returns: null }],
     { state: state(), loaded: null, launchRan: true }),
+  withState("a current update whose file is gone falls back to the embedded bundle, unreported and not failed",
+    state({ current: cur(1, true) }), [{ ...begin, returns: null }],
+    { state: state(), loaded: null, launchRan: true },
+    { omitFiles: [id(1)] }),
+  withState("a current update whose file is gone falls back to a previous update that has its file",
+    state({ current: cur(2, true), previous: ref(1) }), [{ ...begin, returns: file(1) }],
+    { state: state({ current: cur(1, true, 0) }), loaded: id(1), launchRan: true },
+    { omitFiles: [id(2)] }),
+  withState("a current update and a previous update with no files fall back to the embedded bundle",
+    state({ current: cur(2, false, 0), previous: ref(1), failed: [id(9)] }), [{ ...begin, returns: null }],
+    { state: state({ failed: [id(9)] }), loaded: null, launchRan: true },
+    { omitFiles: [id(1), id(2)] }),
+  withState("a promoted pending update whose file is gone is dropped, the confirmed one before it runs",
+    state({ current: cur(1, true), pending: ref(2) }), [{ ...begin, returns: file(1) }],
+    { state: state({ current: cur(1, true, 0) }), loaded: id(1), launchRan: true },
+    { omitFiles: [id(2)] }),
+  withState("an attempted, unconfirmed current whose file is gone fails (not_marked), then falls back to previous",
+    state({ current: cur(2, false, 1), previous: ref(1) }), [{ ...begin, returns: file(1) }],
+    {
+      state: state({ current: cur(1, true, 0), failed: [id(2)], events: [event(1, "failed", id(2), "not_marked")] }),
+      loaded: id(1), launchRan: true,
+    },
+    { omitFiles: [id(2)] }),
+  withState("an attempted, unconfirmed current whose file is gone and no previous: failed, embedded bundle",
+    state({ current: cur(2, false, 1) }), [{ ...begin, returns: null }],
+    { state: state({ failed: [id(2)], events: [event(1, "failed", id(2), "not_marked")] }), loaded: null, launchRan: true },
+    { omitFiles: [id(2)] }),
   withState("same binary, confirmed current: loads it, attempts unchanged",
     state({ current: cur(1, true) }), [{ ...begin, returns: file(1) }],
     { state: state({ current: cur(1, true) }), loaded: id(1), launchRan: true }),

@@ -14,7 +14,7 @@ enum TorqRuntime {
     utc.timeZone = TimeZone(identifier: "UTC")
     // NitroUI stores fonts as asset-catalog datasets.
     let hasFont: (String) -> Bool = { NSDataAsset(name: $0) != nil }
-    return TorqStore(
+    let built = TorqStore(
       environment: TorqEnvironment(
         directory: support.appendingPathComponent("torq", isDirectory: true),
         config: config,
@@ -35,6 +35,8 @@ enum TorqRuntime {
           guard let name = TorqAssets.fontName(ofKey: key) else { return false }
           return hasFont(name)
         }))
+    // `state.json` exists and cannot be read (a launch before the first unlock): Torq is off for this process.
+    return built.unavailable ? nil : built
   }()
 }
 

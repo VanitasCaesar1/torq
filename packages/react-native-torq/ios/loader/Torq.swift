@@ -109,7 +109,7 @@ public enum Torq {
     let utc = ISO8601DateFormatter()
     utc.formatOptions = [.withFullDate]
     utc.timeZone = TimeZone(identifier: "UTC")
-    store = TorqStore(
+    let built = TorqStore(
       environment: TorqEnvironment(
         directory: support.appendingPathComponent("torq", isDirectory: true),
         config: config,
@@ -127,6 +127,14 @@ public enum Torq {
         // The asset download runs steps on the store queue, from the thread `HybridTorq.fetchAssets` gives it.
         onStoreThread: { block in onStore(block) },
         binaryHas: { key, sha256 in TorqBinaryAssets.holds(key: key, sha256: sha256) }))
+    guard !built.unavailable else {
+      // `state.json` exists and cannot be read (a launch before the first unlock). Torq is off for this call and
+      // nothing is deleted. A later `bundleURL()`, such as a reload after the unlock, builds the store again.
+      setUpDone = false
+      say("off: state.json exists and cannot be read")
+      return
+    }
+    store = built
     TorqFatal.install()
     let center = NotificationCenter.default
     center.addObserver(

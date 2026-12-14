@@ -129,6 +129,19 @@ class VectorTests {
       val stateFile = File(directory, "state.json")
       case.optJSONObject("stateFile")?.let {
         if (it.has("json")) stateFile.writeText(it.getJSONObject("json").toString()) else stateFile.writeText(it.getString("raw"))
+        // An update the state names has its file, unless the case lists it in `omitFiles` or expects it missing.
+        fun ids(list: org.json.JSONArray?) = list?.let { l -> (0 until l.length()).map { i -> l.getString(i) } } ?: emptyList()
+        val omitted = ids(case.optJSONArray("omitFiles")) + ids(case.optJSONObject("expected")?.optJSONArray("missingFiles"))
+        val named = it.optJSONObject("json")
+        for (slot in listOf("current", "previous", "pending")) {
+          val id = named?.optJSONObject(slot)?.optString("id", "") ?: ""
+          if (id.isEmpty() || id in omitted) continue
+          val update = File(directory, "updates/$id/main.hbc")
+          if (!update.exists()) {
+            update.parentFile.mkdirs()
+            update.writeText("x")
+          }
+        }
       }
 
       // A case's `config` is merged over the defaults.
@@ -502,6 +515,10 @@ class AssetStoreTests {
           )
           .toString(),
       )
+      File(directory, "updates/$updateId/main.hbc").apply {
+        parentFile.mkdirs()
+        writeText("x")
+      }
     }
     val config =
       TorqConfig("https://torq.example.workers.dev", "my-app", "production", "android", "1.0.0", emptyList())
