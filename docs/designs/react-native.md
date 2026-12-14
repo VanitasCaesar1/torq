@@ -818,8 +818,9 @@ A rollback restarts only after the failure is saved, and only into the foregroun
     not, or if starting `TorqRestartActivity` throws, Torq kills the process without a relaunch. The failure is saved,
     so the next cold start runs the previous bundle.
 
-An app's own `Torq.reload()` while no activity of the app is resumed does nothing and logs one line; the staged update
-applies at the next cold start.
+An app's own `Torq.reload()` while no activity of the app is resumed does nothing, logs one line and returns `false`
+(`Torq.applyUpdate()` returns `false` too). The staged update applies at the next cold start, or at a later call while an
+activity is resumed.
 
 #### Fatal errors (Android, R10)
 
@@ -857,7 +858,7 @@ import { Torq, TorqProvider, useTorq } from 'react-native-torq'
 <TorqProvider waitOnLaunch={0}>{root}</TorqProvider>     // renders only its children
 Torq.checkForUpdate(): Promise<CheckResult>
 Torq.applyUpdate(): boolean
-Torq.reload(): void
+Torq.reload(): boolean
 Torq.reportError(error: unknown): void
 Torq.getLastInstallReport(): InstallReport | null
 useTorq(): TorqInfo                                     // as in nitro-ui-torq
@@ -870,7 +871,14 @@ The types and behaviour are `nitro-ui-torq`'s, from the shared core. `react-nati
     `native.getBinary()`.
 *   `launchOptions()`: `hasHybridClass` and `hasImage` always true (RN manifests have empty `classes` and `images`);
     no `onAnnouncements`.
-*   `reloadNow()`: `native.reload()`, once per runtime; errors after it skip React Native's handler. On iOS it first
+*   `reloadNow()`: `native.reload()`, once per runtime; errors after it skip React Native's handler. Native `reload()`
+    returns a boolean: whether a reload or restart started. iOS returns true. Android returns false when no activity
+    of the app is resumed and when the restart throws, and true otherwise, a rollback's restart or kill included. JS
+    treats only `false` as "did not start"; a binary from before this returned nothing, and that counts as started.
+    On `false` the runtime goes on as before: `reloading` is cleared, so later errors reach the gate and React
+    Native's handler again, `Torq.reload()` returns `false` and forgets that it scheduled a restart, and
+    `Torq.applyUpdate()` returns `false`, so a later call can try again. When iOS's wait (below) ends in `false`, the
+    schedule is cleared the same way. On iOS it first
     sends `fetch('data:,')` and waits for it to settle (at most 1 s): React Native builds an instance's networking
     handlers on the first request that instance handles, from its module registry, and when that first request is
     handled after the reload has torn the registry down, the app aborts (`RCTAppSetupUtils.mm` puts a nil `BlobModule`

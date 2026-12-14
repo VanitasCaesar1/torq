@@ -265,11 +265,11 @@ export interface TorqInfo {
 
 export const Torq: {
   /** Restarts the runtime: now, or once the running update is marked healthy when it is on its first run. */
-  reload(): void
+  reload(): boolean // false only when no restart started (React Native on Android with no activity resumed)
   reportError(error: unknown): void // also records the error's frames (error-reports.md)
   sendFeedback(input: FeedbackInput): Promise<FeedbackResult> // unchanged
   checkForUpdate(): Promise<CheckResult>
-  /** `Torq.reload()` when an update or rollback is waiting, and true; otherwise false and nothing happens. */
+  /** `Torq.reload()` when an update or rollback is waiting, and its result (false when no restart started); otherwise false and nothing happens. */
   applyUpdate(): boolean
   /**
    * What happened to the last update the server offered this device, or null. Synchronous. Not in `useTorq()`: an app
@@ -338,7 +338,7 @@ This protects two things. In `beginLaunch()` ([torq.md](torq.md), steps 2 and 3)
 The wait is at most 5 seconds and only happens in an update's first run. A runtime schedules at most one restart:
 a second `Torq.reload()` or `Torq.applyUpdate()` while one is scheduled does nothing, because two restarts in a row
 would make the second `beginLaunch()` mark the just-promoted update failed. `Torq.applyUpdate()` is a thin wrapper:
-`Torq.reload()` and `true` when `pendingUpdate` or `pendingRollback` is set, otherwise `false`. The native test vectors
+`Torq.reload()` and its result when `pendingUpdate` or `pendingRollback` is set (so `false` if that restart did not start), otherwise `false`. The native test vectors
 gain one case that pins the `beginLaunch()` behaviour this relies on.
 
 ### `waitOnLaunch` (second pull request)

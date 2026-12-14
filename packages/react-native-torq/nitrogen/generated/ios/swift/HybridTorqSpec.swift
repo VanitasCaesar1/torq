@@ -28,7 +28,7 @@ public protocol HybridTorqSpec_protocol: HybridObject {
   func setInstallReport(json: String) throws -> Void
   func getInstallReport() throws -> String
   func getBinary() throws -> String
-  func reload() throws -> Void
+  func reload() throws -> Bool
   func onCounted(callback: @escaping () -> Void) throws -> Void
 }
 

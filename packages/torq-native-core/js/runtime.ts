@@ -14,8 +14,12 @@ export interface TorqRuntime {
   frameworkId(): string
   /** What a launch check needs besides the native module and the framework id: fetch, the class and image probes. */
   launchOptions(): Omit<LaunchCheckOptions, 'native' | 'frameworkId' | 'framework'>
-  /** Reloads the JavaScript runtime now, with no health check. */
-  reloadNow(): void
+  /**
+   * Reloads the JavaScript runtime now, with no health check. Returns false when no reload or restart started; a
+   * runtime that returns nothing (NitroUI, an older binary) counts as started. When the reload waits first, `onNotStarted`
+   * runs if it then finds it did not start.
+   */
+  reloadNow(onNotStarted?: () => void): boolean | void
   installErrorCapture(sink: ErrorSink): void
   /** Runs after the launch check ends, whatever its outcome. NitroUI: flush feedback, then read replies. */
   afterLaunchCheck?(): Promise<void>

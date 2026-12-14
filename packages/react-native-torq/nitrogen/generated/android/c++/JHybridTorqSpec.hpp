@@ -69,7 +69,7 @@ namespace margelo::nitro::torq::reactnative {
     void setInstallReport(const std::string& json) override;
     std::string getInstallReport() override;
     std::string getBinary() override;
-    void reload() override;
+    bool reload() override;
     void onCounted(const std::function<void()>& callback) override;
 
   private:

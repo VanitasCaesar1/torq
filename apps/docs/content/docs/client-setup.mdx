@@ -265,7 +265,7 @@ function UpdateBanner() {
 | `{ status: 'rolled-back' }` | The server withdrew every release. `useTorq().pendingRollback` is `true`. |
 | `{ status: 'error', reason }` | `'network'`: the request or the download did not complete, or the download got an error status. Try again later. `'unavailable'`: not in a Release build, or before `<TorqProvider>` has started; nothing was sent. `'failed'`: anything else. `detail` names the step, for your logs only, and may change in any release. |
 
-`Torq.applyUpdate()` restarts when an update or a rollback is waiting and returns `true`; otherwise it returns `false` and nothing happens. It is `Torq.reload()` with a check in front, so it follows the same rule on an update's first run. Torq never restarts the app by itself: a restart loses what the person has not saved, and only your app knows a safe moment.
+`Torq.applyUpdate()` restarts when an update or a rollback is waiting and returns `true`; otherwise it returns `false` and nothing happens. It also returns `false` when the restart did not start, which happens only in React Native on Android with no activity resumed (see the React Native page). It is `Torq.reload()` with a check in front, so it follows the same rule on an update's first run. Torq never restarts the app by itself: a restart loses what the person has not saved, and only your app knows a safe moment.
 
 The restart is quick. On the iOS Simulator (iPhone 17 Pro, iOS 26.5, a Release build of the `create-nitro-ui@0.3.0` app), the time from the `applyUpdate()` call to the update's first render was 22 ms. Only the JavaScript runtime restarts; the app's process keeps running. It has not been measured on Android or on a phone.
 

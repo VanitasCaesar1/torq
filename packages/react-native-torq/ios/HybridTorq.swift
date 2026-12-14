@@ -60,7 +60,7 @@ final class HybridTorq: HybridTorqSpec {
 
   func getBinary() throws -> String { TorqModuleAPI.binaryJson() }
 
-  func reload() throws { TorqModuleAPI.reload() }
+  func reload() throws -> Bool { TorqModuleAPI.reload() }
 
   func onCounted(callback: @escaping () -> Void) throws { TorqModuleAPI.onCounted(callback) }
 }

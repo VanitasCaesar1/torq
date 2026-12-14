@@ -199,10 +199,11 @@ public enum Torq {
   // MARK: Reload
 
   /// Asks React Native to reload, as its own reload command does. It posts `RCTTriggerReloadCommandNotification`,
-  /// which tells `bundleURL()` that a new load follows.
-  static func reload(reason: String) {
+  /// which tells `bundleURL()` that a new load follows. It always starts one, so it returns true.
+  static func reload(reason: String) -> Bool {
     let run = { RCTTriggerReloadCommandListeners(reason) }
     if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }
+    return true
   }
 
   /// A rollback reload, from a fatal handler: never inside the error path, so the instance is not torn down from
