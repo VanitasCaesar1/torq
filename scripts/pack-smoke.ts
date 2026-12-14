@@ -5,7 +5,7 @@
  * Nothing is published; a local `wrangler dev` server stands in for the user's Worker.
  *
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
- *                             [--framework nitro-ui|react-native] [--expo 58|59] [--rn 0.88]
+ *                             [--framework nitro-ui|react-native] [--expo 58|59] [--rn 0.88] [--assets]
  *
  * With `--framework react-native` it installs `react-native-torq` and `torq-cli` into a fresh React Native 0.89 app (the
  * community template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve.
@@ -31,6 +31,12 @@
  * (`@react-native-community/template@0.88.2`), the oldest version `react-native-torq` supports, instead of 0.89
  * (react-native.md, "PR 11"). Everything else is the same.
  *
+ * With `--assets` (NitroUI, with `--native ios`) it goes on after the Release build to prove an update that ships a
+ * font: it writes `console` into `torq.json` beside `server`, registers the simulator build, adds `Display.otf` (a font
+ * the binary lacks) and a text set in it to the app code, runs `torq publish --platform ios` against the local server,
+ * prints the steps to install the build on an iOS Simulator, relaunch it and take a screenshot, and keeps the server
+ * running until Ctrl-C. It boots no simulator.
+ *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
  * store and verification files; the rest of the native module (HybridTorq, TorqLoader, TorqActivity, TorqScreenshot)
@@ -41,7 +47,7 @@
  * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
  */
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -58,6 +64,7 @@ const { values } = parseArgs({
     framework: { type: 'string', default: 'nitro-ui' },
     expo: { type: 'string' },
     rn: { type: 'string' },
+    assets: { type: 'boolean' },
   },
 })
 const FRAMEWORK = values.framework
@@ -72,6 +79,11 @@ if (RN !== undefined && FRAMEWORK !== 'react-native') throw new Error('--rn need
 if (RN !== undefined && EXPO !== undefined) throw new Error('--rn and --expo cannot be used together')
 const NATIVE = values.native
 if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
+const ASSETS = values.assets === true
+if (ASSETS && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
+  throw new Error('--assets needs --native ios, for a NitroUI app')
+/** A font the binary lacks, set in `Display.otf`: a system font with a face nobody mistakes for the system one. */
+const DISPLAY_FONT_SOURCE = '/System/Library/Fonts/Supplemental/Chalkduster.ttf'
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
 const WORK = resolve(values.work ?? join(tmpdir(), 'torq-pack-smoke'))
 process.env.TORQ_E2E_WORK = WORK // e2e/lib/paths.ts reads it when it is imported below.
@@ -137,7 +149,7 @@ if (FRAMEWORK === 'react-native') {
 const uiTarball = find('nitro-ui-torq')
 const cliTarball = find('torq-cli')
 
-let server: { url: string; token: string; serverKey: string; stop(): void } | undefined
+let server: { url: string; consoleUrl: string; token: string; serverKey: string; stop(): void } | undefined
 try {
   // A fresh app. create-nitro-ui wants an alphanumeric name, so scaffold "app" and move it.
   await mkdir(join(WORK, 'scaffold'), { recursive: true })
@@ -198,7 +210,9 @@ export const Wrapped = TorqProvider;
   const env = { TORQ_ADMIN_TOKEN: server.token }
   await sh('torq init', [torq, 'init'], { cwd: APP, env })
   const config = JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as Record<string, unknown>
-  await writeFile(join(APP, 'torq.json'), `${JSON.stringify({ ...config, server: server.url }, null, 2)}\n`)
+  // The publish gate of `--assets` needs `console`: files go to the console Worker's routes.
+  const withServer = { ...config, server: server.url, ...(ASSETS ? { console: server.consoleUrl } : {}) }
+  await writeFile(join(APP, 'torq.json'), `${JSON.stringify(withServer, null, 2)}\n`)
   assert(
     existsSync(join(APP, '.torq/private-key.pem')) && existsSync(join(APP, '.torq/public-key.txt')),
     'torq init wrote the signing keys',
@@ -811,6 +825,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     await sh('copy the archive .app', ['cp', '-R', deviceApp, join(ipaDir, 'Payload')])
     await sh('zip the .ipa', ['zip', '-qry', join(WORK, 'NitroUI.ipa'), 'Payload'], { cwd: ipaDir })
     await registerDryRun('.ipa', join(WORK, 'NitroUI.ipa'), 'ios', doctorId)
+    if (ASSETS) await assetsProof(simulator)
   } else {
     const lines = certifyOutput.match(/^<meta-data android:name="dev\.torq\.[^\n]*\/>$/gm) ?? []
     assert(lines.length >= 5, 'torq keys certify printed the AndroidManifest.xml entries')
@@ -844,6 +859,76 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     assert(existsSync(aab), 'the release AAB exists')
     await registerDryRun('.aab', aab, 'android', doctorId)
   }
+}
+
+/**
+ * `--assets` (update-assets.md, UA PR 7): publishes an update that ships a font the Release build does not hold, prints
+ * the steps that apply it on an iOS Simulator, and waits for Ctrl-C. The server stops in `finally`, as in any run.
+ */
+async function assetsProof(simulator: string): Promise<void> {
+  assert(server, 'the local server is running')
+  assert(existsSync(DISPLAY_FONT_SOURCE), `${DISPLAY_FONT_SOURCE} exists (the proof sets a text in a system font)`)
+  const torq = join(APP, 'node_modules/.bin/torq')
+  const env = { TORQ_ADMIN_TOKEN: server.token }
+  // The server learns the build before any device launches it, so the release below is offered to its first launch.
+  await sh('torq binaries register (simulator .app)', [torq, 'binaries', 'register', simulator], { cwd: APP, env })
+  // The font and the text set in it, added after the build: the binary has neither.
+  await cp(DISPLAY_FONT_SOURCE, join(APP, 'src/Display.otf'))
+  const appFile = join(APP, 'src/App.tsx')
+  const before = await readFile(appFile, 'utf8')
+  const withFont = before
+    .replace(
+      "import { Linking, Platform } from 'nitro-ui-core'\n",
+      "import { Linking, Platform } from 'nitro-ui-core'\nimport { Torq } from 'nitro-ui-torq'\n",
+    )
+    .replace(
+      "import logo from './assets/logo.svg'\n",
+      "import displayFont from './Display.otf'\nimport logo from './assets/logo.svg'\n",
+    )
+    .replace(
+      /( *)<Text color=\{0x666666ff\} layout=\{\{ marginTop: 8 \}\}>Edit src\/App\.tsx to get started\.<\/Text>\n/,
+      (line, indent: string) =>
+        line +
+        `${indent}<Text font={displayFont} fontSize={34} color={colorScheme === 'dark' ? 'white' : 'black'} layout={{ marginTop: 16 }}>Set in Display.otf</Text>\n` +
+        indent +
+        '<Text fontSize={12} color={0x666666ff} layout={{ marginTop: 8 }}>{"install: " + JSON.stringify(Torq.getLastInstallReport()?.install ?? null)}</Text>\n',
+    )
+  assert(
+    withFont !== before && withFont.includes('displayFont') && withFont.includes('getLastInstallReport'),
+    'App.tsx names the font',
+  )
+  await writeFile(appFile, withFont)
+  const out = await sh('torq publish --platform ios (with Display.otf)', [torq, 'publish', '--platform', 'ios'], {
+    cwd: APP,
+    env,
+  })
+  assert(/Assets: 1 files?/.test(out) && /Published ios release/.test(out), `publish shipped the font\n${out}`)
+  const release = /Published \w+ release (?:v\d+ \()?([0-9a-f-]{36})/.exec(out)?.[1]
+  const bundleId = (
+    await sh('read the bundle id', [
+      '/usr/libexec/PlistBuddy',
+      '-c',
+      'Print :CFBundleIdentifier',
+      join(simulator, 'Info.plist'),
+    ])
+  ).trim()
+  console.log(`\nThe local server is ${server.url} (wrangler dev --local). The Release build is ${simulator}.`)
+  console.log(`The update ${release ?? ''} ships fonts/nitro_font_<sha256>.otf. Steps, on one iOS Simulator you own:`)
+  console.log(`  1. xcrun simctl install <udid> ${simulator}`)
+  console.log(
+    `  2. xcrun simctl launch <udid> ${bundleId}      # the embedded bundle: no "Set in Display.otf" text; this launch stages the update`,
+  )
+  console.log(
+    `  3. xcrun simctl terminate <udid> ${bundleId}; xcrun simctl launch <udid> ${bundleId}      # relaunch: the update runs`,
+  )
+  console.log('  4. xcrun simctl io <udid> screenshot /tmp/torq-nitro-assets.png')
+  console.log('     The screenshot shows "Set in Display.otf" in that face (Chalkduster), and the last line reads')
+  console.log('     install: {"outcome":"staged"} (Torq.getLastInstallReport()).')
+  console.log('\nServer running. Ctrl-C to stop it.')
+  await new Promise<void>((done) => {
+    process.once('SIGINT', done)
+    process.once('SIGTERM', done)
+  })
 }
 
 /** The framework id `torq doctor` prints now. The client setup changed `src/index.tsx`, so an earlier id no longer applies. */

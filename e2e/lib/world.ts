@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs'
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  canonicalAssetList,
   canonicalManifest,
+  type AssetEntry,
   generateKeyPair,
   sha256Hex,
   signManifest,
@@ -27,6 +29,13 @@ import type { LocalServer } from './server'
 import { must, run, type RunResult } from './util'
 
 export type Platform = 'ios' | 'android'
+
+/** One file of a release that ships files: its key in the list and its bytes. */
+export interface AssetFile {
+  key: string
+  bytes: Uint8Array
+  from?: 'update' | 'binary'
+}
 
 export interface InsightRow {
   releaseId: string
@@ -462,9 +471,61 @@ export class SyntheticWorld extends HttpWorld implements World {
     return []
   }
 
+  /**
+   * Publishes a release that ships files, the way `torq publish` does through the console routes: asks which hashes the
+   * server lacks, uploads those files, stores the list, then creates the release with `assets` in its manifest.
+   * Files with the same bytes under two keys are one upload. Returns the release id, the list's hash and each file's hash.
+   */
+  async publishWithAssets(
+    platform: Platform,
+    files: AssetFile[],
+    options: { message?: string; fonts?: string[] } = {},
+  ): Promise<{ id: string; listSha256: string; hashes: Record<string, string> }> {
+    const entries: AssetEntry[] = []
+    const bytesOf = new Map<string, Uint8Array>()
+    const hashes: Record<string, string> = {}
+    for (const file of files) {
+      const sha256 = await sha256Hex(file.bytes)
+      hashes[file.key] = sha256
+      bytesOf.set(sha256, file.bytes)
+      entries.push({ key: file.key, sha256, size: file.bytes.byteLength, from: file.from ?? 'update' })
+    }
+    entries.sort((a, b) => (a.key < b.key ? -1 : 1))
+    const list = new TextEncoder().encode(canonicalAssetList({ v: 1, files: entries }))
+    const listSha256 = await sha256Hex(list)
+    const { missing } = await adminJson<{ missing: string[] }>(this.server, '/v1/dash/assets/missing', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sha256: [...bytesOf.keys(), listSha256] }),
+    })
+    const put = (sha256: string, bytes: Uint8Array, query = '') =>
+      adminJson(this.server, `/v1/dash/assets/${sha256}${query}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: bytes,
+      })
+    for (const sha256 of missing) {
+      if (sha256 !== listSha256) await put(sha256, bytesOf.get(sha256) as Uint8Array)
+    }
+    if (missing.includes(listSha256)) await put(listSha256, list, '?kind=list')
+    const id = await this.publish(platform, {
+      message: options.message,
+      assets: { sha256: listSha256, size: list.byteLength },
+      fonts: options.fonts,
+    })
+    return { id, listSha256, hashes }
+  }
+
   async publish(
     platform: Platform,
-    options: { rollout?: number; message?: string; critical?: boolean; stopped?: boolean } = {},
+    options: {
+      rollout?: number
+      message?: string
+      critical?: boolean
+      stopped?: boolean
+      assets?: { sha256: string; size: number }
+      fonts?: string[]
+    } = {},
   ): Promise<string> {
     const id = Bun.randomUUIDv7()
     const bundle = new Uint8Array(256)
@@ -480,7 +541,8 @@ export class SyntheticWorld extends HttpWorld implements World {
       frameworkId: this.ids[platform],
       bundle: { sha256: await sha256Hex(bundle), size: bundle.byteLength },
       ...(this.framework === 'react-native' ? { framework: 'react-native' as const } : {}),
-      requires: { classes: this.classes(), images: [], fonts: [] },
+      requires: { classes: this.classes(), images: [], fonts: options.fonts ?? [] },
+      ...(options.assets ? { assets: options.assets } : {}),
       createdAt: new Date().toISOString(),
       ...(options.message ? { message: options.message } : {}),
       ...(options.critical ? { critical: true as const } : {}),
