@@ -125,6 +125,19 @@ describe('the server over HTTP', () => {
     expect((await launch('198.51.100.2')).status).not.toBe(429)
   })
 
+  test('the launch limit counts an IPv6 /64 as one address', async () => {
+    const server = await run({ launchLimit: 1, trustProxy: true })
+    const launch = (ip: string) =>
+      at(server, '/v1/launch', {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+      })
+    expect((await launch('2001:db8:0:1::1')).status).not.toBe(429)
+    expect((await launch('2001:db8:0:1:aaaa:bbbb:cccc:dddd')).status).toBe(429)
+    expect((await launch('2001:db8:0:2::1')).status).not.toBe(429)
+  })
+
   test('keeps its data across a restart', async () => {
     const dataDir = tempDir()
     const first = await start(config({ dataDir }))

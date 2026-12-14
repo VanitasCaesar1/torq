@@ -1,7 +1,7 @@
 import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { env } from './target'
 import { describe, expect, it } from 'vitest'
-import { NEWER_CANDIDATES_SQL, handleLaunch } from '../src/launch'
+import { LAUNCH_BODY_MAX_BYTES, NEWER_CANDIDATES_SQL, handleLaunch } from '../src/launch'
 import {
   FRAMEWORK,
   admin,
@@ -21,6 +21,44 @@ import {
 } from './helpers'
 import { binaryRow, newestSeq, register, registerBody } from './binary-helpers'
 import { certify, check, newReleaseKey, newServerKey, putStatement, v2Body, withKeys } from './server-key-helpers'
+
+describe('the body cap', () => {
+  const post = (body: BodyInit, headers: Record<string, string> = {}) =>
+    call('/v1/launch', {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': freshIp(), ...headers },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+
+  it('refuses a body over 256 KiB with 413, and takes a full one', async () => {
+    const over = await post(`{"pad":"${'a'.repeat(LAUNCH_BODY_MAX_BYTES)}"}`)
+    expect(over.status).toBe(413)
+    expect(((await over.json()) as { error: string }).error).toBe('payload_too_large')
+    const app = freshApp()
+    const { status } = await launch({ appId: app })
+    expect(status).toBe(200)
+  })
+
+  it('stops reading a chunked body at the cap', async () => {
+    const chunk = new TextEncoder().encode('a'.repeat(64 * 1024))
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength
+        controller.enqueue(chunk)
+        if (sent > 64 * LAUNCH_BODY_MAX_BYTES) controller.close()
+      },
+    })
+    expect((await post(body)).status).toBe(413)
+    expect(sent).toBeLessThan(64 * LAUNCH_BODY_MAX_BYTES)
+  })
+
+  it('refuses a declared length over the cap before reading', async () => {
+    const response = await post('{}', { 'content-length': String(LAUNCH_BODY_MAX_BYTES + 1) })
+    expect(response.status).toBe(413)
+  })
+})
 
 describe('decision table', () => {
   it('none + embedded device: none', async () => {

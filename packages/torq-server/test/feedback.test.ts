@@ -345,6 +345,32 @@ describe('the screenshot', () => {
     expect(result).toEqual({ status: 413, error: 'payload_too_large' })
     expect(await everything()).toEqual([0, 0, 0, 0, []])
   })
+
+  it('stops reading a chunked body at the cap, and refuses a declared length over it before reading', async () => {
+    const chunk = new Uint8Array(64 * 1024)
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength
+        controller.enqueue(chunk)
+        if (sent > 8 * FEEDBACK_LIMITS.bodyBytes) controller.close()
+      },
+    })
+    const chunked = await call('/v1/feedback', {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=x', 'cf-connecting-ip': freshIp() },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    expect(await error(chunked)).toEqual({ status: 413, error: 'payload_too_large' })
+    expect(sent).toBeLessThan(8 * FEEDBACK_LIMITS.bodyBytes)
+    const declared = await call('/v1/feedback', {
+      method: 'POST',
+      headers: { 'content-length': String(FEEDBACK_LIMITS.bodyBytes + 1), 'cf-connecting-ip': freshIp() },
+      body: 'x',
+    })
+    expect(await error(declared)).toEqual({ status: 413, error: 'payload_too_large' })
+  })
 })
 
 describe('which apps take feedback', () => {
@@ -420,6 +446,18 @@ describe('limits', () => {
     expect(await everything()).toEqual(before)
     // Another IP is not held up by it.
     expect((await send(appId)).status).toBe(200)
+  })
+
+  it('counts every address in one IPv6 /64 as one IP', async () => {
+    const appId = await app()
+    const prefix = `2001:db8:${((Math.random() * 0xffff) | 0).toString(16)}:1`
+    const eleventh = await inOneMinute(async () => {
+      for (let i = 0; i < 10; i += 1) {
+        expect((await send(appId, { ip: `${prefix}::${i + 1}` })).status, `report ${i + 1}`).toBe(200)
+      }
+      return send(appId, { ip: `${prefix}:aaaa:bbbb:cccc:dddd` })
+    })
+    expect(await error(eleventh)).toEqual({ status: 429, error: 'rate_limited' })
   })
 
   it('refuses a flood from one IP before it reads the body', async () => {

@@ -13,6 +13,7 @@ import {
 import { announcementsFor } from './announcements'
 import type { DeviceEnv, Env } from './env'
 import { recordErrorGroups, type ErrorReport } from './error-groups'
+import { readCapped } from './body-cap'
 import { badRequest, json } from './http'
 import { clientIp } from './rate-limit'
 import { serverKeys } from './server-key'
@@ -316,13 +317,17 @@ async function envelope(
   return json(body, status, headers)
 }
 
+/** The most a launch body may hold: 256 KiB. */
+export const LAUNCH_BODY_MAX_BYTES = 262_144
+
 export async function handleLaunch(
   env: DeviceEnv,
   request: Request,
   ctx?: Pick<ExecutionContext, 'waitUntil'>,
 ): Promise<Response> {
-  // The request is read as bytes: the signature covers their hash, and the same bytes are parsed.
-  const bytes = new Uint8Array(await request.arrayBuffer())
+  // The request is read as bytes: the signature covers their hash, and the same bytes are parsed. The cap is far above
+  // a real body (40 events, 50 ids and short strings come to a few KB; escaped at their longest, about 110 KB).
+  const bytes = await readCapped(request, LAUNCH_BODY_MAX_BYTES, 'body')
   let raw: unknown
   try {
     raw = JSON.parse(new TextDecoder().decode(bytes))
