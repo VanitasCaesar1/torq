@@ -20,6 +20,10 @@ The `torq` command runs on Bun. Run `torq <command> --help` for a command's opti
 
 `server` and `console` are set by `torq deploy`: the device Worker's URL and the console Worker's URL. `workerName` names the device Worker, the D1 database and the bucket (`<workerName>-bundles`). The console Worker is `<workerName>-console`.
 
+The CLI sends your token to `server` and `console`, so it refuses any other address than `https://`. `http://` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, which local development and tests use. The error names the field.
+
+Text that came from a device or the server (failure reasons, feedback, labels) is cleaned before the CLI prints it: control characters, including terminal escape sequences, become `?`. Printable text, in any language, is unchanged.
+
 `signedAnswers` is `true` when the app's binaries accept only launch answers that your server signed. `minStatementSeq` is the number of the last statement this app signed, and `0` before the first. `torq init` writes both, `torq keys certify` raises `minStatementSeq`, and both go in git. An app set up before Torq 0.2 has neither, and `torq deploy` adds `signedAnswers`. See [Signed answers](#signed-answers).
 
 `target` is `"cloudflare"` or `"docker"`. A missing `target` means Cloudflare. It tells `torq deploy` where the server runs. With `"docker"`, `server` and `console` are the same address, which you give to `torq init --target docker --server-url`.

@@ -28,6 +28,7 @@ import { runRollout } from './commands/rollout'
 import { runSourceMap } from './commands/source-map'
 import { runSymbolicate } from './commands/symbolicate'
 import type { Context } from './context'
+import { printable } from './printable'
 import { CliError } from './errors'
 
 declare const __TORQ_CLI_VERSION__: string | undefined
@@ -51,7 +52,13 @@ export const realCliDeps: CliDeps = {
 }
 
 /** Runs one command. Returns the process exit code. */
-export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realCliDeps): Promise<number> {
+export async function runCli(argv: string[], context: Context, deps: CliDeps = realCliDeps): Promise<number> {
+  // Every line a command prints may carry text a device or the server sent, so it is cleaned in one place.
+  const ctx: Context = {
+    ...context,
+    out: (line) => context.out(printable(line, true)),
+    err: (line) => context.err(printable(line, true)),
+  }
   try {
     if (argv[0] === '--version' || argv[0] === '-v') {
       ctx.out(typeof __TORQ_CLI_VERSION__ === 'string' ? __TORQ_CLI_VERSION__ : 'dev')
@@ -128,7 +135,7 @@ export async function runCli(argv: string[], ctx: Context, deps: CliDeps = realC
     return 0
   } catch (error) {
     const message = error instanceof CliError || error instanceof Error ? error.message : String(error)
-    console.error(`torq: ${message}`)
+    ctx.err(`torq: ${message}`)
     return 1
   }
 }

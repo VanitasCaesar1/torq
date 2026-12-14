@@ -183,7 +183,7 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
             },
           }
     // Without errors the JSON has no `errors` key, and the line that says why goes to standard error.
-    if (errors?.kind === 'missing') console.error(errors.line)
+    if (errors?.kind === 'missing') ctx.err(errors.line)
     const groups = errors?.kind === 'ok' ? { errors: errors.groups } : {}
     ctx.out(JSON.stringify({ appId: config.appId, platforms: result, ...groups, ...gate }, null, 2))
     return exitCode
