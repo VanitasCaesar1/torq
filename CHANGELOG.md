@@ -32,6 +32,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CLI: `torq insights --release` ends with the release's top error groups (reports, failed, days and the top frame as a source position from the stored map), `--errors` lists every group with its sample, and `--json` adds an `errors` array with `positions`. Without `console` in `torq.json`, or on a server older than error groups, it prints its numbers and one line saying why the errors are not shown (#143)
 - Server: a React Native binary's `getsNow` in the console's Binaries list names the newest release of its own framework, where it named only NitroUI releases. It needs `torq deploy` (#147)
 
+### Fixed
+
+- SDK: in `react-native-torq`, a `Torq.reload()` that Android cannot start (no activity of the app is resumed) no longer leaves the runtime stuck. Later JavaScript errors reach React Native's handler and your crash reporter again, `Torq.reload()` can be called again, and `Torq.applyUpdate()` returns `false`. `Torq.reload()` now returns a boolean in both SDKs (always `true` in NitroUI). Not released yet (#165)
+
 ### Internal
 
 - The end-to-end harness no longer hangs when a device program fails to start or stops answering (its pipes open without blocking and each call has a deadline), stops each scenario's device programs when the scenario ends and gives the Kotlin one a small heap, waits up to 30 s for error groups, names the requests behind a failed feedback check and waits out the Workers' feedback rate-limit window; every CI job has a `timeout-minutes`. Not released yet (#187)

@@ -48,7 +48,7 @@ export interface UpdateStore {
    * update from a rollback and from nothing. `failed` with detail `unavailable` before `setStarted`. Never rejects.
    */
   checkOutcome(): Promise<LaunchOutcome>
-  /** `Torq.applyUpdate()`: restarts and returns true when an update or a rollback is waiting. */
+  /** `Torq.applyUpdate()`: restarts and returns true when an update or a rollback is waiting and a restart started or is scheduled. */
   applyUpdate(): boolean
   /** `TorqProvider` has run its once-per-runtime start, so the health gate exists. */
   setStarted(gate: HealthGate): void
@@ -65,7 +65,7 @@ export interface UpdateStoreDeps {
   runningUpdateId: string | undefined
   runLaunchCheck: () => Promise<LaunchOutcome>
   /** `Torq.reload()`. */
-  reload: () => void
+  reload: () => boolean
 }
 
 /** After a check that never reached the server, a call may try again. */
@@ -241,8 +241,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     },
     applyUpdate() {
       if (gate === null || (pendingUpdate === null && !pendingRollback)) return false
-      deps.reload()
-      return true
+      return deps.reload()
     },
     setStarted(next) {
       gate = next

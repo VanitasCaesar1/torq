@@ -93,7 +93,7 @@ abstract class HybridTorqSpec: HybridObject() {
   
   @DoNotStrip
   @Keep
-  abstract fun reload(): Unit
+  abstract fun reload(): Boolean
   
   abstract fun onCounted(callback: () -> Unit): Unit
   

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { createTorqCore } from '../src/core/core'
 import { createHealthGate } from '../src/core/launch'
 import { createRuntime, type RuntimeDeps, type RuntimeNative } from '../src/runtime'
 import { fakeNative, FRAMEWORK_ID, makeState, type FakeNative } from '../../torq-native-core/js/fakes'
@@ -231,6 +232,72 @@ describe('createRuntime', () => {
     fail = false
     runtime.reloadNow()
     expect(names(fx.native).filter((name) => name === 'reload')).toHaveLength(2)
+  })
+
+  test('a reload that did not start leaves the runtime working and can be asked for again', () => {
+    const fx = fixture()
+    let starts = false
+    fx.native.reload = () => {
+      fx.native.calls.push({ name: 'reload', args: [] })
+      return starts
+    }
+    const { runtime } = withGate(fx)
+    expect(runtime.reloadNow()).toBe(false)
+    // Later errors reach the gate and the previous handler again.
+    fx.handler()(new Error('boom'), true)
+    expect(fx.previous).toHaveLength(1)
+    // The gate saw it and asked for its rollback reload, which did not start either.
+    expect(names(fx.native)).toEqual(['reload', 'reportFailure', 'reload'])
+    starts = true
+    expect(runtime.reloadNow()).toBe(true)
+    expect(names(fx.native).filter((name) => name === 'reload')).toHaveLength(3)
+  })
+
+  test('Torq.reload reports a reload that did not start and tries again on the next call', () => {
+    const fx = fixture()
+    let starts = false
+    fx.native.reload = () => {
+      fx.native.calls.push({ name: 'reload', args: [] })
+      return starts
+    }
+    const core = createTorqCore(createRuntime(fx.deps))
+    expect(core.reload()).toBe(false)
+    expect(core.reload()).toBe(false)
+    starts = true
+    expect(core.reload()).toBe(true)
+    // Started: a second call is a no-op.
+    expect(core.reload()).toBe(true)
+    expect(names(fx.native).filter((name) => name === 'reload')).toHaveLength(3)
+  })
+
+  test('a reload that waits for beforeReload and then does not start clears the schedule', async () => {
+    const fx = fixture()
+    let starts = false
+    fx.native.reload = () => {
+      fx.native.calls.push({ name: 'reload', args: [] })
+      return starts
+    }
+    fx.deps.beforeReload = () => Promise.resolve()
+    const core = createTorqCore(createRuntime(fx.deps))
+    expect(core.reload()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(names(fx.native)).toEqual(['reload'])
+    fx.handler()(new Error('boom'), true)
+    expect(fx.previous).toHaveLength(1)
+    starts = true
+    core.reload()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(names(fx.native).filter((name) => name === 'reload')).toHaveLength(2)
+  })
+
+  test('a native reload that returns nothing (an older binary) counts as started', () => {
+    const fx = fixture()
+    const runtime = createRuntime(fx.deps)
+    expect(runtime.reloadNow()).toBe(true)
+    fx.handler()(new Error('boom'), true)
+    expect(fx.previous).toHaveLength(0)
+    expect(runtime.reloadNow()).toBe(true)
+    expect(names(fx.native).filter((name) => name === 'reload')).toHaveLength(1)
   })
 
   test('the window starts at the first commit and again after onCounted', () => {

@@ -133,9 +133,10 @@ namespace margelo::nitro::torq::reactnative {
     auto __result = method(_javaPart);
     return __result->toStdString();
   }
-  void JHybridTorqSpec::reload() {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<void()>("reload");
-    method(_javaPart);
+  bool JHybridTorqSpec::reload() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jboolean()>("reload");
+    auto __result = method(_javaPart);
+    return static_cast<bool>(__result);
   }
   void JHybridTorqSpec::onCounted(const std::function<void()>& callback) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void::javaobject> /* callback */)>("onCounted_cxx");

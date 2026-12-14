@@ -232,11 +232,11 @@ object Torq {
     Log.e(TAG, "the update failed: ${error.message}", error)
   }
 
-  /** `HybridTorq.reload()`. */
-  internal fun reload(context: Context?) {
+  /** `HybridTorq.reload()`: true when a reload or restart started. */
+  internal fun reload(context: Context?): Boolean {
     val torq = runtime
-    val actions = actionsFor(torq?.context ?: context ?: return)
-    onStore { TorqRollback.reload(torq?.store, actions) }
+    val actions = actionsFor(torq?.context ?: context ?: return false)
+    return onStore { TorqRollback.reload(torq?.store, actions) }
   }
 
   private fun actionsFor(context: Context): TorqProcessActions =

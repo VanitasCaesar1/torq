@@ -273,16 +273,23 @@ class LaunchGateTests {
 
     // A plain reload with the app in the background does nothing.
     val background = Actions(resumed = false)
-    TorqRollback.reload(store, background)
+    assertFalse(TorqRollback.reload(store, background))
     assertEquals(listOf("log"), background.calls)
 
     // JavaScript saved the failure, then asks for the reload: that is a rollback, so a background app is killed.
     assertTrue(store.reportFailure("js_error"))
     val killed = Actions(resumed = false)
-    TorqRollback.reload(store, killed)
+    assertTrue(TorqRollback.reload(store, killed))
     assertEquals(listOf("log", "kill"), killed.calls)
     val restarted = Actions(resumed = true)
-    TorqRollback.reload(store, restarted)
+    assertTrue(TorqRollback.reload(store, restarted))
     assertEquals(listOf("restart"), restarted.calls)
+  }
+
+  @Test
+  fun reloadReportsFalseWhenTheRestartThrows() {
+    val actions = Actions(resumed = true, restartThrows = true)
+    assertFalse(TorqRollback.reload(null, actions))
+    assertEquals(listOf("log"), actions.calls)
   }
 }
