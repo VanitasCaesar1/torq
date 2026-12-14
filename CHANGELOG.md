@@ -43,6 +43,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - iOS: a launch before the first unlock (a background launch after a restart) no longer wipes the update store. When `state.json` exists but cannot be read, Torq stays off for that process and the embedded bundle runs, with no file deleted. An update that has not run yet and whose `main.hbc` is missing now falls back to the previous update or the embedded bundle without being reported as failed; one that already ran and never became healthy is still failed as `not_marked` (#166)
 - SDK: in `react-native-torq`, the image resolver self-check runs once the update is healthy instead of at the first commit, so an app with thousands of registered images no longer blocks the JavaScript thread in its first frames. Not released yet (#183)
 
+### Fixed
+
+- Console: the projects page reads the stats of the releases it shows instead of scanning the whole stats table, so it no longer slows down as the table grows (#169)
+
 ### Internal
 
 - The device code both SDKs share downloads the files a release ships: up to four at a time, each into a temporary file that is renamed into `torq/assets/` only when its size and SHA-256 match, with one retry for a wrong hash, a stop when one download fails, and a free-space check (the download plus 20 MiB). Cleanup in `markHealthy` keeps the files that the kept releases (current, previous, pending and the one that is loaded) name, files a download in this process holds, and files younger than 24 hours; it deletes none when a placement record cannot be read. A NitroUI font that the binary lacks is satisfied by a `fonts/<name>` entry the release ships, `beginLaunch` deletes leftover temporary files (and the whole asset store for a new binary), and `readAssetFile` reads a placed file. The end-to-end device programs take the harness's clock and `tamper` and `notFound` hooks. Nothing ships files yet. Not released yet (#161)

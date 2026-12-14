@@ -1084,7 +1084,8 @@ and labels from `detail` and the member list.
     *   `wilson(f, n)`.
 *   **The console's window.** `summary` in `GET /v1/dash/releases` and `/v1/dash/projects` covers the last 14 UTC
     days, as `torq insights` does by default. The console and `torq insights --days 14 --json` must give equal
-    numbers.
+    numbers. `GET /v1/dash/projects` reads those days' `stats` rows by release id (every release, and each channel's
+    `embedded:` id), so the primary key serves it and the read does not grow with the table's history.
 *   **Failure rate** (torq.md's definition): failed, not counting `incompatible`, ÷ (applied + failed, not counting
     `incompatible`).
 *   **Wilson score interval** at 95% (z = 1.96) for f failures in n:
