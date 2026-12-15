@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
 import { EMPTY, formatInt, shortId } from '@/lib/format'
+import { mailtoHref } from '@/lib/mailto'
 import { useOnline } from '@/lib/online'
 import { reason } from '@/lib/reason'
 import { useReportWrites } from '@/lib/reports'
@@ -364,19 +365,22 @@ export function DeviceFields({ report }: { report: FeedbackDetail }) {
         [f.screen, report.screen ?? EMPTY],
         [f.device, device.length > 0 ? device.join(' · ') : EMPTY],
         [f.locale, report.locale ? mono(report.locale) : EMPTY],
-        [
-          f.email,
-          report.email ? (
-            <a href={`mailto:${report.email}`} className={cn(inlineLink, 'break-all')}>
-              {report.email}
-            </a>
-          ) : (
-            EMPTY
-          ),
-        ],
+        [f.email, report.email ? <MailLink email={report.email} /> : EMPTY],
         [f.install, <Install key="install" id={report.installId} />],
       ]}
     />
+  )
+}
+
+/** The sender's address, as a mail link only when it is a plain address. */
+function MailLink({ email }: { email: string }) {
+  const href = mailtoHref(email)
+  return href ? (
+    <a href={href} className={cn(inlineLink, 'break-all')}>
+      {email}
+    </a>
+  ) : (
+    <span className="break-all">{email}</span>
   )
 }
 

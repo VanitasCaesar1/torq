@@ -588,7 +588,8 @@ torq symbolicate (--release <id | vN> [--platform ios|android] [--channel <c>] |
 *   **Details list:** a "Source map" row ("48 KB" or "None").
 *   **Symbolicate a stack…:** a button in the Errors section header and in the release's `…` menu. It opens a dialog
     with a text area; pasting shows the symbolicated stack below, with a Copy button. Nothing is sent anywhere.
-*   The map is fetched once per release while the page is open, unpacked, and parsed in the browser's main thread
+*   The map is fetched once per release while the page is open, unpacked (a map that unpacks past 256 MB is refused;
+    the last two releases' maps are kept), and parsed in the browser's main thread
     after a dynamic import of `trace-mapping`. Parse time is not measured; PR 5 measures the template app's map and
     records the time.
 

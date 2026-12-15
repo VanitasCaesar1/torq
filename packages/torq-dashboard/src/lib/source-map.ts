@@ -12,9 +12,29 @@ export interface LoadedMap {
   lookup: Symbolicator
 }
 
-/** Gunzips a map's bytes with the browser's `DecompressionStream` and parses it. A body that isn't a map throws. */
-export async function unpackMap(body: ReadableStream<BufferSource>): Promise<ComposedMap> {
-  const text = await new Response(body.pipeThrough(new DecompressionStream('gzip'))).text()
+/** The most a map may unpack to. A bigger body is refused: a few MB of gzip can expand to gigabytes. */
+export const MAX_UNPACKED_BYTES = 256 * 1024 * 1024
+
+/**
+ * Gunzips a map's bytes with the browser's `DecompressionStream` and parses it. A body that isn't a map, or that
+ * unpacks past `limit` bytes, throws. It reads the unpacked stream in chunks and stops at the limit, so the rest is
+ * never held.
+ */
+export async function unpackMap(body: ReadableStream<BufferSource>, limit = MAX_UNPACKED_BYTES): Promise<ComposedMap> {
+  const reader = body.pipeThrough(new DecompressionStream('gzip')).getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined)
+      throw new Error('the map unpacks past the limit')
+    }
+    chunks.push(value)
+  }
+  const text = await new Blob(chunks as BlobPart[]).text()
   const map = JSON.parse(text) as Partial<ComposedMap> | null
   if (!map || map.version !== 3 || typeof map.mappings !== 'string' || !Array.isArray(map.sources)) {
     throw new Error('not a version 3 source map')
@@ -46,20 +66,32 @@ async function download(releaseId: string): Promise<ComposedMap> {
   }
 }
 
+/** How many parsed maps stay in memory. A map is tens of MB once decoded, so only the latest few are kept. */
+export const KEPT_MAPS = 2
+
+// Insertion order is use order: a hit moves its entry to the end, and the oldest is dropped past `KEPT_MAPS`.
 const loaded = new Map<string, Promise<LoadedMap>>()
 
 /**
- * The release's map, downloaded and unpacked once while the page is open. A failed load is forgotten, so the next call
- * tries again. The first lookup parses the map (trace-mapping decodes it lazily), so it runs on the main thread.
+ * The release's map, downloaded and unpacked once while the page is open, and kept for the last `KEPT_MAPS` releases
+ * asked for. A failed load is forgotten, so the next call tries again. The first lookup parses the map (trace-mapping
+ * decodes it lazily), so it runs on the main thread.
  */
 export function loadSourceMap(releaseId: string): Promise<LoadedMap> {
   let found = loaded.get(releaseId)
-  if (!found) {
+  if (found) {
+    loaded.delete(releaseId)
+    loaded.set(releaseId, found)
+  } else {
     const promise: Promise<LoadedMap> = Promise.all([download(releaseId), import('torq-protocol/symbolicate')]).then(
       ([map, lookup]) => ({ map, lookup }),
     )
     found = promise
     loaded.set(releaseId, promise)
+    for (const key of loaded.keys()) {
+      if (loaded.size <= KEPT_MAPS) break
+      if (key !== releaseId) loaded.delete(key)
+    }
     promise.catch(() => {
       if (loaded.get(releaseId) === promise) loaded.delete(releaseId)
     })

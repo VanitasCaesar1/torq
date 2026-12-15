@@ -89,7 +89,7 @@ A release page has its actions at the top right, and a bar at the bottom of the 
 
 A release with no ramp has **Set up ramp…** in the **…** menu while it is under 100%. A running experiment's arm has no ramp actions.
 
-**Symbolicate a stack…** is in the **…** menu for everyone, viewers included. Paste a stack from a device, and each frame that reads `(address at main.hbc:1:3217)` is replaced by its source position, such as `src/cart.ts:7:37`. **Copy** copies the result. The console downloads the release's source map when the dialog opens and reads it in your browser; the stack is never sent anywhere. A release with no stored map says so and shows the command that stores one, `torq source-map upload`.
+**Symbolicate a stack…** is in the **…** menu for everyone, viewers included. Paste a stack from a device, and each frame that reads `(address at main.hbc:1:3217)` is replaced by its source position, such as `src/cart.ts:7:37`. **Copy** copies the result. The console downloads the release's source map when the dialog opens and reads it in your browser; the stack is never sent anywhere. The console keeps the maps of the last two releases it opened and refuses one that unpacks to more than 256 MB, which it shows as unreadable. A release with no stored map says so and shows the command that stores one, `torq source-map upload`.
 
 ### Errors
 
@@ -213,7 +213,7 @@ The header has the **Report** badge, the number, the title, when it was opened a
 
 - **The thread** is the app user's message, then the team's replies, oldest first. A reply is set in behind a rule and shows the member's name. Text is shown as it was typed, and is never read as HTML.
 - **The screenshot,** when the person attached one, is at most 240 px wide beside the thread and 320 px under it. It opens full size in a lightbox, which **Escape**, a click outside and its close button dismiss.
-- **The fields** are the channel, binary, the update the app was running (a link, or **Store build**), the screen, the device and its system, the locale, the email the person typed (a `mailto:` link) and the install id, cut to eight characters with a button that copies all of it.
+- **The fields** are the channel, binary, the update the app was running (a link, or **Store build**), the screen, the device and its system, the locale, the email the person typed (a `mailto:` link when it is a plain address, plain text otherwise) and the install id, cut to eight characters with a button that copies all of it.
 - **Reply** sends what you typed to the app user, who reads it in the app. Nothing is emailed. A reply can't be taken back, so it waits for the server: the button reads "Sending…", and then the message joins the thread and the box clears. If the server refuses, your text stays and the reason is above the button. **Cmd** or **Ctrl** and **Enter** send. A reply is up to 4,000 characters, and the count shows from 3,800. Releasers and owners can reply; a viewer's box is off, with the reason in its tooltip. A reply is in [Settings → Audit](#settings--audit) as "Replied to #9".
 
 Owners also have two more rows in the `…` menu:
