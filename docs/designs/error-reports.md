@@ -804,7 +804,11 @@ checks.
 reports, `failed`, days and symbolicated top frame. `--errors` prints every group with its symbolicated sample.
 `--json` adds an `errors` array: the route's groups, each with a `positions` array. The groups come from the console
 Worker's route, so the block needs `console` in `torq.json`; without it, insights prints its numbers and one line
-saying why the errors are missing. There is no separate `torq errors` command.
+saying why the errors are missing. A release whose stored map cannot be downloaded or read shows offsets, and one line
+says "v13 has a source map, but it could not be read (reason), so frames are bytecode offsets." with no upload command (when the console answers 404 because the map's file is gone, the line says the stored
+file is missing and gives `torq source-map upload --release v13 --replace <file>`);
+with `--json` that line goes to standard error and every position is null. The reason is one line of printable text, cut
+at 200 characters. There is no separate `torq errors` command.
 
 #### React Native reuse (E19)
 

@@ -5,7 +5,7 @@ import { CliError } from '../errors'
 import { labelNeedsPlatform, parseReleaseRef, resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
 import { runCompare } from './insights-compare'
-import { errorsLines, loadErrors } from './insights-errors'
+import { errorsLines, loadErrors, mapErrorLine } from './insights-errors'
 import { formatTable } from '../table'
 import {
   DEFAULT_MIN_LAUNCHES,
@@ -184,6 +184,10 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
           }
     // Without errors the JSON has no `errors` key, and the line that says why goes to standard error.
     if (errors?.kind === 'missing') ctx.err(errors.line)
+    // A map that is stored but unreadable also leaves every position null, so say why on standard error.
+    if (errors?.kind === 'ok' && errors.groups.length > 0 && errors.mapError !== null) {
+      ctx.err(mapErrorLine(releaseArg as string, errors.mapError))
+    }
     const groups = errors?.kind === 'ok' ? { errors: errors.groups } : {}
     ctx.out(JSON.stringify({ appId: config.appId, platforms: result, ...groups, ...gate }, null, 2))
     return exitCode
