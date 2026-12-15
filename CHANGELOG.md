@@ -12,6 +12,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ### Internal
 
+- The CLI reads Info.plist, Android manifests and zips of store builds, ready for `torq binaries register`; the Hermes header reader moved into `torq-protocol` (#123)
 - CI runs once per push to a pull request instead of twice, and branches without a pull request no longer run it (#175)
 - CI's macOS job runs only when the native store, its tests or the protocol's test vectors change (#176)
 - CI's native Android build keeps its own Gradle cache, so it downloads less from Maven Central (#178)

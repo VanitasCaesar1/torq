@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.example.app"
+    android:versionCode="45"
+    android:versionName="2.4.0">
+    <application android:label="Example">
+        <meta-data android:name="dev.torq.SERVER" android:value="https://torq.example.com" />
+        <meta-data android:name="dev.torq.APP_ID" android:value="dev.example.app" />
+        <meta-data android:name="dev.torq.CHANNEL" android:value="production" />
+        <meta-data android:name="dev.torq.MIN_STATEMENT_SEQ" android:value="1.5" />
+    </application>
+</manifest>
