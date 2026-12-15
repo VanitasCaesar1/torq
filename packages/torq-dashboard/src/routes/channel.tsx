@@ -33,6 +33,7 @@ import { sentence } from '@/lib/audit'
 import { niceAxis } from '@/lib/chart-math'
 import { counts, noCount } from '@/lib/compare'
 import { EMPTY, NBSP, formatRate, idWithLabel, shortId } from '@/lib/format'
+import { formatDay, formatFull } from '@/lib/time'
 import { eventItemHref, itemHref } from '@/lib/items'
 import { usePage } from '@/lib/page'
 import { useIsPhone } from '@/lib/platform'
@@ -266,13 +267,34 @@ function ReleaseTable({
   )
 }
 
-function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: ReleaseListItem[] }) {
+/**
+ * The binaries table, or cards under 640 px. A build registered with `torq binaries register` shows before any device
+ * launches it: "Not launched yet" with its registration date, and, once launched, a muted "Registered" beside the
+ * first launch. `channel` is the page's channel, to tell a build registered for another one.
+ */
+export function Binaries({
+  binaries,
+  releases,
+  channel,
+  now,
+}: {
+  binaries: DashBinary[]
+  releases: ReleaseListItem[]
+  channel: string
+  /** The clock for times; the console's own gallery fixes it. */
+  now?: Date
+}) {
   const link = (id: string) => (
     <Link href={`/r/${id}`} className="mono-12" title={id}>
       {shortId(id)}
     </Link>
   )
+  const isOtherChannel = (b: DashBinary) =>
+    !b.getsNow && b.source === 'registered' && b.channel !== null && b.channel !== channel
   const gets = (b: DashBinary, inline = false): ReactNode => {
+    if (isOtherChannel(b) && b.channel !== null) {
+      return <span className="text-muted-foreground">{copy.channel.registeredFor(b.channel)}</span>
+    }
     if (!b.getsNow) {
       return (
         <span className="text-muted-foreground">
@@ -304,6 +326,32 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
       </Panel>
     )
   }
+  /** The first launch, with a muted "Registered" beside it for a registered build; or "Not launched yet". */
+  const firstSeen = (b: DashBinary, card = false): ReactNode => {
+    const side = card ? 'ml-1.5' : 'block'
+    if (b.firstSeen === null) {
+      return (
+        <>
+          <span className={card ? undefined : 'block'}>{copy.channel.notLaunchedYet}</span>
+          {b.registeredAt ? (
+            <span className={cn('t-secondary num', side)}>
+              {copy.channel.registeredOn(formatDay(new Date(b.registeredAt), now ?? new Date()))}
+            </span>
+          ) : null}
+        </>
+      )
+    }
+    return (
+      <>
+        <RelTime at={b.firstSeen} now={now} />
+        {b.registeredAt ? (
+          <span className={cn('t-secondary', side)} title={formatFull(new Date(b.registeredAt))}>
+            {copy.channel.registered}
+          </span>
+        ) : null}
+      </>
+    )
+  }
   const c = copy.channel.binaryColumns
   return (
     <>
@@ -313,7 +361,7 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
             <TableRow className="h-8 hover:bg-transparent">
               <TableHead className="w-[148px]">{c.framework}</TableHead>
               <TableHead className="w-[112px]">{c.version}</TableHead>
-              <TableHead className="w-[120px]">{c.firstSeen}</TableHead>
+              <TableHead className="w-[136px]">{c.firstSeen}</TableHead>
               <TableHead>{c.gets}</TableHead>
             </TableRow>
           </TableHeader>
@@ -331,7 +379,7 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
                 <TableCell>
                   <span className="mono-12">{b.binaryVersion}</span>
                 </TableCell>
-                <TableCell className="text-muted-foreground">{b.firstSeen && <RelTime at={b.firstSeen} />}</TableCell>
+                <TableCell className="text-muted-foreground">{firstSeen(b)}</TableCell>
                 <TableCell>{gets(b)}</TableCell>
               </TableRow>
             ))}
@@ -345,10 +393,12 @@ function Binaries({ binaries, releases }: { binaries: DashBinary[]; releases: Re
             <li key={`${b.frameworkId}/${b.binaryVersion}`} className="px-4 py-2.5">
               <span className="mono-12 block">{b.binaryVersion}</span>
               <span className="t-secondary mt-0.5 block">
-                {c.firstSeen} {b.firstSeen && <RelTime at={b.firstSeen} />}
+                {b.firstSeen === null ? null : `${c.firstSeen} `}
+                {firstSeen(b, true)}
               </span>
               <span className="t-cell mt-1 block">
-                {c.gets} {gets(b, true)}
+                {isOtherChannel(b) ? null : `${c.gets} `}
+                {gets(b, true)}
               </span>
             </li>
           ))}
@@ -541,9 +591,9 @@ export function Channel() {
   const embedded = list.find((r) => r.summary.embedded)
   // Start needs releases; a channel with none shows only its empty state's action. The box is held while they load.
   const startable = releases.data === undefined || list.some((r) => !r.summary.embedded)
-  // Only launched rows: a build nobody has launched has no `firstSeen` and no devices on the Store build row.
+  // Only reported rows: a registered build has no devices on the Store build row yet.
   const newestBinary = [...(binaries.data?.binaries ?? [])]
-    .filter((b): b is typeof b & { firstSeen: string } => b.firstSeen !== null)
+    .filter((b): b is typeof b & { firstSeen: string } => b.source === 'reported' && b.firstSeen !== null)
     .sort((a, b) => b.firstSeen.localeCompare(a.firstSeen))[0]
   const [r0, r1, r2] = revealOrder([
     // The experiments arrive with the table, so the row above it doesn't push it down.
@@ -651,7 +701,7 @@ export function Channel() {
               />
             </Panel>
           ) : (
-            <Binaries binaries={binaries.data?.binaries ?? []} releases={list} />
+            <Binaries binaries={binaries.data?.binaries ?? []} releases={list} channel={channel} />
           )}
         </Region>
       </section>

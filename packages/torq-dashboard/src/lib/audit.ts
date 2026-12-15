@@ -105,6 +105,10 @@ export function sentence(entry: AuditEntry): string {
       const role = text(d.to)
       return role ? copy.audit.madeRole(role, kept(d.name)) : copy.audit.other['member.role']!
     }
+    case 'binary.registered':
+      return copy.audit.binaryRegistered(kept(d.binaryVersion))
+    case 'binary.unregistered':
+      return copy.audit.binaryUnregistered(kept(d.binaryVersion))
     case 'item.updated':
       return itemSentence(d)
     case 'alert_target.changed': {

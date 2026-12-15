@@ -12,6 +12,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CLI: `torq binaries register <artifact>` records a store build (`.ipa`, `.app`, `.apk` or `.aab`) before any device launches it, after proving from your checkout that its bundle is the one inside the build; `--dry-run` checks without sending and `--json` prints the result. `torq binaries unregister` removes a registered build no device has launched. They need a server upgraded with `torq deploy` (#125)
 - CLI: `torq publish`, `--check` and `doctor` count a registered build: an id no device has reported is accepted when a build registered for the channel carries it, and `publish` prints which build gets the release from its first launch. `--check` adds `source`, `registeredAt` and `unlaunched` to its JSON. `publish` and `--check` refuse a release whose checkout does not contain the commit of a registered build that no device has launched (`--force` skips this), fetching history in a shallow clone, and exit 1 when the console cannot be read (#127)
 - CLI: `torq publish`, `--check` and `doctor` list the builds an update will not reach: the other framework ids known for the app and platform, newest first, five at most, with their binary versions. `--check --json` adds `otherFrameworkIds` to each platform (#128)
+- Console: the channel page's Binaries table lists registered store builds before any device launches them, with "Not launched yet" and the registration date, and the audit log reads "Registered store build 2.4.0/45" (#126)
 
 ### Internal
 
