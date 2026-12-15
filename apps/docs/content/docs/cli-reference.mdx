@@ -80,6 +80,8 @@ The CLI signs only the key in your local `.torq/server-key.pub`. It never signs 
 ```text
 torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
              [--message <m>] [--critical] [--force] [--dry-run]
+torq publish --ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]
+             [--platform ios|android|all] [--channel <c>] [--message <m>] [--critical] [--dry-run]
 torq publish --stopped [--platform ios|android|all] [--channel <c>] [--message <m>] [--critical]
 torq publish --check [--platform ios|android|all] [--channel <c>] [--json]
 ```
@@ -91,6 +93,8 @@ Builds, signs and uploads an update. See [Publishing](/docs/publishing). For eac
 `publish` refuses a framework id that no device has reported and no build registered for the channel carries; the message says to run `torq binaries register`. `--force` publishes anyway, and no device gets it. A registered build that no device has launched is offered the release from its first launch, and `publish` prints a note naming it. `publish` and `--check` also refuse a checkout that does not contain the commit of such a build (see [Old code and a registered build](/docs/publishing#old-code-and-a-registered-build)); `--force` skips that, and fetches nothing. They read the console in `torq.json`; with no console, or a console older than 0.5, they read the server's own list and print `note: torq.json has no console, so registered builds look like launched ones; run torq deploy to add it` once, and the registered builds then look like launched ones. A console that cannot be read exits 1 (`--force` publishes with a note); a 401 or 403 exits 1 always.
 
 `--stopped` stores the release switched off, offered to no device, for use as an arm of an [experiment](/docs/experiments). It cannot be combined with `--rollout` (exit 1), and a server older than 0.4.1 stops it before the upload. While an experiment runs on a framework id, a live publish for it is refused with `experiment_running`. See [Stopped releases and experiments](/docs/publishing#stopped-releases-and-experiments). With `--check`, each platform entry also has `experiment`: `{ name, arms }` or `null`.
+
+`--ramp <p1,p2,…>` publishes at the first step's percentage and then sets a [ramp](/docs/guarded-rollouts) that the 15-minute checks move on while it is healthy: 2 to 10 whole percents, each above the one before. It prints the ramp, the failure caps at the end of each dwell and the stall forecast under the "Published" line. `--dwell` is the least time a step lasts, in whole hours (`6h`) or days (`2d`), from `1h` to `7d`, and defaults to `24h`; `90m` and `1h30m` are refused with "Use whole hours, such as 2h." `--min-launches <n>` is the launches a step needs before it may move on, 20 or more (default: the `failure_rate` check's minimum). `--replace-ramp` ends the ramp that is running for the bundle's framework id on the channel and starts this one; without it, a running ramp stops the command after the build and before anything is uploaded. `--ramp` cannot be combined with `--rollout` or `--stopped`, and the other three need `--ramp` (exit 1). It needs the console in `torq.json` and a server upgraded with `torq deploy`, and checks both before it builds. If the ramp request fails after the upload, the command prints `Published ios release v14 at 1%, but its ramp was not set (<server message>). Set it with: torq rollout v14 --platform ios --ramp 1,5,25,100 --dwell 2h` and exits 1. With `--dry-run` it prints the ramp it would start and, when it can read the console, the current ramp it would refuse or replace; it writes nothing.
 
 `--critical` marks the release as critical in its signed manifest (see [Critical releases](/docs/publishing#critical-releases)). It needs a server upgraded with `torq deploy`: an older server refuses the upload, and the CLI says so. `--dry-run` prints `critical: yes` for each platform when it is set.
 
@@ -136,16 +140,18 @@ Neither command signs anything.
 torq releases [--platform ios|android] [--channel <c>] [--limit 20]
 ```
 
-A table of label, id, platform, created, rollout, state and message, newest first. The label is `v13`; it is empty when the server is older than 0.4 and sends none. The state is `live`, `paused` or `stopped`, followed by `, critical` for a release published with `--critical`. The limit is at most 100.
+A table of label, id, platform, created, rollout, state and message, newest first. The label is `v13`; it is empty when the server is older than 0.4 and sends none. The state is `live`, `paused` or `stopped`, followed by `, critical` for a release published with `--critical`, and by the ramp when the release has one: `, ramp 2/4`, `, ramp held` or `, ramp done`. The ramps come from one console read per platform, and only when `torq.json` has a console; if it can't be read, the column is as it was and one line says `ramps: not shown (console unreachable)`. The limit is at most 100.
 
 ### torq rollout
 
 ```text
 torq rollout <releaseId|vN> [--platform ios|android] [--channel <c>]
-             (--percent <n> | --pause | --unpause | --stop | --resume)
+             (--percent <n> | --pause | --unpause | --stop | --resume
+              | --ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]
+              | --cancel-ramp | --resume-ramp | --status [--json])
 ```
 
-Raises a rollout, pauses or unpauses it, or stops or re-enables the release. Give exactly one action flag. The percentage can only increase.
+Raises a rollout, pauses or unpauses it, stops or re-enables the release, or runs its [ramp](/docs/guarded-rollouts). Give exactly one action flag. The percentage can only increase.
 
 Name the release by its id or by its label, such as `v13`. A label is counted per platform and channel, so it needs `--platform ios` or `--platform android`; `--channel` defaults to the one in `torq.json`. A label with no `--platform` is an error that names the flag. The CLI looks the label up among the newest 100 releases of that platform and channel. If the server is older than 0.4 it says so and does nothing, and if the release is older than the newest 100 it asks for the id.
 
@@ -153,6 +159,12 @@ Name the release by its id or by its label, such as `v13`. A label is counted pe
 - `--unpause`: offer a paused release to its rollout again.
 - `--stop`: offer it to no one. Devices on it move to the next eligible release, or to the embedded bundle, at their next launch.
 - `--resume`: re-enable a stopped release.
+- `--ramp <p1,p2,…>`: start a ramp on a live or paused release, or edit its active one. The steps are the whole plan; `--dwell` and `--min-launches` you leave out keep the ramp's values, and `--replace-ramp` ends another current ramp for the framework id (it matters on a start only). A release below the first step is raised to it. The flags are those of `torq publish --ramp`, and `--dwell`, `--min-launches` and `--replace-ramp` need `--ramp`. An edit of a held ramp is refused: "Resume or cancel the held ramp first."
+- `--cancel-ramp`: end the ramp. The release keeps its percent and state.
+- `--resume-ramp`: a held ramp only. It unpauses the release, starts the step again and resolves the `ramp_held` alert.
+- `--status`: print the ramp's steps, the step's launches and failure rate, the cap, the comparison with the previous release and why it has not moved. `--json` prints `{ release: { id, label, platform, channel, rolloutPercent, state }, ramp }`, where `ramp` is the console's ramp object or `null`; it exits 0 whatever the ramp's state, so a script reads `ramp.state` and `ramp.reason`. `--json` needs `--status`.
+
+The ramp actions go to the console, so they need `console` in `torq.json` ("Ramps need the console. Run `torq deploy` first.") and a server at schema 14 ("This server is too old for ramps. Run `torq deploy` to upgrade it, then try again."), and make those checks before their request. `--percent`, `--pause` and the other actions never call the console.
 
 ### torq rollback
 
@@ -268,6 +280,8 @@ torq checks run --dry-run [--json]
 Asks the console what the next run of the background checks would do, and prints what it would open, update, resolve and pause, and which alerts it would send to a notification target that is switched on. It changes nothing: it takes no lease and writes no row. The checks themselves run on the console Worker every 15 minutes, so a run by hand is always a dry run, and `torq checks run` without `--dry-run` is refused.
 
 - `--json`: print the answer as JSON.
+
+When a ramp would change, the text adds a `Would change ramps` list after the others, such as `ios v14: would move to 25%`, `ios v15: would hold at 5% (failure_rate)` and `android v8: waits (sample)`. The JSON has them in `ramps`.
 
 It reads the console's address from `console` in `torq.json` and sends your credential (`TORQ_TOKEN`, `.torq/token`, then the admin token). The credential needs the releaser role or more. See [Checks and notifications](/docs/checks-and-notifications).
 
