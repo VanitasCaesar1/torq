@@ -122,7 +122,9 @@ export const copy = {
       announcements: 'the announcements',
       announcement: 'this announcement',
       errorGroups: 'the errors',
+      ramp: 'the ramp',
     },
+    dialogFailed: 'Couldn’t open this window.',
     networkLine: 'The network is down, or the server didn’t answer.',
     /** The server's own message as a sentence: a capital first letter and one full stop. */
     serverSentence: (message: string) => {

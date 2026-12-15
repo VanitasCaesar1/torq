@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { TriangleAlert, WifiOff } from 'lucide-react'
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { Alert } from '@/components/ui/alert'
+import { Panel } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { copy } from '@/copy'
@@ -11,6 +12,7 @@ import { ApiError } from '@/lib/api'
 import type { ChecksBanner as ChecksState } from '@/lib/checks'
 import { formatClock, formatClockOrDate } from '@/lib/time'
 import { useIsPhone } from '@/lib/platform'
+import { toast } from '@/lib/toast'
 
 /** The neutral banner under the top bar while the browser is offline: no link, `role="status"`. */
 export function OfflineBanner({ since }: { since: Date }) {
@@ -119,4 +121,33 @@ export function StaleRow({ since, onRetry, retrying }: { since: Date; onRetry: (
 export function useRefetchActive() {
   const client = useQueryClient()
   return () => client.refetchQueries({ type: 'active' })
+}
+
+/**
+ * Says a dialog's code didn't load, in a toast with `Try again` (which loads it again). The dialogs' layers sit at the
+ * bottom of a page, out of sight of the button the member pressed, so the notice can't be part of the page. It draws
+ * nothing itself, and the toast goes when this does.
+ */
+export function DialogLoadFailed({ retry }: { retry: () => void }) {
+  const again = useRef(retry)
+  again.current = retry
+  useEffect(() => {
+    const id = toast.errorWithAction(copy.errors.dialogFailed, {
+      label: copy.actions.tryAgain,
+      onAction: () => again.current(),
+    })
+    return () => {
+      toast.dismiss(id)
+    }
+  }, [])
+  return null
+}
+
+/** A lazy section that didn't load: the panel error with `Try again`, which loads it again. */
+export function SectionFailed({ what, retry }: { what: string; retry: () => void }) {
+  return (
+    <Panel>
+      <PanelError what={what} error={null} onRetry={retry} />
+    </Panel>
+  )
 }

@@ -63,6 +63,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 - Console: a flood of feedback reports no longer pushes open or reopened alerts out of the inbox, the top-bar badge or the favicon. `GET /v1/dash/items` takes `severity`. Needs a server upgraded with `torq deploy`, which adds an index on items (#172)
 
+### Fixed
+
+- Console: a source map over 256 MB unpacked is refused instead of crashing the tab, and parsed maps are kept for two releases only. A feedback email that is not a plain address is shown as text, not a link. A section or dialog whose code fails to load shows Try again instead of replacing the page. An ended ramp's sentence no longer depends on the newest audit rows (#173)
+
 ### Internal
 
 - The device code both SDKs share downloads the files a release ships: up to four at a time, each into a temporary file that is renamed into `torq/assets/` only when its size and SHA-256 match, with one retry for a wrong hash, a stop when one download fails, and a free-space check (the download plus 20 MiB). Cleanup in `markHealthy` keeps the files that the kept releases (current, previous, pending and the one that is loaded) name, files a download in this process holds, and files younger than 24 hours; it deletes none when a placement record cannot be read. A NitroUI font that the binary lacks is satisfied by a `fonts/<name>` entry the release ships, `beginLaunch` deletes leftover temporary files (and the whole asset store for a new binary), and `readAssetFile` reads a placed file. The end-to-end device programs take the harness's clock and `tamper` and `notFound` hooks. Nothing ships files yet. Not released yet (#161)

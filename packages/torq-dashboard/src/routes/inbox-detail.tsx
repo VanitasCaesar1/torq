@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Download, Ellipsis, Tag, Trash2, UserRound } from 'lucide-react'
-import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DashRelease, Item, ItemResponse } from 'torq-protocol'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
 import { AssignDialog, TagDialog } from '@/components/item-dialogs'
 import { EraseInstallDialog } from '@/components/report-dialogs'
 import { ReportBody } from '@/components/report'
-import { PanelError } from '@/components/notices'
+import { LazyBoundary, retryableLazy } from '@/components/lazy-boundary'
+import { PanelError, SectionFailed } from '@/components/notices'
 import { Panel } from '@/components/panel'
 import { Region } from '@/components/region'
 import { useReleaseActions } from '@/components/release-actions'
@@ -41,7 +42,7 @@ type Writes = ReturnType<typeof useItemWrites>
 
 /** "Top errors" loads after the pane has painted: its rows, the map and the symbolication are not in the first load. */
 const loadErrorGroups = () => import('@/components/error-groups')
-const TopErrors = lazy(() => loadErrorGroups().then((m) => ({ default: m.TopErrors })))
+const TopErrors = retryableLazy(() => loadErrorGroups().then((m) => ({ default: m.TopErrors })))
 
 /** The kinds of item whose release's error groups explain it (error-reports.md, "Error groups in the console"). */
 const SHOWS_ERRORS: ReadonlySet<string> = new Set(['failure_rate', 'regression', 'new_error_group'])
@@ -632,17 +633,25 @@ export function ItemDetail({
       )}
 
       {topErrors?.releaseId ? (
-        <Suspense fallback={<Panel aria-hidden="true" className="mt-6 h-[172px]" />}>
-          <TopErrors
-            level={wide ? 3 : 2}
-            release={{
-              id: topErrors.releaseId,
-              label: release.data?.release.label ?? null,
-              platform: topErrors.platform ?? '',
-              channel: topErrors.channel ?? '',
-            }}
-          />
-        </Suspense>
+        <LazyBoundary
+          fallback={(retry) => (
+            <div className="mt-6">
+              <SectionFailed what={copy.errors.what.errorGroups} retry={retry} />
+            </div>
+          )}
+        >
+          <Suspense fallback={<Panel aria-hidden="true" className="mt-6 h-[172px]" />}>
+            <TopErrors
+              level={wide ? 3 : 2}
+              release={{
+                id: topErrors.releaseId,
+                label: release.data?.release.label ?? null,
+                platform: topErrors.platform ?? '',
+                channel: topErrors.channel ?? '',
+              }}
+            />
+          </Suspense>
+        </LazyBoundary>
       ) : null}
 
       {!wide ? <div className="mt-6 grid grid-cols-2 gap-3 [&>*]:h-11">{states(item, 'h-11')}</div> : null}

@@ -1,6 +1,8 @@
-import { Suspense, lazy, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useRef, useState, type ReactNode } from 'react'
 import type { Experiment } from 'torq-protocol'
 import type { ExperimentLayerProps } from '@/components/experiment-dialogs'
+import { LazyBoundary, retryableLazy } from '@/components/lazy-boundary'
+import { DialogLoadFailed } from '@/components/notices'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { copy } from '@/copy'
@@ -11,9 +13,9 @@ import { motion } from '@/motion.generated'
 
 /** The dialogs and their form rules load after the page, when it goes idle (`useIdleLoad`), as the release dialogs do. */
 const loadDialogs = () => import('@/components/experiment-dialogs')
-const StartExperimentDialog = lazy(() => loadDialogs().then((m) => ({ default: m.StartExperimentDialog })))
-const RaiseExperimentDialog = lazy(() => loadDialogs().then((m) => ({ default: m.RaiseExperimentDialog })))
-const EndExperimentDialog = lazy(() => loadDialogs().then((m) => ({ default: m.EndExperimentDialog })))
+const StartExperimentDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.StartExperimentDialog })))
+const RaiseExperimentDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.RaiseExperimentDialog })))
+const EndExperimentDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.EndExperimentDialog })))
 
 /** Focus goes back to the control that opened a layer: the one the member can see, else the page's heading. */
 function restoreFocus(from: string): void {
@@ -92,11 +94,13 @@ export function StartExperiment({ channel, className }: { channel: ChannelKey; c
         </Button>
       </Tooltip>
       {layer.mounted ? (
-        <Suspense key={layer.key} fallback={null}>
-          <div>
-            <StartExperimentDialog {...layer.props} channel={channel} releases={snap.current} />
-          </div>
-        </Suspense>
+        <LazyBoundary key={layer.key} fallback={(retry) => <DialogLoadFailed retry={retry} />}>
+          <Suspense fallback={null}>
+            <div>
+              <StartExperimentDialog {...layer.props} channel={channel} releases={snap.current} />
+            </div>
+          </Suspense>
+        </LazyBoundary>
       ) : null}
     </>
   )
@@ -139,18 +143,20 @@ export function useExperimentActions(
   // Each dialog reads the experiment as it was when it opened: it doesn't change under the member's hands.
   const shown = frozen.current ?? experiment
   const layers = (
-    <Suspense fallback={null}>
-      {raise.mounted ? (
-        <div key={raise.key}>
-          <RaiseExperimentDialog {...raise.props} channel={channel} experiment={shown} />
-        </div>
-      ) : null}
-      {end.mounted ? (
-        <div key={end.key}>
-          <EndExperimentDialog {...end.props} channel={channel} experiment={shown} outside={outside} />
-        </div>
-      ) : null}
-    </Suspense>
+    <LazyBoundary key={`${raise.key}-${end.key}`} fallback={(retry) => <DialogLoadFailed retry={retry} />}>
+      <Suspense fallback={null}>
+        {raise.mounted ? (
+          <div key={raise.key}>
+            <RaiseExperimentDialog {...raise.props} channel={channel} experiment={shown} />
+          </div>
+        ) : null}
+        {end.mounted ? (
+          <div key={end.key}>
+            <EndExperimentDialog {...end.props} channel={channel} experiment={shown} outside={outside} />
+          </div>
+        ) : null}
+      </Suspense>
+    </LazyBoundary>
   )
   return { buttons, layers }
 }

@@ -174,7 +174,7 @@ function trackOf(ramp: Ramp): { steps: TrackStep[]; text: string } {
 
 /**
  * What the Ramp panel shows. `basis` gives the next step's device estimate (the Raise dialog's: the channel's active
- * devices times the share added); `entries` are the release's newest audit rows, which name who ended a ramp.
+ * devices times the share added); `entries` are audit rows that name who ended a ramp: the release's `ramp.ended` row and its newest others.
  */
 export function panelModel(input: {
   ramp: Ramp

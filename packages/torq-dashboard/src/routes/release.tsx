@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ChevronRight, TriangleAlert } from 'lucide-react'
-import { Suspense, lazy, useMemo, type ReactNode } from 'react'
+import { Suspense, useMemo, type ReactNode } from 'react'
 import type { ReleaseResponse } from 'torq-protocol'
 import { Chart, ChartSkeleton, useChartGroup, type ChartLine, type ChartProps } from '@/components/chart/chart'
 import { dayLabel } from '@/components/chart/events'
@@ -9,7 +9,8 @@ import { BarList } from '@/components/bar-list'
 import { ArmTag } from '@/components/experiment-badge'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
-import { PanelError, StaleRow } from '@/components/notices'
+import { LazyBoundary, retryableLazy } from '@/components/lazy-boundary'
+import { PanelError, SectionFailed, StaleRow } from '@/components/notices'
 import { BackLink, PageHeader } from '@/components/page-header'
 import { Panel } from '@/components/panel'
 import { useReleaseActions } from '@/components/release-actions'
@@ -24,7 +25,7 @@ import { Tile } from '@/components/tile'
 import { Badge } from '@/components/ui/badge'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { copy } from '@/copy'
-import { useAudit, useMe, useRelease } from '@/lib/api'
+import { useAudit, useMe, useRampEnded, useRelease } from '@/lib/api'
 import { eventKind, sentence, whoText } from '@/lib/audit'
 import { compare, counts, noCount, rateOf, MIN_SAMPLE } from '@/lib/compare'
 import { DEFAULT_THRESHOLD, failureAxis, niceAxis } from '@/lib/chart-math'
@@ -41,14 +42,14 @@ import { NotFound } from '@/routes/not-found'
  * it uses aren't needed for the first paint, and the console's size budget counts the first load.
  */
 const loadRampSection = () => import('@/components/ramp-section')
-const RampSection = lazy(() => loadRampSection().then((m) => ({ default: m.RampSection })))
+const RampSection = retryableLazy(() => loadRampSection().then((m) => ({ default: m.RampSection })))
 
 /**
  * The Errors section loads the same way: its groups, rows, map and dialogs come after the first paint, because the
  * release route sits close to the size budget. Its place is held meanwhile.
  */
 const loadErrorGroups = () => import('@/components/error-groups')
-const ErrorGroupsSection = lazy(() => loadErrorGroups().then((m) => ({ default: m.ErrorGroupsSection })))
+const ErrorGroupsSection = retryableLazy(() => loadErrorGroups().then((m) => ({ default: m.ErrorGroupsSection })))
 
 /** `6.1` and `%`: a tile's number and its unit, from one measured rate. */
 const splitRate = (percent: number): [string, string] => {
@@ -611,6 +612,7 @@ export function Release() {
   const query = useRelease(releaseId)
   const me = useMe()
   const audit = useAudit(releaseId)
+  const rampEnded = useRampEnded(releaseId, Boolean(query.data?.release.ramp?.endedAt))
   const actions = useReleaseActions(query.data)
   useIdleLoad(loadRampSection)
   useIdleLoad(loadErrorGroups)
@@ -737,15 +739,17 @@ export function Release() {
 
       {data?.release.ramp ? (
         <Section title={copy.ramp.title}>
-          <Suspense fallback={<Panel aria-hidden="true" className="h-[88px]" />}>
-            <RampSection
-              ramp={data.release.ramp}
-              release={data.release}
-              basis={actions.basis}
-              entries={audit.data?.entries}
-              me={me.data?.member ?? null}
-            />
-          </Suspense>
+          <LazyBoundary fallback={(retry) => <SectionFailed what={copy.errors.what.ramp} retry={retry} />}>
+            <Suspense fallback={<Panel aria-hidden="true" className="h-[88px]" />}>
+              <RampSection
+                ramp={data.release.ramp}
+                release={data.release}
+                basis={actions.basis}
+                entries={[...(rampEnded.data?.entries ?? []), ...(audit.data?.entries ?? [])]}
+                me={me.data?.member ?? null}
+              />
+            </Suspense>
+          </LazyBoundary>
         </Section>
       ) : null}
 
@@ -779,27 +783,38 @@ export function Release() {
       ) : null}
 
       {data ? (
-        <Suspense
-          fallback={
-            <section id="errors" className="mt-8" aria-hidden="true">
+        <LazyBoundary
+          fallback={(retry) => (
+            <section id="errors" className="mt-8">
               <div className="mb-3 flex min-h-8 items-center coarse:min-h-11">
                 <h2 className="t-section">{copy.errorGroups.title}</h2>
               </div>
-              <Panel className="h-[172px]" />
+              <SectionFailed what={copy.errors.what.errorGroups} retry={retry} />
             </section>
-          }
+          )}
         >
-          <ErrorGroupsSection
-            release={{
-              id: data.release.id,
-              label: data.release.label,
-              platform: data.release.platform,
-              channel: data.release.channel,
-            }}
-            hasMap={data.sourceMap !== null}
-            totalErrors={data.days.reduce((sum, d) => sum + d.jsError, 0)}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <section id="errors" className="mt-8" aria-hidden="true">
+                <div className="mb-3 flex min-h-8 items-center coarse:min-h-11">
+                  <h2 className="t-section">{copy.errorGroups.title}</h2>
+                </div>
+                <Panel className="h-[172px]" />
+              </section>
+            }
+          >
+            <ErrorGroupsSection
+              release={{
+                id: data.release.id,
+                label: data.release.label,
+                platform: data.release.platform,
+                channel: data.release.channel,
+              }}
+              hasMap={data.sourceMap !== null}
+              totalErrors={data.days.reduce((sum, d) => sum + d.jsError, 0)}
+            />
+          </Suspense>
+        </LazyBoundary>
       ) : null}
 
       {data ? (
