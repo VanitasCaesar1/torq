@@ -97,15 +97,19 @@ export function matches(item: Item, filter: InboxFilter, memberId: string | null
   }
 }
 
-/**
- * Every filter reads the same two lists, the open items and the acknowledged ones, and narrows them here. That keeps
- * one set of requests and one cache entry per list, so a change patches every view at once. The server returns the
- * newest 100 of each; an item has no id the client can page by.
- */
-const unresolved = () => [itemsQuery('open', { state: 'open' }), itemsQuery('acknowledged', { state: 'acknowledged' })]
+const SEVERITIES = ['alert', 'reminder', 'report'] as const
+const UNRESOLVED = ['open', 'acknowledged'] as const
 
 /**
- * The inbox's list for a filter (and, from the project switcher, one app): one request or two, merged, newest first. It
+ * Every filter reads the same lists, one per severity and unresolved state, and narrows them here. That keeps one set of
+ * requests and one cache entry per list, so a change patches every view at once. Each list is the newest 100 of its
+ * own severity, so a flood of reports can't push an open alert out of the page.
+ */
+const unresolved = () =>
+  UNRESOLVED.flatMap((state) => SEVERITIES.map((severity) => itemsQuery(`${state}-${severity}`, { state, severity })))
+
+/**
+ * The inbox's list for a filter (and, from the project switcher, one app): the lists merged, newest first. It
  * has what `usePageStatus` reads, so a failed refresh shows the page's one Retry row.
  */
 export function useInboxItems(filter: InboxFilter, appId?: string, enabled = true) {
@@ -259,7 +263,7 @@ export const withTags = (tags: string[], add: string[], remove: string[]): strin
   [...tags.filter((t) => !remove.includes(t)), ...add.filter((t) => !tags.includes(t))].sort()
 
 /**
- * Maps every cached list that holds the item, and the item's own answer. Then each of the two lists the inbox reads
+ * Maps every cached list that holds the item, and the item's own answer. Then each list the inbox reads
  * takes the item or lets it go to match its state: if it did that only when the lists were fetched again, the item
  * would be in neither for a moment, and its row (and the focus on it) would go.
  */
@@ -293,9 +297,8 @@ export function patch(
   })
   const now = changed as Item | null
   if (now === null) return
-  for (const [scope, state, reports] of SCOPES) {
-    // A feedback list holds reports only.
-    if (reports && now.kind !== 'feedback') continue
+  for (const { scope, state, holds } of SCOPES) {
+    if (!holds(now)) continue
     client.setQueryData<ItemsResponse>([...keys.items, scope], (old) => {
       if (!old) return old
       const held = old.items.some((i) => sameItem(i, key))
@@ -306,14 +309,21 @@ export function patch(
   }
 }
 
-/** The lists that hold items by state: the inbox's two, and the Feedback page's three (reports only). */
-const SCOPES = [
-  ['open', 'open', false],
-  ['acknowledged', 'acknowledged', false],
-  ['feedback-open', 'open', true],
-  ['feedback-acknowledged', 'acknowledged', true],
-  ['feedback-resolved', 'resolved', true],
-] as const
+/** The lists that hold items by state: the inbox's six (a severity each), and the Feedback page's three (reports only). */
+const SCOPES: { scope: string; state: ItemState; holds: (item: Item) => boolean }[] = [
+  ...UNRESOLVED.flatMap((state) =>
+    SEVERITIES.map((severity) => ({
+      scope: `${state}-${severity}`,
+      state,
+      holds: (item: Item) => item.severity === severity,
+    })),
+  ),
+  ...(['open', 'acknowledged', 'resolved'] as const).map((state) => ({
+    scope: `feedback-${state}`,
+    state,
+    holds: (item: Item) => item.kind === 'feedback',
+  })),
+]
 
 /** Where the item stands in the cache now: the item itself, from a list or its own answer, and its tags. */
 function cached(client: QueryClient, key: Key): { item: Item | null; tags: string[] } {

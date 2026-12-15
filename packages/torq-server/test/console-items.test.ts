@@ -214,6 +214,18 @@ describe('GET /v1/dash/items', () => {
     expect(await ids(`state=open&kind=failure_rate&appId=${b}`)).toEqual(['b1'])
   })
 
+  it('filters by severity, so reports cannot push an alert out of a page', async () => {
+    const app = freshApp()
+    await item({ appId: app, state: 'open' })
+    for (let i = 0; i < 3; i += 1) await item({ appId: app, state: 'open', kind: 'feedback', severity: 'report' })
+    const numbers = async (query: string) =>
+      (await get('admin', `/v1/dash/items?appId=${app}&state=open&${query}`)).body.items.map((i: any) => i.number)
+    expect(await numbers('limit=2')).toEqual([4, 3])
+    expect(await numbers('severity=alert&limit=2')).toEqual([1])
+    expect(await numbers('severity=report')).toEqual([4, 3, 2])
+    expect((await get('admin', '/v1/dash/items?severity=nope')).status).toBe(400)
+  })
+
   it('refuses an unknown state or kind, and pages by id with before and limit', async () => {
     const app = freshApp()
     for (let i = 0; i < 5; i += 1) await item({ appId: app })

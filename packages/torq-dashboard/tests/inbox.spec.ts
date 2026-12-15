@@ -129,15 +129,17 @@ test.describe('the list', () => {
     await page.goto(`${ORIGIN}/inbox`)
     await page.waitForSelector('h1', { timeout: 15_000 })
     await expect(rows(page).first()).toBeVisible()
+    // One list per unresolved state and severity: open and acknowledged, each for alert, reminder and report.
+    const LISTS = 6
     const first = hits.length
-    expect(first).toBe(2)
+    expect(first).toBe(LISTS)
 
     // Visible: the next fetch is 5 minutes on, not before.
     await page.clock.runFor(4 * 60_000)
     await page.waitForTimeout(400)
     expect(hits.length).toBe(first)
     await page.clock.runFor(60_000 + 100)
-    await expect.poll(() => hits.length).toBe(first + 2)
+    await expect.poll(() => hits.length).toBe(first + LISTS)
 
     // Hidden: the interval ticks and fetches nothing.
     await page.evaluate(() => {
@@ -147,7 +149,7 @@ test.describe('the list', () => {
     })
     await page.clock.runFor(5 * 60_000 + 100)
     await page.waitForTimeout(500)
-    expect(hits.length).toBe(first + 2)
+    expect(hits.length).toBe(first + LISTS)
   })
 })
 
