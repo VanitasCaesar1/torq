@@ -28,4 +28,7 @@ sourceSets {
 
 application {
   mainClass.set("MainKt")
+  // The run keeps a device program per phone: a capped heap and the cheap collector and compiler keep them light.
+  // The cap is only a ceiling (a bundle arrives as one base64 line), so it leaves room for a real app's bundle.
+  applicationDefaultJvmArgs = listOf("-Xmx256m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xshare:auto")
 }
