@@ -2085,7 +2085,7 @@ Amended by [react-native.md](react-native.md): the Release page details gain the
         a faint preview of two rows built from the row, the headline "No errors from v13", the sentence "Errors that
         devices report while running v13 appear here, grouped by where they were thrown." and `Symbolicate a
         stack…`. Never shown while loading or on an error.
-*   **Details.** A definition list: Size, Signing key, Framework id, "Bytecode version" (Hermes), "Source map", Message.
+*   **Details.** A definition list: Size, Signing key, Framework ("NitroUI" or "React Native", from the manifest's `framework`; a manifest without one reads "NitroUI"), Framework id, "Bytecode version" (Hermes), "Source map", Message.
     Every term fits on one line at 375 px. "Source map" is the stored map's gzip size (`48 KB`), or "None" in muted
     text, from `sourceMap` in `GET /v1/dash/releases/:id`.
 *   **Symbolicate a stack…** (error-reports.md, PR 5). An item in the `…` menu, before **Roll back…** and **Copy

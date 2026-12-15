@@ -524,8 +524,11 @@ function AuditPanel({ audit }: { audit: ReturnType<typeof useAudit> }) {
 function Details({ data }: { data: ReleaseResponse }) {
   const { release } = data
   let key: string | null = null
+  let framework = 'nitro-ui'
   try {
-    key = (JSON.parse(release.manifest) as { keyId?: string }).keyId ?? null
+    const manifest = JSON.parse(release.manifest) as { keyId?: string; framework?: string }
+    key = manifest.keyId ?? null
+    framework = manifest.framework ?? framework
   } catch {
     key = null
   }
@@ -542,6 +545,7 @@ function Details({ data }: { data: ReleaseResponse }) {
         EMPTY
       ),
     ],
+    [terms.frameworkName, copy.release.frameworkNames[framework] ?? framework],
     [
       terms.framework,
       <span key="f" className="mono" title={release.frameworkId}>
