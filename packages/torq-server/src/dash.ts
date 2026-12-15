@@ -14,6 +14,7 @@ import {
   listDashExperiments,
   raiseDashExperiment,
 } from './dash-experiments'
+import { cancelDashRamp, listDashRamps, putDashRamp, resumeDashRamp } from './dash-ramps'
 import { registerBinary, unregisterBinary } from './dash-binaries'
 import { audit, binaries, channelDays, compare, projects, release, releases } from './dash-reads'
 import { addPasskeyFinish, addPasskeyOptions, listPasskeys, removePasskey } from './dash-passkeys'
@@ -200,6 +201,20 @@ export const ROUTES: Route[] = [
     pattern: /^\/v1\/dash\/experiments\/([^/]+)\/end$/,
     action: 'release.act',
     handler: endDashExperiment,
+  },
+  { method: 'GET', pattern: /^\/v1\/dash\/ramps$/, action: 'read', handler: listDashRamps },
+  { method: 'PUT', pattern: /^\/v1\/dash\/releases\/([^/]+)\/ramp$/, action: 'release.act', handler: putDashRamp },
+  {
+    method: 'DELETE',
+    pattern: /^\/v1\/dash\/releases\/([^/]+)\/ramp$/,
+    action: 'release.act',
+    handler: cancelDashRamp,
+  },
+  {
+    method: 'POST',
+    pattern: /^\/v1\/dash\/releases\/([^/]+)\/ramp\/resume$/,
+    action: 'release.act',
+    handler: resumeDashRamp,
   },
   { method: 'PATCH', pattern: /^\/v1\/dash\/releases\/([^/]+)$/, action: 'release.act', handler: patchRelease },
   { method: 'POST', pattern: /^\/v1\/dash\/rollback$/, action: 'release.act', handler: rollback },

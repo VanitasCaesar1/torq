@@ -939,6 +939,10 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `DELETE /v1/dash/binaries?appId&platform&frameworkId&binaryVersion` | releaser | Removes a registered build no device has launched (`{ ok: true }`). 409 `binary_reported` when devices have launched it, 404 when there is no such row. Audit action `binary.unregistered`. |
 | `PATCH /v1/dash/releases/:id` | releaser | `{ rolloutPercent? }`, `{ paused: bool }` or `{ enabled: bool }` (one per request). Returns the release. |
 | `POST /v1/dash/rollback` | releaser | `{ appId, platform, channel, to: id }`, `{ …, newest: true }` or `{ …, embedded: true }` |
+| `PUT /v1/dash/releases/:id/ramp` | releaser | `{ steps, dwellMinutes?, minSample?, replace? }`. Starts a ramp, or edits the release's active one. Returns `{ release, ramp, replaced, warnings }`. 409 `ramp_active` when another release has a current ramp on the framework id and `replace` is not set, `experiment_arm` for a running arm, `conflict` for a stopped release or a held ramp. A ramp whose release was stopped, or is held and live, is ended first, as the next check would. See guarded-rollouts.md section 5. |
+| `DELETE /v1/dash/releases/:id/ramp` | releaser | Cancels the current ramp; the release keeps its percent and state. Returns `{ ramp }`. |
+| `POST /v1/dash/releases/:id/ramp/resume` | releaser | A held ramp: unpauses the release, makes the ramp active, places it, starts the step again and resolves its `ramp_held` item. Returns `{ release, ramp }`. |
+| `GET /v1/dash/ramps?appId&platform&channel[&frameworkId][&releases=<id,…>]` | viewer | `{ current: Ramp[], ramps: Ramp[] }`: the channel's current ramps, and the ramps of the listed releases (at most 100). |
 | `GET /v1/dash/items?state&kind&appId&assignee` | viewer | `{ items: Item[] }`. Each item carries its `tags`, sorted, so a list row can show its first two. They come from one more read in the same batch, whatever the page size. |
 | `GET /v1/dash/items/:appId/:number` | viewer | `{ item, feedback?, messages?, tags }` (`item.tags` is the same list as `tags`) |
 | `POST /v1/dash/items/:appId/:number` | releaser | `{ state?, assignee?, addTags?, removeTags? }` |
@@ -973,6 +977,8 @@ All types live in `packages/torq-protocol/src/console.ts`.
     `{ appId, number, kind }` plus one part of the change: `state` (`acknowledged`, `resolved` or `open`), `assignee`
     (a member id, or `null` when cleared) with `assigneeName` when assigning, or `addTags` and `removeTags`. The name is
     written at the time, so the log still reads when the member is gone. Older rows have no `assigneeName`.
+*   **Ramps:** `ramp.started`, `ramp.edited`, `ramp.resumed`, `ramp.ended`, and the ramp check's `ramp.moved`, `ramp.held`
+    and `ramp.done` (guarded-rollouts.md, section 7). A ramp's raise is a `release.rollout` row with `ramp: { step, of }`.
 *   **Announcements:** `announcement.created`, `announcement.ended`.
 *   **Members:** `member.invited`, `member.invite_revoked`, `member.joined`, `member.role`, `member.removed`,
     `owner.claimed`, `owner.recovered`, `passkey.added`, `passkey.removed`. `member.role`'s `detail` is
