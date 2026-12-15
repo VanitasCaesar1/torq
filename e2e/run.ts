@@ -258,6 +258,40 @@ async function platformFlow(platform: Platform): Promise<void> {
       assert(again.code === 0, `rerun exit ${again.code}: ${again.stderr}`)
       assertEqual((JSON.parse(again.stdout) as { result: string }).result, 'already_registered', 'rerun')
     })
+    await check('publish --check exits 0 for a registered build with no device', async () => {
+      const r = await cli.publishCheck(platform)
+      assert(r.code === 0 && !r.stderr.includes('torq:'), `exit ${r.code}: ${r.stderr}`)
+      assertEqual(r.report.result, 'ota', 'result')
+      assertEqual(r.report.platforms[0]?.ota, true, 'ota')
+      assertEqual(r.report.platforms[0]?.source, 'registered', 'source')
+      assertEqual(r.report.platforms[0]?.firstSeen, null, 'firstSeen')
+      // Without --force. It is stored stopped, so no device is offered it and later checks see the same releases.
+      const published = await cli.torq(['publish', '--platform', platform, '--stopped', '--message', 'e2e registered'])
+      assert(published.code === 0, `publish exit ${published.code}: ${published.stderr}`)
+      assert(
+        published.stdout.includes('note: build 9.0.0/90 is registered and no device has launched it yet'),
+        `the registered-build note is missing:\n${published.stdout}`,
+      )
+    })
+    await check('an old-line release is refused while the registered build is not launched yet', async () => {
+      const before = (await cli.releases(platform)).map((r) => r.id)
+      const branch = (await cli.git('rev-parse', '--abbrev-ref', 'HEAD')).stdout.trim()
+      // An orphan commit keeps the base tree and shares no history with the registered commit.
+      await cli.git('checkout', '--orphan', 'old-line')
+      try {
+        await cli.git('commit', '--allow-empty', '-m', 'old-line')
+        const r = await cli.torq(['publish', '--platform', platform])
+        assert(r.code === 1 && r.stderr.includes('9.0.0/90'), `exit ${r.code}: ${r.stderr}`)
+        assertEqual(
+          (await cli.releases(platform)).map((release) => release.id),
+          before,
+          'the release list is unchanged',
+        )
+      } finally {
+        // Later checks run on the registered commit.
+        await cli.git('checkout', branch)
+      }
+    })
   }
 
   await check('embedded first launch: no release, server answers none, events accepted', async () => {
@@ -2074,7 +2108,7 @@ async function cliExtras(cli: CliWorld, source: string): Promise<void> {
     const out = await cli.readDoctor()
     for (const p of PLATFORMS)
       assert(out.includes(`${p}:`) && out.includes(`framework id: ${cli.frameworkId(p)}`), `doctor ${p}`)
-    assert(/reported by devices: yes/.test(out), 'reported by devices: yes (the device flow ran first)')
+    assert(/known to the server: reported since/.test(out), 'reported since ... (the device flow ran first)')
   })
   await check('torq publish with no --platform publishes both platforms', async () => {
     await cli.rollbackEmbedded('ios').catch(() => {})
