@@ -990,8 +990,18 @@ when present (`react-native`; absent means `nitro-ui`), else `react-native` when
 the git-ignored `.torq/`. So for an Expo project, `torq init` also writes `publicKeys` into the tracked `torq.json`:
 lines of `<keyId>:<base64 SPKI DER>`, the primary key first, then the backup. `torq deploy` and `torq keys certify`
 rewrite the field from `.torq/public-key.txt` and its backup when they differ, which is how a key rotation reaches it.
-The plugin reads `publicKeys` first, then `.torq/public-key.txt` and its backup for a local prebuild, and fails the
-prebuild with a clear message when neither exists. Its output equals `native-blocks.ts`'s.
+The plugin reads `publicKeys` first, then `.torq/public-key.txt` and its backup for a local prebuild. Its output
+equals `native-blocks.ts`'s.
+
+**A prebuild the plugin cannot set up.** Expo calls the plugin every time it reads the app config, and makes `ios/`
+and `android/` from its template before any mod runs; `expo run` then skips prebuild while the folders exist. So the
+plugin body never throws, and the checks (no `torq.json`, no `appId`, `channel` or `server`, no public key, another
+update system, R16) run in the mods. When one fails, the plugin writes no `Torq` dictionary, no `dev.torq.*`
+meta-data and no loader edits; in place of the identity-check phase it writes a phase that fails a Release build with
+the reason, and in `app/build.gradle` a line that fails any release task with it. Debug builds go on. The prebuild ends
+with Expo's plugin warning, not an error: a throw in one platform's mods would stop the other platform's before its
+guard is written. The next prebuild that passes replaces both guards (the same phase uuid and `@generated` tag).
+Reading the config, including an introspection, checks nothing.
 
 **`torq init`.** For RN: appId from `expo.slug` or `app.json` `name`, lowercased with invalid characters dropped;
 `framework: "react-native"`; no framework pin. It refuses a project with another update system (R16), an RN version

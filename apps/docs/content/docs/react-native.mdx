@@ -28,12 +28,15 @@ The plugin reads `torq.json` in the project folder and edits the native projects
 
 Each edit sits between `@generated begin react-native-torq-…` and `@generated end` comments. Running `prebuild` again, with or without `--clean`, gives the same files. The plugin writes no Android `exceptionHandler`, because `ExpoReactHostFactory` has none. On Android with Expo, a fatal error that JavaScript never sees ends the app instead of restarting it, and Torq rolls the update back on the next launch, because the update never confirmed it was healthy.
 
-The plugin refuses to run, and `prebuild` stops, in these cases:
+The plugin does not set up Torq in these cases:
 
 - The project depends on another update system. See [Other update systems](#other-update-systems).
 - `torq.json` is missing, has no `appId` or `channel`, or has no `server` yet.
 - No public key is found (see below).
-- `AppDelegate.swift` or `MainApplication.kt` does not have the lines the plugin edits next to. The message names the line and the file.
+
+`prebuild` still finishes, and ends with a warning that gives the reason. The plugin writes no Torq settings and no loader, and in place of the identity check it adds a step that fails every Release build with that reason. Debug builds go on, so `npx expo start` and `npx expo run:ios` work before `torq deploy` has filled in `server`. Expo makes `ios/` and `android/` before the plugin runs, and `expo run:ios` and `expo run:android` skip `prebuild` once the folders exist, so without that step those folders would build a Release binary that takes no updates. After you fix the cause, run `npx expo prebuild` again; it replaces the step. Reading the app config (`npx expo config`, including `--type introspect`) checks nothing.
+
+`prebuild` stops with an error when `AppDelegate.swift` or `MainApplication.kt` does not have the lines the plugin edits next to. The message names the line and the file.
 
 ### publicKeys
 
