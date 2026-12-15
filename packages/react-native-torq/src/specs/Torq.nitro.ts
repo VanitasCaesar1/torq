@@ -23,7 +23,8 @@ export interface Torq extends HybridObject<{ ios: 'swift'; android: 'kotlin' }> 
   getInstallReport(): string
   /** The identity resource's text, or "" when the build has none (a Debug build). */
   getBinary(): string
-  reload(): void
+  /** True when a reload or restart started; false when none could (Android with no activity resumed). */
+  reload(): boolean
   /** Keeps one callback. Called each time countLaunch() counts this load, and at once if it already did. */
   onCounted(callback: () => void): void
 }

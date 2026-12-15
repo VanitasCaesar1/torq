@@ -67,7 +67,7 @@ namespace margelo::nitro::torq::reactnative {
       virtual void setInstallReport(const std::string& json) = 0;
       virtual std::string getInstallReport() = 0;
       virtual std::string getBinary() = 0;
-      virtual void reload() = 0;
+      virtual bool reload() = 0;
       virtual void onCounted(const std::function<void()>& callback) = 0;
 
     protected:

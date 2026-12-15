@@ -1437,7 +1437,7 @@ useTorqAnnouncements(): { items: Announcement[], dismiss(id: string): void }
 Torq.sendFeedback({ message, email?, screen?, screenshot? }): Promise<{ number: number | null }>
 useTorqFeedbackReplies(): { threads, unread, refresh(), markSeen(number) }
 <TorqFeedbackSheet scheme? screen? labels? onClose? onSent? />   // optional
-Torq.reload(): void      // reloadRuntime(), but waits for the health mark on an update's first run
+Torq.reload(): boolean   // reloadRuntime(), but waits for the health mark on an update's first run; false only when no restart started (React Native on Android, no activity resumed)
 Torq.checkForUpdate(): Promise<CheckResult>   // the launch check on demand; see update-control.md
 Torq.applyUpdate(): boolean   // Torq.reload() when an update or rollback waits
 Torq.reportError(error: unknown): void   // for the app's own error boundaries

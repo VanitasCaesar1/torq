@@ -464,7 +464,7 @@ export class Device {
       runningUpdateId: this.running,
       runLaunchCheck: () => runLaunchCheck(this.launchOptions(this.storeActions)),
       // `Torq.applyUpdate()` is not driven here: the restart itself is `reload`'s unit tests' work.
-      reload: () => {},
+      reload: () => true,
     })
     this.store.setStarted(this.gate)
     this.gate.onCommit()

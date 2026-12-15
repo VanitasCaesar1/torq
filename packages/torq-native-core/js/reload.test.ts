@@ -9,22 +9,30 @@ function setup(options: {
   current?: { id: string; confirmed: boolean } | null
   gate?: boolean
   getState?: () => string
+  notStarted?: 'now' | 'later' | 'sync'
 }) {
   const state = makeState({
     current: options.current ? { ...ref(options.current.id), ...options.current, attempts: 0 } : null,
   })
   const callbacks: Array<() => void> = []
   let reloads = 0
+  let late: (() => void) | undefined
   const reload = createReload({
     getState: options.getState ?? (() => JSON.stringify(state)),
     runningUpdateId: options.running,
     getGate: () => (options.gate === false ? null : { whenHealthy: (callback) => callbacks.push(callback) }),
-    reloadNow: () => reloads++,
+    reloadNow: (onNotStarted) => {
+      reloads++
+      if (options.notStarted === 'now') return false
+      if (options.notStarted === 'later') late = onNotStarted
+      if (options.notStarted === 'sync') onNotStarted?.()
+    },
   })
   return {
     reload,
     state,
     reloads: () => reloads,
+    notStartedLater: () => late?.(),
     markHealthy: () => callbacks.splice(0).forEach((cb) => cb()),
     callbacks,
   }
@@ -103,6 +111,44 @@ describe('Torq.reload', () => {
       t.reload()
       expect(t.reloads()).toBe(1)
     }
+  })
+
+  test('a restart that did not start is not scheduled, so a later call tries again', () => {
+    const t = setup({ notStarted: 'now' })
+    expect(t.reload()).toBe(false)
+    expect(t.reload()).toBe(false)
+    expect(t.reloads()).toBe(2)
+  })
+
+  test('a restart that returns nothing counts as started', () => {
+    const t = setup({})
+    expect(t.reload()).toBe(true)
+    expect(t.reload()).toBe(true)
+    expect(t.reloads()).toBe(1)
+  })
+
+  test('a restart that finds out later it did not start clears the schedule', () => {
+    const t = setup({ notStarted: 'later' })
+    expect(t.reload()).toBe(true)
+    t.notStartedLater()
+    t.reload()
+    expect(t.reloads()).toBe(2)
+  })
+
+  test('a restart that reports not started from inside reloadNow can be tried again', () => {
+    const t = setup({ notStarted: 'sync' })
+    t.reload()
+    t.reload()
+    expect(t.reloads()).toBe(2)
+  })
+
+  test('a restart after the health gate that did not start can be tried again', () => {
+    const t = setup({ running: 'u1', current: { id: 'u1', confirmed: false }, notStarted: 'now' })
+    expect(t.reload()).toBe(true)
+    t.markHealthy()
+    expect(t.reloads()).toBe(1)
+    t.reload()
+    expect(t.callbacks).toHaveLength(1)
   })
 
   test('a restart that throws can be tried again', () => {

@@ -200,7 +200,7 @@ override fun onCreate() {
 }
 ```
 
-Android limits starting an activity from the background. A rollback restarts the app only when an activity of the app is resumed, and only after the failure is saved. Otherwise Torq ends the process without a restart, and the next start runs the previous bundle. A `Torq.reload()` you call while no activity is resumed does nothing, and a staged update applies at the next cold start.
+Android limits starting an activity from the background. A rollback restarts the app only when an activity of the app is resumed, and only after the failure is saved. Otherwise Torq ends the process without a restart, and the next start runs the previous bundle. A `Torq.reload()` you call while no activity is resumed does nothing and returns `false`, and `Torq.applyUpdate()` returns `false`. The app keeps running as before, a staged update applies at the next cold start, and a later call while an activity is resumed restarts.
 
 ## Launches with no screen
 

@@ -8,7 +8,8 @@ import type { TorqLaunchNative } from './core/types'
 export interface RuntimeNative extends TorqLaunchNative {
   /** The identity resource's text, or "" when the build has none. */
   getBinary(): string
-  reload(): void
+  /** False when no reload started. A binary from before this returned nothing, which counts as started. */
+  reload(): boolean | void
   /** Keeps one callback; native calls it when it counts this load, and at once if it already did. */
   onCounted(callback: () => void): void
   /** The loaded release's placement as JSON, or "" for the embedded bundle and for a release with no asset list. */
@@ -170,16 +171,20 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
       hasHybridClass: () => true,
       hasImage: () => true,
     }),
-    reloadNow: () => {
-      if (reloading) return
+    reloadNow: (onNotStarted) => {
+      if (reloading) return true
       reloading = true
-      const reload = () => {
+      // Only an explicit false means nothing started: an older binary returns nothing, and that counts as started.
+      const reload = (): boolean => {
         try {
-          native.reload()
+          if (native.reload() !== false) return true
         } catch (error) {
           reloading = false
           throw error
         }
+        // Nothing started (Android with no activity resumed), so this runtime goes on: errors reach the handlers again.
+        reloading = false
+        return false
       }
       const before = deps.beforeReload
       if (before === undefined) return reload()
@@ -189,9 +194,10 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
         done = true
         clearTimeout(timer)
         try {
-          reload()
+          if (!reload()) onNotStarted?.()
         } catch {
           // Nothing called this synchronously, so there is no caller left to fall back; the runtime keeps running.
+          onNotStarted?.()
         }
       }
       const timer = setTimeout(go, deps.beforeReloadMs ?? BEFORE_RELOAD_MS)
@@ -200,6 +206,7 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
       } catch {
         go()
       }
+      return true
     },
     // The timer wrappers of `errors.ts` stay out: React Native routes timer errors to the global handler already.
     installErrorCapture: (next) => {

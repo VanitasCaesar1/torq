@@ -50,6 +50,8 @@ interface Options {
   started?: boolean
   /** A native module of the test's own, in place of the stateful fake. */
   native?: FakeNative
+  /** What `Torq.reload()` returns; false is a restart that did not start. Default true. */
+  reloadStarts?: boolean
 }
 
 function setup(options: Options) {
@@ -71,6 +73,7 @@ function setup(options: Options) {
     runLaunchCheck: () => runLaunchCheck(harness.options),
     reload: () => {
       reloads++
+      return options.reloadStarts ?? true
     },
   })
   if (options.started !== false) store.setStarted(gate)
@@ -636,6 +639,13 @@ describe('applyUpdate', () => {
     expect(t.reloads()).toBe(1)
   })
 
+  test('returns false when the restart did not start', async () => {
+    const t = setup({ answers: [offer(ID_B), bundle()], reloadStarts: false })
+    await t.store.check()
+    expect(t.store.applyUpdate()).toBe(false)
+    expect(t.reloads()).toBe(1)
+  })
+
   test('returns false and does nothing when nothing waits', async () => {
     const t = setup({ answers: [none] })
     expect(t.store.applyUpdate()).toBe(false)
@@ -652,7 +662,7 @@ describe('the store never rejects', () => {
       now: () => 1,
       runningUpdateId: undefined,
       runLaunchCheck: () => Promise.reject(new Error('boom')),
-      reload: () => {},
+      reload: () => true,
     })
     store.setStarted(gate)
     expect(await store.check()).toEqual({ status: 'error', reason: 'failed', detail: 'unexpected' })

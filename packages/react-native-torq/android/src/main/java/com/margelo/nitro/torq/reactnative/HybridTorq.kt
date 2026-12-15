@@ -98,13 +98,13 @@ class HybridTorq : HybridTorqSpec() {
 
   override fun getBinary(): String = runtime()?.binaryText ?: ""
 
-  override fun reload() {
+  override fun reload(): Boolean =
     try {
       Torq.reload(NitroModules.applicationContext)
     } catch (error: Exception) {
       Log.w(Torq.TAG, "reload failed: ${error.message}")
+      false
     }
-  }
 
   override fun onCounted(callback: () -> Unit) {
     Torq.setCountedCallback(callback)

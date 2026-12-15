@@ -82,7 +82,7 @@ describe('an install report: how each ending is written', () => {
       now: () => clock,
       runningUpdateId: undefined,
       runLaunchCheck: () => check(native, async () => ({ ok: false, status: 500 })),
-      reload: () => {},
+      reload: () => true,
     })
     store.setStarted({ onCommit() {}, onError() {}, whenHealthy() {}, restart() {}, reportWhenHealthy() {} })
     expect(await store.check()).toEqual({ status: 'error', reason: 'network' })

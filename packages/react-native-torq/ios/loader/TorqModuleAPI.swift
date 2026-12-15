@@ -56,7 +56,7 @@ public enum TorqModuleAPI {
 
   public static func binaryJson() -> String { Torq.binaryJson() }
 
-  public static func reload() { Torq.reload(reason: "Torq") }
+  public static func reload() -> Bool { Torq.reload(reason: "Torq") }
 
   /// Keeps one callback; calls it at once when this load is already counted.
   public static func onCounted(_ callback: @escaping () -> Void) { Torq.setCountedCallback(callback) }

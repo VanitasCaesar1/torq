@@ -18,8 +18,8 @@ export interface TorqCore {
   checkForUpdate(): Promise<CheckResult>
   /** `Torq.applyUpdate()`. */
   applyUpdate(): boolean
-  /** `Torq.reload()`: see `createReload`. */
-  reload(): void
+  /** `Torq.reload()`: see `createReload`. False when no restart started. */
+  reload(): boolean
   /** `Torq.reportError()`. */
   reportError(error: unknown): void
   TorqProvider: ComponentType<TorqProviderProps>
@@ -32,16 +32,16 @@ export interface TorqCore {
  */
 export function createTorqCore(runtime: TorqRuntime): TorqCore {
   let store: UpdateStore | undefined
-  let restart: (() => void) | undefined
+  let restart: (() => boolean) | undefined
 
-  function reload(): void {
+  function reload(): boolean {
     restart ??= createReload({
       getState: () => runtime.native.getState(),
       runningUpdateId: globalThis.__torqUpdateId,
       getGate: () => updateStore().getGate(),
-      reloadNow: () => runtime.reloadNow(),
+      reloadNow: (onNotStarted) => runtime.reloadNow(onNotStarted),
     })
-    restart()
+    return restart()
   }
 
   function updateStore(): UpdateStore {

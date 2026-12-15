@@ -64,21 +64,23 @@ internal object TorqRollback {
     return true
   }
 
-  /** `HybridTorq.reload()`. */
-  fun reload(store: TorqStore?, actions: TorqProcessActions) {
+  /** `HybridTorq.reload()`. Returns whether a reload, a restart or (for a rollback) a kill was started. */
+  fun reload(store: TorqStore?, actions: TorqProcessActions): Boolean {
     if (store != null && loadedFailed(store)) {
       // JavaScript saved the failure and asks for the rollback.
       finish(true, actions)
-      return
+      return true
     }
     if (!actions.activityResumed()) {
       actions.log("reload skipped: no activity is resumed; a staged update applies at the next cold start")
-      return
+      return false
     }
-    try {
+    return try {
       actions.restart()
+      true
     } catch (error: Exception) {
       actions.log("reload failed: ${error.message}")
+      false
     }
   }
 
