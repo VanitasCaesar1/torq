@@ -292,9 +292,29 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+      # Its own Gradle cache. With setup-java's `cache: gradle` it shared a key with the lighter Linux jobs, restored
+      # their downloads and, on that exact hit, never saved the app's (the Android Gradle Plugin, React Native), so each
+      # run fetched them from Maven Central again, which answers 429 when busy. The key follows the scaffold and the
+      # module's dependencies; an older cache still restores when they change.
+      - uses: actions/cache/restore@v4
+        id: gradle-cache
+        if: matrix.platform == 'android'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json') }}
+          restore-keys: native-gradle-${{ matrix.platform }}-
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
+      # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
+      - uses: actions/cache/save@v4
+        if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
