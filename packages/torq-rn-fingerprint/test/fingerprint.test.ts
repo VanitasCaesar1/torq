@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { diffSources, ENGINE, FINGERPRINT_VERSION, fingerprint, type Platform } from '../src'
-import { commitAll, makeRepo, removeAll, stubReactNativeCli, write } from './repo.mjs'
+import { packagesIn } from '../src/options'
+import { commitAll, git, makeRepo, removeAll, stubReactNativeCli, write } from './repo.mjs'
 
 // Each test fingerprints whole projects, several times, with git and the React Native CLI as child processes. On a
 // busy CI runner one takes longer than Bun's 5 seconds, and a timeout kills those processes under the next test.
@@ -481,6 +483,704 @@ describe('packages outside the registry and native packages', () => {
     expect(native.android).not.toBe(before.android)
     write(root, 'packages/native-lib/src/index.js', '// js changed\n')
     expect((await both(root)).ios).not.toBe(native.ios)
+  })
+})
+
+describe('where a package lives', () => {
+  test('packagesIn names the package after the last node_modules folder', () => {
+    expect(
+      [
+        ...packagesIn([
+          'node_modules/a/package.json',
+          'node_modules/@s/b/package.json',
+          'node_modules/.pnpm/c@1.0.0/node_modules/c/package.json',
+          'node_modules/.pnpm/@s+d@1.0.0/node_modules/@s/d/package.json',
+          'node_modules/.bun/e@1.0.0/node_modules/e/package.json',
+          'node_modules/f/node_modules/g/package.json',
+          'ios',
+        ]),
+      ].sort(),
+    ).toEqual(['@s/b', '@s/d', 'a', 'c', 'e', 'g'])
+  })
+
+  /** A native package for both platforms, in the isolated layout of pnpm and Bun, and the lockfile that names its source. */
+  async function isolated(lockfile: string, lock: (commit: string) => string): Promise<void> {
+    const root = makeRepo('bare-088')
+    const folder = 'node_modules/.pnpm/fake-native@1.0.0/node_modules/fake-native'
+    write(root, `${folder}/package.json`, JSON.stringify({ name: 'fake-native', version: '1.0.0' }))
+    stubReactNativeCli(root, {
+      'fake-native': {
+        root: join(root, folder),
+        name: 'fake-native',
+        platforms: { ios: { podspecPath: 'x' }, android: { sourceDir: 'y' } },
+      },
+    })
+    write(root, lockfile, lock('1'.repeat(40)))
+    commitAll(root)
+    const first = await both(root)
+    write(root, lockfile, lock('2'.repeat(40)))
+    commitAll(root)
+    const second = await both(root)
+    expect(second.ios).not.toBe(first.ios)
+    expect(second.android).not.toBe(first.android)
+  }
+
+  test('a git dependency in a pnpm isolated install moves the fingerprint with its commit (package-lock.json)', () =>
+    isolated('package-lock.json', (commit) =>
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          'node_modules/fake-native': { version: '1.0.0', resolved: `git+ssh://git@github.com/e/f.git#${commit}` },
+        },
+      }),
+    ))
+
+  test('a git dependency moves the fingerprint with its commit (pnpm-lock.yaml)', () =>
+    isolated(
+      'pnpm-lock.yaml',
+      (commit) => `lockfileVersion: '9.0'
+
+packages:
+
+  fake-native@https://codeload.github.com/e/f/tar.gz/${commit}:
+    resolution: {tarball: https://codeload.github.com/e/f/tar.gz/${commit}}
+    version: 1.0.0
+`,
+    ))
+
+  test('a git dependency moves the fingerprint with its commit (bun.lock)', () =>
+    isolated(
+      'bun.lock',
+      (commit) => `{
+  "lockfileVersion": 1,
+  "workspaces": { "": { "name": "app" } },
+  "packages": {
+    "fake-native": ["fake-native@github:e/f#${commit}", {}, "e-f-${commit.slice(0, 7)}"],
+  }
+}
+`,
+    ))
+
+  test('a nested git dependency moves the fingerprint with its commit (bun.lock)', async () => {
+    const root = makeRepo('bare-088')
+    const folder = 'node_modules/outer/node_modules/fake-native'
+    write(root, `${folder}/package.json`, JSON.stringify({ name: 'fake-native', version: '1.0.0' }))
+    stubReactNativeCli(root, {
+      'fake-native': {
+        root: join(root, folder),
+        name: 'fake-native',
+        platforms: { ios: { podspecPath: 'x' }, android: { sourceDir: 'y' } },
+      },
+    })
+    const lock = (commit: string) => `{
+  "lockfileVersion": 1,
+  "workspaces": { "": { "name": "app" } },
+  "packages": {
+    "outer/fake-native": ["fake-native@github:e/f#${commit}", {}, "e-f-${commit.slice(0, 7)}"],
+  }
+}
+`
+    write(root, 'bun.lock', lock('1'.repeat(40)))
+    commitAll(root)
+    const first = await both(root)
+    write(root, 'bun.lock', lock('2'.repeat(40)))
+    commitAll(root)
+    expect((await both(root)).ios).not.toBe(first.ios)
+  })
+
+  test('an aliased git dependency moves the fingerprint with its commit (bun.lock)', async () => {
+    const root = makeRepo('bare-088')
+    // The folder is named by the alias, the package's own name (in the id) is another.
+    write(root, 'node_modules/alias-name/package.json', JSON.stringify({ name: 'real-name', version: '1.0.0' }))
+    stubReactNativeCli(root, {
+      'alias-name': {
+        root: join(root, 'node_modules/alias-name'),
+        name: 'alias-name',
+        platforms: { ios: { podspecPath: 'x' }, android: { sourceDir: 'y' } },
+      },
+    })
+    const lock = (commit: string) => `{
+  "lockfileVersion": 1,
+  "workspaces": { "": { "name": "app" } },
+  "packages": {
+    "alias-name": ["real-name@github:e/f#${commit}", {}, "e-f-${commit.slice(0, 7)}"],
+  }
+}
+`
+    write(root, 'bun.lock', lock('1'.repeat(40)))
+    commitAll(root)
+    const first = await both(root)
+    write(root, 'bun.lock', lock('2'.repeat(40)))
+    commitAll(root)
+    const second = await both(root)
+    expect(second.ios).not.toBe(first.ios)
+    expect(second.android).not.toBe(first.android)
+  })
+
+  test('a top-level and a nested copy of a git package both count (bun.lock)', async () => {
+    const root = makeRepo('bare-088')
+    write(root, 'node_modules/fake-native/package.json', JSON.stringify({ name: 'fake-native', version: '1.0.0' }))
+    stubReactNativeCli(root, {
+      'fake-native': {
+        root: join(root, 'node_modules/fake-native'),
+        name: 'fake-native',
+        platforms: { ios: { podspecPath: 'x' }, android: { sourceDir: 'y' } },
+      },
+    })
+    // Bun sorts its keys, so the nested copy is written last.
+    const lock = (top: string) => `{
+  "lockfileVersion": 1,
+  "workspaces": { "": { "name": "app" } },
+  "packages": {
+    "fake-native": ["fake-native@github:e/f#${top}", {}, "e-f-${top.slice(0, 7)}"],
+    "outer/fake-native": ["fake-native@github:e/f#${'2'.repeat(40)}", {}, "e-f-2222222"],
+  }
+}
+`
+    write(root, 'bun.lock', lock('1'.repeat(40)))
+    commitAll(root)
+    const first = await both(root)
+    write(root, 'bun.lock', lock('3'.repeat(40)))
+    commitAll(root)
+    expect((await both(root)).ios).not.toBe(first.ios)
+  })
+
+  test('a package inside another package is named by the inner one', async () => {
+    const root = makeRepo('bare-088')
+    const folder = 'node_modules/outer/node_modules/fake-native'
+    write(root, `${folder}/package.json`, JSON.stringify({ name: 'fake-native', version: '1.0.0' }))
+    stubReactNativeCli(root, {
+      'fake-native': {
+        root: join(root, folder),
+        name: 'fake-native',
+        platforms: { ios: { podspecPath: 'x' }, android: { sourceDir: 'y' } },
+      },
+    })
+    const lock = (commit: string) =>
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          'node_modules/outer/node_modules/fake-native': {
+            version: '1.0.0',
+            resolved: `git+ssh://git@github.com/e/f.git#${commit}`,
+          },
+        },
+      })
+    write(root, 'package-lock.json', lock('1'.repeat(40)))
+    commitAll(root)
+    const first = await both(root)
+    write(root, 'package-lock.json', lock('2'.repeat(40)))
+    commitAll(root)
+    expect((await both(root)).ios).not.toBe(first.ios)
+  })
+})
+
+describe('patches', () => {
+  /** An app in `apps/mobile` of a workspace whose root holds the lockfile, as a copy of a fixture app. */
+  function workspace(): { app: string; ws: string } {
+    const source = makeRepo('bare-088')
+    const ws = makeRepo('bare-088', { commit: false })
+    rmSync(ws, { recursive: true })
+    mkdirSync(ws, { recursive: true })
+    const app = join(ws, 'apps/mobile')
+    cpSync(source, app, { recursive: true, verbatimSymlinks: true })
+    rmSync(join(app, '.git'), { recursive: true })
+    stubReactNativeCli(app)
+    write(ws, 'yarn.lock', '# yarn lockfile v1\n')
+    git(ws, 'init', '-q', '-b', 'main')
+    commitAll(ws)
+    return { app, ws }
+  }
+
+  test('a Yarn patch in .yarn/patches moves both platforms, and its edit moves them again', async () => {
+    const root = makeRepo('bare-088')
+    const before = await both(root)
+    write(root, '.yarn/patches/fake-native-npm-1.0.0-abc.patch', 'one\n')
+    commitAll(root)
+    const patched = await both(root)
+    expect(patched.ios).not.toBe(before.ios)
+    expect(patched.android).not.toBe(before.android)
+    expect(await both(root)).toEqual(patched)
+    write(root, '.yarn/patches/fake-native-npm-1.0.0-abc.patch', 'two\n')
+    commitAll(root)
+    expect((await both(root)).ios).not.toBe(patched.ios)
+  })
+
+  test('a patches folder at the workspace root moves an app in the workspace', async () => {
+    const { app, ws } = workspace()
+    const before = await both(app)
+    write(ws, 'patches/fake-native+1.0.0.patch', 'one\n')
+    commitAll(ws)
+    const patched = await both(app)
+    expect(patched.ios).not.toBe(before.ios)
+    expect(patched.android).not.toBe(before.android)
+    write(ws, 'patches/fake-native+1.0.0.patch', 'two\n')
+    commitAll(ws)
+    expect((await both(app)).android).not.toBe(patched.android)
+  })
+
+  test('a lockfile above the checkout does not pull in the folders above it', async () => {
+    const parent = mkdtempSync(join(tmpdir(), 'torq-fp-stray-'))
+    try {
+      write(parent, 'package-lock.json', '{"lockfileVersion":3,"packages":{}}')
+      const app = join(parent, 'checkout')
+      cpSync(makeRepo('bare-088'), app, { recursive: true, verbatimSymlinks: true })
+      stubReactNativeCli(app)
+      const before = await both(app)
+      write(parent, 'patches/stray.patch', 'one\n')
+      expect(await both(app)).toEqual(before)
+    } finally {
+      rmSync(parent, { recursive: true, force: true })
+    }
+  })
+
+  test('the patches folder of the app is hashed by the library, once', async () => {
+    const { app } = workspace()
+    write(app, 'patches/fake-native+1.0.0.patch', 'one\n')
+    const sources = (await fingerprint({ root: app, platform: 'ios' })).sources
+    expect(sources.filter((source) => source.id === 'patches')).toHaveLength(1)
+    expect(sources.some((source) => source.id.startsWith('torqPatches:'))).toBe(false)
+  })
+
+  test('the same workspace in another folder has the same fingerprint', async () => {
+    const one = workspace()
+    const two = workspace()
+    write(one.ws, 'patches/a.patch', 'x\n')
+    write(two.ws, 'patches/a.patch', 'x\n')
+    commitAll(one.ws)
+    commitAll(two.ws)
+    expect(await both(two.app)).toEqual(await both(one.app))
+  })
+
+  test('a folder between the app and the workspace root counts too', async () => {
+    const { app, ws } = workspace()
+    const before = await both(app)
+    write(ws, 'apps/patches/a.patch', 'one\n')
+    commitAll(ws)
+    const sources = (await fingerprint({ root: app, platform: 'ios' })).sources
+    expect(sources.some((source) => source.id === 'torqPatches:apps/patches')).toBe(true)
+    expect((await both(app)).ios).not.toBe(before.ios)
+  })
+
+  test('a file git does not track, and a folder with only .gitkeep, change nothing', async () => {
+    const { app, ws } = workspace()
+    const before = await both(app)
+    write(ws, 'patches/.gitkeep', '')
+    commitAll(ws)
+    expect(await both(app)).toEqual(before)
+    write(ws, 'patches/a.patch', 'one\n')
+    commitAll(ws)
+    const patched = await both(app)
+    write(ws, 'patches/a.patch~', 'editor backup\n')
+    write(ws, '.yarn/patches/stray.patch', 'untracked\n')
+    expect(await both(app)).toEqual(patched)
+  })
+
+  /** A native package for both platforms whose lockfile entry is written by `lock`; changing `identity` moves both ids. */
+  async function patchedByLockfile(
+    lockfile: string,
+    lock: (identity: string) => string,
+    extra?: (root: string, identity: string) => void,
+  ): Promise<void> {
+    const root = makeRepo('bare-088')
+    write(root, 'node_modules/fake-native/package.json', JSON.stringify({ name: 'fake-native', version: '1.0.0' }))
+    stubReactNativeCli(root, {
+      'fake-native': {
+        root: join(root, 'node_modules/fake-native'),
+        name: 'fake-native',
+        platforms: { ios: { podspecPath: 'x' }, android: { sourceDir: 'y' } },
+      },
+    })
+    const set = (identity: string) => {
+      write(root, lockfile, lock(identity))
+      extra?.(root, identity)
+      commitAll(root)
+    }
+    set('aaaa')
+    const first = await both(root)
+    expect(await both(root)).toEqual(first)
+    set('bbbb')
+    const second = await both(root)
+    expect(second.ios).not.toBe(first.ios)
+    expect(second.android).not.toBe(first.android)
+  }
+
+  test('a Yarn patch: resolution moves both platforms with the hash of the patch, wherever the patch is kept', () =>
+    patchedByLockfile(
+      'yarn.lock',
+      (hash) => `__metadata:
+  version: 8
+
+"fake-native@patch:fake-native@npm%3A1.0.0#./my-patches/fake-native.patch::version=1.0.0&hash=${hash}&locator=app%40workspace%3A.":
+  version: 1.0.0
+  resolution: "fake-native@patch:fake-native@npm%3A1.0.0#./my-patches/fake-native.patch::version=1.0.0&hash=${hash}&locator=app%40workspace%3A."
+  languageName: node
+  linkType: hard
+`,
+    ))
+
+  test('a pnpm patchedDependencies entry moves both platforms with the hash of the patch', () =>
+    patchedByLockfile(
+      'pnpm-lock.yaml',
+      (hash) => `lockfileVersion: '9.0'
+
+patchedDependencies:
+  fake-native@1.0.0:
+    hash: ${hash}
+    path: custom/fake-native.patch
+
+packages:
+
+  fake-native@1.0.0:
+    resolution: {integrity: sha512-x}
+`,
+    ))
+
+  test('a pnpm 10 patchedDependencies entry on one line moves both platforms with the hash of the patch', () =>
+    patchedByLockfile(
+      'pnpm-lock.yaml',
+      (hash) => `lockfileVersion: '9.0'
+
+patchedDependencies:
+  fake-native@1.0.0: ${hash}
+
+packages:
+
+  fake-native@1.0.0:
+    resolution: {integrity: sha512-x}
+`,
+    ))
+
+  test('a pnpm patch_hash in a snapshot key moves both platforms', () =>
+    patchedByLockfile(
+      'pnpm-lock.yaml',
+      (hash) => `lockfileVersion: '9.0'
+
+packages:
+
+  fake-native@1.0.0:
+    resolution: {integrity: sha512-x}
+
+snapshots:
+
+  fake-native@1.0.0(patch_hash=${hash}):
+    dependencies: {}
+`,
+    ))
+
+  test('a patch of a peer in a pnpm snapshot key does not move the package that lists the peer', async () => {
+    const root = makeRepo('bare-088')
+    write(root, 'node_modules/fake-native/package.json', JSON.stringify({ name: 'fake-native', version: '1.0.0' }))
+    stubReactNativeCli(root, {
+      'fake-native': {
+        root: join(root, 'node_modules/fake-native'),
+        name: 'fake-native',
+        platforms: { ios: { podspecPath: 'x.podspec' }, android: { sourceDir: 'android' } },
+      },
+    })
+    const lock = (peerHash: string, ownHash: string) => `lockfileVersion: '9.0'
+
+packages:
+
+  fake-native@1.0.0:
+    resolution: {integrity: sha512-x}
+
+snapshots:
+
+  fake-native@1.0.0(react@18.2.0(patch_hash=${peerHash}))${ownHash ? `(patch_hash=${ownHash})` : ''}:
+    dependencies: {}
+`
+    write(root, 'pnpm-lock.yaml', lock('a'.repeat(8), ''))
+    commitAll(root)
+    const first = await both(root)
+    write(root, 'pnpm-lock.yaml', lock('b'.repeat(8), ''))
+    commitAll(root)
+    expect(await both(root)).toEqual(first)
+    // The package's own patch, listed after the peer's, still counts.
+    write(root, 'pnpm-lock.yaml', lock('b'.repeat(8), 'c'.repeat(8)))
+    commitAll(root)
+    const own = await both(root)
+    expect(own.ios).not.toBe(first.ios)
+    write(root, 'pnpm-lock.yaml', lock('b'.repeat(8), 'd'.repeat(8)))
+    commitAll(root)
+    expect((await both(root)).ios).not.toBe(own.ios)
+  })
+
+  test('a Bun patchedDependencies entry moves both platforms with the content of the patch file', () =>
+    patchedByLockfile(
+      'bun.lock',
+      () => `{
+  "lockfileVersion": 1,
+  "workspaces": { "": { "name": "app" } },
+  "patchedDependencies": { "fake-native@1.0.0": "custom/fake-native.patch" },
+  "packages": {
+    "fake-native": ["fake-native@1.0.0", "", {}, "sha512-x"],
+  }
+}
+`,
+      (root, identity) => write(root, 'custom/fake-native.patch', `${identity}\n`),
+    ))
+})
+
+describe('a package for one platform', () => {
+  const dependency = (root: string, name: string, platforms: { ios: boolean; android: boolean }) => ({
+    [name]: {
+      root: join(root, 'node_modules', name),
+      name,
+      platforms: {
+        ios: platforms.ios ? { podspecPath: `${join(root, 'node_modules', name)}/x.podspec` } : null,
+        android: platforms.android ? { sourceDir: `${join(root, 'node_modules', name)}/android` } : null,
+      },
+    },
+  })
+  const install = (root: string, name: string, version = '1.0.0') =>
+    write(root, `node_modules/${name}/package.json`, JSON.stringify({ name, version }))
+
+  test('an Android-only package moves Android and leaves the iOS fingerprint as it was', async () => {
+    const root = makeRepo('bare-088')
+    const base = await both(root)
+    install(root, 'android-only')
+    stubReactNativeCli(root, dependency(root, 'android-only', { ios: false, android: true }))
+    const added = await both(root)
+    expect(added.android).not.toBe(base.android)
+    expect(added.ios).toBe(base.ios)
+    install(root, 'android-only', '2.0.0')
+    expect((await both(root)).ios).toBe(base.ios)
+    expect((await both(root)).android).not.toBe(added.android)
+  })
+
+  test('an iOS-only package moves iOS and leaves the Android fingerprint as it was', async () => {
+    const root = makeRepo('bare-088')
+    const base = await both(root)
+    install(root, 'ios-only')
+    stubReactNativeCli(root, dependency(root, 'ios-only', { ios: true, android: false }))
+    const added = await both(root)
+    expect(added.ios).not.toBe(base.ios)
+    expect(added.android).toBe(base.android)
+  })
+
+  test('the packages of the other platform drop out of a list that has others', async () => {
+    const root = makeRepo('bare-088')
+    install(root, 'both')
+    install(root, 'android-only')
+    stubReactNativeCli(root, dependency(root, 'both', { ios: true, android: true }))
+    const alone = await both(root)
+    stubReactNativeCli(root, {
+      ...dependency(root, 'both', { ios: true, android: true }),
+      ...dependency(root, 'android-only', { ios: false, android: true }),
+    })
+    const withOther = await both(root)
+    expect(withOther.ios).toBe(alone.ios)
+    expect(withOther.android).not.toBe(alone.android)
+  })
+
+  test('a git package of the other platform does not move the fingerprint', async () => {
+    const root = makeRepo('bare-088')
+    install(root, 'android-only')
+    stubReactNativeCli(root, dependency(root, 'android-only', { ios: false, android: true }))
+    const lock = (commit: string) =>
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          'node_modules/android-only': { version: '1.0.0', resolved: `git+ssh://git@github.com/e/f.git#${commit}` },
+        },
+      })
+    write(root, 'package-lock.json', lock('1'.repeat(40)))
+    commitAll(root)
+    const first = await both(root)
+    write(root, 'package-lock.json', lock('2'.repeat(40)))
+    commitAll(root)
+    const second = await both(root)
+    expect(second.ios).toBe(first.ios)
+    expect(second.android).not.toBe(first.android)
+  })
+
+  test('a package whose autolinking the project turned off for a platform keeps moving that platform', async () => {
+    for (const off of ['ios', 'android'] as const) {
+      const root = makeRepo('bare-089')
+      const folder = join(root, 'node_modules/x')
+      const install = (version: string) => {
+        write(root, 'node_modules/x/package.json', JSON.stringify({ name: 'x', version }))
+        write(root, 'node_modules/x/x.podspec', 'Pod::Spec.new\n')
+        write(root, 'node_modules/x/android/build.gradle', 'apply plugin: "com.android.library"\n')
+      }
+      // `react-native.config.js` sets `dependencies.x.platforms.<off> = null` and links the package by hand.
+      stubReactNativeCli(root, {
+        x: {
+          root: folder,
+          name: 'x',
+          platforms: {
+            ios: off === 'ios' ? null : { podspecPath: join(folder, 'x.podspec') },
+            android: off === 'android' ? null : { sourceDir: join(folder, 'android') },
+          },
+        },
+      })
+      install('1.0.0')
+      const before = await both(root)
+      install('2.0.0')
+      const after = await both(root)
+      expect(after.ios).not.toBe(before.ios)
+      expect(after.android).not.toBe(before.android)
+    }
+  })
+
+  test('a package the app names in react-native.config.js keeps counting for both platforms', async () => {
+    const root = makeRepo('bare-089')
+    const folder = join(root, 'node_modules/x')
+    const install = (version: string) =>
+      write(root, 'node_modules/x/package.json', JSON.stringify({ name: 'x', version }))
+    stubReactNativeCli(root, {
+      x: { root: folder, name: 'x', platforms: { ios: null, android: { sourceDir: join(folder, 'android') } } },
+    })
+    // Linked by hand: the podspec lives in the app's own ios/ folder, outside the package.
+    write(root, 'react-native.config.js', 'module.exports = { dependencies: { x: { platforms: { ios: null } } } }\n')
+    install('1.0.0')
+    const before = await both(root)
+    install('2.0.0')
+    expect((await both(root)).ios).not.toBe(before.ios)
+  })
+
+  test('a library with native sources and no podspec or Gradle file under android/ keeps counting', async () => {
+    const root = makeRepo('bare-089')
+    const folder = join(root, 'node_modules/legacy')
+    const install = (version: string) => {
+      write(root, 'node_modules/legacy/package.json', JSON.stringify({ name: 'legacy', version }))
+      write(root, 'node_modules/legacy/ios/LegacyLib.m', `// ${version}\n`)
+      write(root, 'node_modules/legacy/ios/LegacyLib.xcodeproj/project.pbxproj', '{}\n')
+      write(root, 'node_modules/legacy/src/main/java/Legacy.java', `// ${version}\n`)
+    }
+    // Linked by hand from a podspec in the app's ios/ folder: the CLI finds no podspec in the package.
+    write(root, 'ios/LegacyLib.podspec', "s.source_files = '../node_modules/legacy/ios/*.m'\n")
+    stubReactNativeCli(root, { legacy: { root: folder, name: 'legacy', platforms: { ios: null, android: null } } })
+    install('1.0.0')
+    const before = await both(root)
+    install('2.0.0')
+    const after = await both(root)
+    expect(after.ios).not.toBe(before.ios)
+    expect(after.android).not.toBe(before.android)
+  })
+
+  test('C++ sources, prebuilt binaries and frameworks keep counting for the platform the CLI reports none for', async () => {
+    const cases: [string, string, string][] = [
+      ['cpp', 'ios/X.podspec', 'cpp/core.cpp'],
+      ['aar', 'ios/X.podspec', 'android/libs/sdk.aar'],
+      ['so', 'ios/X.podspec', 'android/libs/arm64/libx.so'],
+      ['xcf', 'android/build.gradle', 'ios/XF.xcframework/Info.plist'],
+    ]
+    for (const [name, otherFile, ownFile] of cases) {
+      const root = makeRepo('bare-089')
+      const folder = join(root, `node_modules/${name}pkg`)
+      const install = (version: string) => {
+        write(root, `node_modules/${name}pkg/package.json`, JSON.stringify({ name: `${name}pkg`, version }))
+        write(root, `node_modules/${name}pkg/${otherFile}`, '\n')
+        write(root, `node_modules/${name}pkg/${ownFile}`, '\n')
+      }
+      // The app's own build compiles or links the code, so the CLI reports nothing for that platform.
+      const reported = ownFile.startsWith('ios/')
+        ? { ios: null, android: { sourceDir: join(folder, 'android') } }
+        : { ios: { podspecPath: join(folder, 'ios/X.podspec') }, android: null }
+      stubReactNativeCli(root, { [`${name}pkg`]: { root: folder, name: `${name}pkg`, platforms: reported } })
+      install('1.0.0')
+      const before = await both(root)
+      install('2.0.0')
+      const after = await both(root)
+      expect(after.ios).not.toBe(before.ios)
+      expect(after.android).not.toBe(before.android)
+    }
+  })
+
+  test('a workspace package linked into node_modules counts for both platforms, as it did', async () => {
+    const root = makeRepo('bare-089')
+    const folder = join(root, 'packages/wsx')
+    const config = () =>
+      stubReactNativeCli(root, {
+        wsx: { root: folder, name: 'wsx', platforms: { ios: null, android: { sourceDir: join(folder, 'android') } } },
+      })
+    write(root, 'packages/wsx/package.json', JSON.stringify({ name: 'wsx', version: '1.0.0' }))
+    write(root, 'packages/wsx/android/build.gradle', 'apply plugin: "com.android.library"\n')
+    mkdirSync(join(root, 'node_modules'), { recursive: true })
+    symlinkSync(folder, join(root, 'node_modules/wsx'), 'dir')
+    config()
+    const before = await both(root)
+    write(root, 'packages/wsx/android/build.gradle', 'apply plugin: "com.android.application"\n')
+    const after = await both(root)
+    expect(after.android).not.toBe(before.android)
+    // The folder has no podspec and the CLI reports no iOS code, yet its config entry stays in the iOS id, as before
+    // packages were told apart by platform: a change to the entry moves it.
+    const reported = await both(root)
+    stubReactNativeCli(root, {
+      wsx: { root: folder, name: 'wsx', platforms: { ios: null, android: { sourceDir: join(folder, 'other') } } },
+    })
+    expect((await both(root)).ios).not.toBe(reported.ios)
+  })
+
+  test('a package with only Android code keeps moving Android when its iOS side is null', async () => {
+    const root = makeRepo('bare-089')
+    const folder = join(root, 'node_modules/x')
+    const install = (version: string) => {
+      write(root, 'node_modules/x/package.json', JSON.stringify({ name: 'x', version }))
+      write(root, 'node_modules/x/android/build.gradle', 'apply plugin: "com.android.library"\n')
+    }
+    stubReactNativeCli(root, {
+      x: { root: folder, name: 'x', platforms: { ios: null, android: { sourceDir: join(folder, 'android') } } },
+    })
+    const base = await both(makeRepo('bare-089'))
+    install('1.0.0')
+    const before = await both(root)
+    install('2.0.0')
+    const after = await both(root)
+    expect(after.ios).toBe(before.ios)
+    expect(before.ios).toBe(base.ios)
+    expect(after.android).not.toBe(before.android)
+  })
+})
+
+describe('the ids of projects without these inputs', () => {
+  // Recorded from the code before the pnpm, patch-folder and one-platform changes. A fixture has none of those inputs,
+  // so its ids must not move; a change here is a change to every project like it.
+  const pinned: Record<Name, Record<Platform, string>> = {
+    'bare-088': {
+      ios: 'ca91417f75df750c5c3374aad009794e2b0e99a507ade2a978845f10d297132b',
+      android: '538535210ba877af2a0cd3dab2ff766368985c8bc40c36b16f0d0a1f8207e142',
+    },
+    'bare-089': {
+      ios: 'c167299d61b7249c8d0b70268cda9ca412e751bb06e0a470100d6cf909e68dfe',
+      android: 'cc6b43ed9dd3e73580f0edde30a55d97929c06c923d65050177a35a5acb2957a',
+    },
+    'expo-58-cng': {
+      ios: '145d76f2f3a483387bfd3cfe675efec8d2daad5fdfb80216a05e177e72fc70aa',
+      android: '7da9bef6bc293ee2d39fee7d42a36538c3a78b114ea4e386bb4730dac82b04a9',
+    },
+    'expo-59-cng': {
+      ios: 'a146d1d0fffcc46d5d586892f054fb525de5220a5a80884bd00625912cee2c5f',
+      android: '32331af478b233cea530f8cebfab7f3d3f04fb37d8d01aa06c99125122f2e640',
+    },
+    'expo-59-bare': {
+      ios: '926439809192fb8b7334aedb11c8bf9d9bf4c62187946147c42db42e80db4434',
+      android: 'f7cf611ebd04a694165eea502d09d740e23d866102037802ed00c004f173e2bf',
+    },
+  }
+  for (const [name, ids] of Object.entries(pinned) as [Name, Record<Platform, string>][]) {
+    test(`${name} keeps its ids`, async () => {
+      expect(await both(makeRepo(name))).toEqual(ids)
+    })
+  }
+
+  test('a bare app with a package for both platforms and a patches folder of its own keeps the ids it had', async () => {
+    const root = makeRepo('bare-089')
+    write(root, 'node_modules/both/package.json', JSON.stringify({ name: 'both', version: '1.0.0' }))
+    write(root, 'patches/both+1.0.0.patch', 'x\n')
+    stubReactNativeCli(root, {
+      both: {
+        root: join(root, 'node_modules/both'),
+        name: 'both',
+        platforms: { ios: { podspecPath: 'x' }, android: { sourceDir: 'y' } },
+      },
+    })
+    commitAll(root)
+    const sources = (await fingerprint({ root, platform: 'ios' })).sources
+    expect(sources.some((source) => source.id.startsWith('torqPatches:'))).toBe(false)
+    expect(sources.some((source) => source.id === 'patches')).toBe(true)
   })
 })
 

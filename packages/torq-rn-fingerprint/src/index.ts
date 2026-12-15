@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { assertAutolinked, toSources, type Source } from './checks'
 import type { Platform } from './hook'
 import { buildOptions, ENGINE, packagesIn } from './options'
+import { onlyPlatformPackages } from './platform'
 
 export { diffSources, type Source, type SourceDiff } from './checks'
 export { ENGINE, FINGERPRINT_VERSION } from './options'
@@ -58,11 +59,15 @@ export async function fingerprint(input: {
   let result: Fingerprint
   const first = buildOptions(root, platform, salt, null)
   if (first.outside.size === 0) {
-    result = await createFingerprintAsync(root, first.options)
+    result = onlyPlatformPackages(await createFingerprintAsync(root, first.options), platform, root)
   } else {
-    const seen = await createFingerprintAsync(root, first.options)
+    const seen = onlyPlatformPackages(await createFingerprintAsync(root, first.options), platform, root)
     const autolinked = packagesIn(toSources(seen.sources).map((source) => source.id))
-    result = await createFingerprintAsync(root, buildOptions(root, platform, salt, autolinked).options)
+    result = onlyPlatformPackages(
+      await createFingerprintAsync(root, buildOptions(root, platform, salt, autolinked).options),
+      platform,
+      root,
+    )
   }
   assertAutolinked(result.sources, expo, platform)
   return { frameworkId: result.hash, engine: ENGINE, sources: toSources(result.sources) }

@@ -79,9 +79,9 @@ Torq stores the fingerprint, the engine and the hash of each source, never a fil
 ## What moves it
 
 - The `ios/` or `android/` folder, by the files git tracks: the Xcode project, `Podfile`, `Podfile.lock`, the Gradle files, flavor source folders and native sources.
-- The packages React Native autolinks: each registry package by name and version, a package that is not under `node_modules` (a workspace or `link:` package) by its whole folder, and a package installed from git or a tarball by its lockfile entry (a commit, or the URL and integrity hash).
+- The packages React Native autolinks: each registry package by name and version, a package that is not under `node_modules` (a workspace or `link:` package) by its whole folder, and a package installed from git or a tarball by its lockfile entry (a commit, or the URL and integrity hash), also when pnpm or Bun installs it under `node_modules/.pnpm` or `node_modules/.bun`, or another package holds it. A package the lockfile says is patched counts by the identity of the patch: the `hash=` of a Yarn `patch:` resolution, pnpm's `patchedDependencies` hash or `patch_hash`, and the content of the file that Bun's `patchedDependencies` names, wherever that file is kept. An app without Expo counts a package installed under `node_modules` for the platform whose fingerprint it is: a package with no code for iOS (the React Native CLI reports none, and its folder holds no `.podspec`, Xcode project, `.xcframework`, `.framework`, `.a` or `.dylib`, and no `.m`, `.mm`, `.swift` or C-family `.c`, `.cc`, `.cpp`, `.cxx`, `.h` or `.hpp` file) does not move the iOS fingerprint, and a package with no code for Android (none reported, and its folder holds no Gradle file, `.aar`, `.jar`, `.so`, `.java`, `.kt` or C-family file, and no `CMakeLists.txt`) does not move the Android one. The search covers the whole folder except `node_modules` and build output. A package whose folder holds such code counts for that platform even when the CLI reports none, for example after you turn its autolinking off in `react-native.config.js` and link it by hand, or an older library with sources and no podspec that your own `ios/` folder links, because its code can be in the build. A package your own `react-native.config.js` names counts for both platforms, because you may link it by hand from a file outside its folder. A workspace or `link:` package counts for both platforms.
 - For an Expo app, the Expo config as `npx expo prebuild` sees it, the config plugins, and the native packages Expo autolinks, `expo` included.
-- The `postinstall`, `preinstall`, `install` and `prepare` scripts of `package.json`, and `patch-package` patches.
+- The `postinstall`, `preinstall`, `install` and `prepare` scripts of `package.json`, and patches: the files git tracks in the `patches` folder of `patch-package`, pnpm and Bun, and in Yarn's `.yarn/patches`, in the project and in every folder above it up to the workspace root (the folder with the lockfile, or the top of the git checkout when the lockfile is above it). A folder that holds only `.gitkeep`, and a file git does not track, count for nothing. These folders count whole, so an edit to a patch of any package, native or not, moves the fingerprint and needs a new store build.
 - `nativeSalt` in `torq.json`, and the engine.
 
 ## What does not
@@ -89,11 +89,24 @@ Torq stores the fingerprint, the engine and the hash of each source, never a fil
 - JavaScript, JavaScript-only packages, images and fonts that are not under `ios/` or `android/`.
 - Version and build numbers (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`, `versionCode`, `versionName`, `expo.version`, `ios.buildNumber`, `android.versionCode`), the app's name, EAS settings and `extra`.
 - Signing settings (`DEVELOPMENT_TEAM`, `CODE_SIGN_*`, `PROVISIONING_PROFILE*`), the CocoaPods version in `Podfile.lock`, and Torq's own `Info.plist` and `AndroidManifest.xml` entries.
+- A patch-package folder with another name (`--patch-dir`), unless the lockfile names its patches as above.
 - Files in `ios/` and `android/` that git does not track, such as `google-services.json`, `GoogleService-Info.plist`, a keystore, `xcuserdata` and `.xcode.env.local`. A CI job that copies them in gets the id a developer's machine gets. Without git, every file counts.
 - For an Expo app, the other platform's settings: an `ios.infoPlist` key moves the iOS fingerprint only.
 - The Hermes bytecode version.
 
 One fingerprint covers every iOS app target and Android product flavor of a project, because their files are all hashed. A native change gives a new fingerprint, and every variant then needs a new store build to get updates published after it.
+
+## If you have a build made before this change
+
+A store build made with a `react-native-torq` from `main` before the change that added the inputs above reports the fingerprint it had then. If the project is one of these five, the fingerprint is different now, and the build's updates stop: the new CLI computes another id, and devices refuse an update whose id they did not report. If the project is not one of them, nothing changes.
+
+- A project whose autolinked native package comes from git or a tarball and is installed by pnpm or Bun, or sits inside another package's `node_modules` (any package manager). The package's lockfile entry now counts. (A native package nested in a package that came from git or a tarball is now named by its own folder, so the outer package's lockfile entry stops counting for it, and the fingerprint changes.)
+- A project with a `.yarn/patches` folder, or with a `patches` or `.yarn/patches` folder in a folder above the app (up to the workspace root, the folder with the lockfile, or the top of the git checkout when the lockfile is above it). Those files now count. A `patches` folder in the app's own folder counted before.
+- A project whose lockfile says an autolinked package is patched with a Yarn `patch:` resolution, pnpm `patchedDependencies` or the package's own `patch_hash`, or Bun `patchedDependencies`. The patch now counts.
+- An app without Expo with a package installed under `node_modules` that has no code for a platform. It no longer counts for that platform.
+- A project whose lockfile has two git or tarball entries for one autolinked package, a top-level copy and one inside another package. Both now count; before, one replaced the other.
+
+For one of these, make a new store build with the updated `react-native-torq`. Registering the old build again does not help, because the fingerprint written into it is the old one, so `torq binaries register` refuses it. Until the new build is out, publish to the old build with the `torq-cli` that matches the `react-native-torq` in it.
 
 ## Run it where the store build runs
 
