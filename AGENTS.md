@@ -28,7 +28,8 @@ last good bundle when an update fails in its first 5 seconds.
   build` writes `scripts/` (the identity-resource writer) from `torq-rn-fingerprint`, and `bun run specs` regenerates
   `nitrogen/generated`.
 - `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
-- `e2e`: the end-to-end harness. `e2e/RESULTS.md` is its latest tracked result.
+- `e2e`: the end-to-end harness. `e2e/RESULTS.md` is its latest tracked result. It runs React Native devices (headless
+  launches, native fatals) as well as NitroUI ones.
 - `docs/designs/torq.md`: the approved design and verification plan. It is the source of truth for behaviour.
 
 ## Commands
@@ -47,13 +48,17 @@ swift test --package-path packages/torq-native-core/tests/swift # iOS native sto
 (cd packages/react-native-torq/tests/kotlin && ./gradlew test) # React Native Android: launch gate and rollback decisions
 bun run smoke:pack                                           # pack both packages and install them into a fresh app
 bun run smoke:pack -- --native ios                           # also a Release build of that app (or android); after changes to nitro-ui-torq's or the core's ios and android folders
+bun run smoke:pack -- --framework react-native               # the same for a React Native 0.89 app; add --native ios|android for a Release build, --rn 0.88 for the oldest supported React Native, --expo 58|59 for the Expo plugin (prebuild twice, then the build)
+bun scripts/rn-device-proof.ts --platform ios|android        # builds the device proof app, starts a local server, publishes six releases and prints the steps; boots no device
 bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
 bun run e2e --target docker                                  # the same harness against `bun dist/bun.js`, no container
 docker build --tag torq-server:ci packages/torq-server       # the image, after `bun run --cwd packages/torq-server build`; needs Docker (CI's `docker` job runs it)
 bun run --cwd apps/docs dev                                  # docs site at http://localhost:3000/torq/
 ```
 
-Bun is pinned to 1.4.0 in CI. Run the checks that match what you changed, and report which ones you ran.
+Bun is pinned to 1.4.0 in CI. Run the checks that match what you changed, and report which ones you ran. CI runs the
+React Native builds in three jobs, `rn-smoke` (Android, React Native 0.89 and 0.88), `rn-ios` (iOS) and
+`rn-expo-builds` (Expo 58 and 59, each on iOS and Android); the `native` job is NitroUI only.
 
 ## Rules that protect users
 

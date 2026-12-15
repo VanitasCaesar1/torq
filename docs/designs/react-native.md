@@ -2717,12 +2717,12 @@ Commit subject `E2E: React Native devices, CI jobs and the device proof`.
         `scripts/pack.ts`, `scripts/pack-smoke.ts`, `scripts/sync-core.ts` and `.github/workflows/ci.yml`.
     *   `rn-smoke`: `needs: changes`, `if: needs.changes.outputs.rn == 'true'`, `ubuntu-latest`,
         `timeout-minutes: 75`. Steps: checkout; `oven-sh/setup-bun@v2` with `1.4.0`; `actions/setup-node@v4` with
-        `22.11.0`; `actions/setup-java@v4` temurin `17`, `cache: gradle`; `bun install --frozen-lockfile`;
+        `22` (the newest 22; the local server's wrangler needs 22.12 or later); `actions/setup-java@v4` temurin `17`, `cache: gradle`; `bun install --frozen-lockfile`;
         `bun run smoke:pack -- --framework react-native --native android`;
         `bun run smoke:pack -- --framework react-native --rn 0.88 --native android`; the logs uploaded with
         `actions/upload-artifact@v4`. The Android Gradle Plugin installs the NDK the template names.
     *   `rn-ios`: same `needs` and `if`, `macos-26` (Xcode 26), `timeout-minutes: 90`. Steps: checkout; setup-bun;
-        setup-node `22.11.0`; `ruby/setup-ruby@v1` with `3.3` (the template's `Gemfile` pins CocoaPods);
+        setup-node `22`; `ruby/setup-ruby@v1` with `3.3` (the template's `Gemfile` pins CocoaPods);
         `bun install --frozen-lockfile`; `bun run smoke:pack -- --framework react-native --native ios`; the logs.
     *   `rn-expo-builds`: same `needs` and `if`; matrix `sdk: [58, 59]` by `platform: [ios, android]`, iOS on
         `macos-26` and Android on `ubuntu-latest`; `timeout-minutes: 90`; the setup steps of the two jobs above per
@@ -2733,6 +2733,49 @@ Commit subject `E2E: React Native devices, CI jobs and the device proof`.
 *   `AGENTS.md`, `CONTRIBUTING.md` (Modify): the RN `smoke:pack` commands (`--framework react-native` with `--native`,
     `--expo` and `--rn 0.88`) and the three RN CI jobs.
 *   `docs/designs/torq.md` (Modify): Future Improvements, the React Native line.
+
+*   Notes from the build (2026-12-13). The spec's intent is kept; these details were not in it:
+    *   **The `headless` behaviour** is an update that throws only in background code. The launch mode is
+        `coldLaunch({ headless: true })` (and `showScreen()` for the screen that appears later), so the same update runs
+        fine in a UI launch, as R9's "errors only in background code" case needs. Scenario 4 (an Expo Android error while
+        the bundle evaluates) runs on Android only, as `startup_throw`, whose Kotlin outcome is a dead process with its
+        attempt saved. The RN publisher is a `SyntheticWorld` with its own app id, because the harness builds no React
+        Native app; the device programs return the booleans of `markHealthy` and `reportFailure`, which the RN module does
+        too.
+    *   **The device proof registers the build before it publishes.** `torq publish` refuses a framework id no device has
+        reported, and the proof must publish before the device ever launches, so the script runs
+        `torq binaries register` on the build first (and `--skip-bundle-parity` only when parity refuses, with a printed
+        note). The six releases are published `--stopped`, so each step turns one on with `torq rollout <label> --resume`,
+        raises it with `--percent 100` (a stopped release keeps the 1% it was stored with), and stops it again; a release
+        that failed on the device stays failed there. The script keeps the server running
+        until Ctrl-C, and a second run with the same `--work` starts a new server, certifies and registers again, and
+        publishes the six again without rebuilding. The headless task raises its error from a timer, because a rejected
+        headless task only reaches `console.error` and never Torq's global handler.
+    *   **CI.** The `native` job no longer builds React Native: its path filter drops `packages/react-native-torq/**`
+        (the new `rn` filter has it), and its React Native steps (PR 5c's Android build, PR 6's Expo prebuild and Expo 59
+        Android build) became the three `rn-*` jobs, so nothing runs twice. In `rn-smoke` the second run passes
+        `--no-pack`, to reuse the first's tarballs, and each run has its own `--work`, so both runs' logs are uploaded.
+        `rn-expo-builds` is a 2 by 2 matrix of Release builds; the iOS legs and `rn-ios` use `macos-26` (Xcode 26), as
+        specified. The three jobs use the newest Node 22, because the local server's wrangler needs 22.12 or later.
+*   Notes from the Android device proof (2026-12-13, emulator, not a phone; Android 16 arm64 image, React Native
+    0.89.0, Release APK; `register` passed bundle parity):
+    *   The proof app's manifest also needs `WAKE_LOCK`: `HeadlessJsTaskService` takes a wake lock, and without the
+        permission the service dies before the task runs.
+    *   Step 1 passed. The headless launch logged `counted=false activity=none` and ran the update; its error then went
+        on to React Native's own handler, which ends the process (as it does without Torq), and Android restarted the
+        sticky service once. Both `js_error` events, kept in the queue, arrived on the next UI launch with frames
+        (`App.tsx:20:22`); that launch counted, and the update was confirmed (applied 1, failed 0).
+    *   Step 2 did not go as written. Android 16 froze the process once it was in the background, so the update's
+        3-second timer ran only when the app came back to the front; it then threw, the failure was reported
+        (`js_error:1`) and the app restarted into the previous bundle through `TorqRestartActivity`. The update was
+        rolled back once and never retried; what differs is when: on return, as one visible restart, not in the
+        background.
+    *   The iOS steps' updates, run on Android as well: crash-on-load failed once with `not_marked`, reject-at-start was
+        kept with one `js_error`. Throw-on-render was rolled back and never retried (the server log shows one bundle
+        download), but its `downloaded` and `failed` counts read 2 each. The likely cause, not yet traced on the device:
+        an update that fails as it starts ends its process before the launch request's answer drops the sent events,
+        so the next launch sends them again. That is the known double count of torq.md's risks, made routine for this
+        failure on Android; it needs an owner decision (server deduplication by event id was declined for its cost).
 
 ### Verification Plan
 

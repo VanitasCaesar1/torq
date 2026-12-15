@@ -389,11 +389,21 @@ export class CliWorld extends HttpWorld implements World {
   }
 }
 
-/** Releases signed with a generated key, bundles that only carry a Hermes header. For runs without a NitroUI app. */
+/** What a synthetic app is: NitroUI by default, or a React Native app (a fingerprint as its framework id). */
+export interface SyntheticOptions {
+  framework?: 'react-native'
+  appId?: string
+}
+
+/**
+ * Releases signed with a generated key, bundles that only carry a Hermes header. For runs without a NitroUI app, and
+ * for React Native apps, whose releases the harness cannot build.
+ */
 export class SyntheticWorld extends HttpWorld implements World {
   readonly mode = 'synthetic' as const
   readonly channel = 'production'
-  readonly appId = 'synthetic'
+  readonly appId: string
+  readonly framework: 'nitro-ui' | 'react-native'
   readonly publicKeys: string[]
   private readonly ids: Record<Platform, string> = {
     ios: randomBytes(32).toString('hex'),
@@ -405,14 +415,17 @@ export class SyntheticWorld extends HttpWorld implements World {
     server: LocalServer,
     private readonly keys: { keyId: string; privatePem: string },
     publicKeys: string[],
+    options: SyntheticOptions,
   ) {
     super(server)
     this.publicKeys = publicKeys
+    this.appId = options.appId ?? 'synthetic'
+    this.framework = options.framework ?? 'nitro-ui'
   }
 
-  static async create(server: LocalServer): Promise<SyntheticWorld> {
+  static async create(server: LocalServer, options: SyntheticOptions = {}): Promise<SyntheticWorld> {
     const keys = await generateKeyPair()
-    return new SyntheticWorld(server, keys, [`${keys.keyId}:${keys.publicSpkiBase64}`])
+    return new SyntheticWorld(server, keys, [`${keys.keyId}:${keys.publicSpkiBase64}`], options)
   }
 
   /**
@@ -442,7 +455,8 @@ export class SyntheticWorld extends HttpWorld implements World {
     return this.ids[platform]
   }
   classes(): string[] {
-    return ['glass.LiquidGlass']
+    // A React Native release requires no classes or images (react-native.md, section 8).
+    return this.framework === 'react-native' ? [] : ['glass.LiquidGlass']
   }
   images(): string[] {
     return []
@@ -465,6 +479,7 @@ export class SyntheticWorld extends HttpWorld implements World {
       channel: this.channel,
       frameworkId: this.ids[platform],
       bundle: { sha256: await sha256Hex(bundle), size: bundle.byteLength },
+      ...(this.framework === 'react-native' ? { framework: 'react-native' as const } : {}),
       requires: { classes: this.classes(), images: [], fonts: [] },
       createdAt: new Date().toISOString(),
       ...(options.message ? { message: options.message } : {}),

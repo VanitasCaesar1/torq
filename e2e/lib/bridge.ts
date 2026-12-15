@@ -85,6 +85,19 @@ export class NativeBridge {
     }
   }
 
+  /**
+   * `beginLaunch(counted)`: the update file to load, relative to the device directory, or null for the embedded bundle.
+   * A React Native load that shows no screen passes `counted = false` (R9).
+   */
+  beginLaunch(counted = true): string | null {
+    return this.call('beginLaunch', { counted }) as string | null
+  }
+
+  /** A screen appeared in a load that began uncounted. Returns true when this call made the load counted. */
+  countLaunch(): boolean {
+    return this.call('countLaunch') as boolean
+  }
+
   stop(): void {
     try {
       this.call('quit')

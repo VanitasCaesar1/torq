@@ -64,6 +64,7 @@ jobs:
       console: ${{ steps.filter.outputs.console }}
       native: ${{ steps.filter.outputs.native }}
       store: ${{ steps.filter.outputs.store }}
+      rn: ${{ steps.filter.outputs.rn }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v4
@@ -94,13 +95,6 @@ jobs:
               - 'packages/nitro-ui-torq/Package.swift'
               - 'packages/nitro-ui-torq/nitrogen/**'
               - 'packages/nitro-ui-torq/package.json'
-              - 'packages/react-native-torq/android/**'
-              - 'packages/react-native-torq/nitrogen/**'
-              - 'packages/react-native-torq/nitro.json'
-              - 'packages/react-native-torq/package.json'
-              - 'packages/react-native-torq/plugin/**'
-              - 'packages/react-native-torq/app.plugin.js'
-              - 'packages/react-native-torq/build.ts'
               - 'packages/torq-cli/src/bundle/**'
               - 'packages/torq-cli/src/artifact/**'
               - 'scripts/pack-smoke.ts'
@@ -114,6 +108,16 @@ jobs:
               - 'packages/nitro-ui-torq/android/**'
               - 'packages/nitro-ui-torq/tests/**'
               - 'packages/torq-protocol/test/vectors/**'
+              - '.github/workflows/ci.yml'
+            rn:
+              - 'packages/react-native-torq/**'
+              - 'packages/torq-native-core/**'
+              - 'packages/torq-rn-fingerprint/**'
+              - 'packages/torq-cli/src/bundle/rn/**'
+              - 'packages/torq-cli/src/artifact/rn.ts'
+              - 'scripts/pack.ts'
+              - 'scripts/pack-smoke.ts'
+              - 'scripts/sync-core.ts'
               - '.github/workflows/ci.yml'
   console:
     # The console's checks that need no browser: the scripts, the build and the size budget. The browser tests are in
@@ -286,6 +290,7 @@ jobs:
             ${{ runner.temp }}/torq-pack-smoke/logs
   native:
     # A Release build of a fresh create-nitro-ui@0.3.0 app with the packed nitro-ui-torq, after the client-setup changes.
+    # React Native has its own jobs below (`rn-smoke`, `rn-ios`, `rn-expo-builds`); this one is NitroUI only.
     # The Swift and Kotlin tests compile only the store and verification files; HybridTorq, TorqLoader, TorqActivity and
     # TorqScreenshot are compiled only inside an app. 0.2.0 shipped an iOS module that did not compile, and nothing here
     # noticed. NitroUI builds Hermes from source, so this takes a while; it runs only when the native module, its
@@ -314,9 +319,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       # Its own Gradle cache. With setup-java's `cache: gradle` it shared a key with the lighter Linux jobs, restored
-      # their downloads and, on that exact hit, never saved the apps' (the Android Gradle Plugin, React Native), so each
+      # their downloads and, on that exact hit, never saved the app's (the Android Gradle Plugin, React Native), so each
       # run fetched them from Maven Central again, which answers 429 when busy. The key follows the scaffold and the
-      # modules' dependencies; an older cache still restores when they change.
+      # module's dependencies; an older cache still restores when they change.
       - uses: actions/cache/restore@v4
         id: gradle-cache
         if: matrix.platform == 'android'
@@ -324,19 +329,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json', 'packages/react-native-torq/package.json') }}
+          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json') }}
           restore-keys: native-gradle-${{ matrix.platform }}-
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
-      # A Release build of a React Native app with `react-native-torq`: the first compile of its generated Nitro code.
-      - run: bun run smoke:pack -- --no-pack --framework react-native --work "$RUNNER_TEMP/torq-native-rn" --native ${{ matrix.platform }}
-        if: matrix.platform == 'android'
-      # The Expo config plugin: Expo 58 prebuilds twice (the second run must change nothing), then Expo 59 does the same
-      # and builds the Release APK of what prebuild wrote. Expo 58's native build is not run, to keep this job short.
-      - run: |
-          bun run smoke:pack -- --no-pack --framework react-native --expo 58 --work "$RUNNER_TEMP/torq-native-rn-expo58"
-          bun run smoke:pack -- --no-pack --framework react-native --expo 59 --work "$RUNNER_TEMP/torq-native-rn-expo59" --native android
-        if: matrix.platform == 'android'
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@v4
         if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -351,9 +347,110 @@ jobs:
           name: native-${{ matrix.platform }}
           path: |
             ${{ runner.temp }}/torq-native/logs
-            ${{ runner.temp }}/torq-native-rn/logs
-            ${{ runner.temp }}/torq-native-rn-expo58/logs
-            ${{ runner.temp }}/torq-native-rn-expo59/logs
+  rn-smoke:
+    # React Native on Android: a Release build of the community template at React Native 0.89, then at 0.88, the oldest
+    # version `react-native-torq` supports, each with the packed `react-native-torq` and `torq-cli`, `torq init`,
+    # `torq doctor` and `torq publish --dry-run` for both platforms, and a check that the APK holds the identity
+    # resource. The Android Gradle Plugin installs the NDK the template names. The second run reuses the first's packs.
+    needs: changes
+    if: needs.changes.outputs.rn == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      # Metro and the CLI's bundling run under Node, and wrangler (the local server) needs 22.12 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - run: bun install --frozen-lockfile
+      - run: bun run smoke:pack -- --framework react-native --native android --work "$RUNNER_TEMP/torq-rn-089"
+      - run: bun run smoke:pack -- --no-pack --framework react-native --rn 0.88 --native android --work "$RUNNER_TEMP/torq-rn-088"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rn-smoke
+          path: |
+            ${{ runner.temp }}/torq-rn-089/logs
+            ${{ runner.temp }}/torq-rn-088/logs
+  rn-ios:
+    # React Native on iOS: Release builds of the community template for the iphonesimulator SDK, as the template has it
+    # and with `use_frameworks! :linkage => :static`, each of which must hold the identity resource. It boots no
+    # simulator. macos-26 has Xcode 26; React Native 0.89 builds with it (NitroUI 0.3 needs Xcode 27, see `native`).
+    needs: changes
+    if: needs.changes.outputs.rn == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The template's `Gemfile` pins CocoaPods.
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - run: bun install --frozen-lockfile
+      - run: bun run smoke:pack -- --framework react-native --native ios --work "$RUNNER_TEMP/torq-rn-ios"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rn-ios
+          path: ${{ runner.temp }}/torq-rn-ios/logs
+  rn-expo-builds:
+    # The Expo config plugin on Expo SDK 58 and 59, build only: `expo prebuild` twice on the bare-minimum app (the second
+    # run must change nothing), then a Release build of what prebuild wrote, `xcodebuild` on the macOS runner and
+    # `./gradlew assembleRelease` on Linux, and a check that the identity resource is in the product. No device run.
+    needs: changes
+    if: needs.changes.outputs.rn == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [58, 59]
+        platform: [ios, android]
+        include:
+          - platform: ios
+            os: macos-26
+          - platform: android
+            os: ubuntu-latest
+    name: rn-expo-builds (${{ matrix.sdk }}, ${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: ruby/setup-ruby@v1
+        if: matrix.platform == 'ios'
+        with:
+          ruby-version: "3.3"
+      - run: bun install --frozen-lockfile
+      - run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --work "$RUNNER_TEMP/torq-rn-expo"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rn-expo-${{ matrix.sdk }}-${{ matrix.platform }}
+          path: ${{ runner.temp }}/torq-rn-expo/logs
   macos:
     # The Swift and Kotlin store tests. They read only the ios, android and tests folders of torq-native-core and
     # nitro-ui-torq and the protocol's test vectors, so a change to none of them skips the job, on main as well, and

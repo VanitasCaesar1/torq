@@ -78,7 +78,20 @@ bun run smoke:pack
 # TorqLoader, TorqActivity or TorqScreenshot.
 bun run smoke:pack -- --native ios
 bun run smoke:pack -- --native android
+
+# rn-smoke, rn-ios and rn-expo-builds: the same for React Native, into the community template (0.89, or 0.88 with --rn)
+# or the Expo bare template (--expo 58 or 59, which runs `expo prebuild` twice and builds what it wrote). Run them when
+# you change packages/react-native-torq, packages/torq-native-core, packages/torq-rn-fingerprint or the CLI's React
+# Native bundling. iOS needs Xcode, CocoaPods and a Ruby with `bundle`; Android needs JDK 17 and the SDK.
+bun run smoke:pack -- --framework react-native --native ios
+bun run smoke:pack -- --framework react-native --native android
+bun run smoke:pack -- --framework react-native --rn 0.88 --native android
+bun run smoke:pack -- --framework react-native --expo 59 --native android
 ```
+
+The React Native device proof (react-native.md, section 12) is run by hand on one simulator and one emulator.
+`bun scripts/rn-device-proof.ts --platform ios` (or `android`) builds the proof app, starts a local server, publishes
+its six releases and prints the steps; it boots no device. CI does not run it.
 
 For changes to the protocol, the server, the CLI or the launch code, also run the end-to-end harness. It needs no phone
 and no Cloudflare account; [e2e/README.md](e2e/README.md) explains what it does.
@@ -87,7 +100,8 @@ and no Cloudflare account; [e2e/README.md](e2e/README.md) explains what it does.
 bun run e2e
 ```
 
-The `e2e` job in CI runs the same command. Run `bun e2e/run.ts --update-results` only when you mean to update the tracked `e2e/RESULTS.md`.
+The harness also plays React Native phones: the same Swift and Kotlin stores built for the `react-native` framework,
+with launches that show no screen and updates that kill the process (`e2e/README.md`). The `e2e` job in CI runs the same command. Run `bun e2e/run.ts --update-results` only when you mean to update the tracked `e2e/RESULTS.md`.
 
 The server's tests (`packages/torq-server/test`) run on two targets, the Workers runtime and Bun, through
 `test/target.ts`. Import `env`, `call`, `consoleCall` and `runScheduled` from it and never from `cloudflare:*`. A test
