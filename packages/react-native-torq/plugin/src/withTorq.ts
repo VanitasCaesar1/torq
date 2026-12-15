@@ -14,6 +14,7 @@ import {
   withInfoPlist,
   withMainApplication,
   withXcodeProject,
+  WarningAggregator,
   type ConfigPlugin,
 } from 'expo/config-plugins'
 import type { TorqConfig } from '../../../torq-cli/src/config'
@@ -26,6 +27,7 @@ import {
 
 const SUPPORTED = 'Supported: Expo SDK 58 and 59.'
 const CHECK_PHASE = 'Torq: check identity resource'
+const AGAIN = 'Fix it, then run "npx expo prebuild" again: "expo run" skips prebuild when ios/ and android/ exist.'
 const LOADER_IMPORT = 'import ReactNativeTorqLoader'
 const BUNDLE_URL_ANCHOR = 'override func bundleURL() -> URL? {'
 const BUNDLE_URL_SOURCE = ['#if !DEBUG', '    if let url = Torq.bundleURL() { return url }', '#endif'].join('\n')
@@ -195,6 +197,42 @@ function pbxString(text: string): string {
   return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`
 }
 
+/** Single-quoted for sh and Groovy alike: a quote inside becomes `'\''` (sh) or `\'` (Groovy). */
+function shQuote(text: string): string {
+  return `'${text.replace(/'/g, `'\\''`)}'`
+}
+
+function groovyQuote(text: string): string {
+  return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+}
+
+/**
+ * What a refused prebuild leaves in place of the identity check: a phase that fails every Release build with the
+ * refusal. Debug builds go on, as the check itself lets them.
+ */
+function refusedPhaseScript(error: Error): string {
+  return [
+    'flags=" $SWIFT_ACTIVE_COMPILATION_CONDITIONS $GCC_PREPROCESSOR_DEFINITIONS "',
+    'case "$flags" in *" DEBUG "*|*" DEBUG=1 "*) exit 0;; esac',
+    `echo ${shQuote(`error: ${error.message} ${AGAIN}`)}`,
+    'exit 1',
+    '',
+  ].join('\n')
+}
+
+/** Expo's plugin warning for a refused prebuild. Expo prints the plugin's name before it. */
+function warning(error: Error): string {
+  return `${error.message.replace(/^react-native-torq: /, '')} Release builds fail until then. ${AGAIN}`
+}
+
+/** The Android counterpart: any release task stops with the refusal; debug builds go on. */
+function refusedGradleLine(error: Error): string {
+  return (
+    'gradle.taskGraph.whenReady { graph -> if (graph.allTasks.any { it.name.toLowerCase().contains("release") }) ' +
+    `throw new GradleException(${groovyQuote(`${error.message} ${AGAIN}`)}) }`
+  )
+}
+
 /** The same uuid every prebuild, so two prebuilds of one project give one `project.pbxproj`. */
 function phaseUuid(targetUuid: string): string {
   return createHash('sha1')
@@ -206,24 +244,51 @@ function phaseUuid(targetUuid: string): string {
 
 const withTorq: ConfigPlugin = (config) => {
   const root = config._internal?.projectRoot ?? process.cwd()
-  const blocks = readBlocks(root)
+  // Expo calls a plugin whenever it reads the app config (`expo start`, `expo config`), and the project may not be
+  // ready then, so nothing here throws. The checks run in the mods. Expo makes ios/ and android/ from its template
+  // before any mod runs, and `expo run` skips prebuild once they exist, so a refusal must not leave them as the
+  // template made them: that project would build a Release binary with no Torq in it. A refused prebuild writes no Torq
+  // settings and no loader, and in place of the identity check a guard that fails every Release build with the
+  // reason; Debug builds go on. It ends with Expo's plugin warning rather than an error, because a throw in one
+  // platform's mods would stop the other platform's before its guard is written. The next prebuild that passes
+  // replaces the guard.
+  let outcome: { blocks: Blocks; refusal?: undefined } | { refusal: Error } | undefined
+  const check = () => {
+    if (outcome === undefined) {
+      try {
+        outcome = { blocks: readBlocks(root) }
+      } catch (error) {
+        outcome = { refusal: error instanceof Error ? error : new Error(String(error)) }
+      }
+    }
+    return outcome
+  }
 
+  // An introspection (`expo config --type introspect`, EAS reading entitlements) writes no file, so it skips the checks.
   config = withInfoPlist(config, (c) => {
-    c.modResults.Torq = blocks.info as never
+    if (c.modRequest.introspect) return c
+    const result = check()
+    if (result.refusal) delete c.modResults.Torq
+    else c.modResults.Torq = result.blocks.info as never
     return c
   })
 
   config = withAndroidManifest(config, (c) => {
+    if (c.modRequest.introspect) return c
+    const result = check()
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(c.modResults)
     const own = (item: { $: { 'android:name': string } }) => item.$['android:name'].startsWith('dev.torq.')
     app['meta-data'] = [
       ...(app['meta-data'] ?? []).filter((item) => !own(item)),
-      ...blocks.meta.map(([name, value]) => ({ $: { 'android:name': name, 'android:value': value } })),
+      ...(result.refusal ? [] : result.blocks.meta).map(([name, value]) => ({
+        $: { 'android:name': name, 'android:value': value },
+      })),
     ]
     return c
   })
 
   config = withAppDelegate(config, (c) => {
+    if (check().refusal) return c
     const { path, language } = c.modResults
     if (language !== 'swift') fail(`${basename(path)} is not Swift. ${SUPPORTED}`)
     let contents = merge(c.modResults.contents, path, {
@@ -246,6 +311,7 @@ const withTorq: ConfigPlugin = (config) => {
   })
 
   config = withMainApplication(config, (c) => {
+    if (check().refusal) return c
     const { path, language } = c.modResults
     if (language !== 'kt') fail(`${basename(path)} is not Kotlin. ${SUPPORTED}`)
     c.modResults.contents = merge(c.modResults.contents, path, {
@@ -261,9 +327,13 @@ const withTorq: ConfigPlugin = (config) => {
   config = withAppBuildGradle(config, (c) => {
     const { path, language } = c.modResults
     if (language !== 'groovy') fail(`${basename(path)} is not Groovy. ${SUPPORTED}`)
+    const { refusal } = check()
+    if (refusal) {
+      WarningAggregator.addWarningAndroid('react-native-torq', warning(refusal))
+    }
     c.modResults.contents = merge(c.modResults.contents, path, {
       tag: 'react-native-torq-assets',
-      newSrc: rnGradleLine(),
+      newSrc: refusal ? refusedGradleLine(refusal) : rnGradleLine(),
       anchor: GRADLE_ANCHOR,
       offset: 1,
       comment: '//',
@@ -279,7 +349,9 @@ const withTorq: ConfigPlugin = (config) => {
     })
     const objects = project.hash.project.objects
     const phases = (objects.PBXShellScriptBuildPhase ??= {})
-    const script = pbxString(rnCheckPhaseScript())
+    const { refusal } = check()
+    if (refusal) WarningAggregator.addWarningIOS('react-native-torq', warning(refusal))
+    const script = pbxString(refusal ? refusedPhaseScript(refusal) : rnCheckPhaseScript())
     const name = `"${CHECK_PHASE}"`
     const existing = Object.entries(phases).find(
       ([key, phase]) =>

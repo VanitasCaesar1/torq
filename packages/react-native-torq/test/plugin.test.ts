@@ -223,32 +223,37 @@ describe('the config blocks', () => {
 })
 
 describe('refusals', () => {
-  const run = async (options: AppOptions, sdk = 'expo-59') => {
+  /** A refused prebuild does not throw: its reason goes in the Release guard of both platforms. */
+  const refusal = async (options: AppOptions, sdk = 'expo-59') => {
     const root = await makeApp(sdk, options)
-    return prebuild(root)
+    await prebuild(root)
+    const gradle = await read(root, 'android/app/build.gradle')
+    const reason = /throw new GradleException\('((?:[^'\\]|\\.)*)'\)/.exec(gradle)?.[1]?.replace(/\\(.)/g, '$1')
+    expect(await read(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')).toContain('exit 1')
+    return reason ?? ''
   }
 
   test('another update system (R16)', async () => {
-    await expect(run({ dependencies: { 'expo-updates': '~1.0.0' } })).rejects.toThrow(
+    expect(await refusal({ dependencies: { 'expo-updates': '~1.0.0' } })).toStartWith(
       'react-native-torq: this project uses expo-updates. Remove it first: two update systems would both choose the bundle.',
     )
-    await expect(run({ dependencies: { '@revopush/react-native-code-push': '1.0.0' } })).rejects.toThrow(
+    expect(await refusal({ dependencies: { '@revopush/react-native-code-push': '1.0.0' } })).toStartWith(
       'react-native-torq: this project uses @revopush/react-native-code-push. Remove it first',
     )
   })
 
   test('no torq.json', async () => {
-    await expect(run({ torq: null })).rejects.toThrow('react-native-torq: torq.json not found. Run "torq init" first.')
+    expect(await refusal({ torq: null })).toStartWith('react-native-torq: torq.json not found. Run "torq init" first.')
   })
 
   test('no server', async () => {
-    await expect(run({ torq: { ...TORQ_JSON, server: null } })).rejects.toThrow(
-      'react-native-torq: torq.json has no server yet. Run "torq deploy" first.',
+    expect(await refusal({ torq: { ...TORQ_JSON, server: null } })).toStartWith(
+      'react-native-torq: torq.json has no server yet. Run "torq deploy" first. Fix it, then run "npx expo prebuild" again',
     )
   })
 
   test('no public keys', async () => {
-    await expect(run({ torq: { ...TORQ_JSON, publicKeys: undefined } })).rejects.toThrow(
+    expect(await refusal({ torq: { ...TORQ_JSON, publicKeys: undefined } })).toStartWith(
       'react-native-torq: no public keys. Commit torq.json with "publicKeys" (torq init writes it), or prebuild where .torq/public-key.txt exists.',
     )
   })
@@ -278,6 +283,88 @@ describe('refusals', () => {
         `react-native-torq: cannot find "${anchor}" in ${name}. ${supported}`,
       )
     }
+  })
+})
+
+describe('reading the app config', () => {
+  test('a project with no server yet still resolves', async () => {
+    const root = await makeApp('expo-59', { torq: { ...TORQ_JSON, server: null } })
+    expect(() => withTorq(appConfig(root))).not.toThrow()
+  })
+
+  test('a project with no torq.json or another update system resolves too', async () => {
+    const none = await makeApp('expo-59', { torq: null })
+    expect(() => withTorq(appConfig(none))).not.toThrow()
+    const other = await makeApp('expo-59', { dependencies: { 'expo-updates': '~1.0.0' } })
+    expect(() => withTorq(appConfig(other))).not.toThrow()
+  })
+
+  test('an introspection of a project with no server yet resolves and writes nothing', async () => {
+    const root = await makeApp('expo-59', { torq: { ...TORQ_JSON, server: null } })
+    // Expo's own introspection adds an entitlements path to the pbxproj, so that file is checked for Torq's phase only.
+    const files = FILES.filter((file) => !file.endsWith('project.pbxproj'))
+    const before = await Promise.all(files.map((file) => read(root, file)))
+    await compileModsAsync(withTorq(appConfig(root)), {
+      projectRoot: root,
+      platforms: ['ios', 'android'],
+      assertMissingModProviders: false,
+      introspect: true,
+    })
+    expect(await Promise.all(files.map((file) => read(root, file)))).toEqual(before)
+    expect(await read(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')).not.toContain('react-native-torq')
+  })
+
+  test.each([
+    ['no server yet', { torq: { ...TORQ_JSON, server: null } }, 'torq.json has no server yet.'],
+    ['expo-updates', { dependencies: { 'expo-updates': '~1.0.0' } }, 'this project uses expo-updates.'],
+  ] as const)('a prebuild refused for %s leaves a guard that fails Release builds', async (_name, options, message) => {
+    const root = await makeApp('expo-59', options as AppOptions)
+    const untouched = [
+      'ios/HelloWorld/AppDelegate.swift',
+      'android/app/src/main/java/com/helloworld/MainApplication.kt',
+    ]
+    const before = await Promise.all(untouched.map((file) => read(root, file)))
+    await prebuild(root)
+    // No loader and no Torq settings: the app would take no updates.
+    expect(await Promise.all(untouched.map((file) => read(root, file)))).toEqual(before)
+    expect(plist.parse(await read(root, 'ios/HelloWorld/Info.plist')).Torq).toBeUndefined()
+    expect(await read(root, 'android/app/src/main/AndroidManifest.xml')).not.toContain('dev.torq.')
+    // In place of the identity check, a phase that fails a Release build with the reason, and lets Debug through.
+    const pbx = await read(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    expect(pbx).toContain('Torq: check identity resource')
+    expect(pbx).toContain(`echo 'error: react-native-torq: ${message}`)
+    expect(pbx).toContain('exit 1')
+    expect(pbx).toContain('*\\" DEBUG \\"*')
+    const gradle = await read(root, 'android/app/build.gradle')
+    expect(gradle).toContain(`throw new GradleException('react-native-torq: ${message}`)
+    expect(gradle).toContain('contains("release")')
+    expect(gradle).not.toContain(rnGradleLine())
+  })
+
+  test('the next prebuild that passes replaces the guard', async () => {
+    const root = await makeApp('expo-59', { torq: { ...TORQ_JSON, server: null } })
+    await prebuild(root)
+    await writeFile(join(root, 'torq.json'), JSON.stringify(TORQ_JSON))
+    await prebuild(root)
+    const ready = await makeApp('expo-59')
+    await prebuild(ready)
+    for (const file of FILES) expect(await read(root, file)).toEqual(await read(ready, file))
+  })
+
+  test('the iOS guard fails a Release build and lets Debug through', async () => {
+    const root = await makeApp('expo-59', { torq: { ...TORQ_JSON, server: null } })
+    await prebuild(root)
+    const pbx = await read(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    const quoted = /shellScript = "((?:[^"\\]|\\.)*)";\n[^\n]*\n?/g
+    const scripts = [...pbx.matchAll(quoted)].map((m) => JSON.parse(`"${m[1]}"`) as string)
+    const guard = scripts.find((s) => s.includes('react-native-torq:')) as string
+    const release = Bun.spawnSync(['sh', '-c', guard], { env: { SWIFT_ACTIVE_COMPILATION_CONDITIONS: '' } })
+    expect(release.exitCode).toBe(1)
+    expect(release.stdout.toString()).toContain(
+      'error: react-native-torq: torq.json has no server yet. Run "torq deploy"',
+    )
+    const debug = Bun.spawnSync(['sh', '-c', guard], { env: { SWIFT_ACTIVE_COMPILATION_CONDITIONS: 'DEBUG' } })
+    expect(debug.exitCode).toBe(0)
   })
 })
 
