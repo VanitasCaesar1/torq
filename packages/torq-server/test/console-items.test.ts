@@ -576,6 +576,7 @@ describe('GET /v1/dash/me', () => {
       'server_outdated',
       'server_keys',
       'rollout_waiting',
+      'new_error_group',
     ])
     await setting('failure_rate', { threshold: 0.1, minSample: 80 })
     await setting('rollout_waiting', { threshold: 48, minSample: 50 })
@@ -586,6 +587,7 @@ describe('GET /v1/dash/me', () => {
       { kind: 'server_outdated', threshold: null },
       { kind: 'server_keys', threshold: null },
       { kind: 'rollout_waiting', threshold: 48 },
+      { kind: 'new_error_group', threshold: 20 },
     ])
   })
 
@@ -688,6 +690,7 @@ describe('GET and PUT /v1/dash/check-settings', () => {
     { kind: 'server_outdated', enabled: true, threshold: null, minSample: null, autoPause: false },
     { kind: 'server_keys', enabled: true, threshold: null, minSample: null, autoPause: false },
     { kind: 'rollout_waiting', enabled: true, threshold: 24, minSample: 50, autoPause: false },
+    { kind: 'new_error_group', enabled: true, threshold: 20, minSample: 50, autoPause: false },
   ]
   const put = (who: Who, body: unknown) => send(who, 'PUT', '/v1/dash/check-settings', body)
 
@@ -720,6 +723,7 @@ describe('GET and PUT /v1/dash/check-settings', () => {
       defaults[3],
       defaults[4],
       { kind: 'rollout_waiting', enabled: false, threshold: 48, minSample: 50, autoPause: false },
+      defaults[6],
     ])
     expect((await get(owner, '/v1/dash/check-settings')).body).toEqual(body)
     expect(await auditRows('check_settings.changed')).toEqual([
@@ -759,6 +763,15 @@ describe('GET and PUT /v1/dash/check-settings', () => {
     expect(await auditRows('check_settings.changed')).toHaveLength(1)
   })
 
+  it('takes a new_error_group threshold of 1 to 10,000 reports', async () => {
+    const owner = await seedMember('owner')
+    for (const threshold of [1, 10_000]) {
+      const answer = await put(owner, [{ ...defaults[6], threshold }])
+      expect(answer.status).toBe(200)
+      expect(answer.body.at(-1)).toMatchObject({ kind: 'new_error_group', threshold })
+    }
+  })
+
   it('refuses every other bad body, and writes nothing for it', async () => {
     const owner = await seedMember('owner')
     const entry = (patch: object) => [{ ...defaults[0], ...patch }]
@@ -779,6 +792,10 @@ describe('GET and PUT /v1/dash/check-settings', () => {
       [{ ...defaults[3], minSample: 20 }],
       [{ ...defaults[2], threshold: 0 }],
       [{ ...defaults[4], threshold: 24 * 30 + 1 }],
+      [{ ...defaults[6], threshold: 0 }],
+      [{ ...defaults[6], threshold: 2.5 }],
+      [{ ...defaults[6], threshold: 10_001 }],
+      [{ ...defaults[6], threshold: null }],
     ]) {
       const answer = await put(owner, body)
       expect([answer.status, answer.body.error]).toEqual([400, 'invalid_request'])
