@@ -77,6 +77,11 @@ export interface DeviceOptions {
    * JavaScript sends a v1 request and acts on the unsigned answer. The store behind it is the same real one.
    */
   v1Native?: boolean
+  /**
+   * The JavaScript hides `fetchAssets` and nothing else: a 0.5 native module with launch code that cannot download
+   * files, which is a binary whose app JavaScript predates update assets. Signed answers and install reports stay.
+   */
+  noFetchAssets?: boolean
   name: string
 }
 
@@ -276,7 +281,7 @@ export class Device {
         call('dropEvents', { json })
       },
       // A binary built before update assets has no `fetchAssets`, and the launch step then skips the download.
-      ...(this.options.v1Native
+      ...(this.options.v1Native || this.options.noFetchAssets
         ? {}
         : {
             fetchAssets: async (manifest: string, signature: string, frameworkId: string) =>
