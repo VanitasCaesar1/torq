@@ -57,6 +57,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CLI: text that devices send (failure reasons, feedback) can no longer carry terminal escape sequences into your terminal or CI log. Printed output, error messages and `--json` output show control and C1 characters as `?`, a table cell stays on one line, and printable Unicode is kept (#171)
 - Console: a flood of feedback reports no longer pushes open or reopened alerts out of the inbox, the top-bar badge or the favicon. `GET /v1/dash/items` takes `severity`. Needs a server upgraded with `torq deploy`, which adds an index on items (#172)
 - Console: a source map over 256 MB unpacked is refused instead of crashing the tab, and parsed maps are kept for two releases only. A feedback email that is not a plain address is shown as text, not a link. A section or dialog whose code fails to load shows Try again instead of replacing the page. An ended ramp's sentence no longer depends on the newest audit rows (#173)
+- CLI and console: `torq symbolicate` and the console's Symbolicate dialog read every frame of a stack that was flattened onto one line. Before, they printed only the last frame's position, shown as the throw site, or found no frames when text followed it. Not released yet (#195)
 
 ### Internal
 

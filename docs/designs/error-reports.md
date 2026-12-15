@@ -565,8 +565,11 @@ symbolicate(map, offsets) -> Position[]    // Position: { source, line, column }
 `symbolicate` applies E4: it finds the line-1 segment with the greatest column at or below the offset; if that segment
 has no source, or starts before the frame's function (the largest `x_hermes_function_offsets["0"]` entry at or below
 the offset), the answer is null. The spike's glue frame is the test for this. `parseStack` recognizes
-`(address at <file>:1:<offset>)` at the end of a line, the format Sentry's `rewriteframes.ts` (MIT) matches. Lines with
-real positions (not line 1) and `InternalBytecode.js` frames pass through.
+`(address at <file>:1:<offset>)`, the format Sentry's `rewriteframes.ts` (MIT) matches. A stack flattened onto one line
+is cut after each frame, so none is lost, and each piece after the first is indented as a stack's frames are; a file
+name holds no parenthesis. Lines with real positions (not line 1) and `InternalBytecode.js` frames pass through. The
+device reads only a frame that ends its line, as Hermes prints it, so `stacks.json` gives the offsets the device reads
+(`device`) for the shapes only the CLI and the console read, and the device test checks them.
 
 #### `torq symbolicate`
 

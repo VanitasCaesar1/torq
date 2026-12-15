@@ -10,9 +10,14 @@ describe('the shared stack vectors', () => {
     test(vector.name, () => {
       const file = bundleFileOf(vector.stack)
       // The vector lists each line's offset, as the protocol's `parseStack` reads it; ours are those in the update's file.
-      const expected = vector.lines.flatMap((line) =>
-        'offset' in line && line.text.includes(`(address at ${file}:1:`) ? [line.offset as number] : [],
-      )
+      // A vector with `device` lists what the device reads where it differs: it reads only a frame that ends its
+      // line, as Hermes prints it, and takes a bogus file name from a flattened line, so it drops those frames.
+      const expected =
+        'device' in vector
+          ? (vector.device as number[])
+          : vector.lines.flatMap((line) =>
+              'offset' in line && line.text.includes(`(address at ${file}:1:`) ? [line.offset as number] : [],
+            )
       expect(file === null ? [] : framesOf(errorWith(vector.stack), file)).toEqual(expected)
     })
   }

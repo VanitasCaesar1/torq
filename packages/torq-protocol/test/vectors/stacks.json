@@ -66,16 +66,65 @@
     ]
   },
   {
-    "name": "a frame must end its line",
+    "name": "text after a frame is a line of its own",
     "stack": "at n (address at main.hbc:1:3217) while loading\nError at n (address at main.hbc:1:3217)",
     "lines": [
       {
-        "text": "at n (address at main.hbc:1:3217) while loading"
+        "text": "at n (address at main.hbc:1:3217)",
+        "offset": 3217
+      },
+      {
+        "text": "    while loading"
       },
       {
         "text": "Error at n (address at main.hbc:1:3217)",
         "offset": 3217
       }
+    ],
+    "device": [
+      3217
+    ]
+  },
+  {
+    "name": "a stack flattened onto one line, with text after its last frame",
+    "stack": "Error: empty cart at subtotal (address at main.hbc:1:3930) at checkout (address at main.hbc:1:3978) ...",
+    "lines": [
+      {
+        "text": "Error: empty cart at subtotal (address at main.hbc:1:3930)",
+        "offset": 3930
+      },
+      {
+        "text": "    at checkout (address at main.hbc:1:3978)",
+        "offset": 3978
+      },
+      {
+        "text": "    ..."
+      }
+    ],
+    "device": []
+  },
+  {
+    "name": "a flattened line after a normal frame, which the device does not read",
+    "stack": "Error: x\n    at a (address at main.hbc:1:3)\nat z (address at main.hbc:1:5) at b (address at main.hbc:1:6)",
+    "lines": [
+      {
+        "text": "Error: x"
+      },
+      {
+        "text": "    at a (address at main.hbc:1:3)",
+        "offset": 3
+      },
+      {
+        "text": "at z (address at main.hbc:1:5)",
+        "offset": 5
+      },
+      {
+        "text": "    at b (address at main.hbc:1:6)",
+        "offset": 6
+      }
+    ],
+    "device": [
+      3
     ]
   },
   {

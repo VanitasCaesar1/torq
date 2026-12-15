@@ -108,6 +108,24 @@ describe('symbolicateStack', () => {
     expect(result.resolved).toBeLessThan(result.frames)
   })
 
+  test('a stack flattened onto one line gives each frame its own line', async () => {
+    globalThis.fetch = answer(200, gzip()) as unknown as typeof fetch
+    const flat =
+      'Uncaught Error: failed at start at subtotal (address at main.hbc:1:3930) at checkout (address at main.hbc:1:3978) ...'
+    const result = symbolicateStack(await loadSourceMap('release-flat'), flat)
+    expect(result.text).toBe('Uncaught Error: failed at start at src/cart.ts:7:37\n    at src/cart.ts:12:17\n    ...')
+    expect(result.frames).toBe(2)
+    expect(result.resolved).toBe(2)
+  })
+
+  test('a frame whose function is named at keeps its line', async () => {
+    globalThis.fetch = answer(200, gzip()) as unknown as typeof fetch
+    const named =
+      'Error: empty cart\n    at at (address at main.hbc:1:3930)\n    at Array.at (address at main.hbc:1:3978)'
+    const result = symbolicateStack(await loadSourceMap('release-named-at'), named)
+    expect(result.text).toBe('Error: empty cart\n    at src/cart.ts:7:37\n    at src/cart.ts:12:17')
+  })
+
   test('a text with no bytecode frames comes back as it was, with no frames', async () => {
     globalThis.fetch = answer(200, gzip()) as unknown as typeof fetch
     const result = symbolicateStack(await loadSourceMap('release-plain'), 'Error: nope\n    at f (App.tsx:3:9)\n')

@@ -101,6 +101,25 @@ describe('torq symbolicate', () => {
     expect(result.out.some((line) => line.includes('address at'))).toBe(false)
   })
 
+  test('a stack on one line prints each frame, throw site first', async () => {
+    const flat =
+      'Error: failed at start at subtotal (address at main.hbc:1:3930) at checkout (address at main.hbc:1:3978) ...'
+    const result = await torq(['symbolicate', '--map', 'cart.map'], flat)
+    expect(result.code).toBe(0)
+    expect(result.out.slice(0, 3)).toEqual([
+      'Error: failed at start at src/cart.ts:7:37',
+      '    at src/cart.ts:12:17',
+      '    ...',
+    ])
+  })
+
+  test('a frame whose function is named at keeps its line', async () => {
+    const named =
+      'Error: empty cart\n    at at (address at main.hbc:1:3930)\n    at Array.at (address at main.hbc:1:3978)'
+    const result = await torq(['symbolicate', '--map', 'cart.map'], named)
+    expect(result.out.slice(0, 3)).toEqual(['Error: empty cart', '    at src/cart.ts:7:37', '    at src/cart.ts:12:17'])
+  })
+
   test('a line that is not a frame prints unchanged', async () => {
     const result = await torq(
       ['symbolicate', '--map', 'cart.map'],
