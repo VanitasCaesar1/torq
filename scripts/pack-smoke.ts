@@ -72,6 +72,8 @@ const { startServer } = await import('../e2e/lib/server')
 const LOGS = join(WORK, 'logs')
 const APP = join(WORK, 'pack-app')
 const DERIVED = join(WORK, 'DerivedData')
+/** `TORQ_SMOKE_KEEP=1` keeps each iOS product under `<work>/kept/` and the app's `node_modules` and `Pods`, to inspect the build. */
+const KEEP = process.env.TORQ_SMOKE_KEEP === '1'
 let step = 0
 
 async function sh(
@@ -309,9 +311,11 @@ async function reactNativeSmoke(
     await reactNativeApp(local, bundle, native, expo)
   } finally {
     await local.stop()
-    await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
-    await rm(join(APP, 'ios/Pods'), { recursive: true, force: true }).catch(() => {})
-    await rm(DERIVED, { recursive: true, force: true }).catch(() => {})
+    if (!KEEP) {
+      await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
+      await rm(join(APP, 'ios/Pods'), { recursive: true, force: true }).catch(() => {})
+      await rm(DERIVED, { recursive: true, force: true }).catch(() => {})
+    }
   }
 }
 
@@ -599,8 +603,10 @@ async function reactNativeIosBuilds(expo: boolean, adminToken: string): Promise<
     assert(existsSync(join(ios, '.xcode.env')), 'ios/.xcode.env exists')
 
     // The config block `torq deploy` prints. Nothing here contacts the server, so the key is a placeholder.
+    // The app id is the one `torq init` wrote, so `torq binaries register` accepts the build against this torq.json.
+    const { appId } = JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as { appId: string }
     const block = infoPlistBlock(
-      { appId: 'hello-world', channel: 'production' } as Parameters<typeof infoPlistBlock>[0],
+      { appId, channel: 'production' } as Parameters<typeof infoPlistBlock>[0],
       'https://torq.example.com',
       ['00000000:AAAA'],
     )
@@ -692,6 +698,11 @@ async function reactNativeIosBuilds(expo: boolean, adminToken: string): Promise<
     )
     console.log(`     ${label}: frameworkId ${doctorId} equals doctor's`)
     console.log(`     ${label}: torq-binary.json at ${found.slice(product.length + 1)}`)
+    if (KEEP) {
+      const kept = join(WORK, 'kept', label.replace(/[^a-z0-9]+/gi, '-'))
+      await mkdir(kept, { recursive: true })
+      await sh(`keep the product (${label})`, ['cp', '-R', product, kept])
+    }
     await rm(DERIVED, { recursive: true, force: true })
     return found
   }

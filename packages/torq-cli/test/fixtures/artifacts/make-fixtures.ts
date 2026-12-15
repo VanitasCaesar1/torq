@@ -168,3 +168,115 @@ export async function writeAab(dir: string, options: AndroidOptions = {}): Promi
   await writeFile(path, zipOf(files))
   return path
 }
+
+/** The React Native identity resource of `platform`, with `patch` applied. A patch value of `undefined` removes the field. */
+export async function rnResource(
+  platform: 'ios' | 'android',
+  patch: Record<string, unknown> = {},
+): Promise<Uint8Array> {
+  const base = JSON.parse(await Bun.file(join(here, `rn/torq-binary.${platform}.json`)).text()) as Record<
+    string,
+    unknown
+  >
+  return bytes(JSON.stringify({ ...base, ...patch }))
+}
+
+export interface RnOptions {
+  /** The embedded bundle; `null` leaves it out. */
+  bundle?: Uint8Array | null
+  /** The resource bytes, or `null` for none. */
+  resource?: Uint8Array | null
+  /** iOS: the resource sits under `Frameworks/ReactNativeTorq.framework/`, as with `use_frameworks!`. */
+  frameworks?: boolean
+  /** iOS: a second copy of the resource, under the other location. */
+  both?: boolean
+  plist?: PlistFixture | Uint8Array
+  manifest?: ManifestFixture
+}
+
+const IOS_ROOT = 'ReactNativeTorq.bundle/torq-binary.json'
+const IOS_FRAMEWORK = 'Frameworks/ReactNativeTorq.framework/ReactNativeTorq.bundle/torq-binary.json'
+
+async function rnParts(platform: 'ios' | 'android', options: RnOptions) {
+  const resource = options.resource === undefined ? await rnResource(platform) : options.resource
+  const bundle = options.bundle === undefined ? rnHermes() : options.bundle
+  return { resource, bundle }
+}
+
+export async function writeRnIpa(dir: string, options: RnOptions = {}): Promise<string> {
+  const { resource, bundle } = await rnParts('ios', options)
+  const app = 'Payload/Example.app'
+  const files: ZipFile[] = [{ name: `${app}/Info.plist`, data: await plistBytes(options.plist) }]
+  if (resource) {
+    if (options.frameworks || options.both) files.push({ name: `${app}/${IOS_FRAMEWORK}`, data: resource })
+    if (!options.frameworks || options.both) files.push({ name: `${app}/${IOS_ROOT}`, data: resource })
+  }
+  if (bundle) files.push({ name: `${app}/main.jsbundle`, data: bundle })
+  const path = join(dir, 'Rn.ipa')
+  await writeFile(path, zipOf(files))
+  return path
+}
+
+export async function writeRnApp(dir: string, options: RnOptions = {}): Promise<string> {
+  const { resource, bundle } = await rnParts('ios', options)
+  const path = join(dir, 'Rn.app')
+  await mkdir(path, { recursive: true })
+  await writeFile(join(path, 'Info.plist'), await plistBytes(options.plist))
+  if (resource) {
+    const at = join(path, options.frameworks ? IOS_FRAMEWORK : IOS_ROOT)
+    await mkdir(join(at, '..'), { recursive: true })
+    await writeFile(at, resource)
+  }
+  if (bundle) await writeFile(join(path, 'main.jsbundle'), bundle)
+  return path
+}
+
+export async function writeRnApk(dir: string, options: RnOptions = {}): Promise<string> {
+  const { resource, bundle } = await rnParts('android', options)
+  const files: ZipFile[] = [
+    { name: 'AndroidManifest.xml', data: await fixture(`manifests/${options.manifest ?? 'release'}.axml`) },
+  ]
+  if (resource) files.push({ name: 'assets/torq-binary.json', data: resource })
+  if (bundle) files.push({ name: 'assets/index.android.bundle', data: bundle })
+  const path = join(dir, 'rn.apk')
+  await writeFile(path, zipOf(files))
+  return path
+}
+
+export async function writeRnAab(dir: string, options: RnOptions = {}): Promise<string> {
+  const { resource, bundle } = await rnParts('android', options)
+  const files: ZipFile[] = [
+    { name: 'base/manifest/AndroidManifest.xml', data: await fixture(`manifests/${options.manifest ?? 'release'}.pb`) },
+  ]
+  if (resource) files.push({ name: 'base/assets/torq-binary.json', data: resource })
+  if (bundle) files.push({ name: 'base/assets/index.android.bundle', data: bundle })
+  const path = join(dir, 'rn.aab')
+  await writeFile(path, zipOf(files))
+  return path
+}
+
+/**
+ * A Hermes file as far as the register check reads it: the 12-byte header (version `version`), the 20-byte source hash
+ * (`hash` repeated), a file length, then `tail`, which stands for what the bytecode holds after the header, such as
+ * hermesc's record of its input path.
+ */
+export function rnHermes(options: { version?: number; hash?: number; tail?: string } = {}): Uint8Array {
+  const tail = bytes(options.tail ?? '/Users/a/DerivedData/Build/Products/Release-iphonesimulator/main.jsbundle')
+  return new Uint8Array([
+    0xc6,
+    0x1f,
+    0xbc,
+    0x03,
+    0xc1,
+    0x03,
+    0x19,
+    0x1f,
+    options.version ?? 96,
+    0,
+    0,
+    0,
+    ...new Array<number>(20).fill(options.hash ?? 0x11),
+    ...[tail.length & 255, tail.length >> 8, 0, 0],
+    ...tail,
+  ])
+}

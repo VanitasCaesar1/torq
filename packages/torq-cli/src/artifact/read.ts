@@ -2,12 +2,14 @@
 // version as a device computes it, the Torq config block, and the embedded Hermes bundle. It reads the file and nothing
 // else: no network, no build. Every refusal is a `CliError` with one line that says what to do.
 
-import { readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hermesVersion, sha256Hex } from 'torq-protocol'
+import { hermesVersion, sha256Hex, type Framework } from 'torq-protocol'
+import type { Source } from 'torq-rn-fingerprint'
 import { CliError } from '../errors'
 import { parseBinaryManifest, parseProtoManifest, type AndroidManifest, type TypedValue } from './android-manifest'
 import { parsePlist, type PlistDict } from './plist'
+import { readRnIdentity, type RnEntries } from './rn'
 import { DEFAULT_ZIP_LIMITS, fileSource, openZip, type ZipArchive, type ZipLimits } from './zip'
 
 export type ArtifactKind = 'ipa' | 'app' | 'apk' | 'aab'
@@ -26,6 +28,12 @@ export interface ArtifactInfo {
   bundle: Uint8Array
   bundleSha256: string
   bytecodeVersion: number
+  /** `react-native` when the build holds `torq-binary.json`, else `nitro-ui`. */
+  framework: Framework
+  /** React Native only: what the identity resource says. */
+  frameworkId?: string
+  engine?: string
+  sources?: Source[]
 }
 
 const BINARY_VERSION_LIMIT = 64
@@ -40,10 +48,20 @@ interface Files {
   bundle: Uint8Array | null
   /** Where the bundle was looked for, for the message when it is not there. */
   bundlePath: string
+  /** The files as the React Native reader sees them. */
+  rn: RnEntries
   close(): Promise<void>
 }
 
-export async function readArtifact(path: string, limits: ZipLimits = DEFAULT_ZIP_LIMITS): Promise<ArtifactInfo> {
+/**
+ * `expected` is the framework of the checkout that asks. A React Native checkout needs the identity resource, so a
+ * build without it gets a message that says so rather than one about a NitroUI bundle.
+ */
+export async function readArtifact(
+  path: string,
+  limits: ZipLimits = DEFAULT_ZIP_LIMITS,
+  expected?: Framework,
+): Promise<ArtifactInfo> {
   const kind = kindOf(path)
   const info = await stat(path).catch(() => null)
   if (!info) throw new CliError(`${path} does not exist`)
@@ -52,7 +70,7 @@ export async function readArtifact(path: string, limits: ZipLimits = DEFAULT_ZIP
   }
   const files = kind === 'app' ? await appFolder(path) : await zipFiles(path, kind, limits)
   try {
-    return await describe(path, files)
+    return await describe(path, files, expected)
   } finally {
     await files.close()
   }
@@ -77,8 +95,26 @@ async function appFolder(path: string): Promise<Files> {
     info: await optional('Info.plist'),
     bundle: await optional('main.hbc'),
     bundlePath: 'main.hbc',
+    rn: {
+      platform: 'ios',
+      names: await walk(path, '', 5),
+      read: (name) => optional(name),
+    },
     close: async () => undefined,
   }
+}
+
+/** The files under `dir`, as paths relative to it, down to `depth` folders. */
+async function walk(dir: string, prefix: string, depth: number): Promise<string[]> {
+  const found: string[] = []
+  const items = await readdir(join(dir, prefix), { withFileTypes: true }).catch(() => [])
+  for (const item of items) {
+    const name = prefix === '' ? item.name : `${prefix}/${item.name}`
+    if (item.isDirectory()) {
+      if (depth > 0) found.push(...(await walk(dir, name, depth - 1)))
+    } else found.push(name)
+  }
+  return found
 }
 
 async function zipFiles(path: string, kind: 'ipa' | 'apk' | 'aab', limits: ZipLimits): Promise<Files> {
@@ -89,11 +125,19 @@ async function zipFiles(path: string, kind: 'ipa' | 'apk' | 'aab', limits: ZipLi
       const entry = zip.find(name)
       return entry ? zip.read(entry) : null
     }
+    const root = paths.root
     return {
       kind,
       info: await get(paths.info),
       bundle: await get(paths.bundle),
       bundlePath: paths.bundle,
+      rn: {
+        platform: kind === 'ipa' ? 'ios' : 'android',
+        names: zip.entries
+          .filter((e) => e.name.startsWith(root) && !e.name.endsWith('/'))
+          .map((e) => e.name.slice(root.length)),
+        read: (name) => get(`${root}${name}`),
+      },
       close: () => zip.close(),
     }
   } catch (error) {
@@ -103,8 +147,8 @@ async function zipFiles(path: string, kind: 'ipa' | 'apk' | 'aab', limits: ZipLi
 }
 
 async function locate(zip: ZipArchive, kind: 'ipa' | 'apk' | 'aab', path: string) {
-  if (kind === 'apk') return { info: 'AndroidManifest.xml', bundle: 'assets/main.js' }
-  if (kind === 'aab') return { info: 'base/manifest/AndroidManifest.xml', bundle: 'base/assets/main.js' }
+  if (kind === 'apk') return { root: '', info: 'AndroidManifest.xml', bundle: 'assets/main.js' }
+  if (kind === 'aab') return { root: 'base/', info: 'base/manifest/AndroidManifest.xml', bundle: 'base/assets/main.js' }
   const apps = new Set<string>()
   for (const entry of zip.entries) {
     const match = /^Payload\/([^/]+\.app)\//.exec(entry.name)
@@ -116,14 +160,37 @@ async function locate(zip: ZipArchive, kind: 'ipa' | 'apk' | 'aab', path: string
     )
   }
   const [app] = apps
-  return { info: `Payload/${app}/Info.plist`, bundle: `Payload/${app}/main.hbc` }
+  return { root: `Payload/${app}/`, info: `Payload/${app}/Info.plist`, bundle: `Payload/${app}/main.hbc` }
 }
 
-async function describe(path: string, files: Files): Promise<ArtifactInfo> {
+async function describe(path: string, files: Files, expected: Framework | undefined): Promise<ArtifactInfo> {
   if (!files.info)
     throw new CliError(
       `${path} has no ${files.kind === 'ipa' || files.kind === 'app' ? 'Info.plist' : 'AndroidManifest.xml'}, so it is not a build Torq can read`,
     )
+  const rn = await readRnIdentity(files.rn)
+  if (rn !== null) {
+    const facts =
+      files.kind === 'ipa' || files.kind === 'app'
+        ? iosFacts(parsePlist(files.info))
+        : androidFacts(androidManifest(files))
+    return {
+      ...facts,
+      kind: files.kind,
+      bundle: rn.bundle,
+      bundleSha256: await sha256Hex(rn.bundle),
+      bytecodeVersion: rn.bytecodeVersion,
+      framework: 'react-native',
+      frameworkId: rn.frameworkId,
+      engine: rn.engine,
+      sources: rn.sources,
+    }
+  }
+  if (expected === 'react-native') {
+    throw new CliError(
+      `${path} has no torq-binary.json, so Torq is off in this build: add react-native-torq to the app, build the Release again and register that build`,
+    )
+  }
   if (!files.bundle) {
     throw new CliError(
       `${path} has no embedded bundle (${files.bundlePath}); register a Release build made with NitroUI`,
@@ -140,13 +207,21 @@ async function describe(path: string, files: Files): Promise<ArtifactInfo> {
     bundle: files.bundle,
     bundleSha256: await sha256Hex(files.bundle),
     bytecodeVersion,
+    framework: 'nitro-ui' as Framework,
   }
   if (files.kind === 'ipa' || files.kind === 'app') return { ...common, ...iosFacts(parsePlist(files.info)) }
-  const manifest = files.kind === 'apk' ? parseBinaryManifest(files.info) : parseProtoManifest(files.info)
-  return { ...common, ...androidFacts(manifest) }
+  return { ...common, ...androidFacts(androidManifest(files)) }
 }
 
-type Facts = Omit<ArtifactInfo, 'kind' | 'bundle' | 'bundleSha256' | 'bytecodeVersion'>
+function androidManifest(files: Files): AndroidManifest {
+  const info = files.info as Uint8Array
+  return files.kind === 'apk' ? parseBinaryManifest(info) : parseProtoManifest(info)
+}
+
+type Facts = Omit<
+  ArtifactInfo,
+  'kind' | 'bundle' | 'bundleSha256' | 'bytecodeVersion' | 'framework' | 'frameworkId' | 'engine' | 'sources'
+>
 
 function iosFacts(plist: PlistDict): Facts {
   // The device reads each value with `as? String`, so a number where text belongs is read as nothing.
