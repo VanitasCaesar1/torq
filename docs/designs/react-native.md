@@ -466,7 +466,7 @@ deciding anything.
 
 | Step | What it does |
 |------|--------------|
-| `beginLaunch(counted)` | If `pending` is set, it becomes `current` (unconfirmed, 0 attempts), and a confirmed `current` becomes `previous`. If `current` is unconfirmed with 1 or more attempts, the last counted launch never confirmed it, so it is marked failed with reason `not_marked`. Then, for a counted load of an unconfirmed `current`, `attempts += 1`. Sets `loaded`. |
+| `beginLaunch(counted)` | If `pending` is set and `current` is unconfirmed with 1 or more attempts, `current` first fails with `not_marked`. Then `pending` becomes `current` (unconfirmed, 0 attempts), and a confirmed `current` becomes `previous`. If `current` is still unconfirmed with 1 or more attempts, the last counted launch never confirmed it, so it is marked failed with reason `not_marked`. Then, for a counted load of an unconfirmed `current`, `attempts += 1`. Sets `loaded`. If the save fails and `current` is unconfirmed, the confirmed `previous` (or the embedded bundle) loads instead, with nothing failed (torq.md step 8). |
 | `countLaunch()` (new, R9) | For a headless launch that shows a screen later: `attempts += 1`, once, if `loaded` is still `current` and unconfirmed. From then on the load is counted. |
 | `markHealthy` | Called by the health gate 5 s after the window starts with no error: confirms `current` when it is `loaded`, sets `attempts` to 0, and queues the `applied` event (the event that tells the server this device runs the update). New: during an uncounted load it does nothing and returns false. |
 | `reportFailure(reason)` | Marks `loaded` failed with the reason (`js_error`, `load_error`) and returns whether the failure was saved. New: during an uncounted load it does nothing and returns false. |
@@ -744,7 +744,7 @@ In Release, a fatal JavaScript error goes `RCTInstance._handleJSError` →
     error handling; expo-updates' `ErrorRecovery.swift` does the same. The reload loads the previous bundle or the
     embedded one. If the save failed, a reload would load the same update again, so Torq logs one line, does not
     reload, and goes on to case 3. The next cold start fails the update with `not_marked`, since its attempt was saved
-    at launch.
+    at launch (an update whose attempt could not be saved at launch does not run; torq.md, `beginLaunch` step 8).
 3.  Otherwise: call the previous handlers with the error, as if Torq were not there, with Torq's handlers taken out
     only for that call and put back after it. A previous handler that does not end the process (some crash reporters
     only record) leaves Torq installed for the rest of the process and after later reloads. With no previous handler,
@@ -814,7 +814,8 @@ ProcessPhoenix's `isPhoenixProcess` does, and the docs show it.
 A rollback restarts only after the failure is saved, and only into the foreground:
 
 *   **The save failed.** A restart would load the same update again, so Torq kills the process without a relaunch.
-    The next cold start fails the update with `not_marked`, since its attempt was saved at launch.
+    The next cold start fails the update with `not_marked`, since its attempt was saved at launch (an update whose
+    attempt could not be saved at launch does not run; torq.md, `beginLaunch` step 8).
 *   **The app is not in the foreground.** Android limits activity starts from the background (Android 10 and later,
     tighter from 14), and a rollback can come when the user has already left: the update throws at 3 s, after the
     user went home at 2 s. So the rollback first asks the launch gate whether an activity of the app is resumed. If

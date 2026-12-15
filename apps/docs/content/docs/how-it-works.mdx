@@ -64,10 +64,10 @@ The signature is an ECDSA P-256 / SHA-256 signature over the exact manifest byte
 On every launch, `beginLaunch()` runs natively before any JavaScript:
 
 1. If the binary changed, it deletes stored updates and starts clean.
-2. If an update is staged, it becomes the current one, unconfirmed, with zero attempts.
+2. If an update is staged, it becomes the current one, unconfirmed, with zero attempts. If the update it replaces ran once and never became healthy, that one is first marked failed with `not_marked`.
 3. If the current update is unconfirmed and was already attempted once, it is marked failed with `not_marked`.
 4. If the current update's framework id differs from the binary's, it is marked failed with `incompatible`.
-5. If the launch is counted, it counts an attempt. It returns the file to load: the update, or the embedded bundle.
+5. If the launch is counted, it counts an attempt. It returns the file to load: the update, or the embedded bundle. If the state cannot be saved (a full disk), the attempt would not survive a crash, so an unconfirmed update does not run in that process: the previous update or the embedded bundle runs instead, and nothing is marked failed.
 
 A NitroUI launch is always counted. A React Native app counts a launch only when it shows a screen. A launch that starts without one (a silent push, a background task) is not counted when it begins, and it counts once a screen appears in the same process. While a launch is not counted, it cannot confirm or fail an update, and `<TorqProvider>` starts the 5-second window again when the launch becomes counted.
 
