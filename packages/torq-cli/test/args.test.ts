@@ -96,6 +96,10 @@ describe('parseCommand', () => {
     expect(() => intOption('abc', 'rollout', 1, 100)).toThrow(CliError)
     expect(() => platformOption('windows', 'all')).toThrow(CliError)
     expect(() => publishOptions(parseCommand(['publish', '--message', 'x'.repeat(201)]) as never)).toThrow(/200/)
+    expect(() => publishOptions(parseCommand(['publish', '--channel', 'Beta']) as never)).toThrow(
+      /--channel must match/,
+    )
+    expect(publishOptions(parseCommand(['publish', '--channel', 'beta-2']) as never).channel).toBe('beta-2')
   })
 })
 

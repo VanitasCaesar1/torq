@@ -9,6 +9,7 @@ import {
   distinctShipped,
   sha256Hex,
   ASSET_FILE_MAX_BYTES,
+  ASSET_LIST_MAX_BYTES,
   ASSET_LIST_MAX_ENTRIES,
   ASSET_SHIPPED_MAX_BYTES,
   type AssetEntry,
@@ -165,8 +166,8 @@ export async function collectNitroAssets(
 /**
  * What stops a publish before anything is uploaded or signed (section 7, gate 4): a key that breaks the key rule, a
  * zero-byte file (the list's sizes are positive) or a shipped file over 25 MiB, each with the file named, more entries
- * than a list may hold, and more than 100 MiB of distinct shipped files. React Native marks a file over 25 MiB as
- * binary-only, so only a NitroUI font can reach the 25 MiB gate.
+ * than a list may hold, a list over 2 MiB, and more than 100 MiB of distinct shipped files. React Native marks a file
+ * over 25 MiB as binary-only, so only a NitroUI font can reach the 25 MiB gate.
  */
 export function assetProblems(assets: CollectedAssets): string[] {
   const problems: string[] = []
@@ -188,6 +189,11 @@ export function assetProblems(assets: CollectedAssets): string[] {
   if (assets.list.files.length > ASSET_LIST_MAX_ENTRIES) {
     problems.push(
       `This release lists ${assets.list.files.length} asset files; the limit is ${ASSET_LIST_MAX_ENTRIES}. Remove files from the app, or bundle them into fewer files.`,
+    )
+  }
+  if (assets.size > ASSET_LIST_MAX_BYTES) {
+    problems.push(
+      `This release's asset list is ${assets.size} bytes; the limit is ${limitText(ASSET_LIST_MAX_BYTES)}. Remove files from the app, or bundle them into fewer files.`,
     )
   }
   if (assets.shippedBytes > ASSET_SHIPPED_MAX_BYTES) {

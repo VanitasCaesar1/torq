@@ -1036,6 +1036,7 @@ the core as `TorqEnvironment.binaryHas`.
 4.  Each of these exits 1 and names the fix:
     *   a key that breaks section 1's rule, with the file named (`assetKeyProblem`);
     *   more than 10,000 entries;
+    *   a list over 2 MiB (`ASSET_LIST_MAX_BYTES`, the console's limit);
     *   more than 100 MiB of distinct shipped files: "This release ships 140 MiB of assets; the limit is 100 MiB. Move
         some files into the store build.";
     *   no `console` in `torq.json`.
@@ -1788,8 +1789,8 @@ size" table); `bun run --cwd packages/torq-dashboard test`.
     `requireAssetServer`.
 19. `packages/torq-cli/src/commands/publish.ts` (Modify):
     *   pass `assetsDir` from `buildRnBundle` to the collector; sign `assets` into the manifest;
-    *   the gates UA PR 3 ships: `requireAssetServer`; the key rule; more than 10,000 entries; no `console` in
-        `torq.json`;
+    *   the gates UA PR 3 ships: `requireAssetServer`; the key rule; more than 10,000 entries; a list over 2 MiB; no
+        `console` in `torq.json`;
     *   upload the list (`missing`, then `PUT ?kind=list`) before `createRelease`; `--dry-run` uploads nothing;
     *   extract ER PR 3's inline map-upload retry into `retryUpload(send, { retryOn })` in
         `packages/torq-cli/src/upload-retry.ts` (Create), used by the map upload and the list upload;
