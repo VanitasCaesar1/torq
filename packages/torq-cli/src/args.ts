@@ -33,7 +33,8 @@ export const COMMANDS = {
     usage: 'torq init [--no-pin] [--target cloudflare|docker --server-url <url>]',
     summary: 'Write torq.json and a signing key, and pin the framework',
     notes: [
-      '--no-pin               do not write the framework pin',
+      'In a React Native project it writes `framework: "react-native"` and pins nothing: React Native uses a fingerprint (see `torq doctor`). For an Expo app it also writes `publicKeys` into torq.json, which a prebuild on a build machine reads; for a bare app it prints the edits to make. It refuses a project that uses another update system, a React Native version other than 0.88 and 0.89, and an app with the new architecture off.',
+      '--no-pin               do not write the framework pin (NitroUI only)',
       '--target <t>           where the server runs: cloudflare (the default) or docker',
       '--server-url <url>     for --target docker: the address the server will have, such as https://torq.example.com',
     ],
@@ -43,6 +44,7 @@ export const COMMANDS = {
   pin: {
     usage: 'torq pin',
     summary: 'Write src/torq-framework-pin.ts and import it from the app entry',
+    notes: ['NitroUI only. A React Native project uses a fingerprint instead, which `torq doctor` prints.'],
     options: {},
     positionals: 0,
   },
@@ -94,6 +96,7 @@ export const COMMANDS = {
       'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--source-map paths|none] [--require-source-map] [--force] [--dry-run] [--check] [--json]',
     summary: 'Build, sign and upload an update',
     notes: [
+      "In a React Native project it bundles with the command the store build runs (`react-native/scripts/bundle.js`, or `expo export:embed` for Expo) and Node 22.11 or later, then compiles with the hermesc of `hermes-compiler`. Run it with the environment of the store build (for EAS, the profile's `env`). `torq.json` `bundle` holds the settings the app changed. It refuses a bundle without `__torqClient`, an engine that differs from the installed react-native-torq, and a registered build on this fingerprint with another Hermes bytecode version. --check stops after the fingerprint and bytecode version, without bundling.",
       '--ramp <p1,p2,…>     publish at the first percent and let the checks raise the release step by step while it is healthy, such as 1,5,25,100 (2 to 10 steps, each above the one before). It takes no --rollout or --stopped, and needs the console and a server upgraded with `torq deploy`',
       '--dwell <time>       with --ramp: the least time a step lasts, in whole hours (6h) or days (2d), from 1h to 7d. Default 24h',
       "--min-launches <n>   with --ramp: the launches a step needs before it may move on, 20 or more. Default: the checks' minimum",
@@ -129,7 +132,7 @@ export const COMMANDS = {
     usage: 'torq doctor [--platform ios|android|all] [--channel <c>]',
     summary: 'Same as `torq publish --dry-run`',
     notes: [
-      'For a React Native project it prints, for each platform, the fingerprint (the framework id of builds of this checkout), the engine that computed it and the number of sources.',
+      'For a React Native project it prints, for each platform, the fingerprint (the framework id of builds of this checkout), the engine that computed it and the number of sources, then hermesc and its bytecode version, the bundle command and settings, whether the bundle has `__torqClient`, and the engine check. It also warns about an untracked Podfile.lock, a setup that `torq init` or the Expo plugin did not make, an entry file that does not import react-native-torq first, and bundle settings in the build files that torq.json lacks. It refuses a project that uses another update system, and exits 1 on a problem.',
       'It prints `known to the server` for each platform (reported, registered, no, or not checked when the console cannot be read), each registered build no device has launched with what the ancestry guard says, the other framework ids whose builds will not get the update, and never refuses.',
     ],
     options: { platform, channel },

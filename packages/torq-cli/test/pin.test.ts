@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { runCli } from '../src/cli'
 import { runInit } from '../src/commands/init'
 import {
   collectPinPackages,
@@ -12,6 +13,7 @@ import {
   renderPin,
 } from '../src/commands/pin'
 import { makeApp, makeContext } from './helpers'
+import { makeRnApp } from './rn-helpers'
 
 async function installPackage(root: string, name: string, pkg: object): Promise<void> {
   const dir = join(root, 'node_modules', name)
@@ -141,4 +143,19 @@ test('init --no-pin skips the pin; plain init without installed packages notes i
   await runInit(b.ctx)
   expect(b.lines.join('\n')).toContain('Framework pin not written')
   expect(await Bun.file(join(bare, 'torq.json')).exists()).toBe(true)
+})
+
+test('torq pin refuses a React Native project, saying what it uses instead', async () => {
+  const root = await makeRnApp({})
+  const { ctx } = makeContext(root)
+  const errors = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    expect(await runCli(['pin'], ctx)).toBe(1)
+    expect(errors.mock.calls.flat().join('\n')).toContain(
+      'the framework pin is for NitroUI; React Native uses a fingerprint (see torq doctor)',
+    )
+  } finally {
+    errors.mockRestore()
+  }
+  expect(await Bun.file(join(root, 'src/torq-framework-pin.ts')).exists()).toBe(false)
 })

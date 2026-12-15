@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   canonicalManifest,
@@ -15,11 +15,21 @@ import {
 import { AdminApi, BinariesApi, ConsoleApi, RampApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
+import {
+  buildRnBundle,
+  realRnBuildDeps,
+  rnIdentity,
+  type RnBuild,
+  type RnBuildDeps,
+  type RnIdentity,
+} from '../bundle/rn/build'
+import { firstImportWarning, podfileLockWarning, bundleSettingsWarnings, setupWarnings } from '../bundle/rn/setup'
 import { findPackageDir } from '../bundle/resolve'
-import { fingerprint } from 'torq-rn-fingerprint'
 import {
   detectFramework,
   findAppRoot,
+  otherUpdateSystem,
+  otherUpdateSystemMessage,
   readCredential,
   readAppJson,
   readPrivateKey,
@@ -127,8 +137,21 @@ interface OtherFramework {
   binaryVersions: string[]
 }
 
+/** What a React Native platform adds: step 1's findings, the build (none with `--check`), and what doctor reports. */
+interface RnPart {
+  identity: RnIdentity
+  build: RnBuild | null
+  /** Problems `publish` would stop on, which `doctor` prints and then fails on. */
+  problems: string[]
+  /** The ones of `problems` that the console's rows found, which no other `doctor` line says. */
+  consoleProblems: string[]
+}
+
 interface Built extends BuildResult {
   platform: Platform
+  framework: Framework
+  /** Set for a React Native project. */
+  rn: RnPart | null
   releaseId: string
   known: Known | null
   /** Why `known` is null when the console failed: the reason `doctor` prints. Null when there was nothing to ask. */
@@ -148,9 +171,6 @@ interface Built extends BuildResult {
   /** Every other framework id known for the app and platform, newest first (the reach report). */
   others: OtherFramework[]
 }
-
-/** The framework this CLI publishes for. Torq 0.3 adds React Native; until then every release is NitroUI. */
-const FRAMEWORK = 'nitro-ui' as Framework
 
 const TOO_OLD_FOR_CRITICAL =
   'This server is too old for --critical. Run `torq deploy` to upgrade it (on Docker, then restart the container), then publish again.'
@@ -286,7 +306,12 @@ function describe(built: Built, critical: boolean, guard: Guard, channel: string
     ...reachLines(built).map((line) => `  ${line}`),
     `  bytecode: ${built.bytecode.byteLength} bytes`,
     `  ${mapBuiltLine(built, sourceMap)}`,
-    `  requires: ${requires.classes.length} classes, ${requires.images.length} images, ${requires.fonts.length} fonts`,
+    // A React Native bundle has no classes, images or fonts to name: its files are the asset list's.
+    ...(built.rn === null
+      ? [
+          `  requires: ${requires.classes.length} classes, ${requires.images.length} images, ${requires.fonts.length} fonts`,
+        ]
+      : []),
     ...(critical ? ['  critical: yes'] : []),
     ...requires.classes.map((c) => `    class ${c}`),
     ...requires.images.map((n) => `    image ${n}`),
@@ -384,11 +409,30 @@ interface Findings {
   answerNotes: string[]
 }
 
-interface FindingsOptions {
-  platform: PublishOptions['platform']
+/** How a NitroUI project is built: its app.json, the resolved NitroUI and the build steps. */
+interface NitroSetup {
   app: Awaited<ReturnType<typeof readAppJson>>
   nitro: Awaited<ReturnType<BuildDeps['resolve']>>
   deps: BuildDeps
+}
+
+/** How a React Native project is built. */
+interface RnSetup {
+  expo: boolean
+  deps: RnBuildDeps
+  /** False for `--check`, which stops before bundling (section 8, step 1). */
+  bundle: boolean
+  /** `doctor`: a problem is recorded and printed, not thrown. */
+  lenient: boolean
+  /** The folders the bundle command wrote to; the caller removes them when it is done with the assets. */
+  tmpDirs: string[]
+}
+
+interface FindingsOptions {
+  platform: PublishOptions['platform']
+  /** Exactly one of `nitro` and `rn` is set. */
+  nitro: NitroSetup | null
+  rn: RnSetup | null
   /** Build each platform's source map too (never with `--check`). */
   sourceMap: boolean
   /** Where "Building ios" goes. */
@@ -469,6 +513,52 @@ function reachLines(item: Built): string[] {
   return [`builds on other framework ids won't get this update: ${shown.join(', ')}`]
 }
 
+const NO_REQUIREMENTS = { classes: [], images: [], fonts: [], reportsFrames: false }
+
+/** The refusal for a bundle without `__torqClient`, which `doctor` also prints as a problem. */
+const NO_CLIENT_PROBLEM =
+  "The bundle has no __torqClient: import 'react-native-torq' in the app's entry file (torq doctor checks this)."
+
+/**
+ * What only a React Native project asks of the console (section 8, step 1). The grouped read names no framework and no
+ * bytecode version, so the rows of the plain read do: the reach report drops the ids whose builds are another framework's,
+ * and a registered build on this fingerprint with another bytecode version stops `publish` (the device would refuse
+ * the update). The plain read holds the newest 100 builds, so an id it does not show stays in the report.
+ */
+async function rnConsoleChecks(
+  binaries: BinariesApi,
+  config: TorqConfig,
+  item: Built,
+  rn: RnPart,
+  options: { mode: 'check' | 'publish' | 'doctor'; note: (line: string) => void },
+): Promise<void> {
+  let rows: Awaited<ReturnType<BinariesApi['binaryRows']>>
+  try {
+    rows = await binaries.binaryRows(config.appId, item.platform)
+  } catch (error) {
+    if (options.mode !== 'doctor') throw error
+    options.note(
+      `note: ${item.platform}: registered builds were not checked (${error instanceof Error ? error.message : String(error)})`,
+    )
+    return
+  }
+  if (rows === null) return
+  const framework = item.framework
+  const own = new Set(rows.filter((row) => row.framework === framework).map((row) => row.frameworkId))
+  const foreign = new Set(rows.filter((row) => row.framework !== framework).map((row) => row.frameworkId))
+  item.others = item.others.filter((other) => own.has(other.frameworkId) || !foreign.has(other.frameworkId))
+  const have = rn.identity.bytecodeVersion
+  if (have === null) return
+  for (const row of rows) {
+    if (row.frameworkId !== item.frameworkId || row.framework !== framework) continue
+    if (row.bytecodeVersion === null || row.bytecodeVersion === have) continue
+    const problem = `${item.platform}: build ${row.binaryVersion} on this fingerprint was built with Hermes bytecode version ${row.bytecodeVersion}, and this machine's hermesc writes version ${have}. A device on that build would refuse the update. Publish with the hermes-compiler the store build used.`
+    if (options.mode !== 'doctor') throw new CliError(problem)
+    rn.problems.push(problem)
+    rn.consoleProblems.push(problem)
+  }
+}
+
 /**
  * What `publish`, `doctor` and `--check` all need before they sign anything: each platform's bundle and whether the
  * server knows its framework id, by a device's launch or a registered build (iOS, then Android), then the
@@ -489,12 +579,34 @@ async function collectFindings(
   let unreadable: string | null = null
   for (const platform of platformsOf(options.platform)) {
     const releaseId = Bun.randomUUIDv7()
-    options.progress(`Building ${platform}`)
-    const { app, nitro, deps } = options
-    const result = await buildBundle({ root, app, platform, nitro, releaseId, sourceMap: options.sourceMap }, deps)
+    const { nitro, rn } = options
+    options.progress(`${rn !== null && !rn.bundle ? 'Checking' : 'Building'} ${platform}`)
+    let identity: RnIdentity | null = null
+    let result: BuildResult
+    if (rn !== null) {
+      // Section 8, step 1 without the console: the fingerprint, the engine check, hermesc and its bytecode version.
+      identity = await rnIdentity({ root, config, platform }, rn.deps, { lenient: rn.lenient })
+      result = { frameworkId: identity.frameworkId, requires: NO_REQUIREMENTS, bytecode: new Uint8Array(0) }
+    } else {
+      const { app, nitro: resolved, deps } = nitro as NitroSetup
+      result = await buildBundle(
+        { root, app, platform, nitro: resolved, releaseId, sourceMap: options.sourceMap },
+        deps,
+      )
+    }
     const item: Built = {
       ...result,
       platform,
+      framework: rn !== null ? 'react-native' : 'nitro-ui',
+      rn:
+        identity === null
+          ? null
+          : {
+              identity,
+              build: null,
+              problems: [identity.engineProblem, identity.hermescProblem].filter((p): p is string => p !== null),
+              consoleProblems: [],
+            },
       releaseId,
       known: null,
       notChecked: null,
@@ -554,6 +666,9 @@ async function collectFindings(
         }
         item.signedBinaries = frameworks.some((f) => f.signedAnswers)
         item.others = othersOf(frameworks, result.frameworkId)
+        if (item.rn !== null && binaries !== null) {
+          await rnConsoleChecks(binaries, config, item, item.rn, { mode: options.mode, note: options.note })
+        }
       } else {
         // No console, or a 0.4 one: the admin list names ids only registered too, and they count as reported.
         if (!adminNoted) options.note(NO_CONSOLE_NOTE)
@@ -568,6 +683,31 @@ async function collectFindings(
         item.signedBinaries = rows.some((b) => b.signedAnswers === true)
         item.others = othersOfAdmin(rows, result.frameworkId)
       }
+    }
+    if (rn !== null && item.rn !== null && rn.bundle && item.rn.identity.hermesc !== null) {
+      // Bundling comes after the console checks, which can stop the publish: Metro takes a while.
+      const build = await buildRnBundle(
+        {
+          root,
+          config,
+          platform,
+          expo: rn.expo,
+          releaseId,
+          sourceMap: options.sourceMap,
+          identity: item.rn.identity,
+          requireClient: !rn.lenient,
+        },
+        rn.deps,
+      )
+      rn.tmpDirs.push(build.tmp)
+      item.rn.build = build
+      Object.assign(item, {
+        bytecode: build.bytecode,
+        requires: { ...NO_REQUIREMENTS, reportsFrames: build.reportsFrames },
+        ...(build.sourceMap ? { sourceMap: build.sourceMap } : {}),
+        ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
+      })
+      if (!build.hasClient) item.rn.problems.push(NO_CLIENT_PROBLEM)
     }
     built.push(item)
     options.onBuilt?.(item)
@@ -828,14 +968,17 @@ function checkReport(
  * `publish --check`: the checks `publish` makes before it signs, as an exit code (0, 10 or 1). It never reads the
  * private key. Every error after the arguments are read becomes exit 1, which beats 10.
  */
-async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<number> {
+async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps, rnDeps: RnBuildDeps): Promise<number> {
   const checked: Built[] = []
   let message: string
   try {
     const root = findAppRoot(ctx.cwd)
-    const app = await readAppJson(root)
+    const { framework, expo } = detectFramework(root)
+    const rn: RnSetup | null =
+      framework === 'react-native' ? { expo, deps: rnDeps, bundle: false, lenient: false, tmpDirs: [] } : null
     const config = await readTorqConfig(root)
-    const nitro = await deps.resolve(root)
+    const nitro: NitroSetup | null =
+      rn === null ? { app: await readAppJson(root), nitro: await deps.resolve(root), deps } : null
     if (!config.server) throw new CliError('torq.json has no server yet. Run `torq deploy` first')
     const token = await readCredential(root, ctx)
     const api = new AdminApi(config.server, token, ctx.fetch)
@@ -844,9 +987,8 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps):
     const progress = options.json ? (line: string) => console.error(line) : ctx.out
     const { built, answerProblems } = await collectFindings(root, config, api, binaries, ctx, {
       platform: options.platform,
-      app,
       nitro,
-      deps,
+      rn,
       sourceMap: false,
       progress,
       note: progress,
@@ -995,28 +1137,117 @@ async function describeRamp(
 }
 
 /**
- * `torq doctor` for a React Native project, until publishing exists (react-native.md, PR 7): per platform the
- * fingerprint, the engine and the number of sources. `publish` and `--check` refuse.
+ * The manifest of one built platform. `requires` holds the three lists (`reportsFrames` is for this command only); a
+ * React Native release has them empty, and names its framework. Until update-assets.md's PR 3 it lists no assets.
  */
-async function runReactNative(ctx: Context, root: string, options: PublishOptions): Promise<number> {
-  if (!options.dryRun || options.check) throw new CliError('torq publish does not support React Native projects yet.')
-  const config = (await Bun.file(torqJsonPath(root)).exists()) ? await readTorqConfig(root) : null
-  for (const platform of platformsOf(options.platform)) {
-    let result: Awaited<ReturnType<typeof fingerprint>>
-    try {
-      result = await fingerprint({ root, platform, salt: config?.nativeSalt })
-    } catch (error) {
-      throw new CliError(`${platform}: ${error instanceof Error ? error.message : String(error)}`)
-    }
-    ctx.out(`${platform}: fingerprint ${result.frameworkId}`)
-    ctx.out(`${platform}: engine ${result.engine}`)
-    ctx.out(`${platform}: ${result.sources.length} sources`)
+export async function releaseManifest(
+  item: Pick<Built, 'releaseId' | 'platform' | 'frameworkId' | 'bytecode' | 'requires' | 'framework'>,
+  fields: { keyId: string; appId: string; channel: string; createdAt: string; message?: string; critical?: boolean },
+): Promise<Manifest> {
+  return {
+    v: 1,
+    id: item.releaseId,
+    keyId: fields.keyId,
+    appId: fields.appId,
+    platform: item.platform,
+    channel: fields.channel,
+    frameworkId: item.frameworkId,
+    bundle: { sha256: await sha256Hex(item.bytecode), size: item.bytecode.byteLength },
+    requires: { classes: item.requires.classes, images: item.requires.images, fonts: item.requires.fonts },
+    ...(item.framework !== 'nitro-ui' ? { framework: item.framework } : {}),
+    createdAt: fields.createdAt,
+    ...(fields.message ? { message: fields.message } : {}),
+    ...(fields.critical ? { critical: true as const } : {}),
   }
-  ctx.out('React Native publishing is not in this build of torq yet; doctor stops here.')
-  return 0
 }
 
-export async function runPublish(ctx: Context, options: PublishOptions, deps: BuildDeps): Promise<number> {
+/** The `doctor` lines of one React Native platform: the fingerprint, hermesc, the bundle command and the checks. */
+function rnDoctorLines(root: string, item: Built, rn: RnPart, config: TorqConfig): string[] {
+  const p = item.platform
+  const { identity, build } = rn
+  const lines = [
+    `${p}: fingerprint ${identity.frameworkId}`,
+    `${p}: engine ${identity.engine}`,
+    `${p}: ${identity.sources.length} sources`,
+    identity.hermesc !== null
+      ? `${p}: hermesc ${identity.hermesc} (Hermes bytecode version ${identity.bytecodeVersion})`
+      : `${p}: hermesc: ${identity.hermescProblem}`,
+  ]
+  const settings = config.bundle?.[p]
+  lines.push(`${p}: bundle settings: ${settings === undefined ? 'template defaults' : JSON.stringify(settings)}`)
+  if (build !== null) {
+    const command = [build.command.node, ...build.command.args]
+      .join(' ')
+      .split(build.tmp)
+      .join('<tmp>')
+      .split(`${root}/`)
+      .join('')
+    lines.push(`${p}: bundle command: ${command}`)
+    lines.push(
+      build.hasClient
+        ? `${p}: __torqClient: found`
+        : `${p}: __torqClient: NOT FOUND. Import 'react-native-torq' in the app's entry file.`,
+    )
+  }
+  if (identity.installedEngine === null) lines.push(`${p}: engine check: react-native-torq is not installed here`)
+  else if (identity.engineProblem === null) {
+    lines.push(`${p}: engine check: ok (react-native-torq names ${identity.installedEngine})`)
+  } else lines.push(`${p}: engine check: FAILED. ${identity.engineProblem}`)
+  for (const problem of rn.consoleProblems) lines.push(`problem: ${problem}`)
+  return lines
+}
+
+/** The `doctor` lines that belong to the project, not a platform: the setup, the first import and the settings. */
+async function rnSetupLines(
+  root: string,
+  expo: boolean,
+  built: Built[],
+  config: TorqConfig,
+  deps: RnBuildDeps,
+): Promise<string[]> {
+  const warnings: string[] = []
+  if (built.some((item) => item.platform === 'ios')) warnings.push(...(await podfileLockWarning(root)))
+  warnings.push(...(await setupWarnings(root, expo)))
+  const entries = new Set<string>()
+  for (const item of built) {
+    entries.add(await deps.entry({ root, platform: item.platform, expo, settings: config.bundle?.[item.platform] }))
+  }
+  for (const entry of entries) warnings.push(...(await firstImportWarning(entry)))
+  warnings.push(...(await bundleSettingsWarnings(root, config.bundle === undefined ? null : config)))
+  return warnings.length === 0 ? ['react-native setup: ok'] : warnings
+}
+
+/** What `doctor` has without a `torq.json`: a React Native project can be checked before `torq init`. */
+const NO_CONFIG: TorqConfig = {
+  appId: '',
+  channel: 'production',
+  server: null,
+  workerName: '',
+  framework: 'react-native',
+}
+
+export async function runPublish(
+  ctx: Context,
+  options: PublishOptions,
+  deps: BuildDeps,
+  rnDeps: RnBuildDeps = realRnBuildDeps,
+): Promise<number> {
+  // The folders the bundle command wrote to hold the assets until the publish ends.
+  const tmpDirs: string[] = []
+  try {
+    return await publishRun(ctx, options, deps, rnDeps, tmpDirs)
+  } finally {
+    await Promise.all(tmpDirs.map((dir) => rm(dir, { recursive: true, force: true })))
+  }
+}
+
+async function publishRun(
+  ctx: Context,
+  options: PublishOptions,
+  deps: BuildDeps,
+  rnDeps: RnBuildDeps,
+  tmpDirs: string[],
+): Promise<number> {
   // A missing app is the NitroUI path's error to report, in the form each mode prints it.
   const appRoot = (() => {
     try {
@@ -1025,16 +1256,24 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       return null
     }
   })()
-  if (appRoot !== null && detectFramework(appRoot).framework === 'react-native') {
-    return runReactNative(ctx, appRoot, options)
-  }
-  if (options.check) return runCheck(ctx, options, deps)
+  const detected = appRoot === null ? null : detectFramework(appRoot)
+  const isRn = detected?.framework === 'react-native'
+  if (options.check) return runCheck(ctx, options, deps, rnDeps)
   const root = findAppRoot(ctx.cwd)
-  const app = await readAppJson(root)
-  const config = await readTorqConfig(root)
+  if (isRn && options.dryRun) {
+    // R16: `doctor` refuses a project with another update system, as `torq init` and the plugin do.
+    const other = otherUpdateSystem(root)
+    if (other !== null) throw new CliError(`torq doctor: ${otherUpdateSystemMessage(other)}`)
+  }
+  const hasConfig = await Bun.file(torqJsonPath(root)).exists()
+  const config = isRn && options.dryRun && !hasConfig ? NO_CONFIG : await readTorqConfig(root)
   const channel = options.channel ?? config.channel
   const privatePem = options.dryRun ? null : await readPrivateKey(root, ctx)
-  const nitro = await deps.resolve(root)
+  const rn: RnSetup | null = isRn
+    ? { expo: detected.expo, deps: rnDeps, bundle: true, lenient: options.dryRun, tmpDirs }
+    : null
+  const nitro: NitroSetup | null =
+    rn === null ? { app: await readAppJson(root), nitro: await deps.resolve(root), deps } : null
 
   let api: AdminApi | null = null
   let binaries: BinariesApi | null = null
@@ -1061,9 +1300,8 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
 
   const { built, answerProblems, answerNotes } = await collectFindings(root, config, api, binaries, ctx, {
     platform: options.platform,
-    app,
     nitro,
-    deps,
+    rn,
     sourceMap: options.sourceMap === 'paths',
     progress: ctx.out,
     note: ctx.out,
@@ -1075,7 +1313,8 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   if (options.dryRun) {
     // `doctor` never refuses: it shows what the guard would say.
     const guards = await guardAll(root, built, channel, true)
-    for (const item of built)
+    for (const item of built) {
+      if (item.rn !== null) for (const line of rnDoctorLines(root, item, item.rn, config)) ctx.out(line)
       for (const line of describe(
         item,
         options.critical,
@@ -1084,6 +1323,7 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
         options.sourceMap,
       ))
         ctx.out(line)
+    }
     if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
     if (options.ramp !== null) {
       await describeRamp(ctx, { ...options, ramp: options.ramp }, config, channel, api, ramps, built)
@@ -1093,8 +1333,12 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
       const problem = await errorsServerProblem(ctx, config.server).catch(() => null)
       if (problem !== null) ctx.out(`warning: ${problem}`)
     }
-    for (const line of await describePin(root)) ctx.out(line)
-    for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
+    if (rn !== null) {
+      for (const line of await rnSetupLines(root, rn.expo, built, config, rn.deps)) ctx.out(line)
+    } else {
+      for (const line of await describePin(root)) ctx.out(line)
+    }
+    if (rn === null || hasConfig) for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     if (config.signedAnswers === true && !api) {
       ctx.out('signed answers: not checked (no server or admin token)')
     } else if (config.signedAnswers === true) {
@@ -1104,6 +1348,8 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
     }
     if (answerProblems.length > 0)
       throw new CliError(`${answerProblems.length} problem(s) with signed answers; see above`)
+    const rnProblems = built.reduce((sum, item) => sum + (item.rn?.problems.length ?? 0), 0)
+    if (rnProblems > 0) throw new CliError(`${rnProblems} problem(s) with this React Native setup; see above`)
     return 0
   }
 
@@ -1157,22 +1403,14 @@ export async function runPublish(ctx: Context, options: PublishOptions, deps: Bu
   const rampFailures: string[] = []
   const keyId = await keyIdOfPrivatePem(privatePem as string)
   for (const item of built) {
-    const manifest: Manifest = {
-      v: 1,
-      id: item.releaseId,
+    const manifest = await releaseManifest(item, {
       keyId,
       appId: config.appId,
-      platform: item.platform,
       channel,
-      frameworkId: item.frameworkId,
-      bundle: { sha256: await sha256Hex(item.bytecode), size: item.bytecode.byteLength },
-      // `reportsFrames` is for this command only: the manifest's `requires` holds the three lists.
-      requires: { classes: item.requires.classes, images: item.requires.images, fonts: item.requires.fonts },
-      ...(FRAMEWORK !== 'nitro-ui' ? { framework: FRAMEWORK } : {}),
       createdAt: new Date().toISOString(),
-      ...(options.message ? { message: options.message } : {}),
-      ...(options.critical ? { critical: true as const } : {}),
-    }
+      message: options.message,
+      critical: options.critical,
+    })
     const text = canonicalManifest(manifest)
     parseManifest(text)
     const signature = await signManifest(text, privatePem as string)

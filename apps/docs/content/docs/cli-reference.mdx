@@ -36,12 +36,18 @@ It then runs [`torq pin`](#torq-pin) so the app entry imports the framework pin.
 torq init [--no-pin] [--target cloudflare|docker --server-url <url>]
 ```
 
+In a React Native project, `torq init` writes `"framework": "react-native"` and pins nothing, because React Native uses a [fingerprint](/docs/react-native#the-fingerprint). The `appId` is `expo.slug`, or the `name` of `app.json`, lowercased with characters outside `a-z`, `0-9` and `-` dropped. For an Expo app it also writes `publicKeys` into `torq.json` (the primary key, then the backup), so an EAS or CI prebuild can run without `.torq/`. For a bare app it prints the edits to `SceneDelegate.swift` (or whichever Swift file holds `override func bundleURL()`) and `MainApplication.kt`, and the build phase "Torq: check identity resource". It refuses, before writing anything:
+
+- a project that uses another update system: `torq init: this project uses <package>. Remove it first: two update systems would both choose the bundle.`
+- a React Native version other than 0.88 and 0.89: `torq init: React Native <version> is not supported. Torq supports 0.88 and 0.89.`
+- `newArchEnabled=false` in `android/gradle.properties`: `torq init: the new architecture is off (newArchEnabled=false in android/gradle.properties). Torq needs it.`
+
 - `--target <t>`: where the server runs. `cloudflare` is the default and writes no `target`. `docker` writes `"target": "docker"`, and `torq deploy` then writes the Docker folder.
 - `--server-url <url>`: with `--target docker`, required: the address the server will have, such as `https://torq.example.com`. It must be `https://` and a host name, with no port and no path. It is saved as `server` and `console`. `torq init` refuses it without `--target docker`.
 
 ### torq pin
 
-Writes `src/torq-framework-pin.ts` (next to the app entry) from the installed React and NitroUI packages and adds `import './torq-framework-pin'` as the first line of the entry. Run it again after upgrading React or NitroUI. It lists every entry point and runtime export of `react`, `nitro-ui-core`, `nitro-ui-navigation`, `nitro-ui-renderer` and `nitro-ui-runtime`, using NitroUI's own bundler, so it needs no network. See [Framework pin](/docs/framework-pin).
+NitroUI only: in a React Native project it exits 1 with `the framework pin is for NitroUI; React Native uses a fingerprint (see torq doctor)`. Otherwise it writes `src/torq-framework-pin.ts` (next to the app entry) from the installed React and NitroUI packages and adds `import './torq-framework-pin'` as the first line of the entry. Run it again after upgrading React or NitroUI. It lists every entry point and runtime export of `react`, `nitro-ui-core`, `nitro-ui-navigation`, `nitro-ui-renderer` and `nitro-ui-runtime`, using NitroUI's own bundler, so it needs no network. See [Framework pin](/docs/framework-pin).
 
 ### torq deploy
 
@@ -136,7 +142,14 @@ When `torq.json` has `signedAnswers`, `doctor` and `torq publish` also check the
 
 Neither command signs anything.
 
-In a React Native project (a `package.json` that depends on `react-native`, or `"framework": "react-native"` in `torq.json`), `doctor` prints, for each platform, the [fingerprint](/docs/react-native) of the checkout (the framework id its store builds report), the engine that computed it (`expo-fingerprint@0.22.0+torq1`) and the number of sources it hashed, then says that React Native publishing is not in this build of torq yet and exits 0. `torq publish` and `torq publish --check` exit 1 with the same news. `doctor` fails when the project has no installed dependencies or the React Native CLI cannot list them, and names the command to run to see why. Set `nativeSalt` in `torq.json` to fold in a native input that no file in the checkout shows; `doctor` reads it.
+In a React Native project (a `package.json` that depends on `react-native`, or `"framework": "react-native"` in `torq.json`), `doctor` builds the bundle as `publish` does and prints, for each platform:
+
+- the [fingerprint](/docs/react-native) of the checkout (the framework id its store builds report), the engine that computed it (`expo-fingerprint@0.22.0+torq1`) and the number of sources it hashed;
+- `hermesc` and its Hermes bytecode version, the bundle command and the `bundle` settings of `torq.json` (`template defaults` when there are none);
+- whether the bundle has `__torqClient`, and the engine check against the installed `react-native-torq`;
+- the same `known to the server`, reach and source map lines as for NitroUI.
+
+It then warns about an untracked `ios/Podfile.lock`, a setup that `torq init` or the Expo plugin did not make (`Torq.bundleURL()` in a Swift file, `Torq.jsBundleFile(` in `MainApplication.kt`, or `react-native-torq` in the Expo config's `plugins`), an entry file whose first import is not `react-native-torq`, and build files (`android/app/build.gradle`, `ios/*.xcodeproj/project.pbxproj`, `ios/.xcode.env`) that mention `entryFile`, `ENTRY_FILE`, `bundleConfig`, `extraPackagerArgs` or `hermesFlags` when `torq.json` has no `bundle` block. It refuses a project that uses another update system (`torq doctor: this project uses <package>. Remove it first: two update systems would both choose the bundle.`) and exits 1 on a problem: no `hermesc`, an engine mismatch, a registered build with another bytecode version, or a bundle without `__torqClient`. `doctor` fails when the project has no installed dependencies or the React Native CLI cannot list them, and names the command to run to see why. Set `nativeSalt` in `torq.json` to fold in a native input that no file in the checkout shows; `doctor` reads it.
 
 ### torq releases
 

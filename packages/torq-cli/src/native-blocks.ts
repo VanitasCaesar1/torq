@@ -59,3 +59,39 @@ export function rnCheckPhaseScript(): string {
     '',
   ].join('\n')
 }
+
+/**
+ * The edit of a bare React Native app's iOS entry (the Swift file that holds `override func bundleURL()`: `AppDelegate`
+ * or `SceneDelegate`): an import and one line at the top of `bundleURL()`. `Torq` comes from the Swift-only pod
+ * `ReactNativeTorqLoader`. The Expo plugin writes the same lines.
+ */
+export function rnSceneDelegateEdit(): string {
+  return [
+    'Add next to the other imports:',
+    '',
+    'import ReactNativeTorqLoader',
+    '',
+    'and as the first lines of `override func bundleURL() -> URL? {`:',
+    '',
+    '#if !DEBUG',
+    '    if let url = Torq.bundleURL() { return url }',
+    '#endif',
+  ].join('\n')
+}
+
+/**
+ * The edit of a bare React Native app's `MainApplication.kt`: the bundle file Torq chose, and the handler that rolls a
+ * failed update back, both passed to `getDefaultReactHost`.
+ */
+export function rnMainApplicationEdit(): string {
+  return [
+    'Add this import:',
+    '',
+    'import com.margelo.nitro.torq.reactnative.Torq',
+    '',
+    'and these two arguments to the `getDefaultReactHost(` call:',
+    '',
+    'jsBundleFilePath = Torq.jsBundleFile(applicationContext),',
+    'exceptionHandler = Torq::handleInstanceException,',
+  ].join('\n')
+}

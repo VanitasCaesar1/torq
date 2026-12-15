@@ -1,10 +1,17 @@
-import { expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { statSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { keyIdOf, signManifest, verifyManifest } from 'torq-protocol'
+import { readPublicKeys } from '../src/config'
 import { runInit } from '../src/commands/init'
 import { keyIdOfPrivatePem } from '../src/keys'
+import { rnCheckPhaseScript, rnMainApplicationEdit, rnSceneDelegateEdit } from '../src/native-blocks'
+import { makeRepo, removeAll } from '../../torq-rn-fingerprint/test/repo.mjs'
 import { makeApp, makeContext } from './helpers'
+import { makeRnApp } from './rn-helpers'
+
+afterAll(removeAll)
 
 test('init writes torq.json, keys and .gitignore', async () => {
   const root = await makeApp({ name: 'MyApp' })
@@ -67,4 +74,115 @@ test('init refuses an existing backup key before writing anything', async () => 
   await expect(runInit(ctx)).rejects.toThrow(/backup-private-key\.pem already exists/)
   expect(await Bun.file(join(root, 'torq.json')).exists()).toBe(false)
   expect(await Bun.file(join(root, '.torq/backup-private-key.pem')).text()).toBe('kept')
+})
+
+describe('init in a React Native project', () => {
+  const rn = async (version = '0.89.0') => {
+    const root = await makeRnApp(null)
+    await writeFile(
+      join(root, 'node_modules/react-native/package.json'),
+      JSON.stringify({ name: 'react-native', version }),
+    )
+    return root
+  }
+  const run = async (root: string) => {
+    const { ctx, lines } = makeContext(root)
+    await runInit(ctx)
+    return lines.join('\n')
+  }
+  const nothingWritten = async (root: string) => {
+    expect(await Bun.file(join(root, 'torq.json')).exists()).toBe(false)
+    expect(await Bun.file(join(root, '.torq/private-key.pem')).exists()).toBe(false)
+  }
+
+  test('a bare app: framework react-native, no publicKeys, no pin, and the native edits', async () => {
+    const root = makeRepo('bare-089')
+    const out = await run(root)
+    expect(await Bun.file(join(root, 'torq.json')).json()).toEqual({
+      appId: 'helloworld',
+      channel: 'production',
+      server: null,
+      workerName: 'torq',
+      framework: 'react-native',
+      signedAnswers: true,
+      minStatementSeq: 0,
+    })
+    expect(await Bun.file(join(root, 'src/torq-framework-pin.ts')).exists()).toBe(false)
+    expect(out).not.toContain('framework pin')
+    expect(out).toContain('In ios/HelloWorld/SceneDelegate.swift (it holds `override func bundleURL()`):')
+    expect(out).toContain(rnSceneDelegateEdit())
+    expect(out).toContain('In android/app/src/main/java/com/helloworld/MainApplication.kt:')
+    expect(out).toContain(rnMainApplicationEdit())
+    expect(out).toContain('"Torq: check identity resource"')
+    expect(out).toContain(rnCheckPhaseScript())
+    expect(await Bun.file(join(root, '.torq/private-key.pem')).exists()).toBe(true)
+    expect(await Bun.file(join(root, '.gitignore')).text()).toContain('.torq/')
+  })
+
+  test('an Expo app: publicKeys, primary then backup, and the plugin line', async () => {
+    const root = makeRepo('expo-59-cng')
+    const out = await run(root)
+    const config = (await Bun.file(join(root, 'torq.json')).json()) as Record<string, unknown>
+    // The appId comes from `expo.slug`.
+    expect(config).toMatchObject({ appId: 'expo-59-cng', framework: 'react-native' })
+    const primary = (await Bun.file(join(root, '.torq/public-key.txt')).text()).trim()
+    const backup = (await Bun.file(join(root, '.torq/backup-public-key.txt')).text()).trim()
+    expect(config.publicKeys).toEqual([primary, backup])
+    expect(out).toContain('"plugins": ["react-native-torq"]')
+    expect(out).toContain('npx expo prebuild')
+    expect(out).not.toContain(rnSceneDelegateEdit())
+    // The same keys `readPublicKeys` gives, which is what deploy and certify keep it equal to.
+    expect(await readPublicKeys(root)).toEqual([primary, backup])
+  })
+
+  test('the appId drops characters outside a-z, 0-9 and -', async () => {
+    const root = await rn()
+    await writeFile(join(root, 'app.json'), JSON.stringify({ name: 'My_App 2!', displayName: 'x' }))
+    await run(root)
+    expect(((await Bun.file(join(root, 'torq.json')).json()) as { appId: string }).appId).toBe('myapp2')
+  })
+
+  test('refuses another update system, word for word, before writing anything', async () => {
+    for (const name of [
+      'expo-updates',
+      'react-native-code-push',
+      '@revopush/react-native-code-push',
+      '@code-push-next/react-native-code-push',
+      '@hot-updater/react-native',
+      'react-native-update',
+      'react-native-ota-hot-update',
+    ]) {
+      const root = await makeRnApp(null, { packageJson: { devDependencies: { [name]: '1.0.0' } } })
+      const { ctx } = makeContext(root)
+      await expect(runInit(ctx)).rejects.toThrow(
+        `torq init: this project uses ${name}. Remove it first: two update systems would both choose the bundle.`,
+      )
+      await nothingWritten(root)
+    }
+  })
+
+  test('refuses a React Native version outside 0.88 and 0.89', async () => {
+    for (const version of ['0.87.2', '0.90.0']) {
+      const root = await rn(version)
+      const { ctx } = makeContext(root)
+      await expect(runInit(ctx)).rejects.toThrow(
+        `torq init: React Native ${version} is not supported. Torq supports 0.88 and 0.89.`,
+      )
+      await nothingWritten(root)
+    }
+    for (const version of ['0.88.0', '0.89.3']) await run(await rn(version))
+  })
+
+  test('refuses the old architecture', async () => {
+    const root = await rn()
+    await mkdir(join(root, 'android'), { recursive: true })
+    await writeFile(join(root, 'android/gradle.properties'), 'org.gradle.jvmargs=-Xmx2g\nnewArchEnabled=false\n')
+    const { ctx } = makeContext(root)
+    await expect(runInit(ctx)).rejects.toThrow(
+      'torq init: the new architecture is off (newArchEnabled=false in android/gradle.properties). Torq needs it.',
+    )
+    await nothingWritten(root)
+    await writeFile(join(root, 'android/gradle.properties'), 'newArchEnabled=true\n')
+    await run(root)
+  })
 })

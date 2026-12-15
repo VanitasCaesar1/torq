@@ -387,6 +387,10 @@ existed refuses it as an unknown field before it stores anything. See
 
 ### Publish pipeline
 
+Amended by [react-native.md](react-native.md): a project whose framework is `react-native` replaces steps 2 to 5 with the
+fingerprint, the store build's own bundle command, hermesc with React Native's flags plus `-g0`, and a bytecode-version
+check against registered builds. The manifest says `"framework": "react-native"` and lists no classes.
+
 Amended by [experiments.md](experiments.md): `torq publish --stopped` stores a release switched off, and a live publish is refused while an experiment runs on its framework id.
 
 Amended by [binary-registration.md](binary-registration.md): `publish` reads the console, and its rule for registered

@@ -5,6 +5,8 @@ import { AdminApi } from '../api'
 import type { ParsedCommand } from '../args'
 import {
   findAppRoot,
+  isExpoCng,
+  detectFramework,
   readAdminTokenOnly,
   readPublicKeys,
   readTorqConfig,
@@ -67,6 +69,16 @@ export function currentServerKey(health: HealthResponse, server: string, target:
 /** What to print for the binaries: the two native config blocks, with `SignedAnswers` and `MinStatementSeq`. */
 export async function printNativeConfig(ctx: Context, root: string, config: TorqConfig, server: string): Promise<void> {
   const publicKeys = await readPublicKeys(root)
+  // An Expo app that prebuilds its native folders gets these blocks from the react-native-torq plugin, which reads the
+  // keys from `torq.json`: a build machine has no `.torq/`. A key rotation reaches the field through here.
+  if (detectFramework(root).framework === 'react-native' && isExpoCng(root)) {
+    if (config.publicKeys?.join('\n') !== publicKeys.join('\n')) {
+      await writeTorqConfig(root, { ...config, publicKeys })
+      ctx.out('\nUpdated publicKeys in torq.json. Commit it: a prebuild on a build machine reads the keys from there.')
+    }
+    ctx.out('\nThe react-native-torq plugin writes these at prebuild.')
+    return
+  }
   ctx.out('\nAdd this to Info.plist:\n')
   ctx.out(infoPlistBlock(config, server, publicKeys))
   ctx.out('\nAdd this inside <application> in AndroidManifest.xml:\n')

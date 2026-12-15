@@ -123,6 +123,7 @@ Anyone can call `/v1/launch`. Events are aggregated and only accepted for real r
 - **Lost primary key**: set `TORQ_PRIVATE_KEY` to the backup private key and publish as usual. Ship the next store build with a fresh backup key.
 - **Rotation**: ship a binary whose config lists the old and the new public key, then sign with the new key. Devices on older binaries keep trusting only their own keys.
 - **Leaked key**: the backup helps only against loss, not against a leak. A leaked key stays trusted by every binary that lists it, so an attacker can sign updates for your app until you ship a binary without it. Ship that binary promptly.
+- **Expo apps keep the public keys in `torq.json`.** `torq init` writes `publicKeys` (the primary key, then the backup) into `torq.json` for an Expo app, because an EAS or CI prebuild starts from a checkout without `.torq/`. Public keys are not secret: commit the file. `torq deploy` and `torq keys certify` rewrite the field from `.torq/public-key.txt` and the backup when they differ, and say so, which is how a rotation reaches it: put the new key in `.torq/public-key.txt`, run either command, commit `torq.json`, and ship a store build.
 - **Check before you publish**: `torq doctor` prints the signing keyId and whether `.torq/public-key.txt` has it. Every binary's key list must contain that keyId.
 
 ## The server key
