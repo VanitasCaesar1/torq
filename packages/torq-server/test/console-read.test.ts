@@ -674,6 +674,15 @@ describe('GET /v1/dash/audit', () => {
     expect(everything).toHaveLength(5)
   })
 
+  it('with an action returns only that action’s rows, however many newer rows there are', async () => {
+    const id = crypto.randomUUID()
+    await auditRow(id, 'ramp.ended', undefined, 'guard')
+    for (let i = 0; i < 6; i++) await auditRow(id, 'release.paused')
+    const { body } = await get(`/v1/dash/audit?target=${id}&action=ramp.ended&limit=1`)
+    expect(body.entries.map((e: { action: string }) => e.action)).toEqual(['ramp.ended'])
+    expect(body.entries[0].actor).toBe('guard')
+  })
+
   it('uses audit_target for a target, and the primary key without one', async () => {
     const plan = async (sql: string, ...binds: (string | number)[]) =>
       (

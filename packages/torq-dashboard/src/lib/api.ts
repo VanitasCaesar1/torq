@@ -230,6 +230,18 @@ export const useAudit = (target: string): UseQueryResult<AuditResponse, ApiError
     queryFn: () => api<AuditResponse>(`/v1/dash/audit?${qs({ target, limit: 5 })}`),
   })
 
+/**
+ * The release's newest `ramp.ended` row, fetched on its own so the panel's sentence about who ended a ramp doesn't
+ * depend on the newest five rows. Off until the ramp has ended. The key sits under `['audit', target]`, so the
+ * writes that invalidate a release's audit rows refresh it too.
+ */
+export const useRampEnded = (target: string, enabled: boolean): UseQueryResult<AuditResponse, ApiError> =>
+  useQuery({
+    queryKey: [...keys.audit(target), 'ramp.ended'] as const,
+    queryFn: () => api<AuditResponse>(`/v1/dash/audit?${qs({ target, action: 'ramp.ended', limit: 1 })}`),
+    enabled,
+  })
+
 /** Settings → Tokens: the member's own personal tokens, and for an owner every service token. */
 export const useTokens = (): UseQueryResult<TokensResponse, ApiError> =>
   useQuery({ queryKey: keys.tokens, queryFn: () => api<TokensResponse>('/v1/dash/tokens') })

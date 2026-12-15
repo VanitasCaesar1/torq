@@ -28,6 +28,15 @@ describe('unpackMap', () => {
     await expect(unpackMap(new Response('{"version":3}').body!)).rejects.toThrow()
     await expect(unpackMap(new Response(gzipSync('{"version":2}')).body!)).rejects.toThrow('not a version 3 source map')
   })
+
+  test('stops a body that unpacks past the limit, however small the gzip is', async () => {
+    // 64 MiB of zeros gzips to about 64 KiB.
+    const bomb = new Uint8Array(gzipSync(new Uint8Array(64 * 1024 * 1024)))
+    expect(bomb.byteLength).toBeLessThan(1024 * 1024)
+    await expect(unpackMap(new Response(bomb).body!, 1024 * 1024)).rejects.toThrow('past the limit')
+    // A map within the limit still reads.
+    expect((await unpackMap(new Response(gzip()).body!, mapText.length)).version).toBe(3)
+  })
 })
 
 describe('loadSourceMap', () => {
@@ -47,6 +56,24 @@ describe('loadSourceMap', () => {
     expect(loadSourceMap('release-once')).toBe(first)
     await first
     expect(calls).toBe(1)
+  })
+
+  test('keeps the last two maps and lets the older ones go', async () => {
+    let calls = 0
+    globalThis.fetch = (() => {
+      calls++
+      return Promise.resolve(new Response(gzip()))
+    }) as unknown as typeof fetch
+    for (const id of ['lru-a', 'lru-b']) await loadSourceMap(id)
+    await loadSourceMap('lru-a')
+    expect(calls).toBe(2)
+    await loadSourceMap('lru-c')
+    expect(calls).toBe(3)
+    // lru-b was the least recently used, so it is gone; lru-a stays.
+    await loadSourceMap('lru-a')
+    expect(calls).toBe(3)
+    await loadSourceMap('lru-b')
+    expect(calls).toBe(4)
   })
 
   test('a failed load is forgotten, so the next call asks again', async () => {

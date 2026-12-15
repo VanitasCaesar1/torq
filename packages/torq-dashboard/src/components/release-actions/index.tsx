@@ -12,10 +12,12 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react'
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ReleaseListItem, ReleaseResponse } from 'torq-protocol'
 import { ActionBar } from '@/components/action-bar'
 import { Icon } from '@/components/icon'
+import { LazyBoundary, retryableLazy } from '@/components/lazy-boundary'
+import { DialogLoadFailed } from '@/components/notices'
 import type { LayerProps, Snapshot } from '@/components/release-actions/dialogs'
 import type { SymbolicateTarget } from '@/components/symbolicate-dialog'
 import { Button } from '@/components/ui/button'
@@ -38,20 +40,20 @@ import { motion } from '@/motion.generated'
 
 /** The dialogs load after the page, when it goes idle (`useIdleLoad`), to keep the first load under the size budget. */
 const loadDialogs = () => import('@/components/release-actions/dialogs')
-const RaiseDialog = lazy(() => loadDialogs().then((m) => ({ default: m.RaiseDialog })))
-const PauseDialog = lazy(() => loadDialogs().then((m) => ({ default: m.PauseDialog })))
-const UnpauseDialog = lazy(() => loadDialogs().then((m) => ({ default: m.UnpauseDialog })))
-const EnableDialog = lazy(() => loadDialogs().then((m) => ({ default: m.EnableDialog })))
-const StopDialog = lazy(() => loadDialogs().then((m) => ({ default: m.StopDialog })))
-const RollbackDialog = lazy(() => loadDialogs().then((m) => ({ default: m.RollbackDialog })))
+const RaiseDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.RaiseDialog })))
+const PauseDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.PauseDialog })))
+const UnpauseDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.UnpauseDialog })))
+const EnableDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.EnableDialog })))
+const StopDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.StopDialog })))
+const RollbackDialog = retryableLazy(() => loadDialogs().then((m) => ({ default: m.RollbackDialog })))
 const loadRampDialogs = () => import('@/components/release-actions/ramp-dialogs')
-const SetupRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.SetupRampDialog })))
-const CancelRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.CancelRampDialog })))
-const ResumeRampDialog = lazy(() => loadRampDialogs().then((m) => ({ default: m.ResumeRampDialog })))
+const SetupRampDialog = retryableLazy(() => loadRampDialogs().then((m) => ({ default: m.SetupRampDialog })))
+const CancelRampDialog = retryableLazy(() => loadRampDialogs().then((m) => ({ default: m.CancelRampDialog })))
+const ResumeRampDialog = retryableLazy(() => loadRampDialogs().then((m) => ({ default: m.ResumeRampDialog })))
 
 // The stack dialog is a layer of its own: it opens from the `…` menu, belongs to no state, and a viewer can use it.
 const loadSymbolicate = () => import('@/components/symbolicate-dialog')
-const SymbolicateDialog = lazy(() => loadSymbolicate().then((m) => ({ default: m.SymbolicateDialog })))
+const SymbolicateDialog = retryableLazy(() => loadSymbolicate().then((m) => ({ default: m.SymbolicateDialog })))
 
 const ICONS: Record<ActionId, LucideIcon> = {
   stop: Square,
@@ -407,23 +409,27 @@ export function useReleaseActions(data: ReleaseResponse | undefined) {
         />
       ) : null}
       {current ? (
-        <Suspense key={count} fallback={null}>
-          <div>{dialogs[current.kind](common(current))}</div>
-        </Suspense>
+        <LazyBoundary key={count} fallback={(retry) => <DialogLoadFailed retry={retry} />}>
+          <Suspense fallback={null}>
+            <div>{dialogs[current.kind](common(current))}</div>
+          </Suspense>
+        </LazyBoundary>
       ) : null}
       {stack ? (
-        <Suspense key={`stack-${count}`} fallback={null}>
-          <SymbolicateDialog
-            release={stack.release}
-            hasMap={stack.hasMap}
-            open={stack.open}
-            onClose={() => setStack({ ...stack, open: false })}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              restoreFocus('more')
-            }}
-          />
-        </Suspense>
+        <LazyBoundary key={`stack-${count}`} fallback={(retry) => <DialogLoadFailed retry={retry} />}>
+          <Suspense fallback={null}>
+            <SymbolicateDialog
+              release={stack.release}
+              hasMap={stack.hasMap}
+              open={stack.open}
+              onClose={() => setStack({ ...stack, open: false })}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault()
+                restoreFocus('more')
+              }}
+            />
+          </Suspense>
+        </LazyBoundary>
       ) : null}
     </>
   )
@@ -555,24 +561,26 @@ export function ChannelRollback({ channel }: { channel: ChannelKey }) {
         </Button>
       </Tooltip>
       {snap.current ? (
-        <Suspense key={count} fallback={null}>
-          <RollbackDialog
-            snap={snap.current}
-            open={open}
-            onCancel={() => setOpen(false)}
-            onDone={(after) => {
-              setOpen(false)
-              window.setTimeout(after, motion.durSlowExit)
-            }}
-            onConflict={() => setOpen(false)}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              restoreFocus('rollback')
-            }}
-            onUnpause={() => undefined}
-            track={() => undefined}
-          />
-        </Suspense>
+        <LazyBoundary key={count} fallback={(retry) => <DialogLoadFailed retry={retry} />}>
+          <Suspense fallback={null}>
+            <RollbackDialog
+              snap={snap.current}
+              open={open}
+              onCancel={() => setOpen(false)}
+              onDone={(after) => {
+                setOpen(false)
+                window.setTimeout(after, motion.durSlowExit)
+              }}
+              onConflict={() => setOpen(false)}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault()
+                restoreFocus('rollback')
+              }}
+              onUnpause={() => undefined}
+              track={() => undefined}
+            />
+          </Suspense>
+        </LazyBoundary>
       ) : null}
     </>
   )

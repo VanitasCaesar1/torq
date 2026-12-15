@@ -77,7 +77,8 @@ function show(message: string, options: { action?: Action; error?: boolean; onCl
     onDismiss: onClose,
     onAutoClose: onClose,
   })
-  if (options.action) {
+  // An error's action (Try again) is not an Undo, so ⌘Z must not run it.
+  if (options.action && !options.error) {
     const entry = { id, run: options.action.onAction }
     undoStack.push(entry)
     window.setTimeout(() => {
@@ -98,6 +99,8 @@ export const toast = {
   withAction: (message: string, action: Action, onClose?: () => void) => show(message, { action, onClose }),
   /** A failure. It stays until it is dismissed. */
   error: (message: string) => show(message, { error: true }),
+  /** A failure with one action (`Try again`). It stays until it is dismissed; ⌘Z does not run the action. */
+  errorWithAction: (message: string, action: Action) => show(message, { error: true, action }),
   dismiss: (id?: string | number) => sonner.dismiss(id),
 }
 

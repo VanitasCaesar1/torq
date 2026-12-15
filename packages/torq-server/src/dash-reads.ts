@@ -125,17 +125,25 @@ function toEntry(row: AuditRow): AuditEntry {
 }
 
 /** A release's audit rows, newest first, or every row. Exported so a test can show the plan uses `audit_target`. */
-export const AUDIT_SQL = (filtered: { target: boolean; before: boolean }): string =>
-  `${AUDIT_SELECT} WHERE ${[filtered.target ? 'a.target = ?' : '1 = 1', filtered.before ? 'a.id < ?' : '1 = 1'].join(' AND ')}
+export const AUDIT_SQL = (filtered: { target: boolean; before: boolean; action?: boolean }): string =>
+  `${AUDIT_SELECT} WHERE ${[
+    filtered.target ? 'a.target = ?' : '1 = 1',
+    filtered.action ? 'a.action = ?' : '1 = 1',
+    filtered.before ? 'a.id < ?' : '1 = 1',
+  ].join(' AND ')}
    ORDER BY a.id DESC LIMIT ?`
 
 export async function audit({ env, url }: DashContext): Promise<Response> {
   const target = url.searchParams.get('target')
+  const action = url.searchParams.get('action')
   const { before, limit } = pageQuery(url)
   const binds: (string | number)[] = []
   if (target !== null) binds.push(target)
+  if (action !== null) binds.push(action)
   if (before !== null) binds.push(before)
-  const { results } = await env.DB.prepare(AUDIT_SQL({ target: target !== null, before: before !== null }))
+  const { results } = await env.DB.prepare(
+    AUDIT_SQL({ target: target !== null, before: before !== null, action: action !== null }),
+  )
     .bind(...binds, limit)
     .all<AuditRow>()
   const body: AuditResponse = { entries: results.map(toEntry) }
