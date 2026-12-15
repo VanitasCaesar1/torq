@@ -8,7 +8,8 @@ import { realCliDeps, runCli } from '../src/cli'
 import { readTorqConfig, writeTorqConfig } from '../src/config'
 import { printNativeConfig, runKeys } from '../src/commands/keys'
 import { DOCKER_DIR, envFile, parseEnvFile } from '../src/docker'
-import { makeServerKey, readServerKeyPub, writeServerKeyPub, type ServerKeyPub } from '../src/keys'
+import { generateKeyPairSync } from 'node:crypto'
+import { keyIdOfPrivatePem, makeServerKey, readServerKeyPub, writeServerKeyPub, type ServerKeyPub } from '../src/keys'
 import { cloudFetch, newCloud, secretWrangler, type Cloud } from './cloud'
 import { makeApp, makeContext } from './helpers'
 import { runInit } from '../src/commands/init'
@@ -476,5 +477,19 @@ describe('printNativeConfig for a React Native app', () => {
     await Bun.write(join(root, '.gitignore'), '/ios\nandroid/\n.torq/\n')
     await Bun.write(join(root, '.torq/public-key.txt'), `${KEY('00000001')}\n`)
     expect(await printed(root)).toContain('The react-native-torq plugin writes these at prebuild.')
+  })
+})
+
+describe('keyIdOfPrivatePem', () => {
+  const pem = (namedCurve: string, format: 'pkcs8' | 'sec1') =>
+    generateKeyPairSync('ec', { namedCurve }).privateKey.export({ type: format, format: 'pem' }) as string
+
+  test('takes a PKCS#8 P-256 key', async () => {
+    expect(await keyIdOfPrivatePem(pem('prime256v1', 'pkcs8'))).toMatch(/^[0-9a-f]{8}$/)
+  })
+
+  test('refuses what signing refuses: a SEC1 key and a P-384 key', async () => {
+    await expect(keyIdOfPrivatePem(pem('prime256v1', 'sec1'))).rejects.toThrow('not a P-256 PKCS#8')
+    await expect(keyIdOfPrivatePem(pem('secp384r1', 'pkcs8'))).rejects.toThrow('not a P-256 PKCS#8')
   })
 })

@@ -6,13 +6,24 @@ import { MAX_STATEMENT_SEQ, readPrivateKey, readPublicKeys } from './config'
 import type { Context } from './context'
 import { CliError } from './errors'
 
-/** The key id (first 4 bytes of SHA-256 of the SPKI DER, as hex) of a PKCS#8 private key PEM. */
+/**
+ * The key id (first 4 bytes of SHA-256 of the SPKI DER, as hex) of a PKCS#8 P-256 private key PEM. It imports the key
+ * the way `signManifest` does, so a key that Node reads (SEC1, RSA, P-384) but signing refuses fails here, not after
+ * a build.
+ */
 export async function keyIdOfPrivatePem(privatePem: string): Promise<string> {
   try {
+    await crypto.subtle.importKey(
+      'pkcs8',
+      pemToDer(privatePem, 'PRIVATE KEY'),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['sign'],
+    )
     const spki = createPublicKey(createPrivateKey(privatePem)).export({ type: 'spki', format: 'der' })
     return await keyIdOf(new Uint8Array(spki))
   } catch {
-    throw new CliError('the signing key is not a valid PKCS#8 private key PEM')
+    throw new CliError('the signing key is not a P-256 PKCS#8 private key PEM')
   }
 }
 
