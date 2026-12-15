@@ -624,7 +624,10 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
  * The iOS half of the React Native smoke run (react-native.md, "PR 5b"): the client setup of section 4 and section 2's
  * check phase, then two Release builds for the iphonesimulator SDK, each of which must put `torq-binary.json` in
  * the product. With `expo`, `expo prebuild` and the plugin made the client setup, the check phase and the pods, so
- * only the first build runs: the project as prebuild made it.
+ * the first build is the project as prebuild made it, and a second one runs with `ios.useFrameworks` set to
+ * `dynamic`, where the embed phase has to stand before the check after `pod install`. On Expo 59 that build did not
+ * build ReactNativeTorq as a dynamic framework (Expo's precompiled modules linked it as a static library); Expo 58 was
+ * not looked at. It checks the phase order and that the Release build passes, not the framework path of the check.
  */
 async function reactNativeIosBuilds(expo: boolean, adminToken: string): Promise<void> {
   const ios = join(APP, 'ios')
@@ -749,8 +752,35 @@ async function reactNativeIosBuilds(expo: boolean, adminToken: string): Promise<
   }
 
   if (expo) {
+    // The app target's phase names, in order. CocoaPods has to fill the plugin's embed phase where it stands, so it
+    // is one phase and it comes before the check.
+    const checkOrder = async (label: string, embedExpected: boolean) => {
+      const project = await readFile(join(ios, 'HelloWorld.xcodeproj/project.pbxproj'), 'utf8')
+      const target = project.slice(project.indexOf('/* HelloWorld */ = {\n\t\t\tisa = PBXNativeTarget;'))
+      const list = /buildPhases = \(([^)]*)\)/.exec(target)?.[1] ?? ''
+      const names = [...list.matchAll(/\/\* (.*?) \*\//g)].map((match) => match[1])
+      const embeds = names.flatMap((name, at) => (name.endsWith('[CP] Embed Pods Frameworks') ? [at] : []))
+      const check = names.indexOf('Torq: check identity resource')
+      assert(check !== -1, `the app target has the check phase (${label})`)
+      assert(
+        embeds.length === (embedExpected ? 1 : 0),
+        `the app target has ${embedExpected ? 'one' : 'no'} embed phase (${label}): ${names.join(', ')}`,
+      )
+      if (embedExpected)
+        assert(embeds[0] < check, `the embed phase comes before the check (${label}): ${names.join(', ')}`)
+    }
     await sh('pod install', ['pod', 'install'], { cwd: ios })
     await build('as expo prebuild made it')
+    // `ios.useFrameworks` in Podfile.properties.json is what Expo's Podfile reads.
+    const propsPath = join(ios, 'Podfile.properties.json')
+    const props = JSON.parse(await readFile(propsPath, 'utf8')) as Record<string, string>
+    props['ios.useFrameworks'] = 'dynamic'
+    await writeFile(propsPath, `${JSON.stringify(props, null, 2)}\n`)
+    await rm(join(ios, 'Pods'), { recursive: true, force: true })
+    await rm(join(ios, 'Podfile.lock'), { force: true })
+    await sh('pod install (useFrameworks dynamic)', ['pod', 'install'], { cwd: ios })
+    await checkOrder('expo, useFrameworks dynamic', true)
+    await build('expo, useFrameworks dynamic')
     return
   }
   await podInstall()

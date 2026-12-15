@@ -152,8 +152,107 @@ describe('applying twice', () => {
     )
     const lines = (phases?.[1] ?? '').trim().split('\n')
     expect(lines.at(-1)).toContain('Torq: check identity resource')
-    expect(lines.at(-2)).toContain('[CP] Copy Pods Resources')
+    expect(lines.at(-2)).toContain('[CP] Embed Pods Frameworks')
+    expect(lines.at(-3)).toContain('[CP] Copy Pods Resources')
     expect(project).toBe(await read(b, 'ios/HelloWorld.xcodeproj/project.pbxproj'))
+  })
+
+  test('two prebuilds leave one embed phase, so CocoaPods updates it instead of appending its own', async () => {
+    // `pod install` updates a phase named "[CP] Embed Pods Frameworks" where it stands and appends one it does not
+    // find, which would put it after the check. With `use_frameworks!` the resource reaches the app only through it.
+    const root = await makeApp('expo-59')
+    await prebuild(root, 2)
+    await prebuild(root)
+    const project = await read(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    expect(project.match(/name = "\[CP\] Embed Pods Frameworks";/g)).toHaveLength(1)
+  })
+
+  test('an embed phase that pod install appended after the check moves in front of it', async () => {
+    // The state of an ios/ folder prebuilt before this fix and pod-installed: the check, then CocoaPods' own embed phase.
+    const root = await makeApp('expo-59')
+    await prebuild(root)
+    const file = join(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    const own = '943AE6686D0B7CEC39EC0B68'
+    const appended = 'AAAAAAAAAAAAAAAAAAAAAAAA'
+    let project = await readFile(file, 'utf8')
+    project = project
+      .replace(`\t\t\t\t${own} /* [CP] Embed Pods Frameworks */,\n`, '')
+      .replace(
+        '\t\t\t\tEED94732B3BD6EC982FAB8E9 /* Torq: check identity resource */,\n',
+        `\t\t\t\tEED94732B3BD6EC982FAB8E9 /* Torq: check identity resource */,\n\t\t\t\t${appended} /* [CP] Embed Pods Frameworks */,\n`,
+      )
+      .replace(
+        `\t\t${own} /* [CP] Embed Pods Frameworks */ = {`,
+        `\t\t${appended} /* [CP] Embed Pods Frameworks */ = {`,
+      )
+    await writeFile(file, project)
+    await prebuild(root)
+    const result = await readFile(file, 'utf8')
+    const lines = (
+      /buildPhases = \(([^)]*)\)/.exec(
+        result.slice(result.indexOf('13B07F861A680F5B00A75B9A /* HelloWorld */')),
+      )?.[1] ?? ''
+    )
+      .trim()
+      .split('\n')
+    expect(lines.filter((line) => line.includes('[CP] Embed Pods Frameworks'))).toHaveLength(1)
+    expect(lines.at(-2)).toContain(appended)
+    expect(lines.at(-1)).toContain('Torq: check identity resource')
+  })
+
+  test('an extra embed phase in a hand-edited project is deleted, not left as an orphan', async () => {
+    const root = await makeApp('expo-59')
+    await prebuild(root)
+    const file = join(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    const own = '943AE6686D0B7CEC39EC0B68'
+    const extra = 'BBBBBBBBBBBBBBBBBBBBBBBB'
+    const project = (await readFile(file, 'utf8'))
+      .replace(
+        `\t\t\t\t${own} /* [CP] Embed Pods Frameworks */,\n`,
+        `\t\t\t\t${own} /* [CP] Embed Pods Frameworks */,\n\t\t\t\t${extra} /* [CP] Embed Pods Frameworks */,\n`,
+      )
+      .replace(
+        '/* Begin PBXShellScriptBuildPhase section */\n',
+        `/* Begin PBXShellScriptBuildPhase section */\n\t\t${extra} /* [CP] Embed Pods Frameworks */ = {\n\t\t\tisa = PBXShellScriptBuildPhase;\n\t\t\tbuildActionMask = 2147483647;\n\t\t\tfiles = (\n\t\t\t);\n\t\t\tname = "[CP] Embed Pods Frameworks";\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t\tshellPath = /bin/sh;\n\t\t\tshellScript = "";\n\t\t};\n`,
+      )
+    await writeFile(file, project)
+    await prebuild(root)
+    const result = await readFile(file, 'utf8')
+    expect(result).not.toContain(extra)
+    expect(result.match(/name = "\[CP\] Embed Pods Frameworks";/g)).toHaveLength(1)
+  })
+
+  test('an embed phase whose name only ends with the standard one is kept, as CocoaPods matches it', async () => {
+    const root = await makeApp('expo-59')
+    await prebuild(root)
+    const file = join(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    const project = (await readFile(file, 'utf8')).replaceAll(
+      '[CP] Embed Pods Frameworks',
+      'Pods [CP] Embed Pods Frameworks',
+    )
+    await writeFile(file, project)
+    await prebuild(root)
+    const result = await readFile(file, 'utf8')
+    expect(result.match(/name = "Pods \[CP\] Embed Pods Frameworks";/g)).toHaveLength(1)
+    expect(result.match(/name = "\[CP\] Embed Pods Frameworks";/g)).toBeNull()
+  })
+
+  test("another target's embed phase is not spliced into the app target", async () => {
+    const root = await makeApp('expo-59')
+    await prebuild(root)
+    const file = join(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    const foreign = '0000000000000000000000AA'
+    const project = (await readFile(file, 'utf8')).replace(
+      '/* Begin PBXShellScriptBuildPhase section */\n',
+      `/* Begin PBXShellScriptBuildPhase section */\n\t\t${foreign} /* [CP] Embed Pods Frameworks */ = {\n\t\t\tisa = PBXShellScriptBuildPhase;\n\t\t\tbuildActionMask = 2147483647;\n\t\t\tfiles = (\n\t\t\t);\n\t\t\tname = "[CP] Embed Pods Frameworks";\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t\tshellPath = /bin/sh;\n\t\t\tshellScript = "";\n\t\t};\n`,
+    )
+    await writeFile(file, project)
+    const before = await readFile(file, 'utf8')
+    await prebuild(root)
+    const after = await readFile(file, 'utf8')
+    expect(after).toBe(before)
+    const target = after.slice(after.indexOf('13B07F861A680F5B00A75B9A /* HelloWorld */'))
+    expect(/buildPhases = \(([^)]*)\)/.exec(target)?.[1]).not.toContain(foreign)
   })
 })
 

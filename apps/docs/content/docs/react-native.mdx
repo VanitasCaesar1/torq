@@ -24,7 +24,9 @@ The plugin reads `torq.json` in the project folder and edits the native projects
 - `Info.plist` gets the `Torq` dictionary and `AndroidManifest.xml` gets the `dev.torq.*` meta-data, with the same keys and values `torq deploy` prints for a bare app.
 - `AppDelegate.swift` imports `ReactNativeTorqLoader` and, in a Release build, returns `Torq.bundleURL()` from `bundleURL()` when Torq has an update. Otherwise it returns the bundle in the app, as before.
 - `MainApplication.kt` passes `jsBundleFilePath = Torq.jsBundleFile(applicationContext)` to `getDefaultReactHost`.
-- The app target gets a build phase, "Torq: check identity resource", which fails a Release build whose product has no `torq-binary.json`.
+- The app target gets a build phase, "Torq: check identity resource", which fails a Release build whose product has no `torq-binary.json`. It runs after the embed and resource phases. The plugin adds an empty "[CP] Embed Pods Frameworks" phase in front of it, so that CocoaPods fills that phase where it stands instead of appending one after the check. When `ReactNativeTorq` is built as a dynamic framework, the file reaches the app only through that phase.
+
+  `pod install` fills the phase when the app embeds any dynamic framework (Hermes is one) and removes it otherwise. A phase it appended after the check on an earlier prebuild moves back in front of it.
 
 Each edit sits between `@generated begin react-native-torq-…` and `@generated end` comments. Running `prebuild` again, with or without `--clean`, gives the same files. The plugin writes no Android `exceptionHandler`, because `ExpoReactHostFactory` has none. On Android with Expo, a fatal error that JavaScript never sees ends the app instead of restarting it, and Torq rolls the update back on the next launch, because the update never confirmed it was healthy.
 
