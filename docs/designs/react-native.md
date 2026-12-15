@@ -1020,9 +1020,9 @@ path and its bytecode version, the bundle command and settings, whether `__torqC
 `MainApplication.kt`; Expo: `react-native-torq` in the resolved `plugins`; both: `import 'react-native-torq'` as the
 first import of the entry file, which headless error reports and the rejection tracker need, section 6).
 
-**Bundle settings (R13).** `publish` and `register` use the template defaults: the entry file `index.js` for bare
-apps and Expo's own entry resolution for Expo apps, the project's default Metro config, and React Native's default
-hermesc flags. `torq.json` `bundle.<platform>` (`entryFile`, `config`, `extraArgs`, `hermesFlags`) overrides them for
+**Bundle settings (R13).** `publish` and `register` use the template defaults: the entry file React Native's build
+picks for bare apps (a non-empty `index.ios.js` on iOS, an `index.android.js` on Android, else `index.js`) and Expo's
+own entry resolution for Expo apps, the project's default Metro config, and React Native's default hermesc flags. `torq.json` `bundle.<platform>` (`entryFile`, `config`, `extraArgs`, `hermesFlags`) overrides them for
 an app that changed them in its build. Torq does not read Gradle or Xcode settings. `doctor` warns when
 `android/app/build.gradle(.kts)`, `ios/*.xcodeproj/project.pbxproj` or `ios/.xcode.env` mention `entryFile`,
 `ENTRY_FILE`, `bundleConfig`, `extraPackagerArgs` or `hermesFlags` (a plain text search) and `torq.json` has no

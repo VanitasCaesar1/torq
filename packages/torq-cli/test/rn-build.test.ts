@@ -7,7 +7,7 @@ import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 import { canonicalManifest, generateKeyPair } from 'torq-protocol'
 import { ENGINE } from 'torq-rn-fingerprint'
 import { compileBytecode, findRnHermesc, hermescBytecodeVersion } from '../src/bundle/hermes'
-import { buildRnBundle, rnHermescFlags, rnPublishFlags } from '../src/bundle/rn/build'
+import { bareEntry, buildRnBundle, realRnBuildDeps, rnHermescFlags, rnPublishFlags } from '../src/bundle/rn/build'
 import { assertNodeVersion, rnBundleCommand, runRnBundle } from '../src/bundle/rn/bundle'
 import { realCliDeps, runCli } from '../src/cli'
 import type { TorqConfig } from '../src/config'
@@ -563,5 +563,36 @@ describe('the manifest', () => {
       framework: 'react-native',
       requires: { classes: [], images: [], fonts: [] },
     })
+  })
+})
+
+describe('a bare app entry file', () => {
+  test('is the per-platform file React Native picks, else index.js', async () => {
+    const root = await tmp()
+    await writeFile(join(root, 'index.js'), 'x')
+    expect(await bareEntry(root, 'ios')).toBe(join(root, 'index.js'))
+    expect(await bareEntry(root, 'android')).toBe(join(root, 'index.js'))
+    await writeFile(join(root, 'index.android.js'), 'x')
+    expect(await bareEntry(root, 'android')).toBe(join(root, 'index.android.js'))
+    expect(await bareEntry(root, 'ios')).toBe(join(root, 'index.js'))
+    await writeFile(join(root, 'index.ios.js'), 'x')
+    expect(await bareEntry(root, 'ios')).toBe(join(root, 'index.ios.js'))
+  })
+
+  test('skips an empty index.ios.js (the Xcode script tests -s) but not an empty index.android.js', async () => {
+    const root = await tmp()
+    await writeFile(join(root, 'index.ios.js'), '')
+    await writeFile(join(root, 'index.android.js'), '')
+    expect(await bareEntry(root, 'ios')).toBe(join(root, 'index.js'))
+    expect(await bareEntry(root, 'android')).toBe(join(root, 'index.android.js'))
+  })
+
+  test('a torq.json entryFile still wins, and the real deps use the same choice', async () => {
+    const root = await tmp()
+    await writeFile(join(root, 'index.android.js'), 'x')
+    expect(await realRnBuildDeps.entry({ root, platform: 'android', expo: false })).toBe(join(root, 'index.android.js'))
+    expect(
+      await realRnBuildDeps.entry({ root, platform: 'android', expo: false, settings: { entryFile: 'src/main.js' } }),
+    ).toBe(join(root, 'src/main.js'))
   })
 })

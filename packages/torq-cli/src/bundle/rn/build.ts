@@ -1,5 +1,5 @@
 // Steps 1 to 6 of the React Native publish pipeline (react-native.md, section 8), for one platform.
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { hermesVersion, sha256Hex, type Platform } from 'torq-protocol'
@@ -20,7 +20,10 @@ export interface RnBuildDeps {
   }) => Promise<{ frameworkId: string; engine: string; sources: Source[] }>
   findHermesc: (root: string, platform: Platform) => string
   bytecodeVersion: (hermesc: string) => Promise<number>
-  /** The entry file: `bundle.<platform>.entryFile`, `index.js` for a bare app, Expo's own resolution for an Expo app. */
+  /**
+   * The entry file: `bundle.<platform>.entryFile`, `index.<platform>.js` or `index.js` for a bare app, Expo's own
+   * resolution for an Expo app.
+   */
   entry: (input: { root: string; platform: Platform; expo: boolean; settings?: BundleSettings }) => Promise<string>
   bundle: (command: RnBundleCommand) => Promise<RnBundleResult>
   compile: (
@@ -28,6 +31,18 @@ export interface RnBuildDeps {
     code: string,
     options: { sourceMap: boolean; flags?: readonly string[] },
   ) => Promise<{ bytecode: Uint8Array<ArrayBuffer>; map?: string }>
+}
+
+/**
+ * A bare app's entry file, as React Native's own build picks it when nothing sets one. iOS (`react-native-xcode.sh`):
+ * a non-empty `index.ios.js`, else `index.js`. Android (the Gradle plugin's `detectEntryFile`): an `index.android.js`
+ * that exists, else `index.js`.
+ */
+export async function bareEntry(root: string, platform: Platform): Promise<string> {
+  const specific = join(root, platform === 'ios' ? 'index.ios.js' : 'index.android.js')
+  const info = await stat(specific).catch(() => null)
+  const present = platform === 'ios' ? info !== null && info.size > 0 : info !== null
+  return present ? specific : join(root, 'index.js')
 }
 
 export const realRnBuildDeps: RnBuildDeps = {
@@ -38,7 +53,7 @@ export const realRnBuildDeps: RnBuildDeps = {
     if (settings?.entryFile !== undefined) {
       return isAbsolute(settings.entryFile) ? settings.entryFile : join(root, settings.entryFile)
     }
-    return expo ? resolveExpoEntry(root, platform) : join(root, 'index.js')
+    return expo ? resolveExpoEntry(root, platform) : bareEntry(root, platform)
   },
   bundle: runRnBundle,
   compile: compileBytecode,

@@ -127,12 +127,12 @@ Some native inputs no file in the checkout shows: a Gradle dependency resolved f
 
 ## The bundle settings
 
-`torq publish` bundles with the command the store build runs. When your build changes its settings (another entry file, a Metro config, extra packager arguments, extra Hermes flags), say so in `torq.json`, per platform:
+`torq publish` bundles with the command the store build runs. In a bare app that includes the entry file React Native picks when nothing sets one: a non-empty `index.ios.js` on iOS, an `index.android.js` on Android, else `index.js`. When your build changes its settings (another entry file, a Metro config, extra packager arguments, extra Hermes flags), say so in `torq.json`, per platform:
 
 ```json
 {
   "bundle": {
-    "ios": { "entryFile": "index.ios.js", "bundleConfig": "metro.release.js", "extraPackagerArgs": ["--max-workers", "2"] },
+    "ios": { "entryFile": "src/main.js", "config": "metro.release.js", "extraArgs": ["--max-workers", "2"] },
     "android": { "hermesFlags": ["-O"] }
   }
 }
