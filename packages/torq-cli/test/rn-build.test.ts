@@ -547,7 +547,7 @@ describe('the manifest', () => {
         frameworkId: RN_ID,
         framework: 'react-native',
         bytecode: new Uint8Array([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f, 96, 0, 0, 0, 1, 2, 3]),
-        requires: { classes: [], images: [], fonts: [], reportsFrames: true },
+        requires: { classes: [], images: [], fonts: [], reportsFrames: true, hasAssetsMarker: false },
       },
       {
         keyId: '0a1b2c3d',

@@ -30,11 +30,18 @@ describe('parseCommand', () => {
       ramp: null,
       sourceMap: 'paths',
       requireSourceMap: false,
+      noAssets: false,
       force: true,
       dryRun: true,
       check: false,
       json: false,
     })
+  })
+
+  test('publish --no-assets', () => {
+    const parsed = parseCommand(['publish', '--no-assets'])
+    if (parsed.command === null) throw new Error('unexpected help')
+    expect(publishOptions(parsed).noAssets).toBe(true)
   })
 
   test('doctor is a dry run', () => {

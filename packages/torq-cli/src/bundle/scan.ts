@@ -9,6 +9,11 @@ export interface Requirements {
    * contains. It is not part of the manifest. A server older than error groups would count such reasons as unknown ones.
    */
   reportsFrames: boolean
+  /**
+   * The app code holds the text `__torqAssets`, which the shared core of an SDK that places and downloads update files
+   * sets when it loads (update-assets.md, section 7). It is not part of the manifest.
+   */
+  hasAssetsMarker: boolean
 }
 
 const FRAMEWORK_ID = /framework\?\.id !== "([0-9a-f]{64})"/g
@@ -45,5 +50,6 @@ export function scanRequirements(code: string): Requirements {
     images: sorted(images),
     fonts: sorted(fonts),
     reportsFrames: code.includes('js_error@'),
+    hasAssetsMarker: code.includes('__torqAssets'),
   }
 }

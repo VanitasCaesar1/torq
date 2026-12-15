@@ -5,12 +5,14 @@ import { compileBytecode, findHermesc, type Compiled } from './hermes'
 import { composeMap, MapError } from './maps'
 import { resolveNitroUI, type NitroUI } from './resolve'
 import { extractFrameworkId, scanRequirements, type Requirements } from './scan'
-import { splitInChild, type SplitFunction } from './split'
+import { splitInChild, type SplitFont, type SplitFunction } from './split'
 
 export interface BuildResult {
   frameworkId: string
   requires: Requirements
   bytecode: Uint8Array<ArrayBuffer>
+  /** The fonts the app code names, with their bytes: what a NitroUI release ships as files. */
+  fonts: SplitFont[]
   /** The composed source map, gzip bytes. Set only when `sourceMap` was asked for and a map could be made. */
   sourceMap?: Uint8Array<ArrayBuffer>
   /** Why there is no `sourceMap` although one was asked for. */
@@ -75,7 +77,7 @@ export async function buildBundle(
   // hermesc's map is asked for only when there is an app map to compose it with.
   const wantMap = sourceMap && split.appMap !== undefined
   const { bytecode, map } = await deps.compile(nitro, withBanner, { sourceMap: wantMap })
-  const result: BuildResult = { frameworkId, requires, bytecode }
+  const result: BuildResult = { frameworkId, requires, bytecode, fonts: split.fonts }
   if (!sourceMap) return result
   if (split.appMap === undefined || map === undefined) {
     result.mapError = split.mapError ?? 'the split gave no map'

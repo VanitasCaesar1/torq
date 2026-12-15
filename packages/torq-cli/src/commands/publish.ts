@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import {
   canonicalManifest,
   formatDwell,
+  parseAssetList,
   parseManifest,
   sha256Hex,
   signManifest,
@@ -13,7 +14,14 @@ import {
   type Release,
 } from 'torq-protocol'
 import { AdminApi, AssetsApi, BinariesApi, ConsoleApi, RampApi } from '../api'
-import { assetProblems, collectRnAssets, type CollectedAssets } from '../assets/collect'
+import {
+  assetProblems,
+  collectNitroAssets,
+  collectRnAssets,
+  readShipped,
+  type CollectedAssets,
+  type ShippedFile,
+} from '../assets/collect'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
 import {
@@ -72,6 +80,8 @@ export interface PublishOptions {
   sourceMap: 'paths' | 'none'
   /** Stop before creating any release when a map is not stored. */
   requireSourceMap: boolean
+  /** NitroUI only: publish without an asset list, so a device requires every font from its store build. */
+  noAssets: boolean
   force: boolean
   dryRun: boolean
   /** Answer "can this code ship as an update?" with an exit code, and publish nothing. */
@@ -108,6 +118,7 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
     ramp,
     sourceMap,
     requireSourceMap,
+    noAssets: parsed.values['no-assets'] === true,
     force: parsed.values.force === true,
     dryRun: isDoctor || parsed.values['dry-run'] === true,
     check,
@@ -160,7 +171,10 @@ interface Built extends BuildResult {
   known: Known | null
   /** Why `known` is null when the console failed: the reason `doctor` prints. Null when there was nothing to ask. */
   notChecked: string | null
-  /** The asset list of a React Native release: every file the bundle command wrote. Null when it wrote none. */
+  /**
+   * The asset list: every file a React Native bundle command wrote, or each font of a NitroUI release. Null when there
+   * are none, and for NitroUI with `--no-assets`.
+   */
   assets: CollectedAssets | null
   /** The earliest `firstSeen` among the binaries that reported this framework id; null when none has. */
   firstSeen: string | null
@@ -442,6 +456,8 @@ interface FindingsOptions {
   progress: (line: string) => void
   /** Where a note goes: the console is old or unread. With `--check --json` it is stderr, so stdout stays one object. */
   note: (line: string) => void
+  /** `--no-assets`: a NitroUI release lists no fonts. */
+  noAssets?: boolean
   /** Called with each platform as soon as it is checked, so a caller can report what was done before an error. */
   onBuilt?: (built: Built) => void
 }
@@ -516,7 +532,7 @@ function reachLines(item: Built): string[] {
   return [`builds on other framework ids won't get this update: ${shown.join(', ')}`]
 }
 
-const NO_REQUIREMENTS = { classes: [], images: [], fonts: [], reportsFrames: false }
+const NO_REQUIREMENTS = { classes: [], images: [], fonts: [], reportsFrames: false, hasAssetsMarker: false }
 
 /** The refusal for a bundle without `__torqClient`, which `doctor` also prints as a problem. */
 const NO_CLIENT_PROBLEM =
@@ -589,7 +605,7 @@ async function collectFindings(
     if (rn !== null) {
       // Section 8, step 1 without the console: the fingerprint, the engine check, hermesc and its bytecode version.
       identity = await rnIdentity({ root, config, platform }, rn.deps, { lenient: rn.lenient })
-      result = { frameworkId: identity.frameworkId, requires: NO_REQUIREMENTS, bytecode: new Uint8Array(0) }
+      result = { frameworkId: identity.frameworkId, requires: NO_REQUIREMENTS, bytecode: new Uint8Array(0), fonts: [] }
     } else {
       const { app, nitro: resolved, deps } = nitro as NitroSetup
       result = await buildBundle(
@@ -707,12 +723,14 @@ async function collectFindings(
       item.rn.build = build
       Object.assign(item, {
         bytecode: build.bytecode,
-        requires: { ...NO_REQUIREMENTS, reportsFrames: build.reportsFrames },
+        requires: { ...NO_REQUIREMENTS, reportsFrames: build.reportsFrames, hasAssetsMarker: build.hasAssetsMarker },
         ...(build.sourceMap ? { sourceMap: build.sourceMap } : {}),
         ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
       })
       if (!build.hasClient) item.rn.problems.push(NO_CLIENT_PROBLEM)
-      item.assets = await collectRnAssets(build.assetsDir)
+      item.assets = await collectRnAssets(build.assetsDir, platform)
+    } else if (nitro !== null && !options.noAssets) {
+      item.assets = await collectNitroAssets(result.fonts)
     }
     built.push(item)
     options.onBuilt?.(item)
@@ -1230,12 +1248,16 @@ async function usesAssetCatalog(root: string): Promise<boolean> {
 }
 
 /** The `doctor` line about the server: does its schema take assets. A failure to read is a line, not an error. */
-async function assetServerLines(ctx: Context, server: string, hasList: boolean): Promise<string[]> {
+async function assetServerLines(ctx: Context, server: string, listed: Built[]): Promise<string[]> {
   try {
     const schema = schemaOf(await readHealth(ctx, server))
     if (schema >= ASSETS_SCHEMA) return [`server: takes update assets (schema ${schema})`]
+    // A NitroUI release can go out without its list, so for it this is a warning that names the way out.
+    const needed = listed.some((item) => item.assets !== null && item.rn !== null)
+    const nitroOnly = !needed && listed.some((item) => item.assets !== null)
+    const hint = nitroOnly ? ' A NitroUI release can also publish with --no-assets.' : ''
     return [
-      `${hasList ? 'problem' : 'warning'}: server: schema ${schema} is too old for update assets (needs ${ASSETS_SCHEMA}). Run \`torq deploy\` to upgrade it.`,
+      `${needed ? 'problem' : 'warning'}: server: schema ${schema} is too old for update assets (needs ${ASSETS_SCHEMA}). Run \`torq deploy\` to upgrade it.${hint}`,
     ]
   } catch (error) {
     return [`server: update assets not checked (${error instanceof Error ? error.message : String(error)})`]
@@ -1245,24 +1267,70 @@ async function assetServerLines(ctx: Context, server: string, hasList: boolean):
 const NO_CONSOLE_FOR_ASSETS =
   'torq.json has no console, which stores the asset list. Run `torq deploy` first, then publish again.'
 
-/** The asset lines of `doctor` for a React Native project; a problem here fails `doctor` like the other setup problems. */
-async function assetDoctorLines(ctx: Context, root: string, config: TorqConfig, built: Built[]): Promise<string[]> {
+/** "1 file", "3 files". */
+function files(count: number): string {
+  return `${count} file${count === 1 ? '' : 's'}`
+}
+
+/** What a list holds: its entries, and how many of them ship in the update rather than come from the app binary. */
+function listSummary(assets: CollectedAssets): string {
+  const binary = assets.list.files.filter((entry) => entry.from === 'binary').length
+  const shipped = assets.list.files.length - binary
+  const parts = [`${files(assets.list.files.length)}, ${sizeText(assets.totalBytes)}`]
+  const shippedBytes = assets.list.files.reduce((sum, entry) => sum + (entry.from === 'update' ? entry.size : 0), 0)
+  if (shipped > 0) parts.push(`${shipped} ship in the update (${sizeText(shippedBytes)})`)
+  if (binary > 0) parts.push(`${binary} from the app binary`)
+  return parts.join('; ')
+}
+
+const MARKER_PROBLEM: Record<Framework, string> = {
+  'react-native':
+    'this release ships files, and its JavaScript does not contain __torqAssets, so an app on it would not place them. Update react-native-torq.',
+  'nitro-ui':
+    'this release ships files, and its JavaScript does not contain __torqAssets, so an app on it would not place them. Update nitro-ui-torq to 0.5, or publish with --no-assets.',
+}
+
+/** The gate-4 and gate-5 problems of a list that ships files, before anything is uploaded or signed. */
+function listProblems(item: Built & { assets: CollectedAssets }, config: TorqConfig): string[] {
+  const problems = assetProblems(item.assets)
+  if (!config.console) problems.push(NO_CONSOLE_FOR_ASSETS)
+  if (item.assets.shipped.length > 0 && !item.requires.hasAssetsMarker) problems.push(MARKER_PROBLEM[item.framework])
+  return problems
+}
+
+/**
+ * The asset lines of `doctor` for both frameworks. A problem here fails `doctor` like the other setup problems: a React
+ * Native one joins the platform's own problems, a NitroUI one is added to `problems`. Two NitroUI cases are warnings, as
+ * `doctor` takes no `--no-assets`: a server older than assets, and an app on an SDK without `__torqAssets`.
+ */
+async function assetDoctorLines(
+  ctx: Context,
+  root: string,
+  config: TorqConfig,
+  built: Built[],
+  options: { noAssets: boolean },
+  problems: string[],
+): Promise<string[]> {
   const lines: string[] = []
   for (const item of built) {
     const p = item.platform
     const build = item.rn?.build ?? null
     if (item.assets !== null) {
-      lines.push(
-        `${p}: assets: ${item.assets.list.files.length} files, ${sizeText(item.assets.totalBytes)}, all from the app binary`,
-      )
-      const problems = assetProblems(item.assets)
-      if (!config.console) problems.push(NO_CONSOLE_FOR_ASSETS)
-      for (const problem of problems) {
+      lines.push(`${p}: assets: ${listSummary(item.assets)}`)
+      for (const problem of listProblems(item as Built & { assets: CollectedAssets }, config)) {
+        // `doctor` has no `--no-assets`, so a NitroUI app whose SDK lacks the marker is warned, as it was before 0.5.
+        if (item.rn === null && problem === MARKER_PROBLEM['nitro-ui']) {
+          lines.push(`${p}: warning: ${problem}`)
+          continue
+        }
         lines.push(`${p}: problem: ${problem}`)
-        item.rn?.problems.push(problem)
+        if (item.rn !== null) item.rn.problems.push(problem)
+        else problems.push(problem)
       }
     } else if (build !== null) {
       lines.push(`${p}: assets: none (the bundle command wrote no files)`)
+    } else if (item.rn === null) {
+      lines.push(`${p}: assets: ${options.noAssets ? 'none listed (--no-assets)' : 'none (the app imports no fonts)'}`)
     }
     if (build !== null && (build.transformers.set > 0 || build.transformers.add > 1)) {
       lines.push(
@@ -1270,14 +1338,13 @@ async function assetDoctorLines(ctx: Context, root: string, config: TorqConfig, 
       )
     }
   }
-  if (built.some((item) => item.platform === 'ios') && (await usesAssetCatalog(root))) {
+  if (built.some((item) => item.platform === 'ios' && item.rn !== null) && (await usesAssetCatalog(root))) {
     lines.push(
-      'ios: note: RCTUseAssetCatalog is on, so the app holds its images in an asset catalog, not as files. A device cannot tell which listed images its build holds, so it refuses the first release that lists files, and each device needs every file once the update can ship them.',
+      'ios: note: RCTUseAssetCatalog is on, so the app holds its images in an asset catalog, not as files. A device cannot tell which listed images its build holds, so it refuses a release that lists files until the update ships them; each device then needs every file once, which costs about one request per image.',
     )
   }
   if (config.server) {
-    const hasList = built.some((item) => item.assets !== null)
-    for (const line of await assetServerLines(ctx, config.server, hasList)) {
+    for (const line of await assetServerLines(ctx, config.server, built)) {
       lines.push(line)
       if (line.startsWith('problem: ')) {
         const problem = line.slice('problem: '.length)
@@ -1292,29 +1359,177 @@ async function assetDoctorLines(ctx: Context, root: string, config: TorqConfig, 
 async function assetGates(ctx: Context, config: TorqConfig, built: Built[]): Promise<void> {
   const listed = built.filter((item): item is Built & { assets: CollectedAssets } => item.assets !== null)
   if (listed.length === 0) return
-  await requireAssetServer(ctx, config.server as string)
-  const problems = listed.flatMap((item) => assetProblems(item.assets).map((problem) => `${item.platform}: ${problem}`))
+  try {
+    await requireAssetServer(ctx, config.server as string)
+  } catch (error) {
+    // A NitroUI release can go out without its list; a React Native one cannot.
+    if (error instanceof CliError && listed.every((item) => item.framework === 'nitro-ui')) {
+      throw new CliError(`${error.message} A NitroUI release can also publish with --no-assets.`)
+    }
+    throw error
+  }
+  const problems = listed.flatMap((item) => listProblems(item, config).map((problem) => `${item.platform}: ${problem}`))
   if (problems.length > 0) throw new CliError(problems.join('\n'))
-  if (!config.console) throw new CliError(NO_CONSOLE_FOR_ASSETS)
+}
+
+const FILE_UPLOADS_AT_ONCE = 4
+const FREE_PLAN_REQUESTS_PER_DAY = 100_000
+/** The CLI warns when its lower bound passes half of what the Workers Free plan allows in a day. */
+const FREE_PLAN_WARN_REQUESTS = FREE_PLAN_REQUESTS_PER_DAY / 2
+/** The requests torq.md counts for every release, before its assets. */
+const RELEASE_REQUESTS = 4
+
+const isHashMismatch = (error: unknown): boolean =>
+  error instanceof HttpError && error.status === 400 && error.code === 'hash_mismatch'
+
+/** Runs `run` on each item, `limit` at a time. The first failure stops new starts and is thrown once the rest finish. */
+async function inPool<T>(items: T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  let failure: { error: unknown } | null = null
+  const worker = async (): Promise<void> => {
+    while (failure === null) {
+      const item = items[next++]
+      if (item === undefined) return
+      try {
+        await run(item)
+      } catch (error) {
+        failure ??= { error }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  if (failure !== null) throw (failure as { error: unknown }).error
 }
 
 /**
- * Stores the list: `missing` for the report, then `PUT ?kind=list`. Its 201 or 200 is the proof the list is stored.
- * Returns the report line. Each call retries a network error or a 5xx twice (`retryUpload`).
+ * Stores what the release ships: `missing` for the files and the list, a `PUT` for each missing file (four at a time),
+ * then `PUT ?kind=list`, whose 201 or 200 is the proof the list is stored. Returns the report line. Each call retries a
+ * network error or a 5xx twice (`retryUpload`), and a file or the list also a 400 `hash_mismatch`.
  */
 async function uploadAssets(api: AssetsApi, item: Built & { assets: CollectedAssets }): Promise<string> {
   const { assets } = item
   try {
-    const missing = await retryUpload(() => api.missing([assets.sha256]))
-    const answer = await retryUpload(() => api.putList(assets.sha256, assets.bytes), {
-      retryOn: (error) => error instanceof HttpError && error.status === 400 && error.code === 'hash_mismatch',
+    const asked = [...new Set([...assets.shipped.map((file) => file.sha256), assets.sha256])]
+    const missing = new Set(await retryUpload(() => api.missing(asked)))
+    const sending = assets.shipped.filter((file) => missing.has(file.sha256))
+    await inPool(sending, FILE_UPLOADS_AT_ONCE, async (file: ShippedFile) => {
+      const bytes = await readShipped(file)
+      await retryUpload(() => api.putFile(file.sha256, bytes), { retryOn: isHashMismatch })
     })
-    const stored =
-      missing.includes(assets.sha256) && answer.stored ? 'Uploaded the list' : 'The list was already stored'
-    return `${item.platform}: Assets: ${assets.list.files.length} files, ${sizeText(assets.totalBytes)}, all from the app binary. ${stored}.`
+    const answer = await retryUpload(() => api.putList(assets.sha256, assets.bytes), { retryOn: isHashMismatch })
+    const listStored = missing.has(assets.sha256) && answer.stored
+    const sentBytes = sending.reduce((sum, file) => sum + file.size, 0)
+    // Counts are entries throughout, so two keys that share bytes count twice; the sizes are bytes sent.
+    const sentEntries = assets.list.files.filter((entry) => entry.from === 'update' && missing.has(entry.sha256)).length
+    const sentence =
+      sending.length > 0
+        ? `Uploaded ${files(sentEntries)} (${sizeText(sentBytes)})${listStored ? ' and the list' : '; the list was already stored'}`
+        : listStored
+          ? 'Uploaded the list'
+          : 'The list was already stored'
+    const shippedEntries = assets.list.files.filter((entry) => entry.from === 'update').length
+    const stored = shippedEntries - sentEntries
+    const binary = assets.list.files.filter((entry) => entry.from === 'binary').length
+    const tail = [
+      ...(stored > 0 ? [`${files(stored)} already stored`] : []),
+      ...(binary > 0 ? [`${files(binary)} from the app binary`] : []),
+    ]
+    return `${item.platform}: Assets: ${files(assets.list.files.length)}, ${sizeText(assets.totalBytes)}. ${sentence}${tail.length > 0 ? `; ${tail.join('; ')}` : ''}.`
   } catch (error) {
     throw translateAssetError(error)
   }
+}
+
+const withCommas = (n: number): string => n.toLocaleString('en-US')
+
+/**
+ * The newest release's list on a platform and channel: its hash, and the SHA-256s of its `from: "update"` entries. Null
+ * when there is no release, it names no list, or the list cannot be read.
+ */
+async function previousList(
+  ctx: Context,
+  config: TorqConfig,
+  api: AdminApi,
+  platform: Platform,
+  channel: string,
+): Promise<{ sha256: string; shipped: Set<string> } | null> {
+  try {
+    const [previous] = await api.listReleases({ appId: config.appId, platform, channel, limit: 1 })
+    const ref = previous === undefined ? undefined : parseManifest(previous.manifest).assets
+    if (ref === undefined) return null
+    const response = await ctx.fetch(`${config.server}/v1/bundles/${ref.sha256}`)
+    if (!response.ok) return null
+    const list = parseAssetList(await response.text(), { strict: false })
+    return {
+      sha256: ref.sha256,
+      shipped: new Set(list.files.filter((entry) => entry.from === 'update').map((entry) => entry.sha256)),
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Yesterday's active devices on a platform and channel: the sum of the `active` counts of the day before today (UTC). */
+async function devicesYesterday(config: TorqConfig, api: AdminApi, item: Built, channel: string): Promise<number> {
+  const rows = await api.insights({ appId: config.appId, platform: item.platform, channel, days: 2 })
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+  return rows.filter((row) => row.event === 'active' && row.day === yesterday).reduce((sum, row) => sum + row.count, 0)
+}
+
+/**
+ * What a release that ships files costs the Workers Free plan on its first day, as a lower bound (section 7): yesterday's
+ * active devices, each making 4 requests for any release, 1 for the list, and 1 for each shipped file the newest release
+ * of the channel did not ship. Empty at or below 50,000 requests, and when the numbers could not be read.
+ */
+async function freePlanWarning(
+  ctx: Context,
+  config: TorqConfig,
+  api: AdminApi,
+  item: Built & { assets: CollectedAssets },
+  channel: string,
+): Promise<string[]> {
+  let devices: number
+  try {
+    devices = await devicesYesterday(config, api, item, channel)
+  } catch {
+    return []
+  }
+  const before = await previousList(ctx, config, api, item.platform, channel)
+  const fresh = item.assets.shipped.filter((file) => before === null || !before.shipped.has(file.sha256)).length
+  const forAssets = 1 + fresh
+  const each = RELEASE_REQUESTS + forAssets
+  const total = devices * each
+  if (total <= FREE_PLAN_WARN_REQUESTS) return []
+  const platform = item.platform === 'ios' ? 'iOS' : 'Android'
+  return [
+    `${withCommas(devices)} ${platform} devices were active yesterday. Each makes at least ${each} requests for this release (${RELEASE_REQUESTS} for every release, ${forAssets} for its assets): at least ${withCommas(total)} on its first day, before other apps, channels and platforms on this account. The Workers Free plan allows ${withCommas(FREE_PLAN_REQUESTS_PER_DAY)} a day; above that, devices keep their current release until 00:00 UTC. Workers Paid lifts the limit.`,
+  ]
+}
+
+/** The warnings of section 7 for a release that lists files. They never stop a publish. */
+async function assetWarnings(
+  ctx: Context,
+  config: TorqConfig,
+  api: AdminApi | null,
+  built: Built[],
+  channel: string,
+): Promise<string[]> {
+  const lines: string[] = []
+  for (const item of built) {
+    if (item.assets === null) continue
+    const withList = item as Built & { assets: CollectedAssets }
+    const warnings = [...item.assets.warnings]
+    if (api !== null && config.server && item.assets.shipped.length > 0) {
+      warnings.push(...(await freePlanWarning(ctx, config, api, withList, channel)))
+    }
+    if (item.assets.shipped.length > 50) {
+      warnings.push(
+        `A device that has none of the shipped files makes ${RELEASE_REQUESTS + 1 + item.assets.shipped.length} requests for this release: a new install of an old store build, an iOS app with RCTUseAssetCatalog on its first release with files, or an Android build without the asset index.`,
+      )
+    }
+    for (const warning of warnings) lines.push(`${item.platform}: warning: ${warning}`)
+  }
+  return lines
 }
 
 /** The `doctor` lines that belong to the project, not a platform: the setup, the first import and the settings. */
@@ -1379,6 +1594,10 @@ async function publishRun(
   })()
   const detected = appRoot === null ? null : detectFramework(appRoot)
   const isRn = detected?.framework === 'react-native'
+  // Metro takes a while, so this is refused before the build, and before `--check`.
+  if (isRn && options.noAssets) {
+    throw new CliError('--no-assets is for NitroUI; a React Native release always lists its assets.')
+  }
   if (options.check) return runCheck(ctx, options, deps, rnDeps)
   const root = findAppRoot(ctx.cwd)
   if (isRn && options.dryRun) {
@@ -1431,6 +1650,7 @@ async function publishRun(
     channel,
     mode: options.dryRun ? 'doctor' : 'publish',
     force: options.force,
+    noAssets: options.noAssets,
   })
 
   if (options.dryRun) {
@@ -1456,11 +1676,17 @@ async function publishRun(
       const problem = await errorsServerProblem(ctx, config.server).catch(() => null)
       if (problem !== null) ctx.out(`warning: ${problem}`)
     }
-    if (rn !== null) {
-      for (const line of await assetDoctorLines(ctx, root, config, built)) ctx.out(line)
-    } else if (config.server) {
-      for (const line of await assetServerLines(ctx, config.server, false)) ctx.out(line)
-    }
+    const nitroAssetProblems: string[] = []
+    const assetLines = await assetDoctorLines(
+      ctx,
+      root,
+      config,
+      built,
+      { noAssets: options.noAssets },
+      nitroAssetProblems,
+    )
+    for (const line of assetLines) ctx.out(line)
+    for (const line of await assetWarnings(ctx, config, api, built, channel)) ctx.out(line)
     if (rn !== null) {
       for (const line of await rnSetupLines(root, rn.expo, built, config, rn.deps)) ctx.out(line)
     } else {
@@ -1478,6 +1704,9 @@ async function publishRun(
       throw new CliError(`${answerProblems.length} problem(s) with signed answers; see above`)
     const rnProblems = built.reduce((sum, item) => sum + (item.rn?.problems.length ?? 0), 0)
     if (rnProblems > 0) throw new CliError(`${rnProblems} problem(s) with this React Native setup; see above`)
+    if (nitroAssetProblems.length > 0) {
+      throw new CliError(`${nitroAssetProblems.length} problem(s) with update assets; see above`)
+    }
     return 0
   }
 
@@ -1527,12 +1756,16 @@ async function publishRun(
 
   // A list that ships checks the server, the keys, the count and the console before anything is uploaded or signed.
   await assetGates(ctx, config, built)
+  for (const line of await assetWarnings(ctx, config, api, built, channel)) ctx.out(line)
 
   // The maps go up before any release exists (step 8a), so `--require-source-map` can stop with nothing published.
   await storeMaps(root, ctx, options, built, maps)
 
   const rampFailures: string[] = []
   const keyId = await keyIdOfPrivatePem(privatePem as string)
+  // Every platform's files and list are stored before the first release is created, so a failed upload leaves nothing
+  // published on one platform and missing on the other.
+  const signed: { item: Built; text: string; signature: string }[] = []
   for (const item of built) {
     const manifest = await releaseManifest(item, {
       keyId,
@@ -1548,6 +1781,9 @@ async function publishRun(
     // The list is stored before the release that names it, so a device that is offered the release can read it.
     if (item.assets !== null)
       ctx.out(await uploadAssets(assetsApi as AssetsApi, item as Built & { assets: CollectedAssets }))
+    signed.push({ item, text, signature })
+  }
+  for (const { item, text, signature } of signed) {
     let created: Release
     try {
       created = await (api as AdminApi).createRelease({

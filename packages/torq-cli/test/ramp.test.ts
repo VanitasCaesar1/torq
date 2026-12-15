@@ -48,7 +48,7 @@ const deps: BuildDeps = {
   resolve: async () => nitro,
   split: async () => {
     world.builds++
-    return { app: sampleAppCode() }
+    return { app: sampleAppCode(), fonts: [] }
   },
   compile: async () => ({ bytecode: new Uint8Array(fakeBytecode) }),
 }
