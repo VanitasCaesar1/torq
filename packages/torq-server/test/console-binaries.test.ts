@@ -5,6 +5,7 @@ import { registerBinary } from '../src/dash-binaries'
 import { binaryRow, newestSeq, register, registerBody, unregister } from './binary-helpers'
 import { adminHeaders, consoleCall } from './console-helpers'
 import { racing } from './experiments-helpers'
+import { dash } from './ramps-helpers'
 import { FRAMEWORK, freshApp, launch, publish } from './helpers'
 import { env } from './target'
 import { auditFor, seedToken } from './token-helpers'
@@ -27,7 +28,7 @@ describe('POST /v1/dash/binaries', () => {
     const response = await register(registerBody(app, { commit: 'c'.repeat(40) }))
     expect(response.status).toBe(201)
     const body = (await response.json()) as RegisterBinaryResponse
-    expect(body).toMatchObject({ minSeq: floor, alreadyRegistered: false, sameVersion: [] })
+    expect(body).toMatchObject({ minSeq: floor, alreadyRegistered: false, floorSet: true, sameVersion: [] })
     expect(body.binary).toMatchObject({
       frameworkId: FRAMEWORK,
       binaryVersion: VERSION,
@@ -102,6 +103,170 @@ describe('POST /v1/dash/binaries', () => {
     expect(await response.json()).toMatchObject({ error: 'binary_conflict' })
     expect((await binaryRow(app))?.bundle_sha256).toBe('b'.repeat(64))
     expect(await auditFor('binary.registered', `${app}/ios/${FRAMEWORK}`)).toHaveLength(1)
+  })
+
+  it('registers a second channel of the same build, with the same or another bundle, and keeps the floor', async () => {
+    const app = freshApp()
+    const staging = await register(registerBody(app, { channel: 'staging', commit: 'a'.repeat(40) }))
+    expect(staging.status).toBe(201)
+    const first = (await staging.json()) as RegisterBinaryResponse
+    expect(first.floorSet).toBe(true)
+    const floor = first.minSeq
+    await publish({ appId: app })
+    // The same bundle, as NitroUI variants share one (the channel is in the native config), then another bundle.
+    const production = await register(registerBody(app, { channel: 'production', commit: 'c'.repeat(40) }))
+    expect(production.status).toBe(201)
+    const body = (await production.json()) as RegisterBinaryResponse
+    expect(body).toMatchObject({ alreadyRegistered: false, minSeq: floor, floorSet: false, floorAt: first.floorAt })
+    expect(body.binary.channel).toBe('production')
+    expect((await register(registerBody(app, { channel: 'beta', bundleSha256: 'd'.repeat(64) }))).status).toBe(201)
+    expect(await auditFor('binary.registered', `${app}/ios/${FRAMEWORK}`)).toHaveLength(3)
+    // Each channel is registered once, and a channel's own bundle is the one it keeps.
+    expect((await register(registerBody(app, { channel: 'production' }))).status).toBe(200)
+    expect((await register(registerBody(app, { channel: 'beta' }))).status).toBe(409)
+    expect(await binaryRow(app)).toMatchObject({ registered_channel: 'staging', min_seq: floor })
+    const { frameworks } = (await (
+      await consoleCall(`/v1/dash/binaries?appId=${app}&platform=ios&group=framework`, { headers: adminHeaders })
+    ).json()) as DashBinaryFrameworksResponse
+    expect(
+      frameworks[0]?.versions
+        .filter((v) => v.binaryVersion === VERSION)
+        .map((v) => [v.channel, v.commit, v.registeredAt !== null])
+        .sort(),
+    ).toEqual([
+      ['beta', null, true],
+      ['production', 'c'.repeat(40), true],
+      ['staging', 'a'.repeat(40), true],
+    ])
+  })
+
+  it('gets the release of a channel the build is registered for, and none on another', async () => {
+    const app = freshApp()
+    await register(registerBody(app, { channel: 'staging' }))
+    await register(registerBody(app, { channel: 'production' }))
+    const production = (await publish({ appId: app })).id
+    const staging = (await publish({ appId: app, channel: 'staging' })).id
+    await publish({ appId: app, channel: 'beta' })
+    const getsNow = async (channel: string) =>
+      (await listOf(app, `channel=${channel}`)).find((b) => b.binaryVersion === VERSION)?.getsNow
+    expect(await getsNow('production')).toBe(production)
+    expect(await getsNow('staging')).toBe(staging)
+    expect(await getsNow('beta')).toBeNull()
+  })
+
+  it("answers a channel's own bundle and time, and the unregister audit row lists every channel", async () => {
+    const app = freshApp()
+    await register(registerBody(app, { channel: 'staging' }))
+    const response = await register(registerBody(app, { channel: 'production', bundleSha256: 'd'.repeat(64) }))
+    const body = (await response.json()) as RegisterBinaryResponse
+    expect(body.binary).toMatchObject({ channel: 'production', bundleSha256: 'd'.repeat(64) })
+    expect((await unregister(app)).status).toBe(200)
+    const rows = await auditFor('binary.unregistered', `${app}/ios/${FRAMEWORK}`)
+    expect(rows[0]?.detail).toMatchObject({ channels: ['production', 'staging'] })
+  })
+
+  it('treats a channel row left by a hand-deleted binaries row as stale', async () => {
+    const app = freshApp()
+    await register(registerBody(app, { channel: 'production', commit: 'a'.repeat(40) }))
+    await env.DB.prepare('DELETE FROM binaries WHERE app_id = ?').bind(app).run()
+    await publish({ appId: app })
+    await launch({ appId: app }, { binaryVersion: VERSION, statementSeq: 1 })
+    const again = await register(registerBody(app, { channel: 'production', bundleSha256: 'e'.repeat(64) }))
+    expect(again.status).toBe(201)
+    expect(((await again.json()) as RegisterBinaryResponse).binary.bundleSha256).toBe('e'.repeat(64))
+    const left = await env.DB.prepare('SELECT bundle_sha256 FROM binary_channels WHERE app_id = ?')
+      .bind(app)
+      .all<{ bundle_sha256: string }>()
+    expect(left.results.map((r) => r.bundle_sha256)).toEqual(['e'.repeat(64)])
+  })
+
+  it('keeps every channel when registrations commit in another order than their clocks', async () => {
+    const app = freshApp()
+    const at = (seconds: number) => ({ at: new Date(Date.UTC(2031, 0, 1, 0, 0, seconds)) })
+    // Staging commits first with the later clock, as two Workers whose clocks differ would; then a third channel.
+    expect((await dash('POST', '/v1/dash/binaries', registerBody(app, { channel: 'staging' }), at(5))).status).toBe(201)
+    expect((await dash('POST', '/v1/dash/binaries', registerBody(app, { channel: 'production' }), at(0))).status).toBe(
+      201,
+    )
+    expect((await dash('POST', '/v1/dash/binaries', registerBody(app, { channel: 'beta' }), at(10))).status).toBe(201)
+    const rows = await env.DB.prepare(
+      'SELECT channel, registered_at FROM binary_channels WHERE app_id = ? ORDER BY channel',
+    )
+      .bind(app)
+      .all<{ channel: string; registered_at: string }>()
+    expect(rows.results.map((r) => r.channel)).toEqual(['beta', 'production', 'staging'])
+    // The clocks were honoured: production's row is older than the build's own registration time.
+    expect(rows.results[1]?.registered_at).toBe('2031-01-01T00:00:00.000Z')
+    expect(
+      (await listOf(app, 'channel=production')).find((b) => b.binaryVersion === VERSION)?.registeredAt,
+    ).not.toBeNull()
+  })
+
+  it('refuses a channel whose artifact differs in signed answers, bytecode version or framework', async () => {
+    const app = freshApp()
+    expect((await register(registerBody(app, { channel: 'staging' }))).status).toBe(201)
+    for (const other of [{ signedAnswers: true }, { bytecodeVersion: 97 }, { framework: 'react-native' as const }]) {
+      const response = await register(registerBody(app, { channel: 'production', ...other }))
+      expect(response.status).toBe(409)
+      expect(await response.json()).toMatchObject({ error: 'binary_conflict' })
+    }
+    const rows = await env.DB.prepare('SELECT channel FROM binary_channels WHERE app_id = ?')
+      .bind(app)
+      .all<{ channel: string }>()
+    expect(rows.results.map((r) => r.channel)).toEqual(['staging'])
+    expect(await auditFor('binary.registered', `${app}/ios/${FRAMEWORK}`)).toHaveLength(1)
+    // The same facts register.
+    expect((await register(registerBody(app, { channel: 'production' }))).status).toBe(201)
+  })
+
+  it('keeps a row an older console Worker registered after the migration: gets its release, and a conflict is refused', async () => {
+    const app = freshApp()
+    await register(registerBody(app, { channel: 'staging' }))
+    // What a Worker built before 0019 leaves: only the `binaries` columns.
+    await env.DB.prepare('DELETE FROM binary_channels WHERE app_id = ?').bind(app).run()
+    const id = (await publish({ appId: app, channel: 'staging' })).id
+    expect((await listOf(app, 'channel=staging')).find((b) => b.binaryVersion === VERSION)?.getsNow).toBe(id)
+    expect((await listOf(app, 'channel=production')).find((b) => b.binaryVersion === VERSION)?.getsNow).toBeNull()
+    const conflict = await register(registerBody(app, { channel: 'staging', bundleSha256: 'd'.repeat(64) }))
+    expect(conflict.status).toBe(409)
+  })
+
+  it('dates the floor at the registration, not at a launch that came after it', async () => {
+    const app = freshApp()
+    const staging = (await (
+      await register(registerBody(app, { channel: 'staging', signedAnswers: false }))
+    ).json()) as RegisterBinaryResponse
+    // Let the clock move past the registration, so the launch has a later time.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await launch({ appId: app }, { binaryVersion: VERSION, statementSeq: 1 })
+    const launchedAt = (await binaryRow(app))?.first_seen
+    expect(launchedAt).not.toBe(staging.floorAt)
+    const production = (await (
+      await register(registerBody(app, { channel: 'production', signedAnswers: true }))
+    ).json()) as RegisterBinaryResponse
+    expect(production).toMatchObject({ floorSet: false, minSeq: staging.minSeq, floorAt: staging.floorAt })
+    expect(production.floorAt).not.toBe(launchedAt)
+  })
+
+  it('dates the floor of a launched-only row at the launch and reports it as not new', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    await launch({ appId: app }, { binaryVersion: VERSION, statementSeq: 1 })
+    const launchedAt = (await binaryRow(app))?.first_seen
+    const body = (await (await register(registerBody(app))).json()) as RegisterBinaryResponse
+    expect(body).toMatchObject({ floorSet: false, floorAt: launchedAt })
+  })
+
+  it('removes every channel of a build that is unregistered', async () => {
+    const app = freshApp()
+    await register(registerBody(app, { channel: 'staging' }))
+    await register(registerBody(app, { channel: 'production' }))
+    expect((await unregister(app)).status).toBe(200)
+    const left = await env.DB.prepare('SELECT COUNT(*) AS n FROM binary_channels WHERE app_id = ?')
+      .bind(app)
+      .first<{ n: number }>()
+    expect(left?.n).toBe(0)
+    expect((await register(registerBody(app, { channel: 'production' }))).status).toBe(201)
   })
 
   it('fills in the facts of a launched row and keeps launched, first_seen and min_seq', async () => {

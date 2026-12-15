@@ -1614,6 +1614,29 @@ describe('registered builds', () => {
       expect(r.stdout).toContain('    note: devices first reported 2.4.0/46')
     })
 
+    test('names a launched version once when it is registered for two channels', async () => {
+      const world = await makeWorld({ repo: true })
+      const later = launched({ binaryVersion: '2.4.0/46', firstSeen: '2026-12-12T08:00:00Z' })
+      world.frameworks = both([
+        entryOf([version(), later, { ...later, channel: 'staging', firstSeen: '2026-12-13T08:00:00Z' }]),
+      ])
+      const r = await run(world, ['doctor', '--platform', 'ios'])
+      expect(r.stdout.split('devices first reported 2.4.0/46').length - 1).toBe(1)
+    })
+
+    test('shows the guard result on the asked channel only when a version is registered for two', async () => {
+      const world = await makeWorld({ repo: true })
+      const first = await head(world.dir)
+      world.frameworks = both([entryOf([version({ commit: first }), version({ channel: 'staging', commit: first })])])
+      const r = await run(world, ['doctor', '--platform', 'ios', '--channel', 'production'])
+      expect(r.lines).toContain(
+        `    build 2.4.0/45: registered 11 Dec, channel production, not launched yet; ancestry check: HEAD contains commit ${first.slice(0, 7)}`,
+      )
+      expect(r.lines).toContain(
+        '    build 2.4.0/45: registered 11 Dec, channel staging, not launched yet; ancestry check: not guarded',
+      )
+    })
+
     test('never refuses, even when HEAD does not contain the commit', async () => {
       const world = await makeWorld({ repo: true })
       world.frameworks = both([entryOf([version({ commit: 'a'.repeat(40) })])])
@@ -1686,6 +1709,22 @@ describe('registered builds', () => {
           binaryVersions: ['2.5.0/50'],
         },
       ])
+    })
+
+    test('lists a version once when it is registered for several channels', async () => {
+      const world = await makeWorld()
+      world.frameworks = both([
+        entryOf([launched()]),
+        entryOf(
+          [
+            version({ binaryVersion: '2.5.0/50', channel: 'production' }),
+            version({ binaryVersion: '2.5.0/50', channel: 'staging' }),
+          ],
+          idOf('9c0e'),
+        ),
+      ])
+      const json = JSON.parse((await check(world, '--json', '--platform', 'ios')).stdout)
+      expect(json.platforms[0].otherFrameworkIds[0].binaryVersions).toEqual(['2.5.0/50'])
     })
 
     test('prints at most five ids per platform, then "and N more"', async () => {

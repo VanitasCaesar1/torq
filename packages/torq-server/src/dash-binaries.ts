@@ -74,11 +74,56 @@ export async function registerBinary(
         req.commit,
         registrationId,
       ),
+    // When this request filled in the row (a new row, or a launched one that had no registration), any channel row
+    // already there is left by an earlier registration whose `binaries` row was deleted by hand. It must not stand in
+    // for this one. This keys on the request's token, not on time, so registrations that commit out of clock order
+    // keep their rows.
+    db
+      .prepare(
+        `DELETE FROM binary_channels WHERE ${BINARY_KEY}
+           AND EXISTS (SELECT 1 FROM binaries WHERE ${BINARY_KEY} AND registration_id = ?)`,
+      )
+      .bind(...key, ...key, registrationId),
+    // A console Worker built from main before 0019 that ran after the migration wrote only `registered_channel`. Copy it here.
+    db
+      .prepare(
+        `INSERT INTO binary_channels (app_id, platform, framework_id, binary_version, channel, bundle_sha256,
+           registered_at, registered_commit, registration_id)
+         SELECT app_id, platform, framework_id, binary_version, registered_channel, bundle_sha256, registered_at,
+           registered_commit, COALESCE(registration_id, '')
+         FROM binaries WHERE ${BINARY_KEY} AND registered_channel IS NOT NULL AND bundle_sha256 IS NOT NULL
+           AND registered_at IS NOT NULL
+         ON CONFLICT DO NOTHING`,
+      )
+      .bind(...key),
+    // One row per channel, so two variants of a version (staging and production) each register. A channel that is
+    // already there keeps its row. The build's signed answers, bytecode version and framework are the first
+    // registration's and are not stored per channel, so a later channel is recorded only when its artifact agrees.
+    db
+      .prepare(
+        `INSERT INTO binary_channels (app_id, platform, framework_id, binary_version, channel, bundle_sha256,
+           registered_at, registered_commit, registration_id)
+         SELECT app_id, platform, framework_id, binary_version, ?, ?, ?, ?, ? FROM binaries WHERE ${BINARY_KEY}
+           AND (registration_id = ? OR (signed_answers = ? AND bytecode_version IS ? AND framework = ?))
+         ON CONFLICT DO NOTHING`,
+      )
+      .bind(
+        req.channel,
+        req.bundleSha256,
+        at,
+        req.commit,
+        registrationId,
+        ...key,
+        registrationId,
+        req.signedAnswers ? 1 : 0,
+        req.bytecodeVersion,
+        req.framework,
+      ),
     db
       .prepare(
         `${AUDIT_INSERT} SELECT ?, ?, 'binary.registered', ?,
            json_object('binaryVersion', ?, 'frameworkId', ?, 'bundleSha256', ?, 'channel', ?, 'commit', ?)
-         WHERE EXISTS (SELECT 1 FROM binaries WHERE ${BINARY_KEY} AND registration_id = ?)`,
+         WHERE EXISTS (SELECT 1 FROM binary_channels WHERE ${BINARY_KEY} AND channel = ? AND registration_id = ?)`,
       )
       .bind(
         at,
@@ -90,16 +135,28 @@ export async function registerBinary(
         req.channel,
         req.commit,
         ...key,
+        req.channel,
         registrationId,
       ),
   ])
 
   const row = await readBinary(db, key, req.channel)
   if (!row) throw new HttpError('internal', 'the registered build could not be read back')
-  if (row.bundle_sha256 !== req.bundleSha256) {
+  const registered = await db
+    .prepare(`SELECT bundle_sha256, registration_id FROM binary_channels WHERE ${BINARY_KEY} AND channel = ?`)
+    .bind(...key, req.channel)
+    .first<{ bundle_sha256: string; registration_id: string }>()
+  if (!registered) {
+    // The row exists, so the channel was refused: its artifact differs from the build's first registration.
     throw new HttpError(
       'binary_conflict',
-      `${req.binaryVersion} is already registered with framework id ${req.frameworkId.slice(0, 4)}… and another embedded bundle`,
+      `${req.binaryVersion} is already registered with framework id ${req.frameworkId.slice(0, 4)}… and other build facts (signed answers, Hermes bytecode version or framework), so channel ${req.channel} cannot be added`,
+    )
+  }
+  if (registered.bundle_sha256 !== req.bundleSha256) {
+    throw new HttpError(
+      'binary_conflict',
+      `${req.binaryVersion} is already registered on channel ${req.channel} with framework id ${req.frameworkId.slice(0, 4)}… and another embedded bundle`,
     )
   }
   const others = await db
@@ -108,11 +165,20 @@ export async function registerBinary(
     )
     .bind(req.appId, req.platform, req.binaryVersion, req.frameworkId)
     .all<{ framework_id: string; launched: number }>()
-  const created = row.registration_id === registrationId
+  const created = registered.registration_id === registrationId
+  // The floor is taken when the build's row is inserted. A later channel, or a registration over a launched row, keeps
+  // the one the row had, so the CLI must not call it new.
+  const build = await db
+    .prepare(`SELECT first_seen, registered_at, registration_id, launched FROM binaries WHERE ${BINARY_KEY}`)
+    .bind(...key)
+    .first<{ first_seen: string; registered_at: string | null; registration_id: string | null; launched: number }>()
+  const floorSet = build !== null && build.registration_id === registrationId && build.launched === 0
   const body: RegisterBinaryResponse = {
     binary: toDashBinary(row),
     minSeq: row.min_seq,
     alreadyRegistered: !created,
+    floorSet,
+    floorAt: floorTakenAt(build, at),
     sameVersion: others.results.map((r) => ({
       frameworkId: r.framework_id,
       source: r.launched === 1 ? 'reported' : 'registered',
@@ -133,13 +199,19 @@ export async function unregisterBinary({ env, request, url, principal }: DashCon
     requireQuery(url, 'binaryVersion'),
   ]
   const at = requestNow(env, request).toISOString()
-  const [, removed] = await env.DB.batch([
+  const [, , removed] = await env.DB.batch([
     env.DB.prepare(
       `${AUDIT_INSERT} SELECT ?, ?, 'binary.unregistered', app_id || '/' || platform || '/' || framework_id,
          json_object('binaryVersion', binary_version, 'frameworkId', framework_id, 'bundleSha256', bundle_sha256,
-           'channel', registered_channel, 'commit', registered_commit)
+           'channel', registered_channel, 'commit', registered_commit,
+           'channels', json((SELECT json_group_array(channel) FROM (SELECT channel FROM binary_channels
+             WHERE ${BINARY_KEY} ORDER BY channel))))
        FROM binaries WHERE ${BINARY_KEY} AND launched = 0`,
-    ).bind(at, actorOf(principal), ...key),
+    ).bind(at, actorOf(principal), ...key, ...key),
+    env.DB.prepare(
+      `DELETE FROM binary_channels WHERE ${BINARY_KEY}
+         AND EXISTS (SELECT 1 FROM binaries WHERE ${BINARY_KEY} AND launched = 0)`,
+    ).bind(...key, ...key),
     env.DB.prepare(`DELETE FROM binaries WHERE ${BINARY_KEY} AND launched = 0`).bind(...key),
   ])
   if (removed?.meta.changes === 1) return json({ ok: true })
@@ -153,4 +225,10 @@ export async function unregisterBinary({ env, request, url, principal }: DashCon
     )
   }
   throw new HttpError('not_found', 'no such binary')
+}
+
+/** When the row's `min_seq` was taken: the earlier of its registration and its first launch. A launch moves `first_seen` only. */
+function floorTakenAt(build: { first_seen: string; registered_at: string | null } | null, fallback: string): string {
+  if (build === null) return fallback
+  return build.registered_at !== null && build.registered_at < build.first_seen ? build.registered_at : build.first_seen
 }

@@ -504,6 +504,10 @@ registered on https://console.example.com
   floor: releases published after seq 812 (now) reach this build from its first launch
 ```
 
+For a later channel of a build, or a registration over a launched row, the floor is the row's old one and the last line
+says so: `floor: seq 812, taken 2026-12-01 when the build was first registered or launched; releases published on
+production since then reach this build from its first launch`.
+
 `--json` prints one object on stdout; progress (`Building ios`) goes to stderr, as `--check` does
 (`publish.ts:370`):
 
@@ -538,6 +542,15 @@ ALTER TABLE binaries ADD COLUMN registered_channel TEXT; -- the config block's c
 ALTER TABLE binaries ADD COLUMN registered_commit TEXT;  -- git HEAD of the proof checkout; NULL outside git (D14)
 ALTER TABLE binaries ADD COLUMN registration_id TEXT;    -- random per register request, to tell two requests apart
 ```
+
+Migration 0019 adds `binary_channels(app_id, platform, framework_id, binary_version, channel, bundle_sha256,
+registered_at, registered_commit, registration_id)`, keyed by those five, because one version can have several
+variants that differ only by channel (staging and production schemes, a free and a paid edition). The `binaries`
+columns above keep the first registration's facts, so a Worker built before 0019 reads them unchanged. The migration copies every
+registered row into the new table. A later channel adds a row there and leaves `min_seq` alone: the floor of a build is
+the moment its first registration was made. A later variant therefore is offered the releases published on its channel
+between the two registrations on its first launch, and the ancestry guard never checked them against its commit. One
+floor is a choice: a launch does carry a channel, but the build's row, and the `getsNow` of a launched build, stay one.
 
 The table then has 16 columns: the 7 it has today and these 9. The existing columns keep `NOT NULL` and their 0.4
 meaning on every launched row:
@@ -615,13 +628,15 @@ states the result.
 { appId, platform, frameworkId, binaryVersion, framework, engine, bytecodeVersion, bundleSha256, signedAnswers,
   channel, commit /* 40 hex, or null */ }
 // RegisterBinaryResponse
-{ binary: DashBinary, minSeq: number, alreadyRegistered: boolean,
+{ binary: DashBinary, minSeq: number, alreadyRegistered: boolean, floorSet: boolean, floorAt: string,
   sameVersion: { frameworkId: string; source: 'reported' | 'registered' }[] }
 ```
 
 `binary` is the row as the list returns it. Its `getsNow` is worked out for the registered channel: the release this
 build's devices will be offered on their first launch, or null when there is none yet. `minSeq` is the row's floor, the
-one recorded now or, when the build was already known, the one it had. `binary.firstSeen` is null unless the build has
+one recorded now or, when the build was already known, the one it had. `floorSet` is true only when this request
+inserted the row and so took the floor; `floorAt` is when the row's floor was taken: the earlier of its first registration and its first
+launch, since a launch moves `first_seen` and leaves `min_seq`. The JSON of `torq binaries register` carries both, `null` when nothing was registered. The CLI uses them to say so for a later channel instead of printing `(now)`. `binary.firstSeen` is null unless the build has
 launched.
 
 The route reads the body with `readObject` (`dash-team.ts:23`) and passes it to `parseRegisterBinary`, a new
@@ -639,42 +654,68 @@ makes a random `registration_id` for each request with `randomToken` (`encoding.
 token that every later statement in their batch checks (`experiments.ts:1-5`, `:317-320`). The audit statement uses
 `AUDIT_INSERT` (`releases.ts:268`) and `actorOf` (`permissions.ts:90`).
 
-1.  The batch has two statements. The first inserts the row with `min_seq = COALESCE(MAX(seq), 0)`, `first_seen` and
-    `registered_at` set to now, `launched = 0`, the registration facts and the `registration_id`. On a conflict with an
-    existing row it sets only the registration facts and the `registration_id`, and only `WHERE bundle_sha256 IS NULL`:
-    a launched row gains them and keeps `launched`, `first_seen`, `min_seq` and `signed_answers`, so registering late
-    never moves a floor; a row already registered is not touched. The second inserts the `binary.registered` audit row
-    (`target` `<appId>/<platform>/<frameworkId>`; detail with the version, framework id, bundle hash, channel and
-    commit) only `WHERE EXISTS` a row with this request's `registration_id`.
-2.  Read the row back by primary key, with the other framework ids for this app, platform and version (`sameVersion`):
-    *   `bundle_sha256` differs from the request's: 409 `binary_conflict` ("2.4.0/45 is already registered with
+1.  The batch has five statements, in this order.
+    1.  The first inserts the row with `min_seq = COALESCE(MAX(seq), 0)`, `first_seen` and
+        `registered_at` set to now, `launched = 0`, the registration facts and the `registration_id`. On a conflict with an
+        existing row it sets only the registration facts and the `registration_id`, and only `WHERE bundle_sha256 IS NULL`:
+        a launched row gains them and keeps `launched`, `first_seen`, `min_seq` and `signed_answers`, so registering late
+        never moves a floor; a row already registered is not touched.
+    2.  The second deletes this build's `binary_channels` rows when this request filled in the `binaries` row
+        (`WHERE EXISTS` a row with this request's `registration_id`): the rows already there are left by a `binaries` row
+        someone deleted by hand and a launch recreated, and must not stand in for this registration. It keys on the
+        request's token, not on time, because two registrations can commit in another order than their clocks.
+    3.  The third copies `binaries.registered_channel` into `binary_channels` when it is missing, which is what a console
+        Worker built before 0019 leaves when it runs after the migration.
+    4.  The fourth inserts the request's channel into `binary_channels` (migration 0019: one row per build and channel,
+        with that registration's bundle hash, commit, time and `registration_id`), `ON CONFLICT DO NOTHING`, only when
+        this request filled in the row or its signed answers, bytecode version and framework equal the row's (they are
+        stored once per build, so a channel whose artifact differs is not recorded, and the read below answers 409
+        `binary_conflict`). So a second variant of one version (staging and production, a free and a paid edition)
+        registers beside the first and keeps the build's floor.
+    5.  The fifth inserts the `binary.registered` audit row (`target` `<appId>/<platform>/<frameworkId>`; detail with
+        the version, framework id, bundle hash, channel and commit) only `WHERE EXISTS` a `binary_channels` row with this
+        request's `registration_id`.
+2.  Read the channel's row back by primary key, with the other framework ids for this app, platform and version
+    (`sameVersion`):
+    *   No channel row: the build's signed answers, bytecode version or framework differ from the request's: 409
+        `binary_conflict`.
+    *   The channel's `bundle_sha256` differs from the request's: 409 `binary_conflict` ("2.4.0/45 is already registered with
         framework id 9c0e… and another embedded bundle"), whether that registration came earlier or concurrently.
-    *   `registration_id` is this request's: 201, `alreadyRegistered: false`. Two requests in the same millisecond still
+    *   The channel's `registration_id` is this request's: 201, `alreadyRegistered: false`. Two requests in the same millisecond still
         differ here, so only one gets 201 and one audit row.
-    *   The same `bundle_sha256` and another `registration_id`: 200, `alreadyRegistered: true`; nothing was written.
+    *   The same channel with the same `bundle_sha256` and another `registration_id`: 200, `alreadyRegistered: true`; nothing was written.
 
 **Console Worker, `DELETE /v1/dash/binaries?appId&platform&frameworkId&binaryVersion`** (`release.upload`). Deletes
-the row only `WHERE launched = 0`, with a `binary.unregistered` audit row in the same batch. A launched row gives 409
+the row and its `binary_channels` rows only `WHERE launched = 0`, with a `binary.unregistered` audit row in the same batch (its detail lists every removed channel in `channels`). A launched row gives 409
 `binary_reported`: "devices have launched this build; see Remove a wrong binary row"
 ([self-hosting-and-costs.mdx](../../apps/docs/content/docs/self-hosting-and-costs.mdx)). A missing row gives 404.
 
 **Console Worker, `GET /v1/dash/binaries`** (`read`) gains, per row, `source`, `registeredAt`, `framework`, `engine`,
-`bytecodeVersion`, `bundleSha256` and `channel` (the registered channel). Its `firstSeen` keeps its name and meaning
+`bytecodeVersion`, `bundleSha256` and `channel` (when the build is registered for the asked channel, that channel with its own bundle hash, time and registration; else the first registration's). Its `firstSeen` keeps its name and meaning
 and becomes `string | null`: null when `launched` is 0. The read still orders by `first_seen DESC`. `getsNow` keeps its
-subquery with one more condition: for a row not launched yet and registered for another channel it is null, because
+subquery with one more condition: for a row not launched yet and not registered (in `binary_channels`, or by `registered_channel` alone when it has no channel rows) for the asked channel it is null, because
 that build's devices never ask this channel. For every other row it is unchanged; for a row not launched yet on this
 channel it is the release its devices will be offered on first launch.
 
-With `group=framework` it returns one entry per framework id instead, for the CLI:
+Both reads join `binary_channels` only for a row whose `registered_at` is set, so channel rows left by a hand-deleted
+row show nothing until the next registration replaces them.
+
+With `group=framework` it returns one entry per framework id instead, for the CLI. A version registered for several
+channels appears once per channel (the query left-joins `binary_channels` and takes the channel, commit and time from
+that row; a version nobody registered appears once with nulls):
 
 ```sql
-SELECT framework_id, MIN(CASE WHEN launched = 1 THEN first_seen END) AS first_seen, MAX(launched) AS launched,
-       MIN(registered_at) AS registered_at, MAX(signed_answers) AS signed_answers,
-       json_group_array(json_object('binaryVersion', binary_version,
-         'firstSeen', CASE WHEN launched = 1 THEN first_seen END, 'registeredAt', registered_at,
-         'channel', registered_channel, 'commit', registered_commit)) AS versions
-FROM binaries WHERE app_id = ? AND platform = ? GROUP BY framework_id
-ORDER BY MIN(first_seen) DESC, framework_id
+SELECT b.framework_id, MIN(CASE WHEN b.launched = 1 THEN b.first_seen END) AS first_seen, MAX(b.launched) AS launched,
+       MIN(b.registered_at) AS registered_at, MAX(b.signed_answers) AS signed_answers,
+       json_group_array(json_object('binaryVersion', b.binary_version,
+         'firstSeen', CASE WHEN b.launched = 1 THEN b.first_seen END,
+         'registeredAt', IIF(c.channel IS NULL, b.registered_at, c.registered_at),
+         'channel', COALESCE(c.channel, b.registered_channel),
+         'commit', IIF(c.channel IS NULL, b.registered_commit, c.registered_commit))) AS versions
+FROM binaries b LEFT JOIN binary_channels c ON c.app_id = b.app_id AND c.platform = b.platform
+  AND c.framework_id = b.framework_id AND c.binary_version = b.binary_version AND b.registered_at IS NOT NULL
+WHERE b.app_id = ? AND b.platform = ? GROUP BY b.framework_id
+ORDER BY MIN(b.first_seen) DESC, b.framework_id
 ```
 
 ```ts
@@ -1611,7 +1652,7 @@ Commit subject `Console: show registered store builds`. Base: stacks on PR 2.
     | `binaryVersion` | `source` | `firstSeen` | `registeredAt` | `channel` | `getsNow` | Shows |
     |-----------------|----------|-------------|----------------|-----------|-----------|-------|
     | `2.4.0/45` | `registered` | null | `2026-12-11T09:00:00.000Z` | `production` | `v14`'s id | Not launched yet, Registered 11 Dec, gets v14 |
-    | `2.4.0/44` | `registered` | null | `2026-12-10T09:00:00.000Z` | `beta` | null | Not launched yet, Registered for beta |
+    | `2.4.0/44` | `registered` | null | `2026-12-10T09:00:00.000Z` | `beta` | null | Not launched yet, Not registered for this channel (first registered for beta) |
     | `2.3.1/42` | `reported` | `2026-12-08T09:00:00.000Z` | `2026-12-07T09:00:00.000Z` | `production` | null | first launch time, muted Registered |
     | `2.3.0/41` (framework id `'5d27'.padEnd(64, '0')`) | `reported` | `2026-11-20T09:00:00.000Z` | null | null | null | first launch time, The store build |
 

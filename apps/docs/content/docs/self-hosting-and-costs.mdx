@@ -152,8 +152,10 @@ The server records each binary version the first time a device reports it (`bina
 
 ```sh
 bunx wrangler@4.170.0 d1 execute torq --remote --command \
-  "DELETE FROM binaries WHERE app_id = 'fieldnotes' AND platform = 'ios' AND binary_version = '1.2.0/45'"
+  "DELETE FROM binary_channels WHERE app_id = 'fieldnotes' AND platform = 'ios' AND binary_version = '1.2.0/45'; DELETE FROM binaries WHERE app_id = 'fieldnotes' AND platform = 'ios' AND binary_version = '1.2.0/45'"
 ```
+
+The first statement removes the build's registered channels (the table is new in 0.5; on an older database, run only the second).
 
 The next launch of that version records it again.
 
