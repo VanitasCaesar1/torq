@@ -23,8 +23,8 @@ last good bundle when an update fails in its first 5 seconds.
   framework-neutral TypeScript), with its native tests and vectors. Private. Edit shared device code here, then run
   `bun run sync-core`: the published packages hold generated copies, and CI fails when one differs.
 - `packages/nitro-ui-torq`: the Swift and Kotlin native module and `<TorqProvider>`. Published as `nitro-ui-torq`.
-- `packages/react-native-torq`: the Nitro module spec and the JavaScript (`<TorqProvider>`, error capture, the runtime)
-  for React Native apps. Published as `react-native-torq`. Its `src/core` is a generated copy of the core; `bun run
+- `packages/react-native-torq`: the Nitro module spec, the Android module and the JavaScript (`<TorqProvider>`, error
+  capture, the runtime) for React Native apps. Published as `react-native-torq`. Its `src/core` is a generated copy of the core; `bun run
   build` writes `scripts/` (the identity-resource writer) from `torq-rn-fingerprint`, and `bun run specs` regenerates
   `nitrogen/generated`.
 - `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
@@ -44,6 +44,7 @@ bun run sync-core --check                                    # the SDKs' copies 
 swift test --package-path packages/torq-native-core/tests/swift # iOS native store and verification
 (cd packages/torq-native-core/tests/kotlin && ./gradlew test) # Android native store and verification
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)   # Android load hook
+(cd packages/react-native-torq/tests/kotlin && ./gradlew test) # React Native Android: launch gate and rollback decisions
 bun run smoke:pack                                           # pack both packages and install them into a fresh app
 bun run smoke:pack -- --native ios                           # also a Release build of that app (or android); after changes to nitro-ui-torq's or the core's ios and android folders
 bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
