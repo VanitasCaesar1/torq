@@ -125,12 +125,19 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`assertion failed: ${message}`)
 }
 
-// --work is wiped before each run, so refuse a folder that is not empty and not an earlier run of this script.
-if (existsSync(WORK) && (await readdir(WORK)).length > 0 && !existsSync(LOGS)) {
-  throw new Error(`${WORK} is not empty and is not an earlier pack-smoke folder; pass an empty or new --work`)
+// --work is wiped before each run, so refuse a folder that is not empty and does not hold this script's marker file.
+// The default folder made by an earlier version has no marker, so it is accepted once when it has a `logs/` folder.
+const MARKER = join(WORK, '.torq-pack-smoke')
+const isDefaultWork = values.work === undefined
+if (existsSync(WORK) && (await readdir(WORK)).length > 0 && !existsSync(MARKER)) {
+  if (!(isDefaultWork && existsSync(LOGS)))
+    throw new Error(
+      `${WORK} is not empty and has no .torq-pack-smoke marker, so it is not a pack-smoke folder. Delete it or pass an empty or new --work`,
+    )
 }
 await rm(WORK, { recursive: true, force: true })
 await mkdir(LOGS, { recursive: true })
+await writeFile(MARKER, 'Made by scripts/pack-smoke.ts. The script deletes this folder at the start of each run.\n')
 
 if (!values['no-pack']) await sh('pack the packages', ['bun', join(REPO, 'scripts/pack.ts'), '--out', PACKS])
 const tarballs = (await readdir(PACKS)).filter((f) => f.endsWith('.tgz'))
