@@ -1,4 +1,5 @@
 import { cp, mkdir, rm } from 'node:fs/promises'
+import { buildExpoConfigLoader } from 'torq-rn-fingerprint/build-loader'
 
 const pkg = (await Bun.file(new URL('./package.json', import.meta.url)).json()) as { version: string }
 
@@ -12,7 +13,9 @@ for (const file of ['worker.js', 'console.js']) {
 
 await rm('dist/server', { recursive: true, force: true })
 
-// bin.js carries torq-protocol; split-child.js and pin-child.js run in separate `bun` processes.
+// bin.js carries torq-protocol and the React Native fingerprint, with `@expo/fingerprint` bundled, so the published CLI
+// has no runtime dependencies. The library runs its config loader as `node ExpoConfigLoader.js` beside bin.js, which is
+// built below. split-child.js and pin-child.js run in separate `bun` processes.
 const result = await Bun.build({
   entrypoints: ['src/bin.ts', 'src/bundle/split-child.ts', 'src/bundle/pin-child.ts'],
   outdir: 'dist',
@@ -26,6 +29,8 @@ if (!result.success) {
   process.exit(1)
 }
 
+await buildExpoConfigLoader('dist')
+
 await mkdir('dist/server', { recursive: true })
 await cp('../torq-server/dist/worker.js', 'dist/server/worker.js')
 await cp('../torq-server/dist/console.js', 'dist/server/console.js')
@@ -36,4 +41,4 @@ const bin = Bun.file('dist/bin.js')
 const text = await bin.text()
 if (!text.startsWith('#!')) await Bun.write('dist/bin.js', `#!/usr/bin/env bun\n${text}`)
 await Bun.$`chmod +x dist/bin.js`
-console.log('built dist/bin.js, dist/split-child.js, dist/pin-child.js, dist/server/')
+console.log('built dist/bin.js, dist/split-child.js, dist/pin-child.js, dist/ExpoConfigLoader.js, dist/server/')

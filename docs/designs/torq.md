@@ -67,7 +67,8 @@ Terms used throughout:
 *   **Framework id**: NitroUI release builds compile React and NitroUI's own
     JavaScript to native code with Static Hermes (Hermes's ahead-of-time
     compiler). The SHA-256 of that compiled JavaScript is the framework id. The
-    binary exposes it at runtime as `globalThis.__nitroUIFramework.id`.
+    binary exposes it at runtime as `globalThis.__nitroUIFramework.id`. For
+    React Native, the fingerprint (react-native.md).
 *   **App bytecode**: the app's own JavaScript, compiled by `hermesc` to Hermes
     bytecode (`main.hbc` on iOS; the asset `main.js` on Android, which holds
     bytecode despite its name). An update replaces only this file.
@@ -261,7 +262,8 @@ Amended by [react-native.md](react-native.md): for `react-native`, the framework
 
 An update can run on a binary only if all of these hold:
 
-1.  **Same framework id.** The id is the SHA-256 of the framework code NitroUI's
+1.  **Same framework id.** For `react-native`, the framework id is the
+    fingerprint (react-native.md). For NitroUI, the id is the SHA-256 of the framework code NitroUI's
     `splitStaticFramework` builds: the React and NitroUI packages
     (`react`, `nitro-ui-core`, `-navigation`, `-renderer`, `-runtime`), tree-shaken
     to what the app's entry reaches, with each module's path relative to the
@@ -2105,7 +2107,9 @@ Amended by [react-native.md](react-native.md): adopted for React Native through 
 *   **Pros**: catches a changed native method with an unchanged class name.
 *   **Cons**: both sides must list every member of every class identically.
 *   **Reason for Rejection**: framework id plus class presence covers NitroUI
-    upgrades and added native modules.
+    upgrades and added native modules. Rejected for NitroUI, and adopted for
+    React Native through `@expo/fingerprint` (react-native.md), where no
+    framework code exists to hash.
 
 ### Alternative H: A developer-declared runtime version string
 

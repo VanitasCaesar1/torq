@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Context } from './context'
 import { CliError } from './errors'
@@ -16,6 +16,23 @@ export interface TorqConfig {
   signedAnswers?: boolean
   /** The `seq` of the last statement this app signed, or 0 before the first. It goes into the native config. */
   minStatementSeq?: number
+  /** `react-native` for a React Native app; missing means NitroUI. */
+  framework?: Framework
+  /** Folded into a React Native app's fingerprint for native inputs no file in the checkout shows. */
+  nativeSalt?: string
+  /** What differs from the template defaults when the app bundles its JavaScript another way (React Native only). */
+  bundle?: { ios?: BundleSettings; android?: BundleSettings }
+  /** Lines of `<keyId>:<base64 SPKI DER>`, the primary key first. `torq init` writes them for Expo apps. */
+  publicKeys?: string[]
+}
+
+export type Framework = 'nitro-ui' | 'react-native'
+
+export interface BundleSettings {
+  entryFile?: string
+  config?: string
+  extraArgs?: string[]
+  hermesFlags?: string[]
 }
 
 export type DeployTarget = 'cloudflare' | 'docker'
@@ -32,15 +49,55 @@ const SLUG = /^[a-z0-9-]{1,64}$/
 /** The largest `seq` a statement can carry: it has to fit Android's integer meta-data. */
 export const MAX_STATEMENT_SEQ = 2 ** 31 - 1
 
-/** The nearest folder at or above `cwd` that holds `app.json`. */
+function readJsonFile(path: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function dependsOn(pkg: Record<string, unknown> | null, name: string): boolean {
+  if (pkg === null) return false
+  return ['dependencies', 'devDependencies', 'peerDependencies'].some((field) => {
+    const group = pkg[field]
+    return group !== null && typeof group === 'object' && name in (group as Record<string, unknown>)
+  })
+}
+
+/**
+ * The nearest folder at or above `cwd` that holds `torq.json`, `app.json`, or a `package.json` that depends on
+ * `react-native`. In each folder they are checked in that order.
+ */
 export function findAppRoot(cwd: string): string {
   let dir = cwd
   for (;;) {
-    if (existsSync(join(dir, 'app.json'))) return dir
+    if (existsSync(join(dir, 'torq.json')) || existsSync(join(dir, 'app.json'))) return dir
+    const pkg = join(dir, 'package.json')
+    if (existsSync(pkg) && dependsOn(readJsonFile(pkg), 'react-native')) return dir
     const parent = dirname(dir)
-    if (parent === dir) throw new CliError('no app.json found in this folder or any folder above it')
+    if (parent === dir) {
+      throw new CliError(
+        'no torq.json, app.json or package.json that depends on react-native found in this folder or any folder above it',
+      )
+    }
     dir = parent
   }
+}
+
+/**
+ * The framework of the app at `root`: `torq.json`'s `framework` when it names one, else React Native when
+ * `package.json` depends on `react-native`, else NitroUI. `expo` is true when `package.json` depends on `expo`.
+ */
+export function detectFramework(root: string): { framework: Framework; expo: boolean } {
+  const pkg = readJsonFile(join(root, 'package.json'))
+  const expo = dependsOn(pkg, 'expo')
+  const declared = readJsonFile(torqJsonPath(root))?.framework
+  if (declared === 'react-native' || declared === 'nitro-ui') return { framework: declared, expo }
+  return { framework: dependsOn(pkg, 'react-native') ? 'react-native' : 'nitro-ui', expo }
 }
 
 export async function readAppJson(root: string): Promise<AppJson> {
@@ -64,6 +121,7 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   if (!(await file.exists())) throw new CliError('torq.json not found. Run `torq init` first')
   const raw = (await file.json()) as Record<string, unknown>
   const { appId, channel, server, workerName, console: consoleUrl, target, signedAnswers, minStatementSeq } = raw
+  const { framework, nativeSalt, bundle, publicKeys } = raw
   if (typeof appId !== 'string' || !SLUG.test(appId)) throw new CliError('torq.json: appId must match [a-z0-9-]{1,64}')
   if (typeof channel !== 'string' || !SLUG.test(channel)) {
     throw new CliError('torq.json: channel must match [a-z0-9-]{1,64}')
@@ -88,6 +146,12 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   ) {
     throw new CliError('torq.json: minStatementSeq must be an integer from 0 to 2147483647')
   }
+  if (framework !== undefined && framework !== 'nitro-ui' && framework !== 'react-native') {
+    throw new CliError('torq.json: framework must be "nitro-ui" or "react-native"')
+  }
+  if (nativeSalt !== undefined && (typeof nativeSalt !== 'string' || nativeSalt === '')) {
+    throw new CliError('torq.json: nativeSalt must be a non-empty string')
+  }
   return {
     appId,
     channel,
@@ -97,7 +161,65 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
     ...(target ? { target } : {}),
     ...(signedAnswers !== undefined ? { signedAnswers } : {}),
     ...(minStatementSeq !== undefined ? { minStatementSeq } : {}),
+    ...(framework !== undefined ? { framework } : {}),
+    ...(nativeSalt !== undefined ? { nativeSalt } : {}),
+    ...(bundle !== undefined ? { bundle: parseBundle(bundle) } : {}),
+    ...(publicKeys !== undefined ? { publicKeys: parsePublicKeys(publicKeys) } : {}),
   }
+}
+
+const BUNDLE_KEYS = ['entryFile', 'config', 'extraArgs', 'hermesFlags']
+
+function parseBundleSettings(platform: string, value: unknown): BundleSettings {
+  const where = `torq.json: bundle.${platform}`
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CliError(`${where} must be an object`)
+  }
+  const settings = value as Record<string, unknown>
+  for (const key of Object.keys(settings)) {
+    if (!BUNDLE_KEYS.includes(key)) throw new CliError(`${where}: unknown setting "${key}"`)
+  }
+  for (const key of ['entryFile', 'config'] as const) {
+    if (settings[key] !== undefined && (typeof settings[key] !== 'string' || settings[key] === '')) {
+      throw new CliError(`${where}.${key} must be a non-empty string`)
+    }
+  }
+  for (const key of ['extraArgs', 'hermesFlags'] as const) {
+    const list = settings[key]
+    if (list !== undefined && (!Array.isArray(list) || list.some((item) => typeof item !== 'string'))) {
+      throw new CliError(`${where}.${key} must be a list of strings`)
+    }
+  }
+  return settings as BundleSettings
+}
+
+function parseBundle(value: unknown): NonNullable<TorqConfig['bundle']> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CliError('torq.json: bundle must be an object with ios and android settings')
+  }
+  const platforms = value as Record<string, unknown>
+  for (const key of Object.keys(platforms)) {
+    if (key !== 'ios' && key !== 'android') throw new CliError(`torq.json: bundle has unknown platform "${key}"`)
+  }
+  return {
+    ...(platforms.ios !== undefined ? { ios: parseBundleSettings('ios', platforms.ios) } : {}),
+    ...(platforms.android !== undefined ? { android: parseBundleSettings('android', platforms.android) } : {}),
+  }
+}
+
+/** A key line: the key id (8 hex characters) and the base64 of the SPKI DER, as `.torq/public-key.txt` holds them. */
+const PUBLIC_KEY_LINE = /^[0-9a-f]{8}:[A-Za-z0-9+/]+={0,2}$/
+
+function parsePublicKeys(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new CliError('torq.json: publicKeys must be a list of "<keyId>:<base64 SPKI DER>" lines')
+  }
+  for (const line of value) {
+    if (typeof line !== 'string' || !PUBLIC_KEY_LINE.test(line)) {
+      throw new CliError(`torq.json: publicKeys line ${JSON.stringify(line)} is not "<keyId>:<base64 SPKI DER>"`)
+    }
+  }
+  return value as string[]
 }
 
 export async function writeTorqConfig(root: string, config: TorqConfig): Promise<void> {

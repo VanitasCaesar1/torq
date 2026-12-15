@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "expo-59-cng",
+    "slug": "expo-59-cng",
+    "version": "1.0.0",
+    "ios": { "bundleIdentifier": "dev.example.expo59cng", "buildNumber": "1" },
+    "android": { "package": "dev.example.expo59cng", "versionCode": 1 },
+    "plugins": []
+  }
+}
