@@ -61,7 +61,8 @@ export interface LocalServer {
   sql?(statement: string): Promise<Record<string, unknown>[]>
   /**
    * Docker only: stops the process and starts it again on the same port and data folder. The Docker entry keeps its
-   * rate limits in memory, so this gives a section of the harness a clean count. `wrangler dev` does not enforce them.
+   * rate limits in memory, so this gives a section of the harness a clean count. `wrangler dev` enforces them too, in
+   * 60-second windows aligned to the wall clock, and has no restart: a section there waits for the next window instead.
    */
   restart?(): Promise<void>
 }
