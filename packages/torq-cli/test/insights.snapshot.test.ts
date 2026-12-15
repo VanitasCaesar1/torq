@@ -150,3 +150,104 @@ test('text output for both platforms keeps the platform header over the labelled
 test('--json output carries the label on every row, and the release summaries are as before', async () => {
   expect(await run(['--json', '--platform', 'ios', '--days', '14'], { ios: LABELLED_ROWS })).toMatchSnapshot()
 })
+
+// A release's error groups come from the console, so these runs have a torq.json with one. The map is the fixture
+// `torq symbolicate` is tested with: offset 3930 is src/cart.ts:7:37 and 4037 is bundler glue with no position.
+const FIXTURE = join(import.meta.dir, '../../torq-protocol/test/fixtures/symbolicate/composed.map.json')
+const mapGzip = Bun.gzipSync(await Bun.file(FIXTURE).text())
+const GROUP = { err: 0, firstDay: '2026-12-02', lastDay: '2026-12-03' }
+const GROUPS = [
+  { ...GROUP, key: [3930, 3978, 4093], top: 3930, sample: [3930, 3978, 4093, 434], reports: 214, failed: 41 },
+  {
+    ...GROUP,
+    key: [4037, 916],
+    top: 4037,
+    sample: [4037, 916],
+    reports: 30,
+    failed: 2,
+    err: 5,
+    firstDay: '2026-12-03',
+  },
+  { ...GROUP, key: [3978], top: 3978, sample: [3978], reports: 9, failed: 0 },
+  { ...GROUP, key: [434], top: 434, sample: [434], reports: 2, failed: 0 },
+]
+const STORED = {
+  bytes: mapGzip.length,
+  sha256: 'a'.repeat(64),
+  uploadedAt: '2026-12-02T10:00:00Z',
+  uploadedBy: 'admin',
+}
+
+let consoleRoot: string
+beforeAll(async () => {
+  consoleRoot = await makeApp()
+  await Bun.write(
+    join(consoleRoot, 'torq.json'),
+    JSON.stringify({
+      appId: 'myapp',
+      channel: 'production',
+      server: 'http://localhost:1',
+      console: 'http://localhost:2',
+      workerName: 'torq',
+    }),
+  )
+})
+afterAll(async () => {
+  const { rm } = await import('node:fs/promises')
+  await rm(consoleRoot, { recursive: true, force: true })
+})
+
+interface ConsoleAnswers {
+  schema?: number
+  groups?: typeof GROUPS
+  map?: boolean
+}
+
+/** Runs `torq insights --platform ios` against a console that answers as `answers` says. Returns stdout. */
+async function runErrors(argv: string[], answers: ConsoleAnswers = {}): Promise<string> {
+  const lines: string[] = []
+  const fetchAll = async (input: string | URL | Request): Promise<Response> => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url)
+    if (url.pathname === '/v1/health') return Response.json({ ok: true, schema: answers.schema ?? 16 })
+    if (url.pathname === '/v1/dash/releases/r2/errors') {
+      return Response.json({ groups: answers.groups ?? GROUPS, sourceMap: answers.map === false ? null : STORED })
+    }
+    if (url.pathname === '/v1/dash/releases/r2/source-map') return new Response(mapGzip)
+    return Response.json({ rows: IOS_ROWS })
+  }
+  const ctx = {
+    cwd: consoleRoot,
+    env: { TORQ_ADMIN_TOKEN: 'secret' },
+    out: (line: string) => lines.push(line),
+    fetch: fetchAll as unknown as typeof fetch,
+    readStdin: () => Promise.reject(new Error('no stdin expected')),
+    readSecret: () => Promise.reject(new Error('no prompt expected')),
+  }
+  await runInsights(ctx, parseCommand(['insights', '--platform', 'ios', ...argv]) as ParsedCommand, NOW)
+  return lines.join('\n')
+}
+
+test('top errors with a map', async () => {
+  expect(await runErrors(['--release', 'r2'])).toMatchSnapshot()
+})
+
+test('--errors lists every group with its symbolicated sample', async () => {
+  expect(await runErrors(['--release', 'r2', '--errors'])).toMatchSnapshot()
+})
+
+test('top errors without a map show offsets and how to store one', async () => {
+  expect(await runErrors(['--release', 'r2'], { map: false })).toMatchSnapshot()
+  expect(await runErrors(['--release', 'r2', '--errors'], { map: false })).toMatchSnapshot()
+})
+
+test('a release with no groups says so', async () => {
+  expect(await runErrors(['--release', 'r2'], { groups: [] })).toMatchSnapshot()
+})
+
+test('without console in torq.json, the numbers print and one line says why the errors are missing', async () => {
+  expect(await run(['--platform', 'ios', '--release', 'r2', '--days', '14'], { ios: IOS_ROWS })).toMatchSnapshot()
+})
+
+test('a server older than error groups says so', async () => {
+  expect(await runErrors(['--release', 'r2'], { schema: 15 })).toMatchSnapshot()
+})

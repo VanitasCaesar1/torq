@@ -5,6 +5,7 @@ import { CliError } from '../errors'
 import { labelNeedsPlatform, parseReleaseRef, resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
 import { runCompare } from './insights-compare'
+import { errorsLines, loadErrors } from './insights-errors'
 import { formatTable } from '../table'
 import {
   DEFAULT_MIN_LAUNCHES,
@@ -106,7 +107,8 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
   if (releaseArg?.startsWith('embedded:')) throw new CliError('--release names a release, not the embedded bundle')
   const releaseRef = releaseArg === undefined ? undefined : parseReleaseRef(releaseArg)
   if (releaseRef?.kind === 'label' && platforms.length !== 1) throw labelNeedsPlatform(releaseArg as string)
-  const { config, api } = await openSession(ctx)
+  if (parsed.values.errors === true && releaseArg === undefined) throw new CliError('--errors needs --release')
+  const { root, config, api } = await openSession(ctx)
   const channel = stringOption(parsed.values.channel) ?? config.channel
   // Per platform: the adoption denominator is that platform's releases plus its embedded id.
   const byPlatform = new Map<Platform, InsightsRow[]>()
@@ -122,6 +124,8 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
       named?.releaseId ??
       (await resolveRelease(api, { appId: config.appId, platform, channel, ref: releaseArg as string }))
   }
+  // The groups of the release asked for, read from the console. They are not part of the numbers above.
+  const errors = release === undefined ? null : await loadErrors(ctx, root, config, release)
   const keep = (row: InsightsRow): boolean => release === undefined || row.releaseId === release
 
   // Every release the output reports, apart from the embedded bundle, which is not an update.
@@ -172,7 +176,10 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
               releases: results,
             },
           }
-    ctx.out(JSON.stringify({ appId: config.appId, platforms: result, ...gate }, null, 2))
+    // Without errors the JSON has no `errors` key, and the line that says why goes to standard error.
+    if (errors?.kind === 'missing') console.error(errors.line)
+    const groups = errors?.kind === 'ok' ? { errors: errors.groups } : {}
+    ctx.out(JSON.stringify({ appId: config.appId, platforms: result, ...groups, ...gate }, null, 2))
     return exitCode
   }
   const blocks: string[] = []
@@ -186,6 +193,10 @@ export async function runInsights(ctx: Context, parsed: ParsedCommand, now: Date
   ctx.out(
     blocks.length === 0 ? `No events${none} in the last ${days} days on channel ${channel}.` : blocks.join('\n\n'),
   )
+  if (errors !== null) {
+    ctx.out('')
+    for (const line of errorsLines(errors, releaseArg as string, parsed.values.errors === true)) ctx.out(line)
+  }
   for (const line of gateLines(results, minLaunches)) ctx.out(line)
   return exitCode
 }
