@@ -49,6 +49,8 @@ export interface Target {
   platform?: 'ios' | 'android'
   channel?: string
   frameworkId?: string
+  /** The framework of the binary or the release. Left out, it is NitroUI's. */
+  framework?: 'react-native'
 }
 
 export interface PublishOptions extends Target {
@@ -70,7 +72,13 @@ const registered = new Set<string>()
  * Tests of first-launch behaviour call `launch` with a new `binaryVersion` or a fresh app instead.
  */
 async function registerBinary(target: Target): Promise<void> {
-  const key = [target.appId, target.platform ?? 'ios', target.frameworkId ?? FRAMEWORK, '1.0.0'].join('|')
+  const key = [
+    target.appId,
+    target.platform ?? 'ios',
+    target.frameworkId ?? FRAMEWORK,
+    target.framework ?? '',
+    '1.0.0',
+  ].join('|')
   if (registered.has(key)) return
   registered.add(key)
   await call('/v1/launch', { method: 'POST', body: JSON.stringify(launchBody(target)) })
@@ -89,6 +97,7 @@ export async function publish(options: PublishOptions): Promise<{ id: string; sh
     platform: options.platform ?? 'ios',
     channel: options.channel ?? 'production',
     frameworkId: options.frameworkId ?? FRAMEWORK,
+    ...(options.framework ? { framework: options.framework } : {}),
     bundle: { sha256, size: bytes.byteLength },
     requires: { classes: [], images: [], fonts: [] },
     createdAt: new Date().toISOString(),
@@ -124,6 +133,7 @@ export function launchBody(target: Target, overrides: Partial<LaunchRequest> = {
     installId: uuidv4(),
     binaryVersion: '1.0.0',
     frameworkId: target.frameworkId ?? FRAMEWORK,
+    ...(target.framework ? { framework: target.framework } : {}),
     currentUpdateId: null,
     failedUpdateIds: [],
     events: [],
