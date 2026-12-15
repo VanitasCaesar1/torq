@@ -1,11 +1,16 @@
-// Generates begin-launch.json, operations.json and stage-update.json for the Swift and Kotlin tests.
+// Generates begin-launch.json, operations.json, stage-update.json, launch-rule.json and binary.json for the Swift and
+// Kotlin tests.
 // Run: bun packages/torq-native-core/tests/vectors/generate.ts
 //
 // Case format (all three files):
 //   defaults: config, binaryKey, today, nowMs (epoch ms), embeddedBytecodeVersion, fonts
 //   cases[]:  name, only? ("ios"), binaryKey?, today?, nowMs?, files? (update ids whose directory exists before),
+//             framework? ("react-native"; the environment's framework, default "nitro-ui"),
 //             stateFile (null: no file | { json } | { raw }), steps[],
 //             expected { state, loaded, launchRan, files, missingFiles }
+// Steps: beginLaunch (counted: false for a load with no screen), countLaunch, markHealthy, reportFailure (these return
+// a boolean), and restart (a new store reads state.json, as a new process would). A step with saveFails: true runs with
+// a writeState that throws an I/O error.
 // UUIDs handed out by the store are 00000000-0000-4000-8000-00000000000N, N counting from 1
 // (a fresh state's installId takes the first one). A step's `returns` is checked against its return value.
 import { canonicalManifest, generateKeyPair, sha256Hex, signManifest, type Manifest } from "torq-protocol";
@@ -58,6 +63,7 @@ const event = (n: number, type: string, updateId: string, reason?: string, day =
 const rej = (n: number, at = NOW) => ({ id: id(n), at });
 const file = (n: number) => `updates/${id(n)}/main.hbc`;
 const begin = { op: "beginLaunch" };
+const headless = { op: "beginLaunch", counted: false };
 
 interface Case {
   name: string;
@@ -66,6 +72,7 @@ interface Case {
   nowMs?: number;
   files?: string[];
   only?: "ios" | "android"; // the case runs on this platform only
+  framework?: string;
   stateFile: { json: Json } | { raw: string } | null;
   steps: Json[];
   expected: { state: Json; loaded: string | null; launchRan: boolean; files?: string[]; missingFiles?: string[] };
@@ -181,6 +188,112 @@ const beginLaunch: Case[] = [
   withState("loaded is in memory only: it never appears in state.json",
     state({ pending: ref(3) }), [{ ...begin, returns: file(3) }],
     { state: state({ current: cur(3, false, 1) }), loaded: id(3), launchRan: true }),
+
+  // R9: a load that shows no screen is not an attempt, and it neither fails nor confirms an update.
+  withState("headless launch, then a UI launch: only the UI launch is an attempt",
+    state({ pending: ref(2) }),
+    [{ ...headless, returns: file(2) }, { ...begin, returns: file(2) }],
+    { state: state({ current: cur(2, false, 1) }), loaded: id(2), launchRan: true }),
+  withState("a headless launch does not touch an unconfirmed update's attempts",
+    state({ current: cur(1, false, 0) }), [{ ...headless, returns: file(1) }],
+    { state: state({ current: cur(1, false, 0) }), loaded: id(1), launchRan: true }),
+  withState("two headless launches count nothing and fail nothing",
+    state({ pending: ref(2) }),
+    [{ ...headless, returns: file(2) }, { ...headless, returns: file(2) }],
+    { state: state({ current: cur(2, false, 0) }), loaded: id(2), launchRan: true }),
+  withState("a headless launch that crashes leaves no attempt, so the next UI launch does not fail the update",
+    state({ current: cur(2, false, 0), previous: ref(1) }),
+    [{ ...headless, returns: file(2) }, { ...begin, returns: file(2) }],
+    { state: state({ current: cur(2, false, 1), previous: ref(1) }), loaded: id(2), launchRan: true }),
+  withState("a UI launch that never confirmed still fails the update at the next launch, headless or not",
+    state({ current: cur(2, false, 1), previous: ref(1) }), [{ ...headless, returns: file(1) }],
+    {
+      state: state({ current: cur(1, true, 0), failed: [id(2)], events: [event(1, "failed", id(2), "not_marked")] }),
+      loaded: id(1), launchRan: true,
+    }),
+  withState("markHealthy during an uncounted load does nothing, not even the framework id",
+    state({ pending: ref(2) }),
+    [{ ...headless, returns: file(2) }, { op: "markHealthy", ranUpdateId: id(2), frameworkId: FW, returns: false }],
+    { state: state({ current: cur(2, false, 0) }), loaded: id(2), launchRan: true }),
+  withState("markHealthy during an uncounted load does nothing when the ids differ",
+    state({ pending: ref(2) }),
+    [{ ...headless, returns: file(2) }, { op: "markHealthy", ranUpdateId: null, frameworkId: FW, returns: false }],
+    { state: state({ current: cur(2, false, 0) }), loaded: id(2), launchRan: true }),
+  withState("reportFailure during an uncounted load does nothing",
+    state({ pending: ref(2) }),
+    [{ ...headless, returns: file(2) }, { op: "reportFailure", reason: "js_error", returns: false }],
+    { state: state({ current: cur(2, false, 0) }), loaded: id(2), launchRan: true }),
+  withState("countLaunch makes the load counted: the attempt is added once",
+    state({ pending: ref(2) }),
+    [
+      { ...headless, returns: file(2) },
+      { op: "countLaunch", returns: true },
+      { op: "countLaunch", returns: false },
+    ],
+    { state: state({ current: cur(2, false, 1) }), loaded: id(2), launchRan: true }),
+  withState("after countLaunch, markHealthy confirms the update",
+    state({ pending: ref(2) }),
+    [
+      { ...headless, returns: file(2) },
+      { op: "countLaunch", returns: true },
+      { op: "markHealthy", ranUpdateId: id(2), frameworkId: FW, returns: true },
+    ],
+    {
+      state: state({ binaryFrameworkId: FW, current: cur(2, true, 0), events: [event(1, "applied", id(2))] }),
+      loaded: id(2), launchRan: true,
+    }),
+  withState("after countLaunch, reportFailure fails the update",
+    state({ current: cur(2, false, 0), previous: ref(1) }),
+    [
+      { ...headless, returns: file(2) },
+      { op: "countLaunch", returns: true },
+      { op: "reportFailure", reason: "js_error", returns: true },
+    ],
+    {
+      state: state({ current: cur(1, true, 0), failed: [id(2)], events: [event(1, "failed", id(2), "js_error")] }),
+      loaded: id(2), launchRan: true,
+    }),
+  withState("countLaunch in a counted load does nothing",
+    state({ pending: ref(2) }),
+    [{ ...begin, returns: file(2) }, { op: "countLaunch", returns: false }],
+    { state: state({ current: cur(2, false, 1) }), loaded: id(2), launchRan: true }),
+  withState("countLaunch on a confirmed update adds no attempt",
+    state({ current: cur(1, true) }),
+    [{ ...headless, returns: file(1) }, { op: "countLaunch", returns: true }],
+    { state: state({ current: cur(1, true) }), loaded: id(1), launchRan: true }),
+  withState("countLaunch on the embedded bundle changes nothing",
+    state(), [{ ...headless, returns: null }, { op: "countLaunch", returns: true }],
+    { state: state(), loaded: null, launchRan: true }),
+  // A failed save: the call says so, and the next launch finds the old file.
+  withState("reportFailure whose save fails returns false, and the next counted launch fails the update (not_marked)",
+    state({ current: cur(2, false, 0), previous: ref(1) }),
+    [
+      { ...begin, returns: file(2) },
+      { op: "reportFailure", reason: "js_error", saveFails: true, returns: false },
+      { op: "restart" },
+      { ...begin, returns: file(1) },
+    ],
+    {
+      state: state({ current: cur(1, true, 0), failed: [id(2)], events: [event(2, "failed", id(2), "not_marked")] }),
+      loaded: id(1), launchRan: true,
+    }),
+  withState("reportFailure whose save works returns true",
+    state({ current: cur(2, false, 0), previous: ref(1) }),
+    [{ ...begin, returns: file(2) }, { op: "reportFailure", reason: "load_error", returns: true }],
+    {
+      state: state({ current: cur(1, true, 0), failed: [id(2)], events: [event(1, "failed", id(2), "load_error")] }),
+      loaded: id(2), launchRan: true,
+    }),
+  withState("reportFailure with no loaded update returns false",
+    state(), [{ ...begin, returns: null }, { op: "reportFailure", reason: "js_error", returns: false }],
+    { state: state(), loaded: null, launchRan: true }),
+  withState("markHealthy whose save fails returns false",
+    state({ pending: ref(2) }),
+    [
+      { ...begin, returns: file(2) },
+      { op: "markHealthy", ranUpdateId: id(2), frameworkId: FW, saveFails: true, returns: false },
+    ],
+    { state: state({ current: cur(2, false, 1) }), loaded: id(2), launchRan: true }),
 ];
 
 // A pending update, promoted by beginLaunch, with a confirmed current to fall back to.
@@ -410,7 +523,107 @@ const stageUpdate: Case[] = [
   await failing("bytecode version differs from the embedded bundle", { bundle: bundleBytes(97) }, "bytecode"),
   await failing("font missing from the binary", { manifest: { requires: { classes: [], images: [], fonts: ["nitro_font_missing"] } } }, "incompatible"),
   await failing("id already failed", {}, "failed_before", state({ failed: [id(50)] })),
+  // A second framework: the environment's framework must equal the manifest's, and a manifest without one is nitro-ui.
+  withState("a nitro-ui environment refuses a react-native manifest (incompatible)", state(),
+    [await stageStep({ manifest: { framework: "react-native" } }, "incompatible")],
+    {
+      state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "incompatible")] }),
+      loaded: null, launchRan: false, missingFiles: [id(50)],
+    }),
+  withState("a react-native environment stages a react-native manifest", state(),
+    [await stageStep({ manifest: { framework: "react-native" } }, "")],
+    {
+      state: state({ binaryFrameworkId: FW, pending: ref(50), events: [event(1, "downloaded", id(50))] }),
+      loaded: null, launchRan: false, files: [id(50)],
+    }, { framework: "react-native" }),
+  withState("a react-native environment refuses a manifest with no framework (incompatible)", state(),
+    [await stageStep({}, "incompatible")],
+    {
+      state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "incompatible")] }),
+      loaded: null, launchRan: false, missingFiles: [id(50)],
+    }, { framework: "react-native" }),
+  withState("a react-native environment still checks the signature", state(),
+    [await stageStep({ manifest: { framework: "react-native" }, signer: otherKey.privatePem }, "signature")],
+    {
+      state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "signature")] }),
+      loaded: null, launchRan: false, missingFiles: [id(50)],
+    }, { framework: "react-native" }),
 ];
+
+// The counting rule of each platform (TorqLaunchRule).
+const launchRule = {
+  ios: [
+    { name: "a scene is connected and the app is active", scenesConnected: 1, applicationState: "active", counts: true },
+    { name: "a scene is connected while applicationState is background (a cold start in willConnectTo)", scenesConnected: 1, applicationState: "background", counts: true },
+    { name: "a scene is connected and the app is inactive", scenesConnected: 1, applicationState: "inactive", counts: true },
+    { name: "no scene and the app is inactive (an app that starts React Native in didFinishLaunching)", scenesConnected: 0, applicationState: "inactive", counts: true },
+    { name: "no scene and the app is active", scenesConnected: 0, applicationState: "active", counts: true },
+    { name: "no scene and the app is in the background (a silent push)", scenesConnected: 0, applicationState: "background", counts: false },
+  ],
+  android: [
+    { name: "the created activity is a ReactActivity", activityIsReact: true, counts: true },
+    { name: "another activity was created first, such as a call screen", activityIsReact: false, counts: false },
+  ],
+};
+
+// torq-binary.json (TorqBinary). `platform` is the platform the device runs; `parsed` is null when the file is refused.
+const HEX = "0123456789abcdef".repeat(4);
+const binaryFile = (o: Json = {}) => ({
+  v: 1,
+  framework: "react-native",
+  platform: "ios",
+  frameworkId: HEX,
+  engine: "expo-fingerprint@0.22.0+torq1",
+  sources: [{ type: "dir", id: "ios", hash: HEX }],
+  writer: "react-native-torq@0.5.0",
+  ...o,
+});
+const without = (o: Json, key: string) => {
+  const copy = { ...o };
+  delete copy[key];
+  return copy;
+};
+const binaryCase = (name: string, platform: string, file: Json | string, ok: boolean) => ({
+  name,
+  platform,
+  text: typeof file === "string" ? file : JSON.stringify(file),
+  parsed: ok
+    ? { framework: "react-native", platform, frameworkId: (file as Json).frameworkId, engine: (file as Json).engine }
+    : null,
+});
+const binary = [
+  binaryCase("a good iOS file", "ios", binaryFile(), true),
+  binaryCase("a good Android file", "android", binaryFile({ platform: "android" }), true),
+  binaryCase("sources and writer are not needed", "ios", without(without(binaryFile(), "sources"), "writer"), true),
+  binaryCase("unknown fields are ignored", "ios", binaryFile({ extra: 1 }), true),
+  binaryCase("a file for the other platform", "android", binaryFile(), false),
+  binaryCase("an Android file on iOS", "ios", binaryFile({ platform: "android" }), false),
+  binaryCase("v is 2", "ios", binaryFile({ v: 2 }), false),
+  binaryCase("v is text", "ios", binaryFile({ v: "1" }), false),
+  binaryCase("v is missing", "ios", without(binaryFile(), "v"), false),
+  binaryCase("framework is nitro-ui", "ios", binaryFile({ framework: "nitro-ui" }), false),
+  binaryCase("framework is missing", "ios", without(binaryFile(), "framework"), false),
+  binaryCase("platform is missing", "ios", without(binaryFile(), "platform"), false),
+  binaryCase("platform is not a platform", "ios", binaryFile({ platform: "web" }), false),
+  binaryCase("frameworkId has 63 characters", "ios", binaryFile({ frameworkId: HEX.slice(1) }), false),
+  binaryCase("frameworkId has 65 characters", "ios", binaryFile({ frameworkId: HEX + "a" }), false),
+  binaryCase("frameworkId has uppercase hex", "ios", binaryFile({ frameworkId: HEX.toUpperCase() }), false),
+  binaryCase("frameworkId is not hex", "ios", binaryFile({ frameworkId: "g".repeat(64) }), false),
+  binaryCase("frameworkId is a number", "ios", binaryFile({ frameworkId: 1 }), false),
+  binaryCase("frameworkId is missing", "ios", without(binaryFile(), "frameworkId"), false),
+  binaryCase("engine is empty", "ios", binaryFile({ engine: "" }), false),
+  binaryCase("engine is a number", "ios", binaryFile({ engine: 3 }), false),
+  binaryCase("engine is missing", "ios", without(binaryFile(), "engine"), false),
+  binaryCase("invalid JSON", "ios", "{not json", false),
+  binaryCase("an empty file", "ios", "", false),
+  binaryCase("a JSON array", "ios", "[]", false),
+  binaryCase("JSON null", "ios", "null", false),
+];
+
+async function writeJson(name: string, value: unknown) {
+  await Bun.write(new URL(`./${name}.json`, import.meta.url), JSON.stringify(value, null, 2) + "\n");
+  console.log(`wrote ${name}.json`);
+}
 
 async function write(name: string, cases: Case[]) {
   const path = new URL(`./${name}.json`, import.meta.url);
@@ -420,3 +633,5 @@ async function write(name: string, cases: Case[]) {
 await write("begin-launch", beginLaunch);
 await write("operations", operations);
 await write("stage-update", stageUpdate);
+await writeJson("launch-rule", launchRule);
+await writeJson("binary", binary);

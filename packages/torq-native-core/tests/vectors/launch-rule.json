@@ -1,0 +1,52 @@
+{
+  "ios": [
+    {
+      "name": "a scene is connected and the app is active",
+      "scenesConnected": 1,
+      "applicationState": "active",
+      "counts": true
+    },
+    {
+      "name": "a scene is connected while applicationState is background (a cold start in willConnectTo)",
+      "scenesConnected": 1,
+      "applicationState": "background",
+      "counts": true
+    },
+    {
+      "name": "a scene is connected and the app is inactive",
+      "scenesConnected": 1,
+      "applicationState": "inactive",
+      "counts": true
+    },
+    {
+      "name": "no scene and the app is inactive (an app that starts React Native in didFinishLaunching)",
+      "scenesConnected": 0,
+      "applicationState": "inactive",
+      "counts": true
+    },
+    {
+      "name": "no scene and the app is active",
+      "scenesConnected": 0,
+      "applicationState": "active",
+      "counts": true
+    },
+    {
+      "name": "no scene and the app is in the background (a silent push)",
+      "scenesConnected": 0,
+      "applicationState": "background",
+      "counts": false
+    }
+  ],
+  "android": [
+    {
+      "name": "the created activity is a ReactActivity",
+      "activityIsReact": true,
+      "counts": true
+    },
+    {
+      "name": "another activity was created first, such as a call screen",
+      "activityIsReact": false,
+      "counts": false
+    }
+  ]
+}
