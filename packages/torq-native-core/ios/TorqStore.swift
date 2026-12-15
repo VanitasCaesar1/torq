@@ -336,6 +336,11 @@ final class TorqStore {
       state.installReport = nil
       state.binaryKey = env.binaryKey
     }
+    // An update that ran and never became healthy fails before a staged one replaces it: the staged one would
+    // otherwise overwrite `current`, and the crashed update would be neither failed nor reported.
+    if state.pending != nil, let current = state.current, !current.confirmed, current.attempts >= 1 {
+      markFailed(current.id, reason: "not_marked")
+    }
     if let pending = state.pending {
       if let current = state.current, current.confirmed {
         state.previous = BundleRef(id: current.id, frameworkId: current.frameworkId)
@@ -361,7 +366,19 @@ final class TorqStore {
       sweptTemporaryAssets = true
       removeTemporaryAssets()
     }
-    save()
+    // An attempt that could not be written would not be seen by the next start, and an update that crashes would load
+    // again every time. Do not run an unconfirmed update this process: run the confirmed one before it, or the
+    // embedded bundle. Nothing is failed, since nothing was recorded.
+    if !save(), let current = state.current, !current.confirmed {
+      if let previous = state.previous {
+        state.current = CurrentBundle(id: previous.id, frameworkId: previous.frameworkId, confirmed: true, attempts: 0)
+      } else {
+        state.current = nil
+      }
+      state.previous = nil
+      dropMissingFiles()
+      loaded = state.current?.id
+    }
     return state.current.map { Self.relativeFile(for: $0.id) }
   }
 

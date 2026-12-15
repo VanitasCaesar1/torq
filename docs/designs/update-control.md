@@ -332,14 +332,16 @@ This protects two things. In `beginLaunch()` ([torq.md](torq.md), steps 2 and 3)
 
 *   With nothing waiting, restarting an update on its first run makes step 3 mark it failed (`not_marked`), so a
     working update was rolled back for good. That is today's behaviour of `Torq.reload()`, fixed here.
-*   With an update B waiting, step 2 sets `previous = current` only when `current` is confirmed. Restarting away from
-    an unconfirmed A would keep the older `previous`, and a failing B would fall back past A.
+*   With an update B waiting, restarting away from an unconfirmed A that already ran makes step 2 mark A failed
+    (`not_marked`) before B is promoted, so A is never retried and the server hears of it. The first-run wait
+    prevents this for a working A.
 
 The wait is at most 5 seconds and only happens in an update's first run. A runtime schedules at most one restart:
 a second `Torq.reload()` or `Torq.applyUpdate()` while one is scheduled does nothing, because two restarts in a row
 would make the second `beginLaunch()` mark the just-promoted update failed. `Torq.applyUpdate()` is a thin wrapper:
-`Torq.reload()` and its result when `pendingUpdate` or `pendingRollback` is set (so `false` if that restart did not start), otherwise `false`. The native test vectors
-gain one case that pins the `beginLaunch()` behaviour this relies on.
+`Torq.reload()` and its result when `pendingUpdate` or `pendingRollback` is set (so `false` if that restart did not
+start), otherwise `false`. The native test vectors pin the `beginLaunch()` behaviour this relies on (the `not_marked`
+before promotion cases).
 
 ### `waitOnLaunch` (second pull request)
 
@@ -693,8 +695,9 @@ merges second rebases its `CHANGELOG.md` line. Each one builds and passes the ch
 
 *   Add one `withState(...)` case next to "pending is promoted over an unconfirmed current, previous stays":
     `current: cur(1, false, 1)`, `previous: ref(0)`, `pending: ref(2)`. Expected after `beginLaunch()`: `current` is
-    `cur(2, false, 1)`, `previous` is still `ref(0)`, `failed` is empty. The case for a confirmed `current` already
-    exists.
+    `cur(2, false, 1)`, `previous` is still `ref(0)`, `failed` is `[id(1)]` with a `failed`/`not_marked` event (the
+    update that ran and never became healthy fails before the staged one replaces it). The case for a confirmed
+    `current` already exists.
 *   Run `bun packages/nitro-ui-torq/tests/vectors/generate.ts`. It makes a new key pair, so `begin-launch.json`,
     `stage-update.json` and `operations.json` are all rewritten; commit all three.
 

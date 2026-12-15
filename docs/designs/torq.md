@@ -1206,7 +1206,10 @@ temporary downloads.
     and `rejected` to empty, `installReport` to none (it describes an update of the old binary), store the new key.
     Keep `installId`, `events`, `lastActiveDay`, `statementSeq`, `announcements`,
     `dismissedAnnouncements`, `feedbackQueue` and `sentFeedback`.
-2.  If `pending` is set: if `current` is confirmed, `previous = current`. Then
+2.  If `pending` is set and `current` is unconfirmed with `attempts >= 1`, apply **mark failed** with reason
+    `not_marked` to `current` first (step 3's rule), so that promoting `pending` does not overwrite an update that ran
+    and never became healthy without recording it. Then, if `pending` is set: if `current` is confirmed,
+    `previous = current`. Then
     `current = pending` with `confirmed = false`, `attempts = 0`; clear
     `pending`.
 3.  If `current` is unconfirmed and `attempts >= 1`: the last launch of this
@@ -1223,11 +1226,22 @@ temporary downloads.
 7.  Set the in-memory `loaded` to `current.id` or null and `launchRan` to true,
     save, and return the file to load: `updates/<current.id>/main.hbc`, or the
     embedded bundle.
+8.  If that save failed and `current` is unconfirmed, its attempt (or its promotion) is not on disk, so the next
+    start would load it again whatever it did. Do not run it in this process: set `current` to `previous` (confirmed,
+    `attempts = 0`) when its file exists, else to null, `previous` to null, `loaded` to match, and return that file.
+    Mark nothing failed and queue no event, since nothing was recorded. The update is dropped in memory; any later
+    save in this process that succeeds writes the fallback state, so it leaves `state.json` too. It is not failed,
+    so a later check can offer and stage it again. A confirmed `current` loads as usual.
 
 `beginLaunch(counted:)`: a React Native load with no screen passes `counted: false`, and `countLaunch()` adds the
 attempt when a screen appears. During an uncounted load, `markHealthy` and `reportFailure` do nothing
 (react-native.md R9). `save()` returns whether it wrote the state, and a rollback reloads or restarts only after a
 saved failure.
+
+Accepted gap: `countLaunch()` does not act on a failed save. It matters only when the disk fills between the
+headless `beginLaunch`, whose own save succeeded, and `countLaunch`: the screen's load records no attempt and keeps
+running the unconfirmed update, because the bundle cannot be swapped at that point. If it crashes, the next start
+repeats this once. A launch from the icon is counted in `beginLaunch`, where step 8 applies.
 
 `beginLaunch` also deletes the temporary files in `torq/assets/`. It runs when the process loads its bundle, before
 any download can start in that process (update-assets.md section 4).
