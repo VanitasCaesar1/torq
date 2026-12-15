@@ -1,13 +1,16 @@
 name: ci
 
+# Pull requests run as `pull_request` only, against any base, so stacked pull requests run too. `push` is for main
+# alone: running it for every branch ran each pull request's push twice, which doubled the queue for the scarce macOS
+# runners. A branch with no pull request gets no CI; open a draft to run it.
 on:
   push:
+    branches: [main]
   pull_request:
 
-# A new push to a branch or pull request cancels the run it supersedes (every push to a pull request's branch runs twice,
-# once as `push` and once as `pull_request`). Runs on main are never cancelled: each one has its own group.
+# A new push to a pull request cancels the run it supersedes. Runs on main are never cancelled: each has its own group.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -43,11 +46,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run e2e
   changes:
-    # Decides whether the console jobs run. A pull request is compared with its base through the API; a push to a branch
-    # with the merge-base against main; a push to main with the commit before it. The list is what the console's tests
-    # read: the dashboard, the console Worker the screens server runs and the protocol it speaks, the SDK's banner style,
-    # and the pieces of the e2e harness and the CLI that `tests/screens-server.ts` imports. A change to none of them
-    # skips both jobs, on main as well, so a commit that touches only docs or native code waits for no browser.
+    # Decides whether the console jobs run. A pull request is compared with its base through the API; a push to main
+    # with the commit before it. The list is what the console's tests read: the dashboard, the console Worker the
+    # screens server runs and the protocol it speaks, the SDK's banner style, and the pieces of the e2e harness and the
+    # CLI that `tests/screens-server.ts` imports. A change to none of them skips both jobs, on main as well, so a commit
+    # that touches only docs or native code waits for no browser.
     runs-on: ubuntu-latest
     permissions:
       contents: read

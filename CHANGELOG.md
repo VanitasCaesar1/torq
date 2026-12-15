@@ -6,6 +6,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+### Internal
+
+- CI runs once per push to a pull request instead of twice, and branches without a pull request no longer run it (#175)
+
 ## 0.4.1 - 2026-12-10
 
 A patch release with new commands and screens, an exception to the usual rule of putting those in minor releases, so the experiments and comparison work ships on top of 0.4.0. Experiments need the server upgraded with `torq deploy`.
