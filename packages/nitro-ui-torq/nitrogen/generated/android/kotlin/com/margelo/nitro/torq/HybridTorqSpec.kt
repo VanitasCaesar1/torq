@@ -11,6 +11,7 @@ import androidx.annotation.Keep
 import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
 import dalvik.annotation.optimization.FastNative
+import com.margelo.nitro.core.Promise
 import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.torq.HybridTorq
 import com.margelo.nitro.core.HybridObject
@@ -75,6 +76,12 @@ abstract class HybridTorqSpec: HybridObject() {
     fun dropEvents(idsJson: String): Unit
 
     fun stageUpdate(manifest: String, signature: String, bundle: ArrayBuffer, frameworkId: String): String
+
+    fun fetchAssets(manifest: String, signature: String, frameworkId: String): Promise<String>
+
+    fun getLoadedAssets(): String
+
+    fun readAssetFile(key: String): ArrayBuffer
 
     fun resetToEmbedded(): Unit
 
@@ -165,6 +172,27 @@ abstract class HybridTorqSpec: HybridObject() {
     @Keep
     private fun stageUpdate_cxx(manifest: String, signature: String, bundle: ArrayBuffer, frameworkId: String): String {
       return HybridTorq.stageUpdate(manifest, signature, bundle, frameworkId)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun fetchAssets_cxx(manifest: String, signature: String, frameworkId: String): Promise<String> {
+      return HybridTorq.fetchAssets(manifest, signature, frameworkId)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun getLoadedAssets_cxx(): String {
+      return HybridTorq.getLoadedAssets()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun readAssetFile_cxx(key: String): ArrayBuffer {
+      return HybridTorq.readAssetFile(key)
     }
 
     @JvmStatic

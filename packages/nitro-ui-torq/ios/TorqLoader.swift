@@ -12,6 +12,8 @@ enum TorqRuntime {
     let utc = ISO8601DateFormatter()
     utc.formatOptions = [.withFullDate]
     utc.timeZone = TimeZone(identifier: "UTC")
+    // NitroUI stores fonts as asset-catalog datasets.
+    let hasFont: (String) -> Bool = { NSDataAsset(name: $0) != nil }
     return TorqStore(
       environment: TorqEnvironment(
         directory: support.appendingPathComponent("torq", isDirectory: true),
@@ -20,11 +22,19 @@ enum TorqRuntime {
         embeddedBytecodeVersion: {
           Bundle.main.url(forResource: "main", withExtension: "hbc").flatMap { TorqVerify.hermesVersion(ofFile: $0) }
         },
-        // NitroUI stores fonts as asset-catalog datasets.
-        hasFont: { NSDataAsset(name: $0) != nil },
+        hasFont: hasFont,
         today: { utc.string(from: Date()) },
         newUUID: { UUID().uuidString.lowercased() },
-        nowMs: { Int64(Date().timeIntervalSince1970 * 1000) }))
+        nowMs: { Int64(Date().timeIntervalSince1970 * 1000) },
+        // The asset download runs its store steps on the main thread, where JavaScript and the store live.
+        onStoreThread: { block in
+          if Thread.isMainThread { block() } else { DispatchQueue.main.sync(execute: block) }
+        },
+        // Only a font can be in the binary: a `fonts/<name>.<format>` key is held when the binary has `<name>`.
+        binaryHas: { key, _ in
+          guard let name = TorqAssets.fontName(ofKey: key) else { return false }
+          return hasFont(name)
+        }))
   }()
 }
 

@@ -77,6 +77,34 @@ namespace margelo::nitro::torq {
     return std::move(__result.value());
   }
 
+  Promise<swift::String> HybridTorqSpecSwift::fetchAssets(const swift::String& manifest, const swift::String& signature, const swift::String& frameworkId) {
+    auto __result = withCxxResult<Promise<swift::String>>([&](void* __outResult) {
+      return ::Torq::HybridTorqSpec_cxx::fetchAssets(manifest, signature, frameworkId, __outResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  swift::String HybridTorqSpecSwift::getLoadedAssets() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::getLoadedAssets(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  ArrayBuffer HybridTorqSpecSwift::readAssetFile(const swift::String& key) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::readAssetFile(key);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
   void HybridTorqSpecSwift::resetToEmbedded() {
     auto __result = ::Torq::HybridTorqSpec_cxx::resetToEmbedded();
     if (__result.hasError()) [[unlikely]] {
@@ -234,6 +262,9 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("reportEvent", &HybridTorqSpecSwift::reportEvent);
       clazz.registerStaticHybridMethod("dropEvents", &HybridTorqSpecSwift::dropEvents);
       clazz.registerStaticHybridMethod("stageUpdate", &HybridTorqSpecSwift::stageUpdate);
+      clazz.registerStaticHybridMethod("fetchAssets", &HybridTorqSpecSwift::fetchAssets);
+      clazz.registerStaticHybridMethod("getLoadedAssets", &HybridTorqSpecSwift::getLoadedAssets);
+      clazz.registerStaticHybridMethod("readAssetFile", &HybridTorqSpecSwift::readAssetFile);
       clazz.registerStaticHybridMethod("resetToEmbedded", &HybridTorqSpecSwift::resetToEmbedded);
       clazz.registerStaticHybridMethod("newLaunchNonce", &HybridTorqSpecSwift::newLaunchNonce);
       clazz.registerStaticHybridMethod("verifyLaunchAnswer", &HybridTorqSpecSwift::verifyLaunchAnswer);

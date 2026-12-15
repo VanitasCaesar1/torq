@@ -8,11 +8,13 @@
 #include <Torq/private/JHybridTorqSpec.hpp>
 #include <NitroModules/JNIConverter+String.hpp>
 #include <NitroModules/JSIConverter+JString.hpp>
-#include <NitroModules/JNIConverter+Primitives.hpp>
-#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
+#include <NitroModules/JNIConverter+Promise.hpp>
+#include <NitroModules/JSIConverter+JTypedPromise.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
+#include <NitroModules/JNIConverter+Primitives.hpp>
+#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
 #include <NitroModules/JNIConverter+Optional.hpp>
 #include <NitroModules/JSIConverter+JOptional.hpp>
 
@@ -54,6 +56,24 @@ namespace margelo::nitro::torq {
   jni::local_ref<jni::JString> JHybridTorqSpec::stageUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<JArrayBuffer::JavaPart>& bundle, const jni::local_ref<jni::JString>& frameworkId) {
     static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>(jni::alias_ref<jni::JString> /* manifest */, jni::alias_ref<jni::JString> /* signature */, jni::alias_ref<JArrayBuffer::JavaPart> /* bundle */, jni::alias_ref<jni::JString> /* frameworkId */)>("stageUpdate_cxx");
     auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), manifest, signature, bundle, frameworkId);
+    return __result;
+  }
+
+  jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> JHybridTorqSpec::fetchAssets(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<jni::JString>& frameworkId) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>>(jni::alias_ref<jni::JString> /* manifest */, jni::alias_ref<jni::JString> /* signature */, jni::alias_ref<jni::JString> /* frameworkId */)>("fetchAssets_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), manifest, signature, frameworkId);
+    return __result;
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::getLoadedAssets() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getLoadedAssets_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  jni::local_ref<JArrayBuffer::JavaPart> JHybridTorqSpec::readAssetFile(const jni::local_ref<jni::JString>& key) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JArrayBuffer::JavaPart>(jni::alias_ref<jni::JString> /* key */)>("readAssetFile_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), key);
     return __result;
   }
 
@@ -162,6 +182,9 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("reportEvent", &JHybridTorqSpec::reportEvent);
       clazz.registerStaticHybridMethod("dropEvents", &JHybridTorqSpec::dropEvents);
       clazz.registerStaticHybridMethod("stageUpdate", &JHybridTorqSpec::stageUpdate);
+      clazz.registerStaticHybridMethod("fetchAssets", &JHybridTorqSpec::fetchAssets);
+      clazz.registerStaticHybridMethod("getLoadedAssets", &JHybridTorqSpec::getLoadedAssets);
+      clazz.registerStaticHybridMethod("readAssetFile", &JHybridTorqSpec::readAssetFile);
       clazz.registerStaticHybridMethod("resetToEmbedded", &JHybridTorqSpec::resetToEmbedded);
       clazz.registerStaticHybridMethod("newLaunchNonce", &JHybridTorqSpec::newLaunchNonce);
       clazz.registerStaticHybridMethod("verifyLaunchAnswer", &JHybridTorqSpec::verifyLaunchAnswer);

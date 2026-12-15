@@ -14,11 +14,13 @@
 #include <Torq/private/JHybridTorqSpecJavaPart.hpp>
 #include <NitroModules/JNIConverter+String.hpp>
 #include <NitroModules/JSIConverter+JString.hpp>
-#include <NitroModules/JNIConverter+Primitives.hpp>
-#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
+#include <NitroModules/JNIConverter+Promise.hpp>
+#include <NitroModules/JSIConverter+JTypedPromise.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
+#include <NitroModules/JNIConverter+Primitives.hpp>
+#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
 #include <NitroModules/JNIConverter+Optional.hpp>
 #include <NitroModules/JSIConverter+JOptional.hpp>
 #include <Torq/private/JHybridTorqSpec.hpp>
@@ -82,6 +84,9 @@ namespace margelo::nitro::torq {
     static void reportEvent(const jni::local_ref<jni::JString>& eventJson);
     static void dropEvents(const jni::local_ref<jni::JString>& idsJson);
     static jni::local_ref<jni::JString> stageUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<JArrayBuffer::JavaPart>& bundle, const jni::local_ref<jni::JString>& frameworkId);
+    static jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> fetchAssets(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<jni::JString>& frameworkId);
+    static jni::local_ref<jni::JString> getLoadedAssets();
+    static jni::local_ref<JArrayBuffer::JavaPart> readAssetFile(const jni::local_ref<jni::JString>& key);
     static void resetToEmbedded();
     static jni::local_ref<jni::JString> newLaunchNonce();
     static jni::local_ref<jni::JString> verifyLaunchAnswer(const jni::local_ref<jni::JString>& requestBody, jdouble status, const jni::local_ref<jni::JString>& responseBody);

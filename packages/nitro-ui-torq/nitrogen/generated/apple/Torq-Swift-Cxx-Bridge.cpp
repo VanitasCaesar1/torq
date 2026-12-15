@@ -6,6 +6,9 @@
 ///
 #include <Torq/private/Torq-Swift-Cxx-Umbrella.hpp>
 #include <Torq/private/HybridTorqSpecSwift.hpp>
+#include <NitroModules/NitroModules-Swift-Cxx-Umbrella.hpp>
+#include <NitroModules/JSIConverter+SwiftString.hpp>
+#include <NitroModules/Promise.hpp>
 
 namespace margelo::nitro::torq::swift_bridge {
   std__shared_ptr_margelo__nitro__torq__HybridTorqSpec_ create_std__shared_ptr_margelo__nitro__torq__HybridTorqSpec_(void* NON_NULL pointer) {
@@ -16,5 +19,23 @@ namespace margelo::nitro::torq::swift_bridge {
     auto wrapper = std::dynamic_pointer_cast<margelo::nitro::torq::HybridTorqSpecSwift>(value);
     if (!wrapper) throw std::runtime_error("HybridTorqSpec is not implemented in Swift");
     return wrapper->getSwiftPart().toUnsafe();
+  }
+
+  Promise_swift__String create_Promise_swift__String() { return Promise_swift__String::pending(); }
+
+  void reject_Promise_swift__String(const Promise_swift__String& promise, std::exception_ptr error) { promise.reject(std::move(error)); }
+
+  void listenRejected_Promise_swift__String(const Promise_swift__String& promise, std::function<void(const std::exception_ptr&)> listener) { promise.addOnRejectedListener(std::move(listener)); }
+
+  void resolve_Promise_swift__String(const Promise_swift__String& promise, const void* NON_NULL value) {
+    promise.resolve(NitroModules::copySwiftValue<swift::String>(value));
+  }
+
+  void listen_Promise_swift__String(const Promise_swift__String& promise, std::function<void(const void* NON_NULL)> listener) {
+    promise.addOnResolvedListener([listener = std::move(listener)](const swift::String& value) {
+      NitroModules::withSwiftValue(value, [&](const void* pointer) {
+        listener(pointer);
+      });
+    });
   }
 } // namespace margelo::nitro::torq::swift_bridge
