@@ -5,6 +5,11 @@
  * Nothing is published; a local `wrangler dev` server stands in for the user's Worker.
  *
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
+ *                             [--framework nitro-ui|react-native]
+ *
+ * With `--framework react-native` it installs `react-native-torq` into a fresh React Native 0.89 app (the community
+ * template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve. It runs
+ * none of the NitroUI steps below, and `--native` is not supported with it yet.
  *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
@@ -28,9 +33,15 @@ const { values } = parseArgs({
     work: { type: 'string' },
     'no-pack': { type: 'boolean' },
     native: { type: 'string' },
+    framework: { type: 'string', default: 'nitro-ui' },
   },
 })
+const FRAMEWORK = values.framework
+if (FRAMEWORK !== 'nitro-ui' && FRAMEWORK !== 'react-native')
+  throw new Error('--framework must be nitro-ui or react-native')
 const NATIVE = values.native
+if (FRAMEWORK === 'react-native' && NATIVE !== undefined)
+  throw new Error('--native is not supported with --framework react-native yet')
 if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
 const WORK = resolve(values.work ?? join(tmpdir(), 'torq-pack-smoke'))
@@ -77,13 +88,20 @@ if (existsSync(WORK) && (await readdir(WORK)).length > 0 && !existsSync(LOGS)) {
 await rm(WORK, { recursive: true, force: true })
 await mkdir(LOGS, { recursive: true })
 
-if (!values['no-pack']) await sh('pack both packages', ['bun', join(REPO, 'scripts/pack.ts'), '--out', PACKS])
+if (!values['no-pack']) await sh('pack the packages', ['bun', join(REPO, 'scripts/pack.ts'), '--out', PACKS])
 const tarballs = (await readdir(PACKS)).filter((f) => f.endsWith('.tgz'))
 const find = (prefix: string): string => {
   const hit = tarballs.find((f) => f.startsWith(`${prefix}-`))
   assert(hit, `${prefix} tarball in ${PACKS}`)
   return join(PACKS, hit)
 }
+
+if (FRAMEWORK === 'react-native') {
+  await reactNativeSmoke(find('react-native-torq'))
+  console.log('\npack smoke test passed')
+  process.exit(0)
+}
+
 const uiTarball = find('nitro-ui-torq')
 const cliTarball = find('torq-cli')
 
@@ -208,6 +226,72 @@ export const Wrapped = TorqProvider;
   console.log('\npack smoke test passed')
 } finally {
   server?.stop()
+  await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
+}
+
+/**
+ * A fresh React Native app from the community template, with the packed `react-native-torq` installed and imported
+ * first in `index.js`, bundled by Metro the way a Release build does. Nothing here needs Xcode or the Android SDK.
+ */
+async function reactNativeSmoke(torqTarball: string): Promise<void> {
+  const templates = join(WORK, 'template')
+  await mkdir(templates, { recursive: true })
+  await sh('npm pack the community template', [
+    'npm',
+    'pack',
+    '@react-native-community/template@0.89.0',
+    '--pack-destination',
+    templates,
+  ])
+  const archive = (await readdir(templates)).find((file) => file.endsWith('.tgz'))
+  assert(archive, 'the template tarball was downloaded')
+  await sh('unpack the template', ['tar', '-xzf', join(templates, archive), '-C', templates])
+  await mkdir(APP, { recursive: true })
+  await sh('copy template/', ['cp', '-R', `${join(templates, 'package/template')}/.`, APP])
+
+  await sh('npm install', ['npm', 'install', '--no-audit', '--no-fund'], { cwd: APP })
+  await sh(
+    'npm install react-native-torq tarball',
+    ['npm', 'install', '--no-audit', '--no-fund', torqTarball, 'react-native-nitro-modules@0.37.2'],
+    { cwd: APP },
+  )
+  const pkg = JSON.parse(await readFile(join(APP, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
+  assert(!JSON.stringify(pkg).includes('workspace:'), 'app package.json has no workspace: link')
+  for (const path of [
+    'package.json',
+    'nitro.json',
+    'src/index.ts',
+    'src/core/launch.ts',
+    'scripts/torq-binary.mjs',
+    'nitrogen/generated/shared/c++/HybridTorqSpec.hpp',
+  ]) {
+    assert(existsSync(join(APP, 'node_modules/react-native-torq', path)), `installed react-native-torq has ${path}`)
+  }
+
+  // First in `index.js`, so Torq's error capture is in place before the app's own code runs.
+  const entry = join(APP, 'index.js')
+  await writeFile(entry, `import 'react-native-torq';\n${await readFile(entry, 'utf8')}`)
+  const bundle = join(WORK, 'main.js')
+  await sh(
+    'react-native bundle',
+    [
+      'npx',
+      'react-native',
+      'bundle',
+      '--platform',
+      'ios',
+      '--dev',
+      'false',
+      '--entry-file',
+      'index.js',
+      '--bundle-output',
+      bundle,
+    ],
+    { cwd: APP },
+  )
+  const text = await readFile(bundle, 'utf8')
+  assert(text.includes('react-native-torq'), 'the bundle holds react-native-torq')
+  assert(text.includes('__torqClient'), 'the bundle sets __torqClient')
   await rm(join(APP, 'node_modules'), { recursive: true, force: true }).catch(() => {})
 }
 
