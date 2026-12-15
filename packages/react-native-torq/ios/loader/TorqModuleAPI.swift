@@ -5,8 +5,11 @@ import Foundation
 public enum TorqModuleAPI {
   public static func state() -> String { Torq.onStore { Torq.store?.stateJson() ?? "{}" } }
 
-  public static func markHealthy(ranUpdateId: String?, frameworkId: String) -> Bool {
-    Torq.onStore { Torq.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId) ?? false }
+  /// The framework id is the binary's own, never the one JavaScript passes (design, section 2); so are the ones of
+  /// `stageUpdate` and `fetchAssets`.
+  public static func markHealthy(ranUpdateId: String?, frameworkId _: String) -> Bool {
+    guard let own = Torq.binaryFrameworkId() else { return false }
+    return Torq.onStore { Torq.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: own) ?? false }
   }
 
   public static func reportFailure(reason: String) -> Bool {
@@ -21,18 +24,18 @@ public enum TorqModuleAPI {
 
   public static func dropEvents(_ idsJson: String) { Torq.onStore { Torq.store?.dropEvents(idsJson) } }
 
-  public static func stageUpdate(manifest: String, signature: String, bundle: Data, frameworkId: String) -> String {
-    Torq.onStore {
-      Torq.store?.stageUpdate(manifest: manifest, signature: signature, bundle: bundle, frameworkId: frameworkId)
-        ?? "invalid"
+  public static func stageUpdate(manifest: String, signature: String, bundle: Data, frameworkId _: String) -> String {
+    guard let own = Torq.binaryFrameworkId() else { return "invalid" }
+    return Torq.onStore {
+      Torq.store?.stageUpdate(manifest: manifest, signature: signature, bundle: bundle, frameworkId: own) ?? "invalid"
     }
   }
 
   /// `fetchAssets`: downloads the manifest's asset list and checks every entry. It blocks the calling thread, so the
   /// caller must not be the store queue or the main thread; each step that touches the store runs on the store queue.
-  public static func fetchAssets(manifest: String, signature: String, frameworkId: String) -> String {
-    guard let store = Torq.onStore({ Torq.store }) else { return "invalid" }
-    return TorqAssets.fetch(store: store, manifest: manifest, signature: signature, frameworkId: frameworkId)
+  public static func fetchAssets(manifest: String, signature: String, frameworkId _: String) -> String {
+    guard let own = Torq.binaryFrameworkId(), let store = Torq.onStore({ Torq.store }) else { return "invalid" }
+    return TorqAssets.fetch(store: store, manifest: manifest, signature: signature, frameworkId: own)
   }
 
   /// `getLoadedAssets`: the loaded release's placement as JSON, or "".

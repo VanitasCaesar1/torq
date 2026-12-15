@@ -489,6 +489,8 @@ NitroUI behaviour stays unchanged.
     it as `incompatible`.
 *   `TorqLaunchRule`: the counting rule of each platform as a pure function, so the shared vectors test it: iOS
     (`scenesConnected`, `applicationState`) and Android (whether the created activity is a `ReactActivity`).
+    iOS's file also holds `TorqFatalAction.decide`, the fatal handler's choice between the three cases of section 4 as a
+    pure function of the store's state, which `TorqFatal` acts on and the test package covers case by case.
 *   `TorqBinary`: reads and validates `torq-binary.json` (section 2) from a URL or stream; returns nil on any problem.
 *   JavaScript: `launch.ts` takes `framework` from the runtime in `LaunchCheckOptions` and `HealthGateOptions` instead
     of the `FRAMEWORK` constant. The health gate asks for a reload unless `reportFailure` returned `false`. NitroUI's
@@ -732,9 +734,11 @@ In Release, a fatal JavaScript error goes `RCTInstance._handleJSError` →
 (`RCTAssert.m:122-150`); a bundle that fails to load goes `handleBundleLoadingError` → `RCTFatal`
 (`RCTInstance.mm:519-533`). Torq's handler, the same for bare and Expo apps, takes the first case that applies:
 
-1.  JavaScript already reported it: `loaded` is in `failed`, because the health gate called
-    `reportFailure("js_error")` and asked for a reload. That call already rolled `current` back, so this case is
-    checked first. Nothing more: the reload is on its way.
+1.  JavaScript already reported it and the failure was saved: the health gate called `reportFailure("js_error")`,
+    which returned true, and asked for a reload. That call already rolled `current` back, so this case is checked
+    first. Nothing more: the reload is on its way. The store keeps the id of such a failure in `failureSaved`, set only
+    after the write to `state.json` succeeded. `failed` is not the test: `markFailed` changes it in memory before the
+    save, so after a failed save it holds the id and no reload is coming. Then the error goes on to case 3.
 2.  The load is counted and `loaded` is the unconfirmed `current`, so its window has not passed. Then:
     *   `RCTJavaScriptDidFailToLoadNotification` was posted for this load: `reportFailure("load_error")`.
     *   Otherwise: `reportFailure("js_error")`.
@@ -872,7 +876,8 @@ The types and behaviour are `nitro-ui-torq`'s, from the shared core. `react-nati
 `TorqRuntime` (section 1):
 
 *   `framework`: `'react-native'`. `isRelease()`: `!__DEV__` and native has a binary. `frameworkId()`: from
-    `native.getBinary()`.
+    `native.getBinary()`. Native does not take it on trust: on both platforms `markHealthy`, `stageUpdate` and
+    `fetchAssets` ignore the id JavaScript passes and use the one in the binary's own `torq-binary.json`.
 *   `launchOptions()`: `hasHybridClass` and `hasImage` always true (RN manifests have empty `classes` and `images`);
     no `onAnnouncements`.
 *   `reloadNow()`: `native.reload()`, once per runtime; errors after it skip React Native's handler. Native `reload()`
@@ -2267,9 +2272,10 @@ compiled; the app's import of the Nitro pod did not, hence the loader pod (secti
     it on the store queue; `onCounted`
     keeps one callback and calls it at once when the load was counted before registration; `reload()` (section 4).
 *   `packages/react-native-torq/ios/loader/TorqFatal.swift` (Create): section 4's three cases, in order. Case 1,
-    "JavaScript already reported it", is `loaded` in `failed`, checked first. Case 2, "the window has not passed", is a
-    counted load whose `loaded` equals an unconfirmed `current`. Case 3 removes Torq's handlers, calls the previous
-    fatal handlers and puts Torq's back afterwards. A failed save logs `rollback not saved; not reloading`.
+    "JavaScript already reported it", is `failureSaved` equal to `loaded` (not `failed`, which changes before the save),
+    checked first. Case 2, "the window has not passed", is a counted load whose `loaded` equals an unconfirmed
+    `current`. Case 3 removes Torq's handlers, calls the previous fatal handlers and puts Torq's back afterwards. A
+    failed save logs `rollback not saved; not reloading`.
 *   `packages/react-native-torq/ios/loader/core/` (Create): the `sync-core` copies. `scripts/sync-core.ts` (Modify):
     the iOS rows.
 *   `packages/react-native-torq/ReactNativeTorqLoader.podspec` (Create): Swift only, `s.source_files =

@@ -251,6 +251,11 @@ final class TorqStore {
   private(set) var unavailable = false
   /// The id native loaded in this process; nil for the embedded bundle. Never written to disk.
   private(set) var loaded: String?
+  /// The id of the loaded update whose failure was written to `state.json` in this process: set by `reportFailure`
+  /// only, and only when the save succeeded: JavaScript asked for a reload and it is on its way. `failed` is updated in
+  /// memory first, so it says nothing about whether the rollback is on disk. A `hook_miss` from `markHealthy` does not
+  /// set it: no reload follows that, so a later fatal error must not be swallowed. Never written to disk.
+  private(set) var failureSaved: String?
   /// Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`.
   private(set) var counted = true
   private var sweptTemporaryAssets = false
@@ -475,7 +480,9 @@ final class TorqStore {
   func reportFailure(reason: String) -> Bool {
     guard counted, launchRan, let loaded else { return false }
     markFailed(loaded, reason: reason)
-    return save()
+    let saved = save()
+    if saved { failureSaved = loaded }
+    return saved
   }
 
   func rejectUpdate(manifest: String, reason: String) {

@@ -177,6 +177,15 @@ public enum Torq {
     return text
   }
 
+  /// The binary's own framework id, from the validated `torq-binary.json`. Never the one JavaScript passes (design,
+  /// section 2). Nil only when Torq is off.
+  static func binaryFrameworkId() -> String? {
+    onStore {
+      guard let text = binary(), let parsed = TorqBinary.parse(Data(text.utf8), platform: "ios") else { return nil }
+      return parsed.frameworkId
+    }
+  }
+
   /// `getBinary()`: the resource's text, or "" when the build has none.
   static func binaryJson() -> String {
     onStore { binary() ?? "" }
