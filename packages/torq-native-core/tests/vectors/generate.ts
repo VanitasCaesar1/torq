@@ -1190,7 +1190,7 @@ const assetDownloads: Case[] = [
       assetFiles: [listFile(listBC), nameOf(bUpdate), nameOf(cUpdate)].sort(),
       requestsAnyOrder: [listPath(listBC), listPath(imgB), listPath(fileBytes("c"))],
     },
-    { binaryHeld: heldA, server: bcServer, assetFiles: { [`${"d".repeat(64)}.png`]: b64(imgA) }, assetAges: { [`${"d".repeat(64)}.png`]: 30 * HOUR } },
+    { binaryHeld: heldA, server: bcServer, assetFiles: { [`${"d".repeat(64)}.png`]: b64(imgA) }, assetAges: { [`${"d".repeat(64)}.png`]: 72 * HOUR } },
   ),
   withAssets(
     "the loaded release's placed file is readable by key; other keys are not",
@@ -1307,26 +1307,27 @@ const A = nameFor("a");
 const B = nameFor("b");
 const X = nameFor("x");
 const Y = nameFor("y");
+const Z = nameFor("z");
 const kept1 = { [recordPath(1)]: record(LIST, { "assets/a.png": A }) };
 
 const cleanupCases = (): Case[] => [
   withAssets(
-    "a file no kept record names and older than 24 hours is deleted; the kept release's files stay however old",
+    "a file no kept record names and older than 48 hours is deleted; the kept release's files stay however old",
     state({ current: cur(1, true) }), healthy,
     { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A] },
-    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X) },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X), assetAges: ages(72 * HOUR, LIST, A, X) },
   ),
   withAssets(
-    "a file younger than 24 hours is kept",
+    "a file younger than 48 hours is kept, so one that verified before a hash failure outlasts the 24-hour rejection",
     state({ current: cur(1, true) }), healthy,
-    { state: healthyState(), loaded: id(1), launchRan: true, assetFiles: [LIST, A, X, Y].sort() },
-    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X, Y), assetAges: { [X]: 23 * HOUR, [Y]: 0 } },
+    { state: healthyState(), loaded: id(1), launchRan: true, assetFiles: [LIST, A, X, Y, Z].sort() },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X, Y, Z), assetAges: { [X]: 30 * HOUR, [Y]: 47 * HOUR, [Z]: 0 } },
   ),
   withAssets(
-    "24 hours exactly is kept; one second more is deleted",
+    "48 hours exactly is kept; one second more is deleted",
     state({ current: cur(1, true) }), healthy,
     { state: healthyState(), loaded: id(1), launchRan: true, assetFiles: [LIST, A, X].sort() },
-    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X, Y), assetAges: { [X]: 24 * HOUR, [Y]: 24 * HOUR + 1000 } },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X, Y), assetAges: { [X]: 48 * HOUR, [Y]: 48 * HOUR + 1000 } },
   ),
   withAssets(
     "a file with a modification time after now (the clock moved back) is deleted",
@@ -1345,7 +1346,7 @@ const cleanupCases = (): Case[] => [
     {
       files: [id(1), id(2)],
       preFiles: { ...kept1, [recordPath(2)]: record(nameFor("list2", "json"), { "assets/b.png": B }) },
-      assetFiles: files(LIST, A, B, X, nameFor("list2", "json")), assetAges: ages(30 * HOUR, LIST, A, B, X, nameFor("list2", "json")),
+      assetFiles: files(LIST, A, B, X, nameFor("list2", "json")), assetAges: ages(72 * HOUR, LIST, A, B, X, nameFor("list2", "json")),
     },
   ),
   withAssets(
@@ -1355,9 +1356,9 @@ const cleanupCases = (): Case[] => [
       { op: "beginLaunch", returns: file(1) },
       fetchStep(offerBC, ""),
       { ...offerBC, returns: "" },
-      { op: "ageAsset", name: nameOf(bUpdate), ageMs: 48 * HOUR },
-      { op: "ageAsset", name: nameOf(cUpdate), ageMs: 48 * HOUR },
-      { op: "ageAsset", name: listFile(listBC), ageMs: 48 * HOUR },
+      { op: "ageAsset", name: nameOf(bUpdate), ageMs: 72 * HOUR },
+      { op: "ageAsset", name: nameOf(cUpdate), ageMs: 72 * HOUR },
+      { op: "ageAsset", name: listFile(listBC), ageMs: 72 * HOUR },
       { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
     ],
     {
@@ -1366,7 +1367,7 @@ const cleanupCases = (): Case[] => [
     },
     {
       files: [id(1)], binaryHeld: heldA, server: bcServer,
-      assetFiles: { [X]: anyBytes }, assetAges: { [X]: 48 * HOUR },
+      assetFiles: { [X]: anyBytes }, assetAges: { [X]: 72 * HOUR },
     },
   ),
   withAssets(
@@ -1376,7 +1377,7 @@ const cleanupCases = (): Case[] => [
     {
       files: [id(1), id(3)],
       preFiles: { [recordPath(3)]: record(LIST, { "assets/a.png": A }) },
-      assetFiles: files(LIST, A), assetAges: ages(30 * HOUR, LIST, A),
+      assetFiles: files(LIST, A), assetAges: ages(72 * HOUR, LIST, A),
     },
   ),
   withAssets(
@@ -1385,9 +1386,9 @@ const cleanupCases = (): Case[] => [
     [
       { op: "beginLaunch", returns: file(1) },
       fetchStep(offerBC, ""),
-      { op: "ageAsset", name: nameOf(bUpdate), ageMs: 48 * HOUR },
-      { op: "ageAsset", name: nameOf(cUpdate), ageMs: 48 * HOUR },
-      { op: "ageAsset", name: listFile(listBC), ageMs: 48 * HOUR },
+      { op: "ageAsset", name: nameOf(bUpdate), ageMs: 72 * HOUR },
+      { op: "ageAsset", name: nameOf(cUpdate), ageMs: 72 * HOUR },
+      { op: "ageAsset", name: listFile(listBC), ageMs: 72 * HOUR },
       { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
     ],
     {
@@ -1396,14 +1397,14 @@ const cleanupCases = (): Case[] => [
     },
     {
       files: [id(1)], binaryHeld: heldA, server: bcServer,
-      assetFiles: { [nameOf(bUpdate)]: b64(imgB), [X]: anyBytes }, assetAges: { [nameOf(bUpdate)]: 48 * HOUR, [X]: 48 * HOUR },
+      assetFiles: { [nameOf(bUpdate)]: b64(imgB), [X]: anyBytes }, assetAges: { [nameOf(bUpdate)]: 72 * HOUR, [X]: 72 * HOUR },
     },
   ),
   withAssets(
     "a record that cannot be read deletes no asset store file",
     state({ current: cur(1, true) }), healthy,
     { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A, X].sort() },
-    { files: [id(1)], preFiles: { [recordPath(1)]: "not json" }, assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X) },
+    { files: [id(1)], preFiles: { [recordPath(1)]: "not json" }, assetFiles: files(LIST, A, X), assetAges: ages(72 * HOUR, LIST, A, X) },
   ),
   withAssets(
     "a record of the wrong shape cannot be read either",
@@ -1411,7 +1412,7 @@ const cleanupCases = (): Case[] => [
     { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A, X].sort() },
     {
       files: [id(1)], preFiles: { [recordPath(1)]: JSON.stringify({ v: 2, list: LIST, placed: {} }) },
-      assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X),
+      assetFiles: files(LIST, A, X), assetAges: ages(72 * HOUR, LIST, A, X),
     },
   ),
   withAssets(
@@ -1424,7 +1425,7 @@ const cleanupCases = (): Case[] => [
     },
     {
       files: [id(1), id(2)], preFiles: { ...kept1, [recordPath(2)]: "{" },
-      assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X),
+      assetFiles: files(LIST, A, X), assetAges: ages(72 * HOUR, LIST, A, X),
     },
   ),
   withAssets(
@@ -1436,7 +1437,7 @@ const cleanupCases = (): Case[] => [
       { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
     ],
     { state: state({ binaryFrameworkId: FW }), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A].sort() },
-    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X) },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X), assetAges: ages(72 * HOUR, LIST, A, X) },
   ),
   withAssets(
     "cleanup leaves a temporary file of a download in progress alone",
@@ -1444,7 +1445,7 @@ const cleanupCases = (): Case[] => [
     [
       { op: "beginLaunch", returns: file(1) },
       { op: "writeAsset", name: ".tmp-in-progress", base64: anyBytes },
-      { op: "ageAsset", name: ".tmp-in-progress", ageMs: 48 * HOUR },
+      { op: "ageAsset", name: ".tmp-in-progress", ageMs: 72 * HOUR },
       { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
     ],
     { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [".tmp-in-progress", A, LIST].sort() },

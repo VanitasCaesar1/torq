@@ -1695,7 +1695,43 @@ async function assetsScenario(platform: Platform): Promise<void> {
     assertEqual(await proxy.all(), { [release.bundleSha256]: 1 }, 'only the bundle was downloaded')
   })
 
-  // Three healthy releases, a clock 25 hours on, and the first release's files go.
+  // A release fails its hash check. Its verified file that no kept release names must survive a healthy cold launch
+  // 30 hours on (cleanup runs with no check), so the retry downloads only the damaged file.
+  await check('a verified file no release names survives a cold launch 30 hours after a hash failure', async () => {
+    const keep = await app('keep')
+    const base0 = await keep.ua.publishWithAssets(platform, shipped(['k/base.png', blob()]), {})
+    const k = await keep.phone('keep', await keep.release(base0.id))
+    await k.coldLaunch({ check: false })
+    const good = blob()
+    const bad = blob()
+    const next = await keep.ua.publishWithAssets(
+      platform,
+      shipped(['k/base.png', blob()], ['k/h.png', good], ['k/i.png', bad]),
+      {},
+    )
+    const goodHash = next.hashes['k/h.png'] as string
+    const badHash = next.hashes['k/i.png'] as string
+    k.tamper = [badHash]
+    await proxy.reset()
+    const found = await k.checkForUpdate()
+    assertEqual(found.result, { status: 'error', reason: 'failed', detail: 'assets:hash' }, 'result')
+    assert(
+      k.state().rejected.some((r) => r.id === next.id),
+      'rejected',
+    )
+    assert(stored(k, goodHash, 'k/h.png'), 'the sibling verified and was stored before the failure')
+    k.nowMs += 30 * HOUR
+    k.tamper = []
+    await k.coldLaunch({ check: false })
+    assert(stored(k, goodHash, 'k/h.png'), 'the verified sibling survives the cleanup of a launch with no check')
+    await proxy.reset()
+    assertEqual(await k.foreground(), ['update'], 'offered again after 24 hours')
+    assertEqual(await proxy.count(goodHash), 0, 'the verified sibling is not downloaded again')
+    assertEqual(await proxy.count(next.listSha256), 0, 'the list is not downloaded again')
+    assertEqual(await proxy.count(badHash), 1, 'only the damaged file downloads')
+  })
+
+  // Three healthy releases, a clock 49 hours on, and the first release's files go.
   const aging = await app('aging')
   const one = await aging.ua.publishWithAssets(platform, shipped(['a/one.png', blob()], ['a/two.png', blob()]), {})
   const p = await aging.phone('aging', await aging.release(one.id))
@@ -1707,7 +1743,7 @@ async function assetsScenario(platform: Platform): Promise<void> {
   }
 
   let two!: typeof one
-  await check('after a third healthy release 25 hours on, the first release files are gone', async () => {
+  await check('after a third healthy release 49 hours on, the first release files are gone', async () => {
     await step(one)
     two = await aging.ua.publishWithAssets(platform, shipped(['b/one.png', blob()]), {})
     assertEqual((await p.coldLaunch({ check: false })).ran, one.id, 'first release runs')
@@ -1720,16 +1756,16 @@ async function assetsScenario(platform: Platform): Promise<void> {
       const name = readdirSync(join(p.dir, 'assets')).find((n) => n.startsWith(hash))
       assert(name !== undefined, 'the first release files are stored before the clock moves')
     }
-    // Now the first release names nothing, but its files are not 24 hours old: its folder goes, its files stay.
+    // Now the first release names nothing, but its files are not 48 hours old: its folder goes, its files stay.
     assertEqual((await p.coldLaunch({ check: false })).ran, three.id, 'third release runs')
     assert(!folder(p, one.id), 'its folder is gone')
     const young = readdirSync(join(p.dir, 'assets'))
     for (const hash of [...everyFile(one), one.listSha256])
       assert(
         young.some((n) => n.startsWith(hash)),
-        `the first release's ${hash.slice(0, 8)} stays until 24 hours have passed`,
+        `the first release's ${hash.slice(0, 8)} stays until 48 hours have passed`,
       )
-    p.nowMs += 25 * HOUR
+    p.nowMs += 49 * HOUR
     await p.coldLaunch({ check: false })
     const left = readdirSync(join(p.dir, 'assets'))
     for (const hash of [...everyFile(one), one.listSha256]) {
@@ -1775,7 +1811,7 @@ async function assetsScenario(platform: Platform): Promise<void> {
     assertEqual(await q.foreground(), ['rollBackToEmbedded'], 'answer')
     const s = q.state()
     assertEqual([s.current, s.previous, s.pending], [null, null, null], 'native is on the embedded bundle')
-    q.nowMs += 25 * HOUR
+    q.nowMs += 49 * HOUR
     q.advanceHealthWindow()
     const left = readdirSync(join(q.dir, 'assets'))
     for (const hash of [...Object.values(late.hashes), late.listSha256])

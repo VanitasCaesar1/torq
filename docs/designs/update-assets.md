@@ -28,8 +28,9 @@
     because Android forbids apps to make hard links and re-staging a kept release could delete its folder; cleanup
     goes by which kept releases name a file. Larger caps (10,000 files). A missing file on the server skips the release
     for 24 hours. A self-check of the image resolver and free-plan warnings.
-*   **Changes in r4:** terms for a first-time reader; failed downloads keep their files for 24 hours; the Android rule
-    without the asset index; a true request count; the AGENTS.md change placed in a pull request.
+*   **Changes in r4:** terms for a first-time reader; failed downloads keep their files for 24 hours (48 since 0.5, to
+    outlast the skip); the Android rule without the asset index; a true request count; the AGENTS.md change placed in a
+    pull request.
 *   **Changes in r3:** the list of asset files moved out of the signed manifest into its own stored file, named by
     hash; upload hashes checked by storage; one retry on a damaged download.
 *   **Changes in r2:** the device downloads files before it stages the update; NitroUI images moved out of 0.5; an
@@ -247,7 +248,8 @@ None.
 *   **Then:** the device deletes the temporary file, downloads no bundle, queues `failed` with reason `hash`, and skips
     the release for 24 hours, as for a damaged bundle today. The install report says `verify` / `hash`.
 *   **And:** the files the device already verified stay in the asset store, because cleanup keeps any file younger than
-    24 hours (section 4). When the server offers the release again, the device downloads only the damaged file.
+    48 hours (section 4). When the server offers the release again within that time, the device downloads only the
+    damaged file; later, it downloads every file again.
 
 ### CUJ 6: A phone installs the app long after the store build
 
@@ -271,7 +273,7 @@ None.
 *   **When:** the device rolls back to v12.
 *   **Then:** v12's placement record names its files. Cleanup kept them, because v12 was `previous`.
 *   **And:** the next cleanup deletes v13's folder. It deletes the banner file once no kept release names it and the
-    file is older than 24 hours.
+    file is older than 48 hours.
 
 ## Technical Plan (Architecture)
 
@@ -294,7 +296,7 @@ None.
 | A13 | Retention | The server deletes no asset object | Deleting one safely needs a reference set across every app, platform and channel | A reference-counted prune (M) |
 | A14 | Asset store | `torq/assets/<sha256>.<ext>`, written once by temporary file and rename, only after its hash matches | Content addressing makes reuse and checking the same act | expo-updates' SQLite store (P) |
 | A15 | Reading files | Each consumer reads the asset store path: the React Native resolver returns it as a `file://` URL, `expo-font` loads that URL, NitroUI reads the bytes | All three read any file path (Spike 5); nothing to copy or link per release | One folder of files at their keys (O); per-release views of hard links (X) |
-| A16 | Device cleanup | Keep files the placement records of kept releases name, files in `fetching`, and files younger than 24 hours by `env.nowMs` | References are already on disk; the age keeps a failed download's progress | Hard-link counts (X); a persisted set of kept files (Y) |
+| A16 | Device cleanup | Keep files the placement records of kept releases name, files in `fetching`, and files younger than 48 hours by `env.nowMs` | References are already on disk; the age keeps a failed download's progress, and 48 hours outlasts the 24 hours a rejected release is skipped, so a launch that cannot check right after the skip does not delete it; a try later than 48 hours downloads again | Hard-link counts (X); a persisted set of kept files (Y) |
 | A17 | Binary first | Native code decides per entry whether the binary holds the same content: NitroUI fonts by name; React Native iOS by hashing the file in the `.app`; React Native Android from the binary asset index | Only the device knows its binary | The CLI decides from registered builds (G) |
 | A18 | Damaged or missing objects | A hash mismatch after one retry, or an object missing on the server, puts the id in `rejected`, which JavaScript's `failedUpdateIdsFor` sends for 24 hours | The rule torq.md applies to the bundle | |
 | A19 | Files nobody can supply | A file the device can get from neither its binary nor the update is `incompatible`, which is permanent; network and disk problems change no state | The rules torq.md applies to the bundle | |
@@ -710,7 +712,7 @@ The steps, in order:
 4.  On the native store's thread, for every entry the binary doesn't hold:
     *   a binary-only entry stops the download with `incompatible`;
     *   a shipped entry's file name goes into `fetching`, whether or not the file exists;
-    *   an existing file gets its modification time set to `env.nowMs()`, so the 24-hour rule keeps it;
+    *   an existing file gets its modification time set to `env.nowMs()`, so the 48-hour keep rule keeps it;
     *   a missing file is needed.
 5.  When `env.freeBytes()` is under the bytes to download plus 20 MiB, it stops with `storage`.
 6.  Off the native store's thread, it downloads each needed file from `<server>/v1/bundles/<sha256>` through
@@ -753,7 +755,7 @@ with `failedInstall` and `installForStageReason` from `installReport.ts`, to an 
 
 **When the bundle download fails after the files succeeded,** the JavaScript reports `network` or `server` as today
 and calls nothing else. `fetching` keeps its names until the next `fetchAssets` replaces it, `stageUpdate` answers, or
-the process ends. After that the 24-hour rule keeps the downloaded files for the next try.
+the process ends. After that the 48-hour keep rule keeps the downloaded files for the next try.
 
 #### Staging, with the same arguments and answers
 
@@ -806,8 +808,10 @@ same signed list.
 | stage | `write_failed` (a file vanished after a download, or a write failed) | none | none | `stage` / `storage` |
 
 Any answer of `fetchAssets` other than `''` empties `fetching`. Every verified object stays in the asset store for at
-least 24 hours, so the next try, in this process or a later one, downloads only what is still missing. There is no new
-event reason and no new install report code; `missing` is an answer of `fetchAssets` only, mapped to an existing code.
+least 48 hours from its download (longer than the 24 hours the release is skipped), so a next try in this process or a
+later one within that time downloads only what is still missing. A try after 48 hours with no launch that checked
+downloads the files again. There is no new event reason and no new install report code; `missing` is an answer of
+`fetchAssets` only, mapped to an existing code.
 
 #### Cleanup
 
@@ -821,7 +825,7 @@ In `markHealthy`, where `removeUnusedUpdates` runs today, on the native store's 
 3.  Delete every asset store file that meets all three conditions:
     *   no kept placement record names it, as a placed file or as its list;
     *   `fetching` doesn't hold it;
-    *   its modification time is more than 24 hours before `env.nowMs()`. A modification time after `env.nowMs()` (the
+    *   its modification time is more than 48 hours before `env.nowMs()`. A modification time after `env.nowMs()` (the
         clock moved back) counts as old, so no file is kept forever.
 
 `beginLaunch` deletes temporary files. It runs when the process loads its bundle, before any download can start in that
@@ -1178,7 +1182,7 @@ Two kinds of app see more refusals until UA PR 6, because their binary check can
 | R2 storage | Each distinct file and list once | Section 3, "Storage per platform". |
 | R2 operations | Class A: one per new object. Class B: one per device download | Free: 1M class A and 10M class B a month. |
 | D1 | One row per new object and one audit row per new list; `missing` reads at most one row per hash | Nothing per launch; manifests grow by about 100 bytes. |
-| Device storage | The files kept releases name, shared between them, plus unnamed files for up to 24 hours | Up to four releases' worth (the kept releases), at most 100 MiB each. |
+| Device storage | The files kept releases name, shared between them, plus unnamed files for up to 48 hours | Up to four releases' worth (the kept releases), at most 100 MiB each. |
 
 ### 10. Compatibility
 
@@ -1438,10 +1442,11 @@ Plan" names the PR). All are under `apps/docs/content/docs/`.
 
 ### Alternative Y: Keep a failed download's files in a persisted set
 
-*   **Pros:** the device keeps the files exactly as long as it skips the release, not a fixed 24 hours.
+*   **Pros:** the device keeps the files exactly as long as it skips the release, not a fixed 48 hours.
 *   **Cons:** a new field in `state.json`, written by the download and read by cleanup.
-*   **Reason for Rejection:** Rejected by author: the files' own modification time gives the same protection with no
-    state.
+*   **Reason for Rejection:** Rejected by author: a fixed 48-hour window from the download covers a retry soon after the
+    24-hour skip ends, with no new state. A device that does not check between 24 and 48 hours later downloads the
+    files again, which costs bandwidth only.
 
 ### Alternative Z: An optional public domain for assets (`assetsBaseUrl`)
 
@@ -1904,7 +1909,7 @@ Checks: `bun run typecheck`; `bun run lint`; `bun run format:check`; `bun run sy
         the id failed and writes nothing; with the list and every file already in the asset store it stages.
     *   **Vanished file:** a file deleted after the download in the same process gives `write_failed` and no state
         change.
-    *   **Cleanup:** a file no kept record names and older than 24 hours is deleted; a younger one is kept; one with a
+    *   **Cleanup:** a file no kept record names and older than 48 hours is deleted; a younger one is kept; one with a
         modification time after `nowMs` is deleted; one `previous` names is kept; one in `fetching` is kept, including
         one stored before the download; an unreadable record deletes nothing; `loaded` is kept after
         `rollBackToEmbedded`.
@@ -2033,7 +2038,7 @@ Checks: `bun run typecheck`; `bun run lint`; `bun run format:check`; `bun run --
         file;
     *   with `notFound` naming one file, the device skips the release for 24 hours;
     *   a device whose JavaScript hides `fetchAssets` is refused `incompatible` by `stageUpdate`;
-    *   after a third healthy release, with `nowMs` advanced by 25 hours, the first release's files are gone;
+    *   after a third healthy release, with `nowMs` advanced by 49 hours, the first release's files are gone;
     *   offering `previous` again after a disable stages it again;
     *   a `rollBackToEmbedded` while an update runs keeps its files.
 

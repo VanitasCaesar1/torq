@@ -79,7 +79,7 @@ Then `<TorqProvider>` sends one `POST /v1/launch` request with the device's curr
 
 The server checks the bundle's hash and size at upload, so a `hash` mismatch on a device almost always means the transfer failed (a captive portal, a proxy, a cut-off body), not that the release is bad. Torq therefore treats `hash` differently: the device keeps the id in a short `rejected` list (at most 10 entries, oldest dropped) and sends it as failed for 24 hours. After that the server can offer the release again. A bad download costs at most one download a day, and a good release is not lost for good. `signature`, `bytecode`, `incompatible`, `invalid`, `load_error`, `not_marked`, `hook_miss` and `js_error` stay permanent. A new store binary clears both lists.
 
-A file that fails its hash twice in a row is a `hash` failure like a bad bundle. The device keeps the release in `rejected` for 24 hours, and the files that did verify stay in the asset store.
+A file that fails its hash twice in a row is a `hash` failure like a bad bundle. The device keeps the release in `rejected` for 24 hours, and the files that did verify stay in the asset store for 48 hours from their download, so a retry within that time downloads only the damaged one, even when a launch with no network comes first. A retry after that downloads every file again.
 
 A bundle is written to a temporary file and renamed into place, so a crash or power loss while staging never leaves a half-written update. iOS uses `Data.write(options: .atomic)`. Android writes a temp file, calls `FileOutputStream.fd.sync()`, then renames it. A non-2xx answer from the bundle download counts as a network error: nothing is staged.
 
@@ -91,7 +91,7 @@ Before it downloads the bundle, the device downloads the list (once, when it doe
 
 The asset store is `torq/assets/`. A file there is named `<sha256>.<extension>` and is never written under that name before its hash has matched, so a reader never sees a damaged or partial file. Two releases that ship the same file share it, and a release that changes no file downloads none. When `stageUpdate` stages the release it writes a placement record in the release's folder: which asset store file each key reads.
 
-Cleanup runs when a launch is healthy, after the update folders no kept release names are deleted. An asset store file is deleted when no kept release's placement record names it, no download in this process holds it, and it was last used more than 24 hours ago. Kept releases are the current, previous and pending ones and the one this process loaded, so an update that is running keeps its images after a rollback to the embedded bundle. A placement record that cannot be read deletes no file in that run. Temporary files are deleted when the next process starts, and a new binary deletes the whole asset store with the stored updates.
+Cleanup runs when a launch is healthy, after the update folders no kept release names are deleted. An asset store file is deleted when no kept release's placement record names it, no download in this process holds it, and it was last used more than 48 hours ago. Kept releases are the current, previous and pending ones and the one this process loaded, so an update that is running keeps its images after a rollback to the embedded bundle. A placement record that cannot be read deletes no file in that run. Temporary files are deleted when the next process starts, and a new binary deletes the whole asset store with the stored updates.
 
 ### Launch request details
 
