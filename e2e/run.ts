@@ -19,6 +19,7 @@ import {
   inExperiment,
   inRollout,
   signLaunchAnswer,
+  type ErrorsResponse,
   type Experiment,
   type Item,
   type Release,
@@ -497,6 +498,7 @@ async function platformFlow(platform: Platform): Promise<void> {
   await updateControlScenario(platform)
   await feedbackScenario(platform)
   await installReportScenario(platform)
+  await errorGroupsScenario(platform)
   await experimentScenario(platform)
   await rampScenario(platform)
   if (cli) await signedAnswersScenario(platform)
@@ -981,6 +983,43 @@ async function rampScenario(platform: Platform): Promise<void> {
  * Install reports (labels-check-reports.md, "Install reports"): the real JavaScript writes them, the real Swift or
  * Kotlin store keeps the text, and a binary without the native methods keeps them in memory.
  */
+/**
+ * Error groups (error-reports.md): a launch whose `failed` event carries frames in its reason adds one group, which
+ * the console route lists. Under `wrangler dev` the group write runs after the answer, in `waitUntil`, so the read waits
+ * for it; on the Docker entry it is done when the answer is back.
+ */
+async function errorGroupsScenario(platform: Platform): Promise<void> {
+  section(`${platform} error groups`)
+  await world.rollbackEmbedded(platform)
+  const id = await world.publish(platform, { message: 'e2e error groups' })
+  await check(
+    'a failed event with frames in its reason makes one group; stats counts a plain js_error failure',
+    async () => {
+      const { status, body } = await launchBody(platform, installIdFor(0, 'error-groups'), {
+        events: [
+          { id: crypto.randomUUID(), type: 'failed', updateId: id, day: utcToday(), reason: 'js_error@3217.3301' },
+        ],
+      })
+      assertEqual(status, 200, 'launch status')
+      assertEqual(body.eventsAccepted, true, 'eventsAccepted')
+      let groups: ErrorsResponse['groups'] = []
+      for (let tries = 0; tries < 50 && groups.length === 0; tries++) {
+        groups = (await adminJson<ErrorsResponse>(server, `/v1/dash/releases/${id}/errors`)).groups
+        if (groups.length === 0) await sleep(100)
+      }
+      assertEqual(groups.length, 1, 'groups')
+      const [group] = groups
+      assertEqual(group?.key, [3217, 3301], 'key')
+      assertEqual(group?.sample, [3217, 3301], 'sample')
+      assertEqual([group?.reports, group?.failed, group?.err], [1, 1, 0], 'reports, failed, err')
+      const rows = await world.insights(platform)
+      assertEqual(sumRows(rows, id, 'failed', 'js_error'), 1, 'failed events counted as js_error')
+      assert(!rows.some((r) => r.reason.startsWith('js_error@')), 'no encoded reason in stats')
+    },
+  )
+  await world.rollbackEmbedded(platform)
+}
+
 async function installReportScenario(platform: Platform): Promise<void> {
   section(`${platform} install reports`)
   const bad = await world.publish(platform, { message: 'e2e install report: damaged bundle' })

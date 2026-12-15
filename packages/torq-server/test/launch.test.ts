@@ -1,7 +1,7 @@
 import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { env } from './target'
 import { describe, expect, it } from 'vitest'
-import { NEWER_CANDIDATES_SQL } from '../src/launch'
+import { NEWER_CANDIDATES_SQL, handleLaunch } from '../src/launch'
 import {
   FRAMEWORK,
   admin,
@@ -9,6 +9,7 @@ import {
   daysAgo,
   event,
   freshApp,
+  freshIp,
   insightRows,
   launch,
   launchBody,
@@ -941,5 +942,152 @@ describe('a registered build (binary-registration.md)', () => {
       .bind(VERSION, app)
       .first<number>('n')
     expect(count).toBe(1)
+  })
+})
+
+describe('error frames in a launch (error-reports.md, "In the device Worker")', () => {
+  const groupsOf = async (releaseId: string) =>
+    (
+      await env.DB.prepare(
+        'SELECT key, top, sample, reports, failed, err FROM error_groups WHERE release_id = ? ORDER BY key',
+      )
+        .bind(releaseId)
+        .all()
+    ).results
+
+  it('counts encoded reasons in stats as before: failed as js_error, js_error with no reason', async () => {
+    const app = freshApp()
+    const release = await publish({ appId: app })
+    const { body } = await launch(
+      { appId: app },
+      {
+        events: [
+          event(release.id, 'failed', daysAgo(0), 'js_error@3217.3301.40'),
+          event(release.id, 'js_error', daysAgo(0), 'js_error@5.6'),
+          event(release.id, 'js_error', daysAgo(0)),
+          event(release.id, 'failed', daysAgo(0), 'js_error'),
+        ],
+      },
+    )
+    expect(body.eventsAccepted).toBe(true)
+    const rows = await insightRows({ appId: app })
+    expect(rows.map((row) => [row.event, row.reason, row.count]).sort()).toEqual([
+      ['failed', 'js_error', 2],
+      ['js_error', '', 2],
+    ])
+  })
+
+  it('has written its group when the answer is back, and counts one report per launch request', async () => {
+    const app = freshApp()
+    const release = await publish({ appId: app })
+    const events = [
+      event(release.id, 'failed', daysAgo(0), 'js_error@3217.3301.40.7'),
+      event(release.id, 'js_error', daysAgo(0), 'js_error@3217.3301.40.9'),
+    ]
+    await launch({ appId: app }, { events })
+    expect(await groupsOf(release.id)).toEqual([
+      { key: '3217.3301.40', top: 3217, sample: '3217.3301.40.7', reports: 1, failed: 1, err: 0 },
+    ])
+    await launch({ appId: app }, { events: [event(release.id, 'js_error', daysAgo(0), 'js_error@3217.3301.40')] })
+    expect(await groupsOf(release.id)).toMatchObject([{ key: '3217.3301.40', reports: 2, failed: 1 }])
+  })
+
+  it('adds no group for the embedded bundle, an unknown release, another app, or a reason that does not parse', async () => {
+    const app = freshApp()
+    const own = await publish({ appId: app })
+    const other = await publish({ appId: freshApp() })
+    const { body } = await launch(
+      { appId: app },
+      {
+        events: [
+          event('embedded', 'js_error', daysAgo(0), 'js_error@1.2.3'),
+          event('embedded', 'failed', daysAgo(0), 'js_error@1.2.3'),
+          event(uuidv4(), 'js_error', daysAgo(0), 'js_error@1.2.3'),
+          event(other.id, 'js_error', daysAgo(0), 'js_error@1.2.3'),
+          event(own.id, 'js_error', daysAgo(0), 'js_error@abc'),
+          event(own.id, 'js_error', daysAgo(0), 'js_error@1.2.3.4.5.6.7.8.9'),
+          // Not an error event: the reason is stored as sent and never read.
+          event(own.id, 'applied', daysAgo(0), 'js_error@1.2.3'),
+        ],
+      },
+    )
+    expect(body.eventsAccepted).toBe(true)
+    expect((await groupsOf(own.id)).concat(await groupsOf(other.id))).toEqual([])
+    // The embedded events are in stats as plain js_error and failed events.
+    const embedded = (await insightRows({ appId: app })).filter((row) => String(row.releaseId).startsWith('embedded:'))
+    expect(embedded.map((row) => [row.event, row.reason, row.count]).sort()).toEqual([
+      ['failed', 'js_error', 1],
+      ['js_error', '', 1],
+    ])
+  })
+
+  /** The launch request for `releaseId` with one framed error, sent straight to `handleLaunch`. */
+  const framed = (app: string, releaseId: string) =>
+    new Request('https://torq.test/v1/launch', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': freshIp() },
+      body: JSON.stringify(
+        launchBody({ appId: app }, { events: [event(releaseId, 'failed', daysAgo(0), 'js_error@8.9.10')] }),
+      ),
+    })
+
+  it('answers eventsAccepted true and keeps its stats when recordErrorGroups throws', async () => {
+    const app = freshApp()
+    const release = await publish({ appId: app })
+    const broken = {
+      ...env,
+      ERRORS_IP_LIMIT: {
+        limit: async () => {
+          throw new Error('the limit is down')
+        },
+      },
+    }
+    const response = await handleLaunch(broken as never, framed(app, release.id))
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { eventsAccepted: boolean }).eventsAccepted).toBe(true)
+    expect(await insightRows({ appId: app })).toMatchObject([{ event: 'failed', reason: 'js_error', count: 1 }])
+    expect(await groupsOf(release.id)).toEqual([])
+  })
+
+  it('answers eventsAccepted true when the group batch fails', async () => {
+    const app = freshApp()
+    const release = await publish({ appId: app })
+    // The first batch is `stats`; the second, the group statements, fails.
+    let batches = 0
+    const db = {
+      prepare: env.DB.prepare.bind(env.DB),
+      batch: (statements: D1PreparedStatement[]) =>
+        ++batches === 1 ? env.DB.batch(statements) : Promise.reject(new Error('the group batch failed')),
+    }
+    const response = await handleLaunch({ ...env, DB: db } as never, framed(app, release.id))
+    expect(((await response.json()) as { eventsAccepted: boolean }).eventsAccepted).toBe(true)
+    expect(await insightRows({ appId: app })).toMatchObject([{ event: 'failed', reason: 'js_error', count: 1 }])
+  })
+
+  it('with an execution context, answers first and leaves the group write to waitUntil', async () => {
+    const app = freshApp()
+    const release = await publish({ appId: app })
+    const pending: Promise<unknown>[] = []
+    const response = await handleLaunch(env as never, framed(app, release.id), {
+      waitUntil: (promise: Promise<unknown>) => void pending.push(promise),
+    })
+    expect(((await response.json()) as { eventsAccepted: boolean }).eventsAccepted).toBe(true)
+    expect(pending).toHaveLength(1)
+    await Promise.all(pending)
+    expect(await groupsOf(release.id)).toMatchObject([{ key: '8.9.10', reports: 1, failed: 1 }])
+  })
+
+  it('a launch with no frames starts no group work', async () => {
+    const app = freshApp()
+    const release = await publish({ appId: app })
+    const pending: Promise<unknown>[] = []
+    const request = new Request('https://torq.test/v1/launch', {
+      method: 'POST',
+      body: JSON.stringify(
+        launchBody({ appId: app }, { events: [event(release.id, 'failed', daysAgo(0), 'js_error')] }),
+      ),
+    })
+    await handleLaunch(env as never, request, { waitUntil: (promise: Promise<unknown>) => void pending.push(promise) })
+    expect(pending).toHaveLength(0)
   })
 })

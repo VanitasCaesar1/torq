@@ -131,11 +131,29 @@ export function launchBody(target: Target, overrides: Partial<LaunchRequest> = {
   }
 }
 
+let ips = 0
+/** An IPv4 address no other call in this file used, so the per-IP limit on launches with error frames never links two tests. */
+export function freshIp(): string {
+  ips += 1
+  return `198.51.${Math.floor(ips / 250) % 250}.${(ips % 250) + 1}`
+}
+
+/** An IPv6 address inside the /64 `prefix` (such as `2001:db8:0:1`), different on each call. */
+export function freshIp6(prefix: string): string {
+  ips += 1
+  return `${prefix}::${ips.toString(16)}`
+}
+
+/** A launch from a fresh address, so tests never share the per-IP limit. */
 export async function launch(
   target: Target,
   overrides: Partial<LaunchRequest> = {},
 ): Promise<{ status: number; body: Record<string, unknown>; headers: Headers }> {
-  const response = await call('/v1/launch', { method: 'POST', body: JSON.stringify(launchBody(target, overrides)) })
+  const response = await call('/v1/launch', {
+    method: 'POST',
+    headers: { 'cf-connecting-ip': freshIp() },
+    body: JSON.stringify(launchBody(target, overrides)),
+  })
   return {
     status: response.status,
     body: (await response.json()) as Record<string, unknown>,

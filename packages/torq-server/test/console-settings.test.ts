@@ -69,6 +69,7 @@ describe('GET /v1/dash/settings', () => {
       emailFrom: null,
       feedbackDailyReports: 500,
       feedbackDailyBytes: 209_715_200,
+      errorDaily: 2000,
     })
     expect(await stored()).toEqual({})
   })
@@ -90,6 +91,7 @@ describe('GET /v1/dash/settings', () => {
       emailFrom: 'Torq <torq@example.com>',
       feedbackDailyReports: 40,
       feedbackDailyBytes: 1000,
+      errorDaily: 2000,
     })
   })
 })
@@ -212,6 +214,22 @@ describe('PATCH /v1/dash/settings', () => {
     }
     expect(await stored()).toEqual({})
     expect(await changes()).toEqual([])
+  })
+
+  it('takes errorDaily from 0 to 50,000, stores it as error_daily, and refuses 50,001 and a fraction', async () => {
+    const owner = await seedMember('owner')
+    expect(((await (await patch(owner, { errorDaily: 0 })).json()) as { errorDaily: number }).errorDaily).toBe(0)
+    expect(await stored()).toEqual({ error_daily: '0' })
+    expect(((await (await patch(owner, { errorDaily: 50_000 })).json()) as { errorDaily: number }).errorDaily).toBe(
+      50_000,
+    )
+    expect((await changes()).at(-1)?.detail).toEqual({ keys: ['errorDaily'] })
+    for (const errorDaily of [50_001, -1, 1.5, '10', null]) {
+      expect((await patch(owner, { errorDaily })).status, JSON.stringify(errorDaily)).toBe(400)
+    }
+    expect(await stored()).toEqual({ error_daily: '50000' })
+    // The other whole-number keys still need 1 or more.
+    expect((await patch(owner, { feedbackDailyReports: 0 })).status).toBe(400)
   })
 
   it('takes a name of exactly 60 characters', async () => {

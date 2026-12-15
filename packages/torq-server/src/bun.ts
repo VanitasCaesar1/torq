@@ -169,10 +169,12 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     TORQ_ADMIN_TOKEN: config.adminToken,
     TORQ_AUTH_SECRET: config.authSecret,
     TORQ_TARGET: 'docker',
-    // The same numbers as `wrangler-config.ts`: feedback 5 per install and 10 per IP, replies 30 per IP, sign-in 30.
+    // The same numbers as `wrangler-config.ts`: feedback 5 per install and 10 per IP, replies 30 per IP, launches with
+    // error frames 20 per IP, sign-in 30.
     FEEDBACK_INSTALL_LIMIT: limit(5),
     FEEDBACK_IP_LIMIT: limit(10),
     REPLIES_LIMIT: limit(30),
+    ERRORS_IP_LIMIT: limit(20),
     AUTH_LIMIT: limit(30),
     ASSETS: { fetch: (request: Request) => files.fetch(request) } as unknown as Fetcher,
     TORQ_DEV: config.dev ? '1' : undefined,

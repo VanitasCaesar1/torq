@@ -1,7 +1,8 @@
 // Holds the device Worker to its size at commit f91b853 plus 12 KB, minified, plus 7 KB for protocol v2 (signed launch
 // answers, the server key slots and the statement routes) and 20 KB for experiments (their admin routes and guarded
-// writes, docs/designs/experiments.md). Every app launch loads this file, so the console, its
-// sign-in code and its checks must stay out of it.
+// writes, docs/designs/experiments.md) and 3 KB for error reports (their guarded writes and per-IP limit,
+// docs/designs/error-reports.md). Every app launch loads this file, so the console, its sign-in code and its checks
+// must stay out of it.
 //
 //   bun run size   (builds the Workers first)
 import { readFileSync, statSync } from 'node:fs'
@@ -12,7 +13,12 @@ const BASELINE_BYTES = 16_634
 const PROTOCOL_V2_BYTES = 7 * 1024
 /** Experiments add about 19 KB: Start, Raise and End, their admin routes, and the guards on publish and rollback. */
 const EXPERIMENTS_BYTES = 20 * 1024
-const BUDGET_BYTES = BASELINE_BYTES + 12 * 1024 + PROTOCOL_V2_BYTES + EXPERIMENTS_BYTES
+/**
+ * Error reports add about 2.7 KB: the error groups' guarded writes and the per-IP limit
+ * (docs/designs/error-reports.md).
+ */
+const ERROR_REPORTS_BYTES = 3 * 1024
+const BUDGET_BYTES = BASELINE_BYTES + 12 * 1024 + PROTOCOL_V2_BYTES + EXPERIMENTS_BYTES + ERROR_REPORTS_BYTES
 
 const file = new URL('../dist/worker.js', import.meta.url)
 let size: number
@@ -22,7 +28,7 @@ try {
   console.error('dist/worker.js is missing. Run `bun run build` in packages/torq-server first.')
   process.exit(1)
 }
-const line = `worker.js is ${size} bytes; the limit is ${BUDGET_BYTES} (${BASELINE_BYTES} at f91b853 + 12 KB + 7 KB for protocol v2 + 20 KB for experiments)`
+const line = `worker.js is ${size} bytes; the limit is ${BUDGET_BYTES} (${BASELINE_BYTES} at f91b853 + 12 KB + 7 KB for protocol v2 + 20 KB for experiments + 3 KB for error reports)`
 if (size > BUDGET_BYTES) {
   console.error(`${line}. It is ${size - BUDGET_BYTES} bytes over.`)
   process.exit(1)
