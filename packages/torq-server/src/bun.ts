@@ -16,6 +16,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createGuardedFetch } from './adapters/guard'
 import { clientIp, withClientIp } from './adapters/client-ip'
+import { limitKey } from './rate-limit'
 import { createD1 } from './adapters/d1-sqlite'
 import { migrate, type MigrateResult } from './adapters/migrate'
 import { createRateLimit } from './adapters/rate-limit-memory'
@@ -202,7 +203,11 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
       duplex: 'half',
     })
     if (DEVICE_ROUTES.test(incoming.pathname)) {
-      if (launchLimit && incoming.pathname === '/v1/launch' && !(await launchLimit.limit({ key: ip })).success) {
+      if (
+        launchLimit &&
+        incoming.pathname === '/v1/launch' &&
+        !(await launchLimit.limit({ key: limitKey(ip) })).success
+      ) {
         return Response.json(
           { error: 'rate_limited', message: 'too many requests; wait a minute and try again' },
           { status: 429 },

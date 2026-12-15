@@ -11,8 +11,9 @@ import {
 } from 'torq-protocol'
 import { randomToken, sha256Url } from './encoding'
 import type { DeviceEnv } from './env'
+import { readCapped } from './body-cap'
 import { HttpError, badRequest, json } from './http'
-import { clientIp } from './rate-limit'
+import { clientIp, limitKey } from './rate-limit'
 
 /** One install may send this many reports a UTC day. */
 const INSTALL_DAILY_REPORTS = 50
@@ -41,9 +42,8 @@ const ROOM = `IFNULL((SELECT value FROM usage WHERE day = ? AND key = 'reports')
 const GATE_SQL = `SELECT 1 FROM project_settings WHERE app_id = ? AND feedback_enabled = 1`
 
 async function parseForm(request: Request): Promise<{ report: FeedbackReport; screenshot: File | null }> {
-  // Read whole, as `/v1/launch` does: the platform caps a body, and a Worker that runs out of memory fails that request.
-  const body = await request.arrayBuffer()
-  if (body.byteLength > FEEDBACK_LIMITS.bodyBytes) throw new HttpError('payload_too_large', 'body over 1.6 MB')
+  // The cap is checked while reading, so a body of any size is never held whole.
+  const body = await readCapped(request, FEEDBACK_LIMITS.bodyBytes, 'body')
   try {
     const form = await new Response(body, { headers: request.headers }).formData()
     const part = form.get('report')
@@ -66,7 +66,7 @@ async function limited(limit: RateLimit, key: string): Promise<void> {
 /** `POST /v1/feedback`. */
 export async function handleFeedback(env: DeviceEnv, request: Request): Promise<Response> {
   // The per-IP limit comes first and costs no read, so a flood is refused before any body is read.
-  await limited(env.FEEDBACK_IP_LIMIT, clientIp(request))
+  await limited(env.FEEDBACK_IP_LIMIT, limitKey(clientIp(request)))
   const { report, screenshot } = await parseForm(request)
 
   const bytes = screenshot && new Uint8Array(await screenshot.arrayBuffer())
@@ -161,7 +161,7 @@ interface ReplyRow {
 
 /** `GET /v1/feedback/replies` with `X-Torq-Reply: <token>`. */
 export async function handleReplies(env: DeviceEnv, request: Request): Promise<Response> {
-  await limited(env.REPLIES_LIMIT, clientIp(request))
+  await limited(env.REPLIES_LIMIT, limitKey(clientIp(request)))
   const token = request.headers.get('x-torq-reply')
   if (!token) throw badRequest('send X-Torq-Reply')
   // Every report has its first message, written with it, so the join always has a row for a real token.

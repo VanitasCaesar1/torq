@@ -600,12 +600,12 @@ Amended by [error-reports.md](error-reports.md): the frames limit on the device 
 
 | Route | Cloudflare (`ratelimits` binding; per location, approximate) | Docker (in-memory) |
 |-------|-------------------------------------------------------------|--------------------|
-| `POST /v1/launch` | None. The update answer is never refused. | None by default. `TORQ_LAUNCH_LIMIT` can turn on a per-IP limit. |
+| `POST /v1/launch` | None. The update answer is never refused. | None by default. `TORQ_LAUNCH_LIMIT` can turn on a per-IP limit (IPv6: per /64). |
 | `POST /v1/launch` carrying error frames | 20 per 60 s per IP (IPv6: per /64), `ERRORS_IP_LIMIT`, namespace 1005. A limited request keeps its launch and its `stats`; only its error groups are dropped. | Same, in memory |
-| `POST /v1/feedback` | 5 per 60 s per install id, and 10 per 60 s per IP | Same |
+| `POST /v1/feedback` | 5 per 60 s per install id, and 10 per 60 s per IP (IPv6: per /64) | Same |
 | `POST /v1/feedback` (in D1) | 50 per day per install id, and the deployment's daily cap (default 500 reports and 200 MB of screenshots) | Same |
-| `GET /v1/feedback/replies` | 30 per 60 s per IP | Same |
-| `POST /v1/auth/*` | 30 per 60 s per IP and route | Same |
+| `GET /v1/feedback/replies` | 30 per 60 s per IP (IPv6: per /64) | Same |
+| `POST /v1/auth/*` | 30 per 60 s per IP (IPv6: per /64) and route | Same |
 
 *   A limited request gets 429 `rate_limited`.
 *   The rate limit binding needs wrangler 4.36 or later. Torq pins 4.170.0.
@@ -939,7 +939,7 @@ the paused release. The decision table in torq.md is unchanged.
 |--------|--------|
 | Stored | 200 `{ number, replyToken }` |
 | Bad field or image | 400 `invalid_request` |
-| Body over 1.6 MB | 413 `payload_too_large` |
+| Body over 1.6 MB, by `content-length` or counted while it is read (chunked) | 413 `payload_too_large` |
 | The app has no releases, or feedback is off for it | 404 `not_found` |
 | Any limit in Rate limits, including the daily cap | 429 `rate_limited` |
 

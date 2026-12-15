@@ -141,8 +141,8 @@ compatibility break.
 *   **Signing feedback replies** (`GET /v1/feedback/replies`). They are plain text with no link field, and the SDK opens
     no URL from them. They reach only the user who sent that report, through its reply token. Signing them is listed
     under Future Improvements.
-*   **Signing a 413 or a 5xx.** The launch handler has no body limit of its own, so a 413 comes from the platform before
-    the handler runs. A 5xx comes from the platform or from the router's catch-all for a handler that threw. A binary
+*   **Signing a 413 or a 5xx.** The launch handler refuses a body over 256 KiB with a 413 (a real body is a few KB), and the
+    platform may refuse a larger one first, before the handler runs. A 5xx comes from the platform or from the router's catch-all for a handler that threw. A binary
     with signed answers keeps its events for both, so a forged 413 cannot drop them. Without signed answers the SDK acts
     as it does today: it keeps them on a 5xx and drops them on a 413.
 *   **Protecting Torq from its own JavaScript.** The SDK's JavaScript is part of the trusted app. The native module does

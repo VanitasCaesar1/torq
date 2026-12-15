@@ -21,11 +21,33 @@ describe('createRateLimit', () => {
     expect((await limiter.limit({ key: 'a' })).success).toBe(false)
   })
 
-  test('keeps a bounded number of keys under a flood of distinct ones', async () => {
-    const limiter = createRateLimit(1, 60, () => 0)
-    for (let i = 0; i < 50_010; i++) await limiter.limit({ key: `k${i}` })
-    // The newest key is still counted; the oldest was forgotten and starts a fresh window.
-    expect((await limiter.limit({ key: 'k50009' })).success).toBe(false)
+  test('at the key cap, refuses a new key and keeps every live window', async () => {
+    let now = 0
+    const limiter = createRateLimit(1, 60, () => now)
+    for (let i = 0; i < 50_000; i++) await limiter.limit({ key: `k${i}` })
+    // A new key is refused, and the oldest key still has its count: nothing live was forgotten.
+    expect((await limiter.limit({ key: 'new' })).success).toBe(false)
+    expect((await limiter.limit({ key: 'k0' })).success).toBe(false)
+    now = 60_000
+    // The windows ended: the sweep drops them and the new key is admitted.
+    expect((await limiter.limit({ key: 'new' })).success).toBe(true)
     expect((await limiter.limit({ key: 'k0' })).success).toBe(true)
+  })
+
+  test('at the key cap, does not scan the keys again within a second', async () => {
+    let now = 0
+    const limiter = createRateLimit(1, 60, () => now)
+    await limiter.limit({ key: 'k0' })
+    now = 500
+    for (let i = 1; i < 50_000; i++) await limiter.limit({ key: `k${i}` })
+    // Only k0's window has ended: the sweep drops it and the new key is admitted, which fills the map again.
+    now = 60_000
+    expect((await limiter.limit({ key: 'a' })).success).toBe(true)
+    // Every other window has ended now, but the last sweep was 600 ms ago, so a new key is still refused.
+    now = 60_600
+    expect((await limiter.limit({ key: 'b' })).success).toBe(false)
+    // A second after the last sweep, the next one runs and the new key is admitted.
+    now = 61_000
+    expect((await limiter.limit({ key: 'b' })).success).toBe(true)
   })
 })

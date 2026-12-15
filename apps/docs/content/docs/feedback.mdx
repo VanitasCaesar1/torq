@@ -36,9 +36,9 @@ A limited request gets 429 `rate_limited`, and nothing is written for it.
 | Limit | Value |
 | --- | --- |
 | One install | 5 reports a minute and 50 a day |
-| One IP address | 10 reports a minute |
+| One IP address (an IPv6 address counts as its /64) | 10 reports a minute |
 | The whole deployment | 500 reports and 200 MB of screenshots a day, both settings you can change |
-| Reading replies | 30 a minute per IP address |
+| Reading replies | 30 a minute per IP address (an IPv6 address counts as its /64) |
 
 The per-minute limits are Cloudflare's `ratelimits` bindings, which count per location and approximately. `torq deploy` adds them to the device Worker's config. The daily limits are exact: they are checked in the same statement that stores the report, so many requests at once cannot pass a cap.
 
