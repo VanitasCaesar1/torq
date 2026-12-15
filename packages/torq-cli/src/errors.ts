@@ -20,6 +20,14 @@ export class HttpError extends CliError {
   }
 }
 
+/** A ramp route the server does not have: it is older than ramps. The message says to run `torq deploy`. */
+export class RampsTooOldError extends CliError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'RampsTooOldError'
+  }
+}
+
 /** The console could not be read: no answer, a timeout, a 5xx or a body that is not JSON. The message names it. */
 export class ConsoleUnreadableError extends CliError {
   constructor(

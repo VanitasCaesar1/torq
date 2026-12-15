@@ -43,7 +43,7 @@ import type {
   StartExperimentRequest,
   StartExperimentResponse,
 } from 'torq-protocol'
-import { CliError, ConsoleUnreadableError, HttpError } from './errors'
+import { CliError, ConsoleUnreadableError, HttpError, RampsTooOldError } from './errors'
 import { RAMPS_TOO_OLD } from './health'
 
 /** The error for a non-2xx answer. A body of the server's own JSON shape gives the code and the sentence. */
@@ -394,7 +394,7 @@ export class RampApi {
         error.status === 404 &&
         (error.code === null || error.detail === 'no such route')
       ) {
-        throw new CliError(RAMPS_TOO_OLD)
+        throw new RampsTooOldError(RAMPS_TOO_OLD)
       }
       throw error
     }

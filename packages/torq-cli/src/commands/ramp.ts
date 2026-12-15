@@ -62,6 +62,7 @@ export function rampFlags(options: RampOptions): string {
   const parts = [`--ramp ${options.steps.join(',')}`]
   if (options.dwellMinutes !== undefined) parts.push(`--dwell ${formatDwell(options.dwellMinutes)}`)
   if (options.minSample !== undefined) parts.push(`--min-launches ${options.minSample}`)
+  if (options.replace) parts.push('--replace-ramp')
   return parts.join(' ')
 }
 
