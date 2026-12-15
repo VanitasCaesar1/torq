@@ -57,3 +57,13 @@ export async function requireExperimentServer(ctx: Pick<Context, 'fetch'>, serve
     throw new CliError('This server is too old for experiments. Run `torq deploy` to upgrade it, then try again.')
   }
 }
+
+/** The first migration with registered builds (`0013`). A server on an earlier schema has no register routes. */
+export const REGISTER_SCHEMA = 13
+
+/** Stops, before anything is sent, when the server is too old to register builds. `server` is the console's URL. */
+export async function requireRegisterServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
+  if (schemaOf(await readHealth(ctx, server)) < REGISTER_SCHEMA) {
+    throw new CliError('This server is too old to register builds. Run `torq deploy` to upgrade it, then try again.')
+  }
+}

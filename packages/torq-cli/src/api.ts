@@ -6,6 +6,7 @@ import type {
   ChecksDryRunResponse,
   CreateAnnouncementRequest,
   CreateReleaseResponse,
+  DashBinaryFrameworksResponse,
   DashAnnouncement,
   EndExperimentRequest,
   EndExperimentResponse,
@@ -24,11 +25,13 @@ import type {
   PatchReleaseRequest,
   Platform,
   Release,
+  RegisterBinaryRequest,
+  RegisterBinaryResponse,
   RollbackRequest,
   StartExperimentRequest,
   StartExperimentResponse,
 } from 'torq-protocol'
-import { CliError, HttpError } from './errors'
+import { CliError, ConsoleUnreadableError, HttpError } from './errors'
 
 /** Sends one bearer-authenticated request and returns the parsed JSON. Failures are `CliError`s (`HttpError` for a non-2xx answer). */
 async function callServer<T>(
@@ -192,6 +195,63 @@ export class AnnouncementsApi {
   async end(id: string): Promise<DashAnnouncement> {
     const path = `/v1/dash/announcements/${encodeURIComponent(id)}/end`
     return (await this.call<AnnouncementResponse>(path, { method: 'POST' })).announcement
+  }
+}
+
+/** The store-build routes, on the same console: register, unregister, and the read `publish` and `unregister` make. */
+export class BinariesApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  private call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return callServer<T>(this.console, this.token, this.doFetch, path, init)
+  }
+
+  /** `POST /v1/dash/binaries`. `alreadyRegistered` tells a 200 from a 201. */
+  register(request: RegisterBinaryRequest): Promise<RegisterBinaryResponse> {
+    const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }
+    return this.call<RegisterBinaryResponse>('/v1/dash/binaries', init)
+  }
+
+  /** `DELETE /v1/dash/binaries`: removes a registered build no device has launched. */
+  async unregister(key: {
+    appId: string
+    platform: Platform
+    frameworkId: string
+    binaryVersion: string
+  }): Promise<void> {
+    const params = new URLSearchParams(key)
+    await this.call<{ ok: true }>(`/v1/dash/binaries?${params}`, { method: 'DELETE' })
+  }
+
+  /**
+   * `GET /v1/dash/binaries?group=framework`: every framework id known for the app and platform. No answer, a timeout,
+   * a 5xx and a body that is not JSON are one `ConsoleUnreadableError`; a 401 or 403 stays an `HttpError`. Null means
+   * the console answered without `frameworks`: a 0.4 console.
+   */
+  async binaryFrameworks(
+    appId: string,
+    platform: Platform,
+  ): Promise<DashBinaryFrameworksResponse['frameworks'] | null> {
+    const params = new URLSearchParams({ appId, platform, group: 'framework' })
+    let body: Partial<DashBinaryFrameworksResponse> | null
+    try {
+      body = await this.call<Partial<DashBinaryFrameworksResponse> | null>(`/v1/dash/binaries?${params}`, {
+        signal: AbortSignal.timeout(10_000),
+      })
+    } catch (error) {
+      if (error instanceof HttpError) {
+        if (error.status >= 500) throw new ConsoleUnreadableError(this.console, `the console answered ${error.status}`)
+        throw error
+      }
+      if (error instanceof SyntaxError) throw new ConsoleUnreadableError(this.console, 'it did not answer with JSON')
+      if (error instanceof CliError) throw new ConsoleUnreadableError(this.console, error.message)
+      throw error
+    }
+    return Array.isArray(body?.frameworks) ? body.frameworks : null
   }
 }
 

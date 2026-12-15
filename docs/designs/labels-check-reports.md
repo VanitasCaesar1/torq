@@ -97,7 +97,8 @@ Amended by [binary-registration.md](binary-registration.md): "A store-build regi
 *   **Download progress.** NitroUI's `fetch` can't stream response bodies yet ([update-control.md](update-control.md),
     "Future Improvements").
 *   **A store-build registry.** `torq publish --check` relies on the framework ids devices report, not on a list of
-    builds CI uploads.
+    builds CI uploads. Superseded by [binary-registration.md](binary-registration.md): `torq binaries register`
+    records a build before any device launches it.
 *   **Sending install reports to the server.** The failure events the device already uploads carry the reasons the
     server needs. The report is for the app and the person using it.
 *   **Renumbering or reusing labels.** A label is never given to a second release, including after a release is
