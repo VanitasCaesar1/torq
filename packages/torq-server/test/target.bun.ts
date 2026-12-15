@@ -8,11 +8,14 @@
 //
 // The test-only bindings are added here: `DEVICE` and `DEVICE_OLD` stand in for the service binding (the image has none),
 // `SINK` records every outbound `fetch` (the global `fetch` is replaced by the recorder, as `outboundService` does on
-// Cloudflare), and `DB_UPGRADE` is a second, empty database. `BUNDLES.get` reads the whole object, as the tests expect
-// of R2 (`arrayBuffer()`) and so that a body nobody reads doesn't keep a file open.
+// Cloudflare), and `DB_UPGRADE` is a second, empty database. `BUNDLES` is the image's own folder adapter: a stored
+// object's body is the open file's stream, as it is in the image. A test that checks only a status leaves that stream
+// unread, and Bun refuses a file closed by garbage collection, so `call` and `consoleCall` cancel what a test left
+// unread when the test ends, as a client that hangs up would.
 //
 // Run it with `--isolate` (see `bun-preload.ts`): each test file then gets its own global, so it starts its own server
 // on its own empty folder, as each Workers test file starts on a migrated, empty database.
+import { afterEach } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -108,28 +111,25 @@ export const env = Object.assign(server.env, {
   TEST_MIGRATIONS: migrations,
   DB_UPGRADE: upgradeDb,
 }) as unknown as TestEnv
-const disk = env.BUNDLES
-env.BUNDLES = {
-  head: (key: string) => disk.head(key),
-  put: (...args: Parameters<R2Bucket['put']>) => disk.put(...args),
-  delete: (keys: string | string[]) => disk.delete(keys),
-  async get(key: string) {
-    const object = await disk.get(key)
-    if (!object) return null
-    const bytes = new Uint8Array(await new Response(object.body).arrayBuffer())
-    return {
-      ...object,
-      body: new Blob([bytes]).stream(),
-      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-      text: async () => new TextDecoder().decode(bytes),
-    }
-  },
-} as unknown as R2Bucket
 // Notifications go through the global `fetch`, which is the recorder, so the webhook guard (tested in `test-bun/`) is out.
 delete env.NOTIFY_FETCH
 
+const answered: Response[] = []
+
+async function track(response: Promise<Response>): Promise<Response> {
+  const settled = await response
+  answered.push(settled)
+  return settled
+}
+
+afterEach(async () => {
+  for (const response of answered.splice(0)) {
+    if (response.body && !response.body.locked) await response.body.cancel().catch(() => undefined)
+  }
+})
+
 export function call(path: string, init: RequestInit = {}): Promise<Response> {
-  return deviceWorker.fetch(new Request(`${DEVICE_ORIGIN}${path}`, init), env as never)
+  return track(deviceWorker.fetch(new Request(`${DEVICE_ORIGIN}${path}`, init), env as never))
 }
 
 export function consoleCall(
@@ -138,7 +138,7 @@ export function consoleCall(
   overrides: Partial<TestEnv> = {},
   base = 'https://console.test',
 ): Promise<Response> {
-  return consoleWorker.fetch(new Request(`${base}${path}`, init), { ...env, ...overrides } as never)
+  return track(consoleWorker.fetch(new Request(`${base}${path}`, init), { ...env, ...overrides } as never))
 }
 
 export function runScheduled(at: Date): Promise<void> {

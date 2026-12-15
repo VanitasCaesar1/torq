@@ -57,8 +57,9 @@ docker build --tag torq-server:ci packages/torq-server
 
 # console and console-e2e: the console's scripts, build and size budget, then its WebKit screenshots, axe and passkey
 # tests. Both skip when nothing the console depends on changed. The baselines come from the Playwright container, so
-# run the browser tests with `bun run --cwd packages/torq-dashboard test:e2e` and let CI write a missing baseline (the
-# dashboard README says how to commit it)
+# run the browser tests with `bun run --cwd packages/torq-dashboard test:e2e`. A missing or changed baseline fails CI;
+# make it with `bun run --cwd packages/torq-dashboard test:e2e:update` (needs Docker) and commit it, or without Docker
+# take the `-actual.png` from the failed run's artifact (the dashboard README says how)
 bun run --cwd packages/torq-dashboard test
 bun run --cwd packages/torq-dashboard build
 bun run --cwd packages/torq-dashboard budget

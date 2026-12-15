@@ -102,7 +102,7 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     expect(((await second.json()) as { error: string }).error).toBe('conflict')
     expect(await rowFor(id)).toMatchObject({ sha256: await sha256Hex(first) })
     const stored = await env.BUNDLES.get(`maps/${id}/${await sha256Hex(first)}`)
-    expect(new Uint8Array((await stored?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(first)
+    expect(new Uint8Array(await new Response(stored?.body).arrayBuffer())).toEqual(first)
     expect(await auditFor('release.source_map', id)).toHaveLength(1)
   })
 
@@ -140,7 +140,7 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     expect(response.status).toBe(200)
     expect(await rowFor(id)).toMatchObject({ sha256: await sha256Hex(second), bytes: 80 })
     const stored = await env.BUNDLES.get(`maps/${id}/${await sha256Hex(second)}`)
-    expect(new Uint8Array((await stored?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(second)
+    expect(new Uint8Array(await new Response(stored?.body).arrayBuffer())).toEqual(second)
     const rows = await auditFor('release.source_map', id)
     expect(rows.map((row) => row.detail)).toEqual([
       { bytes: 64, sha256: await sha256Hex(first), replacedSha256: null },

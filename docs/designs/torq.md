@@ -2427,9 +2427,9 @@ has the exact steps:
     build and its size budget (`bun run --cwd packages/torq-dashboard test`,
     `build`, `budget`). The browser tests are in `console-e2e`.
 *   `console-e2e`: the same container, split into six shards with Playwright's
-    `--shard`. The shards run the browser tests, and `--update-snapshots
-    missing` writes any screen that has no committed baseline. Each shard uploads
-    its screenshots as `console-screenshots-N`.
+    `--shard`. The shards run the browser tests with `--update-snapshots none`, so a
+    screen that has no committed baseline fails the run. Each shard uploads its
+    screenshots as `console-screenshots-N`.
 *   `bun-target`: the server's tests on the Bun target (`test:bun-target`), then
     `bun run e2e --target docker`, with no container.
 *   `docker`: builds the server image, writes the compose folder with `torq init

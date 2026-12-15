@@ -1,6 +1,7 @@
 # The Docker entry: one Bun process over SQLite and a folder (see docs/designs/dashboard.md, "Docker").
 # The context is this folder, after `bun run build` here: `dist/bun.js` and `dist/console/` must exist.
-FROM oven/bun:1.4-slim
+# The exact Bun that CI tests (`bun-version` in the workflows), by digest, for amd64 and arm64. Bump both together.
+FROM oven/bun:1.4.0-slim@sha256:e0ee68d16ccb9927bf02aa7dd8fd4bf3369ee6d46da04faa72b05ce8bfd135f6
 WORKDIR /app
 COPY dist/bun.js ./bun.js
 COPY dist/console/ ./console/
