@@ -142,7 +142,7 @@ When `torq.json` has `signedAnswers`, `doctor` and `torq publish` also check the
 1. The server is older than protocol v2: run `torq deploy`.
 2. The server holds no key, or a key slot does not parse: run `torq deploy`.
 3. The server has no statement for this app, or the app's statement names a key the server does not hold: run `torq keys certify`.
-4. Some binary of this app uses signed answers, and the installed `nitro-ui-torq` does not support protocol v2: upgrade it. An update built with an older SDK would switch the check off on those binaries. When `nitro-ui-torq` is not installed, `doctor` says it could not check this.
+4. Some binary of this app uses signed answers, and the app's own SDK does not support protocol v2 (`nitro-ui-torq` before 0.2, or `react-native-torq` before 0.5): upgrade it. An update built with an older SDK would switch the check off on those binaries. When that SDK is not installed, `doctor` says it could not check this.
 
 Neither command signs anything.
 

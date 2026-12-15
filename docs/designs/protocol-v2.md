@@ -521,7 +521,8 @@ Amended by [binary-registration.md](binary-registration.md): "Which binaries use
     2.  The server holds no current key, or `serverKeyError` is set.
     3.  The app's statement is missing, or names a key the server does not hold. The fix is `torq keys certify`.
     4.  `GET /v1/admin/binaries` reports binaries with signed answers for the app, and the app's installed
-        `nitro-ui-torq` does not support protocol v2. Support is read from the package's `package.json`, which gains
+        SDK does not support protocol v2: `nitro-ui-torq` (0.2 or later) for a NitroUI app, `react-native-torq` (0.5 or
+        later) for a React Native app. Support is read from the package's `package.json`, which gains
         `"torq": { "protocol": 2 }` in PR 4, through `findPackageDir`. A version number is not used, because the
         workspace stays at 0.1.0 until the owner releases. When the package is not found, the rule does not apply, and
         `doctor` says it could not check. An update built with v1 JavaScript would silently turn off the check on those
