@@ -41,11 +41,14 @@ internal object TorqRollback {
     return !failed(json, loaded)
   }
 
-  /** The update this process runs is already on the failed list: JavaScript's failure was saved and a rollback is due. */
+  /**
+   * JavaScript's failure of the update this process runs reached `state.json`, so a rollback is due. The failed list is
+   * not the test: it changes in memory before the save, and a `hook_miss` from `markHealthy` adds to it with no reload
+   * asked for. `failureSaved` is set only by a `reportFailure` whose save succeeded.
+   */
   fun loadedFailed(store: TorqStore): Boolean {
     val loaded = store.loaded ?: return false
-    val json = state(store) ?: return false
-    return failed(json, loaded)
+    return store.failureSaved == loaded
   }
 
   private fun failed(json: JSONObject, id: String): Boolean {
