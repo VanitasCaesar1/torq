@@ -279,7 +279,7 @@ export const itemsQuery = (scope: string, params: Record<string, string | number
   refetchIntervalInBackground: false,
 })
 
-/** The server's page size. An item has no id to page by, so the inbox shows the newest this many in each list. */
+/** The server's page size. An item has no id to page by, so each list shows the newest this many. */
 export const ITEMS_LIMIT = 100
 
 /** Settings → Audit: pages of 50, newest first, optionally one release's rows. `Load older` fetches the next page. */
