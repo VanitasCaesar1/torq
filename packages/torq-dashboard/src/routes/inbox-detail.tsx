@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Download, Ellipsis, Tag, Trash2, UserRound } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DashRelease, Item, ItemResponse } from 'torq-protocol'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
@@ -9,6 +9,7 @@ import { AssignDialog, TagDialog } from '@/components/item-dialogs'
 import { EraseInstallDialog } from '@/components/report-dialogs'
 import { ReportBody } from '@/components/report'
 import { PanelError } from '@/components/notices'
+import { Panel } from '@/components/panel'
 import { Region } from '@/components/region'
 import { useReleaseActions } from '@/components/release-actions'
 import { RelTime } from '@/components/rel-time'
@@ -30,12 +31,20 @@ import { useItem, useMe, releaseQuery } from '@/lib/api'
 import { formatInterval, formatRate, shortId } from '@/lib/format'
 import { rampBlock, type InboxSearch, type useItemWrites } from '@/lib/items'
 import { useOnline } from '@/lib/online'
+import { useIdleLoad } from '@/lib/idle-load'
 import { useIsPhone } from '@/lib/platform'
 import { reason as reasonOf } from '@/lib/reason'
 import { useReportWrites } from '@/lib/reports'
 import { toast } from '@/lib/toast'
 
 type Writes = ReturnType<typeof useItemWrites>
+
+/** "Top errors" loads after the pane has painted: its rows, the map and the symbolication are not in the first load. */
+const loadErrorGroups = () => import('@/components/error-groups')
+const TopErrors = lazy(() => loadErrorGroups().then((m) => ({ default: m.TopErrors })))
+
+/** The kinds of item whose release's error groups explain it (error-reports.md, "Error groups in the console"). */
+const SHOWS_ERRORS: ReadonlySet<string> = new Set(['failure_rate', 'regression', 'new_error_group'])
 
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
@@ -395,6 +404,8 @@ export function ItemDetail({
   const hasRelease = item?.severity === 'alert' && item.releaseId !== null
   const release = useQuery({ ...releaseQuery(item?.releaseId ?? ''), enabled: hasRelease })
   const actions = useReleaseActions(hasRelease ? release.data : undefined)
+  const topErrors = item !== undefined && item.releaseId !== null && SHOWS_ERRORS.has(item.kind) ? item : null
+  useIdleLoad(loadErrorGroups)
 
   // `?confirm=pause`: once the release and its channel are in, open Pause (if it can be paused) and drop the parameter.
   const confirmed = useRef(false)
@@ -588,6 +599,20 @@ export function ItemDetail({
       ) : (
         <Numbers item={item} names={names} />
       )}
+
+      {topErrors?.releaseId ? (
+        <Suspense fallback={<Panel aria-hidden="true" className="mt-6 h-[172px]" />}>
+          <TopErrors
+            level={wide ? 3 : 2}
+            release={{
+              id: topErrors.releaseId,
+              label: release.data?.release.label ?? null,
+              platform: topErrors.platform ?? '',
+              channel: topErrors.channel ?? '',
+            }}
+          />
+        </Suspense>
+      ) : null}
 
       {!wide ? <div className="mt-6 grid grid-cols-2 gap-3 [&>*]:h-11">{states(item, 'h-11')}</div> : null}
     </div>

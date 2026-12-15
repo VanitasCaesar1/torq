@@ -14,6 +14,7 @@ import type {
   CheckSettingsResponse,
   DashBinariesResponse,
   DashSettings,
+  ErrorsResponse,
   ExperimentData,
   InvitesResponse,
   ItemResponse,
@@ -131,6 +132,7 @@ export const keys = {
   releases: (c: ChannelKey) => ['releases', c.appId, c.platform, c.channel] as const,
   channelDays: (c: ChannelKey) => ['channel-days', c.appId, c.platform, c.channel] as const,
   release: (id: string) => ['release', id] as const,
+  errors: (releaseId: string) => ['errors', releaseId] as const,
   compare: (a: string, b: string, days: number) => ['compare', a, b, days] as const,
   experiments: (c: ChannelKey) => ['experiments', c.appId, c.platform, c.channel] as const,
   ramps: (c: ChannelKey, frameworkId: string) => ['ramps', c.appId, c.platform, c.channel, frameworkId] as const,
@@ -175,6 +177,13 @@ export const releaseQuery = (id: string) => ({
 })
 
 export const useRelease = (id: string): UseQueryResult<ReleaseResponse, ApiError> => useQuery(releaseQuery(id))
+
+/** A release's error groups, most reports first, and its map's details (`GET /v1/dash/releases/:id/errors`). */
+export const useErrors = (releaseId: string): UseQueryResult<ErrorsResponse, ApiError> =>
+  useQuery({
+    queryKey: keys.errors(releaseId),
+    queryFn: () => api<ErrorsResponse>(`/v1/dash/releases/${encodeURIComponent(releaseId)}/errors`),
+  })
 
 /** Two releases of one channel, counted over the same days (`days` is the range toggle's choice). */
 export const useCompare = (a: string, b: string, days: number): UseQueryResult<CompareResponse, ApiError> =>

@@ -85,6 +85,10 @@ Each line that ends in `(address at main.hbc:1:<offset>)` is a bytecode frame an
 
 If a release has no map because its upload failed, store the kept file with `torq source-map upload --release <id> .torq/maps/<id>.map.gz`. The command refuses a map built for another bundle, and refuses to overwrite a stored map unless you add `--replace`.
 
+## Read the groups
+
+A release's page in the console has an **Errors** section, and an inbox item for a failure rate or a regression shows the release's top three. The rows follow [the console](/docs/console#errors): the source position of the top frame, the reports, the devices whose update ended, and the days. Without a stored map they show bytecode offsets, and the section says so. **Clear groups…**, in the section's `…` menu for owners, deletes the release's groups; counts in Failure reasons stay, and new groups start at once. **Settings → Projects** has an **Error reports** switch for each app, and **Settings → Feedback** has **New error groups per day**, the budget for the whole deployment.
+
 ## Choosing a mode
 
 | Flag | Effect |

@@ -1,7 +1,8 @@
 /**
  * A stand-in for the routes Settings → Projects and Settings → Feedback use: `GET /v1/dash/projects`,
  * `PUT /v1/dash/projects/:appId`, and `GET`/`PATCH /v1/dash/settings`. It answers the way the server does (a name is 1
- * to 60 characters or null, a limit is a whole number of 1 or more, an unknown project is a 404), keeps every request
+ * to 60 characters or null, a limit is a whole number of 1 or more, the error budget is 0 to 50,000, an unknown
+ * project is a 404), keeps every request
  * in
  * `calls`, and can hold a write until the test lets it go, so a test can look at the page while the server is still
  * thinking. All the values here are made up.
@@ -135,6 +136,7 @@ export async function mockFeedbackSettings(
       project.name = name === null ? null : (name as string).trim()
     }
     if (typeof body.feedbackEnabled === 'boolean') project.feedbackEnabled = body.feedbackEnabled
+    if (typeof body.errorReports === 'boolean') project.errorReports = body.errorReports
     const saved: ProjectResponse = {
       appId,
       name: project.name,
@@ -160,6 +162,13 @@ export async function mockFeedbackSettings(
           )
         }
         state.settings = { ...state.settings, [key]: value }
+      } else if (key === 'errorDaily') {
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 50_000) {
+          return route.fulfill(
+            answer({ error: 'invalid_request', message: 'errorDaily must be a whole number, 0 to 50,000' }, 400),
+          )
+        }
+        state.settings = { ...state.settings, errorDaily: value }
       } else if (key === 'name' && typeof value === 'string') {
         state.settings = { ...state.settings, name: value }
       }
