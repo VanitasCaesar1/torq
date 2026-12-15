@@ -66,7 +66,7 @@ Every device makes the [4 requests](/docs/self-hosting-and-costs) any release co
 | A new install of an old store build that is 180 files behind | 181 |
 | An iOS app with `RCTUseAssetCatalog` and 600 catalog images, on the first release that ships files | about 601 |
 
-An iOS app with `RCTUseAssetCatalog` keeps its images in an asset catalog, not as files in the app, so a device cannot tell which listed images its build holds. It downloads every image once, on the first release that ships files, and `torq doctor` says so. An Android build without the [asset index](/docs/react-native#android-asset-index) holds no listed file but `.xml`, so it downloads the rest the same way. The same goes for a new install of an old store build.
+An iOS app with `RCTUseAssetCatalog` keeps its images in an asset catalog, not as files in the app, so a device cannot tell which listed images its build holds. It downloads every png, jpg and jpeg image once, on the first release that ships files, and `torq doctor` says so. An Android build without the [asset index](/docs/react-native#android-asset-index) holds no listed file but `.xml`, so it downloads the rest the same way. The same goes for a new install of an old store build. Neither can confirm a file over 25 MiB (on iOS, a png, jpg or jpeg), so each refuses a release that lists one.
 
 On the Workers Free plan (100,000 requests a day) a release day with six changed files costs about 11 requests per device, so about 9,100 devices. `torq publish` estimates this: it takes yesterday's active devices on the platform and channel, and the files the newest release did not already ship, and when the product is above 50,000 requests it prints, for example:
 
