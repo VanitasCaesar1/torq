@@ -19,6 +19,7 @@ import { Icon } from '@/components/icon'
 import { LazyBoundary, retryableLazy } from '@/components/lazy-boundary'
 import { DialogLoadFailed } from '@/components/notices'
 import type { LayerProps, Snapshot } from '@/components/release-actions/dialogs'
+import { TOP_BAR, restoreFocus } from '@/components/release-actions/focus'
 import type { SymbolicateTarget } from '@/components/symbolicate-dialog'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -70,34 +71,6 @@ const ICONS: Record<ActionId, LucideIcon> = {
 }
 
 type Layer = { kind: Exclude<ActionId, 'copy'>; from: string; snap: Snapshot }
-
-/** The sticky top bar's height. Anything under it is out of sight. */
-const TOP_BAR = 48
-
-/**
- * The control that opened a layer, by its `data-action`: the one the member can see, if it still exists. The page has
- * the header's button and, once the header has scrolled away, the bar's: the one in the viewport wins.
- */
-function opener(from: string): HTMLElement | null {
-  const shown = [...document.querySelectorAll<HTMLElement>(`[data-action="${from}"]`)].filter(
-    (el) => el.getClientRects().length > 0,
-  )
-  const inView = (el: HTMLElement) => {
-    const box = el.getBoundingClientRect()
-    return box.bottom > TOP_BAR && box.top < window.innerHeight
-  }
-  return shown.find(inView) ?? shown[0] ?? null
-}
-
-/**
- * After a layer closes, focus goes back to the control that opened it. If that control no longer exists (Pause on a
- * release that is now paused), it goes to the page's heading.
- */
-function restoreFocus(from: string): void {
-  const target = opener(from)
-  if (target) target.focus({ preventScroll: true })
-  else document.getElementById('page-title')?.focus({ preventScroll: true })
-}
 
 /**
  * Everything the release page needs for its actions: the buttons in the header, the phone ActionBar, and the layers
@@ -522,66 +495,5 @@ function ActionsSheet({
         </SheetFooter>
       </SheetContent>
     </Sheet>
-  )
-}
-
-/** The channel page's `Roll back…`: a secondary button that opens the Roll back dialog for the whole channel. */
-export function ChannelRollback({ channel }: { channel: ChannelKey }) {
-  const releases = useReleases(channel)
-  const me = useMe()
-  const online = useOnline()
-  const basis = basisOf(releases.data)
-  const allowed = (me.data?.member?.role ?? 'owner') !== 'viewer'
-  useIdleLoad(loadDialogs)
-  const [open, setOpen] = useState(false)
-  const [count, setCount] = useState(0)
-  const snap = useRef<Snapshot | null>(null)
-  const hasEnabled = basis !== null && basis.releases.some((r) => r.enabled)
-  // The button's box is held while the releases load, so it doesn't push the header when it arrives.
-  if (basis === null && releases.isPending)
-    return <span aria-hidden="true" className="inline-block h-8 w-24 coarse:h-11" />
-  // With no enabled release there is nothing to roll back, so the button doesn't apply and is hidden.
-  if (!basis || !hasEnabled) return null
-  const reason = !online ? copy.act.offlineTip : !allowed ? copy.act.roleTip.rollback : undefined
-  const disabled = !online || !allowed
-  return (
-    <>
-      <Tooltip content={reason}>
-        <Button
-          data-action="rollback"
-          disabled={disabled}
-          onClick={() => {
-            if (!basis) return
-            snap.current = { channel, name: `${channel.platform}/${channel.channel}`, basis, item: null, alert: null }
-            setCount((n) => n + 1)
-            setOpen(true)
-          }}
-        >
-          {copy.act.labels.rollback}
-        </Button>
-      </Tooltip>
-      {snap.current ? (
-        <LazyBoundary key={count} fallback={(retry) => <DialogLoadFailed retry={retry} />}>
-          <Suspense fallback={null}>
-            <RollbackDialog
-              snap={snap.current}
-              open={open}
-              onCancel={() => setOpen(false)}
-              onDone={(after) => {
-                setOpen(false)
-                window.setTimeout(after, motion.durSlowExit)
-              }}
-              onConflict={() => setOpen(false)}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault()
-                restoreFocus('rollback')
-              }}
-              onUnpause={() => undefined}
-              track={() => undefined}
-            />
-          </Suspense>
-        </LazyBoundary>
-      ) : null}
-    </>
   )
 }
