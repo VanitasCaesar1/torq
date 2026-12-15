@@ -13,6 +13,7 @@ import { copy } from '@/copy'
 import { ApiError, useExperiments, type ChannelKey } from '@/lib/api'
 import {
   needsTyping,
+  newerEnabled,
   newestEnabled,
   pauseEstimate,
   raiseEstimate,
@@ -37,6 +38,7 @@ import {
   useExperimentWrites,
 } from '@/lib/experiments'
 import { formatInt, formatInterval, formatRate, idWithLabel, releaseName, shortId } from '@/lib/format'
+import { isCurrent } from '@/lib/ramp-state'
 import { isConflict, useReleaseWrites } from '@/lib/release-writes'
 import { formatRelative } from '@/lib/time'
 import { toast } from '@/lib/toast'
@@ -71,7 +73,7 @@ export interface LayerProps {
 
 const day = (basis: Basis) => dayLabel(basis.day)
 const when = (iso: string) => formatRelative(new Date(iso), new Date())
-const targetOf = (item: ReleaseListItem, name: string) => [idWithLabel(item.id, item.label), name]
+export const targetOf = (item: ReleaseListItem, name: string) => [idWithLabel(item.id, item.label), name]
 
 /** The sentence with its number in 600, found by its text. */
 function Sentence({ text, bold }: { text: string; bold: string }) {
@@ -94,20 +96,31 @@ const IdChip = ({ id, label }: { id: string; label?: number | null }) => (
   </code>
 )
 
-/** The critical-tinted row above an estimate: "Alert #12 is open: failure rate 6.1% (4.3–8.5)." */
-function Callout({ tone, children }: { tone: 'crit' | 'info'; children: ReactNode }) {
+/**
+ * The tinted row above an estimate: critical for "Alert #12 is open: failure rate 6.1% (4.3–8.5).", info for a note,
+ * and warning for something the member should read before confirming (a ramp that will wait, or end another).
+ */
+export function Callout({
+  tone,
+  children,
+  className,
+}: {
+  tone: 'crit' | 'info' | 'warn'
+  children: ReactNode
+  className?: string
+}) {
+  const tones = {
+    crit: ['border-crit-border bg-crit-tint text-crit-text', 'text-crit-icon'],
+    info: ['border-info-border bg-info-tint text-info-text', 'text-info-icon'],
+    warn: ['border-warn-border bg-warn-tint text-warn-text', 'text-warn-icon'],
+  } as const
   return (
     <p
       data-tone={tone}
-      className={cn(
-        't-cell mt-4 flex items-start gap-2 rounded-6 border px-3 py-2',
-        tone === 'crit'
-          ? 'border-crit-border bg-crit-tint text-crit-text'
-          : 'border-info-border bg-info-tint text-info-text',
-      )}
+      className={cn('t-cell mt-4 flex items-start gap-2 rounded-6 border px-3 py-2', tones[tone][0], className)}
     >
-      <span className={cn('mt-0.5 flex-none', tone === 'crit' ? 'text-crit-icon' : 'text-info-icon')}>
-        <Icon icon={tone === 'crit' ? TriangleAlert : Info} />
+      <span className={cn('mt-0.5 flex-none', tones[tone][1])}>
+        <Icon icon={tone === 'info' ? Info : TriangleAlert} />
       </span>
       <span className="min-w-0">{children}</span>
     </p>
@@ -133,7 +146,7 @@ function AlertRow({ item, alert }: { item: ReleaseListItem; alert: NonNullable<S
  * a double click, or a click while the layer is leaving after an answer or a 409, sends nothing. `busy` stays on in
  * those cases for the same reason: the button must not look free again while the layer is still on screen.
  */
-function useRunner(props: LayerProps, failed: string) {
+export function useRunner(props: LayerProps, failed: string) {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const sent = useRef(false)
@@ -166,7 +179,7 @@ function useRunner(props: LayerProps, failed: string) {
   return { busy, failure, run, clear }
 }
 
-const confirmLabel = (failure: string | null, label: string) => (failure ? copy.actions.tryAgain : label)
+export const confirmLabel = (failure: string | null, label: string) => (failure ? copy.actions.tryAgain : label)
 
 // ---- Raise --------------------------------------------------------------------------------------------------------
 
@@ -262,6 +275,11 @@ export function RaiseDialog(props: LayerProps) {
       </div>
       {snap.alert ? <AlertRow item={release} alert={snap.alert} /> : null}
       {release.state === 'paused' ? <Callout tone="info">{copy.act.raise.paused}</Callout> : null}
+      {isCurrent(release.ramp) ? (
+        <Callout tone="info">
+          {release.ramp?.state === 'held' ? copy.act.ramp.raiseHeld : copy.act.ramp.raiseActive(releaseName(release))}
+        </Callout>
+      ) : null}
       <div className="mt-5">
         <Estimate footnote={copy.act.footnote(day(snap.basis))}>
           <Sentence text={text} bold={formatInt(estimate.n ?? 0)} />
@@ -317,6 +335,7 @@ export function PauseDialog(props: LayerProps) {
           <Sentence text={copy.act.sentence.pause(estimate.n)} bold={formatInt(estimate.n)} />
         </Estimate>
       )}
+      {isCurrent(release.ramp) ? <p className="t-secondary mt-2">{copy.act.ramp.pause}</p> : null}
     </ActionLayer>
   )
 }
@@ -355,6 +374,9 @@ export function UnpauseDialog(props: LayerProps) {
     >
       {snap.alert ? <AlertRow item={release} alert={snap.alert} /> : null}
       {snap.alert && paused ? <p className="t-secondary mt-2">{copy.act.autoPaused(when(paused))}</p> : null}
+      {release.ramp?.state === 'held' ? (
+        <Callout tone="info">{copy.act.ramp.unpauseHeld(releaseName(release), percent)}</Callout>
+      ) : null}
       <div className="mt-4">
         {estimate.n === null ? (
           <Estimate>{copy.act.noCount(day(snap.basis)) + copy.act.unpause.noCountTail}</Estimate>
@@ -544,6 +566,7 @@ export function StopDialog(props: LayerProps) {
       <Estimate footnote={estimate.n === null ? undefined : copy.act.footnote(day(snap.basis))}>
         {stopSentence(snap, release, estimate)}
       </Estimate>
+      {isCurrent(release.ramp) ? <p className="t-secondary mt-2">{copy.act.ramp.ends(releaseName(release))}</p> : null}
       {typing ? (
         <TypeToConfirm name={snap.name} value={typed} onChange={setTyped} onEnter={go} disabled={busy} />
       ) : null}
@@ -671,6 +694,18 @@ export function RollbackDialog(props: LayerProps) {
     estimates.newest?.n === null
       ? [copy.act.noCount(day(basis))]
       : [copy.act.rollback.aboutDevices(estimates.newest?.n ?? 0)]
+  // The releases this choice stops that are on a ramp: each ramp ends at the next check.
+  const stopped =
+    choice === 'newest' && newest && !armOf
+      ? [newest]
+      : choice === 'newest' && armOf
+        ? basis.releases.filter((r) => r.enabled && armOf.arms.some((a) => a.releaseId === r.id))
+        : choice === 'specific' && picked
+          ? newerEnabled(basis, picked)
+          : choice === 'store'
+            ? basis.releases.filter((r) => r.enabled)
+            : []
+  const ramped = stopped.filter((r) => isCurrent(r.ramp)).map((r) => releaseName(r))
   const endsLine = (names: Experiment[]) =>
     names.length > 0 ? [copy.act.rollback.endsExperiments(names.map((e) => e.name))] : []
   return (
@@ -775,6 +810,11 @@ export function RollbackDialog(props: LayerProps) {
         ])}
       </RadioGroup>
       {unknown ? null : <p className="t-secondary mt-3">{copy.act.footnote(day(basis))}</p>}
+      {ramped.length > 0 ? (
+        <p className="t-secondary mt-2">
+          {ramped.length === 1 ? copy.act.ramp.ends(ramped[0]!) : copy.act.ramp.endsMany(ramped)}
+        </p>
+      ) : null}
       {typing || unknown ? (
         <TypeToConfirm name={snap.name} value={typed} onChange={setTyped} onEnter={go} disabled={busy} />
       ) : null}

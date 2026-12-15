@@ -24,6 +24,16 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 /** A name the row kept, or null for a row written before it was kept (or an empty one). */
 const kept = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 
+/** The steps a ramp row kept, or null for a row without a list of whole numbers. */
+const stepsOf = (value: unknown): number[] | null =>
+  Array.isArray(value) && value.length > 0 && value.every((step) => typeof step === 'number')
+    ? (value as number[])
+    : null
+
+/** A dwell in minutes as `2 h`, or null for a row that has none. */
+const dwellHours = (value: unknown): string | null =>
+  typeof value === 'number' && Number.isFinite(value) ? copy.ramp.hours(value) : null
+
 const tagsOf = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === 'string' && tag !== '') : []
 
@@ -60,8 +70,15 @@ export function sentence(entry: AuditEntry): string {
   switch (entry.action) {
     case 'release.created':
       return copy.audit.created
-    case 'release.rollout':
-      return copy.audit.rollout(num(d.from), num(d.to))
+    case 'release.rollout': {
+      // The ramp check's raise carries its step: "Moved to 25% (ramp step 3 of 4)".
+      const ramp = d.ramp as { step?: unknown; of?: unknown } | null | undefined
+      const to = num(d.to)
+      if (ramp && to !== null && num(ramp.step) !== null && num(ramp.of) !== null) {
+        return copy.audit.rampAdvanced(to, num(ramp.step)!, num(ramp.of)!)
+      }
+      return copy.audit.rollout(num(d.from), to)
+    }
     case 'release.paused':
       return copy.audit.paused(num(d.percent))
     case 'release.unpaused':
@@ -105,6 +122,24 @@ export function sentence(entry: AuditEntry): string {
       const role = text(d.to)
       return role ? copy.audit.madeRole(role, kept(d.name)) : copy.audit.other['member.role']!
     }
+    case 'ramp.started':
+      return copy.audit.rampStarted(stepsOf(d.steps), dwellHours(d.dwellMinutes))
+    case 'ramp.edited': {
+      const to = (d.to ?? {}) as Record<string, unknown>
+      return copy.audit.rampEdited(stepsOf(to.steps), dwellHours(to.dwellMinutes))
+    }
+    case 'ramp.resumed':
+      return copy.audit.rampResumed(num(d.percent), num(d.step))
+    case 'ramp.ended':
+      return copy.audit.rampEnded(text(d.cause), num(d.percent))
+    case 'ramp.moved':
+      return copy.audit.rampMoved(num(d.percent), num(d.toStep))
+    case 'ramp.held': {
+      const reason = text(d.reason)
+      return copy.audit.rampHeld(num(d.percent), reason === null ? null : (copy.audit.rampHeldReasons[reason] ?? null))
+    }
+    case 'ramp.done':
+      return copy.audit.rampDone(num(d.percent))
     case 'binary.registered':
       return copy.audit.binaryRegistered(kept(d.binaryVersion))
     case 'binary.unregistered':
@@ -158,11 +193,15 @@ const CHECKS: Record<string, string> = {
   rollout_waiting: 'Rollout-waiting check',
 }
 
+/** The ramp check writes as `guard` (guarded-rollouts.md, section 7), and the console names it in the checks' style. */
+const GUARD = 'Ramp guard'
+
 export type Who =
   { kind: 'member'; name: string } | { kind: 'machine'; label: string } | { kind: 'check'; name: string }
 
 /** Who did it: a member's name, a token or the admin token in mono, or the check's name. */
 export function whoOf(entry: AuditEntry): Who {
+  if (entry.actor === 'guard') return { kind: 'check', name: GUARD }
   if (entry.actor.startsWith('check:')) {
     const kind = entry.actor.slice(6)
     return { kind: 'check', name: CHECKS[kind] ?? `${kind} check` }

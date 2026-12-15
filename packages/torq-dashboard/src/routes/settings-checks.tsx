@@ -266,9 +266,19 @@ export function Checks() {
                     <p className="t-secondary mt-0.5 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-0">
                       {kind === 'server_outdated' && docker ? words.dockerLine : words.lines[kind]}
                     </p>
+                    {words.notes[kind] ? (
+                      <p
+                        className="t-secondary mt-0.5 max-sm:col-span-2 max-sm:row-start-3 max-sm:mt-0"
+                        data-slot="check-note"
+                      >
+                        {words.notes[kind]}
+                      </p>
+                    ) : null}
                   </div>
                   {inputs.length > 0 ? (
-                    <div className="flex items-end gap-3 max-sm:col-span-2 max-sm:row-start-3">
+                    <div
+                      className={`flex items-end gap-3 max-sm:col-span-2 ${words.notes[kind] ? 'max-sm:row-start-4' : 'max-sm:row-start-3'}`}
+                    >
                       {inputs.map((input) => (
                         <NumberField
                           key={input.id}
