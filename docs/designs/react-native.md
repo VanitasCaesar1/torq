@@ -911,6 +911,22 @@ The types and behaviour are `nitro-ui-torq`'s, from the shared core. `react-nati
         `false` result, the error is reported as a `js_error` event with its frames (error-reports.md).
     *   During a rollback, the wrapper skips the previous handler, so `RCTFatal` does not crash the app during the
         reload. Otherwise it calls the previous handler.
+    *   `ErrorCatcher` catches render errors, which never reach the wrapper. It hands each to the gate, and when the
+        gate did not ask for a reload (`onError` returns false: healthy, the embedded bundle, a refused failure, or a
+        reload that did not start, which the gate learns through the reload's `onNotStarted`) it calls
+        `runtime.handOnFatal`. That marks the error, then calls the current global handler with `isFatal` true, so the
+        whole chain runs and a reporter installed after Torq sees it once. Torq's wrapper recognises the marked error,
+        however late a reporter calls on to it (after a flush), and only passes it on, so it is counted once. It does
+        nothing while the runtime is being replaced. The app then ends as without Torq: on React Native the usual
+        outcome is the fatal handler ending the app. NitroUI leaves `handOnFatal` out.
+    *   A window whose `markHealthy` returned `false` is over: later errors are `js_error` events, never failures, and
+        the update stays unconfirmed (the next cold start's `not_marked` rule is the safety net). `restart()` starts a
+        counted window again, and when an error was refused while uncounted, or came after an uncounted window ended,
+        the provider mounts the children again so a render error recurs inside that window. That matters only for an
+        app whose fatal handler does not end the process; otherwise the next counted launch meets the error.
+    *   `setErrorFrames(errorFrames)`: the provider passes its prop to the runtime at its first render, so the
+        runtime's own events (rejections) follow it. An error before that render and a headless launch, which never
+        mounts the provider, keep the default.
 *   **Rejected promises (R19).** Torq sets its tracker once, with `HermesInternal.enablePromiseRejectionTracker`, when
     its module loads (React Native sets one only in `__DEV__`, `Libraries/Core/polyfillPromise.js:25-35`). An
     unhandled rejection is reported as a `js_error` event with its frames, and never fails an update. An unhandled

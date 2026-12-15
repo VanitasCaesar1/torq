@@ -742,7 +742,8 @@ merges second rebases its `CHANGELOG.md` line. Each one builds and passes the ch
     waiting is on when the build is Release, `waitMs(waitOnLaunch) > 0` and `shouldWait(...)` is true.
 *   While waiting it renders `fallback` inside `ErrorCatcher` and starts a `setTimeout` of `waitMs(waitOnLaunch)`. When
     the check ends or the timer fires, it calls `onCheckEnd`: on `'reload'` it calls `reloadNow()` (the running bundle
-    is never on its first run here); on `'render'` it renders the children.
+    is never on its first run here), and when no reload starts (`false`, or the later `onNotStarted`) it ends the
+    wait and renders the children; on `'render'` it renders the children.
 *   `gate.onCommit()` moves from the provider's effect to the effect of an inner `HealthStart` component rendered with
     the children, guarded by the same once-per-runtime flag as today. Without `waitOnLaunch` this is the same commit
     as today.

@@ -325,6 +325,111 @@ describe('createRuntime', () => {
     expect(names(fx.native)).toEqual(['reportEvent'])
   })
 
+  describe('with frames in the stack', () => {
+    const framed = () =>
+      Object.assign(new Error('boom'), { stack: 'Error: boom\n    at a (address at main.hbc:1:3217)' })
+    /** `bundleFile()` reads `new Error().stack` once; give it a bytecode frame in `main.hbc`. */
+    const withBundleFile = (run: () => void) => {
+      const before = Error.prepareStackTrace
+      Error.prepareStackTrace = () => 'Error\n    at probe (address at main.hbc:1:1)'
+      try {
+        run()
+      } finally {
+        Error.prepareStackTrace = before
+      }
+    }
+
+    test('a rejection carries its frames by default', () => {
+      const fx = fixture()
+      createRuntime(fx.deps)
+      const rejection = framed()
+      withBundleFile(() => fx.unhandled()(1, rejection))
+      expect(events(fx.native)).toEqual([{ event: 'js_error', reason: 'js_error@3217' }])
+    })
+
+    test('setErrorFrames(false) sends plain reasons for a rejection and an error the runtime reports', () => {
+      const fx = fixture()
+      const runtime = createRuntime(fx.deps)
+      runtime.setErrorFrames?.(false)
+      const rejection = framed()
+      // Both inside withBundleFile, so each would carry frames if frames were on.
+      withBundleFile(() => {
+        fx.unhandled()(1, rejection)
+        fx.handler()(framed(), true)
+      })
+      expect(events(fx.native)).toEqual([{ event: 'js_error' }, { event: 'js_error' }])
+    })
+  })
+
+  test('handOnFatal runs the whole chain, so a reporter installed after Torq sees the error once, as fatal', () => {
+    const fx = fixture()
+    const fatal: boolean[] = []
+    let current: Handler = (_error, isFatal) => {
+      fatal.push(isFatal === true)
+    }
+    fx.deps.errorUtils = {
+      getGlobalHandler: () => current,
+      setGlobalHandler: (handler) => {
+        current = handler
+      },
+    }
+    const runtime = createRuntime(fx.deps)
+    const seen: boolean[] = []
+    const torqs = current
+    // A reporter installed after Torq: it wraps Torq's handler.
+    current = (error, isFatal) => {
+      seen.push(isFatal === true)
+      torqs(error, isFatal)
+    }
+    runtime.handOnFatal?.(new Error('render'))
+    expect(seen).toEqual([true])
+    expect(fatal).toEqual([true])
+    // The gate counted it already: nothing is reported or failed again.
+    expect(names(fx.native)).not.toContain('reportEvent')
+    expect(names(fx.native)).not.toContain('reportFailure')
+    // The next error is an ordinary one again.
+    current(new Error('later'), true)
+    expect(events(fx.native)).toEqual([{ event: 'js_error' }])
+  })
+
+  test('handOnFatal counts the error once when a reporter calls on to Torq after an await', async () => {
+    const fx = fixture()
+    const base: unknown[] = []
+    let current: Handler = (error) => {
+      base.push(error)
+    }
+    fx.deps.errorUtils = {
+      getGlobalHandler: () => current,
+      setGlobalHandler: (handler) => {
+        current = handler
+      },
+    }
+    const runtime = createRuntime(fx.deps)
+    const torqs = current
+    // A reporter installed after Torq that flushes first, then calls the handler it wrapped.
+    let done: Promise<void> = Promise.resolve()
+    current = (error, isFatal) => {
+      done = Promise.resolve().then(() => torqs(error, isFatal))
+    }
+    runtime.handOnFatal?.(new Error('render'))
+    await done
+    expect(names(fx.native)).not.toContain('reportEvent')
+    expect(names(fx.native)).not.toContain('reportFailure')
+    expect(base).toHaveLength(1)
+  })
+
+  test('handOnFatal does nothing while the runtime is being replaced, or outside a release', () => {
+    const fx = fixture()
+    const runtime = createRuntime(fx.deps)
+    runtime.reloadNow()
+    runtime.handOnFatal?.(new Error('render'))
+    expect(fx.previous).toHaveLength(0)
+
+    const dev = fixture({ dev: true })
+    createRuntime(dev.deps).handOnFatal?.(new Error('render'))
+    expect(dev.previous).toHaveLength(0)
+  })
+
   test('outside a release the handler passes through and no tracker is set', () => {
     const fx = fixture({ dev: true })
     createRuntime(fx.deps)
