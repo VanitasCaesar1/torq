@@ -66,16 +66,32 @@ export function currentServerKey(health: HealthResponse, server: string, target:
   return key
 }
 
+/**
+ * Rewrites `publicKeys` in `torq.json` from `.torq/` when they differ, for an Expo app that has the field or prebuilds
+ * its native folders. The react-native-torq plugin reads the keys from `torq.json` first, and a build machine has no
+ * `.torq/`, so a key rotation reaches a store build only through here. Returns whether it wrote the file.
+ */
+export async function refreshPublicKeys(
+  ctx: Context,
+  root: string,
+  config: TorqConfig,
+  publicKeys: string[],
+): Promise<boolean> {
+  const { framework, expo } = detectFramework(root)
+  if (framework !== 'react-native' || !expo) return false
+  if (config.publicKeys === undefined && !isExpoCng(root)) return false
+  if (config.publicKeys?.join('\n') === publicKeys.join('\n')) return false
+  await writeTorqConfig(root, { ...config, publicKeys })
+  ctx.out('\nUpdated publicKeys in torq.json. Commit it: a prebuild on a build machine reads the keys from there.')
+  return true
+}
+
 /** What to print for the binaries: the two native config blocks, with `SignedAnswers` and `MinStatementSeq`. */
 export async function printNativeConfig(ctx: Context, root: string, config: TorqConfig, server: string): Promise<void> {
   const publicKeys = await readPublicKeys(root)
-  // An Expo app that prebuilds its native folders gets these blocks from the react-native-torq plugin, which reads the
-  // keys from `torq.json`: a build machine has no `.torq/`. A key rotation reaches the field through here.
+  await refreshPublicKeys(ctx, root, config, publicKeys)
+  // An Expo app that prebuilds its native folders gets these blocks from the react-native-torq plugin.
   if (detectFramework(root).framework === 'react-native' && isExpoCng(root)) {
-    if (config.publicKeys?.join('\n') !== publicKeys.join('\n')) {
-      await writeTorqConfig(root, { ...config, publicKeys })
-      ctx.out('\nUpdated publicKeys in torq.json. Commit it: a prebuild on a build machine reads the keys from there.')
-    }
     ctx.out('\nThe react-native-torq plugin writes these at prebuild.')
     return
   }

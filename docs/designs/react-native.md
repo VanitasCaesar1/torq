@@ -1011,7 +1011,8 @@ outside R3, or `newArchEnabled=false` in `android/gradle.properties`. It prints 
 the binary asset index; Goals, setup), and the app-target build phase that checks the identity resource (section 2).
 
 **`torq deploy` and `torq keys certify`** print the same `Info.plist` and `AndroidManifest.xml` blocks as today. For an
-Expo CNG app they print instead "The react-native-torq plugin writes these at prebuild.", and update `publicKeys`.
+Expo CNG app they print instead "The react-native-torq plugin writes these at prebuild.". Both also update `publicKeys` for
+any Expo app that has the field or is CNG, and so does `torq deploy` on Docker.
 
 **`torq doctor`** for RN prints, per platform, the fingerprint, the engine and the sources. It also prints the hermesc
 path and its bytecode version, the bundle command and settings, whether `__torqClient` was found, the engine check, the
@@ -2601,8 +2602,10 @@ Commit subject `CLI: publish React Native updates`. Uses BR PR 4, 5 and 6 and ER
 *   `packages/torq-cli/src/commands/pin.ts` (Modify): refuses RN projects with section 8's message.
 *   `packages/torq-cli/src/commands/keys.ts` (Modify): for an Expo CNG project, `printNativeConfig` prints
     `The react-native-torq plugin writes these at prebuild.` instead of the blocks, and rewrites `torq.json`
-    `publicKeys` from `readPublicKeys(root)` when they differ, saying so. `torq deploy` and `torq keys certify` both
-    call it, so a key rotation (a new key in `.torq/public-key.txt`, then either command) updates the field.
+    `publicKeys` from `readPublicKeys(root)` when they differ, saying so (`refreshPublicKeys`). That rewrite also
+    runs for an Expo app with native folders in git when `torq.json` already has the field. `torq deploy` (both
+    targets) and `torq keys certify` call it, so a key rotation (a new key in `.torq/public-key.txt`, then either
+    command) updates the field.
 *   `packages/torq-cli/src/commands/deploy.ts` (Modify): nothing beyond calling `printNativeConfig` as today; listed
     because its output changes for Expo projects.
 *   `packages/torq-cli/src/native-blocks.ts` (Modify): `rnSceneDelegateEdit()`, `rnMainApplicationEdit()`.
