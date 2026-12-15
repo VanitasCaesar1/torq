@@ -304,7 +304,7 @@ describe('the screenshot', () => {
     )
     expect(types).toEqual(['image/png', 'image/jpeg'])
     const object = await env.BUNDLES.get(rows.results[0]?.screenshot_key as string)
-    expect(new Uint8Array((await object?.arrayBuffer()) as ArrayBuffer)).toEqual(png(200))
+    expect(new Uint8Array(await new Response(object?.body).arrayBuffer())).toEqual(png(200))
   })
 
   it('goes by the first bytes, not by what the client called the file', async () => {

@@ -80,7 +80,8 @@ For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`
 `torq deploy` for a Docker app writes a compose file that pulls `ghcr.io/vanitascaesar1/torq-server:<version>`, where
 `<version>` is the version of the `torq-cli` that wrote it. So every npm release needs an image with the same tag, and
 the image must exist before the CLI is published. The `image` workflow (`.github/workflows/image.yml`) builds it for
-linux/amd64 and linux/arm64, checks that it starts and reports the version, and pushes it. It is the only workflow that
+linux/amd64 and linux/arm64 once and pushes it as `<version>-candidate`, starts each platform's image to check that it
+reports the version, then tags that same digest `<version>` (the extra `-candidate` tag stays in the registry). It is the only workflow that
 publishes anything, and only the owner starts it, by hand:
 
 ```sh

@@ -12,7 +12,9 @@ const version = pkg.devDependencies['@playwright/test']
 if (!version) throw new Error('@playwright/test is not pinned in package.json')
 
 if (Bun.spawnSync(['docker', 'version', '--format', '{{.Server.Version}}']).exitCode !== 0) {
-  console.error('test:e2e:update needs Docker, running. Start it, or let the `console-e2e` CI job write the baselines.')
+  console.error(
+    'test:e2e:update needs Docker, running. Start it, or copy the `-actual.png` files from the failed `console-e2e` run (the dashboard README, "Screenshots and browser tests").',
+  )
   process.exit(1)
 }
 

@@ -32,6 +32,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - Server: a React Native binary's `getsNow` in the console's Binaries list names the newest release of its own framework, where it named only NitroUI releases. It needs `torq deploy` (#147)
 - CLI: `torq publish` ships the files of an update. A React Native release lists every file the bundle command wrote as `from: "update"` (Android `.xml` files and files over 25 MiB stay `binary`), and a NitroUI release lists its fonts as `fonts/<name>.<format>`. The CLI asks the console which files it lacks, uploads them four at a time (each retried twice on a network error, a 5xx or a 400 `hash_mismatch`), stores the list, then creates the release, and prints `ios: Assets: 214 files, 3.1 MB. Uploaded 6 files (412 KB) and the list; 208 files already stored.` It exits 1 before uploading when the release ships more than 100 MiB of distinct files or the JavaScript lacks `__torqAssets`, and warns for a file over 25 MiB, more than 4 MiB of NitroUI fonts, a free-plan estimate above 50,000 requests and a release of more than 50 files. `--no-assets` publishes a NitroUI release without a list; React Native refuses it. A NitroUI app that imports fonts now stops on a server older than assets or an app on `nitro-ui-torq` 0.4: publish with `--no-assets` until you run `torq deploy` and ship a store build with `nitro-ui-torq` 0.5 (`torq doctor` only warns for these two). All platforms' files and lists are stored before the first release is created. See the new Images and fonts page. Not released yet (#163)
 
+### Changed
+
+- CLI: `torq` refuses a `server` or `console` in `torq.json` that is not `https://`, because it sends your admin token there. `localhost`, `127.0.0.1` and `[::1]` may still use `http://`. A Docker server on a LAN or VPN address needs a TLS front, or a tunnel to localhost (#171)
+
 ### Fixed
 
 - Server: `/v1/launch` refuses a body over 256 KiB and `/v1/feedback` stops reading past its 1.6 MB cap, instead of reading the whole request first, so large requests cannot exhaust the Docker server. Per-IP limits count an IPv6 address by its /64. When the Docker server's in-memory limiter is full, it refuses new clients instead of resetting the counts of clients it already tracks (#168)
@@ -42,34 +46,15 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - SDK: in `react-native-torq`, a render error that your app throws after the update is confirmed, or on the embedded bundle, now ends the app and reaches your crash reporter instead of leaving a blank screen. `waitOnLaunch` shows your app when its restart does not start, `<TorqProvider errorFrames={false}>` also covers rejected promises, and an update whose health save failed is no longer rolled back for an error long after its first 5 seconds. Not released yet (#182)
 - iOS: a launch before the first unlock (a background launch after a restart) no longer wipes the update store. When `state.json` exists but cannot be read, Torq stays off for that process and the embedded bundle runs, with no file deleted. An update that has not run yet and whose `main.hbc` is missing now falls back to the previous update or the embedded bundle without being reported as failed; one that already ran and never became healthy is still failed as `not_marked` (#166)
 - SDK: in `react-native-torq`, the image resolver self-check runs once the update is healthy instead of at the first commit, so an app with thousands of registered images no longer blocks the JavaScript thread in its first frames. Not released yet (#183)
-
-### Fixed
-
 - Console: the projects page reads the stats of the releases it shows instead of scanning the whole stats table, so it no longer slows down as the table grows (#169)
-
-### Fixed
-
 - Server: two server statement uploads at once can no longer leave the lower seq stored, a refused publish no longer deletes a bundle another publish needs, and two source map uploads at once keep one map with one 409. A retried upload of a map already stored answers 200 (#170)
-
-### Changed
-
-- CLI: `torq` refuses a `server` or `console` in `torq.json` that is not `https://`, because it sends your admin token there. `localhost`, `127.0.0.1` and `[::1]` may still use `http://`. A Docker server on a LAN or VPN address needs a TLS front, or a tunnel to localhost (#171)
-
-### Fixed
-
 - CLI: text that devices send (failure reasons, feedback) can no longer carry terminal escape sequences into your terminal or CI log. Printed output, error messages and `--json` output show control and C1 characters as `?`, a table cell stays on one line, and printable Unicode is kept (#171)
-
-### Fixed
-
 - Console: a flood of feedback reports no longer pushes open or reopened alerts out of the inbox, the top-bar badge or the favicon. `GET /v1/dash/items` takes `severity`. Needs a server upgraded with `torq deploy`, which adds an index on items (#172)
-
-### Fixed
-
 - Console: a source map over 256 MB unpacked is refused instead of crashing the tab, and parsed maps are kept for two releases only. A feedback email that is not a plain address is shown as text, not a link. A section or dialog whose code fails to load shows Try again instead of replacing the page. An ended ramp's sentence no longer depends on the newest audit rows (#173)
 
 ### Internal
 
-- Console: the channel page's `Roll back…` button is its own module, so the page's first load no longer carries the release page's actions: 245.9 KB of gzipped JavaScript instead of 250.2 KB, back under the 250 KB budget (#177)
+- CI: actions pinned by commit SHA, read-only tokens except the image job, the Dockerfile pinned to the Bun CI tests by digest, the image checked on both platforms by digest before it is tagged, missing screenshot baselines fail, the React Native and native jobs run when the CLI code they test changes, and the React Native Android jobs keep their own Gradle caches (#174)
 - The device code both SDKs share downloads the files a release ships: up to four at a time, each into a temporary file that is renamed into `torq/assets/` only when its size and SHA-256 match, with one retry for a wrong hash, a stop when one download fails, and a free-space check (the download plus 20 MiB). Cleanup in `markHealthy` keeps the files that the kept releases (current, previous, pending and the one that is loaded) name, files a download in this process holds, and files younger than 24 hours; it deletes none when a placement record cannot be read. A NitroUI font that the binary lacks is satisfied by a `fonts/<name>` entry the release ships, `beginLaunch` deletes leftover temporary files (and the whole asset store for a new binary), and `readAssetFile` reads a placed file. The end-to-end device programs take the harness's clock and `tamper` and `notFound` hooks. Nothing ships files yet. Not released yet (#161)
 - `react-native-torq` on iOS: rolling back an update in place no longer aborts the app when the update made a network request at start. Before the reload, Torq sends one `data:` request and waits for it, so React Native builds its networking handlers while the failing instance is still alive. Found by the device proof. Not released yet (#160)
 - The end-to-end harness plays React Native phones (the same Swift and Kotlin stores built for the `react-native` framework, headless launches that count nothing, updates that kill the process), `scripts/rn-device-proof.ts` builds the proof app for the simulator and emulator run and prints its steps, `smoke:pack` takes `--rn 0.88`, and CI builds React Native in three jobs, `rn-smoke`, `rn-ios` and `rn-expo-builds`, instead of inside `native`. Not released yet (#159)
@@ -96,6 +81,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - `react-native-torq` on iOS: a fatal error in an update's first 5 seconds is no longer swallowed when its failure could not be saved: with no reload coming, it goes on to React Native's own handler as before Torq. The module also uses the binary's own framework id for `markHealthy`, `stageUpdate` and `fetchAssets`, as Android does, instead of the one JavaScript passes. Not released yet (#180)
 - `react-native-torq` runs on Android 7.0 and 7.1 (API 24 and 25), the React Native default: the shared Kotlin store no longer calls `java.nio.file` or `java.util.Base64`, which need API 26, so a storage failure cannot crash the app five seconds after a launch. A storage error never reaches JavaScript, and in both SDKs a throwing `markHealthy` counts as not healthy. The smoke run lints the library for `NewApi` (#167)
 - `react-native-torq`: the Expo config plugin checks `torq.json`, the keys and other update systems when `expo prebuild` writes the native files, not whenever Expo reads the app config, so `expo start` works before `torq deploy` has filled in the server. A prebuild that fails a check ends with a warning and leaves a step that fails every Release build with the reason, so a native folder from that prebuild never builds a Release app that takes no updates. Not released yet (#184)
+- Console: the channel page's `Roll back…` button is its own module, so the page's first load no longer carries the release page's actions: 245.9 KB of gzipped JavaScript instead of 250.2 KB, back under the 250 KB budget (#177)
 
 ## 0.4.1 - 2026-12-10
 

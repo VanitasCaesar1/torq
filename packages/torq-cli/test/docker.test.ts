@@ -92,7 +92,7 @@ test('the Caddyfile proxies to the port the image listens on, and the image runs
   expect(caddyfile()).toContain('{$TORQ_DOMAIN} {')
   expect(caddyfile()).toContain('header Strict-Transport-Security "max-age=31536000"')
   // The image drops root, keeps its data in a volume, and starts the bundle the Bun target builds.
-  expect(dockerfile).toMatch(/^FROM oven\/bun:1\.4-slim$/m)
+  expect(dockerfile).toMatch(/^FROM oven\/bun:1\.4\.0-slim@sha256:[0-9a-f]{64}$/m)
   expect(dockerfile).toMatch(/^USER bun$/m)
   expect(dockerfile).toMatch(/^ENV TORQ_DATA=\/data /m)
   expect(dockerfile).toMatch(/^VOLUME \/data$/m)
