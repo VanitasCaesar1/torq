@@ -160,6 +160,48 @@ describe('publish', () => {
     expect(fake.posted).toHaveLength(0)
   })
 
+  test('an unreadable list of registered builds stops a publish, and --force goes on with a note', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.rowsStatus = 503
+    const root = await deployedApp()
+    const refused = await run(root, ['publish', '--platform', 'ios'])
+    expect(refused.code).toBe(1)
+    expect(refused.error).toContain('could not be read (')
+    expect(refused.error).toContain(
+      'so the Hermes bytecode versions of registered builds were not checked; try again, or pass --force',
+    )
+    expect(fake.posted).toHaveLength(0)
+    const forced = await run(root, ['publish', '--platform', 'ios', '--force'])
+    expect(forced.code).toBe(0)
+    expect(forced.out.join('\n')).toContain(
+      'the Hermes bytecode versions of registered builds were not checked (the console answered 503); publishing because',
+    )
+    expect(forced.out.join('\n')).not.toContain('https://')
+    expect(forced.out.join('\n')).toContain('publishing because of --force')
+    expect(fake.posted).toHaveLength(1)
+  })
+
+  test('an unreadable list of registered builds is read once and noted for each platform', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.rowsStatus = 503
+    const forced = await run(await deployedApp(), ['publish', '--platform', 'all', '--force'])
+    expect(forced.code).toBe(0)
+    const text = forced.out.join('\n')
+    expect(text.split('bytecode versions of registered builds were not checked').length - 1).toBe(2)
+    expect(text).toContain('note: ios: the Hermes bytecode versions')
+    expect(text).toContain('note: android: the Hermes bytecode versions')
+    expect(fake.reads.filter((read) => read === 'rows')).toHaveLength(1)
+    expect(fake.reads.filter((read) => read === 'group')).toHaveLength(2)
+  })
+
+  test('--force does not go past a refused credential on the list of registered builds', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.rowsStatus = 401
+    const { code } = await run(await deployedApp(), ['publish', '--platform', 'ios', '--force'])
+    expect(code).toBe(1)
+    expect(fake.posted).toHaveLength(0)
+  })
+
   test('publishes nothing for a bundle without __torqClient', async () => {
     fake.frameworks.push(frameworkEntry(RN_ID))
     const { deps } = fakeRnDeps({ bundleCode: 'console.log(1)' })
@@ -311,6 +353,55 @@ describe('doctor', () => {
     expect(firstImport("import { a } from './a'\nimport 'react-native-torq'")).toBe('./a')
     expect(firstImport("require('react-native-torq')")).toBe('react-native-torq')
     expect(firstImport('const a = 1')).toBeNull()
+  })
+})
+
+describe('signed answers in a React Native app', () => {
+  const signed = () => fake.frameworks.push({ ...frameworkEntry(RN_ID), signedAnswers: true })
+
+  test('the protocol check reads react-native-torq, not nitro-ui-torq', async () => {
+    signed()
+    const root = await deployedApp({ torq: { signedAnswers: true, minStatementSeq: 0 } })
+    await Bun.write(
+      join(root, 'node_modules/react-native-torq/package.json'),
+      JSON.stringify({ name: 'react-native-torq', version: '0.4.0', torq: { fingerprintEngine: ENGINE, protocol: 1 } }),
+    )
+    const { out } = await run(root, ['doctor', '--platform', 'ios'])
+    const text = out.join('\n')
+    expect(text).toContain('the installed react-native-torq does not support protocol v2')
+    expect(text).toContain('Upgrade react-native-torq to 0.5 or later')
+    expect(text).not.toContain('nitro-ui-torq')
+  })
+
+  test('--force still refuses an old package when the rows read failed on an earlier platform', async () => {
+    // Only Android's binaries have signed answers; iOS's rows read fails first and must not hide that.
+    fake.platformFrameworks = {
+      ios: [frameworkEntry(RN_ID)],
+      android: [{ ...frameworkEntry(RN_ID), signedAnswers: true }],
+    }
+    fake.rowsStatus = 503
+    const root = await deployedApp({ torq: { signedAnswers: true, minStatementSeq: 0 } })
+    await Bun.write(
+      join(root, 'node_modules/react-native-torq/package.json'),
+      JSON.stringify({ name: 'react-native-torq', version: '0.4.0', torq: { fingerprintEngine: ENGINE, protocol: 1 } }),
+    )
+    const { code, error, out } = await run(root, ['publish', '--platform', 'all', '--force'])
+    expect(code).toBe(1)
+    expect([error, ...out].join('\n')).toContain('the installed react-native-torq does not support protocol v2')
+    expect(fake.posted).toHaveLength(0)
+  })
+
+  test('a protocol 2 package raises no problem about the package', async () => {
+    signed()
+    const root = await deployedApp({ torq: { signedAnswers: true, minStatementSeq: 0 } })
+    await Bun.write(
+      join(root, 'node_modules/react-native-torq/package.json'),
+      JSON.stringify({ name: 'react-native-torq', version: '0.5.0', torq: { fingerprintEngine: ENGINE, protocol: 2 } }),
+    )
+    const { out } = await run(root, ['doctor', '--platform', 'ios'])
+    const text = out.join('\n')
+    expect(text).not.toContain('does not support protocol v2: an update')
+    expect(text).not.toContain('nitro-ui-torq')
   })
 })
 

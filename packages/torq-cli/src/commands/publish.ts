@@ -380,6 +380,7 @@ async function signedAnswerProblems(
   api: AdminApi,
   ctx: Context,
   signedBinaries: boolean,
+  framework: 'nitro-ui' | 'react-native',
 ): Promise<{ problems: string[]; notes: string[] }> {
   const problems: string[] = []
   const notes: string[] = []
@@ -407,18 +408,20 @@ async function signedAnswerProblems(
     }
   }
   if (signedBinaries) {
-    const dir = findPackageDir('nitro-ui-torq', root)
+    // The app's own SDK: a React Native app has react-native-torq and never nitro-ui-torq.
+    const [name, minimum] = framework === 'react-native' ? ['react-native-torq', '0.5'] : ['nitro-ui-torq', '0.2']
+    const dir = findPackageDir(name, root)
     if (dir) {
       const pkg = (await Bun.file(join(dir, 'package.json')).json()) as { torq?: { protocol?: unknown } }
       const protocol = pkg.torq?.protocol
       if (typeof protocol !== 'number' || protocol < 2) {
         problems.push(
-          'Binaries with signed answers exist, and the installed nitro-ui-torq does not support protocol v2: an update built with it would turn the check off on those binaries. Upgrade nitro-ui-torq to 0.2 or later',
+          `Binaries with signed answers exist, and the installed ${name} does not support protocol v2: an update built with it would turn the check off on those binaries. Upgrade ${name} to ${minimum} or later`,
         )
       }
     } else {
       notes.push(
-        'Binaries with signed answers exist, but nitro-ui-torq is not installed here, so its protocol support could not be checked',
+        `Binaries with signed answers exist, but ${name} is not installed here, so its protocol support could not be checked`,
       )
     }
   }
@@ -548,31 +551,52 @@ const NO_CLIENT_PROBLEM =
  * bytecode version, so the rows of the plain read do: the reach report drops the ids whose builds are another framework's,
  * and a registered build on this fingerprint with another bytecode version stops `publish` (the device would refuse
  * the update). The plain read holds the newest 100 builds, so an id it does not show stays in the report.
+ * Returns the reason when the read could not be answered and `--force` or `doctor` went on without it, else null.
  */
 async function rnConsoleChecks(
   binaries: BinariesApi,
   config: TorqConfig,
   item: Built,
   rn: RnPart,
-  options: { mode: 'check' | 'publish' | 'doctor'; note: (line: string) => void },
-): Promise<void> {
+  options: {
+    mode: 'check' | 'publish' | 'doctor'
+    force: boolean
+    note: (line: string) => void
+    /** Why an earlier platform's read failed: this platform does not ask again, and says it was not checked either. */
+    failed: string | null
+  },
+): Promise<string | null> {
+  const skipped = (reason: string): string => {
+    const forced = options.force && options.mode === 'publish'
+    options.note(
+      `note: ${item.platform}: the Hermes bytecode versions of registered builds were not checked (${reason})${forced ? '; publishing because of --force' : ''}`,
+    )
+    return reason
+  }
+  if (options.failed !== null) return skipped(options.failed)
   let rows: Awaited<ReturnType<BinariesApi['binaryRows']>>
   try {
     rows = await binaries.binaryRows(config.appId, item.platform)
   } catch (error) {
+    // `--force` goes on past a console that cannot be read, as the grouped read does; a refused credential still stops.
+    if (error instanceof ConsoleUnreadableError) {
+      if (options.mode !== 'doctor' && !options.force) {
+        throw new CliError(
+          `the console at ${error.consoleUrl} could not be read (${error.reason}), so the Hermes bytecode versions of registered builds were not checked; try again${options.mode === 'publish' ? ', or pass --force' : ''}`,
+        )
+      }
+      return skipped(error.reason)
+    }
     if (options.mode !== 'doctor') throw error
-    options.note(
-      `note: ${item.platform}: registered builds were not checked (${error instanceof Error ? error.message : String(error)})`,
-    )
-    return
+    return skipped(error instanceof Error ? error.message : String(error))
   }
-  if (rows === null) return
+  if (rows === null) return null
   const framework = item.framework
   const own = new Set(rows.filter((row) => row.framework === framework).map((row) => row.frameworkId))
   const foreign = new Set(rows.filter((row) => row.framework !== framework).map((row) => row.frameworkId))
   item.others = item.others.filter((other) => own.has(other.frameworkId) || !foreign.has(other.frameworkId))
   const have = rn.identity.bytecodeVersion
-  if (have === null) return
+  if (have === null) return null
   for (const row of rows) {
     if (row.frameworkId !== item.frameworkId || row.framework !== framework) continue
     if (row.bytecodeVersion === null || row.bytecodeVersion === have) continue
@@ -581,6 +605,7 @@ async function rnConsoleChecks(
     rn.problems.push(problem)
     rn.consoleProblems.push(problem)
   }
+  return null
 }
 
 /**
@@ -601,6 +626,8 @@ async function collectFindings(
   let adminNoted = false
   // Set once the console fails in a way `--force` or `doctor` goes on from; later platforms do not ask again.
   let unreadable: string | null = null
+  /** Why the plain read of registered builds (React Native) failed, once it has. */
+  let rowsUnreadable: string | null = null
   for (const platform of platformsOf(options.platform)) {
     const releaseId = Bun.randomUUIDv7()
     const { nitro, rn } = options
@@ -692,7 +719,19 @@ async function collectFindings(
         item.signedBinaries = frameworks.some((f) => f.signedAnswers)
         item.others = othersOf(frameworks, result.frameworkId)
         if (item.rn !== null && binaries !== null) {
-          await rnConsoleChecks(binaries, config, item, item.rn, { mode: options.mode, note: options.note })
+          const failed = await rnConsoleChecks(binaries, config, item, item.rn, {
+            mode: options.mode,
+            force: options.force,
+            note: options.note,
+            failed: rowsUnreadable,
+          })
+          if (failed !== null) {
+            // Later platforms do not read the rows again, but still read their grouped list: it decides
+            // `signedBinaries`, and so the protocol v2 refusal that --force does not pass. Without the rows, the ids of
+            // other frameworks cannot be told apart.
+            rowsUnreadable = failed
+            item.others = []
+          }
         }
       } else {
         // No console, or a 0.4 one: the admin list names ids only registered too, and they count as reported.
@@ -750,6 +789,7 @@ async function collectFindings(
           api,
           ctx,
           built.some((b) => b.signedBinaries),
+          options.rn !== null ? 'react-native' : 'nitro-ui',
         )
       : { problems: [], notes: [] }
   return { built, answerProblems, answerNotes }

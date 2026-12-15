@@ -124,8 +124,12 @@ export interface FakeConsole {
   url: string
   /** The `frameworks` the grouped read answers. */
   frameworks: Record<string, unknown>[]
+  /** Per platform, `frameworks` to answer instead of `frameworks`. */
+  platformFrameworks: Record<string, Record<string, unknown>[]>
   /** The `binaries` the plain read answers. */
   rows: Record<string, unknown>[]
+  /** The plain read answers this status instead of the rows; null answers them. */
+  rowsStatus: number | null
   /** What was asked of `/v1/dash/binaries`, in order: `group` and `framework`. */
   reads: string[]
   posted: { manifest: string; signature: string; bundle: Uint8Array; rolloutPercent: string }[]
@@ -175,7 +179,9 @@ export function startFakeConsole(): FakeConsole {
   const state: FakeConsole = {
     url: '',
     frameworks: [],
+    platformFrameworks: {},
     rows: [],
+    rowsStatus: null,
     reads: [],
     posted: [],
     maps: [],
@@ -218,7 +224,11 @@ export function startFakeConsole(): FakeConsole {
       if (url.pathname === '/v1/dash/binaries') {
         const grouped = url.searchParams.get('group') === 'framework'
         state.reads.push(grouped ? 'group' : 'rows')
-        return Response.json(grouped ? { frameworks: state.frameworks } : { binaries: state.rows })
+        if (!grouped && state.rowsStatus !== null) {
+          return Response.json({ error: 'unavailable', message: 'boom' }, { status: state.rowsStatus })
+        }
+        const frameworks = state.platformFrameworks[url.searchParams.get('platform') ?? ''] ?? state.frameworks
+        return Response.json(grouped ? { frameworks } : { binaries: state.rows })
       }
       const map = /^\/v1\/dash\/releases\/([^/]+)\/source-map$/.exec(url.pathname)
       if (map && request.method === 'PUT') {
@@ -307,6 +317,8 @@ export function startFakeConsole(): FakeConsole {
 export function resetFakeConsole(fake: FakeConsole): void {
   fake.frameworks.length = 0
   fake.rows.length = 0
+  fake.rowsStatus = null
+  fake.platformFrameworks = {}
   fake.reads.length = 0
   fake.posted.length = 0
   fake.maps.length = 0

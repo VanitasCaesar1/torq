@@ -814,7 +814,15 @@ admin read fails.
 report. If the read fails with `ConsoleUnreadableError`, it prints the console-unreadable note ("note: the console
 could not be read (<reason>), so registered builds were not checked; publishing because of --force") and publishes. A
 401 or 403 still exits 1, because the upload would be refused too. `doctor` never exits 1 for the console: on either
-failure its platform line reads `known to the server: not checked (<reason>)`, and it goes on.
+failure its platform line reads `known to the server: not checked (<reason>)`, and it goes on. A React Native project
+reads the plain list of builds a second time, for the reach report and the bytecode check. The same rules apply to
+that read, with its own wording: a 5xx or timeout stops `publish` without `--force` ("... so the Hermes bytecode
+versions of registered builds were not checked; try again, or pass --force"), and `--force` prints "note: <platform>:
+the Hermes bytecode versions of registered builds were not checked (<reason>); publishing because of --force". The
+grouped read has already answered, so the reach report stays, but without the rows it cannot tell other frameworks'
+ids apart and lists none. Later platforms do not read the rows again, and print the same note with their own name, but
+each still makes its grouped read: it decides whether binaries with signed answers exist, so the protocol v2 refusal
+(section 4) applies with `--force` too. Skipped on those platforms: the bytecode check and the other frameworks' ids.
 
 **`--check`.** `ota` is true when `known` is `reported` or `registered`. The exit codes are unchanged: 0 when every
 platform is known, 10 when one is not, 1 on any error, and 1 beats 10 (`publish.ts:355-404`). An ancestry refusal is
