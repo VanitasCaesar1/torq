@@ -51,8 +51,12 @@ export class AssetListError extends Error {
   }
 }
 
-const KEY_MAX_LENGTH = 200
-const KEY = /^(?!main\.hbc$)(?:[\w@+-][\w.@+-]*\/)*[\w@+-][\w.@+-]*\.[A-Za-z0-9]{1,8}$/
+// A package manager's virtual store (`node_modules/.pnpm/<package>_<peers>/node_modules/...`) puts a long path and a
+// part that starts with a dot into the key Metro gives an iOS asset, so both are allowed. Only `.` and `..` are not.
+// A dependency outside the app folder (a monorepo's watch folder) gets `[metro-watchFolders]/<n>/` in its key, so `[`
+// and `]` are allowed too. None of these characters is special in a store file name, which is a hash.
+const KEY_MAX_LENGTH = 512
+const KEY = /^(?!main\.hbc$)(?:(?!\.\.?\/)[\w.@+=[\]-]+\/)*[\w.@+=[\]-]*\.[A-Za-z0-9]{1,8}$/
 const ENTRY_FIELDS = ['key', 'sha256', 'size', 'from']
 
 /** What is wrong with `key`, in a few words, or null when it is a valid key. For the CLI's messages. */
@@ -63,8 +67,8 @@ export function assetKeyProblem(key: string): string | null {
   const parts = key.split('/')
   for (const part of parts) {
     if (part.length === 0) return 'it has an empty part'
-    if (part.startsWith('.')) return 'a part starts with a dot'
-    if (!/^[\w.@+-]+$/.test(part)) return 'it uses a character other than letters, digits and _ . @ + -'
+    if (part === '.' || part === '..') return `a part is ${part}`
+    if (!/^[\w.@+=[\]-]+$/.test(part)) return 'it uses a character other than letters, digits and _ . @ + - = [ ]'
   }
   const last = parts[parts.length - 1] as string
   if (!/\.[A-Za-z0-9]{1,8}$/.test(last)) return 'it has no extension of 1 to 8 letters or digits'

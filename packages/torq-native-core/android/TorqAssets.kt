@@ -49,11 +49,11 @@ object TorqAssets {
 
   /** The key rule of section 1, matched against the whole text, so a trailing newline does not pass. */
   private val KEY_RULE =
-    Regex("""(?!main\.hbc\z)(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*/)*[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\.[A-Za-z0-9]{1,8}""")
+    Regex("""(?!main\.hbc\z)(?:(?!\.\.?/)[A-Za-z0-9_.@+=\[\]-]+/)*[A-Za-z0-9_.@+=\[\]-]*\.[A-Za-z0-9]{1,8}""")
 
   internal fun isHex64(text: String): Boolean = text.length == 64 && text.all { it in '0'..'9' || it in 'a'..'f' }
 
-  internal fun isValidKey(key: String): Boolean = key.length <= 200 && KEY_RULE.matches(key)
+  internal fun isValidKey(key: String): Boolean = key.length <= 512 && KEY_RULE.matches(key)
 
   /** The part of the key after its last dot, lowercased. A valid key always has one. */
   internal fun fileExtension(key: String): String = key.substringAfterLast('.').lowercase(java.util.Locale.ROOT)

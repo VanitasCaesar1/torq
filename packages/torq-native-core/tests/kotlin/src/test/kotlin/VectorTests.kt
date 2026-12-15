@@ -617,9 +617,13 @@ class AssetStoreTests {
       assertEquals(name, TorqAssetEntry(key, sha, 1, "update").fileName)
       assertTrue(TorqAssets.isStoreName(name))
     }
-    for (key in listOf("../a.png", "assets/../a.png", "/abs.png", "a b.png", ".hidden.png", "main.hbc", "a/.b.png", "a\n.png")) {
+    for (key in listOf("../a.png", "assets/../a.png", "/abs.png", "a b.png", "./a.png", "main.hbc", "a/./b.png", "a/..", "a\n.png")) {
       assertFalse(key, TorqAssets.isValidKey(key))
     }
+    for (key in listOf(".hidden.png", "a/.b.png", "assets/node_modules/.pnpm/p@1_q/node_modules/p/a@2x.png", "assets/node_modules/.pnpm/p@1_patch_hash=ab12_q/node_modules/p/a@2x.png", "assets/[metro-watchFolders]/0/node_modules/.pnpm/p@1_q/node_modules/p/a@2x.png", "a".repeat(508) + ".png")) {
+      assertTrue(key, TorqAssets.isValidKey(key))
+    }
+    assertFalse(TorqAssets.isValidKey("a".repeat(509) + ".png"))
     for (name in listOf("a.png", "../$sha.png", "$sha/x.png", "$sha.PNG", sha, ".tmp-1")) {
       assertFalse(name, TorqAssets.isStoreName(name))
     }

@@ -380,11 +380,18 @@ the list. The device reports any failure as `invalid`; the server answers 400 na
 *   The console Worker refuses any top-level key other than `v` and `files`. The device ignores other top-level keys,
     so a later release can add one (such as the packs in "Future Improvements") without refusals from 0.5 devices.
 *   `files` has 1 to 10,000 entries, each with exactly the four fields, on the server and on the device.
-*   `key` is at most 200 characters and matches
-    `^(?!main\.hbc$)(?:[\w@+-][\w.@+-]*/)*[\w@+-][\w.@+-]*\.[A-Za-z0-9]{1,8}$`. That allows ASCII letters, digits and
-    `_ . @ + -`; no empty part and no part that starts with `.`; not `main.hbc`; and an extension of 1 to 8 characters,
-    which names the asset store file. iOS's image loader appends `.png` to a file URL without one
-    (`RCTImageLoader.mm:530`).
+*   `key` is at most 512 characters and matches
+    `^(?!main\.hbc$)(?:(?!\.\.?/)[\w.@+=[\]-]+/)*[\w.@+=[\]-]*\.[A-Za-z0-9]{1,8}$`. That allows ASCII letters,
+    digits and `_ . @ + - = [ ]`; no empty part and no part that is `.` or `..`; not `main.hbc`; and an extension of
+    1 to 8 characters, which names the asset store file. A part may start with a dot because Metro's iOS key for a
+    file of a package in a pnpm or Bun isolated install is
+    `assets/node_modules/.pnpm/<package>_<peers>/node_modules/<package>/...`, and the path is long. A dependency
+    outside the app folder (a monorepo's watch folder) gets `[metro-watchFolders]/<n>/` in its key, so `[` and `]`
+    are allowed. pnpm names the folder of a patched dependency `<package>@<version>_patch_hash=<hash>_<peers>`, so
+    `=` is allowed. The asset store and the server name a file by its hash (`<sha256>.<ext>`), so the key is never a
+    path there. Only the iOS binary check reads a file at `<app>/<key>`, after the rule above, which refuses `.` and
+    `..` parts, and after `TorqBinaryAssets`' own guard against `..` and a leading slash. iOS's image loader appends
+    `.png` to a file URL without one (`RCTImageLoader.mm:530`).
 *   Keys are sorted by JavaScript string order and unique.
 *   `sha256` is 64 lowercase hex; `size` a positive safe integer; `from` one of its two values.
 *   Entries with the same `sha256` have the same `size`.

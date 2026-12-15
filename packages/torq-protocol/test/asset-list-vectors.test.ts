@@ -107,10 +107,18 @@ describe('asset list helpers', () => {
     expect(assetKeyProblem('')).toContain('empty')
     expect(assetKeyProblem('main.hbc')).toContain('bundle')
     expect(assetKeyProblem('a//b.png')).toContain('empty part')
-    expect(assetKeyProblem('a/.b.png')).toContain('dot')
+    expect(assetKeyProblem('a/.b.png')).toBeNull()
+    expect(assetKeyProblem('a/.pnpm/b.png')).toBeNull()
+    expect(assetKeyProblem('a/../b.png')).toContain('..')
+    expect(assetKeyProblem('a/./b.png')).toContain('a part is .')
+    expect(assetKeyProblem('assets/[metro-watchFolders]/0/node_modules/.pnpm/p/a@2x.png')).toBeNull()
+    expect(
+      assetKeyProblem('assets/node_modules/.pnpm/@x+y@2.0.0_patch_hash=abc123_peer@1.0.0/node_modules/@x/y/a@2x.png'),
+    ).toBeNull()
+    expect(assetKeyProblem('a{b}.png')).toContain('character')
     expect(assetKeyProblem('a b.png')).toContain('character')
     expect(assetKeyProblem('logo')).toContain('extension')
-    expect(assetKeyProblem(`${'a'.repeat(200)}.png`)).toContain('200')
+    expect(assetKeyProblem(`${'a'.repeat(509)}.png`)).toContain('512')
   })
 
   test('the caps are the design’s', () => {
