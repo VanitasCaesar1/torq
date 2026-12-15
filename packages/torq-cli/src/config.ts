@@ -157,6 +157,24 @@ export function torqJsonPath(root: string): string {
   return join(root, 'torq.json')
 }
 
+/**
+ * Refuses an address that is not `https:`, because every request to it carries a bearer token. Loopback hosts may use
+ * `http:` for a server on this machine.
+ */
+function requireSecureUrl(field: string, value: string): void {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new CliError(`torq.json: ${field} is not a URL: ${JSON.stringify(value)}`)
+  }
+  const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'
+  if (url.protocol === 'https:' || (url.protocol === 'http:' && loopback)) return
+  throw new CliError(
+    `torq.json: ${field} must be an https:// address (http:// is allowed only for localhost), because the CLI sends your token to it`,
+  )
+}
+
 export async function readTorqConfig(root: string): Promise<TorqConfig> {
   const file = Bun.file(torqJsonPath(root))
   if (!(await file.exists())) throw new CliError('torq.json not found. Run `torq init` first')
@@ -193,6 +211,8 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   if (nativeSalt !== undefined && (typeof nativeSalt !== 'string' || nativeSalt === '')) {
     throw new CliError('torq.json: nativeSalt must be a non-empty string')
   }
+  if (server) requireSecureUrl('server', server)
+  if (consoleUrl) requireSecureUrl('console', consoleUrl)
   return {
     appId,
     channel,

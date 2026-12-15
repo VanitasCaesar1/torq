@@ -74,9 +74,18 @@ export async function bundleSettingsWarnings(root: string, config: TorqConfig | 
 
 /** Whether git tracks `file` in the repository holding `root`; without git, whether the file exists. */
 async function tracked(root: string, file: string): Promise<boolean> {
-  const git = Bun.spawn(['git', '-C', root, 'ls-files', '--', file], { stdout: 'pipe', stderr: 'pipe' })
-  const [out, exit] = await Promise.all([new Response(git.stdout).text(), git.exited])
-  return exit === 0 ? out.trim() !== '' : existsSync(join(root, file))
+  try {
+    const git = Bun.spawn(['git', '-C', root, 'ls-files', '--', file], {
+      env: { ...process.env },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const [out, exit] = await Promise.all([new Response(git.stdout).text(), git.exited])
+    if (exit === 0) return out.trim() !== ''
+  } catch {
+    // git is not installed: fall through to the file check
+  }
+  return existsSync(join(root, file))
 }
 
 /** A bare app with `ios/Podfile` and no tracked `ios/Podfile.lock`: the lock file counts nowhere in the fingerprint. */
