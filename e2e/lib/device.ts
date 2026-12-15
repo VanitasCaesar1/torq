@@ -101,6 +101,10 @@ export class Device {
   proxy: Proxy | null = null
   /** Sees the body of each launch request on its way out, without changing anything. */
   onRequest: ((body: string) => void) | null = null
+  /** Sees every launch request any device sends, before `onRequest` does. The harness counts frame-bearing launches. */
+  static observer: ((body: string) => void) | null = null
+  /** The stack text a `js_error` update throws; null keeps the first case of the shared stack vectors. */
+  errorStack: string | null = null
   /** Changes the bytes of every bundle download on its way in, to play a damaged or swapped file. */
   tamperBundle: ((bytes: Uint8Array) => Uint8Array) | null = null
   today = utcToday()
@@ -359,9 +363,9 @@ export class Device {
     this.gate.onCommit()
     const behavior = this.lastLoaded ? (this.behaviors.get(this.lastLoaded) ?? 'ok') : 'ok'
     if (behavior === 'js_error') {
-      // A Hermes error: its stack is the first case of the shared vectors, frames in `main.hbc`.
+      // A Hermes error: its stack is the first case of the shared vectors (or `errorStack`), frames in `main.hbc`.
       const error = new Error('boom')
-      error.stack = stacks[0]?.stack
+      error.stack = this.errorStack ?? stacks[0]?.stack
       this.gate.onError(error)
     }
     if (behavior === 'report_error') {
@@ -419,7 +423,10 @@ export class Device {
       hasHybridClass: (key) => this.options.classes.includes(key),
       hasImage: (name) => this.options.images.includes(name),
       fetch: async (url, init) => {
-        if (init?.method === 'POST') this.onRequest?.(init.body as string)
+        if (init?.method === 'POST') {
+          Device.observer?.(init.body as string)
+          this.onRequest?.(init.body as string)
+        }
         if (this.proxy && init?.method === 'POST') return this.proxy(url, init, (u, i) => fetch(u, i))
         const response = await fetch(url, init)
         if (init?.method !== 'POST' && this.tamperBundle !== null && response.ok) {
