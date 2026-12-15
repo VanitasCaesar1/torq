@@ -375,7 +375,7 @@ packages/
   torq-native-core/            private; the only place shared device code is edited
     ios/       TorqStore.swift TorqVerify.swift TorqConfig.swift TorqScreenshotMath.swift TorqBinary.swift
                TorqLaunchRule.swift
-    android/   TorqStore.kt TorqVerify.kt TorqConfig.kt TorqScreenshotMath.kt TorqBinary.kt TorqLaunchRule.kt
+    android/   TorqStore.kt TorqVerify.kt TorqBase64.kt TorqConfig.kt TorqScreenshotMath.kt TorqBinary.kt TorqLaunchRule.kt
                (package com.margelo.nitro.torq)
     js/        runtime.ts core.ts provider.tsx useTorq.ts launch.ts updateStore.ts installReport.ts launchWait.ts
                reload.ts errors.ts report.ts types.ts errorFrames.ts, and the tests (*.test.ts, fakes.ts)
@@ -1771,7 +1771,7 @@ does not require a file's folder to match its package.
 | `ios/TorqStore.swift`, `ios/TorqVerify.swift`, `ios/TorqConfig.swift` | same name in the NitroUI iOS folder | same name in `ios/loader/core/` | PR 1; RN rows in PR 5b |
 | `ios/TorqScreenshotMath.swift` | same name in the NitroUI iOS folder | none (feedback screenshots are NitroUI's) | PR 1 |
 | `ios/TorqBinary.swift`, `ios/TorqLaunchRule.swift` | none (NitroUI reads no identity resource) | same name in `ios/loader/core/` | PR 5b |
-| `android/TorqStore.kt`, `android/TorqVerify.kt`, `android/TorqConfig.kt` | same name in the NitroUI Kotlin folder | same name in the RN Kotlin folder | PR 1; RN rows in PR 5c |
+| `android/TorqStore.kt`, `android/TorqVerify.kt`, `android/TorqBase64.kt`, `android/TorqConfig.kt` | same name in the NitroUI Kotlin folder | same name in the RN Kotlin folder | PR 1; RN rows in PR 5c |
 | `android/TorqScreenshotMath.kt` | same name in the NitroUI Kotlin folder | none | PR 1 |
 | `android/TorqBinary.kt`, `android/TorqLaunchRule.kt` | none | same name in the RN Kotlin folder | PR 5c |
 | `js/launch.ts`, `js/updateStore.ts`, `js/installReport.ts`, `js/launchWait.ts`, `js/reload.ts`, `js/errors.ts`, `js/report.ts`, `js/types.ts`, `js/errorFrames.ts`, `js/runtime.ts`, `js/core.ts`, `js/provider.tsx`, `js/useTorq.ts` | same name in `src/` | same name in `src/core/` | PR 1; RN rows in PR 5a |
@@ -2374,6 +2374,13 @@ Commit subject `React Native: the Android module`.
     *   `outputs.upToDateWhen { false }`.
 
     No build-time check of the app's merged assets (section 2); `register` checks Android builds.
+
+    The library runs on API 24 and 25, so the shared Kotlin uses nothing newer: no `java.nio.file` (`Files.move` and
+    `Files.copy`) and no `java.util.Base64`, all API 26. Files move with `File.renameTo` (rename(2): atomic within a
+    volume, replaces the target) and copy through a stream; base64 and base64url go through `TorqBase64.kt`, a small
+    codec the JVM tests run too. `save()` catches every `Throwable`, and the JavaScript gate treats a throwing
+    `markHealthy` as `false`, so a storage failure never reaches React Native's error handler. CI runs Android lint with
+    `NewApi` as an error on the library (`rn-smoke`).
 *   `packages/react-native-torq/android/CMakeLists.txt` (Create): the template's, with `ReactNativeTorq`; its sources
     include `src/main/cpp/cpp-adapter.cpp`.
 *   `packages/react-native-torq/android/src/main/cpp/cpp-adapter.cpp` (Create), from Nitro 0.37.2's module template:

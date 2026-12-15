@@ -11,7 +11,6 @@ import java.security.PublicKey
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
 import java.util.Locale
 import org.json.JSONObject
 
@@ -24,18 +23,14 @@ internal object TorqVerify {
 
   /** Decodes base64url without padding, or returns null. */
   fun base64UrlDecode(text: String): ByteArray? =
-    try {
-      Base64.getUrlDecoder().decode(text)
-    } catch (_: IllegalArgumentException) {
-      null
-    }
+    TorqBase64.decodeUrl(text)
 
   /** Checks an IEEE P1363 (r || s) ECDSA P-256 / SHA-256 signature over the exact manifest bytes. */
   fun verifySignature(manifest: ByteArray, signature: String, spkiBase64: String): Boolean {
     val raw = base64UrlDecode(signature) ?: return false
     if (raw.size != 64) return false
     return try {
-      val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(spkiBase64)))
+      val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(TorqBase64.decode(spkiBase64) ?: return false))
       val verifier = Signature.getInstance("SHA256withECDSA")
       verifier.initVerify(key)
       verifier.update(manifest)
@@ -125,7 +120,7 @@ internal object TorqVerify {
   fun newLaunchNonce(): String {
     val bytes = ByteArray(16)
     SecureRandom().nextBytes(bytes)
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    return TorqBase64.encodeUrl(bytes)
   }
 
   /** A whole number in [range] that is not a JSON boolean (a Kotlin `Boolean` is not a `Number`). */
@@ -138,7 +133,7 @@ internal object TorqVerify {
 
   private fun isP256Spki(base64: String): Boolean {
     if (!spkiShape.matches(base64)) return false
-    val der = try { Base64.getDecoder().decode(base64) } catch (_: IllegalArgumentException) { return false }
+    val der = TorqBase64.decode(base64) ?: return false
     return der.size == 91 && p256SpkiPrefix.indices.all { der[it] == p256SpkiPrefix[it] }
   }
 
@@ -166,7 +161,7 @@ internal object TorqVerify {
    */
   private fun publicKey(spkiBase64: String): PublicKey? =
     try {
-      val der = Base64.getDecoder().decode(spkiBase64)
+      val der = TorqBase64.decode(spkiBase64) ?: return null
       val x = BigInteger(1, der.copyOfRange(27, 59))
       val y = BigInteger(1, der.copyOfRange(59, 91))
       val onCurve = der.size == 91 && x < curveP && y < curveP &&

@@ -1530,8 +1530,10 @@ does this once per JavaScript runtime:
 2.  After the first commit and 5 seconds with no captured error, calls
     `markHealthy(globalThis.__torqUpdateId ?? undefined, frameworkId)`. Nitro's
     optional converter accepts `undefined` and rejects `null`, so it never
-    passes `null`. If an error is captured first, what happens depends on the
-    running bundle:
+    passes `null`. A `markHealthy` that throws (a native storage failure)
+    counts as `false`: the update is not marked healthy, and the throw never
+    reaches the app's fatal error handler. If an error is captured first,
+    what happens depends on the running bundle:
     *   An update is running (`globalThis.__torqUpdateId !== undefined`): calls
         `reportFailure("js_error")`, then `reloadNow()` (the immediate reload,
         not the app's `Torq.reload()`), which loads the previous good bundle.
