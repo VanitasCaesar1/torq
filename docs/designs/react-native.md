@@ -2414,6 +2414,26 @@ Commit subject `React Native: the Expo config plugin`.
 *   Docs (Modify): `apps/docs/content/docs/react-native.mdx`, the Expo setup and `publicKeys`; `docs/designs/torq.md`,
     the Goals setup line.
 
+*   **Notes from the build (2026-12-12).** The spec's intent is kept; these details were not in it:
+    *   `react-native-torq/package.json` loses `"type": "module"`. `app.plugin.js` uses `module.exports`, and Node
+        reads a `.js` file in a package of that type as an ES module, where `module` is not defined. Nothing else in
+        the package is a `.js` file (the build step writes `scripts/torq-binary.mjs` and `ExpoConfigLoader.js`, the
+        second one CommonJS).
+    *   The templates are `expo-template-bare-minimum@58.0.38` and `@59.0.0`; both exist. Both have
+        `override func bundleURL() -> URL? {` and `getDefaultReactHost(` (SDK 58 also has `sourceURL(for:)`, which
+        calls `bundleURL()`, so one edit covers both). The import goes after the line `import React`, tag
+        `react-native-torq-import`.
+    *   The check phase gets a fixed uuid (a hash of the target's uuid), because the `xcode` library's random one would
+        make two `prebuild --clean` runs differ. The template already holds CocoaPods' phases, so ours is appended
+        behind "[CP] Copy Pods Resources", where the check needs to be.
+    *   Expo sorts the manifest's `meta-data` by name, so the `dev.torq.*` items come out sorted, not in the order
+        `androidManifestBlock` prints them. The names and values are the same.
+    *   The plugin also refuses a `torq.json` with no `appId` or `channel` (`react-native-torq: torq.json has no appId
+        or channel. Run "torq init" first.`), and an `AppDelegate` that is not Swift or a `MainApplication` that is not
+        Kotlin, with the anchor message.
+    *   `--expo` with `--native ios` runs one Release build, the project as `prebuild` made it; the static-frameworks
+        build of PR 5b is not repeated for Expo.
+
 ### PR 7: `torq init`, `doctor` and `publish` for React Native
 
 Commit subject `CLI: publish React Native updates`. Uses BR PR 4, 5 and 6 and ER PR 3.
