@@ -1,3 +1,4 @@
+// Generated from packages/torq-native-core/js/launchWait.ts. Edit it there.
 import type { LaunchOutcome } from './launch'
 import type { TorqState } from './types'
 

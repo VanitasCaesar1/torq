@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { runLaunchCheck, type HealthGate } from '../src/launch'
+import { runLaunchCheck, type HealthGate } from './launch'
 import {
   CHECK_FLOOR_MS,
   NETWORK_RETRY_MS,
   createUpdateStore,
   type CheckResult,
   type UpdateSnapshot,
-} from '../src/updateStore'
+} from './updateStore'
 import {
   FRAMEWORK_ID,
   bundle,

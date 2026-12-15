@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import type { LaunchOutcome } from '../src/launch'
-import { MAX_WAIT_MS, onCheckEnd, shouldWait, waitMs } from '../src/launchWait'
+import type { LaunchOutcome } from './launch'
+import { MAX_WAIT_MS, onCheckEnd, shouldWait, waitMs } from './launchWait'
 
 const ID_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const ID_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'

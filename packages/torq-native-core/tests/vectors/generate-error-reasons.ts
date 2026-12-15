@@ -1,6 +1,6 @@
 // Generates error-reasons.json for the Swift and Kotlin tests. It reads the defaults (config, binary key, clock) from
 // operations.json, so it needs no new signing key and leaves the other vector files alone.
-// Run: bun packages/nitro-ui-torq/tests/vectors/generate-error-reasons.ts
+// Run: bun packages/torq-native-core/tests/vectors/generate-error-reasons.ts
 //
 // The case format is the one in generate.ts, with the steps `reportFailure` and `reportEvent`. A `js_error@<frames>`
 // reason (error-reports.md, E11) is stored as given and sent as given: native never reads it.
