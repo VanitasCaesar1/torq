@@ -1,6 +1,6 @@
 // The console API's types (dashboard.md, "Console API"). Only the routes that exist so far are here; later pull
 // requests add the rest.
-import type { EndedExperiment, Release } from './api'
+import type { EndedExperiment, Framework, Release } from './api'
 import type { Platform } from './manifest'
 import type { CompareResult, ReleaseSummary, SplitReason } from './metrics'
 
@@ -222,16 +222,79 @@ export interface ExperimentView extends ExperimentData {
   split: { ran: false; reason: SplitReason } | { ran: true; even: boolean; shares: number[] }
 }
 
+/** Where a build's row came from: a device launched it, or only `torq binaries register` recorded it. */
+export type BinarySource = 'reported' | 'registered'
+
 export interface DashBinary {
   frameworkId: string
   binaryVersion: string
-  firstSeen: string
+  /** The build's first launch; null while only a registration has recorded it. */
+  firstSeen: string | null
   /** The release a new install of this binary gets now on the asked channel; null with no channel or no release. */
   getsNow: string | null
+  /** `registered` until a device launches the build. */
+  source: BinarySource
+  /** When `torq binaries register` recorded the build; null for a build nobody registered. */
+  registeredAt: string | null
+  framework: string
+  /** What computed the framework id, such as `nitro-ui@0.3.0`; null for a build nobody registered. */
+  engine: string | null
+  bytecodeVersion: number | null
+  bundleSha256: string | null
+  /** The channel the build was registered for. */
+  channel: string | null
 }
 
 export interface DashBinariesResponse {
   binaries: DashBinary[]
+}
+
+/** `GET /v1/dash/binaries?group=framework`: one entry per framework id, with no row limit. */
+export interface DashBinaryFrameworksResponse {
+  frameworks: {
+    frameworkId: string
+    /** The earliest first launch; null when the id is only registered. */
+    firstSeen: string | null
+    registeredAt: string | null
+    /** `reported` when any version of this id has launched. */
+    source: BinarySource
+    /** Sorted by `binaryVersion`. A version with `registeredAt` set and `firstSeen` null is not launched yet. */
+    versions: {
+      binaryVersion: string
+      firstSeen: string | null
+      registeredAt: string | null
+      /** The registered channel; null for a version nobody registered. */
+      channel: string | null
+      /** The registered commit. */
+      commit: string | null
+    }[]
+    signedAnswers: boolean
+  }[]
+}
+
+/** `POST /v1/dash/binaries`. */
+export interface RegisterBinaryRequest {
+  appId: string
+  platform: Platform
+  frameworkId: string
+  binaryVersion: string
+  framework: Framework
+  engine: string
+  bytecodeVersion: number
+  bundleSha256: string
+  signedAnswers: boolean
+  channel: string
+  /** 40 hex (SHA-1) or 64 hex (SHA-256), or null outside git. */
+  commit: string | null
+}
+
+export interface RegisterBinaryResponse {
+  binary: DashBinary
+  /** The row's floor: the one recorded now or, for a build already known, the one it had. */
+  minSeq: number
+  alreadyRegistered: boolean
+  /** The other framework ids registered or reported for this app, platform and binary version. */
+  sameVersion: { frameworkId: string; source: BinarySource }[]
 }
 
 export interface AuditResponse {

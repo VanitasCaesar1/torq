@@ -48,7 +48,7 @@ About 10% of iOS devices get `v21`, 10% get `v22`, and the other 80% stay on `v2
 
 It also refuses (`experiment_running`) when an experiment is already running on that framework id, or a running experiment on the channel has that name. A name is 1 to 40 characters of `a-z`, `0-9` and `-`.
 
-If a store build was first seen between the arms' publish times, Start prints a warning, such as "Store build 2.3.0 was first seen after v21 was published: its devices can get v22 but not v21. The split check will show the skew." See [Limits](#limits).
+If a store build was first seen or registered between the arms' publish times, Start prints a warning, such as "Store build 2.3.0 was first seen after v21 was published: its devices can get v22 but not v21. The split check will show the skew." A build registered but not launched yet says "was registered after" in place of "was first seen after". See [Limits](#limits).
 
 ### 3. Watch it
 
@@ -135,7 +135,7 @@ Numbers cover the days from the one the experiment started (at most the last 90)
 
 ### The split check
 
-Torq also tests whether the arms' downloads match the weights. A bad arm loses devices to rollback, which is a result, so the test counts downloads, not launches. If the split looks uneven, the screen says so and shows no verdict until you look: "The split looks uneven: v21 has 61% of downloads for a 50% weight. A store build first seen during the experiment can cause this." When the check does not run, it says why and still shows the verdict.
+Torq also tests whether the arms' downloads match the weights. A bad arm loses devices to rollback, which is a result, so the test counts downloads, not launches. If the split looks uneven, the screen says so and shows no verdict until you look: "The split looks uneven: v21 has 61% of downloads for a 50% weight. A store build first seen or registered during the experiment can cause this." When the check does not run, it says why and still shows the verdict.
 
 | Message | Why |
 | --- | --- |
@@ -203,7 +203,7 @@ The `::notice::` lines show in GitHub Actions; print whatever your CI reads. A j
 - **One running experiment per app, platform, channel and framework id.** iOS and Android are separate experiments, and a hotfix for another store build (another framework id) on the same channel is not blocked.
 - **No other release can go live in front of the arms.** Publishing live, resuming a release that would sit in front of them, and `rollback --to` a running arm are refused with `experiment_running` or `experiment_arm`.
 - **Reinstalls draw again.** A reinstall is a new install id, so it may land in another arm.
-- **Store builds first seen during an experiment.** A binary only gets releases created after Torq first saw it. One first seen between two arms' publish times sees only the later arms, so the split is skewed (the split check shows it). One first seen after the last arm was published sees no arm and never gets the winner. Publish all arms first, and do not ship a store build while an experiment runs.
+- **Store builds first seen or registered during an experiment.** A binary only gets releases created after Torq first learned of it, by a registration or by its first launch. One first seen or registered between two arms' publish times sees only the later arms, so the split is skewed (the split check shows it). One first seen or registered after the last arm was published sees no arm and never gets the winner. Publish all arms first, and do not ship a store build while an experiment runs.
 - **Small apps.** See [How many launches you need](#how-many-launches-you-need).
 - **No targeting, no business metrics, no changing the split.** An arm cannot change its weight, and the percent cannot go down.
 - **Deploy order.** Run `torq deploy` before you start one: the device Worker must be on 0.4.1. A CLI with an older server stops with "This server is too old for experiments. Run `torq deploy` to upgrade it, then try again." In the console, Start and Raise refuse with `conflict` when the device Worker is older: "The device Worker is older than this console. Run `torq deploy` first."

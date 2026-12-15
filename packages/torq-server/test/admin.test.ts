@@ -2,6 +2,7 @@ import { env } from './target'
 import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
 import { admin, call, event, freshApp, insightRows, launch, postRelease, publish, uuidv4, uuidv7 } from './helpers'
+import { register, registerBody } from './binary-helpers'
 import { newServerKey, withKeys } from './server-key-helpers'
 
 function patch(id: string, body: unknown): Promise<Response> {
@@ -985,6 +986,17 @@ describe('GET /v1/admin/binaries and insights', () => {
     const { binaries } = (await response.json()) as { binaries: { frameworkId: string; firstSeen: string }[] }
     expect(binaries.map((b) => b.frameworkId).sort()).toEqual(['c'.repeat(64), 'd'.repeat(64)])
     expect(binaries[0]?.firstSeen).toMatch(/^\d{4}-\d{2}-\d{2}/)
+  })
+
+  it('is unchanged by registration: it lists an id that is only registered, with the registration time', async () => {
+    const app = freshApp()
+    const before = new Date().toISOString()
+    expect((await register(registerBody(app, { frameworkId: 'e'.repeat(64) }))).status).toBe(201)
+    const response = await admin(`/v1/admin/binaries?appId=${app}&platform=ios`)
+    const { binaries } = (await response.json()) as { binaries: { frameworkId: string; firstSeen: string }[] }
+    expect(binaries.map((b) => b.frameworkId)).toEqual(['e'.repeat(64)])
+    expect(Object.keys(binaries[0] ?? {}).sort()).toEqual(['firstSeen', 'frameworkId', 'signedAnswers'])
+    expect(String(binaries[0]?.firstSeen) >= before.slice(0, 10)).toBe(true)
   })
 
   it('says whether any binary of a framework id has signed answers, one row per framework id', async () => {

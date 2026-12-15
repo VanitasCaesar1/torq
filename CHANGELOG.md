@@ -6,6 +6,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ## Unreleased
 
+### Added
+
+- Server: a store build can be registered before any device launches it, with `POST /v1/dash/binaries` (`DELETE` removes one no device has launched). A release published after the registration reaches the build from its first launch. `GET /v1/dash/binaries` lists registered builds with a null `firstSeen`, and `?group=framework` groups them by framework id. It needs `torq deploy`, which adds nine columns to `binaries` (#124)
+
 ### Internal
 
 - CI runs once per push to a pull request instead of twice, and branches without a pull request no longer run it (#175)

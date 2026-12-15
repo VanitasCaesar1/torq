@@ -8,6 +8,8 @@ import {
   type ChannelRelease,
   type CompareResponse,
   type DashBinariesResponse,
+  type DashBinary,
+  type DashBinaryFrameworksResponse,
   type InsightsRow,
   type OpenAlert,
   type Platform,
@@ -47,7 +49,7 @@ export function requireQuery(url: URL, key: string): string {
   return value
 }
 
-function platformQuery(url: URL): Platform {
+export function platformQuery(url: URL): Platform {
   const platform = requireQuery(url, 'platform')
   if (platform !== 'ios' && platform !== 'android') {
     throw new HttpError('invalid_request', 'platform must be ios or android')
@@ -471,30 +473,107 @@ export async function compare({ env, request, url }: DashContext): Promise<Respo
   return json(body)
 }
 
+/** What `BINARY_SELECT` returns for a row of `binaries`. */
+export interface BinaryRow {
+  framework_id: string
+  binary_version: string
+  first_seen: string
+  launched: number
+  min_seq: number
+  registered_at: string | null
+  framework: string
+  engine: string | null
+  bytecode_version: number | null
+  bundle_sha256: string | null
+  registered_channel: string | null
+  registration_id: string | null
+  gets_now: string | null
+}
+
+/**
+ * The dash read of `binaries`: ends before `WHERE`, and binds the asked channel as `?1`. `getsNow` is the newest enabled,
+ * unpaused release above the row's `min_seq` on that channel. `binaries` keeps a framework only since Torq 0.5, and
+ * every earlier binary is NitroUI's, so only NitroUI releases count. A row not launched yet was registered for one
+ * channel, and its devices never ask another, so it gets nothing from the others.
+ */
+export const BINARY_SELECT = `SELECT b.framework_id, b.binary_version, b.first_seen, b.launched, b.min_seq, b.registered_at,
+       b.framework, b.engine, b.bytecode_version, b.bundle_sha256, b.registered_channel, b.registration_id,
+       (SELECT r.id FROM releases r WHERE r.app_id = b.app_id AND r.platform = b.platform AND r.channel = ?1
+          AND r.framework_id = b.framework_id AND r.framework = 'nitro-ui' AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
+          AND (b.launched = 1 OR b.registered_channel = ?1)
+        ORDER BY r.seq DESC LIMIT 1) AS gets_now
+     FROM binaries b`
+
+export function toDashBinary(r: BinaryRow): DashBinary {
+  return {
+    frameworkId: r.framework_id,
+    binaryVersion: r.binary_version,
+    // A registration puts its own time in `first_seen`; it is the first launch only once `launched` is 1.
+    firstSeen: r.launched === 1 ? r.first_seen : null,
+    getsNow: r.gets_now,
+    source: r.launched === 1 ? 'reported' : 'registered',
+    registeredAt: r.registered_at,
+    framework: r.framework,
+    engine: r.engine,
+    bytecodeVersion: r.bytecode_version,
+    bundleSha256: r.bundle_sha256,
+    channel: r.registered_channel,
+  }
+}
+
+/** The `group=framework` form: one entry per framework id, with no row limit, because `publish` must see every id. */
+async function binaryFrameworks(
+  db: D1Database,
+  appId: string,
+  platform: Platform,
+): Promise<DashBinaryFrameworksResponse> {
+  const { results } = await db
+    .prepare(
+      `SELECT framework_id, MIN(CASE WHEN launched = 1 THEN first_seen END) AS first_seen, MAX(launched) AS launched,
+         MIN(registered_at) AS registered_at, MAX(signed_answers) AS signed_answers,
+         json_group_array(json_object('binaryVersion', binary_version,
+           'firstSeen', CASE WHEN launched = 1 THEN first_seen END, 'registeredAt', registered_at,
+           'channel', registered_channel, 'commit', registered_commit)) AS versions
+       FROM binaries WHERE app_id = ? AND platform = ? GROUP BY framework_id
+       ORDER BY MIN(first_seen) DESC, framework_id`,
+    )
+    .bind(appId, platform)
+    .all<{
+      framework_id: string
+      first_seen: string | null
+      launched: number
+      registered_at: string | null
+      signed_answers: number
+      versions: string
+    }>()
+  return {
+    frameworks: results.map((r) => ({
+      frameworkId: r.framework_id,
+      firstSeen: r.first_seen,
+      registeredAt: r.registered_at,
+      source: r.launched === 1 ? 'reported' : 'registered',
+      // `json_group_array` keeps no order.
+      versions: (JSON.parse(r.versions) as DashBinaryFrameworksResponse['frameworks'][number]['versions']).sort(
+        (a, b) => (a.binaryVersion < b.binaryVersion ? -1 : a.binaryVersion > b.binaryVersion ? 1 : 0),
+      ),
+      signedAnswers: r.signed_answers === 1,
+    })),
+  }
+}
+
 export async function binaries({ env, url }: DashContext): Promise<Response> {
   const appId = requireQuery(url, 'appId')
   const platform = platformQuery(url)
+  if (url.searchParams.get('group') === 'framework') return json(await binaryFrameworks(env.DB, appId, platform))
   // A binary is known by its framework id and version, which no channel owns. With a channel, `getsNow` says which
-  // release a new install of that binary gets there: the newest enabled, unpaused one above its `min_seq`. `binaries`
-  // keeps no framework, and every binary that exists is NitroUI's until Torq 0.3, so only NitroUI releases count.
+  // release a new install of that binary gets there.
   const channel = url.searchParams.get('channel')
   const { results } = await env.DB.prepare(
-    `SELECT b.framework_id, b.binary_version, b.first_seen,
-       (SELECT r.id FROM releases r WHERE r.app_id = b.app_id AND r.platform = b.platform AND r.channel = ?
-          AND r.framework_id = b.framework_id AND r.framework = 'nitro-ui' AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
-        ORDER BY r.seq DESC LIMIT 1) AS gets_now
-     FROM binaries b WHERE b.app_id = ? AND b.platform = ?
+    `${BINARY_SELECT} WHERE b.app_id = ?2 AND b.platform = ?3
      ORDER BY b.first_seen DESC, b.framework_id, b.binary_version LIMIT ${MAX_LIMIT}`,
   )
     .bind(channel ?? '', appId, platform)
-    .all<{ framework_id: string; binary_version: string; first_seen: string; gets_now: string | null }>()
-  const body: DashBinariesResponse = {
-    binaries: results.map((r) => ({
-      frameworkId: r.framework_id,
-      binaryVersion: r.binary_version,
-      firstSeen: r.first_seen,
-      getsNow: r.gets_now,
-    })),
-  }
+    .all<BinaryRow>()
+  const body: DashBinariesResponse = { binaries: results.map(toDashBinary) }
   return json(body)
 }
