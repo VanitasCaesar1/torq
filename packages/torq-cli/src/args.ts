@@ -551,7 +551,7 @@ export const COMMANDS = {
           '--dry-run   read and prove the build, and send nothing. It needs no console or token',
           '--skip-bundle-parity   React Native only: record the build without building the bundle again and comparing it with the embedded one, with a warning. The fingerprint check still runs',
           '--json      print one JSON object: result (registered, already_registered, checked or error), binary, warnings and error',
-          'A React Native build is read from its torq-binary.json: register exits 1 when the checkout fingerprint differs from it (updates published from this checkout would not reach the build) and when the checkout does not build the embedded bundle.',
+          'A React Native build is read from its torq-binary.json: register exits 1 when the checkout fingerprint differs from it (updates published from this checkout would not reach the build) and when the checkout does not build the embedded bundle. It also refuses a debuggable Android build (Torq is off in it), and reads an iOS build only at the app root and in ReactNativeTorq.framework, not in App Clips or extensions.',
         ],
         options: {
           'dry-run': { type: 'boolean' },

@@ -170,10 +170,23 @@ async function describe(path: string, files: Files, expected: Framework | undefi
     )
   const rn = await readRnIdentity(files.rn)
   if (rn !== null) {
-    const facts =
-      files.kind === 'ipa' || files.kind === 'app'
-        ? iosFacts(parsePlist(files.info))
-        : androidFacts(androidManifest(files))
+    let facts: Facts
+    if (files.kind === 'ipa' || files.kind === 'app') facts = iosFacts(parsePlist(files.info))
+    else {
+      const manifest = androidManifest(files)
+      // react-native-torq turns itself off in a debuggable build, whatever its build type is called.
+      if (manifest.debuggable) {
+        throw new CliError(
+          `${path} is a debuggable build, so Torq is off on its devices: register a non-debuggable Release build`,
+        )
+      }
+      if (manifest.debuggable === null) {
+        throw new CliError(
+          `${path} sets android:debuggable to a value Torq cannot read (a resource reference), so it cannot tell whether Torq is off on its devices: set it to a plain true or false`,
+        )
+      }
+      facts = androidFacts(manifest)
+    }
     return {
       ...facts,
       kind: files.kind,

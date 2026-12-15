@@ -22,6 +22,8 @@ export interface AndroidManifest {
   versionName: string | null
   versionCode: number | null
   versionCodeMajor: number | null
+  /** `android:debuggable="true"` on `<application>`: the device sets FLAG_DEBUGGABLE, which turns Torq off. `null` when the value is a reference or another form the reader cannot resolve. */
+  debuggable: boolean | null
   /** The `<meta-data>` entries of `<application>`, by name. An entry with no value and no resource is left out. */
   metaData: Record<string, TypedValue>
 }
@@ -60,6 +62,7 @@ export function parseProtoManifest(bytes: Uint8Array): AndroidManifest {
 
 const NAME_IDS: Record<number, string> = {
   0x01010003: 'name',
+  0x0101000f: 'debuggable',
   0x01010024: 'value',
   0x01010025: 'resource',
   0x0101021b: 'versionCode',
@@ -99,11 +102,29 @@ function interpret(root: XmlElement): AndroidManifest {
       else if (resource !== undefined) metaData[key] = { type: 'reference' }
     }
   }
+  // A value that is not a plain boolean (a `@bool/` reference) is unknown: the reader cannot resolve it.
+  let debuggable: boolean | null = false
+  for (const application of root.children.filter((c) => c.name === 'application')) {
+    const value = attribute(application, 'debuggable', ANDROID_NS)
+    if (value === undefined) continue
+    const known =
+      value.type === 'boolean'
+        ? value.value
+        : value.type === 'string' && (value.value === 'true' || value.value === 'false')
+          ? value.value === 'true'
+          : null
+    if (known === true) {
+      debuggable = true
+      break
+    }
+    if (known === null) debuggable = null
+  }
   return {
     package: text(attribute(root, 'package', ''), 'the package'),
     versionName: text(attribute(root, 'versionName', ANDROID_NS), 'versionName'),
     versionCode: whole(attribute(root, 'versionCode', ANDROID_NS), 'versionCode'),
     versionCodeMajor: whole(attribute(root, 'versionCodeMajor', ANDROID_NS), 'versionCodeMajor'),
+    debuggable,
     metaData,
   }
 }

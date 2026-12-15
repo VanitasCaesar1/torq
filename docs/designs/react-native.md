@@ -1064,9 +1064,11 @@ an app that changed them in its build. Torq does not read Gradle or Xcode settin
 
 | Artifact | Identity resource | Embedded bundle |
 |----------|-------------------|-----------------|
-| `.ipa`, `.app` | exactly one `**/ReactNativeTorq.bundle/torq-binary.json` in the `.app` | `<App>.app/main.jsbundle` |
+| `.ipa`, `.app` | exactly one `ReactNativeTorq.bundle/torq-binary.json`, where the device looks: the `.app`'s root or `Frameworks/ReactNativeTorq.framework/` (a copy in an App Clip, an extension or a Watch app is ignored) | `<App>.app/main.jsbundle` |
 | `.apk` | `assets/torq-binary.json` | `assets/index.android.bundle` |
 | `.aab` | `base/assets/torq-binary.json` | `base/assets/index.android.bundle` |
+
+An Android artifact whose `<application>` has `android:debuggable="true"` is refused ("this build is debuggable, so Torq is off on its devices"): the SDK turns itself off in such a build, whatever its build type is called, so no device could launch it. A value the reader cannot resolve (an `@bool/` reference) is refused too, as Torq cannot tell.
 
 It parses the resource strictly (`v` 1, `framework` `react-native`, an engine of the form
 `expo-fingerprint@<version>+torq<n>`, matching `platform`, `frameworkId` 64 hex, `sources` a list of

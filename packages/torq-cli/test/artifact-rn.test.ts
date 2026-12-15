@@ -106,6 +106,28 @@ describe('readArtifact for React Native builds', () => {
     }
   })
 
+  test("copies of the resource in an App Clip or an extension are not the build's own", async () => {
+    for (const extra of ['AppClips/Clip.app', 'PlugIns/Share.appex']) {
+      const info = await readArtifact(await writeRnIpa(await dir(), { extra }))
+      expect(info.frameworkId, extra).toBe(RN_ID)
+    }
+  })
+
+  test('a debuggable Android build is refused, as Torq is off in it', async () => {
+    for (const write of [writeRnApk, writeRnAab]) {
+      const message = await refused(readArtifact(await write(await dir(), { manifest: 'debuggable' })))
+      expect(message).toContain('debuggable build')
+      expect(message).toContain('Release')
+    }
+  })
+
+  test('a debuggable value that is a resource reference is refused, as Torq cannot tell', async () => {
+    for (const write of [writeRnApk, writeRnAab]) {
+      const message = await refused(readArtifact(await write(await dir(), { manifest: 'debuggable-reference' })))
+      expect(message).toContain('cannot read')
+    }
+  })
+
   test('a build without the resource is a NitroUI build, and a React Native checkout is told', async () => {
     const path = await writeRnIpa(await dir(), { resource: null })
     expect(await refused(readArtifact(path, undefined, 'react-native'))).toContain('has no torq-binary.json')

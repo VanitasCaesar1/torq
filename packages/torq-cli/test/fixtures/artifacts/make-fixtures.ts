@@ -103,6 +103,8 @@ export type ManifestFixture =
   | 'app-id-reference'
   | 'no-server'
   | 'float-value'
+  | 'debuggable'
+  | 'debuggable-reference'
 
 export interface IosOptions {
   plist?: PlistFixture | Uint8Array
@@ -190,6 +192,8 @@ export interface RnOptions {
   frameworks?: boolean
   /** iOS: a second copy of the resource, under the other location. */
   both?: boolean
+  /** iOS: another copy of the resource under this folder of the app, such as `AppClips/Clip.app`. */
+  extra?: string
   plist?: PlistFixture | Uint8Array
   manifest?: ManifestFixture
 }
@@ -210,6 +214,7 @@ export async function writeRnIpa(dir: string, options: RnOptions = {}): Promise<
   if (resource) {
     if (options.frameworks || options.both) files.push({ name: `${app}/${IOS_FRAMEWORK}`, data: resource })
     if (!options.frameworks || options.both) files.push({ name: `${app}/${IOS_ROOT}`, data: resource })
+    if (options.extra) files.push({ name: `${app}/${options.extra}/${IOS_ROOT}`, data: resource })
   }
   if (bundle) files.push({ name: `${app}/main.jsbundle`, data: bundle })
   const path = join(dir, 'Rn.ipa')

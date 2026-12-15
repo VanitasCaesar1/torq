@@ -1424,8 +1424,9 @@ Commit subject `CLI: read Info.plist, Android manifests and zips`. Base: `main`,
         `*.pb`, are committed beside it.
     *   A binary and an XML `Info.plist`, one `Torq` block without `Server`, and a short Hermes header.
     *   `make-fixtures.ts`: builds the zips and `.app` folders at test time, so no archive is committed.
-    *   No debuggable manifest: the reader does not read `android:debuggable`. A Debug build is told apart by its
-        embedded bundle, which is text, not Hermes bytecode.
+    *   No debuggable manifest for NitroUI: a Debug build is told apart by its embedded bundle, which is text, not
+        Hermes bytecode. The reader does read `android:debuggable` for React Native builds (react-native.md, section 8),
+        whose Debug-like variants still carry Hermes bytecode.
 7.  `packages/torq-cli/test/artifact.test.ts` (Create): each kind reads the same facts; each refusal, including a block
     without `Server` and a resource reference; the typed values read as the device's text (`true`, `2024`); binary
     versions as the device computes them (`2.4.0/45`; `1.2/4294967301` with a major of 1, with a comment that devices

@@ -25,7 +25,12 @@ export interface RnIdentity {
   bytecodeVersion: number
 }
 
-const IOS_RESOURCE = /(?:^|\/)ReactNativeTorq\.bundle\/torq-binary\.json$/
+// The two places the device looks, in its order: the app's root, then the CocoaPods framework. A copy in an App Clip,
+// an extension or a Watch app is not read.
+const IOS_RESOURCES = [
+  'ReactNativeTorq.bundle/torq-binary.json',
+  'Frameworks/ReactNativeTorq.framework/ReactNativeTorq.bundle/torq-binary.json',
+]
 const ANDROID_RESOURCE = 'assets/torq-binary.json'
 const IOS_BUNDLE = 'main.jsbundle'
 const ANDROID_BUNDLE = 'assets/index.android.bundle'
@@ -83,15 +88,14 @@ export function parseRnResource(
 
 /**
  * The identity of a React Native build, or null when the build holds no `torq-binary.json` (a NitroUI build). iOS needs
- * exactly one `ReactNativeTorq.bundle/torq-binary.json` in the app, at its root or under a framework. The embedded
+ * exactly one `ReactNativeTorq.bundle/torq-binary.json` where the device looks: the app's root or its
+ * `ReactNativeTorq.framework`; App Clips and extensions are ignored. The embedded
  * bundle must be Hermes bytecode.
  */
 export async function readRnIdentity(entries: RnEntries): Promise<RnIdentity | null> {
   const { platform } = entries
-  const found =
-    platform === 'ios'
-      ? entries.names.filter((name) => IOS_RESOURCE.test(name))
-      : entries.names.filter((name) => name === ANDROID_RESOURCE)
+  const candidates = platform === 'ios' ? IOS_RESOURCES : [ANDROID_RESOURCE]
+  const found = candidates.filter((name) => entries.names.includes(name))
   if (found.length === 0) return null
   if (found.length > 1) {
     throw new CliError(
