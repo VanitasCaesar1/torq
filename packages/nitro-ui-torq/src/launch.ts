@@ -5,6 +5,7 @@ import {
   writeInstallReport,
   type InstallEnding,
 } from './installReport'
+import { encodeFrames, framesOf } from './errorFrames'
 import type { LaunchResponse, TorqEvent, TorqNative, TorqState } from './types'
 
 export const HEALTHY_AFTER_MS = 5000
@@ -35,6 +36,10 @@ export interface HealthGateOptions {
   frameworkId: string
   reload: () => void
   schedule: (callback: () => void, ms: number) => unknown
+  /** `<TorqProvider errorFrames>`: record where an update's errors were thrown. */
+  errorFrames: boolean
+  /** The file this update's bytecode runs from (`bundleFileOf` on the provider's own stack), null when unknown. */
+  bundleFile: string | null
 }
 
 export interface HealthGate {
@@ -51,12 +56,19 @@ export interface HealthGate {
 
 /** Decides when a launch counts as healthy, and what an early error does. */
 export function createHealthGate(options: HealthGateOptions): HealthGate {
-  const { native, runningUpdateId, frameworkId, reload, schedule } = options
+  const { native, runningUpdateId, frameworkId, reload, schedule, errorFrames, bundleFile } = options
   let errored = false
   let healthy = false
   let confirmed = false
   let failureHandled = false
   const waiting: Array<() => void> = []
+
+  /** `js_error@<frames>` for an update's own error, else null. The embedded bundle has no map, so it sends none. */
+  const reasonFor = (error: unknown): string | null => {
+    if (!errorFrames || bundleFile === null || runningUpdateId === undefined) return null
+    const frames = framesOf(error, bundleFile)
+    return frames.length > 0 ? encodeFrames(frames) : null
+  }
 
   return {
     onCommit() {
@@ -73,9 +85,10 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       if (confirmed) callback()
       else waiting.push(callback)
     },
-    onError() {
+    onError(error) {
       if (healthy) {
-        native.reportEvent(JSON.stringify({ event: 'js_error' }))
+        const reason = reasonFor(error)
+        native.reportEvent(JSON.stringify(reason === null ? { event: 'js_error' } : { event: 'js_error', reason }))
         return
       }
       errored = true
@@ -86,7 +99,7 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       }
       if (failureHandled) return
       failureHandled = true
-      native.reportFailure('js_error')
+      native.reportFailure(reasonFor(error) ?? 'js_error')
       reload()
     },
   }

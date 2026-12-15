@@ -119,6 +119,24 @@ describe('parsing a reason', () => {
     expect(await keysOf(id)).toEqual(['2147483647'])
   })
 
+  it("reads the device's reasons: the strings errorFrames.test.ts builds, whole", async () => {
+    // The same strings as `packages/nitro-ui-torq/test/errorFrames.test.ts` and `tests/vectors/error-reasons.json`.
+    const id = release()
+    await record(id, [
+      'js_error@3930.3978.146',
+      'js_error@3217.3301',
+      'js_error@2147483647.2147483646.2147483645.2147483644.2147483643.2147483642.2147483641.2147483640',
+    ])
+    expect(await groupsOf(id)).toMatchObject([
+      { key: '2147483647.2147483646.2147483645', top: 2147483647, reports: 1 },
+      { key: '3217.3301', top: 3217, sample: '3217.3301', reports: 1 },
+      { key: '3930.3978.146', top: 3930, sample: '3930.3978.146', reports: 1 },
+    ])
+    expect((await groupsOf(id))[0]?.sample).toBe(
+      '2147483647.2147483646.2147483645.2147483644.2147483643.2147483642.2147483641.2147483640',
+    )
+  })
+
   it('ignores reasons that do not match the form', async () => {
     const id = release()
     await record(id, [

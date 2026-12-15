@@ -28,7 +28,11 @@ import {
   type FakeNative,
 } from './fakes'
 
-function gateFor(native: FakeNative, runningUpdateId: string | undefined) {
+function gateFor(
+  native: FakeNative,
+  runningUpdateId: string | undefined,
+  frames: { errorFrames: boolean; bundleFile: string | null } = { errorFrames: false, bundleFile: null },
+) {
   const timers: Array<{ callback: () => void; ms: number }> = []
   let reloads = 0
   const gate = createHealthGate({
@@ -40,9 +44,110 @@ function gateFor(native: FakeNative, runningUpdateId: string | undefined) {
       native.calls.push({ name: 'reload', args: [] })
     },
     schedule: (callback, ms) => timers.push({ callback, ms }),
+    ...frames,
   })
   return { gate, timers, reloads: () => reloads }
 }
+
+/** An error whose stack has Hermes bytecode frames in `main.hbc` (and one in another file). */
+const hermesError = () =>
+  Object.assign(new Error('boom'), {
+    stack: [
+      'Error: boom',
+      '    at a (address at main.hbc:1:3217)',
+      '    at b (address at other.hbc:1:5)',
+      '    at c (address at main.hbc:1:3301)',
+    ].join('\n'),
+  })
+const ON = { errorFrames: true, bundleFile: 'main.hbc' }
+
+describe('health gate with error frames', () => {
+  test('an error inside the window fails the update with its frames as the reason, then reloads', () => {
+    const native = fakeNative()
+    const { gate, reloads } = gateFor(native, 'upd-1', ON)
+    gate.onCommit()
+    gate.onError(hermesError())
+    expect(names(native)).toEqual(['reportFailure', 'reload'])
+    expect(native.calls[0]?.args).toEqual(['js_error@3217.3301'])
+    expect(reloads()).toBe(1)
+  })
+
+  test('an error after healthy is a js_error event with the frames as its reason', () => {
+    const native = fakeNative()
+    const { gate, timers } = gateFor(native, 'upd-1', ON)
+    gate.onCommit()
+    timers[0]?.callback()
+    gate.onError(hermesError())
+    expect(JSON.parse(native.calls[1]?.args[0] as string)).toEqual({ event: 'js_error', reason: 'js_error@3217.3301' })
+  })
+
+  test('the embedded bundle sends plain reasons', () => {
+    const native = fakeNative()
+    const { gate } = gateFor(native, undefined, ON)
+    gate.onCommit()
+    gate.onError(hermesError())
+    expect(JSON.parse(native.calls[0]?.args[0] as string)).toEqual({ event: 'js_error' })
+  })
+
+  test('errorFrames off, or no bundle file, sends plain reasons', () => {
+    for (const frames of [
+      { errorFrames: false, bundleFile: 'main.hbc' },
+      { errorFrames: true, bundleFile: null },
+    ]) {
+      const native = fakeNative()
+      const { gate, timers } = gateFor(native, 'upd-1', frames)
+      gate.onCommit()
+      gate.onError(hermesError())
+      expect(native.calls[0]).toEqual({ name: 'reportFailure', args: ['js_error'] })
+      const late = fakeNative()
+      const after = gateFor(late, 'upd-1', frames)
+      after.gate.onCommit()
+      after.timers[0]?.callback()
+      after.gate.onError(hermesError())
+      expect(JSON.parse(late.calls[1]?.args[0] as string)).toEqual({ event: 'js_error' })
+      expect(timers).toHaveLength(1)
+    }
+  })
+
+  test('an error with no frames in the update, or that is not an object, sends plain reasons', () => {
+    for (const thrown of ['boom', new Error('no bytecode frames')]) {
+      const native = fakeNative()
+      const { gate } = gateFor(native, 'upd-1', ON)
+      gate.onError(thrown)
+      expect(native.calls[0]).toEqual({ name: 'reportFailure', args: ['js_error'] })
+    }
+  })
+
+  test('a throwing stack getter still reports js_error and reloads', () => {
+    const error = new Error('x')
+    Object.defineProperty(error, 'stack', {
+      get() {
+        throw new Error('no stack')
+      },
+    })
+    const native = fakeNative()
+    const { gate, reloads } = gateFor(native, 'upd-1', ON)
+    gate.onCommit()
+    gate.onError(error)
+    expect(names(native)).toEqual(['reportFailure', 'reload'])
+    expect(native.calls[0]?.args).toEqual(['js_error'])
+    expect(reloads()).toBe(1)
+  })
+
+  test('the launch request carries the encoded reason unchanged', async () => {
+    const gateNative = fakeNative()
+    const { gate } = gateFor(gateNative, 'upd-1', ON)
+    gate.onError(hermesError())
+    // What native stores for `reportFailure(reason)`: the reason as given, on a `failed` event.
+    const reason = gateNative.calls[0]?.args[0] as string
+    const events = [{ id: 'e1', type: 'failed' as const, updateId: 'upd-1', reason, day: '2026-12-03' }]
+    const native = fakeNative(makeState({ events }))
+    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
+    await runLaunchCheck(options)
+    const body = JSON.parse(sent[0]?.init.body as string)
+    expect(body.events.find((event: { type: string }) => event.type === 'failed')?.reason).toBe('js_error@3217.3301')
+  })
+})
 
 describe('health gate', () => {
   test('healthy on the embedded bundle passes undefined, never null', () => {

@@ -27,6 +27,7 @@ final class VectorTests: XCTestCase {
   func testAnnouncementVectors() throws { try run("announcements") }
   func testFeedbackVectors() throws { try run("feedback") }
   func testInstallReportVectors() throws { try run("install-report") }
+  func testErrorReasonVectors() throws { try run("error-reasons") }
   func testLaunchAnswerVectors() throws { try run("launch-answer") }
 
   private func run(_ name: String) throws {

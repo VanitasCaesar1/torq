@@ -266,7 +266,7 @@ export interface TorqInfo {
 export const Torq: {
   /** Restarts the runtime: now, or once the running update is marked healthy when it is on its first run. */
   reload(): void
-  reportError(error: unknown): void // unchanged
+  reportError(error: unknown): void // also records the error's frames (error-reports.md)
   sendFeedback(input: FeedbackInput): Promise<FeedbackResult> // unchanged
   checkForUpdate(): Promise<CheckResult>
   /** `Torq.reload()` when an update or rollback is waiting, and true; otherwise false and nothing happens. */
@@ -284,6 +284,8 @@ export function TorqProvider(props: {
   waitOnLaunch?: number
   /** Shown instead of the children while waiting. Default: nothing, which is a blank screen. */
   fallback?: ReactNode
+  /** Record where an update's errors were thrown and send them as numbers. Default true (error-reports.md). */
+  errorFrames?: boolean
 }): JSX.Element
 ```
 
