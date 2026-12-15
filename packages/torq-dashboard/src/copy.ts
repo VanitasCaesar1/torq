@@ -495,6 +495,7 @@ export const copy = {
       'ramp.moved': 'Moved a ramp',
       'ramp.held': 'Held a ramp',
       'ramp.done': 'Finished a ramp',
+      'assets.uploaded': 'Uploaded update assets',
       'binary.registered': 'Registered a store build',
       'binary.unregistered': 'Unregistered a store build',
       'announcement.created': 'Published an announcement',

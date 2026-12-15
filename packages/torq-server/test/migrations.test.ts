@@ -1059,7 +1059,7 @@ describe('0016_error_groups over the earlier migrations', () => {
     ])
     const before = { releases: await count('releases'), stats: await count('stats'), usage: await count('usage') }
     expect(await tables()).not.toContain('error_groups')
-    await migrateBefore()
+    await migrateBefore('0017')
     expect(await tables()).toContain('error_groups')
     expect({ releases: await count('releases'), stats: await count('stats'), usage: await count('usage') }).toEqual(
       before,
@@ -1099,7 +1099,42 @@ describe('0016_error_groups over the earlier migrations', () => {
         .bind(sample)
     await row('1.2.3').run()
     await expect(row('1.2.3.4').run()).rejects.toThrow(/UNIQUE constraint failed: error_groups\./)
-    await migrateBefore()
+    await migrateBefore('0017')
     expect(await count('error_groups')).toBe(1)
+  })
+})
+
+describe('0017_assets over the earlier migrations', () => {
+  const count = async (table: string) =>
+    (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n as number
+
+  it('adds an empty asset_objects table with its two columns and keeps the rows that exist', async () => {
+    await migrateBefore('0017')
+    const before = {
+      releases: await count('releases'),
+      audit: await count('audit'),
+      source_maps: await count('source_maps'),
+    }
+    expect(await tables()).not.toContain('asset_objects')
+    await migrateBefore()
+    expect(await tables()).toContain('asset_objects')
+    expect({
+      releases: await count('releases'),
+      audit: await count('audit'),
+      source_maps: await count('source_maps'),
+    }).toEqual(before)
+    expect(await count('asset_objects')).toBe(0)
+    expect((await columns('asset_objects')).map(({ name, notnull }) => ({ name, notnull }))).toEqual([
+      { name: 'sha256', notnull: 1 },
+      { name: 'size', notnull: 1 },
+    ])
+  })
+
+  it('keeps one row per hash and applies again with no effect', async () => {
+    const row = (size: number) => db.prepare('INSERT INTO asset_objects VALUES (?, ?)').bind('a'.repeat(64), size)
+    await row(10).run()
+    await expect(row(11).run()).rejects.toThrow(/UNIQUE constraint failed: asset_objects\./)
+    await migrateBefore()
+    expect(await count('asset_objects')).toBe(1)
   })
 })

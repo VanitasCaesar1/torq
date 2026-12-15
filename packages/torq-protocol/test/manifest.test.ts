@@ -58,6 +58,13 @@ describe('parseManifest', () => {
     ['bundle size float', (m) => (m.bundle.size = 1.5)],
     ['bundle size zero', (m) => (m.bundle.size = 0)],
     ['bundle missing', (m) => delete m.bundle],
+    ['assets sha', (m) => (m.assets = { sha256: 'Z'.repeat(64), size: 5 })],
+    ['assets size float', (m) => (m.assets = { sha256: 'c'.repeat(64), size: 1.5 })],
+    ['assets size zero', (m) => (m.assets = { sha256: 'c'.repeat(64), size: 0 })],
+    ['assets not an object', (m) => (m.assets = 'c'.repeat(64))],
+    ['assets with an extra field', (m) => (m.assets = { sha256: 'c'.repeat(64), size: 5, extra: 1 })],
+    ['assets missing size', (m) => (m.assets = { sha256: 'c'.repeat(64) })],
+    ['assets null', (m) => (m.assets = null)],
     ['requires missing', (m) => delete m.requires],
     ['requires.classes not array', (m) => (m.requires.classes = 'x')],
     ['requires.images bad name', (m) => (m.requires.images = ['nitro_image_abc'])],
@@ -80,6 +87,36 @@ describe('parseManifest', () => {
       expect(() => parseManifest(JSON.stringify(m))).toThrow(ManifestError)
     })
   }
+
+  test('bundle errors keep their messages', () => {
+    const messages = (mutate: (m: Record<string, any>) => void) => {
+      const m = JSON.parse(canonicalManifest(sampleManifest()))
+      mutate(m)
+      try {
+        parseManifest(JSON.stringify(m))
+      } catch (error) {
+        return (error as Error).message
+      }
+      return null
+    }
+    expect(messages((m) => (m.bundle = 5))).toBe('bundle must be an object')
+    expect(messages((m) => (m.bundle.extra = 1))).toBe('bundle: unknown field "extra"')
+    expect(messages((m) => (m.bundle.sha256 = 'x'))).toBe('bundle.sha256 is missing or invalid')
+    expect(messages((m) => (m.bundle.size = 0))).toBe('bundle.size must be a positive integer')
+    expect(messages((m) => (m.assets = { sha256: 'c'.repeat(64), size: 0 }))).toBe(
+      'assets.size must be a positive integer',
+    )
+  })
+
+  test('a manifest with assets round trips, and one without keeps its bytes', () => {
+    const assets = { sha256: 'c'.repeat(64), size: 321 }
+    const manifest = sampleManifest({ assets })
+    const text = canonicalManifest(manifest)
+    expect(text).toContain(`"assets":{"sha256":"${'c'.repeat(64)}","size":321}`)
+    expect(parseManifest(text)).toEqual(manifest)
+    expect(canonicalManifest(sampleManifest({ assets: undefined }))).not.toContain('assets')
+    expect(canonicalManifest(sampleManifest())).toBe(canonicalManifest(sampleManifest({ assets: undefined })))
+  })
 
   test('accepts a message of exactly 200 characters', () => {
     const manifest = sampleManifest({ message: 'x'.repeat(200) })
