@@ -578,7 +578,8 @@ It calls `createFingerprintAsync(root, options)` of `@expo/fingerprint` 0.22.0 (
 | `extraSources` | `contents` `torqEngine` = the engine string; `contents` `torqNativeSalt` = `torq.json` `nativeSalt` when set; for each autolinked package under `node_modules` whose lockfile entry is a git or tarball URL, a `contents` source holding the entry's resolved value (a git commit, a tarball URL and its integrity hash) from `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` or `bun.lock` | The engine makes a change of library or options a new id on purpose. The salt covers what no file shows. A package from outside the registry can change its native code without changing its version, but not without changing its resolved value. |
 | `nativeModuleSourceType` | `'package'` | An autolinked registry package counts by `name@version`; a module whose path is not under `node_modules` (a workspace or `link:` package autolinking reports by its real path) counts by its whole folder (`sourcer/Utils.js:59-79`, `utils/Path.js:174`). |
 | `configPluginSourceType` | `'package'` | Config plugins from `node_modules` count by `name@version`; plugins in the repository count by their files (`Fingerprint.types.d.ts:78-84`). Both values are the `balanced` preset's (`Presets.js:33-38`), written out so a library default can't move them. |
-| `silent` | `true` | Explicit options win over a project's `fingerprint.config.js`, which can then only add ignore paths. |
+| `useRNCoreAutolinkingFromExpo` | `false` for an app without `expo` in its `package.json`; not set for an Expo app | An app without `expo` gets React Native's autolinking from the React Native CLI even when the library finds an `expo` in a workspace root (there it would run Expo's command and write `rncoreAutolinkingConfig:<platform>`, which fails the guard). An Expo app keeps the library's default (or the project's `fingerprint.config.js`), so its id does not move. |
+| `silent` | `true` | Explicit options win over a project's `fingerprint.config.js`. Of the options Torq sets, only `ignorePaths` takes the config's additions; `useRNCoreAutolinkingFromExpo` (for an Expo app) and `enableReactImportsPatcher` stay the config's. |
 
 **What it hashes**, from spikes 3 and 4 and the library source:
 
@@ -622,8 +623,18 @@ publish to separate channels. The docs say both.
 
 *   **Autolinking must have worked.** The library catches a failed `npx react-native config` and goes on without it:
     spike 3 lost every native package (4 sources became 2) when the RN CLI was missing. Torq fails unless the
-    sources include the `react-native` package and an autolinking result (`rncoreAutolinkingConfig` for apps without
-    `expo`; `expoAutolinkingConfig:<platform>` with it). The error names the command to run to see why.
+    sources include the `react-native` package and the autolinking results the library should have computed:
+    `rncoreAutolinkingConfig` for apps without `expo`; with it `rncoreAutolinkingConfig:<platform>` (the library gets it
+    from `expo-modules-autolinking react-native-config` and drops it without an error when that fails). Whenever
+    `expo-modules-autolinking` resolves from the project root the way the library resolves it (`expo`, then
+    `expo-modules-autolinking` from there, so a workspace root's counts), Torq also wants
+    `expoAutolinkingConfig:<platform>`, because the library runs `expo-modules-autolinking resolve` and drops its result
+    the same way. Torq decides Expo from the app's own `package.json`. For an app without `expo` it sets
+    `useRNCoreAutolinkingFromExpo: false`, so React Native's autolinking comes from the React Native CLI even when the
+    library finds an `expo` in a workspace root. The Expo sources that root `expo` adds stay in the id: Torq cannot tell
+    a bare app from an Expo app that gets `expo` from the root, and counting too much is the safe side. For an Expo app
+    it leaves the option to the library and the project's `fingerprint.config.js`, and also accepts
+    `rncoreAutolinkingConfig` there, which the library writes when the config turns the option off. The error names the command to run to see why.
 *   **One engine on both sides.** `react-native-torq/package.json` carries
     `"torq": { "fingerprintEngine": "expo-fingerprint@0.22.0+torq1" }`. `doctor` and `publish` exit 1 when the app's
     installed `react-native-torq` names another engine than the CLI's, because the build would compute a different
