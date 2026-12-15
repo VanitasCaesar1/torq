@@ -121,14 +121,20 @@ export function createTorqProvider(
     return (outcome) => settle(outcome, false)
   }
 
-  /** React Native: reports when another library replaced the resolver. It only reports; the health gate sends it. */
+  /**
+   * React Native: reports when another library replaced the resolver. It only reports; the health gate sends it. The
+   * walk resolves up to thousands of assets, so it waits for the bundle to be healthy: the reason is held until then
+   * anyway, and the first frames stay free.
+   */
   function selfCheckAssets(started: HealthGate): void {
-    try {
-      const reason = runtime.assetSelfCheck?.() ?? null
-      if (reason !== null) started.reportWhenHealthy(reason)
-    } catch {
-      // The check is optional.
-    }
+    started.whenHealthy(() => {
+      try {
+        const reason = runtime.assetSelfCheck?.() ?? null
+        if (reason !== null) started.reportWhenHealthy(reason)
+      } catch {
+        // The check is optional.
+      }
+    })
   }
 
   /** Starts the health window at the children's first commit, once per runtime. */
