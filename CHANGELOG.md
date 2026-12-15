@@ -59,6 +59,10 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 - CLI: text that devices send (failure reasons, feedback) can no longer carry terminal escape sequences into your terminal or CI log. Printed output, error messages and `--json` output show control and C1 characters as `?`, a table cell stays on one line, and printable Unicode is kept (#171)
 
+### Fixed
+
+- Console: a flood of feedback reports no longer pushes open or reopened alerts out of the inbox, the top-bar badge or the favicon. `GET /v1/dash/items` takes `severity`. Needs a server upgraded with `torq deploy`, which adds an index on items (#172)
+
 ### Internal
 
 - The device code both SDKs share downloads the files a release ships: up to four at a time, each into a temporary file that is renamed into `torq/assets/` only when its size and SHA-256 match, with one retry for a wrong hash, a stop when one download fails, and a free-space check (the download plus 20 MiB). Cleanup in `markHealthy` keeps the files that the kept releases (current, previous, pending and the one that is loaded) name, files a download in this process holds, and files younger than 24 hours; it deletes none when a placement record cannot be read. A NitroUI font that the binary lacks is satisfied by a `fonts/<name>` entry the release ships, `beginLaunch` deletes leftover temporary files (and the whole asset store for a new binary), and `readAssetFile` reads a placed file. The end-to-end device programs take the harness's clock and `tamper` and `notFound` hooks. Nothing ships files yet. Not released yet (#161)

@@ -683,6 +683,10 @@ Amended by [error-reports.md](error-reports.md): the error-report tables and set
 
 Amended by [update-assets.md](update-assets.md): the `asset_objects` table (`0017_assets.sql`).
 
+Amended by the inbox's severity lists: `0018_items_severity.sql` adds `CREATE INDEX items_state_severity ON items (state, severity)`.
+The inbox asks for one state and one severity, newest first, 100 at a time; the rowid is the index's last key, so each
+list reads about 100 rows however many items are open. It is additive; no Worker reads it by name.
+
 ```sql
 -- 0015_source_maps.sql (error reports, PR 2). Additive; the device Worker never reads it. No foreign key: a map is
 -- uploaded before its release exists. The map is the R2 object `maps/<release id>/<sha256>`.
@@ -1000,7 +1004,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `DELETE /v1/dash/releases/:id/ramp` | releaser | Cancels the current ramp; the release keeps its percent and state. Returns `{ ramp }`. |
 | `POST /v1/dash/releases/:id/ramp/resume` | releaser | A held ramp: unpauses the release, makes the ramp active, places it, starts the step again and resolves its `ramp_held` item. Returns `{ release, ramp }`. |
 | `GET /v1/dash/ramps?appId&platform&channel[&frameworkId][&releases=<id,…>]` | viewer | `{ current: Ramp[], ramps: Ramp[] }`: the channel's current ramps, and the ramps of the listed releases (at most 100). |
-| `GET /v1/dash/items?state&kind&appId&assignee` | viewer | `{ items: Item[] }`. Each item carries its `tags`, sorted, so a list row can show its first two. They come from one more read in the same batch, whatever the page size. |
+| `GET /v1/dash/items?state&kind&severity&appId&assignee` | viewer | `{ items: Item[] }`. Each item carries its `tags`, sorted, so a list row can show its first two. They come from one more read in the same batch, whatever the page size. |
 | `GET /v1/dash/items/:appId/:number` | viewer | `{ item, feedback?, messages?, tags }` (`item.tags` is the same list as `tags`) |
 | `POST /v1/dash/items/:appId/:number` | releaser | `{ state?, assignee?, addTags?, removeTags? }` |
 | `POST /v1/dash/items/:appId/:number/messages` | releaser | `{ body }` (1-4,000 characters) |

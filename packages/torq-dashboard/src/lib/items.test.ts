@@ -144,11 +144,11 @@ describe('the Feedback page', () => {
 describe('tags on a list row', () => {
   const key = { appId: 'my-app', number: 12 }
   const seed = (client: QueryClient, tags: string[]) => {
-    client.setQueryData<ItemsResponse>([...keys.items, 'open'], { items: [item({ tags }), item({ number: 13 })] })
+    client.setQueryData<ItemsResponse>([...keys.items, 'open-alert'], { items: [item({ tags }), item({ number: 13 })] })
     client.setQueryData<ItemResponse>(keys.item(key.appId, key.number), { item: item({ tags }), tags })
   }
   const row = (client: QueryClient, number = 12) =>
-    client.getQueryData<ItemsResponse>([...keys.items, 'open'])?.items.find((i) => i.number === number)
+    client.getQueryData<ItemsResponse>([...keys.items, 'open-alert'])?.items.find((i) => i.number === number)
 
   test('a tag change edits the row’s own tags, the item’s answer and only that item', () => {
     const client = new QueryClient()
@@ -171,6 +171,18 @@ describe('tags on a list row', () => {
     seed(client, ['billing', 'ios'])
     patch(client, key, (i) => ({ ...i, assignee: 'u-sam', assigneeName: 'Sam' }))
     expect(row(client)).toMatchObject({ assigneeName: 'Sam', tags: ['billing', 'ios'] })
+  })
+
+  test('a state change moves the item between the lists of its own severity only', () => {
+    const client = new QueryClient()
+    const list = (scope: string) => client.getQueryData<ItemsResponse>([...keys.items, scope])?.items.length
+    client.setQueryData<ItemsResponse>([...keys.items, 'open-alert'], { items: [item()] })
+    client.setQueryData<ItemsResponse>([...keys.items, 'acknowledged-alert'], { items: [] })
+    client.setQueryData<ItemsResponse>([...keys.items, 'acknowledged-report'], { items: [] })
+    patch(client, key, (i) => ({ ...i, state: 'acknowledged' }))
+    expect(list('open-alert')).toBe(0)
+    expect(list('acknowledged-alert')).toBe(1)
+    expect(list('acknowledged-report')).toBe(0)
   })
 
   test('the tags come out sorted, without repeats', () => {

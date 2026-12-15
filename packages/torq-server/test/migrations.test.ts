@@ -1116,7 +1116,7 @@ describe('0017_assets over the earlier migrations', () => {
       source_maps: await count('source_maps'),
     }
     expect(await tables()).not.toContain('asset_objects')
-    await migrateBefore()
+    await migrateBefore('0018')
     expect(await tables()).toContain('asset_objects')
     expect({
       releases: await count('releases'),
@@ -1134,7 +1134,25 @@ describe('0017_assets over the earlier migrations', () => {
     const row = (size: number) => db.prepare('INSERT INTO asset_objects VALUES (?, ?)').bind('a'.repeat(64), size)
     await row(10).run()
     await expect(row(11).run()).rejects.toThrow(/UNIQUE constraint failed: asset_objects\./)
-    await migrateBefore()
+    await migrateBefore('0018')
     expect(await count('asset_objects')).toBe(1)
+  })
+})
+
+describe('0018_items_severity over the earlier migrations', () => {
+  const indexes = async () =>
+    (
+      await db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'items'")
+        .all<{ name: string }>()
+    ).results.map((r) => r.name)
+
+  it('adds the index for the inbox lists and applies again with no effect', async () => {
+    await migrateBefore('0018')
+    expect(await indexes()).not.toContain('items_state_severity')
+    await migrateBefore()
+    expect(await indexes()).toContain('items_state_severity')
+    await migrateBefore()
+    expect(await indexes()).toContain('items_state_severity')
   })
 })

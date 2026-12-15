@@ -82,9 +82,10 @@ export function toItem(row: ItemDbRow, tags: string[]): Item {
   }
 }
 
+const SEVERITIES: readonly string[] = ['alert', 'reminder', 'report']
 const KINDS: readonly string[] = [...CHECK_KINDS, 'feedback', 'ramp_held', 'ramp_waiting']
 
-/** `GET /v1/dash/items?state&kind&appId&assignee&before&limit`: newest first, the cursor is the item's id. */
+/** `GET /v1/dash/items?state&kind&severity&appId&assignee&before&limit`: newest first, the cursor is the item's id. */
 export async function listItems({ env, url }: DashContext): Promise<Response> {
   const { before, limit } = pageQuery(url)
   const where: string[] = []
@@ -102,6 +103,14 @@ export async function listItems({ env, url }: DashContext): Promise<Response> {
     if (!KINDS.includes(kind)) throw new HttpError('invalid_request', `kind must be one of ${KINDS.join(', ')}`)
     where.push('i.kind = ?')
     binds.push(kind)
+  }
+  const severity = url.searchParams.get('severity')
+  if (severity !== null) {
+    if (!SEVERITIES.includes(severity)) {
+      throw new HttpError('invalid_request', `severity must be one of ${SEVERITIES.join(', ')}`)
+    }
+    where.push('i.severity = ?')
+    binds.push(severity)
   }
   for (const [param, column] of [
     ['appId', 'i.app_id'],
