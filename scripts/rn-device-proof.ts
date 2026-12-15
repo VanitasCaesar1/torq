@@ -15,6 +15,8 @@
  * `--work` (default `<tmp>/torq-rn-proof-<platform>`) holds the app, the packed tarballs and the build. Run again with
  * the same `--work` to start the server again and publish the six releases again without building: the server's data
  * is made new each time, so the app is certified and registered again. `--rebuild` starts from the template.
+ * The script writes `.torq-rn-device-proof` into `--work` and refuses a non-empty folder without it. A non-default
+ * `--work` made by an earlier version has no marker, so delete it once; the default folder gets a one-time pass.
  * `proof.env` in the work folder holds the admin token of the local server; the steps `source` it, nothing prints it.
  *
  * With `--assets` (update-assets.md, UA PR 7) the proof app is a different one: it shows an image from its own
@@ -769,9 +771,23 @@ function steps(published: Published[], product: string): string[] {
   return out
 }
 
+// This script deletes folders inside --work (app, template, DerivedData, logs), so refuse a folder that is not empty and
+// holds no marker file. The default folder made by an earlier version has no marker, so it is accepted once when it has
+// a `logs/` folder.
+const MARKER = join(WORK, '.torq-rn-device-proof')
+if (existsSync(WORK) && (await readdir(WORK)).length > 0 && !existsSync(MARKER)) {
+  if (!(values.work === undefined && existsSync(LOGS)))
+    throw new Error(
+      `${WORK} is not empty and has no .torq-rn-device-proof marker, so it is not a proof folder. Delete it or pass an empty or new --work`,
+    )
+}
+await mkdir(WORK, { recursive: true })
+await writeFile(
+  MARKER,
+  'Made by scripts/rn-device-proof.ts. The script deletes app, template, DerivedData and logs here.\n',
+)
 await rm(LOGS, { recursive: true, force: true })
 await mkdir(LOGS, { recursive: true })
-await mkdir(WORK, { recursive: true })
 
 // The app's `torq.json` names this port, so the server has to come up on it.
 const local = await startServer({ port: PORT })
