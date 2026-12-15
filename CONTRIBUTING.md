@@ -29,8 +29,8 @@ bun run test
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs these jobs on every push and pull request. Run the ones your change touches
-before you open it:
+CI (`.github/workflows/ci.yml`) runs these jobs on every pull request and every push to main; a branch with no pull
+request gets none, so open a draft to run them. Run the ones your change touches before you open it:
 
 ```sh
 # linux: format, lint, types and unit tests (the server's run in the Workers runtime; the Docker entry's run under
