@@ -30,6 +30,13 @@ describe('chart events', () => {
     expect(sentence(entry('release.enabled', { percent: 25 }))).toBe('Re-enabled at 25%')
     expect(sentence(entry('release.stopped'))).toBe('Stopped')
     expect(sentence(entry('release.created'))).toBe('Release published')
+    expect(sentence(entry('release.source_map', { bytes: 49152, sha256: 'a', replacedSha256: null }))).toBe(
+      'Stored a source map',
+    )
+    expect(sentence(entry('release.source_map', { bytes: 49152, sha256: 'b', replacedSha256: 'a' }))).toBe(
+      'Replaced the source map',
+    )
+    expect(sentence(entry('release.source_map'))).toBe('Stored a source map')
     expect(sentence(entry('release.rollback', { to: '01JF8K3PXXXXXXXXXXXXXXXXXX', effect: 'stopped' }))).toBe(
       'Rolled back to 01JF8K3P…',
     )

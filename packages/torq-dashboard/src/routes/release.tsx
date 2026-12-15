@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ChevronRight, TriangleAlert } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { Suspense, lazy, useMemo, type ReactNode } from 'react'
 import type { ReleaseResponse } from 'torq-protocol'
 import { Chart, ChartSkeleton, useChartGroup, type ChartLine, type ChartProps } from '@/components/chart/chart'
 import { dayLabel } from '@/components/chart/events'
@@ -12,7 +12,6 @@ import { Link } from '@/components/link'
 import { PanelError, StaleRow } from '@/components/notices'
 import { BackLink, PageHeader } from '@/components/page-header'
 import { Panel } from '@/components/panel'
-import { RampPanel } from '@/components/ramp-panel'
 import { useReleaseActions } from '@/components/release-actions'
 import { Region, revealOrder } from '@/components/region'
 import { RelTime } from '@/components/rel-time'
@@ -27,15 +26,22 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { copy } from '@/copy'
 import { useAudit, useMe, useRelease } from '@/lib/api'
 import { eventKind, sentence, whoText } from '@/lib/audit'
-import { panelModel } from '@/lib/ramps'
 import { compare, counts, noCount, rateOf, MIN_SAMPLE } from '@/lib/compare'
 import { DEFAULT_THRESHOLD, failureAxis, niceAxis } from '@/lib/chart-math'
 import { EMPTY, formatInt, formatInterval, formatRate, shortId } from '@/lib/format'
+import { useIdleLoad } from '@/lib/idle-load'
 import { eventItemHref, useInboxItems } from '@/lib/items'
 import { usePage } from '@/lib/page'
 import { RANGES, dayRate, eventsIn, lastDays, parseRange, reasonShares, rejectedShares } from '@/lib/series'
 import { usePageStatus } from '@/lib/status'
 import { NotFound } from '@/routes/not-found'
+
+/**
+ * The Ramp panel loads after the page has painted (`useIdleLoad`), with the dialogs: its view model and the ramp maths
+ * it uses aren't needed for the first paint, and the console's size budget counts the first load.
+ */
+const loadRampSection = () => import('@/components/ramp-section')
+const RampSection = lazy(() => loadRampSection().then((m) => ({ default: m.RampSection })))
 
 /** `6.1` and `%`: a tile's number and its unit, from one measured rate. */
 const splitRate = (percent: number): [string, string] => {
@@ -548,6 +554,17 @@ function Details({ data }: { data: ReleaseResponse }) {
         </span>
       ),
     ],
+    // The gzip size of the stored map: it is what a download costs.
+    [
+      terms.sourceMap,
+      data.sourceMap ? (
+        bytes(data.sourceMap.bytes)
+      ) : (
+        <span key="s" className="text-subtle">
+          {copy.release.noSourceMap}
+        </span>
+      ),
+    ],
     [
       terms.message,
       release.message ?? (
@@ -584,6 +601,7 @@ export function Release() {
   const me = useMe()
   const audit = useAudit(releaseId)
   const actions = useReleaseActions(query.data)
+  useIdleLoad(loadRampSection)
   const status = usePageStatus([query])
   const data = query.data
   const channel = data ? `${data.release.platform}/${data.release.channel}` : ''
@@ -707,15 +725,15 @@ export function Release() {
 
       {data?.release.ramp ? (
         <Section title={copy.ramp.title}>
-          <RampPanel
-            model={panelModel({
-              ramp: data.release.ramp,
-              release: data.release,
-              basis: actions.basis,
-              entries: audit.data?.entries,
-              me: me.data?.member ?? null,
-            })}
-          />
+          <Suspense fallback={<Panel aria-hidden="true" className="h-[88px]" />}>
+            <RampSection
+              ramp={data.release.ramp}
+              release={data.release}
+              basis={actions.basis}
+              entries={audit.data?.entries}
+              me={me.data?.member ?? null}
+            />
+          </Suspense>
         </Section>
       ) : null}
 
