@@ -977,6 +977,112 @@ describe('a React Native runtime', () => {
     expect(timers).toHaveLength(1)
   })
 
+  test('a window whose save failed in a counted load is over: a later error is an event, never a failure', () => {
+    const native = fakeNative()
+    native.markHealthy = () => false
+    const { gate, timers, reloads } = rnGate(native)
+    gate.onCommit()
+    timers[0]?.callback()
+    expect(gate.onError(new Error('twenty minutes later'))).toBe(false)
+    expect(names(native)).not.toContain('reportFailure')
+    expect(jsErrors(native)).toEqual([{ event: 'js_error' }])
+    expect(reloads()).toBe(0)
+    // The bundle was not confirmed, so nothing waiting on health runs.
+    let ran = 0
+    gate.whenHealthy(() => ran++)
+    expect(ran).toBe(0)
+  })
+
+  test('a window native refused while uncounted is over until the load is counted, then it is early', () => {
+    const native = fakeNative()
+    let counted = false
+    native.markHealthy = () => counted
+    native.reportFailure = () => counted
+    const { gate, timers, reloads } = rnGate(native)
+    gate.onCommit()
+    timers[0]?.callback()
+    gate.onError(new Error('headless'))
+    expect(names(native)).not.toContain('reportFailure')
+    counted = true
+    // The error came after the uncounted window ended, so restart says the screen should meet it again.
+    expect(gate.restart()).toBe(true)
+    expect(gate.onError(new Error('on screen'))).toBe(true)
+    expect(reloads()).toBe(1)
+  })
+
+  test('a reload that is not started later is no longer reported as asked for', () => {
+    const { gate } = rnGate(fakeNative())
+    gate.onCommit()
+    expect(gate.onError(new Error('one'))).toBe(true)
+    gate.reloadNotStarted()
+    expect(gate.onError(new Error('two'))).toBe(false)
+  })
+
+  test('onError says whether a reload was asked for', () => {
+    const asked = rnGate(fakeNative())
+    asked.gate.onCommit()
+    expect(asked.gate.onError(new Error('one'))).toBe(true)
+    expect(asked.gate.onError(new Error('two'))).toBe(true)
+
+    const refusedNative = fakeNative()
+    refusedNative.reportFailure = () => false
+    const refused = rnGate(refusedNative)
+    refused.gate.onCommit()
+    expect(refused.gate.onError(new Error('one'))).toBe(false)
+    expect(refused.gate.onError(new Error('two'))).toBe(false)
+
+    const healthy = rnGate(fakeNative())
+    healthy.gate.onCommit()
+    healthy.timers[0]?.callback()
+    expect(healthy.gate.onError(new Error('late'))).toBe(false)
+
+    const embedded = gateFor(fakeNative(), undefined)
+    embedded.gate.onCommit()
+    expect(embedded.gate.onError(new Error('x'))).toBe(false)
+  })
+
+  test('onError is false when the reload did not start', () => {
+    const native = fakeNative()
+    const timers: Array<() => void> = []
+    const gate = createHealthGate({
+      native,
+      runningUpdateId: 'upd-1',
+      frameworkId: FRAMEWORK_ID,
+      framework: 'react-native',
+      reload: () => false,
+      schedule: (callback) => timers.push(callback),
+      errorFrames: false,
+      bundleFile: null,
+    })
+    gate.onCommit()
+    expect(gate.onError(new Error('boom'))).toBe(false)
+    expect(gate.onError(new Error('again'))).toBe(false)
+  })
+
+  test('restart says whether it cleared a refused error, so the provider can render the screen again', () => {
+    const native = fakeNative()
+    let counted = false
+    native.reportFailure = () => counted
+    const { gate } = rnGate(native)
+    gate.onCommit()
+    expect(gate.restart()).toBe(false)
+    gate.onError(new Error('headless render error'))
+    counted = true
+    expect(gate.restart()).toBe(true)
+    expect(gate.restart()).toBe(false)
+  })
+
+  test('restart also says so for an error that came after an uncounted window ended', () => {
+    const native = fakeNative()
+    native.markHealthy = () => false
+    const { gate, timers } = rnGate(native)
+    gate.onCommit()
+    timers[0]?.callback()
+    expect(gate.onError(new Error('late render error'))).toBe(false)
+    expect(gate.restart()).toBe(true)
+    expect(gate.restart()).toBe(false)
+  })
+
   test('the launch request names the runtime framework and a manifest must match it', async () => {
     const native = fakeV2Native(signedState())
     const withoutFramework = manifestText()

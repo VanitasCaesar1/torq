@@ -63,6 +63,22 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
   const counted: Array<() => void> = []
   let sink: ErrorSink | null = null
   let reloading = false
+  let framesOn = true
+  /**
+   * Errors `handOnFatal` handed to the handler chain. Torq's wrapper lets each one through once, without counting it
+   * again, even when a reporter in the chain calls on to Torq's handler later (Sentry and Crashlytics do, after a
+   * flush).
+   * Objects are told apart by identity; a thrown primitive is kept in `handedPrimitive`.
+   */
+  const handed = new WeakSet<object>()
+  let handedPrimitive: { value: unknown } | null = null
+
+  function takeHanded(error: unknown): boolean {
+    if (typeof error === 'object' && error !== null) return handed.delete(error)
+    if (handedPrimitive === null || handedPrimitive.value !== error) return false
+    handedPrimitive = null
+    return true
+  }
   let binaryText: string | undefined
   let frameworkIdValue: string | undefined
   let file: string | null | undefined
@@ -102,7 +118,7 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
   /** The error as a `js_error` event, with its frames when it came from an update. It never fails the update. */
   function reportEvent(error: unknown): void {
     try {
-      const own = globalThis.__torqUpdateId === undefined ? null : bundleFile()
+      const own = !framesOn || globalThis.__torqUpdateId === undefined ? null : bundleFile()
       const frames = own === null ? [] : framesOf(error, own)
       native.reportEvent(
         JSON.stringify(
@@ -119,6 +135,8 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
   if (errorUtils !== undefined) {
     const previous = errorUtils.getGlobalHandler()
     errorUtils.setGlobalHandler((error, isFatal) => {
+      // A render error the health gate already counted: pass it on, so every handler after Torq's sees it once.
+      if (takeHanded(error)) return previous(error, isFatal)
       if (isRelease()) {
         // This runtime is being replaced (a rollback, or a reload waiting on `beforeReload`); React Native's handler
         // would crash the app before the new one starts.
@@ -216,6 +234,21 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
       counted.push(restart)
     },
     errorFrames: true,
+    setErrorFrames: (on) => {
+      framesOn = on
+    },
+    handOnFatal: (error) => {
+      // A replaced runtime must not crash before the new one starts, as in the global handler.
+      if (!isRelease() || reloading) return
+      if (typeof error === 'object' && error !== null) handed.add(error)
+      else handedPrimitive = { value: error }
+      try {
+        // The whole chain, so a reporter installed after Torq sees it too; Torq's wrapper only passes it on.
+        errorUtils?.getGlobalHandler()(error, true)
+      } catch {
+        // The app's own handler failing is its business; the error was reported already.
+      }
+    },
     bundleFile,
     assetSelfCheck: () => assets?.selfCheck() ?? null,
   }

@@ -29,6 +29,17 @@ export interface TorqRuntime {
   /** The default of `<TorqProvider errorFrames>`. */
   errorFrames: boolean
   /**
+   * React Native: the provider's `errorFrames`, read at its first render. It decides whether the runtime's own
+   * `js_error` events (a rejection) carry frames. NitroUI has no such events.
+   */
+  setErrorFrames?(on: boolean): void
+  /**
+   * React Native: hands an error that a render boundary caught to the global error handler as a fatal error, so the
+   * whole chain runs (Torq's wrapper only passes it on, uncounted) and the app ends as it does without Torq. Skipped
+   * while the runtime is being replaced. NitroUI leaves it out and keeps its blank screen.
+   */
+  handOnFatal?(error: unknown): void
+  /**
    * React Native: checks that the asset resolver still answers with the asset store's files, when the loaded release
    * placed any. Returns the reason to report (`assets:resolver`), or null. It only reports; it never changes an update.
    */
