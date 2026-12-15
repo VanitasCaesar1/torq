@@ -58,6 +58,7 @@ jobs:
     outputs:
       console: ${{ steps.filter.outputs.console }}
       native: ${{ steps.filter.outputs.native }}
+      store: ${{ steps.filter.outputs.store }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v4
@@ -86,6 +87,12 @@ jobs:
               - 'packages/nitro-ui-torq/package.json'
               - 'scripts/pack-smoke.ts'
               - 'scripts/pack.ts'
+              - '.github/workflows/ci.yml'
+            store:
+              - 'packages/nitro-ui-torq/ios/**'
+              - 'packages/nitro-ui-torq/android/**'
+              - 'packages/nitro-ui-torq/tests/**'
+              - 'packages/torq-protocol/test/vectors/**'
               - '.github/workflows/ci.yml'
   console:
     # The console's checks that need no browser: the scripts, the build and the size budget. The browser tests are in
@@ -294,6 +301,11 @@ jobs:
           name: native-${{ matrix.platform }}
           path: ${{ runner.temp }}/torq-native/logs
   macos:
+    # The Swift and Kotlin store tests. They read only the native module's ios, android and tests folders and the
+    # protocol's test vectors, so a change to none of them skips the job, on main as well, and waits for no macOS runner
+    # (there are few).
+    needs: changes
+    if: needs.changes.outputs.store == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

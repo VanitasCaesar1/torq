@@ -59,7 +59,8 @@ bun run --cwd packages/torq-dashboard test
 bun run --cwd packages/torq-dashboard build
 bun run --cwd packages/torq-dashboard budget
 
-# macos: the native store and verification code
+# macos: the native store and verification code. It skips when nothing under packages/nitro-ui-torq/ios, android or
+# tests, or the protocol's test vectors, changed
 swift test --package-path packages/nitro-ui-torq/tests/swift
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)
 
