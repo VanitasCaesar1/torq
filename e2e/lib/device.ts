@@ -195,13 +195,29 @@ export class Device {
   /** The device fields a phone reports with a report. */
   readonly deviceInfo = { os: 'TestOS 1', model: 'e2e-phone', locale: 'en-GB' }
 
+  /** Every request the feedback code made, with its status or its error, so a failed check can say why. */
+  readonly requestLog: string[] = []
+  /** When any device posted a report (`POST /v1/feedback`): the server limits these per address and minute. */
+  static readonly feedbackPosts: number[] = []
+
   /** The feedback code's view of this phone: the real store behind the bridge, and a fetch that can lose its network. */
   private feedbackDeps() {
     return {
       native: this.native(),
       fetch: async (url: string, init?: any) => {
         if (this.offline) throw new TypeError('Network request failed')
-        return fetch(url, init)
+        const method = init?.method ?? 'GET'
+        const path = new URL(url).pathname
+        const at = Date.now()
+        if (method === 'POST' && path === '/v1/feedback') Device.feedbackPosts.push(at)
+        try {
+          const response = await fetch(url, init)
+          this.requestLog.push(`${method} ${path} -> ${response.status} (${Date.now() - at} ms)`)
+          return response
+        } catch (error) {
+          this.requestLog.push(`${method} ${path} -> ${error instanceof Error ? error.message : String(error)}`)
+          throw error
+        }
       },
       runningUpdateId: this.running,
     }

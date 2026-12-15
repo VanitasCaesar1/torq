@@ -90,13 +90,26 @@ function newDevice(platform: Platform, name: string, patch: Partial<DeviceOption
   return device
 }
 
+/**
+ * Runs a scenario, then stops the device programs it started. Each is its own Swift or JVM process, and a run starts
+ * dozens. The Device objects stay in `devices`: the insights check still reads what each one sent, which is JavaScript
+ * state, and `stop` is safe to call again at the end of the run.
+ */
+async function scoped(run: () => Promise<void>): Promise<void> {
+  const from = devices.length
+  try {
+    await run()
+  } finally {
+    for (const device of devices.slice(from)) device.stop()
+  }
+}
+
 const updateFile = (device: Device, id: string) => join(device.dir, 'updates', id, 'main.hbc')
 
 /**
  * Frame-bearing launches (a `js_error@` reason) all come from 127.0.0.1, so they share the server's per-IP error limit
- * (`ERRORS_IP_LIMIT`: 20 per 60 seconds; the Docker entry enforces it, `wrangler dev` does not). Every one the harness
- * sends is counted here, by the raw request below and by the fake device; `errorLimitCheck` fails the run if any minute
- * held 20 or more.
+ * (`ERRORS_IP_LIMIT`: 20 per 60 seconds; both targets enforce it). Every one the harness sends is counted here, by the
+ * raw request below and by the fake device; `errorLimitCheck` fails the run if any minute held 20 or more.
  */
 const FRAME_LAUNCH_LIMIT = 20
 const frameLaunches: number[] = []
@@ -520,19 +533,19 @@ async function platformFlow(platform: Platform): Promise<void> {
     },
   )
 
-  await rolloutScenario(platform, r2)
-  await mismatchScenario(platform)
-  await insightsScenario(platform, d, { r1, r2, r3, r3b })
-  await v4Scenario(platform, d, r2)
-  await announcementScenario(platform)
-  await updateControlScenario(platform)
-  await feedbackScenario(platform)
-  await installReportScenario(platform)
-  await errorGroupsScenario(platform)
-  await errorReportsScenario(platform)
-  await experimentScenario(platform)
-  await rampScenario(platform)
-  if (cli) await signedAnswersScenario(platform)
+  await scoped(() => rolloutScenario(platform, r2))
+  await scoped(() => mismatchScenario(platform))
+  await scoped(() => insightsScenario(platform, d, { r1, r2, r3, r3b }))
+  await scoped(() => v4Scenario(platform, d, r2))
+  await scoped(() => announcementScenario(platform))
+  await scoped(() => updateControlScenario(platform))
+  await scoped(() => feedbackScenario(platform))
+  await scoped(() => installReportScenario(platform))
+  await scoped(() => errorGroupsScenario(platform))
+  await scoped(() => errorReportsScenario(platform))
+  await scoped(() => experimentScenario(platform))
+  await scoped(() => rampScenario(platform))
+  if (cli) await scoped(() => signedAnswersScenario(platform))
 }
 
 /**
@@ -1141,12 +1154,18 @@ async function publishThrowRelease(platform: Platform): Promise<ThrowRelease> {
   return { id, frames: [3930, 3978, 146], position: 'src/cart.ts:7', root, mapFile, published: null }
 }
 
+/**
+ * The release's error groups, once there are `count` of them. Under `wrangler dev` the group write runs after the
+ * answer, in `waitUntil`, and a busy machine can defer it for many seconds, so this waits up to 30 s and then returns
+ * what it last read, for the check to report. Asking for 0 returns at once when there are none: it shows nothing new.
+ */
 async function groupsOf(releaseId: string, count: number): Promise<ErrorsResponse> {
-  let answer = await adminJson<ErrorsResponse>(server, `/v1/dash/releases/${releaseId}/errors`)
-  // Under `wrangler dev` the group write runs after the answer, in `waitUntil`.
-  for (let tries = 0; tries < 50 && answer.groups.length !== count; tries++) {
+  const read = () => adminJson<ErrorsResponse>(server, `/v1/dash/releases/${releaseId}/errors`)
+  const deadline = Date.now() + 30_000
+  let answer = await read()
+  while (answer.groups.length !== count && Date.now() < deadline) {
     await sleep(100)
-    answer = await adminJson<ErrorsResponse>(server, `/v1/dash/releases/${releaseId}/errors`)
+    answer = await read()
   }
   return answer
 }
@@ -1806,11 +1825,7 @@ async function errorGroupsScenario(platform: Platform): Promise<void> {
       })
       assertEqual(status, 200, 'launch status')
       assertEqual(body.eventsAccepted, true, 'eventsAccepted')
-      let groups: ErrorsResponse['groups'] = []
-      for (let tries = 0; tries < 50 && groups.length === 0; tries++) {
-        groups = (await adminJson<ErrorsResponse>(server, `/v1/dash/releases/${id}/errors`)).groups
-        if (groups.length === 0) await sleep(100)
-      }
+      const { groups } = await groupsOf(id, 1)
       assertEqual(groups.length, 1, 'groups')
       const [group] = groups
       assertEqual(group?.key, [3217, 3301], 'key')
@@ -2432,8 +2447,27 @@ async function announcementScenario(platform: Platform): Promise<void> {
 async function feedbackScenario(platform: Platform): Promise<void> {
   section(`${platform} feedback`)
   // Every device here reaches the server from 127.0.0.1, and `POST /v1/feedback` allows 10 reports a minute per IP. The
-  // Docker entry enforces that from memory and `wrangler dev` does not, so each platform starts with a fresh count.
-  await server.restart?.()
+  // Docker entry keeps that count in memory, so each platform restarts it. `wrangler dev` counts in windows aligned to
+  // the wall clock, so when an earlier section posted in this minute, this one waits for the next.
+  if (server.restart) await server.restart()
+  else {
+    const window = 60_000
+    const now = Date.now()
+    if (Device.feedbackPosts.some((at) => Math.floor(at / window) === Math.floor(now / window)))
+      await sleep(window - (now % window) + 1000)
+  }
+  // A failed check names the requests the phones made, so a refused or lost report shows its cause.
+  const phones: Device[] = []
+  const traced = (name: string, body: () => Promise<string | void>) =>
+    check(name, async () => {
+      try {
+        return await body()
+      } catch (error) {
+        const log = phones.flatMap((p) => p.requestLog.map((line) => `${p.options.name}: ${line}`))
+        const message = error instanceof Error ? error.message : String(error)
+        throw new Error(`${message}\nfeedback requests so far:\n${log.join('\n') || '(none)'}`)
+      }
+    })
   const json = { 'content-type': 'application/json' }
   const putProject = (feedbackEnabled: boolean) =>
     adminJson(server, `/v1/dash/projects/${world.appId}`, {
@@ -2461,14 +2495,16 @@ async function feedbackScenario(platform: Platform): Promise<void> {
     return { current, previous, pending, failed, rejected }
   }
 
+  const sectionStart = Date.now()
   const d = newDevice(platform, 'feedback')
+  phones.push(d)
   await d.coldLaunch()
   // The first restart (below) runs the update this device was just sent; what follows must leave the update state as it is.
   let updatesBefore = updateFields(d)
   const numbers: number[] = []
   const words = 'Café ☕ — the cart crashes'
 
-  await check(
+  await traced(
     'with feedback off the server says 404: the app is told the report is saved, and it waits in the queue',
     async () => {
       await putProject(false)
@@ -2485,7 +2521,7 @@ async function feedbackScenario(platform: Platform): Promise<void> {
     },
   )
 
-  await check(
+  await traced(
     'turned on, the next launch sends the waiting report; the server stores it with the device fields',
     async () => {
       await putProject(true)
@@ -2520,7 +2556,7 @@ async function feedbackScenario(platform: Platform): Promise<void> {
     },
   )
 
-  await check('a screenshot is uploaded, the server stores the same bytes, and the device keeps no copy', async () => {
+  await traced('a screenshot is uploaded, the server stores the same bytes, and the device keeps no copy', async () => {
     const result = await d.sendFeedback({ message: 'With a picture', screenshot: true })
     assert(result.number !== null, 'sent at once')
     numbers.push(result.number)
@@ -2538,7 +2574,11 @@ async function feedbackScenario(platform: Platform): Promise<void> {
     assertEqual(feedbackDir(d), [], 'no file is left on the device')
   })
 
-  await check('a team reply reaches the app, is unread until seen, and what was seen survives a restart', async () => {
+  await traced('a team reply reaches the app, is unread until seen, and what was seen survives a restart', async () => {
+    assert(
+      numbers.length === 2,
+      `needs the report numbers of the two checks above, and has ${numbers.length}: those checks failed first`,
+    )
     const [first, second] = numbers as [number, number]
     await reply(first, 'We are looking into it.')
     const store = d.repliesStore()
@@ -2576,10 +2616,11 @@ async function feedbackScenario(platform: Platform): Promise<void> {
     assertEqual(unread, 1, 'the new reply is the only unread one')
   })
 
-  await check(
+  await traced(
     'a phone with no network keeps at most 5 reports across a restart, and sends them in order when it is back',
     async () => {
       const offline = newDevice(platform, 'feedback-offline')
+      phones.push(offline)
       await offline.coldLaunch()
       offline.offline = true
       for (let i = 1; i <= 6; i++) {
@@ -2603,6 +2644,14 @@ async function feedbackScenario(platform: Platform): Promise<void> {
       await offline.coldLaunch()
       assertEqual(waiting(), expected, 'the queue survived the restart')
       offline.offline = false
+      // Its flush posts the five reports and one the server refuses: with the earlier checks that is 9 of the 10 a
+      // minute allows. When anything here was retried, wait for a new window instead of running into the limit.
+      const window = 60_000
+      const now = Date.now()
+      const postsHere = Device.feedbackPosts.filter(
+        (at) => at >= sectionStart && Math.floor(at / window) === Math.floor(now / window),
+      ).length
+      if (!server.restart && postsHere > 3) await sleep(window - (now % window) + 1000)
       const sent = await offline.flushFeedback()
       assertEqual(sent.length, 5, 'all five went out')
       const stored = await Promise.all(sent.map(([, n]) => report(n)))
@@ -2636,14 +2685,18 @@ async function feedbackScenario(platform: Platform): Promise<void> {
     },
   )
 
-  await check('feedback leaves the update state alone, and its fields stay out of what JavaScript reads', async () => {
+  await traced('feedback leaves the update state alone, and its fields stay out of what JavaScript reads', async () => {
     assertEqual(updateFields(d), updatesBefore, 'update fields')
     assertEqual(await d.foreground(), ['none'], 'the update check still works')
     const state = d.state() as unknown as Record<string, unknown>
     assertEqual([state.feedbackQueue, state.sentFeedback], [undefined, undefined], 'getState has no feedback')
   })
 
-  await check("erasing an install's reports on the server ends their threads on the device", async () => {
+  await traced("erasing an install's reports on the server ends their threads on the device", async () => {
+    assert(
+      numbers.length === 2,
+      `needs the two reports of the checks above, and has ${numbers.length}: those checks failed first`,
+    )
     const erased = await adminJson<{ erased: number }>(
       server,
       `/v1/dash/feedback?appId=${world.appId}&installId=${d.state().installId}`,
@@ -3281,10 +3334,10 @@ async function main(): Promise<void> {
         console.log(`NOTE: ${source.reason}`)
         world = await SyntheticWorld.create(server)
       }
-      for (const platform of PLATFORMS) await platformFlow(platform)
-      for (const platform of PLATFORMS) await reactNativeScenario(platform)
-      for (const platform of PLATFORMS) await assetsScenario(platform)
-      if (world instanceof CliWorld) await rotationScenario(world)
+      for (const platform of PLATFORMS) await scoped(() => platformFlow(platform))
+      for (const platform of PLATFORMS) await scoped(() => reactNativeScenario(platform))
+      for (const platform of PLATFORMS) await scoped(() => assetsScenario(platform))
+      if (world instanceof CliWorld) await scoped(() => rotationScenario(world as CliWorld))
       await errorLimitCheck()
       await verifyMatrix()
       if (world instanceof CliWorld && source.kind === 'app') {
