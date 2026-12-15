@@ -202,6 +202,8 @@ override fun onCreate() {
 
 Android limits starting an activity from the background. A rollback restarts the app only when an activity of the app is resumed, and only after the failure is saved. Otherwise Torq ends the process without a restart, and the next start runs the previous bundle. A `Torq.reload()` you call while no activity is resumed does nothing and returns `false`, and `Torq.applyUpdate()` returns `false`. The app keeps running as before, a staged update applies at the next cold start, and a later call while an activity is resumed restarts.
 
+A render error that `TorqProvider`'s own error boundary catches, and that Torq does not answer with a rollback (the update is already confirmed, the embedded bundle runs, or the load shows no screen yet), is handed to React Native's fatal handler. Torq calls the current global handler, so the whole chain runs: a reporter that installed its handler before or after Torq gets the error once (even if it calls on to the next handler later, after a flush), and the app ends, as it does without Torq, instead of staying on a blank screen. A reporter that works only natively sees the crash without JavaScript detail.
+
 ## Launches with no screen
 
 Android counts a launch as an attempt when a `ReactActivity` was created before React Native asked for the bundle path, or when one is created later in the same process. A `HeadlessJsTaskService` started by a push has no activity, so its launch never fails or confirms an update, and a call or payment screen that is not a `ReactActivity` does not count either.

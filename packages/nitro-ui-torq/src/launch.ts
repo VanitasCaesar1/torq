@@ -37,7 +37,8 @@ export interface HealthGateOptions {
   frameworkId: string
   /** The framework this SDK runs. */
   framework: 'nitro-ui' | 'react-native'
-  reload: () => void
+  /** Returns false when no reload started (`TorqRuntime.reloadNow`); nothing, or true, counts as started. */
+  reload: () => boolean | void
   schedule: (callback: () => void, ms: number) => unknown
   /** `<TorqProvider errorFrames>`: record where an update's errors were thrown. */
   errorFrames: boolean
@@ -48,8 +49,14 @@ export interface HealthGateOptions {
 export interface HealthGate {
   /** The root component committed: start the 5 second window. */
   onCommit(): void
-  /** An uncaught JavaScript error reached Torq. */
-  onError(error: unknown): void
+  /**
+   * An uncaught JavaScript error reached Torq. Returns true when the gate has asked for a reload, so the runtime is
+   * about to be replaced; false when the error stays with this runtime (healthy, the embedded bundle, a refused
+   * failure, or a reload that did not start).
+   */
+  onError(error: unknown): boolean
+  /** The reload the gate asked for did not start (it waited first, then found nothing to restart): the app stays. */
+  reloadNotStarted(): void
   /**
    * Runs `callback` once the gate has marked the running bundle healthy, or at once if it already has. If the bundle
    * fails its window instead, the callback never runs: the gate's own reload does.
@@ -57,9 +64,11 @@ export interface HealthGate {
   whenHealthy(callback: () => void): void
   /**
    * The load became counted (React Native, `countLaunch()`): start the window again, so it runs while the load is
-   * counted. Does nothing before the first commit, or once the window has marked the bundle healthy.
+   * counted. Does nothing before the first commit, or once the window has marked the bundle healthy. Returns true when
+   * it cleared an error that was refused while the load was uncounted, or one that arrived after an uncounted window
+   * had ended, so the caller can render the screen again.
    */
-  restart(): void
+  restart(): boolean
   /**
    * Keeps a reason to report once the bundle is healthy (the asset self-check's `assets:resolver`): one `js_error`
    * event with that reason, sent once, after `markHealthy`. It never goes through `onError`, so it never fails the
@@ -84,6 +93,15 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
    * window never confirms that update.
    */
   let refusedUncounted = false
+  /**
+   * The window's timer fired and native did not mark the bundle healthy. In a counted load that is a failed save, and
+   * the window is over all the same: a later error is not an early one. `restart()` clears it for the counted window.
+   */
+  let windowOver = false
+  /** An error arrived after the window ended without a mark: the counted window has not seen it yet. */
+  let lateError = false
+  /** The gate asked for a reload for the error it failed on. */
+  let reloadAsked = false
   /** Each window takes the next number, and only the newest one acts. */
   let window = 0
   const waiting: Array<() => void> = []
@@ -111,7 +129,10 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       if (mine !== window || errored || healthy) return
       // Nitro's optional converter accepts undefined and rejects null.
       // `false`: native did not mark it (the load shows no screen yet, or the save failed), so it is not healthy.
-      if (native.markHealthy(runningUpdateId ?? undefined, frameworkId) === false) return
+      if (native.markHealthy(runningUpdateId ?? undefined, frameworkId) === false) {
+        windowOver = true
+        return
+      }
       healthy = true
       confirmed = true
       for (const callback of waiting.splice(0)) callback()
@@ -125,15 +146,19 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       startWindow()
     },
     restart() {
-      if (!started || healthy) return
+      if (!started || healthy) return false
+      windowOver = false
       // The load is counted now (R9, R11). An error before this was refused while uncounted, so it neither failed nor
       // confirmed the update: the counted window starts clean, and an error in it fails the update as usual.
+      const cleared = refusedUncounted || lateError
+      lateError = false
       if (refusedUncounted) {
         refusedUncounted = false
         errored = false
         failureHandled = false
       }
       startWindow()
+      return cleared
     },
     reportWhenHealthy(reason) {
       heldReason ??= reason
@@ -143,19 +168,23 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       if (confirmed) callback()
       else waiting.push(callback)
     },
+    reloadNotStarted() {
+      reloadAsked = false
+    },
     onError(error) {
-      if (healthy) {
+      if (healthy || windowOver) {
+        if (!healthy) lateError = true
         const reason = reasonFor(error)
         native.reportEvent(JSON.stringify(reason === null ? { event: 'js_error' } : { event: 'js_error', reason }))
-        return
+        return false
       }
       errored = true
       if (runningUpdateId === undefined) {
         // Reloading would run the same embedded bundle again and loop.
         native.reportEvent(JSON.stringify({ event: 'js_error' }))
-        return
+        return false
       }
-      if (failureHandled) return
+      if (failureHandled) return reloadAsked
       failureHandled = true
       const reason = reasonFor(error)
       if (native.reportFailure(reason ?? 'js_error') === false) {
@@ -163,9 +192,10 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
         // The `failed` event that would carry the reason does not exist, so the error goes as an event of its own.
         native.reportEvent(JSON.stringify(reason === null ? { event: 'js_error' } : { event: 'js_error', reason }))
         refusedUncounted = true
-        return
+        return false
       }
-      reload()
+      reloadAsked = reload() !== false
+      return reloadAsked
     },
   }
 }

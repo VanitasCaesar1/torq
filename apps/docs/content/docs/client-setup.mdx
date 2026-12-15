@@ -162,7 +162,7 @@ When an update throws, Torq also records where: up to 8 bytecode offsets from th
 </TorqProvider>
 ```
 
-The setting is read at the provider's first render. Errors are still counted as `js_error`.
+The setting is read at the provider's first render. Errors are still counted as `js_error`. In React Native it also covers rejected promises. A rejection or an error before the provider's first render, and every error of a launch with no screen (a headless task), which never renders the provider, still send offsets.
 
 Offsets are diagnostics data. In the App Store privacy label, declare "Crash Data" under "Diagnostics", not linked to the user and not used for tracking. In Google Play's data safety form, declare "Crash logs" under "App info and performance", collected and not linked to a user.
 
@@ -306,7 +306,7 @@ By default the app starts at once and an update that Torq stages runs at the nex
 </TorqProvider>
 ```
 
-`waitOnLaunch` is a number of milliseconds. Torq shows `fallback` instead of your app and checks for an update. If the check stages an update, or finds that the server withdrew every release while an update runs, Torq restarts into it, and the person first sees the new app. If the check ends any other way, or the time runs out first, your app renders as it does without the prop. A check that is still running keeps going, and what it stages runs at the next restart.
+`waitOnLaunch` is a number of milliseconds. Torq shows `fallback` instead of your app and checks for an update. If the check stages an update, or finds that the server withdrew every release while an update runs, Torq restarts into it, and the person first sees the new app. If the check ends any other way, or the time runs out first, your app renders as it does without the prop. If the restart does not start (React Native on Android with no activity resumed), your app renders as well, and the staged update runs at the next cold start. A check that is still running keeps going, and what it stages runs at the next restart.
 
 | Setting | What it does |
 | --- | --- |

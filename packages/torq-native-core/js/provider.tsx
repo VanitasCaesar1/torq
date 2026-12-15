@@ -58,15 +58,21 @@ export function createTorqProvider(
       frameworkId: runtime.frameworkId(),
       framework: runtime.framework,
       // The gate restarts at once: it knows the running update just failed. App code goes through `Torq.reload()`.
-      reload: () => runtime.reloadNow(),
+      reload: () => runtime.reloadNow(() => gate?.reloadNotStarted()),
       schedule: (callback, ms) => setTimeout(callback, ms),
       errorFrames,
       // The self-probe: this code is inside the update's bytecode, so its own first frame names the update's file.
       bundleFile: runtime.bundleFile(),
     })
     core.updateStore().setStarted(gate)
-    // React Native: a load that began without a screen got one, so the window that counts starts now.
-    runtime.onCounted?.(() => gate?.restart())
+    runtime.setErrorFrames?.(errorFrames)
+    // React Native: a load that began without a screen got one, so the window that counts starts now. A render error
+    // that the boundary caught before that was refused or came late, so the screen is built again to meet it inside
+    // the counted window. Usually the fatal handler has ended the app by then; this is for an app whose handler does
+    // not.
+    runtime.onCounted?.(() => {
+      if (gate?.restart() === true && renderFailed) resetCatcher()
+    })
     runtime.installErrorCapture((error) => gate?.onError(error))
     setReportSink((error) => gate?.onError(error))
     return gate
@@ -85,6 +91,8 @@ export function createTorqProvider(
   // The wait belongs to the runtime, not to a mounted provider, so a provider that mounts again neither waits twice nor
   // loses the end of the wait.
   let holding = false
+  let renderFailed = false
+  let catcherKey = 0
   const holdListeners = new Set<() => void>()
 
   function subscribeHold(listener: () => void): () => void {
@@ -94,9 +102,30 @@ export function createTorqProvider(
     }
   }
 
+  function notify(): void {
+    for (const listener of [...holdListeners]) listener()
+  }
+
   function endHold(): void {
     holding = false
-    for (const listener of [...holdListeners]) listener()
+    notify()
+  }
+
+  /** Mounts the children again after a render error that was refused. */
+  function resetCatcher(): void {
+    renderFailed = false
+    catcherKey++
+    notify()
+  }
+
+  /**
+   * A render error the boundary caught. The gate decides first. When it did not ask for a reload (healthy, the
+   * embedded bundle, a refused failure), the runtime may hand the error on as a fatal one: without Torq an uncaught
+   * render error ends the app, and the boundary must not turn that into a blank screen no crash reporter sees.
+   */
+  function onRenderError(error: unknown): void {
+    renderFailed = true
+    if (gate?.onError(error) !== true) runtime.handOnFatal?.(error)
   }
 
   /**
@@ -111,8 +140,8 @@ export function createTorqProvider(
       clearTimeout(timer)
       if (onCheckEnd(outcome, timedOut, globalThis.__torqUpdateId !== undefined) === 'render') return endHold()
       try {
-        // The fallback stays up until the new runtime replaces this one.
-        runtime.reloadNow()
+        // The fallback stays up until the new runtime replaces this one. When no reload starts, this runtime goes on.
+        if (runtime.reloadNow(endHold) === false) endHold()
       } catch {
         endHold()
       }
@@ -164,6 +193,7 @@ export function createTorqProvider(
     }
 
     const waiting = useSyncExternalStore(subscribeHold, () => holding)
+    const key = useSyncExternalStore(subscribeHold, () => catcherKey)
 
     useEffect(() => {
       // Once per JavaScript runtime, even if the provider mounts again.
@@ -181,7 +211,7 @@ export function createTorqProvider(
 
     if (!release) return <>{children}</>
     return (
-      <ErrorCatcher onError={(error) => gate?.onError(error)}>
+      <ErrorCatcher key={key} onError={onRenderError}>
         {waiting ? (
           (fallback ?? null)
         ) : (
