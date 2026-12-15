@@ -326,6 +326,14 @@ class TorqStore(internal val env: TorqEnvironment) {
   var loaded: String? = null
     private set
 
+  /**
+   * The id of the loaded update whose failure reached `state.json` in this process: set by `reportFailure` only, and
+   * only when the save succeeded. `failed` is updated in memory first, so it says nothing about whether the rollback is
+   * on disk. A `hook_miss` from `markHealthy` does not set it. Never written to disk.
+   */
+  var failureSaved: String? = null
+    private set
+
   /** Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`. */
   var counted = true
     private set
@@ -505,7 +513,9 @@ class TorqStore(internal val env: TorqEnvironment) {
     val ranLoaded = loaded
     if (!counted || !launchRan || ranLoaded == null) return false
     markFailed(ranLoaded, reason)
-    return save()
+    val saved = save()
+    if (saved) failureSaved = ranLoaded
+    return saved
   }
 
   fun rejectUpdate(manifest: String, reason: String) {

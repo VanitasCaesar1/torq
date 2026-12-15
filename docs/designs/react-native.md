@@ -469,7 +469,7 @@ deciding anything.
 | `beginLaunch(counted)` | If `pending` is set and `current` is unconfirmed with 1 or more attempts, `current` first fails with `not_marked`. Then `pending` becomes `current` (unconfirmed, 0 attempts), and a confirmed `current` becomes `previous`. If `current` is still unconfirmed with 1 or more attempts, the last counted launch never confirmed it, so it is marked failed with reason `not_marked`. Then, for a counted load of an unconfirmed `current`, `attempts += 1`. Sets `loaded`. If the save fails and `current` is unconfirmed, the confirmed `previous` (or the embedded bundle) loads instead, with nothing failed (torq.md step 8). |
 | `countLaunch()` (new, R9) | For a headless launch that shows a screen later: `attempts += 1`, once, if `loaded` is still `current` and unconfirmed. From then on the load is counted. |
 | `markHealthy` | Called by the health gate 5 s after the window starts with no error: confirms `current` when it is `loaded`, sets `attempts` to 0, and queues the `applied` event (the event that tells the server this device runs the update). New: during an uncounted load it does nothing and returns false. |
-| `reportFailure(reason)` | Marks `loaded` failed with the reason (`js_error`, `load_error`) and returns whether the failure was saved. New: during an uncounted load it does nothing and returns false. |
+| `reportFailure(reason)` | Marks `loaded` failed with the reason (`js_error`, `load_error`) and returns whether the failure was saved. New: during an uncounted load it does nothing and returns false. When the save succeeded it sets `failureSaved` to `loaded` (in memory only; `markHealthy`'s `hook_miss` never sets it). |
 | Marking failed (in `beginLaunch` and `reportFailure`) | Adds the id to `failed` and queues a `failed` event. If it is `current`, `previous` becomes `current` (confirmed), or the embedded bundle runs when there is none. Drops it from `pending`. |
 | `save()` | Writes `state.json`. New: returns whether the write succeeded, so callers reload or restart only after a saved failure (sections 4 and 5). |
 | `resetToEmbedded()` | Runs when the server's launch answer is `rollBackToEmbedded` (a developer rolled back to the store build): clears `current`, `previous` and `pending`. |
@@ -829,6 +829,13 @@ A rollback restarts only after the failure is saved, and only into the foregroun
 An app's own `Torq.reload()` while no activity of the app is resumed does nothing, logs one line and returns `false`
 (`Torq.applyUpdate()` returns `false` too). The staged update applies at the next cold start, or at a later call while an
 activity is resumed.
+
+`reload()` is a rollback only after a saved failure. The store keeps the id of such a failure in `failureSaved`, set
+only by a `reportFailure` whose save succeeded, as on iOS, and `TorqRollback.loadedFailed` tests it. `failed` is not
+the test: `markFailed` changes it in memory before the save, so after a failed save it holds the id and nothing is on
+disk, and a `hook_miss` from `markHealthy` adds to it with no rollback asked for. In both cases a `reload()` that the
+app starts itself (`holdApp`, for example) is an ordinary reload: it restarts when an activity is resumed and is
+logged and skipped when none is, and it never kills the process.
 
 #### Fatal errors (Android, R10)
 
