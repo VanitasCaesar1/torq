@@ -11,7 +11,7 @@ bunx torq publish
 
 ## What publish does
 
-1. Reads `torq.json`, `app.json` and your private key (`TORQ_PRIVATE_KEY` or `.torq/private-key.pem`).
+1. Reads `torq.json`, `app.json` and your private key (`TORQ_PRIVATE_KEY` or `.torq/private-key.pem`), and refuses a `--channel` that is not lowercase letters, digits and `-` (1 to 64), or a key that is not a PKCS#8 P-256 key, before building anything.
 2. Finds NitroUI from your app and refuses unless `nitro-ui-cli` satisfies `>=0.3.0 <0.4.0`.
 3. Runs NitroUI's own `splitStaticFramework` in a child `bun` process, in the directory the native build uses, so the output matches what the native build compiles.
 4. Reads the framework id from the app code and scans for the native classes and bundled images and fonts the app needs.
@@ -42,7 +42,7 @@ Before anything is uploaded or signed, a release with a list stops with exit cod
 
 - the server is older than assets (`torq deploy` upgrades it; schema 17 and later take them). A NitroUI release can publish with `--no-assets` instead;
 - a file's path breaks the key rule (letters, digits and `_ . @ + -`, no part starting with a dot, an extension of 1 to 8 characters, at most 200 characters), and the message names the file;
-- the list has more than 10,000 files;
+- the list has more than 10,000 files, or is over 2 MiB as JSON;
 - the release ships more than 100 MiB of distinct files: `This release ships 140 MiB of assets; the limit is 100 MiB. Move some files into the store build.`;
 - `torq.json` has no `console`, which stores the list;
 - the JavaScript to compile does not contain `__torqAssets`, so the app's SDK would not place the files: update `react-native-torq`, or update `nitro-ui-torq` to 0.5.

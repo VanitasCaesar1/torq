@@ -30,7 +30,7 @@ Before anything is uploaded or signed, `torq publish` exits 1 when:
 
 - the server is older than assets;
 - a file's path breaks the key rule, and the message names the file;
-- the list has more than 10,000 files;
+- the list has more than 10,000 files, or is over 2 MiB as JSON;
 - the release ships more than 100 MiB of distinct files (the same content under two paths counts once): `This release ships 140 MiB of assets; the limit is 100 MiB. Move some files into the store build.`;
 - `torq.json` has no `console`;
 - the JavaScript does not contain `__torqAssets`: update `react-native-torq`, or update `nitro-ui-torq` to 0.5.

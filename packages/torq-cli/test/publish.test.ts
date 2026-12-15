@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp } from 'node:fs/promises'
+import { generateKeyPairSync } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair, parseManifest, sha256Hex, verifyManifest, type Ramp } from 'torq-protocol'
@@ -411,6 +412,16 @@ describe('publish', () => {
     await expect(runPublish(ctx, options(['publish', '--platform', 'android']), deps)).rejects.toThrow(/signing key/)
   })
 
+  test('dry run says a SEC1 signing key is not available', async () => {
+    const sec1 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'sec1', format: 'pem' })
+    const { ctx, lines } = makeContext(root, { ...env, TORQ_PRIVATE_KEY: String(sec1) })
+    await runPublish(ctx, options(['doctor', '--platform', 'ios']), deps)
+    const text = lines.join('\n')
+    expect(text).toContain('signing key: not available (')
+    expect(text).toContain('not a P-256 PKCS#8')
+    expect(text).not.toContain('signing keyId:')
+  })
+
   test('TORQ_PRIVATE_KEY is used when set', async () => {
     reported = [FRAMEWORK_ID]
     posted.length = 0
@@ -427,6 +438,26 @@ describe('publish', () => {
     expect(await verifyManifest(posted[0]?.manifest ?? '', posted[0]?.signature ?? '', keys.publicSpkiBase64)).toBe(
       true,
     )
+  })
+
+  test('a key that signing would refuse stops the publish before the build and any upload', async () => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    mapUploads.length = 0
+    splitCalls.length = 0
+    const sec1 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'sec1', format: 'pem' })
+    const bare = await makeApp({ name: 'Bare' })
+    await Bun.write(
+      join(bare, 'torq.json'),
+      JSON.stringify({ appId: 'bare', channel: 'beta', server: `http://localhost:${server.port}`, workerName: 'torq' }),
+    )
+    const { ctx } = makeContext(bare, { ...env, TORQ_PRIVATE_KEY: String(sec1) })
+    await expect(runPublish(ctx, options(['publish', '--platform', 'android']), deps)).rejects.toThrow(
+      /not a P-256 PKCS#8/,
+    )
+    expect(splitCalls).toEqual([])
+    expect(mapUploads).toEqual([])
+    expect(posted).toEqual([])
   })
 })
 

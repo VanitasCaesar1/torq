@@ -7,6 +7,7 @@ import {
   parseManifest,
   sha256Hex,
   signManifest,
+  SLUG,
   type Framework,
   type Manifest,
   type Platform,
@@ -105,12 +106,16 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
   const requireSourceMap = parsed.values['require-source-map'] === true
   if (requireSourceMap && sourceMap === 'none')
     throw new CliError('--require-source-map cannot be used with --source-map none')
+  const channel = stringOption(parsed.values.channel)
+  if (channel !== undefined && !SLUG.test(channel)) {
+    throw new CliError('--channel must match [a-z0-9-]{1,64}')
+  }
   const ramp = rampOptions(parsed.values)
   if (ramp !== null && parsed.values.rollout !== undefined) throw new CliError('--ramp cannot be used with --rollout')
   if (ramp !== null && stopped) throw new CliError('--ramp cannot be used with --stopped')
   return {
     platform: platformOption(parsed.values.platform, 'all'),
-    channel: stringOption(parsed.values.channel),
+    channel,
     rollout: ramp !== null ? (ramp.steps[0] as number) : (intOption(parsed.values.rollout, 'rollout', 1, 100) ?? 100),
     message,
     critical: parsed.values.critical === true,
@@ -1609,6 +1614,8 @@ async function publishRun(
   const config = isRn && options.dryRun && !hasConfig ? NO_CONFIG : await readTorqConfig(root)
   const channel = options.channel ?? config.channel
   const privatePem = options.dryRun ? null : await readPrivateKey(root, ctx)
+  // A key that signing would refuse stops the run here, before any build or upload.
+  const keyId = privatePem === null ? null : await keyIdOfPrivatePem(privatePem)
   const rn: RnSetup | null = isRn
     ? { expo: detected.expo, deps: rnDeps, bundle: true, lenient: options.dryRun, tmpDirs }
     : null
@@ -1762,13 +1769,12 @@ async function publishRun(
   await storeMaps(root, ctx, options, built, maps)
 
   const rampFailures: string[] = []
-  const keyId = await keyIdOfPrivatePem(privatePem as string)
   // Every platform's files and list are stored before the first release is created, so a failed upload leaves nothing
   // published on one platform and missing on the other.
   const signed: { item: Built; text: string; signature: string }[] = []
   for (const item of built) {
     const manifest = await releaseManifest(item, {
-      keyId,
+      keyId: keyId as string,
       appId: config.appId,
       channel,
       createdAt: new Date().toISOString(),

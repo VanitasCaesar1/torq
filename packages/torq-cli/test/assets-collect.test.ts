@@ -93,6 +93,14 @@ describe('collectRnAssets', () => {
     expect(assetProblems(assets as never)).toEqual([expect.stringContaining('the asset img/empty.png is empty')])
   })
 
+  test('a list over 2 MiB stops the publish before anything is uploaded', async () => {
+    const assets = { list: { files: [] }, size: 2 * MiB + 1, shippedBytes: 0 }
+    expect(assetProblems(assets as never)).toEqual([
+      expect.stringContaining('asset list is 2097153 bytes; the limit is 2 MiB'),
+    ])
+    expect(assetProblems({ ...assets, size: 2 * MiB } as never)).toEqual([])
+  })
+
   test('no files, or no folder, is no list', async () => {
     expect(await collectRnAssets(await folder({}), 'ios')).toBeNull()
     expect(await collectRnAssets(join(tmpdir(), 'torq-no-such-folder'), 'android')).toBeNull()
