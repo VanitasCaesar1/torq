@@ -1,0 +1,1480 @@
+{
+  "defaults": {
+    "config": {
+      "server": "https://torq.example.workers.dev",
+      "appId": "my-app",
+      "channel": "production",
+      "platform": "ios",
+      "binaryVersion": "1.0.0",
+      "publicKeys": [
+        "d78e4df2:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+oRqAndfhUGOkWzk9IpH/Bnq0GeC3Kw973u6E/MRaWg+1meNhKWrMSc4l/+/NA9sSZLrLodewsdiseibX2+EpQ=="
+      ]
+    },
+    "binaryKey": "1.0.0/1/100",
+    "today": "2026-12-03",
+    "nowMs": 1796292000000,
+    "embeddedBytecodeVersion": 96,
+    "fonts": [
+      "nitro_font_present"
+    ]
+  },
+  "cases": [
+    {
+      "name": "every entry held by the binary: nothing to download but the list, and the release stages",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        },
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [
+          "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json"
+        ],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ],
+        "placements": {
+          "0193a5c0-0000-7000-8000-000000000050": {
+            "v": 1,
+            "list": "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7",
+            "placed": {}
+          }
+        }
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      }
+    },
+    {
+      "name": "one entry the binary does not hold is incompatible, and the list stays stored",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "incompatible"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [
+          "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json"
+        ],
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      }
+    },
+    {
+      "name": "a key the binary holds with other content is not held: a changed image keeps its path",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"b2388d3a0209fdde58b3938d2f5e93b4b5e94174b8982ec916dfe6bcd61d21b6\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "iuVM64l1uG_hOkM-TsrUnIatPEzuVap4oE_d7gaq3lLnQp9kV9OolzTnzxedCnKLhLfxhrvgUMEFVZpoPJb5sg",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "incompatible"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [
+          "b2388d3a0209fdde58b3938d2f5e93b4b5e94174b8982ec916dfe6bcd61d21b6.json"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/b2388d3a0209fdde58b3938d2f5e93b4b5e94174b8982ec916dfe6bcd61d21b6": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiIxODMzMzk0NDEzNWUyZjM4ZDI4N2M4NWJhYmEzNThmZTBhNDYyMjhiMTUxODNhNmZkYzY0ZjcyNTgyZmNkYjY1Iiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      }
+    },
+    {
+      "name": "a shipped entry the binary lacks, with no file to supply it, is incompatible until files download",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "faWJTscl0I28l5cWOFUO4JOTnwzNfZgjew-GEuyiCz6pHDYtlgkJ38vDS7o7Sgj3E8inQlFIf-17q7Q0_uQhPA",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "incompatible"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [
+          "771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4.json"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6"
+      },
+      "server": {
+        "/v1/bundles/771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6InVwZGF0ZSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      }
+    },
+    {
+      "name": "a shipped entry whose file is in the asset store: nothing to fetch, and the placement names the file",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "faWJTscl0I28l5cWOFUO4JOTnwzNfZgjew-GEuyiCz6pHDYtlgkJ38vDS7o7Sgj3E8inQlFIf-17q7Q0_uQhPA",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        },
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "faWJTscl0I28l5cWOFUO4JOTnwzNfZgjew-GEuyiCz6pHDYtlgkJ38vDS7o7Sgj3E8inQlFIf-17q7Q0_uQhPA",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [
+          "771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4.json",
+          "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png"
+        ],
+        "requests": [
+          "/v1/bundles/771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4"
+        ],
+        "placements": {
+          "0193a5c0-0000-7000-8000-000000000050": {
+            "v": 1,
+            "list": "771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4",
+            "placed": {
+              "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png"
+            }
+          }
+        }
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6"
+      },
+      "server": {
+        "/v1/bundles/771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6InVwZGF0ZSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      },
+      "assetFiles": {
+        "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png": "aW1hZ2UgYiwgc2hpcHBlZCB3aXRoIGFuIHVwZGF0ZQ=="
+      }
+    },
+    {
+      "name": "a list already in the asset store is not downloaded again",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        },
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [
+          "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json"
+        ],
+        "requests": [],
+        "placements": {
+          "0193a5c0-0000-7000-8000-000000000050": {
+            "v": 1,
+            "list": "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7",
+            "placed": {}
+          }
+        }
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "assetFiles": {
+        "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+      }
+    },
+    {
+      "name": "a stored list that does not match its name is replaced",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [
+          "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json"
+        ],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      },
+      "assetFiles": {
+        "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg="
+      }
+    },
+    {
+      "name": "a list with an unknown top-level key is accepted",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"32eabb2103bd97bc3e8af387c739d6e0b498604c91969c5174619404ee4530e2\",\"size\":286},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "WXcu2cf-k5OlerEqnm5DhghgnlbiMh5iy5g7xG2BK_7xSAjxBWbsYFjCYtfBWd2XcHOvC2nAAVVgFdHBzou35w",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [
+          "32eabb2103bd97bc3e8af387c739d6e0b498604c91969c5174619404ee4530e2.json"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/32eabb2103bd97bc3e8af387c739d6e0b498604c91969c5174619404ee4530e2": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwicGFja3MiOltdLCJ2IjoxfQ=="
+        }
+      }
+    },
+    {
+      "name": "a list with a bad key is invalid",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"174b436017357e5eec2e9822e39bbdeb1dd539e020eba2b8beeeb7e8c4e0160f\",\"size\":145},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "1JIzQFhQreqtw0D7cFXXkqfzf4qa2cPgWzTx2ysbp76Pz3LFMgxVvjJpyM5G0lL057SWEttODoVHX6LkH8zuWA",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "invalid"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "invalid",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [
+          "174b436017357e5eec2e9822e39bbdeb1dd539e020eba2b8beeeb7e8c4e0160f.json"
+        ],
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ]
+      },
+      "framework": "react-native",
+      "server": {
+        "/v1/bundles/174b436017357e5eec2e9822e39bbdeb1dd539e020eba2b8beeeb7e8c4e0160f": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy8uLi9hLnBuZyIsInNoYTI1NiI6ImM2MzU1MzI0NWFjYzdkNDQ2ZDBmMDIyYmNhYWY4ZDFkMjdmODc3NzM0YTJjNWM4ZjdhY2RkMWRmNzY3MzE5ZjYiLCJzaXplIjoyOX1dLCJ2IjoxfQ=="
+        }
+      }
+    },
+    {
+      "name": "a list whose bytes do not match its hash is rejected after one more try",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "hash"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000050",
+              "at": 1796292000000
+            }
+          ],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "hash",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7",
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg="
+        }
+      }
+    },
+    {
+      "name": "a list that is wrong once and right on the retry is accepted",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [
+          "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json"
+        ],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7",
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": [
+          {
+            "status": 200,
+            "bodyBase64": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg="
+          },
+          {
+            "status": 200,
+            "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+          }
+        ]
+      }
+    },
+    {
+      "name": "a list that is longer than the manifest says is a mismatch",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "hash"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000050",
+              "at": 1796292000000
+            }
+          ],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "hash",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7",
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0g"
+        }
+      }
+    },
+    {
+      "name": "a list the server does not have (404) is rejected with no event",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "missing"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000050",
+              "at": 1796292000000
+            }
+          ],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      }
+    },
+    {
+      "name": "a list answered with 500 changes no state",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "server"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 500,
+          "bodyBase64": ""
+        }
+      }
+    },
+    {
+      "name": "a list whose fetch throws changes no state",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "network"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": [
+          "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "network": true
+        }
+      }
+    },
+    {
+      "name": "a manifest that names no list has nothing to fetch",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "pkSerZYuhFr4ZKYVfDJ5y3zPjOrpOBhJb2qfmmjweIB2v7IUTv4tQ2z16VM9tJbKxl4rii9iEYvbyqdpW1xaJw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": []
+      },
+      "framework": "react-native"
+    },
+    {
+      "name": "a manifest signed by another key is refused before any request",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "_4EQvMHPMS-UqlcBeTCntKUFFagV-yixck7ETjnq3xhqsxd5M-kxL-q0jDIC8MFwhJ10WNYEM8GZNXyCwr9cCg",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "signature"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "signature",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": []
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      }
+    },
+    {
+      "name": "a manifest for another app is incompatible before any request",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"other\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "_JLcy9CKkejp7TXkxWCx_DH0Mgpd27bWxGtPWb48Vz-vPNnUcW9fbj_Arq822Q7_Yq42pSB83chR2BYyWmk1oQ",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "incompatible"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": []
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      }
+    },
+    {
+      "name": "an id that already failed is refused before any request",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "failed_before"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "failed_before",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "assetFiles": [],
+        "requests": []
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      }
+    },
+    {
+      "name": "staging an existing release folder again replaces its two files and deletes nothing",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        },
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [
+          "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7.json"
+        ],
+        "placements": {
+          "0193a5c0-0000-7000-8000-000000000050": {
+            "v": 1,
+            "list": "e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7",
+            "placed": {}
+          }
+        },
+        "files2": {
+          "updates/0193a5c0-0000-7000-8000-000000000050/keep.txt": "kept"
+        }
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
+        "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      },
+      "server": {
+        "/v1/bundles/e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        }
+      },
+      "preFiles": {
+        "updates/0193a5c0-0000-7000-8000-000000000050/.torq-assets.json": "stale",
+        "updates/0193a5c0-0000-7000-8000-000000000050/keep.txt": "kept"
+      }
+    },
+    {
+      "name": "without assets, a release stages as it always did and writes no placement record",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "pkSerZYuhFr4ZKYVfDJ5y3zPjOrpOBhJb2qfmmjweIB2v7IUTv4tQ2z16VM9tJbKxl4rii9iEYvbyqdpW1xaJw",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [],
+        "requests": [],
+        "placements": {
+          "0193a5c0-0000-7000-8000-000000000050": null
+        }
+      },
+      "framework": "react-native"
+    }
+  ]
+}

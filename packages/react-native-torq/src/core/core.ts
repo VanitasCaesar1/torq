@@ -8,6 +8,10 @@ import type { TorqRuntime } from './runtime'
 import { createUpdateStore, type CheckResult, type UpdateStore } from './updateStore'
 import { createUseTorq, type TorqInfo } from './useTorq'
 
+// The marker `torq publish` looks for in an app's code: this JavaScript can download later releases' files and place
+// its own. The shared core sets it when it loads; `runtime.ts` holds only types, which a bundler erases.
+globalThis.__torqAssets = 1
+
 export interface TorqCore {
   /** The one update store of this JavaScript runtime. */
   updateStore(): UpdateStore

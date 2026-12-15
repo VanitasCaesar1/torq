@@ -1,0 +1,1 @@
+../../../../../packages/torq-native-core/ios/TorqAssets.swift

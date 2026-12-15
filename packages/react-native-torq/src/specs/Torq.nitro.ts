@@ -9,6 +9,13 @@ export interface Torq extends HybridObject<{ ios: 'swift'; android: 'kotlin' }> 
   reportEvent(eventJson: string): void
   dropEvents(idsJson: string): void
   stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer, frameworkId: string): string
+  /**
+   * Downloads the asset list the manifest names and checks every entry against the binary and the asset store, before
+   * the bundle is downloaded (update-assets.md, section 4). Answers '' or a reason; see `launch.ts`.
+   */
+  fetchAssets(manifest: string, signature: string, frameworkId: string): Promise<string>
+  /** The loaded release's placement as JSON, or "" for the embedded bundle and for a release with no asset list. */
+  getLoadedAssets(): string
   resetToEmbedded(): void
   newLaunchNonce(): string
   verifyLaunchAnswer(requestBody: string, status: number, responseBody: string): string

@@ -13,6 +13,12 @@ export interface TorqLaunchNative {
   reportEvent(eventJson: string): void
   dropEvents(idsJson: string): void
   stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer, frameworkId: string): string
+  /**
+   * Downloads the asset list the manifest names and checks every entry against the binary and the asset store, before
+   * the bundle is downloaded. Answers `''` or a reason (see `assetsOutcome` in `launch.ts`). A binary built before
+   * update assets has none: the download step is skipped.
+   */
+  fetchAssets?(manifest: string, signature: string, frameworkId: string): Promise<string>
   resetToEmbedded(): void
   /** NitroUI only: React Native v1 has no announcements. */
   setAnnouncements?(json: string): void

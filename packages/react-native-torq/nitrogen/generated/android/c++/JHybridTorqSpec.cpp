@@ -10,6 +10,8 @@
 
 
 #include <string>
+#include <NitroModules/Promise.hpp>
+#include <NitroModules/JPromise.hpp>
 #include <optional>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JArrayBuffer.hpp>
@@ -80,6 +82,27 @@ namespace margelo::nitro::torq::reactnative {
   std::string JHybridTorqSpec::stageUpdate(const std::string& manifest, const std::string& signature, const std::shared_ptr<ArrayBuffer>& bundle, const std::string& frameworkId) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JString>(jni::alias_ref<jni::JString> /* manifest */, jni::alias_ref<jni::JString> /* signature */, jni::alias_ref<JArrayBuffer::javaobject> /* bundle */, jni::alias_ref<jni::JString> /* frameworkId */)>("stageUpdate");
     auto __result = method(_javaPart, jni::make_jstring(manifest), jni::make_jstring(signature), JArrayBuffer::wrap(bundle), jni::make_jstring(frameworkId));
+    return __result->toStdString();
+  }
+  std::shared_ptr<Promise<std::string>> JHybridTorqSpec::fetchAssets(const std::string& manifest, const std::string& signature, const std::string& frameworkId) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(jni::alias_ref<jni::JString> /* manifest */, jni::alias_ref<jni::JString> /* signature */, jni::alias_ref<jni::JString> /* frameworkId */)>("fetchAssets");
+    auto __result = method(_javaPart, jni::make_jstring(manifest), jni::make_jstring(signature), jni::make_jstring(frameworkId));
+    return [&]() {
+      auto __promise = Promise<std::string>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {
+        auto __result = jni::static_ref_cast<jni::JString>(__boxedResult);
+        __promise->resolve(__result->toStdString());
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  std::string JHybridTorqSpec::getLoadedAssets() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JString>()>("getLoadedAssets");
+    auto __result = method(_javaPart);
     return __result->toStdString();
   }
   void JHybridTorqSpec::resetToEmbedded() {

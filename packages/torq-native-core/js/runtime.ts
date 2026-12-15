@@ -23,6 +23,11 @@ export interface TorqRuntime {
   onCounted?(restart: () => void): void
   /** The default of `<TorqProvider errorFrames>`. */
   errorFrames: boolean
+  /**
+   * React Native: checks that the asset resolver still answers with the asset store's files, when the loaded release
+   * placed any. Returns the reason to report (`assets:resolver`), or null. It only reports; it never changes an update.
+   */
+  assetSelfCheck?(): string | null
   /** The running bundle's file, as `bundleFileOf(new Error().stack)` gives it, null when unknown. */
   bundleFile(): string | null
 }

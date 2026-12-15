@@ -14,6 +14,7 @@ namespace margelo::nitro::torq::reactnative { class HybridTorqSpec; }
 // Include C++ defined types
 #include "HybridTorqSpec.hpp"
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/Promise.hpp>
 #include <NitroModules/Result.hpp>
 #include <exception>
 #include <functional>

@@ -185,6 +185,7 @@ object Torq {
       Log.w(TAG, "Torq is off: torq-binary.json is not a valid identity resource for Android")
       return null
     }
+    val assetIndex = TorqAssetIndex(context)
     val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
     val env =
       TorqEnvironment(
@@ -205,6 +206,9 @@ object Torq {
         newUUID = { UUID.randomUUID().toString() },
         nowMs = { System.currentTimeMillis() },
         framework = "react-native",
+        // The asset download runs steps on the store thread, from the thread `HybridTorq.fetchAssets` gives it.
+        onStoreThread = { block -> onStore(block) },
+        binaryHas = assetIndex::holds,
       )
     return Live(TorqStore(env), binary, String(text, Charsets.UTF_8), context)
   }

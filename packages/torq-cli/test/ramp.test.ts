@@ -339,8 +339,8 @@ describe('torq publish --ramp', () => {
       )
       expect(world.uploads).toBe(0)
       expect(world.sent.filter((s) => s.method !== 'GET')).toEqual([])
-      // A dry run does not read the server's schema.
-      expect(world.sent.some((s) => s.path === '/v1/health')).toBe(false)
+      // A dry run reads the schema only to print whether the server takes assets, and does not refuse on it.
+      expect(result.lines.some((line) => line.includes('server: '))).toBe(true)
     })
 
     test('with --replace-ramp it says the ramp would end, and with none running it says so', async () => {

@@ -130,10 +130,28 @@ export interface FakeConsole {
   reads: string[]
   posted: { manifest: string; signature: string; bundle: Uint8Array; rolloutPercent: string }[]
   maps: { id: string; body: Uint8Array<ArrayBuffer> }[]
+  /** The schema `/v1/health` reports. */
+  schema: number
+  /** The asset lists `PUT /v1/dash/assets/<sha256>?kind=list` got, and the `missing` requests, in order. */
+  lists: { sha256: string; text: string }[]
+  missingAsked: string[][]
+  /** What the asset routes answer next: statuses taken one per request (`200` is the normal answer). */
+  assetStatuses: number[]
+  /** The release route answers 400 for a manifest that has `assets`, like a server that predates them. */
+  oldParser: boolean
+  /** `list <sha256>` and `release <id>`, in the order the server got them. */
+  events: string[]
   stop(): void
 }
 
 export const ADMIN_TOKEN = 'secret'
+
+/** What an asset route answers with a failing status: a console without the route says so, others are unavailable. */
+function assetFailure(status: number): Response {
+  return status === 404
+    ? Response.json({ error: 'not_found', message: 'no such route' }, { status })
+    : Response.json({ error: 'unavailable', message: 'x' }, { status })
+}
 
 /** A server and console in one: just the routes a publish and a check touch. */
 export function startFakeConsole(): FakeConsole {
@@ -144,15 +162,22 @@ export function startFakeConsole(): FakeConsole {
     reads: [],
     posted: [],
     maps: [],
+    schema: 17,
+    lists: [],
+    missingAsked: [],
+    assetStatuses: [],
+    oldParser: false,
+    events: [],
     stop: () => {},
   }
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const url = new URL(request.url)
-      if (url.pathname === '/v1/health') return Response.json({ ok: true, version: 'x', schema: 16 })
+      if (url.pathname === '/v1/health') return Response.json({ ok: true, version: 'x', schema: state.schema })
       if (request.headers.get('authorization') !== `Bearer ${ADMIN_TOKEN}`)
         return Response.json({ error: 'unauthorized', message: 'no' }, { status: 401 })
+      if (url.pathname === '/v1/admin/binaries') return Response.json({ binaries: state.rows })
       if (url.pathname === '/v1/admin/experiments') return Response.json({ experiments: [] })
       if (url.pathname === '/v1/dash/binaries') {
         const grouped = url.searchParams.get('group') === 'framework'
@@ -166,8 +191,31 @@ export function startFakeConsole(): FakeConsole {
           sourceMap: { bytes: 1, sha256: url.searchParams.get('sha256'), uploadedAt: 'x', uploadedBy: 'a' },
         })
       }
+      if (url.pathname === '/v1/dash/assets/missing' && request.method === 'POST') {
+        const { sha256 } = (await request.json()) as { sha256: string[] }
+        state.missingAsked.push(sha256)
+        const status = state.assetStatuses.shift() ?? 200
+        if (status !== 200) return assetFailure(status)
+        return Response.json({ missing: sha256 })
+      }
+      const asset = /^\/v1\/dash\/assets\/([0-9a-f]{64})$/.exec(url.pathname)
+      if (asset && request.method === 'PUT') {
+        const sha256 = asset[1] as string
+        state.events.push(`list ${sha256}`)
+        state.lists.push({ sha256, text: await request.text() })
+        const status = state.assetStatuses.shift() ?? 200
+        if (status !== 200) return assetFailure(status)
+        return Response.json({ sha256, size: 1, stored: true }, { status: 201 })
+      }
       if (url.pathname === '/v1/admin/releases' && request.method === 'POST') {
         const form = await request.formData()
+        if (state.oldParser && (form.get('manifest') as string).includes('"assets"')) {
+          return Response.json(
+            { error: 'invalid_request', message: 'manifest: unknown field "assets"' },
+            { status: 400 },
+          )
+        }
+        state.events.push(`release ${(JSON.parse(form.get('manifest') as string) as { id: string }).id}`)
         state.posted.push({
           manifest: form.get('manifest') as string,
           signature: form.get('signature') as string,

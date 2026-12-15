@@ -28,8 +28,8 @@ interface Row {
   into: string[]
 }
 
-const IOS = ['TorqStore.swift', 'TorqVerify.swift', 'TorqConfig.swift']
-const KOTLIN = ['TorqStore.kt', 'TorqVerify.kt', 'TorqConfig.kt']
+const IOS = ['TorqStore.swift', 'TorqAssets.swift', 'TorqVerify.swift', 'TorqConfig.swift']
+const KOTLIN = ['TorqStore.kt', 'TorqAssets.kt', 'TorqVerify.kt', 'TorqConfig.kt']
 const JS = [
   'launch.ts',
   'updateStore.ts',

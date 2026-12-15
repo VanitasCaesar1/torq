@@ -6,8 +6,9 @@ import { generateKeyPair, parseManifest, sha256Hex, verifyManifest, type Ramp } 
 import type { BuildDeps } from '../src/bundle/build'
 import type { IndexMap } from '../src/bundle/maps'
 import type { SplitRequest } from '../src/bundle/split'
-import { MAP_UPLOAD_WAIT, publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
+import { publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
 import { parseCommand } from '../src/args'
+import { UPLOAD_WAIT } from '../src/upload-retry'
 import { realCliDeps, runCli } from '../src/cli'
 import { makeServerKey } from '../src/keys'
 import { cloudFetch, newCloud, type Cloud } from './cloud'
@@ -1898,7 +1899,7 @@ describe('source maps at publish', () => {
     events.length = 0
     mapAnswer = 'stored'
     splitMap = { appMap }
-    MAP_UPLOAD_WAIT.delaysMs = [0, 0]
+    UPLOAD_WAIT.delaysMs = [0, 0]
   }
   const exists = (dir: string, id: string) => Bun.file(join(dir, '.torq/maps', `${id}.map.gz`)).exists()
   const idOf = (index: number) => parseManifest((posted[index] as Posted).manifest).id
@@ -2077,7 +2078,7 @@ describe('a bundle that reports error frames (error-reports.md, CUJ 6)', () => {
     mapUploads.length = 0
     events.length = 0
     mapAnswer = 'stored'
-    MAP_UPLOAD_WAIT.delaysMs = [0, 0]
+    UPLOAD_WAIT.delaysMs = [0, 0]
   }
   const consoleApp = async (): Promise<string> => {
     const dir = await makeApp({ name: 'MyApp', ios: { project: 'ios/Native.xcodeproj' } })

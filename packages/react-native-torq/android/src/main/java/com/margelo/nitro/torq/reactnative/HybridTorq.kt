@@ -4,7 +4,10 @@ import android.util.Log
 import com.facebook.proguard.annotations.DoNotStrip
 import com.margelo.nitro.NitroModules
 import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.core.Promise
+import com.margelo.nitro.torq.TorqAssets
 import com.margelo.nitro.torq.TorqVerify
+import java.util.concurrent.Executors
 import androidx.annotation.Keep
 
 /**
@@ -15,6 +18,10 @@ import androidx.annotation.Keep
 @DoNotStrip
 @Keep
 class HybridTorq : HybridTorqSpec() {
+  private companion object {
+    val assetsExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "torq-assets").also { it.isDaemon = true } }
+  }
+
   private fun runtime(): Torq.Live? = Torq.runtimeFor(NitroModules.applicationContext)
 
   private fun <T> withStore(fallback: T, block: (com.margelo.nitro.torq.TorqStore, Torq.Live) -> T): T {
@@ -46,6 +53,28 @@ class HybridTorq : HybridTorqSpec() {
     val bytes = bundle.toByteArray()
     return withStore("invalid") { store, torq -> store.stageUpdate(manifest, signature, bytes, torq.binary.frameworkId) }
   }
+
+  /**
+   * The download blocks its thread, so it runs on one background thread of its own (the store thread must stay free:
+   * `TorqAssets.fetch` asks it for each store step). One thread also serialises calls from two JavaScript runtimes.
+   */
+  override fun fetchAssets(manifest: String, signature: String, frameworkId: String): Promise<String> {
+    val promise = Promise<String>()
+    assetsExecutor.execute {
+      try {
+        val torq = runtime()
+        // The framework id is the binary's own, never the one JavaScript passes (design, section 2).
+        promise.resolve(
+          if (torq == null) "invalid" else TorqAssets.fetch(torq.store, manifest, signature, torq.binary.frameworkId)
+        )
+      } catch (error: Throwable) {
+        promise.reject(error)
+      }
+    }
+    return promise
+  }
+
+  override fun getLoadedAssets(): String = withStore("") { store, _ -> store.loadedAssets() }
 
   override fun resetToEmbedded() {
     withStore(Unit) { store, _ -> store.resetToEmbedded() }

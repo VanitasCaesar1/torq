@@ -102,6 +102,41 @@ describe('createTorqCore', () => {
     expect(calls.indexOf('afterLaunchCheck')).toBeGreaterThan(calls.lastIndexOf('fetch'))
   })
 
+  test('the provider runs assetSelfCheck at the first commit, and the reason goes out once the bundle is healthy', () => {
+    g.__torqUpdateId = 'u1'
+    let checks = 0
+    const { runtime, native } = fakeRuntime({
+      assetSelfCheck: () => {
+        checks++
+        return 'assets:resolver'
+      },
+    })
+    const core = createTorqCore(runtime)
+    const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+    const previous = internals.H
+    const timers: Array<{ callback: () => void; ms: number }> = []
+    const realSetTimeout = globalThis.setTimeout
+    try {
+      internals.H = { useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(), useEffect: () => {} }
+      const tree = (core.TorqProvider as (props: { children: null }) => any)({ children: null })
+      // ErrorCatcher > Fragment > [HealthStart, children]
+      const HealthStart = tree.props.children.props.children[0].type as () => null
+      const effects: Array<() => void> = []
+      internals.H = { useEffect: (effect: () => void) => effects.push(effect) }
+      HealthStart()
+      globalThis.setTimeout = ((callback: () => void, ms: number) => timers.push({ callback, ms })) as any
+      for (const effect of effects) effect()
+    } finally {
+      globalThis.setTimeout = realSetTimeout
+      internals.H = previous
+    }
+    expect(checks).toBe(1)
+    const sent = () => native.calls.filter((call) => call.name === 'reportEvent').map((call) => call.args[0])
+    expect(sent()).toEqual([])
+    timers.find((timer) => timer.ms === 5000)?.callback()
+    expect(sent()).toEqual([JSON.stringify({ event: 'js_error', reason: 'assets:resolver' })])
+  })
+
   test('useTorq reads the core store, and reports an idle app outside Release', () => {
     const release = createTorqCore(fakeRuntime().runtime)
     const idle = createTorqCore(fakeRuntime({ isRelease: () => false }).runtime)

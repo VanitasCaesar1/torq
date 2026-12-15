@@ -39,6 +39,15 @@ class TorqEnvironment(
   val framework: String = "nitro-ui",
   /** Writes `state.json`. Tests replace it with one that throws an `IOException`, to see a failed save. */
   val writeState: (File, ByteArray) -> Unit = ::writeAtomicallyDefault,
+  /** Runs `block` on the native store's thread and returns when it has run. The default runs it inline. */
+  val onStoreThread: (block: () -> Unit) -> Unit = { block -> block() },
+  /**
+   * Whether the binary holds `key` with this content. Called off the native store's thread by `fetchAssets`, and by
+   * `stageUpdate` on it, where an SDK's answers are cached from the download.
+   */
+  val binaryHas: (key: String, sha256: String) -> Boolean = { _, _ -> false },
+  /** One GET. Throws on a connection failure. Called off the native store's thread. */
+  val fetchObject: (url: String) -> TorqFetched = TorqAssets::httpFetch,
 )
 
 /** Writes the bytes to a temporary file, flushes it to disk, then renames it over the target. */
@@ -281,7 +290,10 @@ private fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) 
 /** The value when it is JSON text, otherwise null. Unlike `getString`, a number is not turned into text. */
 private fun JSONObject.optText(key: String): String? = opt(key) as? String
 
-private class ParsedManifest(
+/** The manifest's `assets`: the asset list it names. */
+internal class TorqAssetRef(val sha256: String, val size: Int)
+
+internal class ParsedManifest(
   val id: String,
   val keyId: String,
   val appId: String,
@@ -291,13 +303,19 @@ private class ParsedManifest(
   val sha256: String,
   val size: Int,
   val fonts: List<String>,
+  /** The asset list the manifest names; null when it names none. */
+  val assets: TorqAssetRef?,
   /** `nitro-ui` when the manifest has no `framework` (the protocol default); `?` when it is not text. */
   val framework: String,
 )
 
 /** Update state, staging and launch bookkeeping. Only `java.*` and `org.json`, so the JVM can test it. */
-class TorqStore(private val env: TorqEnvironment) {
+class TorqStore(internal val env: TorqEnvironment) {
   private var state: State
+
+  /** The asset store names a download in this process holds on to: the list's and the shipped files'. In memory only. */
+  internal var fetching: MutableSet<String> = mutableSetOf()
+    private set
 
   /** False until `beginLaunch()` has finished in this process. */
   var launchRan = false
@@ -324,6 +342,11 @@ class TorqStore(private val env: TorqEnvironment) {
 
   private val stateFile get() = File(env.directory, "state.json")
   private val updatesDirectory get() = File(env.directory, "updates")
+
+  /** `torq/assets/`: asset lists and files, each named by its hash. */
+  internal val assetsDirectory get() = File(env.directory, "assets")
+
+  private fun placementFile(id: String) = File(File(updatesDirectory, id), ".torq-assets.json")
 
   fun fileFor(relativePath: String): File = File(env.directory, relativePath)
 
@@ -730,29 +753,69 @@ class TorqStore(private val env: TorqEnvironment) {
 
   // Staging
 
-  /** Returns an empty string on success, or the first failing reason. */
+  /**
+   * The checks every offer passes first: the manifest parses (`invalid`), its signature verifies (`signature`), and its
+   * app, platform, channel, framework id and framework match this binary (`incompatible`). A failure is recorded as
+   * [fail] records it. Both [stageUpdate] and the asset download call it.
+   */
+  internal fun checkOffer(manifest: String, signature: String, frameworkId: String): OfferCheck {
+    val parsed = parseManifest(manifest) ?: return OfferCheck.Refused(fail(manifest, "invalid"))
+    val config = env.config
+    val key = TorqVerify.parsePublicKeys(config.publicKeys)[parsed.keyId]
+    if (key == null || !TorqVerify.verifySignature(manifest.toByteArray(), signature, key)) {
+      return OfferCheck.Refused(fail(manifest, "signature"))
+    }
+    if (parsed.appId != config.appId || parsed.platform != config.platform || parsed.channel != config.channel ||
+      parsed.frameworkId != frameworkId || parsed.framework != env.framework
+    ) return OfferCheck.Refused(fail(manifest, "incompatible"))
+    return OfferCheck.Ok(parsed)
+  }
+
+  internal sealed class OfferCheck {
+    class Ok(val manifest: ParsedManifest) : OfferCheck()
+
+    /** The reason, already recorded. */
+    class Refused(val reason: String) : OfferCheck()
+  }
+
+  /** Returns an empty string on success, or the first failing reason. Whatever it answers, `fetching` is empty after. */
   fun stageUpdate(manifest: String, signature: String, bundle: ByteArray, frameworkId: String): String {
+    val held = fetching
+    fetching = mutableSetOf()
     val knownId = manifestId(manifest)
     if (knownId != null && knownId == state.current?.id) {
       state.pending = null
       save()
       return ""
     }
-    val parsed = parseManifest(manifest) ?: return fail(manifest, "invalid")
-    val config = env.config
-    val key = TorqVerify.parsePublicKeys(config.publicKeys)[parsed.keyId]
-    if (key == null || !TorqVerify.verifySignature(manifest.toByteArray(), signature, key)) return fail(manifest, "signature")
-    if (parsed.appId != config.appId || parsed.platform != config.platform || parsed.channel != config.channel ||
-      parsed.frameworkId != frameworkId || parsed.framework != env.framework
-    ) return fail(manifest, "incompatible")
+    val parsed =
+      when (val offer = checkOffer(manifest, signature, frameworkId)) {
+        is OfferCheck.Refused -> return offer.reason
+        is OfferCheck.Ok -> offer.manifest
+      }
     if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) return rejectHash(parsed.id)
     val version = TorqVerify.hermesVersion(bundle)
     if (version == null || version != env.embeddedBytecodeVersion()) return fail(manifest, "bytecode")
+    var placed: Map<String, String>? = null
+    parsed.assets?.let { assets ->
+      placed = presence(assets)
+      if (placed == null) {
+        // A download for this list ran in this process, so the file vanished after it was checked. Otherwise no
+        // download ran (an older caller): nothing here can supply the file.
+        return if ("${assets.sha256}.json" in held) "write_failed" else fail(manifest, "incompatible")
+      }
+    }
     if (!parsed.fonts.all(env.hasFont)) return fail(manifest, "incompatible")
     if (state.failed.contains(parsed.id)) return fail(manifest, "failed_before")
 
     try {
       writeAtomically(fileFor(relativeFile(parsed.id)), bundle)
+      val assets = parsed.assets
+      val map = placed
+      if (assets != null && map != null) {
+        val record = JSONObject().put("v", 1).put("list", assets.sha256).put("placed", JSONObject(map))
+        writeAtomically(placementFile(parsed.id), record.toString().toByteArray())
+      }
     } catch (_: IOException) {
       return "write_failed"
     }
@@ -764,20 +827,104 @@ class TorqStore(private val env: TorqEnvironment) {
   }
 
   /**
+   * `stageUpdate`'s presence check: the list in the asset store, and every entry held by the binary or shipped with
+   * its file in the asset store. Returns the key-to-file map of what the update supplies, or null when something is
+   * missing.
+   */
+  private fun presence(ref: TorqAssetRef): Map<String, String>? {
+    val list = TorqAssets.readList(File(assetsDirectory, "${ref.sha256}.json"), ref.sha256) ?: return null
+    val placed = linkedMapOf<String, String>()
+    for (entry in list.files) {
+      if (env.binaryHas(entry.key, entry.sha256)) continue
+      if (!entry.isShipped || !File(assetsDirectory, entry.fileName).isFile) return null
+      placed[entry.key] = entry.fileName
+    }
+    return placed
+  }
+
+  // Asset downloads: `TorqAssets.fetch` runs these inside `env.onStoreThread`.
+
+  internal sealed class AssetFetchStart {
+    /** The download is over: this is its answer. */
+    class Answer(val text: String) : AssetFetchStart()
+
+    class Fetch(val manifest: ParsedManifest, val list: TorqAssetRef) : AssetFetchStart()
+  }
+
+  /** Steps 1 and 2's bookkeeping: the offer checks, the `failed` check, and `fetching` taking the list's name. */
+  internal fun beginAssetFetch(manifest: String, signature: String, frameworkId: String): AssetFetchStart {
+    val parsed =
+      when (val offer = checkOffer(manifest, signature, frameworkId)) {
+        is OfferCheck.Refused -> return AssetFetchStart.Answer(offer.reason)
+        is OfferCheck.Ok -> offer.manifest
+      }
+    if (state.failed.contains(parsed.id)) return AssetFetchStart.Answer(fail(manifest, "failed_before"))
+    // A manifest that names no list has nothing to download.
+    val assets = parsed.assets ?: return AssetFetchStart.Answer("")
+    fetching = mutableSetOf("${assets.sha256}.json")
+    return AssetFetchStart.Fetch(parsed, assets)
+  }
+
+  internal fun noteFetching(name: String) {
+    fetching.add(name)
+  }
+
+  internal fun endFetching() {
+    fetching = mutableSetOf()
+  }
+
+  /** An asset list or file the server does not have: the id goes into `rejected`, with no event. */
+  internal fun rejectMissing(id: String): String {
+    addRejected(id)
+    save()
+    return "missing"
+  }
+
+  /**
+   * The loaded release's placement, for the React Native resolver: `""` when the embedded bundle runs or the release has
+   * no list, else `{ v, storeUrl, binaryDir, placed }` (update-assets.md, "What JavaScript reads back").
+   */
+  fun loadedAssets(): String {
+    val id = loaded ?: return ""
+    return try {
+      val record = JSONObject(placementFile(id).readText())
+      if (record.opt("v") != 1) return ""
+      val placed = record.getJSONObject("placed")
+      for (key in placed.keys()) placed.getString(key)
+      JSONObject()
+        .put("v", 1)
+        .put("storeUrl", "file://" + assetsDirectory.absolutePath.trimEnd('/') + "/")
+        .put("binaryDir", JSONObject.NULL)
+        .put("placed", placed)
+        .toString()
+    } catch (_: Exception) {
+      ""
+    }
+  }
+
+  /**
    * A hash mismatch is almost always a bad transfer, so it is not a permanent failure: the id goes into `rejected`
    * (replacing an older entry of the same id, oldest dropped past 10) and JavaScript skips it for 24 hours.
    */
-  private fun rejectHash(id: String): String {
+  internal fun rejectHash(id: String): String {
     queueEvent("failed", id, "hash")
-    state.rejected.removeAll { it.id == id }
-    state.rejected.add(RejectedUpdate(id, env.nowMs()))
-    while (state.rejected.size > MAX_REJECTED) state.rejected.removeAt(0)
-    if (state.pending?.id == id) state.pending = null
+    addRejected(id)
     save()
     return "hash"
   }
 
-  private fun fail(manifest: String, reason: String): String {
+  /**
+   * Puts [id] in `rejected` at the current time, replacing an older entry of the same id and dropping the oldest past
+   * 10, and withdraws it if it was staged.
+   */
+  private fun addRejected(id: String) {
+    state.rejected.removeAll { it.id == id }
+    state.rejected.add(RejectedUpdate(id, env.nowMs()))
+    while (state.rejected.size > MAX_REJECTED) state.rejected.removeAt(0)
+    if (state.pending?.id == id) state.pending = null
+  }
+
+  internal fun fail(manifest: String, reason: String): String {
     manifestId(manifest)?.let {
       markFailed(it, reason)
       save()
@@ -811,10 +958,20 @@ class TorqStore(private val env: TorqEnvironment) {
       requires.getJSONArray("classes")
       requires.getJSONArray("images")
       val fonts = requires.getJSONArray("fonts").let { array -> (0 until array.length()).map { array.getString(it) } }
+      // `assets` is optional, but a value that is present must be a list reference: a manifest this device cannot
+      // read whole is not staged.
+      val assets =
+        if (json.has("assets")) {
+          val reference = json.getJSONObject("assets")
+          val listSha = reference.getString("sha256")
+          val listSize = reference.getInt("size")
+          if (reference.length() != 2 || !TorqAssets.isHex64(listSha) || listSize <= 0) throw JSONException("assets")
+          TorqAssetRef(listSha, listSize)
+        } else null
       if (json.getInt("v") != 1 || !UUID_PATTERN.matches(id)) null
       else ParsedManifest(
         id, json.getString("keyId"), json.getString("appId"), json.getString("platform"), json.getString("channel"),
-        json.getString("frameworkId"), bundle.getString("sha256"), bundle.getInt("size"), fonts,
+        json.getString("frameworkId"), bundle.getString("sha256"), bundle.getInt("size"), fonts, assets,
         if (json.has("framework")) json.opt("framework") as? String ?: "?" else "nitro-ui",
       )
     } catch (_: JSONException) {

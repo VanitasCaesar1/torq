@@ -1825,6 +1825,31 @@ Checks: `bun run typecheck`; `bun run lint`; `bun run format:check`; `bun run sy
 `swift test --package-path packages/torq-native-core/tests/swift`;
 `(cd packages/torq-native-core/tests/kotlin && ./gradlew test)`; `bun run e2e`.
 
+**Notes from building UA PR 3 (2026-12-12).**
+
+*   React Native iOS uses a Swift-only loader pod (owner decision, 2026-12-12), so the paths in items 3 and 8 are
+    `packages/react-native-torq/ios/loader/core/<name>.swift` for the `sync-core` copies,
+    `packages/react-native-torq/ios/loader/TorqBinaryAssets.swift` and `packages/react-native-torq/ios/loader/Torq.swift`.
+    `HybridTorq.swift` stays in `ios/`.
+*   Item 21's CLI tests for React Native (the list uploaded before the release, the gates, `--dry-run`, the two "being
+    updated" cases, the `doctor` lines) are in `packages/torq-cli/test/rn-publish.test.ts`, with `schema`, `lists`,
+    `assetStatuses` and `oldParser` added to the fake console in `test/rn-helpers.ts`. `publish.test.ts` runs NitroUI,
+    which has no list in this PR. `test/upload-retry.test.ts` covers `retryUpload`, and the map upload's retry test
+    in `publish.test.ts` now sets `UPLOAD_WAIT` (`MAP_UPLOAD_WAIT` is gone).
+*   `doctor` and `--dry-run` read `/v1/health` for every project that has a server, to print `server: takes update
+    assets (schema N)`, so the `--dry-run --ramp` test no longer asserts that no health request is made.
+*   The "other source transformers" check counts `.setCustomSourceTransformer(` and `.addCustomSourceTransformer(`
+    calls in the bundle's `main.js` (`RnBuild.transformers`). One `add` call is Torq's own; any `set` call, or a second
+    `add`, is a warning.
+*   The Gradle check warns only when `android/app/build.gradle` exists, so a managed Expo app before prebuild is not
+    warned.
+*   The presence check in `stageUpdate` also accepts a shipped entry whose file is in the asset store, as section 2
+    describes for older JavaScript; the list is hashed again whenever it is read from the store; a manifest whose
+    `assets` field is present but malformed is `invalid`; and `TorqAssets.fetch` answers `''` for a manifest that names
+    no list.
+*   `React Native's` `AssetSourceResolver.js` fixture imports `../invariant`, a stand-in file, because Bun's `mock.module`
+    cannot stand in for the package. The edit is marked in the file.
+
 ### UA PR 4: Device file downloads and cleanup (`Native: download update assets into a verified store`)
 
 1.  `packages/torq-native-core/ios/TorqAssets.swift`, `packages/torq-native-core/android/TorqAssets.kt` (Modify):

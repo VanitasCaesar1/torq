@@ -1,0 +1,63 @@
+// The binary asset index (docs/designs/update-assets.md, section 6, "Binary check"). An app applies this file in
+// android/app/build.gradle, directly after `apply plugin: "com.facebook.react"`.
+//
+// For every variant that has a JavaScript bundle task, it registers `torqAssetIndex<Variant>`, which runs after React
+// Native's `createBundle<Variant>JsAndAssets`, hashes each file that task wrote into its resources folder, and writes
+// `torq-assets.json` ({ "v": 1, "files": { "<key>": "<sha256>" } }) into the variant's assets. A device compares an
+// update's asset list with it to tell the files its binary holds from the files an update must supply. Android's
+// release build crunches `drawable-*` PNGs, so the APK's own bytes differ from Metro's: only an index made from
+// Metro's output answers "same key, same content".
+//
+// The shape follows expo-updates' ExpoUpdatesPlugin.kt (MIT, https://github.com/expo/expo): a task per variant, wired
+// with `androidComponents.onVariants` and `variant.sources.assets.addGeneratedSourceDirectory`. No code is copied.
+import java.security.MessageDigest
+
+abstract class TorqAssetIndexTask extends DefaultTask {
+  /** The folder React Native's bundle command wrote the assets into: every file under it is a key. */
+  @InputDirectory
+  @PathSensitive(PathSensitivity.RELATIVE)
+  abstract DirectoryProperty getResourcesDir()
+
+  /** The folder the variant adds to its assets, holding `torq-assets.json`. */
+  @OutputDirectory
+  abstract DirectoryProperty getOutputDir()
+
+  @TaskAction
+  void write() {
+    def root = resourcesDir.get().asFile
+    def files = new TreeMap<String, String>()
+    if (root.isDirectory()) {
+      root.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+        def key = root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, (char) '/')
+        files[key] = sha256Of(file)
+      }
+    }
+    def out = outputDir.get().asFile
+    out.mkdirs()
+    new File(out, "torq-assets.json").text = groovy.json.JsonOutput.toJson([v: 1, files: files])
+  }
+
+  private static String sha256Of(File file) {
+    def digest = MessageDigest.getInstance("SHA-256")
+    file.withInputStream { input ->
+      def buffer = new byte[64 * 1024]
+      int read
+      while ((read = input.read(buffer)) > 0) digest.update(buffer, 0, read)
+    }
+    return digest.digest().collect { String.format("%02x", it) }.join("")
+  }
+}
+
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    def name = variant.name.capitalize()
+    // React Native registers the bundle task for every variant it does not call debuggable, before this runs.
+    def bundleTaskName = "createBundle${name}JsAndAssets"
+    if (!tasks.names.contains(bundleTaskName)) return
+    def bundle = tasks.named(bundleTaskName)
+    def task = tasks.register("torqAssetIndex${name}", TorqAssetIndexTask) {
+      it.resourcesDir.set(bundle.flatMap { it.resourcesDir })
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(task, { it.outputDir })
+  }
+}

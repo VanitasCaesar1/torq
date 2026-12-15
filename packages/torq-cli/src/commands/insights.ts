@@ -19,6 +19,12 @@ import {
 
 const COUNTED = ['downloaded', 'applied', 'active', 'failed', 'js_error'] as const
 
+/**
+ * A `js_error` row whose reason is a named self-check (`assets:resolver`) and not an error group (`js_error@...`):
+ * the device found its own setup broken. It joins the failure reasons, where a person looks for what went wrong.
+ */
+const isSelfCheck = (row: InsightsRow): boolean => row.event === 'js_error' && !row.reason.startsWith('js_error@')
+
 const percent = (value: number | null, digits = 1): string => (value === null ? 'n/a' : `${value.toFixed(digits)}%`)
 
 function summaryLines(s: ReleaseSummary): string[] {
@@ -67,7 +73,7 @@ export function formatInsights(
       const dayRows = releaseRows.filter((r) => r.day === day)
       const total = (event: string): number => dayRows.filter((r) => r.event === event).reduce((n, r) => n + r.count, 0)
       const reasons = dayRows
-        .filter((r) => r.event === 'failed' && r.reason !== '')
+        .filter((r) => (r.event === 'failed' || isSelfCheck(r)) && r.reason !== '')
         .map((r) => `${r.reason}:${r.count}`)
         .join(' ')
       const rejected = dayRows

@@ -1,4 +1,6 @@
 /// <reference path="./globals.d.ts" />
+import { Image, Platform } from 'react-native'
+import type { ResolveAssetSource } from './assets'
 import { createTorqCore } from './core/core'
 import { readInstallReport } from './core/installReport'
 import type { InstallReport } from './core/types'
@@ -11,6 +13,8 @@ const runtime = createRuntime({
   errorUtils: globalThis.ErrorUtils,
   hermes: globalThis.HermesInternal,
   dev: __DEV__,
+  // React Native's types leave out `addCustomSourceTransformer`, which the function has had since 0.43.
+  assets: { resolveAssetSource: Image.resolveAssetSource as unknown as ResolveAssetSource, platform: Platform.OS },
 })
 const core = createTorqCore(runtime)
 
