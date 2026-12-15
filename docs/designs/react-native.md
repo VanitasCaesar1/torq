@@ -217,10 +217,13 @@ Each item could change what the design does. Each names its fallback and the PR 
 
 *   **iOS scene at load:** whether the connecting scene is already in `connectedScenes` during
     `scene(_:willConnectTo:)`, and whether `applicationState` is `.background` there. Fallback: the load counts at
-    `willEnterForeground` (section 4). Settled by PR 11's iOS run, step 1.
+    `willEnterForeground` (section 4). **Settled by PR 11's iOS run (2026-12-13, simulator, iOS 26.5):** every cold
+    launch logged `scenes=1 sceneConnecting=true applicationState=background`, so the connecting scene is in
+    `connectedScenes` and the state is `.background`; the load counts at once through the scene check.
 *   **Error frames on Hermes v99:** whether a v99 VM prints `address at <file>:1:<offset>` frames for `-g0` bytecode,
-    as v96 does (error-reports.md). Fallback: RN failures are recorded without frames. Settled by PR 11's iOS run,
-    step 3.
+    as v96 does (error-reports.md). Fallback: RN failures are recorded without frames. **Settled by PR 11's iOS run
+    (2026-12-13):** it does (`at Screen (address at …/main.hbc:1:493666)`), and the server mapped the failure of step 3
+    to `App.tsx:27:54` and the rejection of step 5 to `App.tsx:8:66`.
 *   **Metro output across machines:** whether one checkout bundles to the same bytes on two machines. Fallback:
     `register`'s bundle parity check becomes a warning, and `limitations.mdx` says so (section 8). Checked with PR 8
     (2026-12-13) on one Mac only: the same checkout bundled at two paths gives the same bytes, and two Xcode builds
@@ -867,7 +870,11 @@ The types and behaviour are `nitro-ui-torq`'s, from the shared core. `react-nati
     `native.getBinary()`.
 *   `launchOptions()`: `hasHybridClass` and `hasImage` always true (RN manifests have empty `classes` and `images`);
     no `onAnnouncements`.
-*   `reloadNow()`: `native.reload()`.
+*   `reloadNow()`: `native.reload()`, once per runtime; errors after it skip React Native's handler. On iOS it first
+    sends `fetch('data:,')` and waits for it to settle (at most 1 s): React Native builds an instance's networking
+    handlers on the first request that instance handles, from its module registry, and when that first request is
+    handled after the reload has torn the registry down, the app aborts (`RCTAppSetupUtils.mm` puts a nil `BlobModule`
+    in an array). Found by PR 11's iOS run; see the note under PR 11.
 *   `errorFrames`: `true`. `bundleFile()`: `bundleFileOf(new Error().stack)`, the self-probe, as in NitroUI.
 *   `installErrorCapture`: `ErrorUtils.setGlobalHandler` wrapping the previous handler.
     *   `react-native-torq` installs the wrapper when its module loads, not when the provider mounts, so errors in a
@@ -2776,6 +2783,15 @@ Commit subject `E2E: React Native devices, CI jobs and the device proof`.
         an update that fails as it starts ends its process before the launch request's answer drops the sent events,
         so the next launch sends them again. That is the known double count of torq.md's risks, made routine for this
         failure on Android; it needs an owner decision (server deduplication by event id was declined for its cost).
+*   Notes from the iOS device proof (2026-12-13, simulator, not a phone; iOS 26.5, React Native 0.89.0, Release):
+    *   Steps 1, 2, 4 and 5 passed as written. Step 3 rolled the update back in place, then the app aborted 10 ms
+        later in `-[RCTNetworking prioritizedHandlers]`: React Native builds that list on the instance's first request,
+        with `[moduleRegistry moduleForName:"BlobModule"]` as one element, and the failing instance's first request
+        was handled after the reload had torn its registry down, so the element was nil. The update was still rolled
+        back and never offered again, but the abort sent its failure twice (2 downloaded, 2 failed from one device).
+        Any update that fetches at start and throws on its first render hits this, so `reloadNow` on iOS now waits for
+        one `data:` request first (section 6). With that, step 3 stays in the same process and returns to the `ok`
+        bundle, and the release shows 1 downloaded, 1 failed and one report.
 
 ### Verification Plan
 
