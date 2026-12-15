@@ -294,4 +294,30 @@ class LaunchGateTests {
     assertFalse(TorqRollback.reload(null, actions))
     assertEquals(listOf("log"), actions.calls)
   }
+
+  @Test
+  fun reloadAfterAnUnsavedFailureOrAHookMissIsNotARollback() {
+    val gate = TorqLaunchGateState()
+    gate.activityCreated("com.app.MainActivity", true)
+
+    // A hook_miss fails the update on the list and saves it, but JavaScript asks for no rollback: an app's own reload
+    // with no activity resumed is logged and skipped, not a kill.
+    val missed = store(directoryWithUnconfirmedUpdate())
+    missed.beginLaunch(gate.loadRequested())
+    assertTrue(missed.markHealthy("someone-else", "f"))
+    assertTrue(JSONObject(missed.stateJson()).getJSONArray("failed").toString().contains("u1"))
+    val missedActions = Actions(resumed = false)
+    TorqRollback.reload(missed, missedActions)
+    assertEquals(listOf("log"), missedActions.calls)
+
+    // A failure whose save failed is in the list in memory only: no rollback is on disk, so no kill.
+    val unsaved = store(directoryWithUnconfirmedUpdate())
+    unsaved.beginLaunch(gate.loadRequested())
+    failSaves = true
+    assertFalse(unsaved.reportFailure("js_error"))
+    failSaves = false
+    val unsavedActions = Actions(resumed = false)
+    TorqRollback.reload(unsaved, unsavedActions)
+    assertEquals(listOf("log"), unsavedActions.calls)
+  }
 }
