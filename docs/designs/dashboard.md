@@ -3352,9 +3352,7 @@ Each of these is checked in review:
 
 #### Performance
 
-*   **JavaScript.** The first screen loads at most 250 KB of gzipped JavaScript. The channel page is allowed 252 KB
-    for now: the release and experiment actions it holds, with their dialogs' load-failure handling, measured 250.2 KB.
-    Loading its rollback menu on demand brings it back under 250 KB.
+*   **JavaScript.** The first screen loads at most 250 KB of gzipped JavaScript.
     *   `scripts/budget.ts` reads `dist/.vite/manifest.json`. For each of `/sign-in`, `/` and `/r/:releaseId`, it adds
         the gzip (level 9) size of the entry chunk and every static import, recursively, without dynamic imports.
     *   Charts, Settings, the inbox and the quiet-screen fonts load on demand.
