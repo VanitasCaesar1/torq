@@ -94,6 +94,42 @@ final class VectorTests: XCTestCase {
     }
   }
 
+  /// The iOS fatal handler's decision (R10): the cases of `TorqFatal.respond()`, in the order it takes them.
+  func testFatalActionCases() {
+    func decide(
+      loaded: String? = "u1", failureSaved: String? = nil, counted: Bool = true, currentId: String? = "u1",
+      confirmed: Bool = false, loadFailureSeen: Bool = false
+    ) -> TorqFatalAction {
+      TorqFatalAction.decide(
+        loaded: loaded, failureSaved: failureSaved, counted: counted, currentId: currentId,
+        currentConfirmed: confirmed, loadFailureSeen: loadFailureSeen)
+    }
+    // Case 1: the failure was saved, so a reload is on its way.
+    XCTAssertEqual(decide(failureSaved: "u1"), .swallow)
+    XCTAssertEqual(decide(failureSaved: "u1", counted: false), .swallow)
+    XCTAssertEqual(decide(failureSaved: "u1", currentId: nil), .swallow)
+    // After a failed save the store has already moved `current` off `loaded` (to the previous bundle, or to nil), and
+    // failureSaved is nil. Nothing is rolled back again; the error is handed on. FailureSavedTests feeds `decide` from
+    // a real store for this state.
+    XCTAssertEqual(decide(failureSaved: nil, currentId: "u0", confirmed: true), .handOn, "after a failed save")
+    XCTAssertEqual(decide(failureSaved: nil, currentId: nil), .handOn, "after a failed save, no previous")
+    // A saved failure of another update (an earlier load) does not swallow this one.
+    XCTAssertEqual(decide(failureSaved: "u0"), .rollBack(reason: "js_error"))
+    // hook_miss never sets failureSaved, and it rolls `current` back to another bundle, so a later fatal error is
+    // handed on, not swallowed.
+    XCTAssertEqual(decide(failureSaved: nil, currentId: "u0"), .handOn, "after a hook_miss")
+    // Case 2: counted, loaded is the unconfirmed current.
+    XCTAssertEqual(decide(), .rollBack(reason: "js_error"))
+    XCTAssertEqual(decide(loadFailureSeen: true), .rollBack(reason: "load_error"))
+    // Case 3: everything else.
+    XCTAssertEqual(decide(loaded: nil, currentId: nil), .handOn, "embedded bundle")
+    XCTAssertEqual(decide(loaded: nil, failureSaved: "u1"), .handOn, "embedded bundle")
+    XCTAssertEqual(decide(counted: false), .handOn, "an uncounted load always hands on (R9)")
+    XCTAssertEqual(decide(currentId: "u2"), .handOn, "loaded is no longer current")
+    XCTAssertEqual(decide(currentId: nil), .handOn, "no current")
+    XCTAssertEqual(decide(confirmed: true), .handOn, "healthy: its window has passed")
+  }
+
   func testBinaryVectors() throws {
     let cases = try XCTUnwrap(readJSON(vectorsDirectory.appendingPathComponent("binary.json")) as? [[String: Any]])
     XCTAssertFalse(cases.isEmpty)
@@ -913,5 +949,113 @@ final class UnreadableStateTests: XCTestCase {
       JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("state.json"))) as? [String: Any])
     XCTAssertEqual(onDisk["failed"] as? [String], ["0193a5c0-0000-7000-8000-000000000009"])
     XCTAssertEqual((onDisk["events"] as? [Any])?.count, 0, "no failed event for the healthy release")
+  }
+}
+
+/// `failureSaved` says a failure reached `state.json`; `failed` is updated in memory before the save.
+final class FailureSavedTests: XCTestCase {
+  private let updateId = "0193a5c0-0000-7000-8000-000000000001"
+  private let frameworkId = String(repeating: "a", count: 64)
+
+  private func makeStore(_ directory: URL, failing: SaveSwitch) throws -> TorqStore {
+    let update = directory.appendingPathComponent("updates/\(updateId)/main.hbc")
+    try FileManager.default.createDirectory(at: update.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: update)
+    let state: [String: Any] = [
+      "v": 1, "installId": "install-1", "binaryKey": "1.0.0/1/100", "binaryFrameworkId": NSNull(),
+      "current": ["id": updateId, "frameworkId": frameworkId, "confirmed": false, "attempts": 0],
+      "previous": NSNull(), "pending": NSNull(), "failed": [], "rejected": [], "events": [], "lastActiveDay": NSNull(),
+    ]
+    try JSONSerialization.data(withJSONObject: state).write(to: directory.appendingPathComponent("state.json"))
+    return TorqStore(
+      environment: TorqEnvironment(
+        directory: directory,
+        config: TorqConfig(
+          server: "https://torq.example.workers.dev", appId: "my-app", channel: "production", platform: "ios",
+          binaryVersion: "1.0.0", publicKeys: []),
+        binaryKey: "1.0.0/1/100", embeddedBytecodeVersion: { 96 }, hasFont: { _ in false }, today: { "2026-12-03" },
+        newUUID: { UUID().uuidString.lowercased() }, nowMs: { 1_796_292_000_000 }, framework: "react-native",
+        writeState: { data, url in
+          if failing.failing { throw CocoaError(.fileWriteUnknown) }
+          try data.write(to: url, options: .atomic)
+        }))
+  }
+
+  private func withStore(failing: Bool, _ body: (TorqStore, SaveSwitch) throws -> Void) throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let save = SaveSwitch()
+    let store = try makeStore(directory, failing: save)
+    XCTAssertEqual(store.beginLaunch(), "updates/\(updateId)/main.hbc")
+    save.failing = failing
+    try body(store, save)
+  }
+
+  func testAFailedSaveLeavesTheFailureUnsaved() throws {
+    try withStore(failing: true) { store, _ in
+      XCTAssertFalse(store.reportFailure(reason: "js_error"))
+      XCTAssertTrue(store.state.failed.contains(updateId), "marked in memory")
+      XCTAssertNil(store.failureSaved)
+    }
+  }
+
+  func testASavedFailureIsRecorded() throws {
+    try withStore(failing: false) { store, _ in
+      XCTAssertTrue(store.reportFailure(reason: "js_error"))
+      XCTAssertEqual(store.failureSaved, updateId)
+    }
+  }
+
+  /// What `TorqFatal.respond()` asks of the decision, read from the store's real fields.
+  private func fatalAction(_ store: TorqStore, loadFailureSeen: Bool = false) -> TorqFatalAction {
+    TorqFatalAction.decide(store: store, loadFailureSeen: loadFailureSeen)
+  }
+
+  func testAFatalErrorBeforeAnyReportRollsBack() throws {
+    try withStore(failing: false) { store, _ in
+      XCTAssertEqual(fatalAction(store), .rollBack(reason: "js_error"))
+      XCTAssertEqual(fatalAction(store, loadFailureSeen: true), .rollBack(reason: "load_error"))
+    }
+  }
+
+  func testAFatalErrorAfterASavedFailureIsSwallowed() throws {
+    try withStore(failing: false) { store, _ in
+      XCTAssertTrue(store.reportFailure(reason: "js_error"))
+      XCTAssertEqual(fatalAction(store), .swallow)
+    }
+  }
+
+  func testAFatalErrorAfterAFailedSaveIsHandedOn() throws {
+    try withStore(failing: true) { store, _ in
+      XCTAssertFalse(store.reportFailure(reason: "js_error"))
+      XCTAssertNil(store.failureSaved)
+      XCTAssertNotEqual(store.state.current?.id, updateId, "current moved off the loaded update in memory")
+      XCTAssertEqual(fatalAction(store), .handOn)
+    }
+  }
+
+  func testAFatalErrorAfterAHookMissIsHandedOn() throws {
+    try withStore(failing: false) { store, _ in
+      XCTAssertTrue(store.markHealthy(ranUpdateId: "other", frameworkId: frameworkId))
+      XCTAssertNil(store.failureSaved)
+      XCTAssertEqual(fatalAction(store), .handOn)
+    }
+  }
+
+  func testALaterSuccessfulSaveDoesNotMakeAnUnsavedFailureSaved() throws {
+    try withStore(failing: true) { store, save in
+      XCTAssertFalse(store.reportFailure(reason: "js_error"))
+      save.failing = false
+      store.reportEvent("{\"event\":\"js_error\"}")
+      XCTAssertNil(store.failureSaved)
+    }
+  }
+
+  func testASavedHookMissDoesNotSetIt() throws {
+    try withStore(failing: false) { store, _ in
+      XCTAssertTrue(store.markHealthy(ranUpdateId: "other", frameworkId: frameworkId))
+      XCTAssertTrue(store.state.failed.contains(updateId), "rolled back")
+      XCTAssertNil(store.failureSaved, "no reload follows a hook miss")
+    }
   }
 }

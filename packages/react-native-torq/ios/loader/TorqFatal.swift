@@ -5,8 +5,9 @@ import React
 /// `RCTFatalException` (an `NSException`), and a bundle that fails to load reaches `RCTFatal` too. Torq's handler takes
 /// the first case that applies:
 ///
-/// 1. JavaScript already reported it: the loaded update is in `failed`. `reportFailure` rolled it back and a reload is
-///    on its way, so there is nothing more to do.
+/// 1. JavaScript already reported it and the failure was saved (`failureSaved`). The update is rolled back and a reload
+///    is on its way, so there is nothing more to do. A failure that is in `failed` in memory only, because the save
+///    failed, does not count: no reload is coming, so the error goes on to case 3.
 /// 2. The load is counted and the loaded update is the unconfirmed `current`, so its window has not passed: fail it
 ///    (`load_error` when React Native posted a load failure for this load, else `js_error`) and, once the failure is
 ///    saved, reload into the previous bundle on the next turn of the main queue. When the save fails a reload would
@@ -40,15 +41,18 @@ enum TorqFatal {
   /// Cases 1 and 2. True when Torq dealt with the error.
   private static func respond() -> Bool {
     Torq.onStore {
-      guard let store = Torq.store, let loaded = store.loaded else { return false }
-      if store.state.failed.contains(loaded) { return true }
-      guard store.counted, let current = store.state.current, current.id == loaded, !current.confirmed else {
-        return false
-      }
-      let reason = Torq.loadFailureSeen ? "load_error" : "js_error"
-      if store.reportFailure(reason: reason) {
-        Torq.reloadSoon(reason: "Torq rollback")
+      guard let store = Torq.store else { return false }
+      let action = TorqFatalAction.decide(store: store, loadFailureSeen: Torq.loadFailureSeen)
+      switch action {
+      case .swallow:
         return true
+      case .handOn:
+        return false
+      case .rollBack(let reason):
+        if store.reportFailure(reason: reason) {
+          Torq.reloadSoon(reason: "Torq rollback")
+          return true
+        }
       }
       Torq.note("rollback not saved; not reloading")
       return false
