@@ -34,6 +34,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 
 ### Fixed
 
+- SDK: in `react-native-torq`, the image resolver self-check runs once the update is healthy instead of at the first commit, so an app with thousands of registered images no longer blocks the JavaScript thread in its first frames. Not released yet (#183)
 - SDK: in `react-native-torq`, a `Torq.reload()` that Android cannot start (no activity of the app is resumed) no longer leaves the runtime stuck. Later JavaScript errors reach React Native's handler and your crash reporter again, `Torq.reload()` can be called again, and `Torq.applyUpdate()` returns `false`. `Torq.reload()` now returns a boolean in both SDKs (always `true` in NitroUI). Not released yet (#165)
 
 ### Internal
