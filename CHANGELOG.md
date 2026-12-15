@@ -20,6 +20,7 @@ What changed in each version of `torq-cli` and `nitro-ui-torq`. The format follo
 - CI runs once per push to a pull request instead of twice, and branches without a pull request no longer run it (#175)
 - CI's macOS job runs only when the native store, its tests or the protocol's test vectors change (#176)
 - CI's native Android build keeps its own Gradle cache, so it downloads less from Maven Central (#178)
+- `torq-protocol` gains the ramp types, the failure cap, the stall forecast and the sentences for guarded rollouts, with the placeholders that let the server, CLI and console build with them (#129)
 
 ## 0.4.1 - 2026-12-10
 

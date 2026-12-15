@@ -3,6 +3,7 @@
 import type { EndedExperiment, Framework, Release } from './api'
 import type { Platform } from './manifest'
 import type { CompareResult, ReleaseSummary, SplitReason } from './metrics'
+import type { Ramp, RampEndReason, RampReason } from './ramps'
 
 export type Role = 'viewer' | 'releaser' | 'owner'
 
@@ -17,6 +18,11 @@ export interface DashRelease extends Release {
   updatedAt: string | null
   /** A `downloaded` stats row exists: some device has run it, so it can no longer start an experiment. */
   everRun?: boolean
+  /**
+   * Its current ramp, or its last one, or null. Present on the reads that join `ramps` (the release list and one
+   * release), absent on answers that don't, such as the release `PATCH`.
+   */
+  ramp?: Ramp | null
 }
 
 /** The audit actions that mark a release's charts. */
@@ -35,7 +41,7 @@ export type EventAction = (typeof EVENT_ACTIONS)[number]
 export interface AuditEntry {
   id: number
   at: string
-  /** `user:<id>`, `admin-token`, `pat:<token id>`, `svc:<token id>` or `check:<kind>`. */
+  /** `user:<id>`, `admin-token`, `pat:<token id>`, `svc:<token id>`, `check:<kind>` or `guard` (the ramp check). */
   actor: string
   /** The member's name for a `user:` actor that still exists, and "Admin token" for the admin token. */
   actorName: string | null
@@ -464,7 +470,7 @@ export const CHECK_KINDS = [
 export type CheckKind = (typeof CHECK_KINDS)[number]
 
 /** What an item is about: a check, or (from PR 21) a feedback report. */
-export type ItemKind = CheckKind | 'feedback'
+export type ItemKind = CheckKind | 'feedback' | 'ramp_held' | 'ramp_waiting'
 export type ItemSeverity = 'alert' | 'reminder' | 'report'
 export type ItemState = 'open' | 'acknowledged' | 'resolved'
 export const ITEM_STATES: readonly ItemState[] = ['open', 'acknowledged', 'resolved']
@@ -683,6 +689,21 @@ export interface PlannedItem {
   title: string
 }
 
+/** A ramp change a dry run would make (guarded-rollouts.md, section 3). */
+export interface PlannedRamp {
+  appId: string
+  releaseId: string
+  label: number | null
+  platform: Platform
+  channel: string
+  change: 'advance' | 'done' | 'hold' | 'move' | 'end' | 'wait' | 'refresh'
+  fromPercent: number
+  /** Null when the change leaves the percent as it is. */
+  toPercent: number | null
+  reason: RampReason | null
+  endReason: RampEndReason | null
+}
+
 /** `POST /v1/dash/checks/run?dryRun=1`: what the next run would do. Nothing is written. */
 export interface ChecksDryRunResponse {
   dryRun: true
@@ -692,6 +713,8 @@ export interface ChecksDryRunResponse {
   resolved: PlannedItem[]
   /** Releases the failure-rate check would pause. */
   paused: { releaseId: string; appId: string; platform: Platform; channel: string; number: number | null }[]
+  /** The ramp changes the run would make. */
+  ramps: PlannedRamp[]
   /** Check items that would be sent to a target now: an alert that opens or reopens, or whose 24 hours are up. */
   send: PlannedItem[]
   /** Releases the run would not check, or not check for regressions. */

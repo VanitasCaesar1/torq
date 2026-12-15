@@ -207,6 +207,8 @@ function numbersOf(item: Item, names?: ReadonlyMap<string, string>): [string, Re
       ]
     }
     case 'feedback':
+    case 'ramp_held':
+    case 'ramp_waiting':
       return [since(t.opened), ...channel, project]
   }
 }
