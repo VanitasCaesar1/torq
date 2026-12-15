@@ -321,6 +321,7 @@ line. `--force` and `--dry-run` with `--check` are usage errors (1).
 | `platforms[].unlaunched` | array | `{ binaryVersion, channel, registeredAt, commit }` for each version of this id registered and not launched. |
 | `platforms[].frameworkId` | string | The bundle's framework id, 64 hex characters. |
 | `platforms[].firstSeen` | string or null | When a device first reported that id (the earliest across binary versions); null when none has. |
+| `platforms[].otherFrameworkIds` | array | `{ frameworkId, source, firstSeen, registeredAt, binaryVersions }` for each other framework id known for the app and platform, newest first; `[]` when none ([binary-registration.md](binary-registration.md), the reach report). |
 | `error` | object or null | `{ message }` when `result` is `error`, else null. The message is for people; scripts branch on `result`. |
 
 `ota: false` always means no device has reported the framework id and no build registered it; a script needs no other

@@ -1801,7 +1801,11 @@ an app set up before 0.2 has neither.
     cannot answer (no server or credential, a network or server error, an
     unreadable console, a failed build, a signed-answer problem, or a release
     older than a registered build no device has launched). 1 overrides 10.
-    `--json` prints one object with `result`, `platforms` and `error`.
+    `--json` prints one object with `result`, `platforms` and `error`. It and
+    `publish` and `doctor` also print the reach report: the other framework ids
+    known for the app and platform, newest first, at most five a platform, then
+    "and N more" (`otherFrameworkIds` in the JSON). It is a note, never an
+    error, and it covers every channel.
     `--rollout`, `--message` and `--critical` are ignored; `--force` and
     `--dry-run` with it are usage errors. Details in
     [labels-check-reports.md](labels-check-reports.md).
