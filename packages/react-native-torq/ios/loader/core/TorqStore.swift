@@ -246,6 +246,9 @@ final class TorqStore {
   private(set) var state: TorqState
   /// False until `beginLaunch()` has finished in this process.
   private(set) var launchRan = false
+  /// True when `state.json` exists but could not be read (the device is locked). The store then does nothing for this
+  /// process: it writes and deletes nothing, `beginLaunch()` answers nil, and the loaders treat it as Torq off.
+  private(set) var unavailable = false
   /// The id native loaded in this process; nil for the embedded bundle. Never written to disk.
   private(set) var loaded: String?
   /// Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`.
@@ -260,12 +263,21 @@ final class TorqStore {
       v: 1, installId: "", binaryKey: environment.binaryKey, binaryFrameworkId: nil, current: nil,
       previous: nil, pending: nil, failed: [], rejected: [], events: [], lastActiveDay: nil)
     state = fresh
-    if let data = try? Data(contentsOf: stateFile), let read = try? JSONDecoder().decode(TorqState.self, from: data),
-      read.v == 1
-    {
+    var bytes: Data?
+    if FileManager.default.fileExists(atPath: stateFile.path) {
+      do {
+        bytes = try Data(contentsOf: stateFile)
+      } catch {
+        // The file is there and cannot be read: the device may be locked (data protection). It says nothing about
+        // what the file holds, so touch nothing. This store is off for the process.
+        unavailable = true
+        return
+      }
+    }
+    if let bytes, let read = try? JSONDecoder().decode(TorqState.self, from: bytes), read.v == 1 {
       state = read
     } else {
-      // Missing, unreadable or unknown version: start over and drop any leftover updates.
+      // Missing, undecodable or unknown version: start over and drop any leftover updates.
       state = fresh
       state.installId = environment.newUUID()
       try? FileManager.default.removeItem(at: updatesDirectory)
@@ -289,6 +301,7 @@ final class TorqStore {
   /// Writes `state.json` and returns whether it was written.
   @discardableResult
   private func save() -> Bool {
+    if unavailable { return false }
     do {
       try FileManager.default.createDirectory(at: env.directory, withIntermediateDirectories: true)
       var directory = env.directory
@@ -309,6 +322,7 @@ final class TorqStore {
   /// A load that shows no screen passes `counted: false`: it is not an attempt until `countLaunch()`.
   func beginLaunch(counted: Bool = true) -> String? {
     self.counted = counted
+    if unavailable { return nil }
     if state.binaryKey != env.binaryKey {
       try? FileManager.default.removeItem(at: updatesDirectory)
       // The files were verified against an older binary's contents.
@@ -333,6 +347,7 @@ final class TorqStore {
     if let current = state.current, !current.confirmed, current.attempts >= 1 {
       markFailed(current.id, reason: "not_marked")
     }
+    dropMissingFiles()
     if let current = state.current, let known = state.binaryFrameworkId, known != current.frameworkId {
       markFailed(current.id, reason: "incompatible")
     }
@@ -382,6 +397,22 @@ final class TorqStore {
   private func queueEvent(_ type: String, updateId: String, reason: String? = nil) {
     state.events.append(TorqEvent(id: env.newUUID(), type: type, updateId: updateId, reason: reason, day: env.today()))
     if state.events.count > Self.maxEvents { state.events.removeFirst(state.events.count - Self.maxEvents) }
+  }
+
+  /// An update that has not run yet (attempts 0, or confirmed) and whose `main.hbc` is gone (a failed delete, a cleaned
+  /// cache) cannot run and did nothing wrong: fall back to the previous update, or to the embedded bundle, without a
+  /// `failed` event. One that already ran and never became healthy was failed by `not_marked` before this runs.
+  private func dropMissingFiles() {
+    func present(_ id: String) -> Bool {
+      FileManager.default.fileExists(atPath: fileURL(forRelative: Self.relativeFile(for: id)).path)
+    }
+    guard let current = state.current, !present(current.id) else { return }
+    if let previous = state.previous, present(previous.id) {
+      state.current = CurrentBundle(id: previous.id, frameworkId: previous.frameworkId, confirmed: true, attempts: 0)
+    } else {
+      state.current = nil
+    }
+    state.previous = nil
   }
 
   private func markFailed(_ id: String, reason: String) {

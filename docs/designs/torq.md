@@ -1177,8 +1177,20 @@ of the executable, seconds>`; on Android `versionCode + "/" +
 PackageInfo.lastUpdateTime`. Including the file time or install time catches a
 new binary that reuses a build number.
 
-A missing, unreadable or unknown-version `state.json` is replaced by a fresh
-state with a new `installId`, and the embedded bundle loads.
+A missing `state.json`, or one whose bytes do not decode or whose version is unknown, is replaced by a fresh
+state with a new `installId`, `updates/` is deleted, and the embedded bundle loads.
+
+Amended by the locked-device fix: a `state.json` that exists but cannot be read (iOS data protection before the first
+unlock) says nothing about what it holds, so the store replaces nothing and deletes nothing. The store is off for that
+process: `beginLaunch()` returns null, `save()` writes nothing, and the loaders treat it as Torq off, so the embedded
+bundle runs and the JavaScript calls answer as they do when Torq is off. The loaders do not look at
+`isProtectedDataAvailable`: `state.json` has the default protection class, which stays readable after the first unlock,
+so a background launch while the device is locked again still reads it and runs Torq as usual (R9 applies). Only a read
+that fails turns the store off. The React Native loader builds the store again on a later `bundleURL()` call (a reload
+after the unlock); NitroUI's loader holds its store for the process. Android: app storage is unavailable until the first
+unlock, and Torq's process does not start in direct boot unless the host app declares `android:directBootAware`. The
+library does not control that; Kotlin keeps one reset path, and a directBootAware host is an open item (a guard with
+`UserManager.isUserUnlocked` would give Android the same rule).
 
 #### `beginLaunch()`: once per load, before any JavaScript
 
@@ -1199,10 +1211,16 @@ temporary downloads.
     `pending`.
 3.  If `current` is unconfirmed and `attempts >= 1`: the last launch of this
     update was not healthy. Apply **mark failed** with reason `not_marked`.
-4.  If `current` is set and `binaryFrameworkId` is known and differs from
+4.  If `current`'s `updates/<id>/main.hbc` does not exist (a failed delete, a cleaned folder): the update cannot run.
+    After step 3 it has not run on this device (attempts 0, or confirmed), so it did nothing wrong. Set `current` to
+    `previous` (confirmed, `attempts = 0`) when its file exists, else to null, and `previous` to null. Queue no
+    `failed` event and leave `failed` alone, so the server is not told a healthy release failed. Never-retry is intact:
+    it covers updates that ran and failed on this device, and step 3 has already failed those. The server's next answer
+    offers the release again and the device downloads it afresh.
+5.  If `current` is set and `binaryFrameworkId` is known and differs from
     `current.frameworkId`: apply **mark failed** with reason `incompatible`.
-5.  If `current` is unconfirmed: `attempts += 1`.
-6.  Set the in-memory `loaded` to `current.id` or null and `launchRan` to true,
+6.  If `current` is unconfirmed: `attempts += 1`.
+7.  Set the in-memory `loaded` to `current.id` or null and `launchRan` to true,
     save, and return the file to load: `updates/<current.id>/main.hbc`, or the
     embedded bundle.
 

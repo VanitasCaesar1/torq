@@ -99,6 +99,8 @@ The call sets `NitroUIAppDelegate.devLoader`, a public NitroUI protocol meant fo
 
 Torq counts a launch attempt in `beginLaunch()`, before any JavaScript runs. If your app has background modes (silent push, `BGTaskScheduler`, background `URLSession`), iOS can start it in the background. No scene connects, so nothing mounts and the 5 second health check never runs. If iOS then kills the suspended process, the next launch counts as a second attempt and a good update is rolled back with reason `not_marked`. Torq accepts this: one failed launch is preferred to a crash loop, and an update that crashes before any scene connects must still roll back. If you see `not_marked` after you add background modes, this is the likely cause. NitroUI's own template has no background modes.
 
+A background launch before the device's first unlock after a restart cannot read Torq's saved state. Torq then stays off for that process: the embedded bundle runs, nothing is deleted, and no update check runs. In a React Native app a later reload, after the unlock, starts Torq again; in a NitroUI app the next launch does. Launches after the first unlock work as described above, including when the device has locked again.
+
 ## Android: extend TorqActivity
 
 ```kotlin

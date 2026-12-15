@@ -689,7 +689,10 @@ generated Swift header).
     (end of section 5), with `framework: "react-native"`, `embeddedBytecodeVersion` from `main.jsbundle`, `hasFont`
     false. Install the fatal
     handlers (R10), observe `RCTTriggerReloadCommandNotification`, `RCTJavaScriptDidFailToLoadNotification` and
-    `UIScene.willEnterForegroundNotification`.
+    `UIScene.willEnterForegroundNotification`. If `state.json` exists and cannot be read (a launch before the first
+    unlock), the store is off for this call: return nil, delete nothing, install nothing, and build the store again on
+    the next call (a reload after the unlock). Do not look at `isProtectedDataAvailable`: a background launch while the
+    device is locked again still reads `state.json` and is handled by R9.
 2.  If this call starts a load (the first call of the process, or the first after a reload command was posted), run
     `beginLaunch(counted:)` with `TorqLaunchRule`'s iOS answer: counted when `UIApplication.shared.connectedScenes` is
     not empty or `applicationState` is not `.background`. If not counted, `countLaunch()` runs at the first

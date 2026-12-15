@@ -159,6 +159,17 @@ final class VectorTests: XCTestCase {
       } else if let raw = stateFile["raw"] as? String {
         try Data(raw.utf8).write(to: stateURL)
       }
+      // An update the state names has its file, unless the case lists it in `omitFiles` or expects it missing.
+      let omitted =
+        (vector["omitFiles"] as? [String] ?? []) + ((vector["expected"] as? [String: Any])?["missingFiles"] as? [String] ?? [])
+      let named = stateFile["json"] as? [String: Any]
+      for slot in ["current", "previous", "pending"] {
+        guard let id = (named?[slot] as? [String: Any])?["id"] as? String, !omitted.contains(id) else { continue }
+        let url = directory.appendingPathComponent("updates/\(id)/main.hbc")
+        if FileManager.default.fileExists(atPath: url.path) { continue }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+      }
     }
 
     // A case's `config` is merged over the defaults.
@@ -653,6 +664,9 @@ final class AssetStoreTests: XCTestCase {
         "previous": NSNull(), "pending": NSNull(), "failed": [], "rejected": [], "events": [], "lastActiveDay": NSNull(),
       ]
       try JSONSerialization.data(withJSONObject: state).write(to: directory.appendingPathComponent("state.json"))
+      let update = directory.appendingPathComponent("updates/\(updateId)/main.hbc")
+      try FileManager.default.createDirectory(at: update.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data("x".utf8).write(to: update)
     }
     var environment = TorqEnvironment(
       directory: directory,
@@ -787,5 +801,117 @@ final class AssetStoreTests: XCTestCase {
     XCTAssertEqual(names[0], names[1])
     XCTAssertEqual(names[2], names[3])
     XCTAssertNotEqual(names[0], names[2])
+  }
+}
+
+/// A `state.json` that exists but cannot be read (a locked device) leaves the store off and the files alone.
+final class UnreadableStateTests: XCTestCase {
+  private let updateId = "0193a5c0-0000-7000-8000-000000000001"
+
+  private func makeStore(_ directory: URL) -> TorqStore {
+    TorqStore(
+      environment: TorqEnvironment(
+        directory: directory,
+        config: TorqConfig(
+          server: "https://torq.example.workers.dev", appId: "my-app", channel: "production", platform: "ios",
+          binaryVersion: "1.0.0", publicKeys: []),
+        binaryKey: "1.0.0/1/100", embeddedBytecodeVersion: { 96 }, hasFont: { _ in false }, today: { "2026-12-03" },
+        newUUID: { UUID().uuidString.lowercased() }, nowMs: { 1_796_292_000_000 }, framework: "react-native"))
+  }
+
+  private func directoryWithUpdate() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    let update = directory.appendingPathComponent("updates/\(updateId)/main.hbc")
+    try FileManager.default.createDirectory(at: update.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: update)
+    return directory
+  }
+
+  private func writeState(_ directory: URL, current: Bool = true) throws {
+    let state: [String: Any] = [
+      "v": 1, "installId": "install-1", "binaryKey": "1.0.0/1/100", "binaryFrameworkId": NSNull(),
+      "current": current
+        ? ["id": updateId, "frameworkId": String(repeating: "a", count: 64), "confirmed": true, "attempts": 0]
+        : NSNull(),
+      "previous": NSNull(), "pending": NSNull(), "failed": ["0193a5c0-0000-7000-8000-000000000009"], "rejected": [],
+      "events": [], "lastActiveDay": NSNull(),
+    ]
+    try JSONSerialization.data(withJSONObject: state).write(to: directory.appendingPathComponent("state.json"))
+  }
+
+  func testAnExistingFileThatCannotBeReadKeepsTheUpdatesAndTheStore() throws {
+    let directory = try directoryWithUpdate()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try writeState(directory)
+    let stateFile = directory.appendingPathComponent("state.json")
+    let before = try Data(contentsOf: stateFile)
+    // The file is there but not readable, as under data protection before the first unlock.
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: stateFile.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: stateFile.path) }
+    try XCTSkipIf(FileManager.default.isReadableFile(atPath: stateFile.path), "this user can read a 000 file")
+
+    let store = makeStore(directory)
+    XCTAssertTrue(store.unavailable)
+    XCTAssertNil(store.beginLaunch())
+    XCTAssertFalse(store.launchRan)
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: directory.appendingPathComponent("updates/\(updateId)/main.hbc").path))
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: stateFile.path)
+    XCTAssertEqual(try Data(contentsOf: stateFile), before)
+  }
+
+  func testAStateFileThatIsNotAFileKeepsTheUpdates() throws {
+    let directory = try directoryWithUpdate()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    // A directory in the place of state.json exists and cannot be read as data, with no permission trick.
+    try FileManager.default.createDirectory(
+      at: directory.appendingPathComponent("state.json"), withIntermediateDirectories: true)
+    let store = makeStore(directory)
+    XCTAssertTrue(store.unavailable)
+    XCTAssertNil(store.beginLaunch())
+    XCTAssertFalse(store.markHealthy(ranUpdateId: nil, frameworkId: String(repeating: "a", count: 64)))
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: directory.appendingPathComponent("updates/\(updateId)/main.hbc").path))
+    var isDirectory: ObjCBool = false
+    XCTAssertTrue(
+      FileManager.default.fileExists(
+        atPath: directory.appendingPathComponent("state.json").path, isDirectory: &isDirectory))
+    XCTAssertTrue(isDirectory.boolValue, "nothing was written over it")
+  }
+
+  func testAMissingFileResetsAndDeletesTheUpdates() throws {
+    let directory = try directoryWithUpdate()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = makeStore(directory)
+    XCTAssertFalse(store.unavailable)
+    XCTAssertNil(store.beginLaunch())
+    XCTAssertTrue(store.launchRan)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("updates").path))
+  }
+
+  func testBytesThatDoNotDecodeResetAndDeleteTheUpdates() throws {
+    let directory = try directoryWithUpdate()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try Data("{not json".utf8).write(to: directory.appendingPathComponent("state.json"))
+    let store = makeStore(directory)
+    XCTAssertFalse(store.unavailable)
+    XCTAssertNil(store.beginLaunch())
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("updates").path))
+  }
+
+  func testACurrentUpdateWithNoFileFallsBackAndIsNotFailed() throws {
+    let directory = try directoryWithUpdate()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try writeState(directory)
+    try FileManager.default.removeItem(at: directory.appendingPathComponent("updates/\(updateId)/main.hbc"))
+    let store = makeStore(directory)
+    XCTAssertNil(store.beginLaunch())
+    XCTAssertNil(store.loaded)
+    let state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(store.stateJson().utf8)) as? [String: Any])
+    XCTAssertNil(state["current"] as? [String: Any])
+    let onDisk = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("state.json"))) as? [String: Any])
+    XCTAssertEqual(onDisk["failed"] as? [String], ["0193a5c0-0000-7000-8000-000000000009"])
+    XCTAssertEqual((onDisk["events"] as? [Any])?.count, 0, "no failed event for the healthy release")
   }
 }
