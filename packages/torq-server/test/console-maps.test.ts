@@ -2,7 +2,7 @@ import { sha256Hex, type ReleaseResponse } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
 import { adminHeaders, consoleCall } from './console-helpers'
 import { call, freshApp, publish, uuidv7 } from './helpers'
-import { env } from './target'
+import { env, listKeys } from './target'
 import { auditFor, seedToken, type SeededToken } from './token-helpers'
 
 const MiB = 1024 * 1024
@@ -101,8 +101,33 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     expect(second.status).toBe(409)
     expect(((await second.json()) as { error: string }).error).toBe('conflict')
     expect(await rowFor(id)).toMatchObject({ sha256: await sha256Hex(first) })
-    const stored = await env.BUNDLES.get(`maps/${id}`)
+    const stored = await env.BUNDLES.get(`maps/${id}/${await sha256Hex(first)}`)
     expect(new Uint8Array((await stored?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(first)
+    expect(await auditFor('release.source_map', id)).toHaveLength(1)
+  })
+
+  it('two uploads that run together without replace=1 leave one map, one audit row and one 409', async () => {
+    const id = uuidv7()
+    const first = mapBytes(20)
+    const second = mapBytes(21)
+    const statuses = (await Promise.all([putMap(id, first), putMap(id, second)])).map((response) => response.status)
+    expect(statuses.sort()).toEqual([200, 409])
+    const row = await rowFor(id)
+    const winner = row?.sha256 === (await sha256Hex(first)) ? first : second
+    expect(row).toMatchObject({ sha256: await sha256Hex(winner) })
+    expect(await auditFor('release.source_map', id)).toHaveLength(1)
+    await publish({ appId: freshApp(), id })
+    expect(new Uint8Array(await (await getMap(id)).arrayBuffer())).toEqual(winner)
+  })
+
+  it('an upload of the stored bytes, alone or together with the first, answers 200 and adds no audit row', async () => {
+    const id = uuidv7()
+    const bytes = mapBytes(30)
+    const together = (await Promise.all([putMap(id, bytes), putMap(id, bytes)])).map((response) => response.status)
+    expect(together).toEqual([200, 200])
+    const again = await putMap(id, bytes)
+    expect(again.status).toBe(200)
+    expect(((await again.json()) as { sourceMap: { sha256: string } }).sourceMap.sha256).toBe(await sha256Hex(bytes))
     expect(await auditFor('release.source_map', id)).toHaveLength(1)
   })
 
@@ -114,7 +139,7 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     const response = await putMap(id, second, { replace: true })
     expect(response.status).toBe(200)
     expect(await rowFor(id)).toMatchObject({ sha256: await sha256Hex(second), bytes: 80 })
-    const stored = await env.BUNDLES.get(`maps/${id}`)
+    const stored = await env.BUNDLES.get(`maps/${id}/${await sha256Hex(second)}`)
     expect(new Uint8Array((await stored?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(second)
     const rows = await auditFor('release.source_map', id)
     expect(rows.map((row) => row.detail)).toEqual([
@@ -130,7 +155,7 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     expect(response.status).toBe(400)
     expect(((await response.json()) as { error: string }).error).toBe('hash_mismatch')
     expect(await rowFor(id)).toBeNull()
-    expect(await env.BUNDLES.head(`maps/${id}`)).toBeNull()
+    expect(await listKeys(`maps/${id}/`)).toEqual([])
     expect(await auditFor('release.source_map', id)).toEqual([])
   })
 
@@ -169,7 +194,7 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     expect(response.status).toBe(413)
     expect(((await response.json()) as { error: string }).error).toBe('payload_too_large')
     expect(await rowFor(id)).toBeNull()
-    expect(await env.BUNDLES.head(`maps/${id}`)).toBeNull()
+    expect(await listKeys(`maps/${id}/`)).toEqual([])
 
     const largest = new Uint8Array(25 * MiB).map((_, i) => i % 251)
     expect((await putMap(id, largest)).status).toBe(200)
@@ -186,7 +211,7 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     })
     expect(response.status).toBe(413)
     expect(await rowFor(id)).toBeNull()
-    expect(await env.BUNDLES.head(`maps/${id}`)).toBeNull()
+    expect(await listKeys(`maps/${id}/`)).toEqual([])
   })
 
   it('a viewer token reads and gets 403 on upload; a releaser service token uploads', async () => {
@@ -218,6 +243,7 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
   it('the device Worker does not serve a map key: GET /v1/bundles/<map key> gives 404', async () => {
     const id = uuidv7()
     await putMap(id, mapBytes(11))
+    expect((await call(`/v1/bundles/maps/${id}/${await sha256Hex(mapBytes(11))}`)).status).toBe(404)
     expect((await call(`/v1/bundles/maps/${id}`)).status).toBe(404)
     expect((await call(`/v1/bundles/${id}`)).status).toBe(404)
   })

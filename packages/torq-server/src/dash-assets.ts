@@ -18,7 +18,7 @@ import { readObject } from './dash-team'
 import { HttpError, badRequest, json } from './http'
 import { actorOf } from './permissions'
 import { AUDIT_INSERT } from './releases'
-import { HashMismatchError, readUploadBody, streamUploadBody } from './upload'
+import { isHashMismatch, readUploadBody, streamUploadBody } from './upload'
 
 const HEX64 = /^[0-9a-f]{64}$/
 
@@ -31,14 +31,6 @@ async function missingOf(db: D1Database, hashes: string[]): Promise<string[]> {
     .all<{ sha256: string }>()
   const stored = new Set(results.map((row) => row.sha256))
   return hashes.filter((hash) => !stored.has(hash))
-}
-
-/** R2 refuses a body whose SHA-256 differs with error 10037 ("BadDigest"); the folder adapter throws its own class. */
-function isHashMismatch(error: unknown): boolean {
-  return (
-    error instanceof HashMismatchError ||
-    (error instanceof Error && (/\(10037\)/.test(error.message) || /checksum|digest/i.test(error.message)))
-  )
 }
 
 /**

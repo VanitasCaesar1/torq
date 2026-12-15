@@ -125,11 +125,7 @@ export async function createRelease(env: Env, request: Request, actor: string): 
     if (running) throw publishRefused(running)
   }
 
-  let storedHere = false
-  if (!(await env.BUNDLES.head(manifest.bundle.sha256))) {
-    await env.BUNDLES.put(manifest.bundle.sha256, bytes)
-    storedHere = true
-  }
+  if (!(await env.BUNDLES.head(manifest.bundle.sha256))) await env.BUNDLES.put(manifest.bundle.sha256, bytes)
   const createdAt = new Date().toISOString()
   let results: D1Result[]
   try {
@@ -179,13 +175,8 @@ export async function createRelease(env: Env, request: Request, actor: string): 
     throw error
   }
   if (results[0]?.meta.changes === 0) {
-    // A Start committed since the read. Delete the bundle this request stored, unless a release uses it.
-    if (storedHere) {
-      const used = await env.DB.prepare('SELECT 1 AS found FROM releases WHERE bundle_sha256 = ? LIMIT 1')
-        .bind(manifest.bundle.sha256)
-        .first()
-      if (!used) await env.BUNDLES.delete(manifest.bundle.sha256)
-    }
+    // A Start committed since the read. The bundle this request stored stays, even with no release using it yet:
+    // another publish of the same bytes may have skipped its own put and be about to commit. An orphan costs little.
     const running = await runningExperimentOn(env.DB, channel, manifest.frameworkId)
     if (running) throw publishRefused(running)
     throw new HttpError('conflict', 'the release was not stored; try again')
@@ -357,22 +348,24 @@ export async function putServerStatement(
   const nowSeconds = Math.floor(Date.now() / 1000)
   if (parsed.seq > nowSeconds + MAX_SEQ_AHEAD_S) throw badRequest('statement seq is more than a day ahead')
 
-  const stored = await env.DB.prepare('SELECT seq, statement FROM server_statements WHERE app_id = ?')
-    .bind(appId)
-    .first<{ seq: number; statement: string }>()
-  if (stored && (parsed.seq < stored.seq || (parsed.seq === stored.seq && text !== stored.statement))) {
-    throw new HttpError('conflict', 'statement seq is lower than the stored one, or equal with different text')
-  }
   const at = new Date().toISOString()
-  await env.DB.batch([
+  // The seq rule is in the write: two uploads that run together can not leave the lower one stored, because a device
+  // that saw the higher seq would then reject every answer. The audit row is written only when the statement was.
+  const results = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
        ON CONFLICT (app_id) DO UPDATE SET seq = excluded.seq, key_id = excluded.key_id, statement = excluded.statement,
-         signature = excluded.signature, uploaded_at = excluded.uploaded_at`,
+         signature = excluded.signature, uploaded_at = excluded.uploaded_at
+       WHERE excluded.seq > server_statements.seq
+         OR (excluded.seq = server_statements.seq AND excluded.statement = server_statements.statement)`,
     ).bind(appId, parsed.seq, keyId, text, signature, at),
     env.DB.prepare(
-      `INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, 'server_statement.upload', ?, json_object('seq', ?, 'keyId', ?))`,
+      `INSERT INTO audit (at, actor, action, target, detail)
+       SELECT ?, ?, 'server_statement.upload', ?, json_object('seq', ?, 'keyId', ?) WHERE changes() = 1`,
     ).bind(at, actor, appId, parsed.seq, keyId),
   ])
+  if (results[0]?.meta.changes === 0) {
+    throw new HttpError('conflict', 'statement seq is lower than the stored one, or equal with different text')
+  }
   return json({ appId, seq: parsed.seq, keyId })
 }

@@ -831,7 +831,7 @@ because the column cannot be NULL.
 
 `0015` adds `source_maps` and nothing else (error-reports.md, "D1 schema"): `release_id` (TEXT, the primary key),
 `sha256` and `bytes` (of the stored gzip map), `uploaded_at` and `uploaded_by`. The map is the R2 object
-`maps/<release id>`, which only the console Worker reads. The table has no foreign key to `releases`, because
+`maps/<release id>/<sha256>`, which only the console Worker reads. The table has no foreign key to `releases`, because
 `torq publish` uploads a map before it creates its release, and neither the device Worker nor a 0.4 console Worker
 reads it, so both keep serving while `torq deploy` applies it.
 

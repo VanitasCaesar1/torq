@@ -355,7 +355,7 @@ Two ordinary writes get guards too, so that no release can go live in front of t
     so a refused publish stores nothing. The insert itself becomes `INSERT … SELECT … WHERE NOT EXISTS (SELECT 1 FROM
     experiments WHERE app_id = ? AND platform = ? AND channel = ? AND framework_id = ? AND state = 'running')`, unless
     the release is stopped. When a Start commits between the read and the insert, the insert writes nothing; the route
-    deletes the bundle it stored and answers `experiment_running`, not the `release missing after insert` error.
+    keeps the bundle it stored (another publish of the same bytes may have skipped its own put) and answers `experiment_running`, not the `release missing after insert` error.
 *   **Making a release live.** `changeRelease` with `enabled: true` (`torq rollout --resume`, the console's Resume)
     adds to its `WHERE`: no running experiment on the release's framework id has an arm with a lower `seq` than this
     release, unless this release is one of its arms. A refusal answers `experiment_running`. `rollback --to` is

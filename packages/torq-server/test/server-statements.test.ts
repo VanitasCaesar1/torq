@@ -108,6 +108,20 @@ describe('PUT /v1/admin/server-statements/:appId', () => {
     })
   })
 
+  it('uploads that run together never leave the lower seq stored, and only the stored one is audited', async () => {
+    const { app, a, release, keys } = await setup()
+    await withKeys({ ...keys, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
+      const high = await certify(app, a, release, { seq: 5200 })
+      const low = await certify(app, a, release, { seq: 5100 })
+      const statuses = (
+        await Promise.all([putStatement(app, high.text, high.signature), putStatement(app, low.text, low.signature)])
+      ).map((response) => response.status)
+      expect(statuses).toEqual([200, 409])
+      expect((await stored(app))?.seq).toBe(5200)
+      expect((await audit(app)).map((row) => row.detail)).toEqual([{ seq: 5200, keyId: a.keyId }])
+    })
+  })
+
   it('refuses a seq more than a day ahead of the server clock, and takes one just inside it', async () => {
     const { app, a, release, keys } = await setup()
     await withKeys({ ...keys, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {

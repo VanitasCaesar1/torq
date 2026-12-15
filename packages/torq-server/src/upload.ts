@@ -11,6 +11,11 @@ export class HashMismatchError extends Error {
   }
 }
 
+/** R2 refuses a body whose SHA-256 differs with error 10037 ("BadDigest"); the folder adapter throws its own class. */
+export function isHashMismatch(error: unknown): boolean {
+  return error instanceof HashMismatchError || (error instanceof Error && /\(10037\)/.test(error.message))
+}
+
 const tooLarge = (message: string): HttpError => new HttpError('payload_too_large', message)
 
 /** The declared length. `ERROR_CODES` has no 411 code, so a missing one is a 400. */
