@@ -20,9 +20,49 @@ private func normalized(_ value: Any) -> Any {
   return value
 }
 
-/// The paths the fake server was asked for, in order.
+/// The paths the fake server was asked for, in order, and how many requests were open at once. Downloads run on four
+/// threads, so every change is under a lock.
 private final class RequestLog {
-  var paths: [String] = []
+  private let lock = NSLock()
+  private var served: [String: Any]
+  private var recorded: [String] = []
+  private var open = 0
+  private var most = 0
+
+  init(served: [String: Any]) { self.served = served }
+
+  var mostOpen: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return most
+  }
+
+  var paths: [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return recorded
+  }
+
+  /// Records a request, and answers the response to give: the next one of a list, or the one.
+  func begin(_ path: String) -> Any? {
+    lock.lock()
+    defer { lock.unlock() }
+    recorded.append(path)
+    open += 1
+    most = max(most, open)
+    var response = served[path]
+    if let turns = response as? [[String: Any]], let first = turns.first {
+      served[path] = Array(turns.dropFirst())
+      response = first
+    }
+    return response
+  }
+
+  func end() {
+    lock.lock()
+    open -= 1
+    lock.unlock()
+  }
 }
 
 /// Makes `writeState` throw while a step runs with `saveFails`.
@@ -35,6 +75,7 @@ final class VectorTests: XCTestCase {
   func testOperationVectors() throws { try run("operations") }
   func testStageUpdateVectors() throws { try run("stage-update") }
   func testAssetFetchVectors() throws { try run("asset-fetch") }
+  func testCleanupVectors() throws { try run("cleanup") }
   func testAnnouncementVectors() throws { try run("announcements") }
   func testFeedbackVectors() throws { try run("feedback") }
   func testInstallReportVectors() throws { try run("install-report") }
@@ -97,10 +138,14 @@ final class VectorTests: XCTestCase {
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data(text.utf8).write(to: url)
     }
+    // Every asset store file is modified at `nowMs` unless the case says how much earlier.
+    let nowMs = Int64((vector["nowMs"] as? NSNumber ?? defaults["nowMs"] as! NSNumber).int64Value)
+    let ages = vector["assetAges"] as? [String: NSNumber] ?? [:]
     for (name, base64) in vector["assetFiles"] as? [String: String] ?? [:] {
       let url = directory.appendingPathComponent("assets/\(name)")
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try XCTUnwrap(Data(base64Encoded: base64)).write(to: url)
+      TorqAssets.setModificationTime(url, nowMs - (ages[name]?.int64Value ?? 0))
     }
     for (path, text) in vector["feedbackFiles"] as? [String: String] ?? [:] {
       let url = directory.appendingPathComponent(path)
@@ -129,11 +174,13 @@ final class VectorTests: XCTestCase {
     let embeddedVersion = UInt32(defaults["embeddedBytecodeVersion"] as! Int)
     var counter = 0
     let failSaves = SaveSwitch()
-    let nowMs = Int64((vector["nowMs"] as? NSNumber ?? defaults["nowMs"] as! NSNumber).int64Value)
+    // The generated files for the update store set `freeBytes` in their defaults; the others never ask for it.
+    let freeBytes = (vector["freeBytes"] as? NSNumber ?? defaults["freeBytes"] as? NSNumber)?.int64Value ?? Int64.max
+    let delays = vector["delays"] as? [String: NSNumber] ?? [:]
+    let delayAll = (vector["delayAll"] as? NSNumber)?.doubleValue ?? 0
     // The binary's held files, and the fake server: a path maps to a response, or to responses used in turn.
     let held = vector["binaryHeld"] as? [String: String] ?? [:]
-    var served = vector["server"] as? [String: Any] ?? [:]
-    let requests = RequestLog()
+    let requests = RequestLog(served: vector["server"] as? [String: Any] ?? [:])
     var environment = TorqEnvironment(
       directory: directory, config: config,
       binaryKey: (vector["binaryKey"] as? String) ?? (defaults["binaryKey"] as! String),
@@ -151,17 +198,20 @@ final class VectorTests: XCTestCase {
         try data.write(to: url, options: .atomic)
       })
     environment.binaryHas = { key, sha256 in held[key] == sha256 }
+    environment.freeBytes = { freeBytes }
     environment.fetchObject = { url in
-      requests.paths.append(url.path)
-      var response = served[url.path]
-      if let turns = response as? [[String: Any]], let first = turns.first {
-        served[url.path] = Array(turns.dropFirst())
-        response = first
-      }
+      let response = requests.begin(url.path)
+      // The server takes its time when the case says so, with the request still open.
+      let delay = delays[url.path]?.doubleValue ?? delayAll
+      if delay > 0 { Thread.sleep(forTimeInterval: delay / 1000) }
       guard let response = response as? [String: Any] else {
+        requests.end()
         return TorqFetched(status: 404, next: { nil }, close: {})
       }
-      if response["network"] as? Bool == true { throw URLError(.notConnectedToInternet) }
+      if response["network"] as? Bool == true {
+        requests.end()
+        throw URLError(.notConnectedToInternet)
+      }
       var data = Data(base64Encoded: response["bodyBase64"] as? String ?? "") ?? Data()
       // The body arrives in two pieces, as a real one does.
       return TorqFetched(
@@ -172,7 +222,7 @@ final class VectorTests: XCTestCase {
           data = data.dropFirst(piece.count)
           return Data(piece)
         },
-        close: {})
+        close: { requests.end() })
     }
     var store = TorqStore(environment: environment)
 
@@ -232,6 +282,16 @@ final class VectorTests: XCTestCase {
     }
     if let paths = expected["requests"] as? [String] {
       XCTAssertEqual(requests.paths, paths, "\(name): requests")
+    }
+    if let paths = expected["requestsAnyOrder"] as? [String] {
+      XCTAssertEqual(requests.paths.sorted(), paths.sorted(), "\(name): requests, in any order")
+    }
+    if let most = expected["maxInFlight"] as? NSNumber {
+      XCTAssertEqual(requests.mostOpen, most.intValue, "\(name): most requests open at once")
+    }
+    for (assetName, modified) in expected["assetMtimes"] as? [String: NSNumber] ?? [:] {
+      let date = (try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent("assets/\(assetName)").path))?[.modificationDate] as? Date
+      XCTAssertEqual(date.map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) }, modified.int64Value, "\(name): \(assetName) modification time")
     }
     for (id, record) in expected["placements"] as? [String: Any] ?? [:] {
       let url = directory.appendingPathComponent("updates/\(id)/.torq-assets.json")
@@ -336,6 +396,16 @@ final class VectorTests: XCTestCase {
         frameworkId: step["frameworkId"] as! String)
     case "removeAsset":
       try? FileManager.default.removeItem(at: store.assetsDirectory.appendingPathComponent(step["name"] as! String))
+    case "ageAsset":
+      // Sets the file's time to `ageMs` before now (the case's `nowMs`).
+      TorqAssets.setModificationTime(
+        store.assetsDirectory.appendingPathComponent(step["name"] as! String),
+        store.env.nowMs() - (step["ageMs"] as! NSNumber).int64Value)
+    case "writeAsset":
+      try! FileManager.default.createDirectory(at: store.assetsDirectory, withIntermediateDirectories: true)
+      try! Data(base64Encoded: step["base64"] as! String)!.write(to: store.assetsDirectory.appendingPathComponent(step["name"] as! String))
+    case "readAssetFile":
+      return store.readAssetFile(step["key"] as! String).map { String(decoding: $0, as: UTF8.self) }
     default:
       XCTFail("unknown op \(step["op"]!)")
     }
@@ -630,6 +700,61 @@ final class AssetStoreTests: XCTestCase {
     // A record that cannot be read is no placement.
     try Data("not json".utf8).write(to: folder.appendingPathComponent(".torq-assets.json"))
     XCTAssertEqual(store.loadedAssets(), "")
+  }
+
+  /// A download whose bytes do not match its hash never reaches its final name, and a good one reaches it only after the
+  /// check: the destination does not exist while the body is still being read.
+  func testAWrongHashNeverReachesTheFinalName() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try makeStore(directory, current: false)
+    let good = Data("the right bytes".utf8)
+    let sha = SHA256.hash(data: good).map { String(format: "%02x", $0) }.joined()
+    let destination = store.assetsDirectory.appendingPathComponent("\(sha).png")
+    let url = try XCTUnwrap(URL(string: "https://torq.example.workers.dev/v1/bundles/\(sha)"))
+    var seen: [Bool] = []
+    func serving(_ bytes: String) -> (URL) throws -> TorqFetched {
+      { _ in
+        var pieces = [Data(bytes.utf8.prefix(5)), Data(bytes.utf8.dropFirst(5))]
+        return TorqFetched(
+          status: 200,
+          next: {
+            seen.append(FileManager.default.fileExists(atPath: destination.path))
+            return pieces.isEmpty ? nil : pieces.removeFirst()
+          },
+          close: {})
+      }
+    }
+    var env = store.env
+
+    env.fetchObject = serving("the wrong bytes")
+    XCTAssertEqual(TorqAssets.download(env, url: url, sha256: sha, size: Int64(good.count), to: destination), .hash)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.assetsDirectory.path), [])
+
+    env.fetchObject = serving("the right bytes")
+    XCTAssertEqual(TorqAssets.download(env, url: url, sha256: sha, size: Int64(good.count), to: destination), .stored)
+    XCTAssertEqual(try Data(contentsOf: destination), good)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.assetsDirectory.path), ["\(sha).png"])
+    XCTAssertFalse(seen.contains(true), "the final name appeared before the hash was checked")
+  }
+
+  /// Asset store names are a content hash and a lower-case extension, whatever the key's folders and capitals.
+  func testAssetStoreNamesComeFromHashesOnly() {
+    let sha = String(repeating: "e", count: 64)
+    for (key, name) in [
+      ("assets/src/a.png", "\(sha).png"), ("assets/Deep/Name.PNG", "\(sha).png"),
+      ("fonts/My-Font@2x.OTF", "\(sha).otf"), ("a.b.c.jpeg", "\(sha).jpeg"),
+    ] {
+      XCTAssertEqual(TorqAssetEntry(key: key, sha256: sha, size: 1, from: "update").fileName, name)
+      XCTAssertTrue(TorqAssets.isStoreName(name))
+    }
+    for key in ["../a.png", "assets/../a.png", "/abs.png", "a b.png", ".hidden.png", "main.hbc", "a/.b.png", "a\n.png"] {
+      XCTAssertFalse(TorqAssets.isValidKey(key), key)
+    }
+    for name in ["a.png", "../\(sha).png", "\(sha)/x.png", "\(sha).PNG", "\(sha)", ".tmp-1"] {
+      XCTAssertFalse(TorqAssets.isStoreName(name), name)
+    }
   }
 
   func testTwoFetchesFromTwoThreadsRunOneAfterTheOther() throws {

@@ -47,6 +47,8 @@ export class NativeBridge {
   private response = -1
   private pending = ''
   private child: ReturnType<typeof Bun.spawn> | null = null
+  /** Fields added to every request: the harness's clock and download hooks (`nowMs`, `tamper`, `notFound`). */
+  context: () => Record<string, unknown> = () => ({})
 
   constructor(readonly kind: DeviceKind) {}
 
@@ -68,7 +70,7 @@ export class NativeBridge {
   }
 
   call(op: string, args: Record<string, unknown> = {}): any {
-    writeSync(this.request, `${JSON.stringify({ op, ...args })}\n`)
+    writeSync(this.request, `${JSON.stringify({ ...this.context(), op, ...args })}\n`)
     const buffer = Buffer.alloc(65536)
     for (;;) {
       const newline = this.pending.indexOf('\n')

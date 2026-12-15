@@ -9,6 +9,9 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import org.json.JSONException
 import org.json.JSONObject
@@ -26,6 +29,9 @@ internal class TorqAssetEntry(val key: String, val sha256: String, val size: Lon
   val fileName: String get() = "$sha256.${TorqAssets.fileExtension(key)}"
   val isShipped: Boolean get() = from == "update"
 }
+
+/** A file to download: its content hash and size, and the asset store names that hold the bytes, one per extension. */
+internal class TorqAssetDownload(val sha256: String, val size: Long, val names: MutableList<String>)
 
 /** An asset list that follows section 1's rules, with the keys in order. */
 internal class TorqAssetList(val files: List<TorqAssetEntry>)
@@ -190,14 +196,31 @@ object TorqAssets {
     return result as T
   }
 
+  /** Free space the device keeps after the downloads: 20 MiB. */
+  internal const val STORAGE_MARGIN = 20L * 1024 * 1024
+
+  /** Downloads running at once. */
+  private const val CONCURRENT_DOWNLOADS = 4
+
+  /** A name in the asset store: a content hash and an extension, as `TorqAssetEntry.fileName` builds it. */
+  private val STORE_NAME = Regex("""[0-9a-f]{64}\.[a-z0-9]{1,8}""")
+
+  internal fun isStoreName(name: String): Boolean = STORE_NAME.matches(name)
+
+  /** The font a `fonts/<name>.<ext>` key names, or null for any other key. */
+  internal fun fontName(key: String): String? {
+    if (!key.startsWith("fonts/")) return null
+    val file = key.substring("fonts/".length)
+    val dot = file.lastIndexOf('.')
+    if ('/' in file || dot <= 0) return null
+    return file.substring(0, dot)
+  }
+
   /**
-   * `fetchAssets`: checks the offer, downloads the manifest's asset list and decides, for each entry, whether the binary
-   * or the asset store holds it. Answers `""` or one of `hash`, `missing`, `server`, `network`, `storage`, `invalid`,
+   * `fetchAssets`: checks the offer, downloads the manifest's asset list and every file the binary and the asset store
+   * lack, four at a time. Answers `""` or one of `hash`, `missing`, `server`, `network`, `storage`, `invalid`,
    * `signature`, `incompatible`, `failed_before`. It blocks its caller, and one call runs at a time. The steps that
    * touch the store run inside `env.onStoreThread`; the rest run on the caller's thread.
-   *
-   * This slice downloads the list only. A shipped file that is neither in the binary nor in the asset store is
-   * `incompatible` until files download (UA PR 4).
    */
   fun fetch(store: TorqStore, manifest: String, signature: String, frameworkId: String): String {
     lock.lock()
@@ -220,6 +243,7 @@ object TorqAssets {
         is TorqStore.AssetFetchStart.Answer -> return start.text
         is TorqStore.AssetFetchStart.Fetch -> start.manifest to start.list
       }
+    val base = env.config.server.trimEnd('/')
 
     // Step 2: the list.
     val listFile = File(store.assetsDirectory, "${ref.sha256}.json")
@@ -227,8 +251,7 @@ object TorqAssets {
     if (assets == null) {
       // A stored list that does not match its name is replaced.
       listFile.delete()
-      val url = "${env.config.server.trimEnd('/')}/v1/bundles/${ref.sha256}"
-      when (download(env, url, ref.sha256, ref.size.toLong(), listFile)) {
+      when (download(env, "$base/v1/bundles/${ref.sha256}", ref.sha256, ref.size.toLong(), listFile)) {
         Downloaded.STORED -> Unit
         Downloaded.HASH -> return onStore(store) { store.rejectHash(parsed.id) }
         Downloaded.MISSING -> return onStore(store) { store.rejectMissing(parsed.id) }
@@ -243,18 +266,80 @@ object TorqAssets {
     // Step 3: what the binary holds, off the store's thread.
     val held = assets.files.map { env.binaryHas(it.key, it.sha256) }
 
-    // Step 4: on the store's thread.
-    return onStore(store) {
-      var needed = false
-      for ((index, entry) in assets.files.withIndex()) {
-        if (held[index]) continue
-        if (!entry.isShipped) return@onStore store.fail(manifest, "incompatible")
-        store.noteFetching(entry.fileName)
-        val file = File(store.assetsDirectory, entry.fileName)
-        if (file.isFile) file.setLastModified(env.nowMs()) else needed = true
+    // Step 4: on the store's thread, which files are needed.
+    val needed =
+      when (val plan = onStore(store) { store.planAssetDownloads(manifest, assets, held) }) {
+        is TorqStore.AssetPlan.Answer -> return plan.text
+        is TorqStore.AssetPlan.Download -> plan.files
       }
-      // A needed file would be downloaded here (UA PR 4). Until then nothing can supply it.
-      if (needed) store.fail(manifest, "incompatible") else ""
+    if (needed.isEmpty()) return ""
+
+    // Step 5: room for the files, and 20 MiB to spare.
+    store.assetsDirectory.mkdirs()
+    if (env.freeBytes() < needed.sumOf { it.size } + STORAGE_MARGIN) return "storage"
+
+    // Step 6: off the store's thread, four at a time. The first download that stops the step sets the flag, and its
+    // reason is the answer; no new download starts once it is set, and those in flight finish.
+    val stopped = AtomicReference<String?>(null)
+    val pool = Executors.newFixedThreadPool(CONCURRENT_DOWNLOADS)
+    try {
+      for (file in needed) {
+        pool.execute {
+          if (stopped.get() != null) return@execute
+          val first = File(store.assetsDirectory, file.names[0])
+          val result =
+            try {
+              download(env, "$base/v1/bundles/${file.sha256}", file.sha256, file.size, first)
+            } catch (_: Exception) {
+              Downloaded.NETWORK
+            }
+          val reason =
+            when (result) {
+              Downloaded.STORED -> null
+              Downloaded.HASH -> "hash"
+              Downloaded.MISSING -> "missing"
+              Downloaded.SERVER -> "server"
+              Downloaded.NETWORK -> "network"
+              Downloaded.STORAGE -> "storage"
+            }
+          if (reason != null) {
+            stopped.compareAndSet(null, reason)
+            return@execute
+          }
+          // The same bytes under another extension: a local copy of the verified file, with no second download.
+          for (name in file.names.drop(1)) {
+            if (!copy(first, File(store.assetsDirectory, name), env.nowMs())) {
+              stopped.compareAndSet(null, "storage")
+              return@execute
+            }
+          }
+        }
+      }
+    } finally {
+      pool.shutdown()
+      pool.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
+    }
+
+    // Step 7: the answer. A stop is recorded on the store's thread; every file that verified stays.
+    return when (val reason = stopped.get()) {
+      null -> ""
+      "hash" -> onStore(store) { store.rejectHash(parsed.id) }
+      "missing" -> onStore(store) { store.rejectMissing(parsed.id) }
+      else -> reason
+    }
+  }
+
+  /** Copies [source] to [destination] through a temporary file in the same folder and a rename. */
+  private fun copy(source: File, destination: File, nowMs: Long): Boolean {
+    val temporary = File(destination.parentFile, ".tmp-${UUID.randomUUID()}")
+    return try {
+      Files.copy(source.toPath(), temporary.toPath())
+      Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+      destination.setLastModified(nowMs)
+      true
+    } catch (_: IOException) {
+      temporary.delete()
+      false
     }
   }
 

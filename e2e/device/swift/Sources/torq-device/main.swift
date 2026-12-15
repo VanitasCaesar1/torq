@@ -15,6 +15,40 @@ guard let responses = FileHandle(forWritingAtPath: CommandLine.arguments[2]) els
 var store: TorqStore?
 var config: TorqConfig?
 
+// The harness sends its clock and two download hooks with every request, so the device and the JavaScript above it agree
+// on the time and the harness can damage or hide a file on the way in. Without `nowMs` the real clock runs.
+// `tamper` names the hashes whose first byte is flipped; `notFound` the hashes the server "does not have" (a 404).
+// Both act on the device side of the connection, so they work against any server.
+var clockMs: Int64?
+var tamper: Set<String> = []
+var notFound: Set<String> = []
+
+func applyContext(_ request: [String: Any]) {
+  clockMs = (request["nowMs"] as? NSNumber)?.int64Value
+  tamper = Set(request["tamper"] as? [String] ?? [])
+  notFound = Set(request["notFound"] as? [String] ?? [])
+}
+
+/// The production download, with the two hooks. The object's hash is the last part of its path.
+func fetchObject(_ url: URL) throws -> TorqFetched {
+  let hash = url.lastPathComponent
+  if notFound.contains(hash) { return TorqFetched(status: 404, next: { nil }, close: {}) }
+  let fetched = try TorqAssets.httpFetch(url)
+  guard tamper.contains(hash), fetched.status == 200 else { return fetched }
+  var flipped = false
+  return TorqFetched(
+    status: fetched.status,
+    next: {
+      guard var piece = try fetched.next() else { return nil }
+      if !flipped, !piece.isEmpty {
+        piece[piece.startIndex] ^= 0xff
+        flipped = true
+      }
+      return piece
+    },
+    close: fetched.close)
+}
+
 func reply(_ object: [String: Any]) {
   let data = try! JSONSerialization.data(withJSONObject: object, options: [.fragmentsAllowed])
   responses.write(data)
@@ -27,6 +61,7 @@ func string(_ value: Any?) -> String? {
 }
 
 func handle(_ request: [String: Any]) throws -> Any {
+  applyContext(request)
   switch request["op"] as! String {
   case "init":
     let c = request["config"] as! [String: Any]
@@ -39,13 +74,15 @@ func handle(_ request: [String: Any]) throws -> Any {
     let fonts = Set(request["fonts"] as? [String] ?? [])
     let version = (request["hermesVersion"] as? Int).map { UInt32($0) }
     let today = request["today"] as! String
-    let environment = TorqEnvironment(
+    // `onStoreThread` keeps its default: this program calls the store synchronously from one thread.
+    var environment = TorqEnvironment(
       directory: URL(fileURLWithPath: request["dir"] as! String), config: cfg,
       binaryKey: request["binaryKey"] as! String,
       embeddedBytecodeVersion: { version }, hasFont: { fonts.contains($0) }, today: { today },
       newUUID: { UUID().uuidString.lowercased() },
-      nowMs: { Int64(Date().timeIntervalSince1970 * 1000) },
+      nowMs: { clockMs ?? Int64(Date().timeIntervalSince1970 * 1000) },
       framework: request["framework"] as? String ?? "nitro-ui")
+    environment.fetchObject = fetchObject
     store = TorqStore(environment: environment)
     return true
   case "verify":
@@ -80,6 +117,11 @@ func handle(_ request: [String: Any]) throws -> Any {
     let bundle = Data(base64Encoded: request["bundleBase64"] as! String) ?? Data()
     return store.stageUpdate(
       manifest: request["manifest"] as! String, signature: request["signature"] as! String, bundle: bundle,
+      frameworkId: request["frameworkId"] as! String)
+  case "fetchAssets":
+    // Blocks until the download answers, as the SDKs' `fetchAssets` does on its background queue.
+    return TorqAssets.fetch(
+      store: store, manifest: request["manifest"] as! String, signature: request["signature"] as! String,
       frameworkId: request["frameworkId"] as! String)
   case "getAnnouncements": return store.announcementsJson()
   case "setAnnouncements": store.setAnnouncements(request["json"] as! String); return NSNull()

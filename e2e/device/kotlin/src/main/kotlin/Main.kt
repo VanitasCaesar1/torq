@@ -1,5 +1,7 @@
+import com.margelo.nitro.torq.TorqAssets
 import com.margelo.nitro.torq.TorqConfig
 import com.margelo.nitro.torq.TorqEnvironment
+import com.margelo.nitro.torq.TorqFetched
 import com.margelo.nitro.torq.TorqStore
 import com.margelo.nitro.torq.TorqVerify
 import java.io.File
@@ -15,9 +17,48 @@ import org.json.JSONObject
 
 private var store: TorqStore? = null
 
+// The harness sends its clock and two download hooks with every request, so the device and the JavaScript above it agree
+// on the time and the harness can damage or hide a file on the way in. Without `nowMs` the real clock runs.
+// `tamper` names the hashes whose first byte is flipped; `notFound` the hashes the server "does not have" (a 404).
+// Both act on the device side of the connection, so they work against any server.
+@Volatile private var clockMs: Long? = null
+@Volatile private var tamper: Set<String> = emptySet()
+@Volatile private var notFound: Set<String> = emptySet()
+
+private fun hashes(request: JSONObject, key: String): Set<String> =
+  request.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+
+private fun applyContext(request: JSONObject) {
+  clockMs = if (request.has("nowMs")) request.getLong("nowMs") else null
+  tamper = hashes(request, "tamper")
+  notFound = hashes(request, "notFound")
+}
+
+/** The production download, with the two hooks. The object's hash is the last part of its path. */
+private fun fetchObject(url: String): TorqFetched {
+  val hash = url.substringAfterLast('/')
+  if (hash in notFound) return TorqFetched(404, { null }, {})
+  val fetched = TorqAssets.httpFetch(url)
+  if (hash !in tamper || fetched.status != 200) return fetched
+  var flipped = false
+  return TorqFetched(
+    fetched.status,
+    {
+      fetched.next()?.also { piece ->
+        if (!flipped && piece.isNotEmpty()) {
+          piece[0] = (piece[0].toInt() xor 0xff).toByte()
+          flipped = true
+        }
+      }
+    },
+    fetched.close,
+  )
+}
+
 private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
 
 private fun handle(request: JSONObject): Any? {
+  applyContext(request)
   when (request.getString("op")) {
     "init" -> {
       val c = request.getJSONObject("config")
@@ -36,8 +77,10 @@ private fun handle(request: JSONObject): Any? {
             hasFont = { it in fonts },
             today = { today },
             newUUID = { UUID.randomUUID().toString() },
-            nowMs = { System.currentTimeMillis() },
+            nowMs = { clockMs ?: System.currentTimeMillis() },
             framework = if (request.has("framework")) request.getString("framework") else "nitro-ui",
+            // `onStoreThread` keeps its default: this program calls the store synchronously from one thread.
+            fetchObject = ::fetchObject,
           ),
         )
       return true
@@ -63,6 +106,8 @@ private fun handle(request: JSONObject): Any? {
     "resetToEmbedded" -> s.resetToEmbedded()
     "stageUpdate" ->
       s.stageUpdate(request.getString("manifest"), request.getString("signature"), Base64.getDecoder().decode(request.getString("bundleBase64")), request.getString("frameworkId"))
+    // Blocks until the download answers, as the SDKs' `fetchAssets` does on its background thread.
+    "fetchAssets" -> TorqAssets.fetch(s, request.getString("manifest"), request.getString("signature"), request.getString("frameworkId"))
     "getAnnouncements" -> s.announcementsJson()
     "setAnnouncements" -> s.setAnnouncements(request.getString("json"))
     "dismissAnnouncement" -> s.dismissAnnouncement(request.getString("id"))

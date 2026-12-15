@@ -7,12 +7,13 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "d78e4df2:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+oRqAndfhUGOkWzk9IpH/Bnq0GeC3Kw973u6E/MRaWg+1meNhKWrMSc4l/+/NA9sSZLrLodewsdiseibX2+EpQ=="
+        "091cff9b:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJFL+yrUQce+NUSXwgjFugnmFnhnS3ES5eFGIDnYPyHCWOjRpOgCDatxUU4qD5h/LwQTsyvlydT3LC7T3lo6KZw=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
     "today": "2026-12-03",
     "nowMs": 1796292000000,
+    "freeBytes": 10737418240,
     "embeddedBytecodeVersion": 96,
     "fonts": [
       "nitro_font_present"
@@ -39,8 +40,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "WvkyzHzP46BQhUxSGvsSYyMHFui8mOABs0otTHOpy3vNL10nhnbFZs3ctPxhTPZDaDjqVDt-G9m34V8IANxkVw",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "RY7q68at5aLPicEHEcqaDpKPLD_kqqkKqkx1dt7FrxSUK8goCvMes4TWTYQEZbpn6J6RNt54XHmlaIs1jES9Ww",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
@@ -97,8 +98,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_present\"],\"images\":[]},\"v\":1}",
-          "signature": "8o_NdZfQ2aOLWjHLu9EcWWngSj56GE9PaKgebJbAtzTpX4DTZM2NAKGK4Wj40AF_XfDyJX4kSu0vcXBHemsuLg",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_present\"],\"images\":[]},\"v\":1}",
+          "signature": "DB6MMYaEHNPITPx0KKhyl4rYx5PSE-mxHV5aP2JjUUm-e1A77CG39WknoqkZnqWNWyj7DZx-ynkk6AErv3Bz5g",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
@@ -156,7 +157,7 @@
         {
           "op": "stageUpdate",
           "manifest": "not json",
-          "signature": "bI1xAnIh4fd0RtQMQxaliKcMngNfxG0CvZRWbNDeTRXW48pheF7_AfCdDDPadS2P5GRy2EcEeQjirJ1r2TwEsw",
+          "signature": "OY90xcayiF5MQo1swy7_b3v3Q5_BUPYM9GPn2gkoBpsDMj-fRDEEyr63hEiUvWSd8w9Z0PKllsfxRMil0652Ow",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "invalid"
@@ -203,8 +204,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":2}",
-          "signature": "Sf4KefipwAoEp34WnXtZVmmKn7coHuoDCWy8tdGFaiVtKOamPi7y0TdHmKtJ65EqfsheM7d0GpzhG7efxC83Ug",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":2}",
+          "signature": "9wRNfJa4rADCnaXYYFmYm9TBxym4-FZuHXF2OFLhgO2O4bPaBAPg5oBF95wSgKJ-smQQCZnFOi0O2xoplswFGg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "invalid"
@@ -261,8 +262,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"../evil\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "RK69D31gSpFFL1fuNW8pm42ug96-2SEd5cTmOZNWON8MWR51QLC3JCtOkZfOZcwlSaZmYMCiBZyFJ4VKRnWgvg",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"../evil\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "im13StyOeemfP4jwZBLfHn0AqzI-gWWJNB8ckrKqUeWTJqozNH8oiVvu1ASNV4LocDLhACBiB5YkKDj6km7UsA",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "invalid"
@@ -310,7 +311,7 @@
         {
           "op": "stageUpdate",
           "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"deadbeef\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "dHtqukeA_4PHZmLh5jtwXKvCIr3b2CI0bhLgQP1U4dLD2Tj1OUyQGJwUPPVbDKtTaEH4fvJXEJv5vT0_B_Q62A",
+          "signature": "Z6FFqP2LmSjqlacHPhUVhwHlNcJtRG3FtjSrkSVpm26Y-P2ounh6_i0JBd-WVERaIWiDUyhdamo_Z24Ui0H5Tg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "signature"
@@ -367,8 +368,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "d-w35O05eWaF4oec5CK5cFRkmldwILMihqCIEcfyTWO7LHQQEjhxekErp3yW9UUlw8XDmm9vEuPnhY24g5xx2Q",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "-iB1TLg7R5o02Oyq2ZrG3Fioxz3S8PffIJZa43-F1iJCoV7ZTVMAkm6aTWTQ4vS64QtkbH_77n0jQ_eHyuKGRQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "signature"
@@ -425,8 +426,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"producti0n\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "1KuLGbfZ9Px2Wa_CUrSCVpLfXsWXHv6ASSfOErSY5h9uXQxaBC3dtYNL2rE9-q6ViTtYcqz4KoBtuARs-giPKg",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"producti0n\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "EV6BNCCtOiU37P36flp35Pq26Q7a0azH-B8n3wRwsD4Tc44zzLglhXWJWwiw__ML8WO6n9avf9HTD7XW8R24KQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "signature"
@@ -483,8 +484,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"other\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "Y167VfnJwCho76c1kH2MPZMwMaugQJ-JBh8tELUzs8jfhvTO-VMN42FtsFLPgirKO2osP_mW6QRRS8CWod_RMw",
+          "manifest": "{\"appId\":\"other\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "heQ9lZykCSzoXaLme4KeXL3iu47BkIaiMIqxCx_B5Z3qONW1l1qV7iLppQl5xO5CUljezxWfiELoqMZxFrpGDw",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -541,8 +542,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"android\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "f9UnYVJd3lDa62TNCbjWxDrLEcw4kI211Zxy3VH5atCLW6aooqvXvqo-1TtpVBnA3W-qydixl1ujq6EksuH9CQ",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"android\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "vKmQt1eKfCGYTP5pFBGId5WPSC8s_9pucckJi6STQEknD0CnCkNO3ObVcsmrDRzJEaggsJ25bt5IBS0WfBzOXQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -599,8 +600,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"beta\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "tQWfaAcfRIWk2Vl6xTmXjowKi7XORz5Y0CLe95VGwREjngqHraHFxDPjYDAieg1RP6Uznpi9XGYXBCsnv_LE4A",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"beta\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "wqjRkFvHEOcWTw6AVgiWyKZ4mKGvMkZT4MJQqF9Clm62Fciyd9HVBPuk01jLpTYbIt08IK8Hp7R9TOp2YRIOkw",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -657,8 +658,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "rqdCyU5HkfKeEVQ8nya9KIRpkrQCkUT_SibM-MS-JpPKezVkagVTg-sJqI6mbbQQVv8zxpvO-Gp09q38VLzkSQ",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "9A-P4eaEd05PN-VQRxi5c2GRUrBmmFnfDVu6UwcS5PrnJAIEqf7Zx8WYlWuRt0Ncz4K3SVE4zmDKzbgdd8DRVg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "returns": "incompatible"
@@ -715,8 +716,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "k90u25G2OsSulTyiWpEeBX5_JNJ8xtRyaBwpX0SKBOTs-afeKNfLUH9u002vxnv72O1geoGfYDng4pGf9la0Qw",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "Y-aTbYDFiGHjR8p14Z7MHb82yCf8lUs8Z1gMy_lMNrqZWp9fNBk5ORBd9mPsQbWo3_bYrZKaXV0GDct3mHYWVQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "hash"
@@ -776,8 +777,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "fOGx7iUiJEQDrpD2VFTyOVrIx2PMABBb5FahC1FEuqomRcJmITuHMNPGemYz1qdFD98dMYmtw_F354zjNxNgEw",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "6qLSTfyZs5whGDUQ10EPfDbkcS-ik2vjIAO3V1SdneyXiglXQDIcq-j1ktByuPQGZ-vA1PI644p3CCDA1VJYJg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKEecfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "hash"
@@ -840,8 +841,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "66v9JHjVF1qp8f52lCVxnC-a-1B8RhNxKhiRKaq8eJtawoigb7StDXsid25qw_yn_x-DbvQKcKUL07oI1aDRYw",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "3RItTajQACvjTTrqLMOnxXCnu6Q3-lIhisGddMHw890bCI-kYncM-RTQJTtBtyC6NUULKGEScAY8n_R3aLtIwQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "hash"
@@ -904,8 +905,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "AmPLxQZvBCtAYnHEoPM0_l3ZyOKS2kh-8eAxy9BIDDeuxNQvj1-XwAHyRhRwRIamvUgBDq2m0yqjYsSFA1vMxA",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "odOCKKYt0uL1o4bgiVHdmMO50eeTZm-Sklmin8858DtC8m23Km1mDauihYibGOvIYak3tPw30odB3Ss1mW6zSQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "hash"
@@ -977,8 +978,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "zwuaQBdbU6XkznBkZLdWRKxS55BoDQ7kufkoRX4ALyLA11ykyIZFXOl8U9AResihRKMy36A7xauiO7dBR37NAg",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "erqBStZ14ujLuMeD9AQsyZ2PRlnQEIHT5x4KQdX8OKUlezzOsfwoLuw4NihmSoxevPR5ORIuK0QT0iYFF05Eqg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "hash"
@@ -1084,8 +1085,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "knDj1WPpVPmQQe2S8nPaALfeCN8UZ8adh-16M9e20S8kMbGa9YNkFVEjnetd4Do808X-_5FmzhUBmdNVx1SLEA",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "nh_n4ptZXcdCwpKoPJpAPHgKSwp1PJdYxMeTtO9TD0hTLTLCplcJHmkj4n01ztaqZKOcsj5gnxKTMUAQGG4JJg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "hash"
@@ -1181,8 +1182,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"dfcf0a9f0ec02da01b711339e7ccb1310221ea2dac92df46cd93c1cb2f208e2b\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "54k2Y3UDK9qXQG5wEPudRUF85z0QgKICSPKaMQeI7Ih9uzBMckLOLirdvt2hnlpBVaZXMzixJnvJl_aT0yCEyQ",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"dfcf0a9f0ec02da01b711339e7ccb1310221ea2dac92df46cd93c1cb2f208e2b\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "kLwUZcmUvrvtGJt4p6NJvLfc-JpOYP9VT04f69LbaTORB2iBMjok1ZJD-NkkqqwC5WNJO8_HQALvEGFN1_Zlmw",
           "bundleBase64": "AQIDBAUGBwhgAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "bytecode"
@@ -1239,8 +1240,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"714d4fa267a804693270c2f269832fe6eaaa782bea36b63b90f7e79ad749115e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "H7GTUVEILq4hwTyZkXPmzxBQuKXpDOK9zQGEUK1p5jGFZRtPU3kEJKi8Z3v8-MlL9_vh65mlsx3UpSwilnYzJg",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"714d4fa267a804693270c2f269832fe6eaaa782bea36b63b90f7e79ad749115e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "kwxCvp_iZcovusrmY5ZglHzrE_8UJFF1slENOJuH7N1IjfNkVo97xvm9Kpz_aitaVwX0vkQkgVuceRlzraeOrA",
           "bundleBase64": "xh+8A8EDGR9hAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "bytecode"
@@ -1297,8 +1298,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_missing\"],\"images\":[]},\"v\":1}",
-          "signature": "AtHInZr2xUoY2vO8Fjv0bdhH8jHL-xR9bd3vQx69fIcygcpVbMrgBxl_CplaUsCk_-5uxRL5VDfRHs8oAQnV_Q",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_missing\"],\"images\":[]},\"v\":1}",
+          "signature": "A_f0oH0rxydKUvO_PqWa-fgktY9xagaol5nhkaOXcDcjlCMbK5FhhXCBzyVNbzoqInyMV1bdjeHfcn1XY4gcyg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -1357,8 +1358,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "udqHcDEYrEMRAZQ8M7ubzTYXne7--JpwpcGV92Mm02vJLCEv7m5NNmehUitXUWYyXCsK6QNvnG51P9FGFpw75Q",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "RGz_pRDIhp17-HDpC8izYaFNZImIUywY32JJWK8-alsNP4617_yh6KBR_rSOdZW_nZg90JEi431F9BpKouo9NA",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "failed_before"
@@ -1415,8 +1416,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "xYDEuo1VI-SAN8H82XP-33l4EokBXBJvpbT0ivAOKWHF19KZrm06HnQjWG5ojX6efo5C1UkLKnaMNjyY8hz5eQ",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "dZLm-ThA0i1sHRI3uxGl12RbdtCBqrhyZb-fsWj5WOjOV55InCFwbgZe-soNRWE8Sr2IcVienq-gh1r0TWLe2w",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -1473,8 +1474,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "4BSqyKS1ukU5iS0KOhtFEWrRK0h7XLyj18C0TTriQuDqXxD1C9UKFt52AijLV6ZwjNJUadIzvSi_3nruYbUeZA",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "kkS1zMELhD47szYhOFw1pZ8KU5dLDpQaxZK0RV0HsY3M80XYWB9ie2hPP7cAy7I-4PewOwvYgSPG_HpGJECHBQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
@@ -1532,8 +1533,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "53QyUlieFIKmQ7c9t7PDjGmEvANEOux47N0UGNDgOqGuFq8ooWzEUxOVVPclziFpo4gxV9NRc5UYhZeJwamKIA",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "7n3XcLYqBcDny74cMn1NqzQrNbDnSRSSf4RVsl-vYmxbt3XEOorEIE5hnEsKCbOL-eNFIjudZiUWScu3QGDCXQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -1591,8 +1592,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "3zmg9S3ZnXvMN8cEKwYHWeXnLoE81K5xVaP7UDsPCzC9KurwSVQPnYH5n8OsDOYPyrXVWXmvT8rFVYGNilceKA",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "rjhleWjDq6rX0MxAvfwQDQxyMVAglWpRnlytXQOlgwplharD8Xh0NzxsP1Q6E4CtntTRW6ZDYezr6KUViRUmMg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "signature"
@@ -1650,8 +1651,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "MOvEGQnMQSGKimOJXHHf-2Z46bWlRfEhnNBoCw-JtbyvQxCwKhMTHg9pOePcIdkIOJKJyaLCAoUSI4iwDP_w_A",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "kesHjiNMQCxHfPvG5nvj_eUKf0nGto8CTqVtEGwb3iXGXM9nHw6TvWj1oIqGgQiC8iTAKw0CEetap8uJEiKmdQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -1714,8 +1715,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "ehMOLXzsMzCgbOLj9Cvd7CBV7N_vKWGp8CzxWVoIOYPDP4sVF0bBhYXal-BIyxaz7S-4qTmnxtiffLPWc2kh5g",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "trZ1lElYWG75Ne0exf-Wtw6PB2_B9RxXoftyBcNI0Avr_l-gw4cqALbtbH4D5n9qFC6nuepB4_8xIFmF5i-QxA",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -1782,8 +1783,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "u4ErqFPB8Qjk3PgupNAj3w1hMOVkWtiKvJFA0y01EVEOGDOSN2-DmWNrfI-h2mDFclpsX4TmCm9oLzJ2so_0cg",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "aJr0Zzmgj_cpMn-BvG9a44Px41bu8bf19mUZy9etDhpDTN18GnPONbfclEcz14KMTXqnVXK3ZPlUoxDjIupvKg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
@@ -1861,8 +1862,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "MxPFlmzycSW372pymKOY_1-bjC0ktnC2Y9HOjU5N6aH2ugqWrhcSiVf5tVsLtwpK23XI6zeQ_h2AmG69rWsRuA",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "mpAiYk-66IyNzlFQxREe-rIvKUli8zoTAfFblvHXgqFd-8GFtstivx7xP38oH8Ry7f_rmawkpSNuRpjrZ0eaSA",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "incompatible"
@@ -1930,8 +1931,8 @@
       "steps": [
         {
           "op": "fetchAssets",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "MaXWk6Cv2VZoq5-VRHYNaqUgGyFJlYmf7lvvUYjjHHm3l7t6Q8IviYF16eGyiJgB-YmRVGyrNS3273_JE_2MTw",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
         },
@@ -1941,8 +1942,8 @@
         },
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "qKn_9uxvvXFBsDoRwrvBXAE4xKGBxIT9l0DFl1Ze7v3tW7mK_3bAhMghO2EQ5YMAbQbLcxIbhdt77ChAJDRluw",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "MaXWk6Cv2VZoq5-VRHYNaqUgGyFJlYmf7lvvUYjjHHm3l7t6Q8IviYF16eGyiJgB-YmRVGyrNS3273_JE_2MTw",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "write_failed"
@@ -2004,8 +2005,8 @@
       "steps": [
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"d78e4df2\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "sHeqoeJoHBq4Y7I3nzFDM5hsw5TzyKIPttiturj1jPDxeaVcZgBk7psIW-txJqlIgOgxVIsYIrTsJFqePVcMQQ",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"e4d55452725b93b9fb858e9b526f6133fe618bbbdaf3918a5fe2ab3d17dc27b7\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":113},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "7p7BZG8yKtZJxbl-hM-9O9lZ-ZTcnU_yK238rbi9yspHr57OLqdGMaYd3yhb9HqZUJ46ELJLQE2g3ONvi0nQXg",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": "hash"
@@ -2049,6 +2050,349 @@
       "binaryHeld": {
         "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6",
         "assets/src/b.png": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+      }
+    },
+    {
+      "name": "a shipped font missing from the binary stages when the list ships it as fonts/<name>.<ext>",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"90d7deec93c19d302b3a74c459508c0269469ec678c151d9d197fc47f46066d5\",\"size\":158},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_shipped\"],\"images\":[]},\"v\":1}",
+          "signature": "thIa-cxI6bAiL3bUDpHHWXagqduWs0bWmVqxdFZhzShJKmZdEdSGsk-6e9FJ4Gxc2psBqlfvGnAAVwVgAURrFA",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [
+          "0c835d985593dc5ce24a704347068a2a18ab9280ecbd559e6296ba6ffcf5e8b3.otf",
+          "90d7deec93c19d302b3a74c459508c0269469ec678c151d9d197fc47f46066d5.json"
+        ],
+        "placements": {
+          "0193a5c0-0000-7000-8000-000000000050": {
+            "v": 1,
+            "list": "90d7deec93c19d302b3a74c459508c0269469ec678c151d9d197fc47f46066d5",
+            "placed": {
+              "fonts/nitro_font_shipped.otf": "0c835d985593dc5ce24a704347068a2a18ab9280ecbd559e6296ba6ffcf5e8b3.otf"
+            }
+          }
+        }
+      },
+      "framework": "nitro-ui",
+      "assetFiles": {
+        "90d7deec93c19d302b3a74c459508c0269469ec678c151d9d197fc47f46066d5.json": "eyJmaWxlcyI6W3siZnJvbSI6InVwZGF0ZSIsImtleSI6ImZvbnRzL25pdHJvX2ZvbnRfc2hpcHBlZC5vdGYiLCJzaGEyNTYiOiIwYzgzNWQ5ODU1OTNkYzVjZTI0YTcwNDM0NzA2OGEyYTE4YWI5MjgwZWNiZDU1OWU2Mjk2YmE2ZmZjZjVlOGIzIiwic2l6ZSI6MzB9XSwidiI6MX0=",
+        "0c835d985593dc5ce24a704347068a2a18ab9280ecbd559e6296ba6ffcf5e8b3.otf": "YSBmb250LCBzaGlwcGVkIHdpdGggYW4gdXBkYXRl"
+      }
+    },
+    {
+      "name": "a font name with no fonts/<name> entry in the list is incompatible",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"7794d024ffc0887bfae0b688f552c906d7d2db26ac46be3d28b6b47053d175db\",\"size\":150},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_shipped\"],\"images\":[]},\"v\":1}",
+          "signature": "TB5m6q50sxdEh7vmsOrrqCh3qNAtd1CG89XthIebukm9-yYynoWZQDuUs6egbX_ytMd0-09BOYBc8zEWQu_NkA",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "incompatible"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [
+          "0c835d985593dc5ce24a704347068a2a18ab9280ecbd559e6296ba6ffcf5e8b3.otf",
+          "7794d024ffc0887bfae0b688f552c906d7d2db26ac46be3d28b6b47053d175db.json"
+        ]
+      },
+      "framework": "nitro-ui",
+      "assetFiles": {
+        "7794d024ffc0887bfae0b688f552c906d7d2db26ac46be3d28b6b47053d175db.json": "eyJmaWxlcyI6W3siZnJvbSI6InVwZGF0ZSIsImtleSI6ImZvbnRzL290aGVyX2ZvbnQub3RmIiwic2hhMjU2IjoiMGM4MzVkOTg1NTkzZGM1Y2UyNGE3MDQzNDcwNjhhMmExOGFiOTI4MGVjYmQ1NTllNjI5NmJhNmZmY2Y1ZThiMyIsInNpemUiOjMwfV0sInYiOjF9",
+        "0c835d985593dc5ce24a704347068a2a18ab9280ecbd559e6296ba6ffcf5e8b3.otf": "YSBmb250LCBzaGlwcGVkIHdpdGggYW4gdXBkYXRl"
+      }
+    },
+    {
+      "name": "a font name with no list at all is incompatible",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_shipped\"],\"images\":[]},\"v\":1}",
+          "signature": "XKrSu48xBQhMUvFAAFhtUFD_G0yP24sJ0ECM5b3DMytiaalSp24lCMLA5c8wWd2QWO702K_OkbbEiFT2AnA4CA",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "incompatible"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000050"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "reason": "incompatible",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": []
+      },
+      "framework": "nitro-ui"
+    },
+    {
+      "name": "a font the binary has needs no entry",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[\"nitro_font_present\"],\"images\":[]},\"v\":1}",
+          "signature": "VroLRt1JacIsho7zhzxZA6ioL_hSzq7gUo_mtHSxwwiULw7GHD2moo-5OgtvnoguNVVTMuxOabGX6OQCP38ung",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000050",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "downloaded",
+              "updateId": "0193a5c0-0000-7000-8000-000000000050",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": []
+      },
+      "framework": "nitro-ui"
+    },
+    {
+      "name": "a file that vanished after the download is write_failed and changes no state",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "fetchAssets",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "mPSOEh84-JXSCavdJQ70mWn6esGOt5xG6PhtKqcW_rgAhTeqe2SSscgVwTO1EOb_Lvbcq8aU4m-Bo9sFVE35WA",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": ""
+        },
+        {
+          "op": "removeAsset",
+          "name": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png"
+        },
+        {
+          "op": "stageUpdate",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4\",\"size\":275},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "mPSOEh84-JXSCavdJQ70mWn6esGOt5xG6PhtKqcW_rgAhTeqe2SSscgVwTO1EOb_Lvbcq8aU4m-Bo9sFVE35WA",
+          "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": "write_failed"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": false,
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000050"
+        ],
+        "assetFiles": [
+          "771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4.json"
+        ],
+        "requests": [
+          "/v1/bundles/771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4",
+          "/v1/bundles/d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef"
+        ]
+      },
+      "framework": "react-native",
+      "binaryHeld": {
+        "assets/src/a.png": "c63553245acc7d446d0f022bcaaf8d1d27f877734a2c5c8f7acdd1df767319f6"
+      },
+      "server": {
+        "/v1/bundles/771399eb080c67d406321e93497dc1f4d55797639c81da470d703c3e29961bf4": {
+          "status": 200,
+          "bodyBase64": "eyJmaWxlcyI6W3siZnJvbSI6ImJpbmFyeSIsImtleSI6ImFzc2V0cy9zcmMvYS5wbmciLCJzaGEyNTYiOiJjNjM1NTMyNDVhY2M3ZDQ0NmQwZjAyMmJjYWFmOGQxZDI3Zjg3NzczNGEyYzVjOGY3YWNkZDFkZjc2NzMxOWY2Iiwic2l6ZSI6Mjl9LHsiZnJvbSI6InVwZGF0ZSIsImtleSI6ImFzc2V0cy9zcmMvYi5wbmciLCJzaGEyNTYiOiJkMTAyYjc0NmQ1MTQ2YjczMWJiMTUyZGUxZThjNTc3ZjJkNzlhZWU1ODE2Y2YzODlhZWMyZTAxMTBjZThlMmVmIiwic2l6ZSI6MzF9XSwidiI6MX0="
+        },
+        "/v1/bundles/d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef": {
+          "status": 200,
+          "bodyBase64": "aW1hZ2UgYiwgc2hpcHBlZCB3aXRoIGFuIHVwZGF0ZQ=="
+        }
       }
     }
   ]

@@ -65,7 +65,7 @@ React Native builds in three jobs, `rn-smoke` (Android, React Native 0.89 and 0.
 These are deliberate. Do not relax them without a change to `docs/designs/torq.md` that the owner approves.
 
 - A device runs a bundle only after checking its ECDSA P-256 signature, its SHA-256, the Hermes bytecode version and
-  the framework id, for its own app id, platform and channel.
+  the framework id, and the SHA-256 of every file the update ships, for its own app id, platform and channel.
 - An update that throws or dies within its 5-second health window is rolled back and never retried on that device. In a
   React Native app, a launch that shows no screen does not count as an attempt and does not fail the update; its errors
   are reported. In a React Native app, an unhandled promise rejection is reported and never fails an update.

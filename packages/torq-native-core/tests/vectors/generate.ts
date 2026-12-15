@@ -1,9 +1,9 @@
-// Generates begin-launch.json, operations.json, stage-update.json, asset-fetch.json, launch-rule.json and binary.json
-// for the Swift and Kotlin tests.
+// Generates begin-launch.json, operations.json, stage-update.json, asset-fetch.json, cleanup.json, launch-rule.json and
+// binary.json for the Swift and Kotlin tests.
 // Run: bun packages/torq-native-core/tests/vectors/generate.ts
 //
 // Case format (all three files):
-//   defaults: config, binaryKey, today, nowMs (epoch ms), embeddedBytecodeVersion, fonts
+//   defaults: config, binaryKey, today, nowMs (epoch ms), freeBytes, embeddedBytecodeVersion, fonts
 //   cases[]:  name, only? ("ios"), binaryKey?, today?, nowMs?, files? (update ids whose directory exists before),
 //             framework? ("react-native"; the environment's framework, default "nitro-ui"),
 //             stateFile (null: no file | { json } | { raw }), steps[],
@@ -15,8 +15,15 @@
 //   binaryHeld ({ key: sha256 }: what the binary holds), assetFiles ({ name: base64 }: asset store files that exist before),
 //   preFiles ({ path: text }: other files under the directory before), server ({ "/v1/bundles/<sha256>": response or
 //   [responses used in turn] }, a response being { status, bodyBase64 } or { network: true }; anything else is a 404).
-//   Steps: fetchAssets (returns the answer) and removeAsset (name). Expected: assetFiles (the asset store's names, none
-//   left over as a temporary file), requests (the paths fetched, in order), placements ({ id: the record's JSON }).
+//   freeBytes (what `env.freeBytes` answers; the defaults' number is plenty), assetAges ({ name: ms }: how long before
+//   nowMs each asset store file was modified; a negative number is a time after nowMs; a file with no entry was modified
+//   at nowMs), delays ({ "/v1/bundles/<sha256>": ms }: the fake server waits this long before it answers that path),
+//   delayAll (the same for every path not in delays).
+//   Steps: fetchAssets (returns the answer), removeAsset (name), ageAsset (name, ageMs), writeAsset (name, base64),
+//   readAssetFile (key; returns the file's text, or null). Expected: assetFiles (the asset store's names, none left
+//   over as a temporary file), requests (the paths fetched, in order), requestsAnyOrder (the same, compared sorted: the
+//   downloads of one step run four at a time), maxInFlight (the most requests open at once), assetMtimes ({ name: epoch
+//   ms }), placements ({ id: the record's JSON }).
 // UUIDs handed out by the store are 00000000-0000-4000-8000-00000000000N, N counting from 1
 // (a fresh state's installId takes the first one). A step's `returns` is checked against its return value.
 import { canonicalAssetList, canonicalJson, canonicalManifest, generateKeyPair, sha256Hex, signManifest, type Manifest } from "torq-protocol";
@@ -40,7 +47,11 @@ const config = {
   binaryVersion: "1.0.0",
   publicKeys: [`${key.keyId}:${key.publicSpkiBase64}`],
 };
-const defaults = { config, binaryKey: BINARY_KEY, today: TODAY, nowMs: NOW, embeddedBytecodeVersion: 96, fonts: ["nitro_font_present"] };
+const GIB = 1024 ** 3;
+const HOUR = 60 * 60 * 1000;
+const defaults = {
+  config, binaryKey: BINARY_KEY, today: TODAY, nowMs: NOW, freeBytes: 10 * GIB, embeddedBytecodeVersion: 96, fonts: ["nitro_font_present"],
+};
 
 type Json = Record<string, any>;
 const state = (o: Json = {}): Json => ({
@@ -76,6 +87,7 @@ interface Case {
   binaryKey?: string;
   today?: string;
   nowMs?: number;
+  freeBytes?: number;
   files?: string[];
   only?: "ios" | "android"; // the case runs on this platform only
   framework?: string;
@@ -83,6 +95,9 @@ interface Case {
   assetFiles?: Record<string, string>;
   preFiles?: Record<string, string>;
   server?: Record<string, unknown>;
+  assetAges?: Record<string, number>;
+  delays?: Record<string, number>;
+  delayAll?: number;
   stateFile: { json: Json } | { raw: string } | null;
   steps: Json[];
   expected: {
@@ -93,6 +108,9 @@ interface Case {
     missingFiles?: string[];
     assetFiles?: string[];
     requests?: string[];
+    requestsAnyOrder?: string[];
+    maxInFlight?: number;
+    assetMtimes?: Record<string, number>;
     placements?: Record<string, Json | null>;
     files2?: Record<string, string>;
   };
@@ -669,13 +687,6 @@ const assetFetch: Case[] = [
     { binaryHeld: heldAB, server: { [listPath(changedImageList)]: body(changedImageList) } },
   ),
   withAssets(
-    "a shipped entry the binary lacks, with no file to supply it, is incompatible until files download",
-    state(),
-    [fetchStep(abUpdateOffer, "incompatible")],
-    { state: failedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(listAbUpdate)}.json`] },
-    { binaryHeld: { [KEY_A]: aBinary.sha256 }, server: { [listPath(listAbUpdate)]: body(listAbUpdate) } },
-  ),
-  withAssets(
     "a shipped entry whose file is in the asset store: nothing to fetch, and the placement names the file",
     state(),
     [fetchStep(abUpdateOffer, ""), { ...abUpdateOffer, returns: "" }],
@@ -871,6 +882,512 @@ const stageWithAssets: Case[] = [
   ),
 ];
 
+// File downloads (UA PR 4): up to four at a time, with a stop flag, a free-space check and the same bytes under two extensions.
+const fileBytes = (n: string) => enc.encode(`file ${n}, shipped with an update`);
+const shipped = (key: string, bytes: Uint8Array) => entry(key, bytes, "update");
+const fileServer = (...files: Uint8Array[]) => Object.fromEntries(files.map((bytes) => [listPath(bytes), body(bytes)]));
+const listFile = (list: Uint8Array) => `${sha256OfSync(list)}.json`;
+const wrongSameSize = (bytes: Uint8Array) => bytes.map((byte, i) => (i === 0 ? byte ^ 0xff : byte));
+const longer = (bytes: Uint8Array) => new Uint8Array([...bytes, 33]);
+
+const listB = listAbUpdate;
+const offerB = abUpdateOffer;
+const heldA = { [KEY_A]: aBinary.sha256 };
+const KEY_C = "assets/src/c.png";
+const cUpdate = shipped(KEY_C, fileBytes("c"));
+const listBC = listBytes({ v: 1, files: [aBinary, bUpdate, cUpdate] });
+const offerBC = await offerOf(listBC);
+const bcServer = { [listPath(listBC)]: body(listBC), ...fileServer(imgB, fileBytes("c")) };
+
+// Twelve shipped files, f01 to f12.
+const twelve = Array.from({ length: 12 }, (_, i) => shipped(`assets/src/f${String(i + 1).padStart(2, "0")}.png`, fileBytes(`f${i + 1}`)));
+const listTwelve = listBytes({ v: 1, files: [aBinary, ...twelve] });
+const twelveBytes = twelve.map((e, i) => fileBytes(`f${i + 1}`));
+const twelveServer = { [listPath(listTwelve)]: body(listTwelve), ...fileServer(...twelveBytes) };
+const twelvePlaced = Object.fromEntries(twelve.map((e) => [e.key, nameOf(e)]));
+
+// Six shipped files for the stop flag: g1 fails, g2 to g4 are in flight when it does, g5 and g6 never start.
+const six = Array.from({ length: 6 }, (_, i) => shipped(`assets/src/g${i + 1}.png`, fileBytes(`g${i + 1}`)));
+const sixBytes = six.map((e, i) => fileBytes(`g${i + 1}`));
+const listSix = listBytes({ v: 1, files: [aBinary, ...six] });
+const offerSix = await offerOf(listSix);
+const sixPath = (i: number) => listPath(sixBytes[i]);
+
+// The same bytes under two extensions, one with capitals.
+const twoExt = [shipped("assets/src/b.PNG", imgB), shipped("assets/src/b.jpg", imgB)];
+const listTwoExt = listBytes({ v: 1, files: [aBinary, ...twoExt] });
+const offerTwoExt = await offerOf(listTwoExt);
+const pngName = `${sha256OfSync(imgB)}.png`;
+const jpgName = `${sha256OfSync(imgB)}.jpg`;
+
+const hashRejected = { state: state({ rejected: [rej(50)], events: [event(1, "failed", id(50), "hash")] }), ...none };
+
+const assetDownloads: Case[] = [
+  withAssets(
+    "a shipped file the server does not have (404) is missing: rejected with no event, and the list stays stored",
+    state(),
+    [fetchStep(offerB, "missing")],
+    {
+      state: state({ rejected: [rej(50)] }), ...none, assetFiles: [listFile(listB)],
+      requests: [listPath(listB), listPath(imgB)],
+    },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB) } },
+  ),
+  withAssets(
+    "every shipped file is downloaded, checked and stored, and the release then stages",
+    state(),
+    [fetchStep(offerBC, ""), { ...offerBC, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [listFile(listBC), nameOf(bUpdate), nameOf(cUpdate)].sort(),
+      requestsAnyOrder: [listPath(listBC), listPath(imgB), listPath(fileBytes("c"))],
+      assetMtimes: { [nameOf(bUpdate)]: NOW, [nameOf(cUpdate)]: NOW },
+      placements: { [id(50)]: placementOf(sha256OfSync(listBC), { [KEY_B]: nameOf(bUpdate), [KEY_C]: nameOf(cUpdate) }) },
+    },
+    { binaryHeld: heldA, server: bcServer },
+  ),
+  withAssets(
+    "every file already in the asset store: nothing is downloaded and each file's time moves to now",
+    state(),
+    [fetchStep(offerBC, ""), { ...offerBC, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [listFile(listBC), nameOf(bUpdate), nameOf(cUpdate)].sort(), requests: [],
+      assetMtimes: { [nameOf(bUpdate)]: NOW, [nameOf(cUpdate)]: NOW },
+      placements: { [id(50)]: placementOf(sha256OfSync(listBC), { [KEY_B]: nameOf(bUpdate), [KEY_C]: nameOf(cUpdate) }) },
+    },
+    {
+      binaryHeld: heldA,
+      assetFiles: { ...stored(listBC), [nameOf(bUpdate)]: b64(imgB), [nameOf(cUpdate)]: b64(fileBytes("c")) },
+      assetAges: { [listFile(listBC)]: 72 * HOUR, [nameOf(bUpdate)]: 72 * HOUR, [nameOf(cUpdate)]: 30 * HOUR },
+    },
+  ),
+  withAssets(
+    "one file in the asset store and one missing: only the missing one is downloaded",
+    state(),
+    [fetchStep(offerBC, ""), { ...offerBC, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [listFile(listBC), nameOf(bUpdate), nameOf(cUpdate)].sort(), requests: [listPath(fileBytes("c"))],
+    },
+    { binaryHeld: heldA, server: bcServer, assetFiles: { ...stored(listBC), [nameOf(bUpdate)]: b64(imgB) } },
+  ),
+  withAssets(
+    "twelve files download four at a time",
+    state(),
+    [fetchStep(await offerOf(listTwelve), ""), { ...(await offerOf(listTwelve)), returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [listFile(listTwelve), ...twelve.map(nameOf)].sort(),
+      requestsAnyOrder: [listPath(listTwelve), ...twelveBytes.map(listPath)],
+      maxInFlight: 4,
+      placements: { [id(50)]: placementOf(sha256OfSync(listTwelve), twelvePlaced) },
+    },
+    { binaryHeld: heldA, server: twelveServer, delayAll: 40 },
+  ),
+  withAssets(
+    "a file that is wrong once and right on the retry is stored",
+    state(),
+    [fetchStep(offerB, "")],
+    {
+      state: state(), ...none, assetFiles: [listFile(listB), nameOf(bUpdate)].sort(),
+      requests: [listPath(listB), listPath(imgB), listPath(imgB)],
+    },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), [listPath(imgB)]: [body(wrongSameSize(imgB)), body(imgB)] } },
+  ),
+  withAssets(
+    "a file that is wrong twice is a hash failure; the id is rejected and the good files stay",
+    state(),
+    [fetchStep(offerBC, "hash")],
+    {
+      ...hashRejected, assetFiles: [listFile(listBC), nameOf(cUpdate)].sort(),
+      requestsAnyOrder: [listPath(listBC), listPath(imgB), listPath(imgB), listPath(fileBytes("c"))],
+    },
+    {
+      binaryHeld: heldA, delays: { [listPath(imgB)]: 50 },
+      server: { ...bcServer, [listPath(imgB)]: body(wrongSameSize(imgB)) },
+    },
+  ),
+  withAssets(
+    "a file longer than its listed size is a mismatch, tried once more, then a hash failure",
+    state(),
+    [fetchStep(offerB, "hash")],
+    { ...hashRejected, assetFiles: [listFile(listB)], requests: [listPath(listB), listPath(imgB), listPath(imgB)] },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), [listPath(imgB)]: body(longer(imgB)) } },
+  ),
+  withAssets(
+    "a file shorter than its listed size is a mismatch too",
+    state(),
+    [fetchStep(offerB, "hash")],
+    { ...hashRejected, assetFiles: [listFile(listB)], requests: [listPath(listB), listPath(imgB), listPath(imgB)] },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), [listPath(imgB)]: body(imgB.slice(0, imgB.length - 1)) } },
+  ),
+  withAssets(
+    "a file answered with 500 changes no state",
+    state(),
+    [fetchStep(offerB, "server")],
+    { state: state(), ...none, assetFiles: [listFile(listB)], requests: [listPath(listB), listPath(imgB)] },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), [listPath(imgB)]: { status: 500, bodyBase64: "" } } },
+  ),
+  withAssets(
+    "a file whose fetch throws is a network failure and changes no state",
+    state(),
+    [fetchStep(offerB, "network")],
+    { state: state(), ...none, assetFiles: [listFile(listB)], requests: [listPath(listB), listPath(imgB)] },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), [listPath(imgB)]: { network: true } } },
+  ),
+  withAssets(
+    "a failure while three downloads run starts no new one and keeps the three that verify",
+    state(),
+    [fetchStep(offerSix, "server")],
+    {
+      state: state(), ...none,
+      assetFiles: [listFile(listSix), nameOf(six[1]), nameOf(six[2]), nameOf(six[3])].sort(),
+      requestsAnyOrder: [listPath(listSix), sixPath(0), sixPath(1), sixPath(2), sixPath(3)],
+    },
+    {
+      binaryHeld: heldA,
+      server: { [listPath(listSix)]: body(listSix), ...fileServer(...sixBytes.slice(1)), [sixPath(0)]: { status: 500, bodyBase64: "" } },
+      delays: { [sixPath(0)]: 50, [sixPath(1)]: 200, [sixPath(2)]: 200, [sixPath(3)]: 200 },
+    },
+  ),
+  withAssets(
+    "an entry only the binary can supply and does not hold is incompatible, and no file is downloaded",
+    state(),
+    [fetchStep(await offerOf(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] })), "incompatible")],
+    {
+      state: failedState("incompatible"), ...none,
+      assetFiles: [listFile(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] }))],
+      requests: [listPath(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] }))],
+    },
+    {
+      binaryHeld: heldA,
+      server: { [listPath(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] }))]: body(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] })) },
+    },
+  ),
+  withAssets(
+    "free space one byte under the download plus 20 MiB is storage, and nothing is downloaded",
+    state(),
+    [fetchStep(offerB, "storage")],
+    { state: state(), ...none, assetFiles: [listFile(listB)], requests: [listPath(listB)] },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), ...fileServer(imgB) }, freeBytes: imgB.length + 20 * 1024 * 1024 - 1 },
+  ),
+  withAssets(
+    "free space of exactly the download plus 20 MiB is enough",
+    state(),
+    [fetchStep(offerB, "")],
+    { state: state(), ...none, assetFiles: [listFile(listB), nameOf(bUpdate)].sort(), requests: [listPath(listB), listPath(imgB)] },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), ...fileServer(imgB) }, freeBytes: imgB.length + 20 * 1024 * 1024 },
+  ),
+  withAssets(
+    "the same bytes under two extensions give two asset store files from one download",
+    state(),
+    [fetchStep(offerTwoExt, ""), { ...offerTwoExt, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [listFile(listTwoExt), pngName, jpgName].sort(),
+      requests: [listPath(listTwoExt), listPath(imgB)],
+      assetMtimes: { [pngName]: NOW, [jpgName]: NOW },
+      placements: { [id(50)]: placementOf(sha256OfSync(listTwoExt), { "assets/src/b.PNG": pngName, "assets/src/b.jpg": jpgName }) },
+    },
+    { binaryHeld: heldA, server: { [listPath(listTwoExt)]: body(listTwoExt), ...fileServer(imgB) } },
+  ),
+  withAssets(
+    "the same bytes under two extensions, one already stored: the other is downloaded",
+    state(),
+    [fetchStep(offerTwoExt, ""), { ...offerTwoExt, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)],
+      assetFiles: [listFile(listTwoExt), pngName, jpgName].sort(), requests: [listPath(imgB)],
+    },
+    { binaryHeld: heldA, server: fileServer(imgB), assetFiles: { ...stored(listTwoExt), [pngName]: b64(imgB) } },
+  ),
+  withAssets(
+    "a bundle download that fails after the files verified keeps them for the next try",
+    state(),
+    [fetchStep(offerBC, ""), { op: "restart" }, { op: "beginLaunch", returns: null }, { op: "markHealthy", ranUpdateId: null, frameworkId: FW, returns: true }],
+    {
+      state: state({ binaryFrameworkId: FW }), loaded: null, launchRan: true,
+      assetFiles: [listFile(listBC), nameOf(bUpdate), nameOf(cUpdate)].sort(),
+      requestsAnyOrder: [listPath(listBC), listPath(imgB), listPath(fileBytes("c"))],
+    },
+    { binaryHeld: heldA, server: bcServer, assetFiles: { [`${"d".repeat(64)}.png`]: b64(imgA) }, assetAges: { [`${"d".repeat(64)}.png`]: 30 * HOUR } },
+  ),
+  withAssets(
+    "the loaded release's placed file is readable by key; other keys are not",
+    state(),
+    [
+      fetchStep(offerB, ""), { ...offerB, returns: "" }, { op: "beginLaunch", returns: file(50) },
+      { op: "readAssetFile", key: KEY_B, returns: new TextDecoder().decode(imgB) },
+      { op: "readAssetFile", key: KEY_A, returns: null },
+      { op: "readAssetFile", key: "assets/src/none.png", returns: null },
+    ],
+    {
+      state: state({ binaryFrameworkId: FW, current: cur(50, false, 1), events: [event(1, "downloaded", id(50))] }),
+      loaded: id(50), launchRan: true, files: [id(50)],
+    },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), ...fileServer(imgB) } },
+  ),
+  withAssets(
+    "with the embedded bundle running, no file is readable",
+    state(),
+    [{ op: "beginLaunch", returns: null }, { op: "readAssetFile", key: KEY_B, returns: null }],
+    { state: state(), loaded: null, launchRan: true },
+    { assetFiles: { [nameOf(bUpdate)]: b64(imgB) } },
+  ),
+];
+assetFetch.push(...assetDownloads);
+
+// The font rule: a `requires.fonts` name is held by the binary or shipped as `fonts/<name>.<ext>`.
+const fontBytes = enc.encode("a font, shipped with an update");
+const fontEntry = shipped("fonts/nitro_font_shipped.otf", fontBytes);
+const fontList = listBytes({ v: 1, files: [fontEntry] });
+const fontNoEntryList = listBytes({ v: 1, files: [shipped("fonts/other_font.otf", fontBytes)] });
+const nitroFonts = (fonts: string[]) => ({ framework: "nitro-ui" as const, requires: { classes: [], images: [], fonts } });
+const fontOffer = await offerOf(fontList, { manifest: nitroFonts(["nitro_font_shipped"]) });
+const fontNoEntryOffer = await offerOf(fontNoEntryList, { manifest: nitroFonts(["nitro_font_shipped"]) });
+const fontServer = { [listPath(fontList)]: body(fontList), ...fileServer(fontBytes) };
+const nitro = { framework: "nitro-ui" };
+
+assetFetch.push(
+  withAssets(
+    "a shipped font the binary lacks, listed as fonts/<name>.<ext>, downloads and stages",
+    state(),
+    [fetchStep(fontOffer, ""), { ...fontOffer, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)], assetFiles: [listFile(fontList), nameOf(fontEntry)].sort(),
+      requests: [listPath(fontList), listPath(fontBytes)],
+      placements: { [id(50)]: placementOf(sha256OfSync(fontList), { [fontEntry.key]: nameOf(fontEntry) }) },
+    },
+    { server: fontServer, ...nitro },
+  ),
+);
+
+const stageFonts: Case[] = [
+  withAssets(
+    "a shipped font missing from the binary stages when the list ships it as fonts/<name>.<ext>",
+    state(),
+    [{ ...fontOffer, returns: "" }],
+    {
+      state: stagedState(), ...none, files: [id(50)], assetFiles: [listFile(fontList), nameOf(fontEntry)].sort(),
+      placements: { [id(50)]: placementOf(sha256OfSync(fontList), { [fontEntry.key]: nameOf(fontEntry) }) },
+    },
+    { assetFiles: { ...stored(fontList), [nameOf(fontEntry)]: b64(fontBytes) }, ...nitro },
+  ),
+  withAssets(
+    "a font name with no fonts/<name> entry in the list is incompatible",
+    state(),
+    [{ ...fontNoEntryOffer, returns: "incompatible" }],
+    {
+      state: failedState("incompatible"), ...none, missingFiles: [id(50)],
+      assetFiles: [listFile(fontNoEntryList), nameOf(shipped("fonts/other_font.otf", fontBytes))].sort(),
+    },
+    { assetFiles: { ...stored(fontNoEntryList), [nameOf(shipped("fonts/other_font.otf", fontBytes))]: b64(fontBytes) }, ...nitro },
+  ),
+  withAssets(
+    "a font name with no list at all is incompatible",
+    state(),
+    [{ ...(await offerOf(null, { manifest: nitroFonts(["nitro_font_shipped"]) })), returns: "incompatible" }],
+    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [] },
+    nitro,
+  ),
+  withAssets(
+    "a font the binary has needs no entry",
+    state(),
+    [{ ...(await offerOf(null, { manifest: nitroFonts(["nitro_font_present"]) })), returns: "" }],
+    { state: stagedState(), ...none, files: [id(50)], assetFiles: [] },
+    nitro,
+  ),
+  withAssets(
+    "a file that vanished after the download is write_failed and changes no state",
+    state(),
+    [
+      fetchStep(offerB, ""), { op: "removeAsset", name: nameOf(bUpdate) }, { ...offerB, returns: "write_failed" },
+    ],
+    {
+      state: state(), ...none, missingFiles: [id(50)], assetFiles: [listFile(listB)],
+      requests: [listPath(listB), listPath(imgB)],
+    },
+    { binaryHeld: heldA, server: { [listPath(listB)]: body(listB), ...fileServer(imgB) } },
+  ),
+];
+stageWithAssets.push(...stageFonts);
+
+// Cleanup (update-assets.md, section 4, "Cleanup"), run by `markHealthy`; and what `beginLaunch` deletes.
+const nameFor = (n: string, ext = "png") => `${sha256OfSync(enc.encode(`cleanup ${n}`))}.${ext}`;
+const record = (list: string, placed: Record<string, string>) => JSON.stringify({ v: 1, list: list.replace(/\.json$/, ""), placed });
+const recordPath = (n: number) => `updates/${id(n)}/.torq-assets.json`;
+const anyBytes = b64(enc.encode("file"));
+const files = (...names: string[]) => Object.fromEntries(names.map((name) => [name, anyBytes]));
+const ages = (age: number, ...names: string[]) => Object.fromEntries(names.map((name) => [name, age]));
+const healthy = [{ op: "beginLaunch", returns: file(1) }, { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true }];
+const healthyState = (extra: Json = {}) => state({ binaryFrameworkId: FW, current: cur(1, true), ...extra });
+
+const LIST = nameFor("list", "json");
+const A = nameFor("a");
+const B = nameFor("b");
+const X = nameFor("x");
+const Y = nameFor("y");
+const kept1 = { [recordPath(1)]: record(LIST, { "assets/a.png": A }) };
+
+const cleanupCases = (): Case[] => [
+  withAssets(
+    "a file no kept record names and older than 24 hours is deleted; the kept release's files stay however old",
+    state({ current: cur(1, true) }), healthy,
+    { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A] },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X) },
+  ),
+  withAssets(
+    "a file younger than 24 hours is kept",
+    state({ current: cur(1, true) }), healthy,
+    { state: healthyState(), loaded: id(1), launchRan: true, assetFiles: [LIST, A, X, Y].sort() },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X, Y), assetAges: { [X]: 23 * HOUR, [Y]: 0 } },
+  ),
+  withAssets(
+    "24 hours exactly is kept; one second more is deleted",
+    state({ current: cur(1, true) }), healthy,
+    { state: healthyState(), loaded: id(1), launchRan: true, assetFiles: [LIST, A, X].sort() },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X, Y), assetAges: { [X]: 24 * HOUR, [Y]: 24 * HOUR + 1000 } },
+  ),
+  withAssets(
+    "a file with a modification time after now (the clock moved back) is deleted",
+    state({ current: cur(1, true) }), healthy,
+    { state: healthyState(), loaded: id(1), launchRan: true, assetFiles: [LIST, A].sort() },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X, Y), assetAges: { [X]: -HOUR, [Y]: -48 * HOUR } },
+  ),
+  withAssets(
+    "a file the kept previous release names is kept",
+    state({ current: cur(2, true), previous: ref(1) }),
+    [{ op: "beginLaunch", returns: file(2) }, { op: "markHealthy", ranUpdateId: id(2), frameworkId: FW, returns: true }],
+    {
+      state: healthyState({ current: cur(2, true), previous: ref(1) }), loaded: id(2), launchRan: true, files: [id(1), id(2)],
+      assetFiles: [LIST, A, B, nameFor("list2", "json")].sort(),
+    },
+    {
+      files: [id(1), id(2)],
+      preFiles: { ...kept1, [recordPath(2)]: record(nameFor("list2", "json"), { "assets/b.png": B }) },
+      assetFiles: files(LIST, A, B, X, nameFor("list2", "json")), assetAges: ages(30 * HOUR, LIST, A, B, X, nameFor("list2", "json")),
+    },
+  ),
+  withAssets(
+    "a file the pending release names is kept, however old, once stageUpdate has emptied fetching",
+    state({ current: cur(1, true) }),
+    [
+      { op: "beginLaunch", returns: file(1) },
+      fetchStep(offerBC, ""),
+      { ...offerBC, returns: "" },
+      { op: "ageAsset", name: nameOf(bUpdate), ageMs: 48 * HOUR },
+      { op: "ageAsset", name: nameOf(cUpdate), ageMs: 48 * HOUR },
+      { op: "ageAsset", name: listFile(listBC), ageMs: 48 * HOUR },
+      { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
+    ],
+    {
+      state: healthyState({ pending: ref(50), events: [event(1, "downloaded", id(50))] }), loaded: id(1), launchRan: true,
+      files: [id(1), id(50)], assetFiles: [listFile(listBC), nameOf(bUpdate), nameOf(cUpdate)].sort(),
+    },
+    {
+      files: [id(1)], binaryHeld: heldA, server: bcServer,
+      assetFiles: { [X]: anyBytes }, assetAges: { [X]: 48 * HOUR },
+    },
+  ),
+  withAssets(
+    "a release that is no longer kept loses its folder and its files",
+    state({ current: cur(1, true) }), healthy,
+    { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], missingFiles: [id(3)], assetFiles: [] },
+    {
+      files: [id(1), id(3)],
+      preFiles: { [recordPath(3)]: record(LIST, { "assets/a.png": A }) },
+      assetFiles: files(LIST, A), assetAges: ages(30 * HOUR, LIST, A),
+    },
+  ),
+  withAssets(
+    "a file in fetching is kept, including one stored before the download, however old",
+    state({ current: cur(1, true) }),
+    [
+      { op: "beginLaunch", returns: file(1) },
+      fetchStep(offerBC, ""),
+      { op: "ageAsset", name: nameOf(bUpdate), ageMs: 48 * HOUR },
+      { op: "ageAsset", name: nameOf(cUpdate), ageMs: 48 * HOUR },
+      { op: "ageAsset", name: listFile(listBC), ageMs: 48 * HOUR },
+      { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
+    ],
+    {
+      state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)],
+      assetFiles: [listFile(listBC), nameOf(bUpdate), nameOf(cUpdate)].sort(),
+    },
+    {
+      files: [id(1)], binaryHeld: heldA, server: bcServer,
+      assetFiles: { [nameOf(bUpdate)]: b64(imgB), [X]: anyBytes }, assetAges: { [nameOf(bUpdate)]: 48 * HOUR, [X]: 48 * HOUR },
+    },
+  ),
+  withAssets(
+    "a record that cannot be read deletes no asset store file",
+    state({ current: cur(1, true) }), healthy,
+    { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A, X].sort() },
+    { files: [id(1)], preFiles: { [recordPath(1)]: "not json" }, assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X) },
+  ),
+  withAssets(
+    "a record of the wrong shape cannot be read either",
+    state({ current: cur(1, true) }), healthy,
+    { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A, X].sort() },
+    {
+      files: [id(1)], preFiles: { [recordPath(1)]: JSON.stringify({ v: 2, list: LIST, placed: {} }) },
+      assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X),
+    },
+  ),
+  withAssets(
+    "one unreadable record among the kept releases deletes no asset store file",
+    state({ current: cur(2, true), previous: ref(1) }),
+    [{ op: "beginLaunch", returns: file(2) }, { op: "markHealthy", ranUpdateId: id(2), frameworkId: FW, returns: true }],
+    {
+      state: healthyState({ current: cur(2, true), previous: ref(1) }), loaded: id(2), launchRan: true, files: [id(1), id(2)],
+      assetFiles: [LIST, A, X].sort(),
+    },
+    {
+      files: [id(1), id(2)], preFiles: { ...kept1, [recordPath(2)]: "{" },
+      assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X),
+    },
+  ),
+  withAssets(
+    "the loaded release's files are kept after rollBackToEmbedded clears current",
+    state({ current: cur(1, true) }),
+    [
+      { op: "beginLaunch", returns: file(1) },
+      { op: "resetToEmbedded" },
+      { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
+    ],
+    { state: state({ binaryFrameworkId: FW }), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [LIST, A].sort() },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, X), assetAges: ages(30 * HOUR, LIST, A, X) },
+  ),
+  withAssets(
+    "cleanup leaves a temporary file of a download in progress alone",
+    state({ current: cur(1, true) }),
+    [
+      { op: "beginLaunch", returns: file(1) },
+      { op: "writeAsset", name: ".tmp-in-progress", base64: anyBytes },
+      { op: "ageAsset", name: ".tmp-in-progress", ageMs: 48 * HOUR },
+      { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true },
+    ],
+    { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], assetFiles: [".tmp-in-progress", A, LIST].sort() },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A), assetAges: ages(1 * HOUR, LIST, A) },
+  ),
+  withAssets(
+    "beginLaunch deletes the temporary files a dead process left",
+    state({ current: cur(1, true) }),
+    [{ op: "beginLaunch", returns: file(1) }],
+    { state: state({ current: cur(1, true) }), loaded: id(1), launchRan: true, assetFiles: [A] },
+    { files: [id(1)], assetFiles: files(A, ".tmp-0001", ".tmp-0002") },
+  ),
+  withAssets(
+    "a new binary deletes the asset store with the updates",
+    state({ binaryKey: "0.9.0/1/50", current: cur(1, true), binaryFrameworkId: FW }),
+    [{ op: "beginLaunch", returns: null }],
+    { state: state(), loaded: null, launchRan: true, missingFiles: [id(1)], assetFiles: [] },
+    { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A, ".tmp-0001") },
+  ),
+];
+const cleanup = cleanupCases();
+
 // The counting rule of each platform (TorqLaunchRule).
 const launchRule = {
   ios: [
@@ -955,5 +1472,6 @@ await write("begin-launch", beginLaunch);
 await write("operations", operations);
 await write("stage-update", [...stageUpdate, ...stageWithAssets]);
 await write("asset-fetch", assetFetch);
+await write("cleanup", cleanup);
 await writeJson("launch-rule", launchRule);
 await writeJson("binary", binary);
