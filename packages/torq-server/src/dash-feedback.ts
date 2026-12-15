@@ -81,7 +81,11 @@ export async function screenshot({ env }: DashContext, match: RegExpExecArray): 
     .first<{ screenshot_key: string | null }>()
   const object = row?.screenshot_key ? await env.BUNDLES.get(row.screenshot_key) : null
   const type = object?.httpMetadata?.contentType
-  if (!object || (type !== 'image/png' && type !== 'image/jpeg')) throw new HttpError('not_found', 'no screenshot')
+  if (!object || (type !== 'image/png' && type !== 'image/jpeg')) {
+    // Close the stored file: nothing reads this body.
+    await object?.body.cancel().catch(() => undefined)
+    throw new HttpError('not_found', 'no screenshot')
+  }
   return new Response(object.body, {
     headers: {
       'content-type': type,
