@@ -102,7 +102,7 @@ describe('createTorqCore', () => {
     expect(calls.indexOf('afterLaunchCheck')).toBeGreaterThan(calls.lastIndexOf('fetch'))
   })
 
-  test('the provider runs assetSelfCheck at the first commit, and the reason goes out once the bundle is healthy', () => {
+  test('the provider runs assetSelfCheck once the bundle is healthy, and the reason goes out then', () => {
     g.__torqUpdateId = 'u1'
     let checks = 0
     const { runtime, native } = fakeRuntime({
@@ -130,10 +130,12 @@ describe('createTorqCore', () => {
       globalThis.setTimeout = realSetTimeout
       internals.H = previous
     }
-    expect(checks).toBe(1)
+    // The walk stays out of the first frames.
+    expect(checks).toBe(0)
     const sent = () => native.calls.filter((call) => call.name === 'reportEvent').map((call) => call.args[0])
     expect(sent()).toEqual([])
     timers.find((timer) => timer.ms === 5000)?.callback()
+    expect(checks).toBe(1)
     expect(sent()).toEqual([JSON.stringify({ event: 'js_error', reason: 'assets:resolver' })])
   })
 

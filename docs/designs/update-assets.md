@@ -298,7 +298,7 @@ None.
 | A17 | Binary first | Native code decides per entry whether the binary holds the same content: NitroUI fonts by name; React Native iOS by hashing the file in the `.app`; React Native Android from the binary asset index | Only the device knows its binary | The CLI decides from registered builds (G) |
 | A18 | Damaged or missing objects | A hash mismatch after one retry, or an object missing on the server, puts the id in `rejected`, which JavaScript's `failedUpdateIdsFor` sends for 24 hours | The rule torq.md applies to the bundle | |
 | A19 | Files nobody can supply | A file the device can get from neither its binary nor the update is `incompatible`, which is permanent; network and disk problems change no state | The rules torq.md applies to the bundle | |
-| A20 | React Native resolver | One source transformer: a placed key resolves to its asset store file; other keys resolve as if the embedded bundle were running; a startup self-check that reports | Fixes every image in every update | |
+| A20 | React Native resolver | One source transformer: a placed key resolves to its asset store file; other keys resolve as if the embedded bundle were running; a self-check after the health window that reports | Fixes every image in every update | |
 | A21 | React Native fonts | `expo-font` loads the URL the resolver returns; no Torq font API | `expo-font` already registers fonts from a file | A Torq font loader (L) |
 | A22 | NitroUI fonts | The CLI reads them inside `splitInChild` and returns them on `SplitResult`; `nitro-ui-torq` registers them with `renderer.Fonts.registerFont` when it loads | A public API whose registry NitroUI consults first (Spike 3) | A bytecode prelude (K) |
 | A23 | NitroUI images | Not shipped in 0.5 | No supported NitroUI version can load them from a file | A capability check on an unmerged runtime global (R) |
@@ -923,15 +923,16 @@ addCustomSourceTransformer((resolver) => {
 
 1.  `TorqRuntime` gains an optional `assetSelfCheck?(): string | null`. `react-native-torq`'s runtime implements it
     with `assets.ts`; NitroUI's leaves it out.
-2.  `packages/torq-native-core/js/provider.tsx` calls it once at `<TorqProvider>`'s first commit, when the loaded
-    release placed any image. The check walks the asset registry's ids, finds one registered asset whose key is
-    placed, and compares `Image.resolveAssetSource(id).uri` with the asset store URL the transformer would give.
+2.  `packages/torq-native-core/js/provider.tsx` calls it once, when the health gate marks the bundle healthy (5
+    seconds after the first commit, or after the window restarts once the load is counted), when the loaded release
+    placed any image. The check walks the asset registry's ids, finds one registered asset whose key is placed, and
+    compares `Image.resolveAssetSource(id).uri` with the asset store URL the transformer would give.
 3.  A difference means another library replaced the chain with `setCustomSourceTransformer` after Torq installed its
     transformer. The check returns the reason `assets:resolver` and logs a warning in development builds.
-4.  The core keeps the reason. When the health gate's `markHealthy` succeeds, `launch.ts` sends one
-    `reportEvent({ event: 'js_error', reason: 'assets:resolver' })`. An event after `markHealthy` never rolls an update
-    back ([error-reports.md](error-reports.md), the health window table), so the check never takes an update away;
-    it tells the team why updated pictures don't show.
+4.  The check runs after `markHealthy` has succeeded, so nothing is held: as soon as it returns the reason, the core
+    sends one `reportEvent({ event: 'js_error', reason: 'assets:resolver' })`. An event after `markHealthy` never rolls
+    an update back ([error-reports.md](error-reports.md), the health window table), so the check never takes an update
+    away; it tells the team why updated pictures don't show.
 5.  The reason fits error reports' encoding: only reasons that start with `js_error@` are parsed as frames, and any
     other reason is stored as a `js_error` row with that reason. `torq insights` lists `js_error` reasons that don't
     start with `js_error@` beside the `failed` reasons (UA PR 3). The console keeps counting `js_error` without
@@ -1453,7 +1454,7 @@ Plan" names the PR). All are under `apps/docs/content/docs/`.
 |------|--------|------------|
 | R2 reports a hash mismatch differently than expected | The route answers a bad upload with 500 `internal` | The route calls `head` after any `put` failure, and the CLI retries 5xx too; a Workers test (UA PR 2) uploads a wrong body |
 | An iOS build changes asset bytes (a custom bundle phase, a different EAS image) | Devices download every image once instead of reading it from the binary | Correctness holds either way; the docs name the cost |
-| Another library replaces React Native's transformer chain | Updated images show the binary's version | The startup self-check reports `assets:resolver`; `doctor` warns |
+| Another library replaces React Native's transformer chain | Updated images show the binary's version | The self-check after the health window reports `assets:resolver`; `doctor` warns |
 | A changed React Native font keeps a PostScript name the binary registers | iOS keeps the binary's font | The docs note (CUJ 3) |
 | NitroUI font registration behaves differently on a device | A text with a shipped font throws | It throws while the bundle loads, so the update rolls back; UA PR 7's NitroUI simulator step |
 | A bare Android app skips the Gradle line | Before UA PR 6, devices refuse releases with assets | `doctor` fails its setup check; the Expo plugin adds the line |
@@ -1729,8 +1730,8 @@ size" table); `bun run --cwd packages/torq-dashboard test`.
     *   the answer table of section 4 ("What JavaScript does with each answer");
     *   `TorqLaunchNative` gains optional `fetchAssets`; `TorqRuntime` gains optional `assetSelfCheck`;
     *   `core.ts` sets `globalThis.__torqAssets = 1`;
-    *   `provider.tsx` calls `assetSelfCheck` at the first commit; the health gate sends the stored reason after
-        `markHealthy`.
+    *   `provider.tsx` calls `assetSelfCheck` once the bundle is healthy, so the walk stays out of the first frames; the
+        health gate then sends the reason at once.
 6.  `packages/torq-native-core/tests/vectors/generate.ts` (Modify), which writes
     `packages/torq-native-core/tests/vectors/stage-update.json` (Modify) and
     `packages/torq-native-core/tests/vectors/asset-fetch.json` (Create). Each `asset-fetch` vector gives the state,
