@@ -9,6 +9,7 @@
     "guarded-rollouts",
     "experiments",
     "insights",
+    "errors",
     "console",
     "checks-and-notifications",
     "knock",
