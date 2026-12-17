@@ -259,7 +259,10 @@ test('deploy prints the copy and start commands and the native config blocks, an
   lines.length = 0
   await runDockerDeploy(ctx, {}, '0.1.0')
   const text = lines.join('\n')
-  expect(text).toContain('scp -r .torq/docker')
+  expect(text).toContain(
+    "ssh user@host 'mkdir -p torq' && scp .torq/docker/compose.yaml .torq/docker/Caddyfile .torq/docker/.env user@host:torq/",
+  )
+  expect(text).not.toContain('scp -r')
   expect(text).toContain('docker compose up -d')
   expect(text).toContain(`<string>${SERVER}</string>`)
   expect(text).toContain(`android:value="${SERVER}"`)

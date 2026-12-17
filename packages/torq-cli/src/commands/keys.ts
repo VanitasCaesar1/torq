@@ -14,7 +14,7 @@ import {
   type TorqConfig,
 } from '../config'
 import type { Context } from '../context'
-import { DOCKER_DIR, parseEnvFile, setEnvValues } from '../docker'
+import { DOCKER_DIR, dockerCopyCommands, parseEnvFile, setEnvValues } from '../docker'
 import { CliError, HttpError } from '../errors'
 import { readHealth, waitForHealth } from '../health'
 import {
@@ -313,8 +313,7 @@ async function rotateDocker(ctx: Context, root: string, config: TorqConfig): Pro
   await writeServerKeyPub(root, fresh)
   ctx.out(`Created a new server key (${fresh.keyId}) in slot ${slot}, made it current, and wrote .torq/server-key.pub.`)
   ctx.out('Copy the folder, restart, then run `torq keys certify`.')
-  ctx.out(`  scp -r ${DOCKER_DIR} user@host:torq`)
-  ctx.out("  ssh user@host 'cd torq && docker compose up -d'")
+  for (const command of dockerCopyCommands()) ctx.out(`  ${command}`)
 }
 
 async function rotate(ctx: Context, deps: KeysDeps): Promise<void> {
