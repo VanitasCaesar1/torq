@@ -124,7 +124,7 @@ describe('rollback', () => {
     const { ctx, lines } = makeContext(root, env)
     await runRollback(ctx, parse(['rollback', '--platform', 'ios']))
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      'GET /v1/admin/releases?appId=myapp&platform=ios&channel=production&limit=100',
+      'GET /v1/admin/releases?appId=myapp&platform=ios&channel=production&limit=100&enabled=1',
       'PATCH /v1/admin/releases/r2',
     ])
     expect(calls[1]?.body).toEqual({ enabled: false })

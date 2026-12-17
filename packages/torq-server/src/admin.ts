@@ -199,9 +199,11 @@ export async function listReleases(env: Env, url: URL): Promise<Response> {
   const platform = requirePlatform(url)
   const channel = requireQuery(url, 'channel')
   const limit = intParam(url, 'limit', 20, 100)
+  // `enabled=1` keeps only enabled releases, so a live release behind many stopped ones is still found.
+  const enabledOnly = url.searchParams.get('enabled') === '1' ? ' AND r.enabled = 1' : ''
   const { results } = await env.DB.prepare(
     `SELECT r.*, e.name AS experiment_name FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id
-     WHERE r.app_id = ? AND r.platform = ? AND r.channel = ? ORDER BY r.seq DESC LIMIT ?`,
+     WHERE r.app_id = ? AND r.platform = ? AND r.channel = ?${enabledOnly} ORDER BY r.seq DESC LIMIT ?`,
   )
     .bind(appId, platform, channel, limit)
     .all<ReleaseRow & { experiment_name: string | null }>()

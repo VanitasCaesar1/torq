@@ -1,7 +1,7 @@
 import { platformOption, stringOption, type ParsedCommand } from '../args'
 import type { Context } from '../context'
 import { CliError } from '../errors'
-import { resolveRelease } from '../releaseRef'
+import { RELEASE_LIST_LIMIT, resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
 import { endSentence } from './experiment'
 
@@ -32,9 +32,15 @@ export async function runRollback(ctx: Context, parsed: ParsedCommand): Promise<
     printEnded(ctx, result.endedExperiments)
     return
   }
-  const releases = await api.listReleases({ ...target, limit: 100 })
+  // A current server returns only enabled releases. An older one ignores `enabled` and returns the newest 100 of all.
+  const releases = await api.listReleases({ ...target, enabled: true, limit: RELEASE_LIST_LIMIT })
   const newest = releases.find((r) => r.enabled)
   if (!newest) {
+    if (releases.length >= RELEASE_LIST_LIMIT) {
+      throw new CliError(
+        `No enabled release is among the newest ${RELEASE_LIST_LIMIT}, and this server cannot list only enabled ones. Run \`torq deploy\` to update it, then try again.`,
+      )
+    }
     ctx.out('No enabled release to roll back.')
     return
   }
