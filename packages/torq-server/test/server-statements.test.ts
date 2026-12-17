@@ -21,7 +21,7 @@ const stored = (app: string) =>
 const audit = async (app: string) =>
   (
     await env.DB.prepare(
-      "SELECT actor, target, detail FROM audit WHERE action = 'server_statement.upload' AND target = ?",
+      "SELECT actor, target, detail FROM audit WHERE action = 'server_statement.upload' AND target = ? ORDER BY rowid",
     )
       .bind(app)
       .all<{ actor: string; target: string; detail: string }>()
@@ -113,12 +113,16 @@ describe('PUT /v1/admin/server-statements/:appId', () => {
     await withKeys({ ...keys, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
       const high = await certify(app, a, release, { seq: 5200 })
       const low = await certify(app, a, release, { seq: 5100 })
-      const statuses = (
+      const [highStatus, lowStatus] = (
         await Promise.all([putStatement(app, high.text, high.signature), putStatement(app, low.text, low.signature)])
       ).map((response) => response.status)
-      expect(statuses).toEqual([200, 409])
+      // Either upload can finish first. The higher one is always taken and ends up stored. The lower one is refused
+      // when it comes second; when it comes first it is taken, audited, and then replaced.
+      expect(highStatus).toBe(200)
+      expect([200, 409]).toContain(lowStatus)
       expect((await stored(app))?.seq).toBe(5200)
-      expect((await audit(app)).map((row) => row.detail)).toEqual([{ seq: 5200, keyId: a.keyId }])
+      const audited = (await audit(app)).map((row) => (row.detail as { seq: number }).seq)
+      expect(audited).toEqual(lowStatus === 409 ? [5200] : [5100, 5200])
     })
   })
 
