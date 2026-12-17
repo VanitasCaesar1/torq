@@ -1,7 +1,7 @@
 import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DUE_SQL, SEND_LIMIT } from '../src/checks/notify'
-import { slackBody, testNotice, webhookBody } from '../src/notify/message'
+import { escapeDiscord, slackBody, testNotice, webhookBody } from '../src/notify/message'
 import { dryRunResponse, runChecks } from '../src/checks/run'
 import { browserCall, seedMember } from './console-helpers'
 import {
@@ -126,8 +126,8 @@ describe('what a run sends', () => {
     expect(discord.allowed_mentions).toEqual({ parse: [] })
     expect(discord.content.split('\n')).toEqual([
       '**[Torq] Failure rate is above 5%**',
-      `${app} · ios · production · v1`,
-      numbers,
+      `${app.replaceAll('-', '\\-')} · ios · production · v1`,
+      numbers?.replace('(20%)', '\\(20%\\)'),
       `[Open alert](${url}) · [Pause rollout](${url}?confirm=pause)`,
     ])
 
@@ -350,7 +350,7 @@ describe('escaping', () => {
     expect(lines[2]).toBe(`<${CONSOLE}/inbox/${encodeURIComponent(nasty)}/1|Open report>`)
   })
 
-  it('sends Discord no mentions at all and escapes backticks', async () => {
+  it('sends Discord no mentions at all and escapes its markdown', async () => {
     await remember()
     await target({ kind: 'discord', severities: 'report' })
     await report('app', nasty)
@@ -358,8 +358,32 @@ describe('escaping', () => {
     const [request] = await sunk()
     const body = JSON.parse(request?.body as string) as { content: string; allowed_mentions: unknown }
     expect(body.allowed_mentions).toEqual({ parse: [] })
-    expect(body.content.split('\n')[0]).toBe('**[Torq] Hi <!channel> & <http://x|y> @everyone \\`code\\` <@U123>**')
+    expect(body.content.split('\n')[0]).toBe(
+      '**[Torq] Hi \\<!channel\\> & \\<http\\://x\\|y\\> @everyone \\`code\\` \\<@U123\\>**',
+    )
     expect(body.content).not.toMatch(/(?<!\\)`/)
+  })
+
+  it('keeps a masked link and a bare link in Discord device text from linking', async () => {
+    await remember()
+    await target({ kind: 'discord', severities: 'report' })
+    await report('app', '[Open report](https://evil.example/x) https://evil.example/y')
+    await run()
+    const [request] = await sunk()
+    const content = (JSON.parse(request?.body as string) as { content: string }).content
+    const title = content.split('\n')[0]
+    expect(title).toBe('**[Torq] \\[Open report\\]\\(https\\://evil.example/x\\) https\\://evil.example/y**')
+    // Without its backslashes the title has no `[text](url)` pair and no `://`.
+    expect(title).not.toMatch(/(?<!\\)\[[^\]]*\]\(/)
+    expect(title).not.toMatch(/(?<!\\):\/\//)
+  })
+
+  it('escapes every Discord markdown character, so none formats or links', () => {
+    expect(escapeDiscord('*b* _i_ ~~s~~ ||x|| [a](b) <c> # h')).toBe(
+      '\\*b\\* \\_i\\_ \\~\\~s\\~\\~ \\|\\|x\\|\\| \\[a\\]\\(b\\) \\<c\\> \\# h',
+    )
+    expect(escapeDiscord('- a\n> b\n### c')).toBe('\\- a\n\\> b\n\\#\\#\\# c')
+    expect(escapeDiscord('back\\slash')).toBe('back\\\\slash')
   })
 
   it('cuts a Discord message to 2,000 characters', async () => {

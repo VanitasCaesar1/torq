@@ -186,9 +186,13 @@ export function slackBody(notice: Notice): { text: string } {
 /** Discord's limit for a message. */
 const DISCORD_LIMIT = 2000
 
-/** A backtick would open or close a code span. A backslash in front of it keeps it a backtick. */
+/**
+ * Discord reads `\ * _ ~ | ` [ ] ( ) < > # -` as markdown, so `[Open report](https://evil.example)` in a title would
+ * become a link next to Torq's own. A backslash in front of each keeps it a plain character. Discord also turns a bare
+ * `https://...` into a link, so the `:` of `://` is escaped too, which stops the match and still shows the same text.
+ */
 export function escapeDiscord(text: string): string {
-  return text.replace(/`/g, '\\`')
+  return text.replace(/[\\*_~|`[\]()<>#-]/g, '\\$&').replace(/:\/\//g, '\\://')
 }
 
 /**
