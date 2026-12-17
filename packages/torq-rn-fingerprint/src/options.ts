@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process'
 import { SourceSkips, type HashSourceContents, type Options } from '@expo/fingerprint'
+import { git } from './git'
 import { makeFileHook, type Platform } from './hook'
 import { readOutsideEntries } from './lockfile'
+import { patchSources } from './patches'
 
 /** The `@expo/fingerprint` version, pinned exactly in `package.json`. */
 export const FINGERPRINT_VERSION = '0.22.0'
@@ -28,14 +29,6 @@ const IGNORE_PATHS = [
   '**/android/.kotlin/**/*',
 ]
 
-function git(root: string, args: string[]): string | null {
-  try {
-    return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-  } catch {
-    return null
-  }
-}
-
 /** Escapes what a glob would read as syntax. */
 function escapeGlob(path: string): string {
   return path.replace(/[\\*?[\]{}()!+@|]/g, '\\$&')
@@ -56,7 +49,8 @@ export function untrackedPaths(root: string): string[] {
     .map((path) => (path.endsWith('/') ? `${escapeGlob(path)}**/*` : escapeGlob(path)))
 }
 
-const NODE_MODULES_PACKAGE = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)(?:\/|$)/
+/** The package after the last `node_modules/`: pnpm and Bun keep a package at `node_modules/.pnpm/<id>/node_modules/<name>`. */
+const NODE_MODULES_PACKAGE = /^(?:.*\/)?node_modules\/((?:@[^/]+\/)?[^/]+)(?:\/|$)/
 
 /** The packages under `node_modules` that a source list names. */
 export function packagesIn(paths: string[]): Set<string> {
@@ -70,7 +64,7 @@ export function packagesIn(paths: string[]): Set<string> {
 
 export interface BuiltOptions {
   options: Options
-  /** Packages whose lockfile entry is a git or tarball URL. When none is autolinked, `extra` adds nothing. */
+  /** Packages whose lockfile entry is a git or tarball URL, or a patch. When none is autolinked, `extra` adds nothing. */
   outside: Map<string, string>
 }
 
@@ -85,6 +79,7 @@ export function buildOptions(
   const extraSources: HashSourceContents[] = [
     { type: 'contents', id: 'torqEngine', contents: ENGINE, reasons: ['torqEngine'] },
   ]
+  extraSources.push(...patchSources(root))
   if (salt) extraSources.push({ type: 'contents', id: 'torqNativeSalt', contents: salt, reasons: ['torqNativeSalt'] })
   if (autolinked !== null) {
     for (const [name, resolved] of [...outside].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

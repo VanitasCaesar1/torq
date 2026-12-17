@@ -585,8 +585,25 @@ It calls `createFingerprintAsync(root, options)` of `@expo/fingerprint` 0.22.0 (
 *   **Bare app:** the tracked files of `ios/` or `android/` minus the ignores, with the `fileHookTransform` removals (so
     `Info.plist`, `Podfile`, `Podfile.lock`, Gradle files, flavor source folders and native sources all count); the
     output of `npx react-native config`; the `package.json` of `react-native` and of each autolinked registry package,
-    and the lockfile entry of each one installed from git or a tarball; the project's install scripts; patch-package
-    patches.
+    and the lockfile entry of each one installed from git or a tarball (the package is named by the folder after the last
+    `node_modules/`, so pnpm's and Bun's isolated installs, and a package inside another package, count) and the
+    identity of each patch the lockfile names for it (a Yarn `patch:` resolution's `hash=`, pnpm's `patchedDependencies`
+    hash or the package's own `patch_hash`, not a peer's, the content of the file Bun's `patchedDependencies` names), which is how a patch kept in any
+    folder counts; the project's install scripts; patch folders (the library hashes `<root>/patches`; Torq adds the
+    files git tracks in `.yarn/patches` of the project and in the `patches` and `.yarn/patches` folders of every folder
+    up to the one with the lockfile (or the git checkout's top, when the lockfile is above it), each as a `torqPatches:` source named by its path from that folder; a folder
+    with only `.gitkeep` adds nothing). A patch-package folder with another name counts only when the lockfile names its
+    patches. For each platform's fingerprint, a dependency of `npx react-native config` with no code for that platform
+    is taken out of the result, its package source and its entry in the config, and the hash is recomputed the way the
+    library does. "No code" means the CLI reports none for the platform and the installed package folder has none either
+    (for iOS no `.podspec`, `.xcodeproj`, `.xcframework`, `.framework`, `.a` or `.dylib`, and no `.m`, `.mm`, `.swift`
+    or C-family `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp` file; for Android no Gradle file, `.aar`, `.jar`, `.so`, `.java`,
+    `.kt` or C-family file, and no `CMakeLists.txt`; searched at most 8 folders down, skipping `node_modules`, `Pods`, `build` and `.git` and symlinked folders), so a
+    package linked by hand with autolinking turned off for a platform, or a library with sources and no podspec that the
+    app's own `ios/` folder links, still counts there; a workspace or `link:`
+    package (its folder is outside `node_modules`), one whose folder cannot be found, and one the app's own `react-native.config.*` names (text match; it may be linked by hand from a file outside its folder), always count. A result with
+    none to take out is left as it is. The patch folders count whole, so an edit to a patch of a JS-only package also
+    moves the id; that is the safe direction, and a patch a lockfile names is also counted by the lockfile identity.
 *   **Expo CNG app:** the Expo config as `npx expo prebuild` sees it, minus the skipped fields and the other
     platform's section; Expo's and RN's autolinking results; the `package.json` of each native package, `expo` itself
     included. The library reads `.gitignore` files directly to see that `ios/` and `android/` are generated, and then
