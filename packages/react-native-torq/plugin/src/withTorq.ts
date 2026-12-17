@@ -388,6 +388,8 @@ const withTorq: ConfigPlugin = (config) => {
     for (const item of embeds) {
       if (item === embed) continue
       list.splice(list.indexOf(item), 1)
+      // A second entry for the kept phase (a merge can list one twice) only leaves the list: its phase stays.
+      if (item.value === embed.value) continue
       // Take the orphaned phase out of the project too, unless another target (of any kind) still lists it.
       const used = Object.entries(objects).some(
         ([section, entries]) =>

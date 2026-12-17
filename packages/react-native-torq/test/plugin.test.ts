@@ -222,6 +222,25 @@ describe('applying twice', () => {
     expect(result.match(/name = "\[CP\] Embed Pods Frameworks";/g)).toHaveLength(1)
   })
 
+  test('an embed phase the app target lists twice is listed once, and its phase is kept', async () => {
+    const root = await makeApp('expo-59')
+    await prebuild(root)
+    const file = join(root, 'ios/HelloWorld.xcodeproj/project.pbxproj')
+    const own = '943AE6686D0B7CEC39EC0B68'
+    const project = (await readFile(file, 'utf8')).replace(
+      `\t\t\t\t${own} /* [CP] Embed Pods Frameworks */,\n`,
+      `\t\t\t\t${own} /* [CP] Embed Pods Frameworks */,\n\t\t\t\t${own} /* [CP] Embed Pods Frameworks */,\n`,
+    )
+    await writeFile(file, project)
+    await prebuild(root)
+    const result = await readFile(file, 'utf8')
+    expect(result).toContain(`\t\t${own} /* [CP] Embed Pods Frameworks */ = {`)
+    const target = result.slice(result.indexOf('13B07F861A680F5B00A75B9A /* HelloWorld */'))
+    const lines = (/buildPhases = \(([^)]*)\)/.exec(target)?.[1] ?? '').trim().split('\n')
+    expect(lines.filter((line) => line.includes(own))).toHaveLength(1)
+    expect(lines.at(-1)).toContain('Torq: check identity resource')
+  })
+
   test('an embed phase whose name only ends with the standard one is kept, as CocoaPods matches it', async () => {
     const root = await makeApp('expo-59')
     await prebuild(root)
