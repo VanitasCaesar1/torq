@@ -202,6 +202,10 @@ interface ConsoleAnswers {
   schema?: number
   groups?: typeof GROUPS
   map?: boolean
+  /** The stored map's download fails (`missing`), answers 502 HTML with control characters (`html`) or is not a source map (`garbled`). */
+  mapFails?: 'missing' | 'garbled' | 'html'
+  /** Collects what goes to standard error. */
+  stderr?: string[]
 }
 
 /** Runs `torq insights --platform ios` against a console that answers as `answers` says. Returns stdout. */
@@ -213,14 +217,25 @@ async function runErrors(argv: string[], answers: ConsoleAnswers = {}): Promise<
     if (url.pathname === '/v1/dash/releases/r2/errors') {
       return Response.json({ groups: answers.groups ?? GROUPS, sourceMap: answers.map === false ? null : STORED })
     }
-    if (url.pathname === '/v1/dash/releases/r2/source-map') return new Response(mapGzip)
+    if (url.pathname === '/v1/dash/releases/r2/source-map') {
+      if (answers.mapFails === 'missing')
+        return Response.json({ error: 'not_found', message: 'this release has no source map' }, { status: 404 })
+      if (answers.mapFails === 'html') {
+        return new Response('<html>\n\u001b]0;pwned\u0007bad\tgateway</html>', {
+          status: 502,
+          headers: { 'content-type': 'text/html' },
+        })
+      }
+      if (answers.mapFails === 'garbled') return new Response(Bun.gzipSync('not json'))
+      return new Response(mapGzip)
+    }
     return Response.json({ rows: IOS_ROWS })
   }
   const ctx = {
     cwd: consoleRoot,
     env: { TORQ_ADMIN_TOKEN: 'secret' },
     out: (line: string) => lines.push(line),
-    err: (line: string) => console.error(line),
+    err: (line: string) => (answers.stderr ?? []).push(line),
     fetch: fetchAll as unknown as typeof fetch,
     readStdin: () => Promise.reject(new Error('no stdin expected')),
     readSecret: () => Promise.reject(new Error('no prompt expected')),
@@ -240,6 +255,47 @@ test('--errors lists every group with its symbolicated sample', async () => {
 test('top errors without a map show offsets and how to store one', async () => {
   expect(await runErrors(['--release', 'r2'], { map: false })).toMatchSnapshot()
   expect(await runErrors(['--release', 'r2', '--errors'], { map: false })).toMatchSnapshot()
+})
+
+test('a stored map that cannot be read says so and gives no upload advice', async () => {
+  for (const mapFails of ['garbled', 'html'] as const) {
+    for (const extra of [[], ['--errors']]) {
+      const out = await runErrors(['--release', 'r2', ...extra], { mapFails })
+      expect(out).toContain('r2 has a source map, but it could not be read (')
+      expect(out).toContain('so frames are bytecode offsets.')
+      expect(out).not.toContain('No source map is stored')
+      expect(out).not.toContain('source-map upload')
+    }
+  }
+})
+
+test('a stored map whose file is missing says how to store it again', async () => {
+  for (const extra of [[], ['--errors']]) {
+    const out = await runErrors(['--release', 'r2', ...extra], { mapFails: 'missing' })
+    expect(out).toContain('r2 has a source map, but its stored file is missing, so frames are bytecode offsets.')
+    expect(out).toContain('`torq source-map upload --release r2 --replace <file>`')
+    expect(out).not.toContain('could not be read')
+  }
+})
+
+test('--json with no error groups prints nothing about the map on standard error', async () => {
+  const stderr: string[] = []
+  await runErrors(['--release', 'r2', '--json'], { mapFails: 'garbled', groups: [], stderr })
+  expect(stderr).toEqual([])
+})
+
+test('an unreadable map reason is one printable line, and --json says it on standard error', async () => {
+  const out = await runErrors(['--release', 'r2'], { mapFails: 'html' })
+  const line = out.split('\n').find((l) => l.includes('could not be read')) as string
+  expect(line).toContain('r2 has a source map, but it could not be read (')
+  // oxlint-disable-next-line no-control-regex
+  expect(line).not.toMatch(/[\x00-\x1f\x7f-\x9f]/)
+  const stderr: string[] = []
+  const json = await runErrors(['--release', 'r2', '--json'], { mapFails: 'garbled', stderr })
+  expect(JSON.parse(json).errors[0].positions.every((p: unknown) => p === null)).toBe(true)
+  expect(stderr).toHaveLength(1)
+  expect(stderr[0]).toContain('r2 has a source map, but it could not be read (')
+  expect(stderr[0]).not.toContain('source-map upload')
 })
 
 test('a release with no groups says so', async () => {
