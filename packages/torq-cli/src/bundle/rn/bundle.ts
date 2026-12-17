@@ -93,7 +93,7 @@ export async function resolveExpoEntry(
 
 /**
  * The bundle command for one platform, with no side effect. `entry` is the entry file already resolved: the
- * `entryFile` setting from `torq.json`, `index.js` for a bare app, `resolveExpoEntry` for an Expo app. The child's
+ * `entryFile` setting from `torq.json`, `index.<platform>.js` or `index.js` for a bare app (see `bareEntry`), `resolveExpoEntry` for an Expo app. The child's
  * environment is `env` with `NODE_ENV=production`, so a Babel config's `env.production` applies as in a store build.
  */
 export function rnBundleCommand(input: {
