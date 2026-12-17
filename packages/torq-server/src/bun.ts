@@ -35,6 +35,8 @@ const DEVICE_ROUTES = /^\/v1\/(launch|feedback|feedback\/replies|bundles\/[^/]+|
 
 /** Cloudflare's request body limit on the free plan. */
 const MAX_BODY_BYTES = 100 * 1024 * 1024
+/** How long a stop lets in-flight requests finish. Docker waits 10 seconds after SIGTERM before it kills the process. */
+const STOP_GRACE_MS = 8000
 
 export interface ServerConfig {
   /** The console's address as people type it, such as `https://torq.example.com`. The passkey relying party and the `Origin` check. */
@@ -141,7 +143,8 @@ export interface RunningServer {
   handle(request: Request, socketAddress?: string | null): Promise<Response>
   /** One pass of the checks, as the timer runs it. Skipped when a pass is still running. */
   tick(now?: Date): Promise<void>
-  stop(): Promise<void>
+  /** Stops listening, lets in-flight requests and a running check pass finish (open ones are closed after `graceMs`), then closes the database. */
+  stop(graceMs?: number): Promise<void>
 }
 
 export async function start(config: ServerConfig): Promise<RunningServer> {
@@ -219,10 +222,18 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   }
 
   let running = false
-  async function tick(now: Date = new Date()): Promise<void> {
+  // The pass in flight, so a stop can wait for it before it closes the database.
+  let pass: Promise<void> | null = null
+  function tick(now: Date = new Date()): Promise<void> {
     // The lease already keeps two processes apart; this keeps a slow pass from starting a second one in this process.
-    if (running) return
+    if (running) return Promise.resolve()
     running = true
+    pass = runPass(now).finally(() => {
+      pass = null
+    })
+    return pass
+  }
+  async function runPass(now: Date): Promise<void> {
     try {
       await runChecks(env, now, { fetch: guarded })
     } catch (error) {
@@ -233,6 +244,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   }
 
   let timer: ReturnType<typeof setTimeout> | null = null
+  let stopping: Promise<void> | null = null
   let stopped = false
   const schedule = () => {
     if (stopped) return
@@ -261,12 +273,25 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     migrated,
     handle,
     tick,
-    async stop() {
-      stopped = true
-      if (timer) clearTimeout(timer)
-      await server.stop(true)
-      // Folds the write-ahead log into the database file.
-      db.close()
+    stop(graceMs: number = STOP_GRACE_MS) {
+      stopping ??= (async () => {
+        stopped = true
+        if (timer) clearTimeout(timer)
+        // Without `true`, Bun stops listening and lets in-flight requests finish: a device downloading a bundle gets all
+        // of it, and a publish does not lose its upload. Whatever is still open after the grace is closed.
+        const closed = server.stop()
+        const grace = setTimeout(() => void server.stop(true), graceMs)
+        try {
+          await closed
+        } finally {
+          clearTimeout(grace)
+        }
+        // A scheduled pass uses the database, so it ends before the database closes.
+        await pass
+        // Folds the write-ahead log into the database file.
+        db.close()
+      })()
+      return stopping
     },
   }
 }
