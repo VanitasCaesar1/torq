@@ -200,7 +200,7 @@ The ramp actions go to the console, so they need `console` in `torq.json` ("Ramp
 torq rollback --platform ios|android [--channel <c>] [--to <releaseId|vN> | --embedded]
 ```
 
-With no flag, disables the newest enabled release. When that release is a running arm of an [experiment](/docs/experiments), it ends the experiment with no winner instead, and prints "Stops v21 and v22 and ends experiment checkout. Their devices go back to v20." `--to` makes that release the newest enabled one; it takes an id or a label such as `v12`, found in `--platform` and `--channel`. `--embedded` disables every release on the channel and platform. Both of those also end every running experiment they would overshadow, and print which. `--to` a running arm is refused with `experiment_arm`.
+With no flag, disables the newest enabled release, however many stopped releases were published after it. (An older server lists only the newest 100 releases; when none of them is enabled, the command exits 1 and asks you to run `torq deploy`.) When that release is a running arm of an [experiment](/docs/experiments), it ends the experiment with no winner instead, and prints "Stops v21 and v22 and ends experiment checkout. Their devices go back to v20." `--to` makes that release the newest enabled one; it takes an id or a label such as `v12`, found in `--platform` and `--channel`. `--embedded` disables every release on the channel and platform. Both of those also end every running experiment they would overshadow, and print which. `--to` a running arm is refused with `experiment_arm`.
 
 ### torq experiment
 

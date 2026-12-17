@@ -306,6 +306,25 @@ describe('GET /v1/admin/releases', () => {
     const tooMany = await admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production&limit=101`)
     expect(tooMany.status).toBe(400)
   })
+
+  it('with enabled=1 keeps only enabled releases, even behind the newest 100 stopped ones', async () => {
+    const app = freshApp()
+    const live = await publish({ appId: app })
+    const stopped: string[] = []
+    for (let i = 0; i < 101; i++) stopped.push((await publish({ appId: app, stopped: true as const })).id)
+    const query = `appId=${app}&platform=ios&channel=production`
+    const all = (
+      (await (await admin(`/v1/admin/releases?${query}&limit=100`)).json()) as { releases: { id: string }[] }
+    ).releases
+    expect(all.map((r) => r.id)).not.toContain(live.id)
+    const enabled = (
+      (await (await admin(`/v1/admin/releases?${query}&limit=100&enabled=1`)).json()) as {
+        releases: { id: string; enabled: boolean }[]
+      }
+    ).releases
+    expect(enabled.map((r) => r.id)).toEqual([live.id])
+    expect(enabled.every((r) => r.enabled)).toBe(true)
+  }, 60_000)
 })
 
 describe('PATCH /v1/admin/releases/:id', () => {

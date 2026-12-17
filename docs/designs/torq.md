@@ -697,8 +697,10 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     devices verify. The release gets its label (below) from a trigger, and the
     server reads the row back to return it. Only a repeated release id is
     `duplicate_release`; any other constraint error is a 500 `internal`.
-*   `GET /v1/admin/releases?appId&platform&channel&limit` (limit default 20,
-    max 100), newest first. Every release the admin API returns has `label`: its
+*   `GET /v1/admin/releases?appId&platform&channel&limit&enabled` (limit default
+    20, max 100), newest first. `enabled=1` keeps only enabled releases, so a
+    live release behind more than 100 stopped ones can still be found; a server
+    older than this change ignores it. Every release the admin API returns has `label`: its
     number within its app id, platform and channel (`v13`), counted from 1 in
     publish order. A label never repeats on a channel, and it is never reused
     after a release is stopped. There is no query by label: the CLI finds one in

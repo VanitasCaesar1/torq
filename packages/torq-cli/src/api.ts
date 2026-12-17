@@ -488,9 +488,12 @@ export class AdminApi {
     platform: Platform
     channel: string
     limit?: number
+    /** Ask for enabled releases only. An older server ignores this and returns every release. */
+    enabled?: boolean
   }): Promise<Release[]> {
     const params = new URLSearchParams({ appId: query.appId, platform: query.platform, channel: query.channel })
     if (query.limit !== undefined) params.set('limit', String(query.limit))
+    if (query.enabled === true) params.set('enabled', '1')
     return (await this.call<ListReleasesResponse>(`/v1/admin/releases?${params}`)).releases
   }
 
