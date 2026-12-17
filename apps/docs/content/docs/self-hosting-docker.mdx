@@ -66,7 +66,7 @@ When `TORQ_ADMIN_TOKEN` is set and differs from `.torq/admin-token`, deploy stop
 
 The server signs its launch answers with a key that lives only in `.env`. `torq deploy` makes it the first time, in slot `A`, and writes its public half to `.torq/server-key.pub`. A later deploy keeps the slots as they are, and rewrites `.torq/server-key.pub` from the key `.env` holds if it is missing.
 
-With no key in `.env`, deploy first asks `server` for `/v1/health`. If a server answers with a `serverKey`, deploy stops with "Copy .torq/docker/.env and .torq/server-key.pub from the repo that deployed this server", as it does for the admin token.
+With no key in `.env` but a `.torq/server-key.pub` in this folder, deploy stops with "Copy .torq/docker/.env from the checkout that deployed this server, or delete .torq/server-key.pub to start a new server on purpose": the key may be on a running server, and a new one would replace the file that names it. With neither, deploy first asks `server` for `/v1/health`. If a server answers with a `serverKey`, deploy stops with "Copy .torq/docker/.env and .torq/server-key.pub from the repo that deployed this server", as it does for the admin token.
 
 Deploy ends with "Start the container, then run `torq keys certify`" and exits 0. Nothing is running to sign for yet, so certify comes after `docker compose up -d`:
 

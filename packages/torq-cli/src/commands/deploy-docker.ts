@@ -110,8 +110,9 @@ export async function runDockerDeploy(
 
 /**
  * The server key slots for `.env` (protocol-v2.md, "CLI", `deploy` on Docker). A `.env` that holds a slot keeps its slots
- * as they are. With none, a server that already answers with a key is another checkout's: copy its folder. Otherwise a
- * new key goes in slot A. A missing `.torq/server-key.pub` is written from the key `.env` holds; a different one stops the deploy.
+ * as they are. With none, an existing `.torq/server-key.pub` stops the deploy (the key may be on a running server), and
+ * so does a server that already answers with a key: copy the other checkout's folder. Otherwise a new key goes in slot
+ * A. A missing `.torq/server-key.pub` is written from the key `.env` holds; a different one stops the deploy.
  */
 async function serverKeysFor(
   ctx: Context,
@@ -123,6 +124,14 @@ async function serverKeysFor(
   const b = previous.get('TORQ_SERVER_KEY_B') ?? ''
   let current = previous.get('TORQ_SERVER_KEY_CURRENT') ?? ''
   if (a === '' && b === '') {
+    // A server key this folder already knows belongs to a server that may be running: a new one would replace it.
+    if (await readServerKeyPub(root)) {
+      throw new CliError(
+        '.torq/server-key.pub exists but .torq/docker/.env holds no server key. ' +
+          'Copy .torq/docker/.env from the checkout that deployed this server, ' +
+          'or delete .torq/server-key.pub to start a new server on purpose',
+      )
+    }
     if (await serverReportsKey(ctx, origin)) {
       throw new CliError(
         `The server at ${origin} already holds a server key. ` +
