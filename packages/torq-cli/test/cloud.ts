@@ -68,6 +68,8 @@ export interface CloudFetchOptions {
   health?: (url: string) => Response | Promise<Response>
   /** A server older than protocol v2: no `protocol`, no key fields, and no statement routes. */
   v1?: boolean
+  /** A server that lists statements without `signerKeyId`, as one made before it was added does. */
+  noSignerKeyId?: boolean
 }
 
 /** A `fetch` that answers as the deployment in `cloud` does. */
@@ -101,10 +103,11 @@ export function cloudFetch(cloud: Cloud, options: CloudFetchOptions = {}): typeo
     const token = headers.get('authorization')?.replace(/^Bearer /, '') ?? ''
     cloud.tokens.push(token)
     if (method === 'GET') {
-      const statements = [...cloud.statements.values()].map(({ appId, seq, keyId, uploadedAt }) => ({
+      const statements = [...cloud.statements.values()].map(({ appId, seq, keyId, signature, uploadedAt }) => ({
         appId,
         seq,
         keyId,
+        ...(options.noSignerKeyId === true ? {} : { signerKeyId: signature.split('.')[0] }),
         uploadedAt,
       }))
       return Response.json({ statements })

@@ -49,17 +49,19 @@ export const COMMANDS = {
     positionals: 0,
   },
   deploy: {
-    usage: 'torq deploy [--domain <host>] [--force] [--rotate-admin-token] [--move-server]',
+    usage: 'torq deploy [--domain <host>] [--force] [--rotate-admin-token] [--move-server] [--new-statement-key]',
     summary: 'Deploy the Workers to your Cloudflare account, or write the Docker folder',
     notes: [
       'On Cloudflare (the default) it deploys the device and console Workers.',
       'With "target": "docker" in torq.json it writes .torq/docker/ for `docker compose up -d` and deploys nothing.',
+      '--new-statement-key lets the certify step sign with the primary release key even when the stored statement was signed with another. Use it once every build in use trusts that key.',
     ],
     options: {
       domain: { type: 'string' },
       force: { type: 'boolean' },
       'rotate-admin-token': { type: 'boolean' },
       'move-server': { type: 'boolean' },
+      'new-statement-key': { type: 'boolean' },
     },
     positionals: 0,
   },
@@ -79,8 +81,9 @@ export const COMMANDS = {
         notes: [
           'It refuses when the server signs with a key other than the one in .torq/server-key.pub: copy the current file first.',
           'It writes minStatementSeq to torq.json. Once no app names the previous key, it removes that key from the server.',
+          'It signs with the release key that signed the stored statement, when .torq holds it, so builds from before a release-key rotation keep verifying. It refuses when that key is gone: put it back, or pass --new-statement-key once every build in use trusts the primary key.',
         ],
-        options: {},
+        options: { 'new-statement-key': { type: 'boolean' } },
         positionals: 0,
       },
       'rotate-server': {

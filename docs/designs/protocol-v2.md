@@ -241,7 +241,7 @@ vouches for. It can be replaced at any time with a new statement that carries a 
         trimming.
     *   `v`: 1.
 *   **Signature.** The CLI signs `"torq-server-key-v1\n"` followed by the statement's UTF-8 bytes, with the app's
-    primary release key. The result, `statementSig`, is `<releaseKeyId>.<base64url r||s>`. This is a new form: a
+    primary release key, or, on a later certify, the release key that signed the stored statement (see `certify`). The result, `statementSig`, is `<releaseKeyId>.<base64url r||s>`. This is a new form: a
     release signature is the bare base64url signature, because its keyId is inside the manifest.
 *   **What the CLI signs, and what it never signs.**
     *   Only `deploy`, `torq keys certify` and `torq keys rotate-server` sign statements.
@@ -494,7 +494,16 @@ Amended by [binary-registration.md](binary-registration.md): "Which binaries use
 *   **`torq keys certify`**
     1.  It checks that health's current key equals `.torq/server-key.pub`. If not, it refuses: "The server signs with
         another key: copy the current .torq/server-key.pub".
-    2.  It signs a statement for that key and uploads it with the admin token.
+    2.  It signs a statement for that key and uploads it with the admin token. It reads the statements list first, which
+        carries `signerKeyId`, the release key id before the dot in the stored signature (an older server sends none).
+        *   No stored statement, or none with a signer id: it signs with the primary key.
+        *   The stored signer is the primary key, or a private key with that id is in `.torq` (`private-key.pem` or
+            `backup-private-key.pem`): it signs with that key, so builds made before a release-key rotation, which
+            trust only their old keys, keep verifying the statement.
+        *   Otherwise it refuses: builds that do not trust the primary key would ignore every answer from this server,
+            rollbacks included. The fix is to put the old private key back, or to pass `--new-statement-key` (also on
+            `torq deploy`) once every build in use trusts the primary key. The flag signs with the primary key.
+        *   The signing key must still be in `.torq/public-key.txt` or the backup public key.
     3.  It writes the new `seq` to `torq.json`'s `minStatementSeq`, and prints the native config.
     4.  When health reports a previous slot, it reads the statements list. If no statement names the previous key, it
         deletes `previousServerKeySlot`, the letter health reports:

@@ -170,13 +170,14 @@ test("certify takes its seq from the clock and torq.json, never from the server'
   const cloud = newCloud()
   const x = await app(cloud, 'AppX')
   const now = Math.floor(Date.now() / 1000)
+  const signer = await keyIdOfPrivatePem(await Bun.file(join(x.root, '.torq/private-key.pem')).text())
   // The server holds a statement with a far higher seq. The upload is refused, and its seq is still the clock's.
   cloud.statements.set('appx', {
     appId: 'appx',
     seq: 2_100_000_000,
     keyId: 'aaaaaaaa',
     statement: '{}',
-    signature: 'x',
+    signature: `${signer}.x`,
     uploadedAt: 'then',
   })
   await expect(x.keys(['certify'])).rejects.toThrow(/seq is lower than the stored one.*minStatementSeq/s)
