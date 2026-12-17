@@ -1,5 +1,15 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { diffSources, ENGINE, FINGERPRINT_VERSION, fingerprint, type Platform } from '../src'
@@ -1209,6 +1219,118 @@ describe('what the fingerprint checks', () => {
     const ios = await fingerprint({ root, platform: 'ios' })
     expect(ios.sources.some((source) => source.id === 'expoAutolinkingConfig:ios')).toBe(true)
     expect(ios.sources.some((source) => source.id === 'expoAutolinkingConfig:android')).toBe(false)
+  })
+
+  test('with Expo it also asks for the React Native autolinking result, which the library drops when it fails', async () => {
+    const root = makeRepo('expo-59-cng')
+    write(root, 'react-native.config.js', "throw new Error('needs a devDependency')\n")
+    commitAll(root)
+    const failure = await fingerprint({ root, platform: 'ios' }).then(
+      () => null,
+      (error: unknown) => error as Error,
+    )
+    expect(failure?.message).toContain('rncoreAutolinkingConfig:ios')
+    expect(failure?.message).toContain('npx expo-modules-autolinking react-native-config --platform ios')
+  })
+
+  test('a bare app whose workspace holds expo gets an id, with the Expo sources it adds', async () => {
+    const app = makeRepo('bare-089')
+    const outers: string[] = []
+    const place = (withExpo: boolean, config?: string): string => {
+      const outer = mkdtempSync(join(tmpdir(), 'torq-fp-hoisted-'))
+      outers.push(outer)
+      const root = join(outer, 'apps/bare')
+      mkdirSync(join(outer, 'apps'), { recursive: true })
+      cpSync(app, root, { recursive: true, verbatimSymlinks: true })
+      stubReactNativeCli(root)
+      if (config) write(root, 'fingerprint.config.js', config)
+      if (withExpo) {
+        mkdirSync(join(outer, 'node_modules'))
+        symlinkSync(realpathSync(join(makeRepo('expo-59-cng'), 'node_modules/expo')), join(outer, 'node_modules/expo'))
+      }
+      return root
+    }
+    try {
+      for (const platform of ['ios', 'android'] as const) {
+        const hoisted = await fingerprint({ root: place(true), platform })
+        const alone = await fingerprint({ root: place(false), platform })
+        expect(hoisted.sources.some((source) => source.id === 'rncoreAutolinkingConfig')).toBe(true)
+        // Expo's sources stay: counting too much is the safe side, and the id is not the bare app's own.
+        expect(hoisted.sources.some((source) => source.id.startsWith('expo'))).toBe(true)
+        expect(hoisted.frameworkId).not.toBe(alone.frameworkId)
+        // A config that turns Expo's autolinking off (the workaround for the old error) gives the same id.
+        const configured = await fingerprint({
+          root: place(true, 'module.exports = { useRNCoreAutolinkingFromExpo: false }\n'),
+          platform,
+        })
+        expect(configured.frameworkId).toBe(hoisted.frameworkId)
+      }
+    } finally {
+      for (const outer of outers) rmSync(outer, { recursive: true, force: true })
+    }
+  })
+
+  test('an Expo app that gets expo from a workspace root still counts its Expo config', async () => {
+    const root = makeRepo('expo-59-cng')
+    const file = join(root, 'package.json')
+    const pkg = JSON.parse(readFileSync(file, 'utf8')) as { dependencies: Record<string, string> }
+    delete pkg.dependencies.expo
+    writeFileSync(file, JSON.stringify(pkg, null, 2))
+    stubReactNativeCli(root)
+    commitAll(root)
+    const before = await fingerprint({ root, platform: 'ios' })
+    expect(before.sources.some((source) => source.id === 'rncoreAutolinkingConfig')).toBe(true)
+    expect(before.sources.some((source) => source.id.startsWith('expo'))).toBe(true)
+    const app = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8')) as { expo: { ios?: Record<string, unknown> } }
+    app.expo.ios = { ...app.expo.ios, infoPlist: { NSCameraUsageDescription: 'Scan codes' } }
+    writeFileSync(join(root, 'app.json'), JSON.stringify(app, null, 2))
+    commitAll(root)
+    const after = await fingerprint({ root, platform: 'ios' })
+    expect(after.frameworkId).not.toBe(before.frameworkId)
+  })
+
+  test('an app that gets expo from a workspace root fails when expo-modules-autolinking resolve fails', async () => {
+    const root = makeRepo('expo-59-cng')
+    const file = join(root, 'package.json')
+    const pkg = JSON.parse(readFileSync(file, 'utf8')) as { dependencies: Record<string, string> }
+    delete pkg.dependencies.expo
+    // A module whose Expo config is not JSON makes `expo-modules-autolinking resolve` fail.
+    pkg.dependencies['broken-module'] = '1.0.0'
+    writeFileSync(file, JSON.stringify(pkg, null, 2))
+    write(root, 'node_modules/broken-module/package.json', JSON.stringify({ name: 'broken-module', version: '1.0.0' }))
+    write(root, 'node_modules/broken-module/expo-module.config.json', '{ not json')
+    stubReactNativeCli(root)
+    commitAll(root)
+    const failure = await fingerprint({ root, platform: 'ios' }).then(
+      () => null,
+      (error: unknown) => error as Error,
+    )
+    expect(failure?.message).toContain('expoAutolinkingConfig:ios')
+    expect(failure?.message).toContain('npx expo-modules-autolinking resolve -p apple')
+  })
+
+  test('a failing React Native CLI under an Expo app with the option off names both commands', async () => {
+    const root = makeRepo('expo-59-cng')
+    write(root, 'fingerprint.config.js', 'module.exports = { useRNCoreAutolinkingFromExpo: false }\n')
+    write(root, 'react-native.config.js', "throw new Error('needs a devDependency')\n")
+    commitAll(root)
+    const failure = await fingerprint({ root, platform: 'ios' }).then(
+      () => null,
+      (error: unknown) => error as Error,
+    )
+    expect(failure?.message).toContain('npx react-native config')
+    expect(failure?.message).toContain('npx expo-modules-autolinking react-native-config --platform ios')
+  })
+
+  test("an Expo app whose fingerprint.config.js turns off Expo's React Native autolinking keeps that choice", async () => {
+    const root = makeRepo('expo-59-cng')
+    write(root, 'fingerprint.config.js', 'module.exports = { useRNCoreAutolinkingFromExpo: false }\n')
+    stubReactNativeCli(root)
+    commitAll(root)
+    const ios = await fingerprint({ root, platform: 'ios' })
+    expect(ios.sources.some((source) => source.id === 'rncoreAutolinkingConfig')).toBe(true)
+    expect(ios.sources.some((source) => source.id === 'rncoreAutolinkingConfig:ios')).toBe(false)
+    expect(ios.frameworkId).toBe('67fa30c4967d46c84e7978d2f08ce86d8edf186f4a7dd3f33e8f33527a838b84')
   })
 
   test('ENGINE is expo-fingerprint@0.22.0+torq1 and names the installed library', () => {

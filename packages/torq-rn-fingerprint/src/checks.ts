@@ -8,9 +8,21 @@ export interface Source {
   hash: string
 }
 
-/** `rncoreAutolinkingConfig` for an app without `expo`, `expoAutolinkingConfig:<platform>` with it. */
-export function autolinkingSourceId(expo: boolean, platform: Platform): string {
-  return expo ? `expoAutolinkingConfig:${platform}` : 'rncoreAutolinkingConfig'
+/**
+ * The autolinking results the sources must hold, each as the ids that satisfy it. `expoModules` is whether the library
+ * runs `expo-modules-autolinking resolve`, which it does when `expo-modules-autolinking` resolves from the project root
+ * (the app's own `node_modules` or a workspace root's), and then it needs `expoAutolinkingConfig:<platform>`: the
+ * library drops it without an error when that command fails. An app that lists `expo` also needs React Native's
+ * autolinking from `expo-modules-autolinking react-native-config`, a command apart from that one, as
+ * `rncoreAutolinkingConfig:<platform>`. A project's fingerprint.config.js can set `useRNCoreAutolinkingFromExpo: false`,
+ * and the library then runs the React Native CLI and writes `rncoreAutolinkingConfig`, which counts too. An app that
+ * does not list `expo` has that option set to false, so it needs `rncoreAutolinkingConfig`.
+ */
+export function autolinkingSourceIds(expo: boolean, expoModules: boolean, platform: Platform): string[][] {
+  return [
+    ...(expoModules ? [[`expoAutolinkingConfig:${platform}`]] : []),
+    expo ? [`rncoreAutolinkingConfig:${platform}`, 'rncoreAutolinkingConfig'] : ['rncoreAutolinkingConfig'],
+  ]
 }
 
 type Raw = FingerprintSource
@@ -31,24 +43,34 @@ export function toSources(sources: Raw[]): Source[] {
 
 /**
  * `@expo/fingerprint` goes on without autolinking when `npx react-native config` fails (4 sources become 2, no error).
- * This fails unless the sources hold the `react-native` package and an autolinking result.
+ * This fails unless the sources hold the `react-native` package and the autolinking results (see
+ * `autolinkingSourceIds`).
  */
-export function assertAutolinked(sources: Raw[], expo: boolean, platform: Platform): void {
+export function assertAutolinked(sources: Raw[], expo: boolean, expoModules: boolean, platform: Platform): void {
   const hasReactNative = sources.some((source) => source.reasons.includes('package:react-native'))
-  const wanted = autolinkingSourceId(expo, platform)
-  const hasAutolinking = sources.some((source) => source.type === 'contents' && source.id === wanted)
-  if (hasReactNative && hasAutolinking) return
+  const absent = autolinkingSourceIds(expo, expoModules, platform)
+    .filter((wanted) => !sources.some((source) => source.type === 'contents' && wanted.includes(source.id)))
+    .map((wanted) => wanted[0] as string)
+  if (hasReactNative && absent.length === 0) return
   const missing = [
     hasReactNative ? null : 'the react-native package',
-    hasAutolinking ? null : `the autolinking result (${wanted})`,
+    absent.length === 0 ? null : `the autolinking ${absent.length === 1 ? 'result' : 'results'} (${absent.join(', ')})`,
   ]
     .filter(Boolean)
     .join(' or ')
-  const command = expo
+  const rnConfig = expo
     ? `npx expo-modules-autolinking react-native-config --platform ${platform}`
     : 'npx react-native config'
+  const commands = (absent.length === 0 ? ['rncoreAutolinkingConfig'] : absent).map((id) => {
+    if (id.startsWith('expoAutolinkingConfig:'))
+      return `\`npx expo-modules-autolinking resolve -p ${platform === 'ios' ? 'apple' : platform}\``
+    // The library runs the React Native CLI instead when a fingerprint.config.js turns off Expo's React Native autolinking.
+    return expo
+      ? `\`${rnConfig}\` (or \`npx react-native config\` when fingerprint.config.js turns useRNCoreAutolinkingFromExpo off)`
+      : `\`${rnConfig}\``
+  })
   throw new Error(
-    `the fingerprint has no ${missing}, so it would not see native packages. Install the project's dependencies, then run \`${command}\` to see why it fails`,
+    `the fingerprint has no ${missing}, so it would not see native packages. Install the project's dependencies, then run ${commands.join(' and ')} to see why it fails`,
   )
 }
 

@@ -74,6 +74,7 @@ export function buildOptions(
   platform: Platform,
   salt: string | undefined,
   autolinked: Set<string> | null,
+  expo: boolean,
 ): BuiltOptions {
   const outside = readOutsideEntries(root)
   const extraSources: HashSourceContents[] = [
@@ -100,6 +101,11 @@ export function buildOptions(
     ignorePaths: [...IGNORE_PATHS, ...untrackedPaths(root)],
     fileHookTransform: makeFileHook(platform),
     extraSources,
+    // An app without `expo` in its package.json takes React Native's autolinking from the React Native CLI even when the
+    // library finds `expo` in a workspace root (the library would run Expo's command, which writes another source id).
+    // Expo's other sources stay in the id then: counting too much is the safe side. An Expo app leaves the option to the
+    // library and to the project's fingerprint.config.js.
+    ...(expo ? {} : { useRNCoreAutolinkingFromExpo: false }),
     nativeModuleSourceType: 'package',
     configPluginSourceType: 'package',
     silent: true,

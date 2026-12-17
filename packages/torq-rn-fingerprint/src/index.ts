@@ -31,6 +31,31 @@ function dependsOnExpo(root: string): boolean {
 }
 
 /**
+ * Whether the library runs `expo-modules-autolinking resolve` for the project: it resolves `expo`, then
+ * `expo-modules-autolinking` from there, walking up into a workspace root's `node_modules` as Node does. The library
+ * starts from the real path of the project, so a project reached through a symlink is looked up from both paths.
+ */
+function resolvesExpoAutolinking(root: string): boolean {
+  const resolveFrom = (file: string, request: string): string | null => {
+    try {
+      return createRequire(file).resolve(request)
+    } catch {
+      return null
+    }
+  }
+  const resolvesFrom = (dir: string): boolean => {
+    const expoPackage = resolveFrom(join(dir, 'noop.js'), 'expo/package.json')
+    return resolveFrom(expoPackage ?? join(dir, 'noop.js'), 'expo-modules-autolinking/package.json') !== null
+  }
+  if (resolvesFrom(root)) return true
+  try {
+    return resolvesFrom(realpathSync(root))
+  } catch {
+    return false
+  }
+}
+
+/**
  * The library loads the project's `package.json` with `require`, which keeps it for the life of the process. Forget it,
  * so a process that fingerprints a project again after a change reads the new file.
  */
@@ -57,18 +82,18 @@ export async function fingerprint(input: {
   // A package from git or a tarball counts by its lockfile entry, but only when it is autolinked, so a first pass finds
   // which packages are. Most projects have none of them and take one pass.
   let result: Fingerprint
-  const first = buildOptions(root, platform, salt, null)
+  const first = buildOptions(root, platform, salt, null, expo)
   if (first.outside.size === 0) {
     result = onlyPlatformPackages(await createFingerprintAsync(root, first.options), platform, root)
   } else {
     const seen = onlyPlatformPackages(await createFingerprintAsync(root, first.options), platform, root)
     const autolinked = packagesIn(toSources(seen.sources).map((source) => source.id))
     result = onlyPlatformPackages(
-      await createFingerprintAsync(root, buildOptions(root, platform, salt, autolinked).options),
+      await createFingerprintAsync(root, buildOptions(root, platform, salt, autolinked, expo).options),
       platform,
       root,
     )
   }
-  assertAutolinked(result.sources, expo, platform)
+  assertAutolinked(result.sources, expo, expo || resolvesExpoAutolinking(root), platform)
   return { frameworkId: result.hash, engine: ENGINE, sources: toSources(result.sources) }
 }
