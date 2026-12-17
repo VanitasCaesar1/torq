@@ -93,7 +93,7 @@ function hasNativeCode(project: string, name: string, platform: Platform): boole
 }
 
 /**
- * `npx react-native config`, which an app without Expo gets its autolinking from, lists every dependency with native
+ * `npx react-native config`, which an app that is not an Expo app gets its autolinking from, lists every dependency with native
  * code for either platform, and `@expo/fingerprint` hashes them all for each platform. So an Android-only package would
  * move the iOS id. This takes the dependencies with no code for `platform` out of the result: their package sources and
  * their entries in the autolinking config. A dependency counts as having none only when the CLI reports no code for

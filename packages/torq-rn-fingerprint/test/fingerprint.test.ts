@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  renameSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -1270,7 +1271,7 @@ describe('what the fingerprint checks', () => {
     }
   })
 
-  test('an Expo app that gets expo from a workspace root still counts its Expo config', async () => {
+  test('an Expo app that gets expo from a workspace root takes the Expo path and counts its Expo config', async () => {
     const root = makeRepo('expo-59-cng')
     const file = join(root, 'package.json')
     const pkg = JSON.parse(readFileSync(file, 'utf8')) as { dependencies: Record<string, string> }
@@ -1279,7 +1280,8 @@ describe('what the fingerprint checks', () => {
     stubReactNativeCli(root)
     commitAll(root)
     const before = await fingerprint({ root, platform: 'ios' })
-    expect(before.sources.some((source) => source.id === 'rncoreAutolinkingConfig')).toBe(true)
+    expect(before.sources.some((source) => source.id === 'rncoreAutolinkingConfig:ios')).toBe(true)
+    expect(before.sources.some((source) => source.id === 'rncoreAutolinkingConfig')).toBe(false)
     expect(before.sources.some((source) => source.id.startsWith('expo'))).toBe(true)
     const app = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8')) as { expo: { ios?: Record<string, unknown> } }
     app.expo.ios = { ...app.expo.ios, infoPlist: { NSCameraUsageDescription: 'Scan codes' } }
@@ -1287,6 +1289,157 @@ describe('what the fingerprint checks', () => {
     commitAll(root)
     const after = await fingerprint({ root, platform: 'ios' })
     expect(after.frameworkId).not.toBe(before.frameworkId)
+  })
+
+  /** The Expo app `expo-59-cng` with `expo` taken out of its `package.json`, as when a workspace root provides it. */
+  function hoistedExpoApp(): string {
+    const root = makeRepo('expo-59-cng')
+    const file = join(root, 'package.json')
+    const pkg = JSON.parse(readFileSync(file, 'utf8')) as { dependencies: Record<string, string> }
+    delete pkg.dependencies.expo
+    writeFileSync(file, JSON.stringify(pkg, null, 2))
+    stubReactNativeCli(root)
+    return root
+  }
+
+  const sourceIds = async (root: string): Promise<string[]> =>
+    (await fingerprint({ root, platform: 'ios' })).sources.map((source) => source.id)
+
+  /** Links the `expo` of `expo-59-cng` into the app's `node_modules`, as a workspace root's `expo` is found. */
+  function hoistExpo(root: string): void {
+    mkdirSync(join(root, 'node_modules'), { recursive: true })
+    symlinkSync(realpathSync(join(makeRepo('expo-59-cng'), 'node_modules/expo')), join(root, 'node_modules/expo'))
+  }
+
+  const rncoreOf = (ids: string[]): { plain: boolean; ios: boolean } => ({
+    plain: ids.includes('rncoreAutolinkingConfig'),
+    ios: ids.includes('rncoreAutolinkingConfig:ios'),
+  })
+
+  for (const fixture of ['bare-088', 'bare-089'] as const) {
+    test(`${fixture} with expo hoisted keeps the React Native CLI path and its id`, async () => {
+      const root = makeRepo(fixture)
+      stubReactNativeCli(root)
+      hoistExpo(root)
+      const configured = makeRepo(fixture)
+      stubReactNativeCli(configured)
+      hoistExpo(configured)
+      write(configured, 'fingerprint.config.js', 'module.exports = { useRNCoreAutolinkingFromExpo: false }\n')
+      commitAll(configured)
+      for (const platform of ['ios', 'android'] as const) {
+        const result = await fingerprint({ root, platform })
+        const ids = result.sources.map((source) => source.id)
+        // Expo's autolinking resolves here, so the Podfile and settings.gradle are what keep the app bare.
+        expect(ids).toContain(`expoAutolinkingConfig:${platform}`)
+        expect(ids).toContain('rncoreAutolinkingConfig')
+        expect(ids).not.toContain(`rncoreAutolinkingConfig:${platform}`)
+        expect(result.frameworkId).toBe((await fingerprint({ root: configured, platform })).frameworkId)
+      }
+    })
+  }
+
+  test('a react-native-test-app style flat app.json stays a bare app with expo hoisted', async () => {
+    const appJson = JSON.stringify({
+      name: 'HelloWorld',
+      displayName: 'HelloWorld',
+      components: [{ appKey: 'HelloWorld' }],
+      ios: { bundleIdentifier: 'com.example.hello' },
+      android: { package: 'com.example.hello' },
+    })
+    const make = (config: boolean): string => {
+      const root = makeRepo('bare-089')
+      stubReactNativeCli(root)
+      hoistExpo(root)
+      write(root, 'app.json', appJson)
+      // The option a user set before Torq decided Expo itself: the id main gives a bare app with expo hoisted.
+      if (config) write(root, 'fingerprint.config.js', 'module.exports = { useRNCoreAutolinkingFromExpo: false }\n')
+      commitAll(root)
+      return root
+    }
+    const root = make(false)
+    const configured = make(true)
+    for (const platform of ['ios', 'android'] as const) {
+      const result = await fingerprint({ root, platform })
+      const ids = result.sources.map((source) => source.id)
+      expect(ids).toContain(`expoAutolinkingConfig:${platform}`)
+      expect(ids).toContain('rncoreAutolinkingConfig')
+      expect(ids).not.toContain(`rncoreAutolinkingConfig:${platform}`)
+      expect(result.frameworkId).toBe((await fingerprint({ root: configured, platform })).frameworkId)
+    }
+  })
+
+  test('a bare app whose react-native.config.js moves its android folder stays bare with expo hoisted', async () => {
+    const root = makeRepo('bare-089')
+    stubReactNativeCli(root)
+    hoistExpo(root)
+    renameSync(join(root, 'android'), join(root, 'native-android'))
+    write(
+      root,
+      'react-native.config.js',
+      "module.exports = { project: { android: { sourceDir: './native-android' } } }\n",
+    )
+    commitAll(root)
+    const ids = (await fingerprint({ root, platform: 'android' })).sources.map((source) => source.id)
+    expect(ids).toContain('expoAutolinkingConfig:android')
+    expect(ids).toContain('rncoreAutolinkingConfig')
+    expect(ids).not.toContain('rncoreAutolinkingConfig:android')
+  })
+
+  test('an Expo app that gets expo from a root, with no native folders, takes the Expo path on both platforms', async () => {
+    const root = hoistedExpoApp()
+    // The app.json holds only keys that are not an Expo config's `expo` key: it does not decide.
+    write(root, 'app.json', JSON.stringify({ scheme: 'myapp', icon: './icon.png', orientation: 'portrait' }))
+    commitAll(root)
+    expect(existsSync(join(root, 'ios'))).toBe(false)
+    for (const platform of ['ios', 'android'] as const) {
+      const ids = (await fingerprint({ root, platform })).sources.map((source) => source.id)
+      expect(ids).toContain(`rncoreAutolinkingConfig:${platform}`)
+      expect(ids).not.toContain('rncoreAutolinkingConfig')
+    }
+  })
+
+  test('a prebuilt Expo app that does not list expo takes the Expo path by its Podfile and settings.gradle', async () => {
+    const root = hoistedExpoApp()
+    mkdirSync(join(root, 'ios'), { recursive: true })
+    mkdirSync(join(root, 'android'), { recursive: true })
+    write(root, 'ios/Podfile', "platform :ios, '15.1'\ntarget 'HelloWorld' do\n  use_expo_modules!\nend\n")
+    write(
+      root,
+      'android/settings.gradle',
+      'plugins { id("expo-autolinking-settings") }\nexpoAutolinking.useExpoModules()\n',
+    )
+    commitAll(root)
+    for (const platform of ['ios', 'android'] as const) {
+      const ids = (await fingerprint({ root, platform })).sources.map((source) => source.id)
+      expect(ids).toContain(`rncoreAutolinkingConfig:${platform}`)
+      expect(ids).not.toContain('rncoreAutolinkingConfig')
+    }
+  })
+
+  test('the decision is per platform: an Expo Podfile with no android folder is Expo on Android only', async () => {
+    const root = hoistedExpoApp()
+    mkdirSync(join(root, 'ios'), { recursive: true })
+    write(root, 'ios/Podfile', "platform :ios, '15.1'\ntarget 'HelloWorld' do\nend\n")
+    commitAll(root)
+    expect(rncoreOf(await sourceIds(root))).toEqual({ plain: true, ios: false })
+    const android = (await fingerprint({ root, platform: 'android' })).sources.map((source) => source.id)
+    expect(rncoreOf(android).ios).toBe(false)
+    expect(android).toContain('rncoreAutolinkingConfig:android')
+  })
+
+  test('a bare app with an expo key in app.json and no expo installed keeps its id and gets no error', async () => {
+    const plain = makeRepo('bare-088')
+    stubReactNativeCli(plain)
+    const withKey = makeRepo('bare-088')
+    stubReactNativeCli(withKey)
+    write(withKey, 'app.json', JSON.stringify({ name: 'App', displayName: 'App', expo: { name: 'App', slug: 'app' } }))
+    commitAll(withKey)
+    for (const platform of ['ios', 'android'] as const) {
+      const a = await fingerprint({ root: plain, platform })
+      const b = await fingerprint({ root: withKey, platform })
+      expect(b.sources.map((source) => source.id)).not.toContain(`expoAutolinkingConfig:${platform}`)
+      expect(b.frameworkId).toBe(a.frameworkId)
+    }
   })
 
   test('an app that gets expo from a workspace root fails when expo-modules-autolinking resolve fails', async () => {
