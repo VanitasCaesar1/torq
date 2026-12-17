@@ -1189,7 +1189,7 @@ describe('what a run costs', () => {
     expect(again.queries()).toBeLessThanOrEqual(13)
   })
 
-  it('reads the live set through releases_enabled and the items through items_state and the fingerprint index', async () => {
+  it('reads the live set through releases_enabled and the items through items_state_kind and the fingerprint index', async () => {
     const plan = async (sql: string, ...binds: unknown[]) =>
       (
         await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
@@ -1199,7 +1199,8 @@ describe('what a run costs', () => {
         .map((row) => row.detail)
         .join(' | ')
     expect(await plan(LIVE_SQL, 101)).toMatch(/INDEX releases_enabled/)
-    expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state/)
+    expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind<\?\)/)
+    expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind>\?\)/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/SEARCH i USING INDEX sqlite_autoindex_items_\d \(fingerprint=\?\)/)
     expect(await plan(STATS_SQL, 100, daysAgo(13), 3000)).toMatch(/releases_enabled/)
   })

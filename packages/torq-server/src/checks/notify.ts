@@ -23,12 +23,14 @@ export const LAST_ERROR_AFTER = 4
 export const TAKES = `instr(',' || t.severities || ',', ',' || i.severity || ',') > 0`
 
 /**
- * Items that need a message: an alert never sent or last sent 24 hours ago or more, and a report never sent. A member's
- * reopen keeps `last_notified_at`, so it sends nothing; a check's reopen clears it. `prefix` is the item's table alias.
+ * The ids of the open items that need a message: an alert never sent or last sent 24 hours ago or more, and a report
+ * never sent. A member's reopen keeps `last_notified_at`, so it sends nothing; a check's reopen clears it. One arm per
+ * case, each a seek on `items_notify`, so the many open reports that were already sent are never read. Takes `since`
+ * once, for the second arm.
  */
-const needs = (prefix: string) =>
-  `((${prefix}severity = 'alert' AND (${prefix}last_notified_at IS NULL OR ${prefix}last_notified_at <= ?))
-    OR (${prefix}severity = 'report' AND ${prefix}last_notified_at IS NULL))`
+const NEEDS_IDS = `SELECT id FROM items WHERE state = 'open' AND severity = 'alert' AND last_notified_at IS NULL
+  UNION ALL SELECT id FROM items WHERE state = 'open' AND severity = 'alert' AND last_notified_at <= ?
+  UNION ALL SELECT id FROM items WHERE state = 'open' AND severity = 'report' AND last_notified_at IS NULL`
 
 /**
  * The statements that make the outbox rows and mark the items as sent, for the results batch. They read the items as the
@@ -44,11 +46,11 @@ export function notifyStatements(db: D1Database, now: Date): D1PreparedStatement
       .prepare(
         `INSERT INTO outbox (item_id, target_id, next_at)
          SELECT i.id, t.id, ? FROM alert_targets t CROSS JOIN items i
-         WHERE t.enabled = 1 AND i.state = 'open' AND ${needs('i.')} AND ${TAKES}
+         WHERE t.enabled = 1 AND i.id IN (${NEEDS_IDS}) AND ${TAKES}
            AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.item_id = i.id AND o.target_id = t.id AND o.sent_at IS NULL)`,
       )
       .bind(at, since),
-    db.prepare(`UPDATE items SET last_notified_at = ? WHERE state = 'open' AND ${needs('')}`).bind(at, since),
+    db.prepare(`UPDATE items SET last_notified_at = ? WHERE id IN (${NEEDS_IDS})`).bind(at, since),
   ]
 }
 

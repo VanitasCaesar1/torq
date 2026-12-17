@@ -689,6 +689,14 @@ Amended by the inbox's severity lists: `0018_items_severity.sql` adds `CREATE IN
 The inbox asks for one state and one severity, newest first, 100 at a time; the rowid is the index's last key, so each
 list reads about 100 rows however many items are open. It is additive; no Worker reads it by name.
 
+Amended by the open-item reads: `0020_items_open_indexes.sql` adds `CREATE INDEX items_state_kind ON items (state, kind)` and
+`CREATE INDEX items_notify ON items (state, severity, last_notified_at)`. Without them a check run read every open
+feedback report 2 + T times (T alert targets on): the check items read filtered `kind <> 'feedback'` after seeking the
+state, and the two notify statements filtered severity and `last_notified_at` after seeking it. With 2,000 open reports,
+3 alerts and 2 targets that was 10,019 rows a run to find 3 items; it is now 22. `items_state_kind` also lets the
+Feedback page's `kind=feedback&state=open` list walk the index newest first (100 rows and 201 for the tags, from 4,004
+and 4,105). Both are additive; an older Worker keeps working, just reading more rows.
+
 ```sql
 -- 0015_source_maps.sql (error reports, PR 2). Additive; the device Worker never reads it. No foreign key: a map is
 -- uploaded before its release exists. The map is the R2 object `maps/<release id>/<sha256>`.
@@ -1205,11 +1213,13 @@ The free plan allows 10 ms of CPU, 50 database queries and 50 subrequests per in
 | Read the stats | 1 | `WITH live AS (SELECT id, seq FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT 100) SELECT s.release_id, live.seq, s.event, s.reason, SUM(s.count) FROM live JOIN stats s ON s.release_id = live.id WHERE s.day >= ? GROUP BY s.release_id, s.event, s.reason ORDER BY live.seq DESC LIMIT 3000`. The window is the last 14 UTC days. Reading the releases in a CTE avoids D1's 100-parameter limit. Grouping keeps the rows to about 8 per release. The rows come newest release first, so a read cut short holds whole releases and then part of one. If the read returns 3000 rows, it may have been cut short: the last release in it may be missing rows, so the run drops that release and every older one, and judges the rest. A newer release with no rows in the read had no events, and is judged as having none. The run is not a failed one: it opens, updates and resolves items and sends alerts for the releases it judged, and ends `check_runs.ok` = 1. The skipped releases count in `check_runs.skipped`, and `check_runs.error` says "Skipped 3 releases: too many stats rows to read at once". A skipped release's items are left as they are (no clean run), and so is the `regression` item of a judged release whose previous release was skipped. A release is never judged on part of its rows. If the newest release's own rows fill the read (3000 or more distinct `event`, `reason` pairs), nothing can be judged: the run writes nothing, sends nothing and ends as a failed run (`check_runs.ok` = 0, `error` starting `stats_truncated`). |
 | Read the releases past the cap | 0 or 1 | Only when more than 100 releases are enabled: `SELECT id FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT -1 OFFSET 100`, the ids left out. Their number is the count left out, and their items are left as they are (`checks/run.ts`). |
 | Read check items | 1 | Open and acknowledged items, plus each resolved item that a finding is about (`ITEMS_SQL`, `checks/run.ts`). |
+| Count enabled releases | 0 or 1 | Only when more than 100 releases are enabled: `SELECT COUNT(*) FROM releases WHERE enabled = 1`, for the number left out (`checks/run.ts`). |
+| Read check items | 1 | Open and acknowledged items of every kind but `feedback`, plus each resolved item that a finding is about (`ITEMS_SQL`, `checks/run.ts`). The first part is two range seeks on `items_state_kind`, for the kinds before and after `feedback`, so no report is read; with 2,000 open reports the read costs 11 rows. |
 | Read the ramps | 1 | `RAMPS_SQL` (`checks/ramp.ts`): every current ramp, through `ramps_current`, with its release, whether a newer release at 100% has overtaken it, the two step sums, its comparison release (the rule of `previousRelease`, as correlated subqueries on `releases_target_v2`) and that release's 14-day counts, the newest stop row since the step started, and for a held ramp the newest unpause row. One read however many ramps there are (at most one per app, platform, channel and framework id). Its writes join the results batch below. |
 | Check the device Worker | 0 + 1 service call | `env.DEVICE.fetch("https://device/v1/health")` |
 | Read the server key state | 1 | The apps that have binaries with signed answers, each with the key id its statement names (a left join on `server_statements`). On Docker there is no service call: the check asks the same health function in-process. |
 | Write the results | 1 | One `batch`: item writes (each conditional on the state read, see Item lifecycle), auto-pause updates, audit rows (for each auto-pause, and `item.opened` or `item.resolved` for each alert that opened, resolved or reopened from resolved), `clean_runs`, then the ramp check's writes (raises, pauses, ramp rows and their audit rows, each conditional on the ramp's `op`), then the ramp items' writes, then the outbox rows. A failed batch is tried once more, which is one more query. |
-| Pick items to notify | 0 | Statements in the write batch below (`notifyStatements`, `checks/notify.ts`), with no read of their own. |
+| Pick items to notify | 0 | Statements in the write batch below (`notifyStatements`, `checks/notify.ts`), with no read of their own. Each finds the items that need a message with three seeks on `items_notify` (an alert never sent, an alert sent 24 hours ago or more, a report never sent), so the open reports that were already sent are not read: 8 and 3 rows with 2,000 open reports. |
 | Send | 1 + at most 20 fetches | Due outbox rows from targets with `enabled = 1`, oldest first. Unsent rows of a target that is off, or of a severity it no longer takes, are closed in the Finish batch (`sent_at` = now, `error = 'target_off'`). |
 | Finish | 1 | One `batch`: outbox results and the `check_runs` row (`ok`, counts, `skipped`) |
 | Prune feedback | 1 on most runs, at most 3 on a UTC day's first run; + 1 R2 call | Reads `settings` on every run. On the first run of a UTC day (`settings.last_prune_day`) it also reads up to 200 expired reports and writes them in one batch, with one bulk R2 `delete(keys)`. |
@@ -3748,10 +3758,18 @@ Caddy gets only `TORQ_DOMAIN`, filled in from `.env` by compose, never the admin
 | Daily budget (free plan) | Devices today (torq.md) | Added by this design | Result |
 |--------------------------|-------------------------|----------------------|--------|
 | Worker requests: 100,000 | 4 per device on a release day | API about 1,500 for a team of five. Cron 96. Feedback and replies: 1 each. Static files: 0. | The ceiling drops from about 25,000 to about 24,600 daily active devices. |
-| D1 rows read: 5,000,000 | About 66 per device | About 1-4 per launch for announcements (current ones only). Checks about 80,000 (100 releases × 8 grouped rows, plus stats scanned, × 96). Console about 50,000. | At 25,000 devices, under 45% of the budget |
+| D1 rows read: 5,000,000 | About 66 per device | About 1-4 per launch for announcements (current ones only). Checks about 1,000,000 (about 10,200 rows a run × 96, measured; see below). Console about 50,000. | At 25,000 devices, under 45% of the budget |
 | D1 rows written: 100,000 | 3 per device on a release day | Checks under 1,000. Sessions and audit under 500. Feedback about 8 per report, capped at 500 reports, so at most 4,000. | Feedback can't take more than 4% of the budget |
 | Cron triggers: 5 per account | — | 1 | |
 | CPU: 10 ms per invocation | — | Checks: p95 under 7 ms, measured in PR 14. Sign-in: the spike's pass marks. | |
+
+The checks figure is measured, not estimated. `test/cloudflare-only/open-items-cost.test.ts` and an audit probe run one
+steady-state check run on D1's `meta.rows_read` in the Workers test runtime, summed over all 157 statements, with 100
+enabled releases, 14 days of stats and one alert target: 10,176 rows with no open reports and 10,177
+with 2,000 (10,366 before `0020`). The stats read alone is 8,899: D1 counts the rows of the `GROUP BY` temporary b-tree
+as well as the `stats` rows it scans, so the "8 grouped rows a release" of the estimate was about 11 times too low. At 96
+runs a day that is about 980,000 rows, a fifth of the 5,000,000 budget, before any device launches. An earlier version of
+this table said about 80,000.
 
 *   **Running out.** When the account runs out of daily requests, every Worker route returns 429 until 00:00 UTC:
     launches, the console API, Stop and Pause, and the cron. Devices keep what they have.
