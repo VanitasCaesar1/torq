@@ -613,15 +613,64 @@ test('deploy --domain routes both Workers, and saves and prints the custom domai
   expect(text).toContain('android:name="dev.torq.SERVER" android:value="https://torq.example.com"')
 })
 
+/** A deploy with --domain, so torq.json holds a custom-domain server; then every call is counted from zero. */
+async function deployedOnDomain() {
+  const made = await setup()
+  const calls: Call[] = []
+  await runDeploy(
+    made.ctx,
+    { run: fakeWrangler(calls, { domain: true }), server: made.server },
+    { domain: 'torq.example.com' },
+  )
+  calls.length = 0
+  return { ...made, calls }
+}
+
+test('deploy without --domain refuses to move a custom-domain server to workers.dev, before changing anything', async () => {
+  const { root, ctx, server, calls } = await deployedOnDomain()
+  const before = await Bun.file(join(root, 'torq.json')).text()
+  const statements = JSON.stringify([...cloud.statements])
+  await expect(runDeploy(ctx, { run: fakeWrangler(calls), server })).rejects.toThrow(
+    /server in torq\.json is torq\.example\.com.*torq deploy --domain torq\.example\.com.*new store builds/s,
+  )
+  expect(calls).toEqual([])
+  expect(await Bun.file(join(root, 'torq.json')).text()).toBe(before)
+  expect(JSON.stringify([...cloud.statements])).toBe(statements)
+})
+
+test('deploy --domain with another domain refuses unless --move-server, and keeps the same domain working', async () => {
+  const { root, ctx, server, calls } = await deployedOnDomain()
+  await expect(
+    runDeploy(ctx, { run: fakeWrangler(calls, { domain: true }), server }, { domain: 'other.example.com' }),
+  ).rejects.toThrow(/torq\.example\.com, but --domain is other\.example\.com.*--move-server/s)
+  expect(calls).toEqual([])
+  await runDeploy(ctx, { run: fakeWrangler(calls, { domain: true }), server }, { domain: 'torq.example.com' })
+  expect((await Bun.file(join(root, 'torq.json')).json()).server).toBe('https://torq.example.com')
+})
+
+test('--move-server lets a deploy change a custom-domain server', async () => {
+  const { root, ctx, server, calls } = await deployedOnDomain()
+  await runDeploy(
+    ctx,
+    { run: fakeWrangler(calls, { domain: true }), server },
+    { domain: 'other.example.com', moveServer: true },
+  )
+  expect((await Bun.file(join(root, 'torq.json')).json()).server).toBe('https://other.example.com')
+  await runDeploy(ctx, { run: fakeWrangler(calls), server }, { moveServer: true })
+  expect((await Bun.file(join(root, 'torq.json')).json()).server).toMatch(/workers\.dev$/)
+})
+
 test('deploy options come from the command line', () => {
   const parse = (args: string[]) =>
     deployOptions(parseCommand(['deploy', ...args]) as Parameters<typeof deployOptions>[0])
-  expect(parse([])).toEqual({ domain: undefined, force: false, rotateAdminToken: false })
+  expect(parse([])).toEqual({ domain: undefined, force: false, rotateAdminToken: false, moveServer: false })
   expect(parse(['--domain', 'Torq.Example.com', '--force'])).toEqual({
     domain: 'torq.example.com',
     force: true,
     rotateAdminToken: false,
+    moveServer: false,
   })
+  expect(parse(['--move-server'])).toMatchObject({ moveServer: true })
   expect(parse(['--rotate-admin-token'])).toMatchObject({ rotateAdminToken: true })
   expect(() => parse(['--domain', 'https://torq.example.com'])).toThrow(/--domain must be a host name/)
 })
@@ -638,10 +687,10 @@ test('torq.json keeps console through a read and a write', async () => {
   expect(await readTorqConfig(root)).not.toHaveProperty('console')
 })
 
-test('torq deploy --help lists --domain, --force and --rotate-admin-token', async () => {
+test('torq deploy --help lists --domain, --force, --rotate-admin-token and --move-server', async () => {
   const { ctx, lines } = await setup()
   expect(await runCli(['deploy', '--help'], ctx)).toBe(0)
-  expect(lines.join('\n')).toContain('torq deploy [--domain <host>] [--force] [--rotate-admin-token]')
+  expect(lines.join('\n')).toContain('torq deploy [--domain <host>] [--force] [--rotate-admin-token] [--move-server]')
 })
 
 test('config blocks', () => {

@@ -56,12 +56,13 @@ NitroUI only: in a React Native project it exits 1 with `the framework pin is fo
 ### torq deploy
 
 ```text
-torq deploy [--domain <host>] [--force] [--rotate-admin-token]
+torq deploy [--domain <host>] [--force] [--rotate-admin-token] [--move-server]
 ```
 
 Creates the D1 database and R2 bucket, applies migrations, deploys the device Worker and then the console Worker, sets the admin token on both (keeping the one the server already has), creates the console's `TORQ_AUTH_SECRET` once, creates the server key and certifies the app (see [Signed answers](#signed-answers)), saves `server` and `console` to `torq.json` and prints the console address, a reminder to run `torq console claim` if no one owns the console yet, and the config blocks. See [Self-hosting and costs](/docs/self-hosting-and-costs).
 
-- `--domain <host>`: serve the device Worker at `<host>` and the console Worker at `console.<host>`, as Cloudflare custom domains, and save those URLs. `<host>` is a bare host name such as `torq.example.com`. Pass it on every deploy.
+- `--domain <host>`: serve the device Worker at `<host>` and the console Worker at `console.<host>`, as Cloudflare custom domains, and save those URLs. `<host>` is a bare host name such as `torq.example.com`. Pass it on every deploy: when `server` in `torq.json` is a custom domain and you pass no `--domain`, deploy stops before it changes anything and tells you which one to pass.
+- `--move-server`: allow a deploy to change a custom-domain `server` (to another `--domain`, or back to `workers.dev`). Without it, deploy refuses. Installed builds have the address compiled in and accept answers only from it, so a moved server needs new store builds.
 - `--force`: skip the check that stops a deploy when the deployed server is newer than this `torq-cli` (its `/v1/health` `schema` is higher than the newest migration the CLI carries), or cannot be read. Without it, deploy never puts older code on a newer server.
 - `--rotate-admin-token`: generate a new admin token, set it as `TORQ_ADMIN_TOKEN` on both Workers and write it to `.torq/admin-token`, replacing the old one. Every other copy of the old token (CI secrets, other checkouts) stops working until you update it.
 

@@ -49,13 +49,18 @@ export const COMMANDS = {
     positionals: 0,
   },
   deploy: {
-    usage: 'torq deploy [--domain <host>] [--force] [--rotate-admin-token]',
+    usage: 'torq deploy [--domain <host>] [--force] [--rotate-admin-token] [--move-server]',
     summary: 'Deploy the Workers to your Cloudflare account, or write the Docker folder',
     notes: [
       'On Cloudflare (the default) it deploys the device and console Workers.',
       'With "target": "docker" in torq.json it writes .torq/docker/ for `docker compose up -d` and deploys nothing.',
     ],
-    options: { domain: { type: 'string' }, force: { type: 'boolean' }, 'rotate-admin-token': { type: 'boolean' } },
+    options: {
+      domain: { type: 'string' },
+      force: { type: 'boolean' },
+      'rotate-admin-token': { type: 'boolean' },
+      'move-server': { type: 'boolean' },
+    },
     positionals: 0,
   },
   keys: {

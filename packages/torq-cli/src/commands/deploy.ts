@@ -84,6 +84,8 @@ export interface DeployOptions {
   force?: boolean
   /** Replace the admin token (the file and the secret on both Workers) even when one exists. */
   rotateAdminToken?: boolean
+  /** Let the deploy change a custom-domain `server` in torq.json: another domain, or back to workers.dev. */
+  moveServer?: boolean
 }
 
 export function deployOptions(parsed: ParsedCommand): DeployOptions {
@@ -92,6 +94,41 @@ export function deployOptions(parsed: ParsedCommand): DeployOptions {
     domain: domain === undefined ? undefined : parseDomain(domain),
     force: parsed.values.force === true,
     rotateAdminToken: parsed.values['rotate-admin-token'] === true,
+    moveServer: parsed.values['move-server'] === true,
+  }
+}
+
+/**
+ * Stops a deploy that would change a custom-domain `server`. Each binary has the server address compiled in, and a
+ * device accepts an answer only when the signed statement names that address, so a new address makes every installed
+ * build reject every answer. Runs before the deploy changes anything.
+ */
+function refuseServerMove(
+  server: string | null | undefined,
+  domain: string | undefined,
+  moveServer: boolean | undefined,
+) {
+  if (!server || moveServer) return
+  let host: string
+  try {
+    host = new URL(server).host
+  } catch {
+    return
+  }
+  if (host.endsWith('.workers.dev')) return
+  if (domain === undefined) {
+    throw new CliError(
+      `the server in torq.json is ${host}, a custom domain. Run \`torq deploy --domain ${host}\` to keep it. ` +
+        'Moving the server to another address needs new store builds, because each binary has the address compiled in; ' +
+        '`--move-server` allows it',
+    )
+  }
+  if (domain !== host) {
+    throw new CliError(
+      `the server in torq.json is ${host}, but --domain is ${domain}. Installed builds only trust ${host}, ` +
+        'so moving the server needs new store builds. Run `torq deploy --domain ' +
+        `${host}\` to keep it, or add \`--move-server\` to move it`,
+    )
   }
 }
 
@@ -231,6 +268,8 @@ export async function runDeploy(
   const bucket = `${config.workerName}-bundles`
   const serverDir = join(root, '.torq/server')
   const consoleDir = join(root, '.torq/console')
+
+  refuseServerMove(config.server, domain, options.moveServer)
 
   if (options.force) {
     ctx.out('Skipping the check for a newer deployed server (--force)')
