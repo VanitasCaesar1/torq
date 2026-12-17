@@ -965,7 +965,7 @@ class TorqStore(internal val env: TorqEnvironment) {
   /**
    * Step 4: for each entry the binary does not hold, a binary-only entry is `incompatible`; a shipped entry's file name
    * goes into `fetching`, whether or not the file exists; an existing file gets its modification time set to now, so
-   * the 24-hour rule keeps it; a missing file is needed. Entries with the same bytes are one download, whose file is
+   * the 48-hour keep rule keeps it; a missing file is needed. Entries with the same bytes are one download, whose file is
    * copied under each extension the list uses.
    */
   internal fun planAssetDownloads(manifest: String, list: TorqAssetList, held: List<Boolean>): AssetPlan {
@@ -1169,8 +1169,12 @@ class TorqStore(internal val env: TorqEnvironment) {
     const val MAX_FAILED = 50
     const val MAX_REJECTED = 10
 
-    /** A file nothing keeps stays for this long, so a failed download's progress survives to the next try: 24 hours. */
-    const val ASSET_KEEP_MS = 24L * 60 * 60 * 1000
+    /**
+     * A file nothing keeps stays for this long, so a failed download's progress survives to the next try: 48 hours.
+     * It must outlast the 24 hours JavaScript skips a rejected release for, or an offline launch right after the
+     * skip ends deletes the files that did verify before the retry plans them.
+     */
+    const val ASSET_KEEP_MS = 48L * 60 * 60 * 1000
     const val MAX_ANNOUNCEMENTS = 3
     const val MAX_DISMISSED_ANNOUNCEMENTS = 50
     const val MAX_FEEDBACK_QUEUE = 5

@@ -7,7 +7,7 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "091cff9b:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJFL+yrUQce+NUSXwgjFugnmFnhnS3ES5eFGIDnYPyHCWOjRpOgCDatxUU4qD5h/LwQTsyvlydT3LC7T3lo6KZw=="
+        "64879cf1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEk4h6O/blPuhz7r1+jmYvrAqG1rWoPxL2QN6VaKsG1hl5Y84BTAxOWD1yjz99prFyK6FM72cTSToMUPhlbjj0ww=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
@@ -21,7 +21,7 @@
   },
   "cases": [
     {
-      "name": "a file no kept record names and older than 24 hours is deleted; the kept release's files stay however old",
+      "name": "a file no kept record names and older than 48 hours is deleted; the kept release's files stay however old",
       "stateFile": {
         "json": {
           "v": 1,
@@ -96,13 +96,13 @@
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 108000000,
-        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 108000000,
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 108000000
+        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 259200000,
+        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 259200000,
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000
       }
     },
     {
-      "name": "a file younger than 24 hours is kept",
+      "name": "a file younger than 48 hours is kept, so one that verified before a hash failure outlasts the 24-hour rejection",
       "stateFile": {
         "json": {
           "v": 1,
@@ -159,6 +159,7 @@
         "assetFiles": [
           "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png",
           "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json",
+          "88b91ef436e7e67cff10ff5df66b4d6a755ac4e98c4befbe42080e6e7675c0a2.png",
           "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png",
           "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png"
         ]
@@ -174,15 +175,17 @@
         "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": "ZmlsZQ==",
         "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": "ZmlsZQ==",
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ==",
-        "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png": "ZmlsZQ=="
+        "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png": "ZmlsZQ==",
+        "88b91ef436e7e67cff10ff5df66b4d6a755ac4e98c4befbe42080e6e7675c0a2.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 82800000,
-        "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png": 0
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 108000000,
+        "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png": 169200000,
+        "88b91ef436e7e67cff10ff5df66b4d6a755ac4e98c4befbe42080e6e7675c0a2.png": 0
       }
     },
     {
-      "name": "24 hours exactly is kept; one second more is deleted",
+      "name": "48 hours exactly is kept; one second more is deleted",
       "stateFile": {
         "json": {
           "v": 1,
@@ -256,8 +259,8 @@
         "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 86400000,
-        "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png": 86401000
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 172800000,
+        "e4ab774a7d1160490a240f152ab75d7ab8c860260eecb75e47f3eb9bcc90d2ca.png": 172801000
       }
     },
     {
@@ -427,11 +430,11 @@
         "752996cf9415c2e59f2d00c5fb8e101fde1a51d88180c46de5e8c39609b1596c.json": "ZmlsZQ=="
       },
       "assetAges": {
-        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 108000000,
-        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 108000000,
-        "239e86db30a759d1e34985cb924e54f43c6f8993efaddc60b87cdfb78fa5831e.png": 108000000,
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 108000000,
-        "752996cf9415c2e59f2d00c5fb8e101fde1a51d88180c46de5e8c39609b1596c.json": 108000000
+        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 259200000,
+        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 259200000,
+        "239e86db30a759d1e34985cb924e54f43c6f8993efaddc60b87cdfb78fa5831e.png": 259200000,
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000,
+        "752996cf9415c2e59f2d00c5fb8e101fde1a51d88180c46de5e8c39609b1596c.json": 259200000
       }
     },
     {
@@ -463,15 +466,15 @@
         },
         {
           "op": "fetchAssets",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "jlfDNbYUk50oqL_bsiFWnk-1HjVq0_6Kiw1FO7ieJiLv8DDL5N7GhopsC8LuFbL90Kc7ns5hUVNsDKRL37lnmQ",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"64879cf1\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "iW1dazlsGJIrzmQGO0yrctO0MHo0K4xWBwz93DuGhRKzT2qP4ytvOXc8LNhQF6o8mRZ186f8oVJMH-IglFwndQ",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
         },
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "jlfDNbYUk50oqL_bsiFWnk-1HjVq0_6Kiw1FO7ieJiLv8DDL5N7GhopsC8LuFbL90Kc7ns5hUVNsDKRL37lnmQ",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"64879cf1\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "iW1dazlsGJIrzmQGO0yrctO0MHo0K4xWBwz93DuGhRKzT2qP4ytvOXc8LNhQF6o8mRZ186f8oVJMH-IglFwndQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
@@ -479,17 +482,17 @@
         {
           "op": "ageAsset",
           "name": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png",
-          "ageMs": 172800000
+          "ageMs": 259200000
         },
         {
           "op": "ageAsset",
           "name": "a00dd082d660790522d47a007f924162dcc8d03da6e535fd1e7e156b52159488.png",
-          "ageMs": 172800000
+          "ageMs": 259200000
         },
         {
           "op": "ageAsset",
           "name": "8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566.json",
-          "ageMs": 172800000
+          "ageMs": 259200000
         },
         {
           "op": "markHealthy",
@@ -564,7 +567,7 @@
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 172800000
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000
       }
     },
     {
@@ -643,8 +646,8 @@
         "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 108000000,
-        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 108000000
+        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 259200000,
+        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 259200000
       }
     },
     {
@@ -676,25 +679,25 @@
         },
         {
           "op": "fetchAssets",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"091cff9b\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "jlfDNbYUk50oqL_bsiFWnk-1HjVq0_6Kiw1FO7ieJiLv8DDL5N7GhopsC8LuFbL90Kc7ns5hUVNsDKRL37lnmQ",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"64879cf1\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "iW1dazlsGJIrzmQGO0yrctO0MHo0K4xWBwz93DuGhRKzT2qP4ytvOXc8LNhQF6o8mRZ186f8oVJMH-IglFwndQ",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
         },
         {
           "op": "ageAsset",
           "name": "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png",
-          "ageMs": 172800000
+          "ageMs": 259200000
         },
         {
           "op": "ageAsset",
           "name": "a00dd082d660790522d47a007f924162dcc8d03da6e535fd1e7e156b52159488.png",
-          "ageMs": 172800000
+          "ageMs": 259200000
         },
         {
           "op": "ageAsset",
           "name": "8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566.json",
-          "ageMs": 172800000
+          "ageMs": 259200000
         },
         {
           "op": "markHealthy",
@@ -759,8 +762,8 @@
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png": 172800000,
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 172800000
+        "d102b746d5146b731bb152de1e8c577f2d79aee5816cf389aec2e0110ce8e2ef.png": 259200000,
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000
       }
     },
     {
@@ -840,9 +843,9 @@
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 108000000,
-        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 108000000,
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 108000000
+        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 259200000,
+        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 259200000,
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000
       }
     },
     {
@@ -922,9 +925,9 @@
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 108000000,
-        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 108000000,
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 108000000
+        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 259200000,
+        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 259200000,
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000
       }
     },
     {
@@ -1013,9 +1016,9 @@
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 108000000,
-        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 108000000,
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 108000000
+        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 259200000,
+        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 259200000,
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000
       }
     },
     {
@@ -1092,9 +1095,9 @@
         "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": "ZmlsZQ=="
       },
       "assetAges": {
-        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 108000000,
-        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 108000000,
-        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 108000000
+        "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 259200000,
+        "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 259200000,
+        "d595a26dd865b030a83f3f342da74dbfa5d645fe7ff924f37edea05ae06b48d7.png": 259200000
       }
     },
     {
@@ -1132,7 +1135,7 @@
         {
           "op": "ageAsset",
           "name": ".tmp-in-progress",
-          "ageMs": 172800000
+          "ageMs": 259200000
         },
         {
           "op": "markHealthy",

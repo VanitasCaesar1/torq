@@ -1649,7 +1649,7 @@ unconfirmed, it sets `confirmed = true`, `attempts = 0`, and queues `applied`.
 It then deletes update directories other than `current`, `previous` and
 `pending`. It also deletes every asset store file that no kept placement record
 names, that no download in progress holds, and whose modification time is more
-than 24 hours before now. When a placement record cannot be read, it deletes no
+than 48 hours before now. When a placement record cannot be read, it deletes no
 asset store file in that run (update-assets.md section 4, "Cleanup").
 
 Native `reportFailure(reason)`: if `launchRan` and `loaded` is an update,

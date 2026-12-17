@@ -924,7 +924,7 @@ final class TorqStore {
 
   /// Step 4: for each entry the binary does not hold, a binary-only entry is `incompatible`; a shipped entry's file name
   /// goes into `fetching`, whether or not the file exists; an existing file gets its modification time set to now, so
-  /// the 24-hour rule keeps it; a missing file is needed. Entries with the same bytes are one download, whose file
+  /// the 48-hour keep rule keeps it; a missing file is needed. Entries with the same bytes are one download, whose file
   /// is copied under each extension the list uses.
   func planAssetDownloads(manifest: String, list: TorqAssetList, held: [Bool]) -> AssetPlan {
     var downloads: [TorqAssetDownload] = []
@@ -1010,8 +1010,10 @@ final class TorqStore {
     }
   }
 
-  /// A file nothing keeps stays for this long, so a failed download's progress survives to the next try: 24 hours.
-  static let assetKeepMs: Int64 = 24 * 60 * 60 * 1000
+  /// A file nothing keeps stays for this long, so a failed download's progress survives to the next try: 48 hours.
+  /// It must outlast the 24 hours JavaScript skips a rejected release for, or an offline launch right after the
+  /// skip ends deletes the files that did verify before the retry plans them.
+  static let assetKeepMs: Int64 = 48 * 60 * 60 * 1000
 
   /// The asset store names a placement record keeps: its list and every placed file. Nil when it cannot be read.
   private static func assetNames(inPlacementAt url: URL) -> Set<String>? {
