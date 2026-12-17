@@ -121,6 +121,8 @@ docker compose up -d
 
 Compose pulls the new image and restarts `torq`. On start the server first checks that the database holds no migration the image does not have. If it does, because you went back to an older version, the container exits with a message and changes nothing, and Compose keeps restarting it. Otherwise, when migrations are pending on an existing database, it copies the database to `backups/`, applies them in one transaction, and only then listens. Run the version the database was last migrated by, or restore a backup.
 
+On `docker compose stop` or `down`, the server stops taking new connections, lets requests in flight finish (a device's download, a publish upload) and any running check pass end, closes what is still open after 8 seconds, then closes the database. Compose waits 10 seconds before it kills a container.
+
 ## Bandwidth
 
 A 1 MB bundle sent to 25,000 devices is about 25 GB per release per platform, and your host's network carries all of it. Bundles never change, so a CDN can cache `/v1/bundles/*`.

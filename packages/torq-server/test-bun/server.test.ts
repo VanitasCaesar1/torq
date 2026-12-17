@@ -164,6 +164,43 @@ describe('the server over HTTP', () => {
     expect(existsSync(join(dataDir, 'torq.db-wal')) ? statSync(join(dataDir, 'torq.db-wal')).size : 0).toBe(0)
   })
 
+  test('stop lets a download in flight finish before it closes the database', async () => {
+    const server = await start(config())
+    const sha = 'b'.repeat(64)
+    const size = 16 * 1024 * 1024
+    await server.env.BUNDLES.put(sha, new Uint8Array(size))
+    const response = await at(server, `/v1/bundles/${sha}`)
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader()
+    let got = (await reader.read()).value?.byteLength ?? 0
+    const stopped = server.stop()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      got += value.byteLength
+      await Bun.sleep(1)
+    }
+    await stopped
+    expect(got).toBe(size)
+  })
+
+  test('stop closes a request that is still open after the grace', async () => {
+    const server = await start(config())
+    const sha = 'c'.repeat(64)
+    await server.env.BUNDLES.put(sha, new Uint8Array(16 * 1024 * 1024))
+    const response = await at(server, `/v1/bundles/${sha}`)
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader()
+    await reader.read()
+    // The client now reads nothing, so the download cannot finish.
+    await server.stop(200)
+    let failed = false
+    try {
+      for (;;) if ((await reader.read()).done) break
+    } catch {
+      failed = true
+    }
+    expect(failed).toBe(true)
+  })
+
   test('tick runs the checks once, and a pass that is still running is skipped', async () => {
     const server = await run()
     await Promise.all([server.tick(), server.tick()])
