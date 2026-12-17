@@ -118,6 +118,12 @@ If you upgrade NitroUI, or the app starts using an export the store build does n
 
 A missing native module is not caught at publish time. The device finds it, never stages the update, and reports `failed` with the reason `incompatible` once.
 
+### The same bytes as a release devices failed
+
+A device remembers an update that failed by its release id and is never offered that release again. If you publish the same bundle again, such as a CI job re-run after a rollback, the new release has a new id, so a device that crashed on those bytes would be offered them again and crash again. `torq publish` refuses when an earlier release on the same app id, platform and channel is stopped, has the same bundle SHA-256, and has at least one `failed` event (not counting the reason `incompatible`). The message names that release and says to change the code or pass `--force`.
+
+A release of the same bytes that is still live does not stop a publish, because an [experiment](/docs/experiments)'s control arm is the current code published again on purpose. Neither does a stopped release that no device failed. `--stopped` is refused too, because an experiment can start a stopped release as an arm. `--force` skips the check. A server that has not been upgraded with `torq deploy` since this check was added cannot say how many devices failed a release, so `publish` prints a note and goes on.
+
 ## Check before you publish
 
 `torq publish --check` answers one question: can an update built from this code reach devices? It builds the bundle for each platform (iOS, then Android; `--platform` narrows it), asks the server which framework ids devices have reported or a build has registered, and stops. It publishes nothing and never reads your private signing key, so it runs in a pull-request job that has no signing secret. It needs a server in `torq.json` and a credential with the `read` permission, and it fails without them.

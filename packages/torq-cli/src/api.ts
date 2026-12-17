@@ -490,8 +490,11 @@ export class AdminApi {
     limit?: number
     /** Ask for enabled releases only. An older server ignores this and returns every release. */
     enabled?: boolean
+    /** Only releases of these bytes, each with `failedCount`. An older server ignores it. */
+    bundleSha256?: string
   }): Promise<Release[]> {
     const params = new URLSearchParams({ appId: query.appId, platform: query.platform, channel: query.channel })
+    if (query.bundleSha256 !== undefined) params.set('bundleSha256', query.bundleSha256)
     if (query.limit !== undefined) params.set('limit', String(query.limit))
     if (query.enabled === true) params.set('enabled', '1')
     return (await this.call<ListReleasesResponse>(`/v1/admin/releases?${params}`)).releases

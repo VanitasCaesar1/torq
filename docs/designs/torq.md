@@ -393,6 +393,17 @@ check against registered builds. The manifest says `"framework": "react-native"`
 
 Amended by [experiments.md](experiments.md): `torq publish --stopped` stores a release switched off, and a live publish is refused while an experiment runs on its framework id.
 
+Amended (failed bytes): a device keeps its failed list by release id, so publishing again the bytes of a release that
+devices failed and that was then stopped (a CI re-run after a rollback, or "republish without `--critical`") offers
+them to the same devices under a new id. After the framework id and checkout refusals and before any upload,
+`torq publish` refuses, unless `--force`, when an earlier release on the app id, platform and channel is stopped
+(`enabled = 0`), has the same bundle SHA-256 and has at least one `failed` event that is not `incompatible`. The message names
+that release and says to change the code or pass `--force`. A matching release that is still enabled (an experiment's
+control arm is the current code published again on purpose) or one with no failures does not refuse. `--stopped` does
+not skip the check, because an experiment can start a stopped release as an arm.
+`GET /v1/admin/releases` takes `bundleSha256` (64 lowercase hex) to list only releases of those bytes, each with
+`failedCount`; an older server ignores it, and the CLI then prints a note and publishes.
+
 Amended by [binary-registration.md](binary-registration.md): `publish` reads the console, and its rule for registered
 framework ids.
 
@@ -704,7 +715,9 @@ otherwise, so a browser form or `text/plain` request cannot reach them.
     number within its app id, platform and channel (`v13`), counted from 1 in
     publish order. A label never repeats on a channel, and it is never reused
     after a release is stopped. There is no query by label: the CLI finds one in
-    this list.
+    this list. With `bundleSha256=<hex>` it lists only the releases of those
+    bytes, each with `failedCount`: its `failed` events over its life without
+    the reason `incompatible`. A malformed hash is 400 `invalid_request`.
 *   `PATCH /v1/admin/releases/:id` with `{ "rolloutPercent"?: int, "enabled"?:
     bool, "paused"?: bool }`. `rolloutPercent` may only increase: a raise is one conditional
     `UPDATE ... WHERE rollout_percent < ?`, so overlapping requests leave the
