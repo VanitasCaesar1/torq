@@ -120,6 +120,13 @@ describe('torq symbolicate', () => {
     expect(result.out.slice(0, 3)).toEqual(['Error: empty cart', '    at src/cart.ts:7:37', '    at src/cart.ts:12:17'])
   })
 
+  test('a file name with parentheses, as in an iOS app named My App (Beta), still resolves', async () => {
+    const file = '/var/containers/Bundle/Application/U/My App (Beta).app/main.hbc'
+    const stack = `Error: empty cart\n    at subtotal (address at ${file}:1:3930) at checkout (address at ${file}:1:3978)`
+    const result = await torq(['symbolicate', '--map', 'cart.map'], stack)
+    expect(result.out.slice(0, 3)).toEqual(['Error: empty cart', '    at src/cart.ts:7:37', '    at src/cart.ts:12:17'])
+  })
+
   test('a line that is not a frame prints unchanged', async () => {
     const result = await torq(
       ['symbolicate', '--map', 'cart.map'],

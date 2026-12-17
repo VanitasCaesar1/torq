@@ -126,6 +126,15 @@ describe('symbolicateStack', () => {
     expect(result.text).toBe('Error: empty cart\n    at src/cart.ts:7:37\n    at src/cart.ts:12:17')
   })
 
+  test('a file name with parentheses still resolves', async () => {
+    globalThis.fetch = answer(200, gzip()) as unknown as typeof fetch
+    const file = '/var/containers/Bundle/Application/U/My App (Beta).app/main.hbc'
+    const stack = `Error: empty cart\n    at subtotal (address at ${file}:1:3930)\n    at checkout (address at ${file}:1:3978)`
+    const result = symbolicateStack(await loadSourceMap('release-parens'), stack)
+    expect(result.text).toBe('Error: empty cart\n    at src/cart.ts:7:37\n    at src/cart.ts:12:17')
+    expect(result.resolved).toBe(2)
+  })
+
   test('a text with no bytecode frames comes back as it was, with no frames', async () => {
     globalThis.fetch = answer(200, gzip()) as unknown as typeof fetch
     const result = symbolicateStack(await loadSourceMap('release-plain'), 'Error: nope\n    at f (App.tsx:3:9)\n')

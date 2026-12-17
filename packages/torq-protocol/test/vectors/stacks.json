@@ -66,6 +66,23 @@
     ]
   },
   {
+    "name": "a file name with parentheses",
+    "stack": "Error: x\n    at a (address at /var/containers/Bundle/Application/U/My App (Beta).app/main.hbc:1:3)\n    at b (address at /var/containers/Bundle/Application/U/My App (Beta).app/main.hbc:1:9)",
+    "lines": [
+      {
+        "text": "Error: x"
+      },
+      {
+        "text": "    at a (address at /var/containers/Bundle/Application/U/My App (Beta).app/main.hbc:1:3)",
+        "offset": 3
+      },
+      {
+        "text": "    at b (address at /var/containers/Bundle/Application/U/My App (Beta).app/main.hbc:1:9)",
+        "offset": 9
+      }
+    ]
+  },
+  {
     "name": "text after a frame is a line of its own",
     "stack": "at n (address at main.hbc:1:3217) while loading\nError at n (address at main.hbc:1:3217)",
     "lines": [

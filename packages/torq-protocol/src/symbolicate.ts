@@ -26,8 +26,11 @@ export interface ComposedMap {
   [key: string]: unknown
 }
 
-/** `(address at main.hbc:1:3217)`. The file name holds no parenthesis, so one match is never several frames. */
-const FRAME = /\(address at ([^()]+?):1:(\d+)\)/g
+/**
+ * `(address at main.hbc:1:3217)`. The file name may hold parentheses (an iOS app named `My App (Beta).app`); a match
+ * ends at the first `:1:<offset>)`, so it is never several frames.
+ */
+const FRAME = /\(address at (.+?):1:(\d+)\)/g
 
 /**
  * Splits a stack into lines. A bytecode frame is `(address at <file>:1:<offset>)`: the format Hermes prints for

@@ -567,7 +567,7 @@ has no source, or starts before the frame's function (the largest `x_hermes_func
 the offset), the answer is null. The spike's glue frame is the test for this. `parseStack` recognizes
 `(address at <file>:1:<offset>)`, the format Sentry's `rewriteframes.ts` (MIT) matches. A stack flattened onto one line
 is cut after each frame, so none is lost, and each piece after the first is indented as a stack's frames are; a file
-name holds no parenthesis. Lines with real positions (not line 1) and `InternalBytecode.js` frames pass through. The
+name may hold parentheses, and a frame ends at its first `:1:<offset>)`. Lines with real positions (not line 1) and `InternalBytecode.js` frames pass through. The
 device reads only a frame that ends its line, as Hermes prints it, so `stacks.json` gives the offsets the device reads
 (`device`) for the shapes only the CLI and the console read, and the device test checks them.
 
