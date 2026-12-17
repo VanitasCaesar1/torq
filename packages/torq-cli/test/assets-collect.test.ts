@@ -52,6 +52,31 @@ describe('collectRnAssets', () => {
     expect(assets?.warnings).toEqual([])
   })
 
+  test('an iOS asset of a pnpm or Bun isolated install passes the key rule', async () => {
+    const pnpm =
+      'assets/node_modules/.pnpm/@react-navigation+elements@2.3.1_@react-navigation+native@7.0.0_react-native@0.89.0/node_modules/@react-navigation/elements/lib/module/assets/back-icon@2x.png'
+    const dir = await folder({ [pnpm]: 'back', 'assets/node_modules/.bun/pkg@1.0.0/node_modules/pkg/a.png': 'bun' })
+    const assets = await collectRnAssets(dir, 'ios')
+    expect(assets?.list.files.map((f) => f.key)).toContain(pnpm)
+    expect(assetProblems(assets as never)).toEqual([])
+  })
+
+  test('an iOS asset of a dependency in a monorepo watch folder passes the key rule', async () => {
+    const key = 'assets/[metro-watchFolders]/0/node_modules/.pnpm/pkg@1.0.0/node_modules/pkg/lib/back-icon@2x.png'
+    const dir = await folder({ [key]: 'back' })
+    const assets = await collectRnAssets(dir, 'ios')
+    expect(assets?.list.files.map((f) => f.key)).toEqual([key])
+    expect(assetProblems(assets as never)).toEqual([])
+  })
+
+  test('an iOS asset of a patched pnpm dependency passes the key rule', async () => {
+    const key = 'assets/node_modules/.pnpm/@x+y@2.0.0_patch_hash=abc123_peer@1.0.0/node_modules/@x/y/back-icon@2x.png'
+    const dir = await folder({ [key]: 'back' })
+    const assets = await collectRnAssets(dir, 'ios')
+    expect(assets?.list.files.map((f) => f.key)).toEqual([key])
+    expect(assetProblems(assets as never)).toEqual([])
+  })
+
   test('an Android .xml file stays binary-only, and is not shipped', async () => {
     const dir = await folder({ 'drawable-mdpi/c.png': 'sea', 'drawable/icon.xml': '<vector/>' })
     const assets = await collectRnAssets(dir, 'android')

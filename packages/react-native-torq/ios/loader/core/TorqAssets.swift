@@ -54,14 +54,14 @@ enum TorqAssets {
   /// The key rule of section 1. `\A` and `\z` anchor the whole text, so a trailing newline does not pass.
   private static let keyRule = try! NSRegularExpression(
     pattern:
-      #"\A(?!main\.hbc\z)(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*/)*[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\.[A-Za-z0-9]{1,8}\z"#)
+      #"\A(?!main\.hbc\z)(?:(?!\.\.?/)[A-Za-z0-9_.@+=\[\]-]+/)*[A-Za-z0-9_.@+=\[\]-]*\.[A-Za-z0-9]{1,8}\z"#)
 
   static func isHex64(_ text: String) -> Bool {
     text.utf8.count == 64 && text.utf8.allSatisfy { ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) }
   }
 
   static func isValidKey(_ key: String) -> Bool {
-    guard key.utf16.count <= 200 else { return false }
+    guard key.utf16.count <= 512 else { return false }
     return keyRule.firstMatch(in: key, range: NSRange(location: 0, length: key.utf16.count)) != nil
   }
 

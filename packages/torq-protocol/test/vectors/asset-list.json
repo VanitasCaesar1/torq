@@ -49,8 +49,44 @@
    "device": "ok"
   },
   {
+   "name": "a key of exactly 512 characters",
+   "list": "{\"files\":[{\"from\":\"update\",\"key\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\",\"sha256\":\"f3184458cd38a6782e046bfbe6fa414be161a85d42f0223dbdd63d997a054420\",\"size\":115}],\"v\":1}",
+   "server": "ok",
+   "device": "ok"
+  },
+  {
    "name": "a part with dots, plus and at signs",
    "list": "{\"files\":[{\"from\":\"update\",\"key\":\"assets/a.b+c@2x.min.png\",\"sha256\":\"8e2e616120196933d9c2d2c597779734ec15535188cd43ac95b00cbab3cdc007\",\"size\":114}],\"v\":1}",
+   "server": "ok",
+   "device": "ok"
+  },
+  {
+   "name": "a pnpm virtual store path: parts that start with a dot",
+   "list": "{\"files\":[{\"from\":\"update\",\"key\":\"assets/node_modules/.pnpm/@react-navigation+elements@2.3.1_@react-navigation+native@7.0.0_react-native@0.89.0/node_modules/@react-navigation/elements/lib/module/assets/back-icon@2x.png\",\"sha256\":\"b9d86dd18810fe14ee87ff635ecfb59547b44e53640cb9a1fa92300f5e261d07\",\"size\":116}],\"v\":1}",
+   "server": "ok",
+   "device": "ok"
+  },
+  {
+   "name": "a Bun isolated install path",
+   "list": "{\"files\":[{\"from\":\"update\",\"key\":\"assets/node_modules/.bun/pkg@1.0.0/node_modules/pkg/a.png\",\"sha256\":\"d569ce7b2807866fea0df91caf10455542d12b147bf5c74556c976c328f43575\",\"size\":117}],\"v\":1}",
+   "server": "ok",
+   "device": "ok"
+  },
+  {
+   "name": "a monorepo watch folder: square brackets in a part",
+   "list": "{\"files\":[{\"from\":\"update\",\"key\":\"assets/[metro-watchFolders]/0/node_modules/.pnpm/pkg@1.0.0/node_modules/pkg/lib/back-icon@2x.png\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120}],\"v\":1}",
+   "server": "ok",
+   "device": "ok"
+  },
+  {
+   "name": "a patched pnpm dependency: = in a part",
+   "list": "{\"files\":[{\"from\":\"update\",\"key\":\"assets/node_modules/.pnpm/@x+y@2.0.0_patch_hash=abc123_peer@1.0.0/node_modules/@x/y/back-icon@2x.png\",\"sha256\":\"51eebeb06218e9db67b579c4a146dd7cbee4e3323470bdeb3db378bfc2c702a6\",\"size\":121}],\"v\":1}",
+   "server": "ok",
+   "device": "ok"
+  },
+  {
+   "name": "a part of three dots, and a file that starts with a dot",
+   "list": "{\"files\":[{\"from\":\"update\",\"key\":\"a/.../.b.png\",\"sha256\":\"c7aea3c565a9cd50118a422a42e92059f7fc3fd37b55ac8f1610b628c69f056e\",\"size\":118},{\"from\":\"update\",\"key\":\"c/..png\",\"sha256\":\"e16ff035893e5241d62a403c71f857cdff74790d99ecb8d0a4e0d1471a83658d\",\"size\":119}],\"v\":1}",
    "server": "ok",
    "device": "ok"
   },
@@ -145,14 +181,26 @@
    "device": "invalid"
   },
   {
-   "name": "a key with a part that starts with a dot",
-   "list": "{\"v\":1,\"files\":[{\"key\":\"a/.hidden.png\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
+   "name": "a key with ./",
+   "list": "{\"v\":1,\"files\":[{\"key\":\"a/./b.png\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
    "server": "key",
    "device": "invalid"
   },
   {
-   "name": "a key that starts with a dot",
-   "list": "{\"v\":1,\"files\":[{\"key\":\".a.png\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
+   "name": "a key that starts with ./",
+   "list": "{\"v\":1,\"files\":[{\"key\":\"./a.png\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
+   "server": "key",
+   "device": "invalid"
+  },
+  {
+   "name": "a key that ends with a part of ..",
+   "list": "{\"v\":1,\"files\":[{\"key\":\"a/b/..\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
+   "server": "key",
+   "device": "invalid"
+  },
+  {
+   "name": "a key with only dots",
+   "list": "{\"v\":1,\"files\":[{\"key\":\"..\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
    "server": "key",
    "device": "invalid"
   },
@@ -193,8 +241,8 @@
    "device": "invalid"
   },
   {
-   "name": "a key of 201 characters",
-   "list": "{\"v\":1,\"files\":[{\"key\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
+   "name": "a key of 513 characters",
+   "list": "{\"v\":1,\"files\":[{\"key\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\",\"sha256\":\"3f25479616b671a202c848a164e75ac32e69691ef202e1e223af79c2b1ba9e80\",\"size\":120,\"from\":\"update\"}]}",
    "server": "key",
    "device": "invalid"
   },

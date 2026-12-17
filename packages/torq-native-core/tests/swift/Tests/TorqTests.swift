@@ -799,9 +799,13 @@ final class AssetStoreTests: XCTestCase {
       XCTAssertEqual(TorqAssetEntry(key: key, sha256: sha, size: 1, from: "update").fileName, name)
       XCTAssertTrue(TorqAssets.isStoreName(name))
     }
-    for key in ["../a.png", "assets/../a.png", "/abs.png", "a b.png", ".hidden.png", "main.hbc", "a/.b.png", "a\n.png"] {
+    for key in ["../a.png", "assets/../a.png", "/abs.png", "a b.png", "./a.png", "main.hbc", "a/./b.png", "a/..", "a\n.png"] {
       XCTAssertFalse(TorqAssets.isValidKey(key), key)
     }
+    for key in [".hidden.png", "a/.b.png", "assets/node_modules/.pnpm/p@1_q/node_modules/p/a@2x.png", "assets/node_modules/.pnpm/p@1_patch_hash=ab12_q/node_modules/p/a@2x.png", "assets/[metro-watchFolders]/0/node_modules/.pnpm/p@1_q/node_modules/p/a@2x.png", String(repeating: "a", count: 508) + ".png"] {
+      XCTAssertTrue(TorqAssets.isValidKey(key), key)
+    }
+    XCTAssertFalse(TorqAssets.isValidKey(String(repeating: "a", count: 509) + ".png"))
     for name in ["a.png", "../\(sha).png", "\(sha)/x.png", "\(sha).PNG", "\(sha)", ".tmp-1"] {
       XCTAssertFalse(TorqAssets.isStoreName(name), name)
     }

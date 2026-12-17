@@ -66,7 +66,34 @@ ok(
 )
 ok('a one-entry list', canonical([entry('a.png', 12)]))
 ok('a key of exactly 200 characters', canonical([entry(`${'a'.repeat(196)}.png`, 13)]))
+ok('a key of exactly 512 characters', canonical([entry(`${'a'.repeat(508)}.png`, 15)]))
 ok('a part with dots, plus and at signs', canonical([entry('assets/a.b+c@2x.min.png', 14)]))
+ok(
+  'a pnpm virtual store path: parts that start with a dot',
+  canonical([
+    entry(
+      'assets/node_modules/.pnpm/@react-navigation+elements@2.3.1_@react-navigation+native@7.0.0_react-native@0.89.0/node_modules/@react-navigation/elements/lib/module/assets/back-icon@2x.png',
+      16,
+    ),
+  ]),
+)
+ok('a Bun isolated install path', canonical([entry('assets/node_modules/.bun/pkg@1.0.0/node_modules/pkg/a.png', 17)]))
+ok(
+  'a monorepo watch folder: square brackets in a part',
+  canonical([
+    entry('assets/[metro-watchFolders]/0/node_modules/.pnpm/pkg@1.0.0/node_modules/pkg/lib/back-icon@2x.png', 20),
+  ]),
+)
+ok(
+  'a patched pnpm dependency: = in a part',
+  canonical([
+    entry('assets/node_modules/.pnpm/@x+y@2.0.0_patch_hash=abc123_peer@1.0.0/node_modules/@x/y/back-icon@2x.png', 21),
+  ]),
+)
+ok(
+  'a part of three dots, and a file that starts with a dot',
+  canonical([entry('a/.../.b.png', 18), entry('c/..png', 19)]),
+)
 
 // Top-level keys: the server refuses, a device ignores.
 vectors.push({
@@ -96,15 +123,17 @@ for (const [name, key] of [
   ['a key with a/../', 'a/../b.png'],
   ['a key with a leading slash', '/a.png'],
   ['a key with an empty part', 'a//b.png'],
-  ['a key with a part that starts with a dot', 'a/.hidden.png'],
-  ['a key that starts with a dot', '.a.png'],
+  ['a key with ./', 'a/./b.png'],
+  ['a key that starts with ./', './a.png'],
+  ['a key that ends with a part of ..', 'a/b/..'],
+  ['a key with only dots', '..'],
   ['main.hbc', 'main.hbc'],
   ['a key with no extension', 'assets/logo'],
   ['a key with a space', 'assets/my logo.png'],
   ['a key with a backslash', 'assets\\logo.png'],
   ['a key with a non-ASCII name', 'assets/logé.png'],
   ['an extension of 9 characters', 'a.abcdefghi'],
-  ['a key of 201 characters', `${'a'.repeat(197)}.png`],
+  ['a key of 513 characters', `${'a'.repeat(509)}.png`],
   ['an empty key', ''],
 ] as const) {
   bad(name, 'key', listOf([{ ...entry('a.png', 20), key }]))
