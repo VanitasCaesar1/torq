@@ -1793,7 +1793,9 @@ copied into `src/components/ui/` and restyled to the tokens, so they look like T
             separator. The Theme toggle group, three equal items in a row padded 4 8. A separator. Items, 32 px each,
             with a 16 px icon on the left: "Keyboard shortcuts" (`keyboard`, with Kbd `?` on the right), "Shortcuts"
             (a Switch on the right; the row toggles it and the menu stays open), "Passkeys" (`key-round`) and "Tokens"
-            (`terminal`). A separator, then "Sign out" (`log-out`).
+            (`terminal`). A separator, then "Sign out" (`log-out`). Sign out clears the console and goes to the sign-in card only
+            once the request has succeeded, or answered 401 (already signed out). Any other failure keeps the member
+            signed in and shows the error toast "Couldn’t sign out. Try again."
         *   **On touch,** the two shortcut rows are left out.
     *   **Under 640 px:** the wordmark, the switcher (at most 140 px), an Inbox icon button (44 × 44, with the count at
         its top right) and a menu button (44 × 44). The menu is a full-height sheet from the right with 48 px rows.

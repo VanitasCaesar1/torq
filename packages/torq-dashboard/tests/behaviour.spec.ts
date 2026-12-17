@@ -332,6 +332,47 @@ test('offline disables what writes, with its tooltip', async ({ page, context },
   await context.setOffline(false)
 })
 
+test('a failed sign-out keeps the member signed in and says so; a 401 counts as signed out', async ({ page }, info) => {
+  test.skip(info.project.name.includes('phone'), 'the same code runs from the phone menu sheet')
+  await open(page, screen('projects'))
+  const signOut = async () => {
+    await page.getByRole('button', { name: 'Account' }).click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
+  }
+
+  for (const status of [500, 429]) {
+    await page.route('**/v1/auth/signout', (route) =>
+      route.fulfill({ status, json: { error: 'internal', message: 'The server is busy.' } }),
+    )
+    await signOut()
+    await expect(
+      page.locator('[data-slot="toast"]').filter({ hasText: 'Couldn’t sign out. Try again.' }).first(),
+    ).toBeVisible()
+    await expect(page).toHaveURL(`${ORIGIN}/`)
+    await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
+    await page.unroute('**/v1/auth/signout')
+  }
+
+  // The network is down for the request itself.
+  await page.route('**/v1/auth/signout', (route) => route.abort())
+  await signOut()
+  await expect(
+    page.locator('[data-slot="toast"]').filter({ hasText: 'Couldn’t sign out. Try again.' }).first(),
+  ).toBeVisible()
+  await expect(page).toHaveURL(`${ORIGIN}/`)
+  await page.unroute('**/v1/auth/signout')
+
+  // A 401 means the session is already gone: leave for the sign-in card, which then finds no session.
+  await page.route('**/v1/auth/signout', (route) =>
+    route.fulfill({ status: 401, json: { error: 'unauthorized', message: 'Sign in first.' } }),
+  )
+  await page.route('**/v1/dash/me', (route) =>
+    route.fulfill({ status: 401, json: { error: 'unauthorized', message: 'Sign in first.' } }),
+  )
+  await signOut()
+  await expect(page).toHaveURL(/\/sign-in/)
+})
+
 test('the crosshair and tooltip follow the pointer on every chart, and a mark is a button', async ({
   page,
   browserName,

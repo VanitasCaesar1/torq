@@ -7,7 +7,7 @@ import { Panel } from '@/components/panel'
 import { ShortcutsDialog } from '@/components/shortcuts-dialog'
 import { TopBar, type TopBarLink, type TrailPart } from '@/components/top-bar'
 import { checksBanner } from '@/lib/checks'
-import { api, oldestFetch, releaseQuery, useMe, useProjects } from '@/lib/api'
+import { api, ApiError, oldestFetch, releaseQuery, useMe, useProjects } from '@/lib/api'
 import { shortId } from '@/lib/format'
 import type { AnnouncementSearch, NewAnnouncementSearch } from '@/lib/announcements'
 import { useInboxCount, type FeedbackSearch, type InboxSearch } from '@/lib/items'
@@ -16,6 +16,7 @@ import { useFavicon } from '@/lib/favicon'
 import { OpenCountContext } from '@/lib/page'
 import { useCoarse } from '@/lib/platform'
 import { setShortcutsOn, useGlobalShortcuts, useShortcutsOn, type ShortcutAction } from '@/lib/shortcuts'
+import { toast } from '@/lib/toast'
 import { copy } from '@/copy'
 
 const LINKS: TopBarLink[] = [
@@ -102,10 +103,16 @@ export function Layout({ children }: { children?: ReactNode }) {
   const signOut = async () => {
     try {
       await api('/v1/auth/signout', { method: 'POST', body: {} })
-    } finally {
-      client.clear()
-      void navigate({ to: '/sign-in' as never })
+    } catch (error) {
+      // A 401 says the session is already gone, which is what signing out is for. Any other failure left the cookie in
+      // place, so the member stays signed in and is told, rather than being sent to a sign-in card that signs them back in.
+      if (!(error instanceof ApiError && error.status === 401)) {
+        toast.error(copy.errors.signOutFailed)
+        return
+      }
     }
+    client.clear()
+    void navigate({ to: '/sign-in' as never })
   }
 
   const banner = !online ? (
