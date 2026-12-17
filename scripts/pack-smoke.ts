@@ -20,7 +20,7 @@
  * too old.
  *
  * With `--expo 58|59` (React Native only) the app is the Expo bare template of that SDK
- * (`expo-template-bare-minimum@58.0.38` or `@59.0.0`) instead of the community template. The plugin goes into
+ * (`expo-template-bare-minimum@58.0.38` or `@59.0.3`) instead of the community template. The plugin goes into
  * `app.json`, `torq init` writes `torq.json` with the public keys, and `npx expo prebuild --clean` runs twice: the
  * second run must leave the first run's files as they are (`git diff` is empty), and they must hold the plugin's edits.
  * `--native` then builds what prebuild wrote, with no client-setup edit of the script's own (react-native.md, "PR 6").
@@ -54,7 +54,7 @@ import { parseArgs } from 'node:util'
 
 const REPO = resolve(import.meta.dir, '..')
 /** The Expo bare template of each SDK the plugin supports (react-native.md, "PR 6"). */
-const EXPO_TEMPLATES = { '58': '58.0.38', '59': '59.0.0' } as const
+const EXPO_TEMPLATES = { '58': '58.0.38', '59': '59.0.3' } as const
 const { values } = parseArgs({
   options: {
     packs: { type: 'string' },
