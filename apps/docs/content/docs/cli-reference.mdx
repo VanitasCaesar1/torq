@@ -254,7 +254,7 @@ Exit codes: 0 when no condition is met, 1 for an error (including a condition th
 torq symbolicate (--release <id|vN> [--platform ios|android] [--channel <c>] | --map <file>) [--json] [<offset>...]
 ```
 
-Turns bytecode offsets into source positions. With offsets as arguments (up to 100, each a whole number, the `3217` of `address at main.hbc:1:3217`) it prints one line each. Without any, it reads a stack from standard input and prints it back with each bytecode frame replaced by `at src/cart.ts:7:37`; lines that are not bytecode frames are printed as they came. A frame with no source position, such as bundler glue or code of the native framework, prints as `at 4050 (no source position)`. See [Errors and source maps](/docs/errors#symbolicate-a-stack).
+Turns bytecode offsets into source positions. With offsets as arguments (up to 100, each a whole number, the `3217` of `address at main.hbc:1:3217`) it prints one line each. Without any, it reads a stack from standard input and prints it back with each bytecode frame replaced by `at src/cart.ts:7:37`; lines that are not bytecode frames are printed as they came, except that a line that holds several frames is cut after each one, and text after its last frame goes on its own indented line. A frame with no source position, such as bundler glue or code of the native framework, prints as `at 4050 (no source position)`. See [Errors and source maps](/docs/errors#symbolicate-a-stack).
 
 ```sh
 pbpaste | bunx torq symbolicate --release v13 --platform ios

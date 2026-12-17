@@ -26,19 +26,36 @@ export interface ComposedMap {
   [key: string]: unknown
 }
 
-/** `at f (address at main.hbc:1:3217)` ends a line so. Real positions, and `InternalBytecode.js`, do not match. */
-const FRAME = /\(address at (.+?):1:(\d+)\)\s*$/
+/** `(address at main.hbc:1:3217)`. The file name holds no parenthesis, so one match is never several frames. */
+const FRAME = /\(address at ([^()]+?):1:(\d+)\)/g
 
 /**
- * Splits a stack into lines. A line is a bytecode frame when it ends in `(address at <file>:1:<offset>)`: the format
- * Hermes prints for bytecode with no debug info (Sentry's `rewriteframes.ts` matches it too). Every other line, among
- * them frames with real positions and `InternalBytecode.js` frames, comes back as text alone.
+ * Splits a stack into lines. A bytecode frame is `(address at <file>:1:<offset>)`: the format Hermes prints for
+ * bytecode with no debug info (Sentry's `rewriteframes.ts` matches it too). A stack that a log pipeline flattened onto
+ * one line is cut after each frame, so every frame is its own line and none is lost. Every other line, among them
+ * frames with real positions and `InternalBytecode.js` frames, comes back as text alone.
  */
 export function parseStack(text: string): StackLine[] {
-  return text.split(/\r?\n/).map((line) => {
-    const found = FRAME.exec(line)
-    if (!found || (found[1] as string).endsWith('InternalBytecode.js')) return { text: line }
-    return { text: line, offset: Number(found[2]) }
+  return text.split(/\r?\n/).flatMap((line): StackLine[] => {
+    const out: StackLine[] = []
+    let from = 0
+    for (const found of line.matchAll(FRAME)) {
+      const end = (found.index as number) + found[0].length
+      // A piece after the first is indented as a stack's frames are.
+      const piece = from === 0 ? line.slice(0, end) : `    ${line.slice(from, end).trimStart()}`
+      out.push(
+        (found[1] as string).endsWith('InternalBytecode.js')
+          ? { text: piece }
+          : { text: piece, offset: Number(found[2]) },
+      )
+      from = end
+    }
+    const rest = line.slice(from)
+    if (out.length === 0) return [{ text: line }]
+    // Trailing spaces stay with the last frame; anything else after it is a line of its own.
+    if (rest.trim() === '') out[out.length - 1]!.text += rest
+    else out.push({ text: `    ${rest.trimStart()}` })
+    return out
   })
 }
 

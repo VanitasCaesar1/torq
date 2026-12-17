@@ -77,7 +77,7 @@ Error: empty cart
     at src/index.tsx:5:62
 ```
 
-Each line that ends in `(address at main.hbc:1:<offset>)` is a bytecode frame and is replaced; every other line comes back unchanged. Columns count from 1, as an editor shows them.
+Each `(address at main.hbc:1:<offset>)` is a bytecode frame and is replaced; every other line comes back unchanged. A stack that a log pipeline put on one line is cut after each bytecode frame: the first stays after the message, the frames after it each go on their own indented line, and so does any text after the last frame. A native frame stays with the bytecode frame that follows it. Columns count from 1, as an editor shows them.
 
 - A frame that the map cannot place prints as `at 4037 (no source position)`. That is code the bundler wrote (the glue between modules) or code of the native framework, which has no file of yours. The CLI says so instead of showing the line of the function before it.
 - The offsets can be arguments instead: `torq symbolicate --release v13 --platform ios 3930 3978`.
