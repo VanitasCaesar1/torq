@@ -13,6 +13,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 - Server: the console's source map route answers a matching `If-None-Match` with 304, so a release page reload no longer downloads the whole map (up to 25 MiB) again (#224)
 - CLI: `torq keys certify` and `torq deploy` keep signing an app's server statement with the release key that signed the stored one, when `.torq` still holds it, so store builds from before a release-key rotation keep verifying answers. They refuse when that key is gone; `--new-statement-key` signs with the primary key once every build in use trusts it. The server's `GET /v1/admin/server-statements` adds `signerKeyId` (#225)
 
+### Changed
+
+- Server: a launch waits for one fewer database round trip: with no events, one instead of two; with events, two instead of three (#226)
+
 ## 0.5.0 - 2026-12-18
 
 React Native support: the new `react-native-torq` package for bare and Expo apps, with `torq init`, `doctor`, `publish` and `binaries register` for them. Updates can ship files (images and fonts) as well as JavaScript. A store build can be registered before any device launches it, a release can ramp up on its own while it stays healthy, and errors are grouped per release and shown at their source positions with the release's source map. The server needs `torq deploy`, which applies migrations `0013` to `0019`.
