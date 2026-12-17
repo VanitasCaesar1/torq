@@ -16,6 +16,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 - CLI: `torq rollback` with no flag finds the newest enabled release even when more than 100 stopped releases were published after it, instead of saying there is none and exiting 0. The admin release list takes `enabled=1`; against a server that ignores it, the command exits 1 and asks you to run `torq deploy` (#228)
 - CLI: `torq publish` refuses to store again the bytes of a stopped release that devices failed, because a device remembers a failure by release id and would be offered the same code under a new id. Change the code or pass `--force`; a matching release that is still live, or one with no failures, does not stop it. Needs `torq deploy` to read the failure counts (#230)
 - CLI: `torq inbox` and `torq feedback list` list every item and report, 100 at a time up to 5,000, instead of the newest 100 with no notice. A longer list prints a warning on stderr, and `--json` stays JSON. The console's item list sends `nextBefore` on a full page; against a server without it the CLI lists the newest 100 and says to run `torq deploy` (#229)
+- Server: the console's home page reads only the `stats` rows it shows: the live and rolling-out releases' last 14 days, and one `active` count per other release for the adoption percentage. It used to read every release's last 14 days, which a stopped release keeps filling while any device runs it. On a database with 6,000 releases and 1.35M rows that was 113,160 rows a load, now 3,840, with the same response (#231)
 
 ### Changed
 

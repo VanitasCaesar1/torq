@@ -2,6 +2,7 @@
 import {
   EVENT_ACTIONS,
   armCounts,
+  latestCompleteDay,
   type AuditEntry,
   type AuditResponse,
   type ChannelDaysResponse,
@@ -218,12 +219,28 @@ function channelRelease(row: ReleaseRow, summary: ReleaseSummary): ChannelReleas
 }
 
 /**
- * The window's stats rows for the releases and for each channel's embedded bundle. The ids come from `releases`, so
- * the read is a primary-key seek per id and a day range inside it. A bare `WHERE day >= ?` could not use the key and
- * would read every row the table has ever held. Binds: the first day.
+ * The stats rows the projects page uses, and no others. The page shows each channel's live release and its rolling-out
+ * ones (the `shown` releases), and `summarize` reads from the channel's rows:
+ *
+ * 1. each shown release's own rows in the window, every event;
+ * 2. every other release's `active` count on the latest complete day, and the embedded bundle's: they are the adoption
+ *    denominator, the channel's devices (not device-days) on that day;
+ * 3. the embedded bundle's `hook_not_run` rows in the window, which feed the not-marked warning.
+ *
+ * A stopped or superseded release keeps getting `active` rows while a device runs it, and its other rows are never
+ * shown, so they are not read. Every part seeks the primary key (release id, day) per id. Binds: the first day of the
+ * window, and the latest complete day.
  */
-export const PROJECT_STATS_SQL = `SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?
-  AND release_id IN (SELECT id FROM releases UNION SELECT 'embedded:' || app_id || ':' || platform || ':' || channel FROM releases)`
+export const PROJECT_STATS_SQL = `WITH live AS (SELECT MAX(seq) FROM releases WHERE enabled = 1 GROUP BY app_id, platform, channel),
+  shown AS (SELECT id FROM releases WHERE seq IN live
+    UNION SELECT id FROM releases WHERE enabled = 1 AND paused = 0 AND rollout_percent < 100)
+SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?1 AND release_id IN shown
+UNION ALL
+SELECT release_id, day, event, reason, count FROM stats WHERE day = ?2 AND event = 'active' AND release_id NOT IN shown
+  AND release_id IN (SELECT id FROM releases UNION SELECT 'embedded:' || app_id || ':' || platform || ':' || channel FROM releases)
+UNION ALL
+SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?1 AND event = 'hook_not_run'
+  AND release_id IN (SELECT 'embedded:' || app_id || ':' || platform || ':' || channel FROM releases)`
 
 /**
  * Every project, with its channels. A channel's `live` is its newest enabled release, paused or not (null when all
@@ -236,7 +253,7 @@ export async function projects({ env, request }: DashContext): Promise<Response>
       'SELECT seq, id, label, app_id, platform, channel, enabled, paused, rollout_percent FROM releases ORDER BY seq DESC',
     ),
     env.DB.prepare('SELECT app_id, name, feedback_enabled, error_reports FROM project_settings'),
-    env.DB.prepare(PROJECT_STATS_SQL).bind(windowStart(now, SUMMARY_DAYS)),
+    env.DB.prepare(PROJECT_STATS_SQL).bind(windowStart(now, SUMMARY_DAYS), latestCompleteDay(now)),
     // Items that are open or acknowledged, per channel, and how many of them are alerts (not reports or reminders).
     // The deployment's own item has no channel.
     env.DB.prepare(
