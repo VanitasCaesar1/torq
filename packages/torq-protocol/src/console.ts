@@ -314,7 +314,7 @@ export interface DashBinary {
   engine: string | null
   bytecodeVersion: number | null
   bundleSha256: string | null
-  /** The channel the build was registered for. */
+  /** The asked channel when the build is registered for it, else the first registration's channel. */
   channel: string | null
 }
 
@@ -331,7 +331,7 @@ export interface DashBinaryFrameworksResponse {
     registeredAt: string | null
     /** `reported` when any version of this id has launched. */
     source: BinarySource
-    /** Sorted by `binaryVersion`. A version with `registeredAt` set and `firstSeen` null is not launched yet. */
+    /** Sorted by `binaryVersion`, then `channel`; a version registered for several channels appears once per channel. A version with `registeredAt` set and `firstSeen` null is not launched yet. */
     versions: {
       binaryVersion: string
       firstSeen: string | null
@@ -366,6 +366,10 @@ export interface RegisterBinaryResponse {
   /** The row's floor: the one recorded now or, for a build already known, the one it had. */
   minSeq: number
   alreadyRegistered: boolean
+  /** True when this request took the floor: it inserted the build's row. False for a later channel or a launched row. */
+  floorSet: boolean
+  /** When the floor was taken: the build's first registration or first launch. */
+  floorAt: string
   /** The other framework ids registered or reported for this app, platform and binary version. */
   sameVersion: { frameworkId: string; source: BinarySource }[]
 }

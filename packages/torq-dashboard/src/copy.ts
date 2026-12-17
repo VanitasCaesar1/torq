@@ -175,7 +175,7 @@ export const copy = {
     notLaunchedYet: 'Not launched yet',
     registeredOn: (date: string) => `Registered ${date}`,
     registered: 'Registered',
-    registeredFor: (channel: string) => `Registered for ${channel}`,
+    registeredFor: (channel: string) => `Not registered for this channel (first registered for ${channel})`,
     /** The rollout cell's tag: "ramp 2/4", or "ramp held". Nothing once the ramp is done. */
     rampTag: (step: number, of: number) => `ramp ${step}/${of}`,
     rampHeldTag: 'ramp held',

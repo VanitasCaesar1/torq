@@ -1150,9 +1150,64 @@ describe('0018_items_severity over the earlier migrations', () => {
   it('adds the index for the inbox lists and applies again with no effect', async () => {
     await migrateBefore('0018')
     expect(await indexes()).not.toContain('items_state_severity')
-    await migrateBefore()
+    await migrateBefore('0019')
     expect(await indexes()).toContain('items_state_severity')
-    await migrateBefore()
+    await migrateBefore('0019')
     expect(await indexes()).toContain('items_state_severity')
+  })
+})
+
+describe('0019_binary_channels over the earlier migrations', () => {
+  const count = async (table: string) =>
+    (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n as number
+
+  it('copies each registered build into binary_channels and leaves launched-only rows out', async () => {
+    await migrateBefore('0019')
+    const insert = (version: string, extra: string) =>
+      db
+        .prepare(
+          `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, ${extra.split('|')[0]})
+           VALUES ('chan-app', 'ios', ?, ?, '2026-12-01T00:00:00.000Z', 3, ${extra.split('|')[1]})`,
+        )
+        .bind('a'.repeat(64), version)
+    await db.batch([
+      insert('1.0.0', 'launched|1'),
+      insert(
+        '2.0.0',
+        `launched, registered_at, bundle_sha256, registered_channel, registered_commit, registration_id|0, '2026-12-02T00:00:00.000Z', '${'b'.repeat(64)}', 'beta', '${'c'.repeat(40)}', 'reg1'`,
+      ),
+    ])
+    await migrateBefore()
+    expect(await tables()).toContain('binary_channels')
+    expect(await count("binaries WHERE app_id = 'chan-app'")).toBe(2)
+    expect(
+      (await db.prepare("SELECT * FROM binary_channels WHERE app_id = 'chan-app'").all<Record<string, unknown>>())
+        .results,
+    ).toEqual([
+      {
+        app_id: 'chan-app',
+        platform: 'ios',
+        framework_id: 'a'.repeat(64),
+        binary_version: '2.0.0',
+        channel: 'beta',
+        bundle_sha256: 'b'.repeat(64),
+        registered_at: '2026-12-02T00:00:00.000Z',
+        registered_commit: 'c'.repeat(40),
+        registration_id: 'reg1',
+      },
+    ])
+  })
+
+  it('keeps one row per build and channel', async () => {
+    const row = (channel: string) =>
+      db
+        .prepare(
+          "INSERT INTO binary_channels VALUES ('chan-app', 'ios', ?, '2.0.0', ?, ?, '2026-12-03T00:00:00.000Z', NULL, 'r')",
+        )
+        .bind('a'.repeat(64), channel, 'b'.repeat(64))
+    await row('production').run()
+    await expect(row('production').run()).rejects.toThrow(/UNIQUE constraint failed: binary_channels\./)
+    await migrateBefore()
+    expect(await count("binary_channels WHERE app_id = 'chan-app'")).toBe(2)
   })
 })

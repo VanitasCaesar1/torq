@@ -532,15 +532,29 @@ export interface BinaryRow {
  * The dash read of `binaries`: ends before `WHERE`, and binds the asked channel as `?1`. `getsNow` is the newest enabled,
  * unpaused release above the row's `min_seq` on that channel. Binaries keep their
  * framework (migration 0013), so only releases of the binary's framework count. A row not launched yet was registered
- * for one channel, and its devices never ask another, so it gets nothing from the others.
+ * for the channels in `binary_channels` (migration 0019), and its devices never ask another, so it gets nothing from
+ * the others. When the build is registered for the asked channel, the channel, bundle hash, time and registration are
+ * that channel's own; otherwise they are the first registration's. Channel rows count only for a row that is registered:
+ * ones left by a hand-deleted row wait, unread, until the next registration replaces them. A row a console Worker built before 0019
+ * registered while 0019 was already applied has no `binary_channels` row, so its `registered_channel` stands in for it.
  */
-export const BINARY_SELECT = `SELECT b.framework_id, b.binary_version, b.first_seen, b.launched, b.min_seq, b.registered_at,
-       b.framework, b.engine, b.bytecode_version, b.bundle_sha256, b.registered_channel, b.registration_id,
+export const BINARY_SELECT = `SELECT b.framework_id, b.binary_version, b.first_seen, b.launched, b.min_seq,
+       IIF(ch.channel IS NULL, b.registered_at, ch.registered_at) AS registered_at,
+       b.framework, b.engine, b.bytecode_version,
+       IIF(ch.channel IS NULL, b.bundle_sha256, ch.bundle_sha256) AS bundle_sha256,
+       COALESCE(ch.channel, b.registered_channel) AS registered_channel,
+       IIF(ch.channel IS NULL, b.registration_id, ch.registration_id) AS registration_id,
        (SELECT r.id FROM releases r WHERE r.app_id = b.app_id AND r.platform = b.platform AND r.channel = ?1
           AND r.framework_id = b.framework_id AND r.framework = b.framework AND r.enabled = 1 AND r.paused = 0 AND r.seq > b.min_seq
-          AND (b.launched = 1 OR b.registered_channel = ?1)
+          AND (b.launched = 1 OR ch.channel IS NOT NULL
+               OR (b.registered_channel = ?1 AND b.registered_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM binary_channels c
+                 WHERE c.app_id = b.app_id AND c.platform = b.platform AND c.framework_id = b.framework_id
+                 AND c.binary_version = b.binary_version)))
         ORDER BY r.seq DESC LIMIT 1) AS gets_now
-     FROM binaries b`
+     FROM binaries b
+     LEFT JOIN binary_channels ch ON ch.app_id = b.app_id AND ch.platform = b.platform
+       AND ch.framework_id = b.framework_id AND ch.binary_version = b.binary_version AND ch.channel = ?1
+       AND b.registered_at IS NOT NULL`
 
 export function toDashBinary(r: BinaryRow): DashBinary {
   return {
@@ -559,6 +573,8 @@ export function toDashBinary(r: BinaryRow): DashBinary {
   }
 }
 
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
 /** The `group=framework` form: one entry per framework id, with no row limit, because `publish` must see every id. */
 async function binaryFrameworks(
   db: D1Database,
@@ -567,13 +583,19 @@ async function binaryFrameworks(
 ): Promise<DashBinaryFrameworksResponse> {
   const { results } = await db
     .prepare(
-      `SELECT framework_id, MIN(CASE WHEN launched = 1 THEN first_seen END) AS first_seen, MAX(launched) AS launched,
-         MIN(registered_at) AS registered_at, MAX(signed_answers) AS signed_answers,
-         json_group_array(json_object('binaryVersion', binary_version,
-           'firstSeen', CASE WHEN launched = 1 THEN first_seen END, 'registeredAt', registered_at,
-           'channel', registered_channel, 'commit', registered_commit)) AS versions
-       FROM binaries WHERE app_id = ? AND platform = ? GROUP BY framework_id
-       ORDER BY MIN(first_seen) DESC, framework_id`,
+      // One entry per registered channel of a version, and one for a version nobody registered.
+      `SELECT b.framework_id, MIN(CASE WHEN b.launched = 1 THEN b.first_seen END) AS first_seen,
+         MAX(b.launched) AS launched, MIN(b.registered_at) AS registered_at, MAX(b.signed_answers) AS signed_answers,
+         json_group_array(json_object('binaryVersion', b.binary_version,
+           'firstSeen', CASE WHEN b.launched = 1 THEN b.first_seen END,
+           'registeredAt', IIF(c.channel IS NULL, b.registered_at, c.registered_at),
+           'channel', COALESCE(c.channel, b.registered_channel),
+           'commit', IIF(c.channel IS NULL, b.registered_commit, c.registered_commit))) AS versions
+       FROM binaries b
+       LEFT JOIN binary_channels c ON c.app_id = b.app_id AND c.platform = b.platform
+         AND c.framework_id = b.framework_id AND c.binary_version = b.binary_version AND b.registered_at IS NOT NULL
+       WHERE b.app_id = ? AND b.platform = ? GROUP BY b.framework_id
+       ORDER BY MIN(b.first_seen) DESC, b.framework_id`,
     )
     .bind(appId, platform)
     .all<{
@@ -592,7 +614,7 @@ async function binaryFrameworks(
       source: r.launched === 1 ? 'reported' : 'registered',
       // `json_group_array` keeps no order.
       versions: (JSON.parse(r.versions) as DashBinaryFrameworksResponse['frameworks'][number]['versions']).sort(
-        (a, b) => (a.binaryVersion < b.binaryVersion ? -1 : a.binaryVersion > b.binaryVersion ? 1 : 0),
+        (a, b) => byText(a.binaryVersion, b.binaryVersion) || byText(a.channel ?? '', b.channel ?? ''),
       ),
       signedAnswers: r.signed_answers === 1,
     })),

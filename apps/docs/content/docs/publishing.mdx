@@ -256,6 +256,8 @@ A registered build that no device has launched is offered every release publishe
 
 A build's floor is the newest release when Torq first learns of it. By default that is the build's first launch, so a fix published while the build is in review never reaches it. `torq binaries register` moves that moment to when the build is made: the build is recorded with the floor of that moment, and every release published after it is offered from the build's first launch.
 
+Two variants of one version, such as a staging and a production scheme, are two registrations: register each artifact and each is recorded for its own channel. They share the build's floor, which is the moment of the first registration, so a later variant is offered the releases published on its channel since then from its first launch. `torq binaries register` says so for a later variant: it prints the floor the build already had and the date it was taken, not `(now)`. Registering the same channel twice with another bundle is refused as a conflict, and so is a channel whose artifact has other signed answers, Hermes bytecode version or framework than the first registration: those are recorded once per build.
+
 ```sh
 torq binaries register ./build/App.ipa
 ```

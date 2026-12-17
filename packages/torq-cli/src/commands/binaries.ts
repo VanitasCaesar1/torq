@@ -237,6 +237,10 @@ interface RegisterReport {
   binary: BinaryReport | null
   warnings: string[]
   error: { message: string } | null
+  /** False when the build kept a floor it already had (another channel, or a launch). Null when nothing was registered. */
+  floorSet: boolean | null
+  /** When the build's floor was taken. Null when nothing was registered, or the console is older than this field. */
+  floorAt: string | null
 }
 
 const short = (hash: string) => `${hash.slice(0, 6)}…`
@@ -269,6 +273,8 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
   }
   let binary: BinaryReport | null = null
   let result: RegisterReport['result']
+  let floorSet: boolean | null = null
+  let floorAt: string | null = null
   try {
     const root = findAppRoot(ctx.cwd)
     const config = await readTorqConfig(root)
@@ -347,6 +353,8 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
       }
       const answer = await new BinariesApi(url, token, ctx.fetch).register(request)
       binary.minSeq = answer.minSeq
+      floorSet = answer.floorSet ?? null
+      floorAt = answer.floorAt ?? null
       result = answer.alreadyRegistered ? 'already_registered' : 'registered'
       for (const other of answer.sameVersion) {
         if (other.frameworkId !== binary.frameworkId) {
@@ -357,22 +365,36 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
       }
       if (!json) {
         ctx.out(`${answer.alreadyRegistered ? 'already registered' : 'registered'} on ${url}`)
-        ctx.out(
-          `  floor: releases published after seq ${answer.minSeq}${answer.alreadyRegistered ? '' : ' (now)'} reach this build from its first launch`,
-        )
+        if (answer.alreadyRegistered || answer.floorSet !== false) {
+          ctx.out(
+            `  floor: releases published after seq ${answer.minSeq}${answer.alreadyRegistered ? '' : ' (now)'} reach this build from its first launch`,
+          )
+        } else {
+          // Another channel of this build, or a launched row, kept the floor it already had.
+          ctx.out(
+            `  floor: seq ${answer.minSeq}, taken ${answer.floorAt.slice(0, 10)} when the build was first registered or launched; releases published on ${binary.channel} since then reach this build from its first launch`,
+          )
+        }
       }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (json) {
-      const report: RegisterReport = { result: 'error', binary, warnings, error: { message } }
+      const report: RegisterReport = {
+        result: 'error',
+        binary,
+        warnings,
+        error: { message },
+        floorSet: null,
+        floorAt: null,
+      }
       ctx.out(JSON.stringify(report))
     }
     ctx.err(`torq: ${message}`)
     return 1
   }
   if (json) {
-    const report: RegisterReport = { result, binary, warnings, error: null }
+    const report: RegisterReport = { result, binary, warnings, error: null, floorSet, floorAt }
     ctx.out(JSON.stringify(report))
   }
   return 0
@@ -394,11 +416,11 @@ async function unregister(ctx: Context, parsed: ParsedCommand): Promise<number> 
   const frameworks = await api.binaryFrameworks(config.appId, platform)
   if (frameworks === null) throw new CliError('this console is too old to list builds. Run `torq deploy` to upgrade it')
 
+  // A version registered for several channels is one entry per channel, so count distinct framework ids.
   const matches = frameworks
     .filter((f) => frameworkId === undefined || f.frameworkId === frameworkId)
-    .flatMap((f) =>
-      f.versions.filter((v) => v.binaryVersion === version).map((v) => ({ frameworkId: f.frameworkId, ...v })),
-    )
+    .map((f) => ({ frameworkId: f.frameworkId, versions: f.versions.filter((v) => v.binaryVersion === version) }))
+    .filter((m) => m.versions.length > 0)
   if (matches.length === 0) throw new CliError(`no build ${version} is known for ${platform}`)
   if (matches.length > 1) {
     throw new CliError(
@@ -406,12 +428,15 @@ async function unregister(ctx: Context, parsed: ParsedCommand): Promise<number> 
     )
   }
   const match = matches[0] as (typeof matches)[number]
-  if (match.firstSeen !== null) {
+  if (match.versions.some((v) => v.firstSeen !== null)) {
     throw new CliError(
       `devices have launched this build (${platform} ${version}, framework id ${match.frameworkId}), so it cannot be unregistered. See "Remove a wrong binary row" in the self-hosting docs`,
     )
   }
-  ctx.out(`Unregistering ${platform} ${version} (framework id ${match.frameworkId})`)
+  const channels = [...new Set(match.versions.map((v) => v.channel).filter((c): c is string => c !== null))].sort()
+  ctx.out(
+    `Unregistering ${platform} ${version} (framework id ${match.frameworkId}${channels.length > 0 ? `, channel ${channels.join(', ')}` : ''})`,
+  )
   await api.unregister({ appId: config.appId, platform, frameworkId: match.frameworkId, binaryVersion: version })
   ctx.out(
     'Unregistered. Registering the build again takes a new floor: it is offered the releases published after that.',

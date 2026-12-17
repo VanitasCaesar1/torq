@@ -316,7 +316,8 @@ function describe(built: Built, critical: boolean, guard: Guard, channel: string
   const builds = built.unlaunched.map((v) => {
     const where = v.channel === null ? '' : `, channel ${v.channel}`
     const date = v.registeredAt ? ` ${shortDate(v.registeredAt)}` : ''
-    const check = guard.results.get(v.binaryVersion) ?? (v.channel === channel ? 'no commit recorded' : 'not guarded')
+    // The guard checked this channel's builds only; another channel's entry of the same version is not guarded.
+    const check = v.channel === channel ? (guard.results.get(v.binaryVersion) ?? 'no commit recorded') : 'not guarded'
     return `    build ${v.binaryVersion}: registered${date}${where}, not launched yet; ancestry check: ${check}`
   })
   return [
@@ -496,7 +497,7 @@ function othersOf(frameworks: FrameworkEntry[], own: string): OtherFramework[] {
       source: f.source,
       firstSeen: f.firstSeen,
       registeredAt: f.registeredAt,
-      binaryVersions: f.versions.map((v) => v.binaryVersion),
+      binaryVersions: [...new Set(f.versions.map((v) => v.binaryVersion))],
     }))
     .sort((a, b) => newestOf(b) - newestOf(a) || a.frameworkId.localeCompare(b.frameworkId))
 }
@@ -706,8 +707,12 @@ async function collectFindings(
         item.firstSeen = entry?.firstSeen ?? null
         item.registeredAt = entry?.registeredAt ?? null
         for (const v of entry?.versions ?? []) {
-          if (v.firstSeen !== null) item.launched.push({ binaryVersion: v.binaryVersion, firstSeen: v.firstSeen })
-          else if (v.registeredAt !== null) {
+          if (v.firstSeen !== null) {
+            // A version registered for several channels comes once per channel; keep the earliest launch.
+            const seen = item.launched.find((l) => l.binaryVersion === v.binaryVersion)
+            if (seen === undefined) item.launched.push({ binaryVersion: v.binaryVersion, firstSeen: v.firstSeen })
+            else if (v.firstSeen < seen.firstSeen) seen.firstSeen = v.firstSeen
+          } else if (v.registeredAt !== null) {
             item.unlaunched.push({
               binaryVersion: v.binaryVersion,
               channel: v.channel,

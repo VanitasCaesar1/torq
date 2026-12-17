@@ -33,8 +33,16 @@ let frameworks: Frameworks
 let work: string
 let counter = 0
 
-const registered = (minSeq = 812, alreadyRegistered = false, sameVersion: unknown[] = []) =>
-  Response.json({ binary: {}, minSeq, alreadyRegistered, sameVersion }, { status: alreadyRegistered ? 200 : 201 })
+const registered = (
+  minSeq = 812,
+  alreadyRegistered = false,
+  sameVersion: unknown[] = [],
+  floorSet = !alreadyRegistered,
+) =>
+  Response.json(
+    { binary: {}, minSeq, alreadyRegistered, floorSet, floorAt: '2026-12-01T09:00:00.000Z', sameVersion },
+    { status: alreadyRegistered ? 200 : 201 },
+  )
 
 /** An iOS Info.plist whose Torq block names the app `myapp`. */
 async function plist(): Promise<Uint8Array> {
@@ -160,6 +168,26 @@ describe('torq binaries register', () => {
     expect(result.out).not.toContain('(now)')
   })
 
+  test('--json carries whether the floor is new and when it was taken', async () => {
+    registerAnswer = () => registered(10, false, [], false)
+    const later = JSON.parse((await run(await app(), ['binaries', 'register', await iosBuild(), '--json'])).out)
+    expect(later).toMatchObject({ result: 'registered', floorSet: false, floorAt: '2026-12-01T09:00:00.000Z' })
+    registerAnswer = () => registered(10)
+    const first = JSON.parse((await run(await app(), ['binaries', 'register', await iosBuild(), '--json'])).out)
+    expect(first).toMatchObject({ result: 'registered', floorSet: true })
+  })
+
+  test('a later channel of a known build prints the floor the build already had', async () => {
+    registerAnswer = () => registered(10, false, [], false)
+    const result = await run(await app(), ['binaries', 'register', await iosBuild()])
+    expect(result.code, result.err).toBe(0)
+    expect(result.out).toContain('registered on')
+    expect(result.out).not.toContain('(now)')
+    expect(result.out).toContain(
+      'floor: seq 10, taken 2026-12-01 when the build was first registered or launched; releases published on production since then reach this build from its first launch',
+    )
+  })
+
   test('a conflict (409) exits 1 with the one the server gave', async () => {
     registerAnswer = () =>
       Response.json(
@@ -229,7 +257,7 @@ describe('torq binaries register', () => {
     await take(['binaries', 'register', build, '--json'])
     await take(['binaries', 'register', join(work, 'missing.ipa'), '--json'])
     expect(outcomes.map((o) => o.result)).toEqual(['registered', 'already_registered', 'checked', 'error', 'error'])
-    for (const o of outcomes) expect(o.keys).toEqual(['binary', 'error', 'result', 'warnings'])
+    for (const o of outcomes) expect(o.keys).toEqual(['binary', 'error', 'floorAt', 'floorSet', 'result', 'warnings'])
     const shapes = outcomes.filter((o) => o.binaryKeys !== null).map((o) => o.binaryKeys)
     for (const shape of shapes) expect(shape).toEqual(shapes[0] as string[])
     expect(outcomes[4]?.binaryKeys).toBeNull()
@@ -326,6 +354,14 @@ describe('torq binaries unregister', () => {
     expect(result.out).toContain('Registering the build again takes a new floor')
     const sent = requests.find((r) => r.method === 'DELETE')
     expect(sent?.path).toBe('/v1/dash/binaries?appId=myapp&platform=ios&frameworkId=aa&binaryVersion=2.4.0%2F45')
+  })
+
+  test('removes a build registered for two channels, and names them', async () => {
+    frameworks = [framework('aa', [version('2.4.0/45', null), { ...version('2.4.0/45', null), channel: 'staging' }])]
+    const result = await run(await app(), ['binaries', 'unregister', '--platform', 'ios', '--version', '2.4.0/45'])
+    expect(result.code, result.err).toBe(0)
+    expect(result.out).toContain('channel production, staging')
+    expect(requests.find((r) => r.method === 'DELETE')?.path).toContain('frameworkId=aa')
   })
 
   test('refuses an ambiguous version with its framework ids, and --framework-id picks one', async () => {
