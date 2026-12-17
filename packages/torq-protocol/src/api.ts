@@ -187,6 +187,11 @@ export interface Release {
   /** The arm's range `[armLo, armHi)` of 0 to 100 while it is hashed by an experiment; null otherwise. */
   armLo?: number | null
   armHi?: number | null
+  /**
+   * The release's `failed` events, without the reason `incompatible`, over its life. Sent only when the list was asked
+   * for with `bundleSha256`; absent from a server that does not know the parameter.
+   */
+  failedCount?: number
 }
 
 export interface CreateReleaseResponse {

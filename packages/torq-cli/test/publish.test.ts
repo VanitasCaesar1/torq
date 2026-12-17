@@ -32,6 +32,10 @@ let oldServer = false
 let nextLabel: number | null = null
 /** The schema `/v1/health` reports; 11 answers like a 0.4.0 server, which does not know `stopped`. */
 let healthSchema = 12
+/** What `GET /v1/admin/releases` answers, as stored rows; none by default. `withCounts` false answers like an older server. */
+let listed: { id: string; label: number; seq: number; bundleSha256: string; enabled: boolean; failedCount?: number }[] =
+  []
+const listQueries: string[] = []
 /** The current ramps `GET /v1/dash/ramps` answers. */
 let currentRamps: Ramp[] = []
 /** What the fake console answers to a map upload: stored, a 503, or a 404 like a 0.4 server's. */
@@ -114,6 +118,10 @@ beforeAll(async () => {
         return Response.json({ sourceMap: info })
       }
       if (url.pathname === '/v1/dash/ramps') return Response.json({ current: currentRamps, ramps: [] })
+      if (url.pathname === '/v1/admin/releases' && request.method === 'GET') {
+        listQueries.push(url.search)
+        return Response.json({ releases: listed })
+      }
       if (url.pathname === '/v1/admin/releases' && request.method === 'POST') {
         const form = await request.formData()
         if (oldServer && (form.get('manifest') as string).includes('"critical"')) {
@@ -540,6 +548,7 @@ describe('signed answers', () => {
     made.ctx.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname === '/v1/admin/binaries') return Response.json({ binaries })
+      if (url.pathname === '/v1/admin/releases' && init?.method !== 'POST') return Response.json({ releases: [] })
       if (url.pathname === '/v1/admin/releases') {
         uploaded.push(url.pathname)
         return Response.json({ release: nextLabel === null ? {} : { label: nextLabel++ } })
@@ -672,6 +681,112 @@ describe('signed answers', () => {
     const noToken = makeContext(bare.root)
     expect(await runCli(['doctor', '--platform', 'ios'], noToken.ctx, { ...realCliDeps, build: deps })).toBe(0)
     expect(noToken.lines.join('\n')).toContain('signed answers: not checked')
+  })
+})
+
+describe('publish refuses the bytes of a stopped release that devices failed', () => {
+  const sha = () => sha256Hex(fakeBytecode)
+  const row = async (over: Partial<(typeof listed)[number]> = {}) => ({
+    id: '0190c0de-0000-7000-8000-000000000001',
+    label: 7,
+    seq: 7,
+    bundleSha256: await sha(),
+    enabled: false,
+    failedCount: 3,
+    ...over,
+  })
+  const run = async (argv: string[] = []) => {
+    reported = [FRAMEWORK_ID]
+    posted.length = 0
+    listQueries.length = 0
+    const { ctx, lines } = makeContext(root, env)
+    const error = await runPublish(ctx, options(['publish', '--platform', 'ios', ...argv]), deps).then(
+      () => null,
+      (e: Error) => e.message,
+    )
+    return { error, lines }
+  }
+  const reset = () => {
+    listed = []
+  }
+
+  test('refuses before anything is uploaded, names the release, and asks for the bytes by hash', async () => {
+    listed = [await row()]
+    try {
+      const { error } = await run()
+      expect(error).toContain(
+        'ios: this bundle is byte for byte the one of release v7 (0190c0de-0000-7000-8000-000000000001)',
+      )
+      expect(error).toContain('stopped after devices failed it 3 times')
+      expect(error).toContain('would run the same code again')
+      expect(error).toContain('Change the code, or pass --force.')
+      expect(posted).toHaveLength(0)
+      expect(listQueries[0]).toContain(`bundleSha256=${await sha()}`)
+    } finally {
+      reset()
+    }
+  })
+
+  test('--force publishes it, and asks nothing', async () => {
+    listed = [await row()]
+    try {
+      const { error } = await run(['--force'])
+      expect(error).toBeNull()
+      expect(posted).toHaveLength(1)
+      expect(listQueries).toEqual([])
+    } finally {
+      reset()
+    }
+  })
+
+  test('a release that is still enabled (an experiment control arm) does not stop it', async () => {
+    listed = [await row({ enabled: true })]
+    try {
+      expect((await run()).error).toBeNull()
+      expect(posted).toHaveLength(1)
+    } finally {
+      reset()
+    }
+  })
+
+  test('a stopped release with no failures does not stop it', async () => {
+    listed = [await row({ failedCount: 0 })]
+    try {
+      expect((await run()).error).toBeNull()
+      expect(posted).toHaveLength(1)
+    } finally {
+      reset()
+    }
+  })
+
+  test('other bytes do not stop it, even from a server that ignores the filter', async () => {
+    listed = [await row({ bundleSha256: 'f'.repeat(64) })]
+    try {
+      expect((await run()).error).toBeNull()
+    } finally {
+      reset()
+    }
+  })
+
+  test('an older server that sends no counts is skipped with one note', async () => {
+    listed = [await row({ failedCount: undefined })]
+    try {
+      const { error, lines } = await run()
+      expect(error).toBeNull()
+      expect(lines.filter((l) => l.includes('cannot say whether devices failed these bytes'))).toHaveLength(1)
+    } finally {
+      reset()
+    }
+  })
+
+  test('--stopped is refused too, because an experiment can start a stopped release as an arm', async () => {
+    listed = [await row()]
+    try {
+      expect((await run(['--stopped'])).error).toContain('stopped after devices failed it')
+      expect(posted).toHaveLength(0)
+    } finally {
+      reset()
+    }
   })
 })
 

@@ -1,7 +1,19 @@
 import { env } from './target'
 import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
-import { admin, call, event, freshApp, insightRows, launch, postRelease, publish, uuidv4, uuidv7 } from './helpers'
+import {
+  admin,
+  call,
+  daysAgo,
+  event,
+  freshApp,
+  insightRows,
+  launch,
+  postRelease,
+  publish,
+  uuidv4,
+  uuidv7,
+} from './helpers'
 import { register, registerBody } from './binary-helpers'
 import { newServerKey, withKeys } from './server-key-helpers'
 
@@ -1122,5 +1134,72 @@ describe('POST /v1/admin/releases: framework', () => {
       expect(refused.status).toBe(400)
       expect(((await refused.json()) as { error: string }).error).toBe('invalid_request')
     }
+  })
+})
+
+describe('GET /v1/admin/releases?bundleSha256=', () => {
+  interface Listed {
+    id: string
+    enabled: boolean
+    bundleSha256: string
+    failedCount?: number
+  }
+  async function byBytes(app: string, sha: string, extra = ''): Promise<Response> {
+    return admin(`/v1/admin/releases?appId=${app}&platform=ios&channel=production&bundleSha256=${sha}${extra}`)
+  }
+  async function listed(app: string, sha: string): Promise<Listed[]> {
+    return ((await (await byBytes(app, sha)).json()) as { releases: Listed[] }).releases
+  }
+
+  it('lists the releases of those bytes, newest first, each with its failed events and without incompatible ones', async () => {
+    const app = freshApp()
+    const bytes = new TextEncoder().encode('bundle-that-crashes-at-start')
+    const first = await publish({ appId: app, bytes })
+    const other = await publish({ appId: app })
+    await patch(first.id, { enabled: false })
+    const again = await publish({ appId: app, bytes })
+    await launch(
+      { appId: app },
+      {
+        events: [
+          event(first.id, 'failed', daysAgo(0), 'js_error'),
+          event(first.id, 'failed', daysAgo(1), 'js_error'),
+          event(first.id, 'failed', daysAgo(0), 'incompatible'),
+          event(first.id, 'applied'),
+        ],
+      },
+    )
+    const rows = await listed(app, first.sha256)
+    expect(rows.map((r) => r.id)).toEqual([again.id, first.id])
+    expect(rows.map((r) => [r.enabled, r.failedCount])).toEqual([
+      [true, 0],
+      [false, 2],
+    ])
+    expect(rows.map((r) => r.id)).not.toContain(other.id)
+  })
+
+  it('without the parameter the list is the one it always was, with no counts', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    const releases = await listIds(app)
+    expect(releases[0]).not.toHaveProperty('failedCount')
+  })
+
+  it('refuses a hash that is not 64 lowercase hex characters', async () => {
+    const response = await byBytes(freshApp(), 'ABC')
+    expect(response.status).toBe(400)
+    expect(await errorCode(response)).toBe('invalid_request')
+  })
+
+  it('searches the channel by an index, then each match by the stats key', async () => {
+    const { releasesSql } = await import('../src/admin')
+    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${releasesSql(true)}`)
+      .bind('a', 'ios', 'production', 'f'.repeat(64), 20)
+      .all<{ detail: string }>()
+    const plan = results.map((row) => row.detail).join(' | ')
+    expect(plan).toMatch(/SEARCH r USING (COVERING )?INDEX \w+ \(app_id=\? AND platform=\? AND channel=\?/)
+    expect(plan).toMatch(/SEARCH s USING (COVERING )?INDEX \w+ \(release_id=\?/)
+    // The sha is a filter on the channel's rows: the plan has no table scan, and sorts only the few rows that match.
+    expect(plan).not.toContain('SCAN')
   })
 })

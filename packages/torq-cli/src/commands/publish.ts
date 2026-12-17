@@ -1163,6 +1163,54 @@ async function runningRamps(
   return found
 }
 
+/**
+ * Refusals for bytes that devices already failed. A device remembers a failed update by release id, so storing the
+ * bytes of a stopped release that devices failed would offer them again under a new id. One read per platform lists
+ * the channel's releases of these bytes with their failed counts. An older server ignores the parameter and sends no
+ * counts: then the platform is skipped with a note.
+ */
+async function failedBytesRefusals(
+  ctx: Context,
+  config: TorqConfig,
+  api: AdminApi,
+  channel: string,
+  built: Built[],
+): Promise<string[]> {
+  const refusals: string[] = []
+  for (const item of built) {
+    const bundleSha256 = await sha256Hex(item.bytecode)
+    let releases: Release[]
+    try {
+      releases = await api.listReleases({
+        appId: config.appId,
+        platform: item.platform,
+        channel,
+        bundleSha256,
+        limit: RELEASE_LIST_LIMIT,
+      })
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      ctx.out(`note: ${item.platform}: releases of these bytes were not checked for failures (${reason})`)
+      continue
+    }
+    if (!Array.isArray(releases)) continue
+    // An older server ignores the parameter and sends the newest releases, so the match is made here too.
+    const stopped = releases.filter((r) => r.bundleSha256 === bundleSha256 && !r.enabled)
+    if (stopped.some((r) => typeof r.failedCount !== 'number')) {
+      ctx.out(`note: ${item.platform}: this server cannot say whether devices failed these bytes; run \`torq deploy\``)
+      continue
+    }
+    const failed = stopped.filter((r) => (r.failedCount as number) > 0).sort((a, b) => b.seq - a.seq)[0]
+    if (failed === undefined) continue
+    const name = typeof failed.label === 'number' ? `v${failed.label} (${failed.id})` : failed.id
+    const times = failed.failedCount === 1 ? 'once' : `${failed.failedCount} times`
+    refusals.push(
+      `${item.platform}: this bundle is byte for byte the one of release ${name}, which was stopped after devices failed it ${times}. Devices that failed it would run the same code again, because they remember a failure by release id. Change the code, or pass --force.`,
+    )
+  }
+  return refusals
+}
+
 const ARROW = ' → '
 
 /** What `--dry-run --ramp` prints: the plan, and what the console says about a ramp already running. */
@@ -1784,6 +1832,12 @@ async function publishRun(
   const guards = options.force ? new Map<Platform, Guard>() : await guardAll(root, built, channel, true)
   const refusals = [...guards.values()].flatMap((g) => g.refusals)
   if (refusals.length > 0) throw new CliError(refusals.join('\n'))
+
+  // `--stopped` is checked too: an experiment starts its arms from stopped releases, which then reach devices.
+  if (!options.force) {
+    const failedBytes = await failedBytesRefusals(ctx, config, api as AdminApi, channel, built)
+    if (failedBytes.length > 0) throw new CliError(failedBytes.join('\n'))
+  }
 
   // A running ramp for the same framework id stops the publish here, before anything is uploaded. `--replace-ramp`
   // ends it in the same request that starts the new one.

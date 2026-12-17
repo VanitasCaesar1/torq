@@ -194,19 +194,28 @@ const publishRefused = (running: Parameters<typeof experimentWords>[0]): HttpErr
     `${experimentWords(running)} is running on this framework id; publishing is refused until it ends. Publish with --stopped, or end the experiment first`,
   )
 
+/**
+ * The SQL of `GET /v1/admin/releases`. With `bytes`, only the releases of one bundle hash, each with `failed_count`: its
+ * `failed` events without the reason `incompatible`, the same sum the ramp check reads (`FAILED_ROWS` in `ramps.ts`,
+ * which the device Worker must not import). With `enabledOnly`, only enabled releases. One text for every case, because
+ * the device Worker has a size limit.
+ */
+export const releasesSql = (bytes: boolean, enabledOnly = false): string =>
+  `SELECT r.*, e.name AS experiment_name${bytes ? ", (SELECT COALESCE(SUM(s.count), 0) FROM stats s WHERE s.release_id = r.id AND s.event = 'failed' AND s.reason != 'incompatible') AS failed_count" : ''} FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id WHERE r.app_id = ? AND r.platform = ? AND r.channel = ?${bytes ? ' AND r.bundle_sha256 = ?' : ''}${enabledOnly ? ' AND r.enabled = 1' : ''} ORDER BY r.seq DESC LIMIT ?`
+
 export async function listReleases(env: Env, url: URL): Promise<Response> {
   const appId = requireQuery(url, 'appId')
   const platform = requirePlatform(url)
   const channel = requireQuery(url, 'channel')
   const limit = intParam(url, 'limit', 20, 100)
+  // `bundleSha256` narrows the list to releases of those bytes and adds each one's `failedCount`, which `torq publish`
+  // reads before it stores the same bytes again. A server without the parameter answers the plain list.
+  const sha = url.searchParams.get('bundleSha256')
+  if (sha !== null && !/^[0-9a-f]{64}$/.test(sha)) throw badRequest('bundleSha256 must be 64 lowercase hex characters')
   // `enabled=1` keeps only enabled releases, so a live release behind many stopped ones is still found.
-  const enabledOnly = url.searchParams.get('enabled') === '1' ? ' AND r.enabled = 1' : ''
-  const { results } = await env.DB.prepare(
-    `SELECT r.*, e.name AS experiment_name FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id
-     WHERE r.app_id = ? AND r.platform = ? AND r.channel = ?${enabledOnly} ORDER BY r.seq DESC LIMIT ?`,
-  )
-    .bind(appId, platform, channel, limit)
-    .all<ReleaseRow & { experiment_name: string | null }>()
+  const { results } = await env.DB.prepare(releasesSql(sha !== null, url.searchParams.get('enabled') === '1'))
+    .bind(appId, platform, channel, ...(sha !== null ? [sha] : []), limit)
+    .all<ReleaseRow & { experiment_name: string | null; failed_count?: number }>()
   return json({ releases: results.map(toRelease) })
 }
 
