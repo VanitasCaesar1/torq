@@ -1,6 +1,7 @@
 // `torq symbolicate` (error-reports.md, "torq symbolicate"): bytecode offsets, or a stack, to source positions. The
 // lookup is `torq-protocol/symbolicate`; nothing but the map download leaves the machine.
 import { readFile } from 'node:fs/promises'
+import { gunzipSync } from 'node:zlib'
 import { resolve } from 'node:path'
 import type { Platform } from 'torq-protocol'
 import { parseStack, symbolicate, type ComposedMap, type Position } from 'torq-protocol/symbolicate'
@@ -19,12 +20,19 @@ export interface LoadedMap {
 
 const isGzip = (bytes: Uint8Array): boolean => bytes[0] === 0x1f && bytes[1] === 0x8b
 
+/**
+ * The most a gzip map may unpack to, as in the console (`MAX_UNPACKED_BYTES` in torq-dashboard). A stored map is at most
+ * 25 MiB of gzip, which could otherwise inflate to gigabytes.
+ */
+export const MAX_UNPACKED_MAP_BYTES = 256 * 1024 * 1024
+
 /** Parses the bytes of a `.map` or `.map.gz` (told apart by the gzip header, not the name). */
-export function parseMapBytes(bytes: Uint8Array<ArrayBuffer>, name: string): LoadedMap {
+export function parseMapBytes(bytes: Uint8Array<ArrayBuffer>, name: string, limit = MAX_UNPACKED_MAP_BYTES): LoadedMap {
   let text: string
   try {
-    text = new TextDecoder().decode(isGzip(bytes) ? Bun.gunzipSync(bytes) : bytes)
-  } catch {
+    text = new TextDecoder().decode(isGzip(bytes) ? gunzipSync(bytes, { maxOutputLength: limit }) : bytes)
+  } catch (error) {
+    if (error instanceof RangeError) throw new CliError(`${name} unpacks to more than ${limit / 1024 / 1024} MiB`)
     throw new CliError(`${name} is not a readable gzip file`)
   }
   let map: unknown
