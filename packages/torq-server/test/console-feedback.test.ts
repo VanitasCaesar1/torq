@@ -712,6 +712,7 @@ describe('reports in notifications', () => {
     const discord = bodies.find((b) => b.content)
     expect(discord.allowed_mentions).toEqual({ parse: [] })
     expect(discord.content).toContain('\\`code\\`')
+    expect(discord.content).not.toContain('<!channel>')
   })
 
   it('sends nothing for a report taken while no target takes reports, and a target added later gets only new ones', async () => {
