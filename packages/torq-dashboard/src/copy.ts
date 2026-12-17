@@ -86,6 +86,7 @@ export const copy = {
   },
 
   errors: {
+    signOutFailed: 'Couldn’t sign out. Try again.',
     copyFailed: 'Couldn’t copy. Select the text and copy it yourself.',
     loadFailed: (what: string) => `Couldn’t load ${what}.`,
     refreshFailed: (time: string) => `Couldn’t refresh. Showing data from ${time}.`,
