@@ -314,6 +314,25 @@ export async function findAdminToken(root: string, ctx: Pick<Context, 'env'>): P
 }
 
 /**
+ * Throws when `TORQ_ADMIN_TOKEN` and `.torq/admin-token` both hold a token and they differ. `torq deploy` stores the
+ * environment's one on the server, so a stale variable would put an old token over the file's. Neither value is printed.
+ */
+export async function refuseAdminTokenConflict(root: string, ctx: Pick<Context, 'env'>): Promise<void> {
+  const fromEnv = ctx.env.TORQ_ADMIN_TOKEN?.trim()
+  if (!fromEnv) return
+  const file = Bun.file(join(root, '.torq/admin-token'))
+  if (!(await file.exists())) return
+  const fromFile = (await file.text()).trim()
+  if (fromFile && fromFile !== fromEnv) {
+    throw new CliError(
+      "TORQ_ADMIN_TOKEN in the environment differs from .torq/admin-token, and deploy would set the environment's " +
+        'one on the server. Unset TORQ_ADMIN_TOKEN, or update it to the token in .torq/admin-token. ' +
+        '`--rotate-admin-token` makes a new token and ignores the variable',
+    )
+  }
+}
+
+/**
  * The admin token alone: `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`. `torq console claim` and `recover` use it,
  * because only the admin token can make an owner link.
  */

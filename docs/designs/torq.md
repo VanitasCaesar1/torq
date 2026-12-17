@@ -1848,7 +1848,11 @@ an app set up before 0.2 has neither.
     8.  The admin token. The console Worker's secret names are read with
         `secret list --format json` (names only), and the device Worker's too
         when this folder has no token. The token is `TORQ_ADMIN_TOKEN` or
-        `.torq/admin-token`, and deploy keeps it. If this folder has none and either Worker already
+        `.torq/admin-token`, and deploy keeps it. Before step 1 (and before a Docker deploy
+        writes anything), when both exist and differ, deploy stops, saying that the environment's
+        `TORQ_ADMIN_TOKEN` differs from `.torq/admin-token` (it prints neither value), unless
+        `--rotate-admin-token` is given: the variable would otherwise put an old token over a rotated one.
+        If this folder has none and either Worker already
         has a `TORQ_ADMIN_TOKEN` secret, deploy stops with "Copy
         .torq/admin-token from the repo that deployed this server, or run with
         --rotate-admin-token", because a new token would lock out every other

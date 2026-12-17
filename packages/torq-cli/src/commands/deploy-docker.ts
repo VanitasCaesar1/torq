@@ -1,7 +1,14 @@
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { findAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig } from '../config'
+import {
+  findAdminToken,
+  findAppRoot,
+  refuseAdminTokenConflict,
+  readPublicKeys,
+  readTorqConfig,
+  writeTorqConfig,
+} from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import {
@@ -35,6 +42,7 @@ export async function runDockerDeploy(
   }
   const root = findAppRoot(ctx.cwd)
   const config = await readTorqConfig(root)
+  if (options.rotateAdminToken !== true) await refuseAdminTokenConflict(root, ctx)
   if (!config.server) {
     throw new CliError(
       'torq.json has no server. Set it to the address of your Docker host, for example https://torq.example.com',
