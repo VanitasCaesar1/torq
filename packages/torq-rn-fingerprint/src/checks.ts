@@ -12,11 +12,12 @@ export interface Source {
  * The autolinking results the sources must hold, each as the ids that satisfy it. `expoModules` is whether the library
  * runs `expo-modules-autolinking resolve`, which it does when `expo-modules-autolinking` resolves from the project root
  * (the app's own `node_modules` or a workspace root's), and then it needs `expoAutolinkingConfig:<platform>`: the
- * library drops it without an error when that command fails. An app that lists `expo` also needs React Native's
+ * library drops it without an error when that command fails. An Expo app also needs React Native's
  * autolinking from `expo-modules-autolinking react-native-config`, a command apart from that one, as
  * `rncoreAutolinkingConfig:<platform>`. A project's fingerprint.config.js can set `useRNCoreAutolinkingFromExpo: false`,
  * and the library then runs the React Native CLI and writes `rncoreAutolinkingConfig`, which counts too. An app that
- * does not list `expo` has that option set to false, so it needs `rncoreAutolinkingConfig`.
+ * is not an Expo app (it does not list `expo`, and for the platform either Expo's autolinking does not resolve or its native
+ * folder exists without Expo's Podfile or settings.gradle hooks) has that option set to false, so it needs `rncoreAutolinkingConfig`.
  */
 export function autolinkingSourceIds(expo: boolean, expoModules: boolean, platform: Platform): string[][] {
   return [

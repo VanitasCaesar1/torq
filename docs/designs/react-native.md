@@ -578,7 +578,7 @@ It calls `createFingerprintAsync(root, options)` of `@expo/fingerprint` 0.22.0 (
 | `extraSources` | `contents` `torqEngine` = the engine string; `contents` `torqNativeSalt` = `torq.json` `nativeSalt` when set; for each autolinked package under `node_modules` whose lockfile entry is a git or tarball URL or names a patch, a `contents` source `torqLockEntry:<name>` holding the entry's resolved value (a git commit, a tarball URL and its integrity hash) and the identity of each patch (`patch <identity>`) from `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` or `bun.lock`; for each `.yarn/patches` folder of the project, and each `patches` or `.yarn/patches` folder above it up to the workspace root, a `contents` source `torqPatches:<path from the workspace root>` holding the files git tracks in it | The engine makes a change of library or options a new id on purpose. The salt covers what no file shows. A package from outside the registry can change its native code without changing its version, but not without changing its resolved value. A patch changes a package's code without changing its version, wherever the patch file is kept. |
 | `nativeModuleSourceType` | `'package'` | An autolinked registry package counts by `name@version`; a module whose path is not under `node_modules` (a workspace or `link:` package autolinking reports by its real path) counts by its whole folder (`sourcer/Utils.js:59-79`, `utils/Path.js:174`). |
 | `configPluginSourceType` | `'package'` | Config plugins from `node_modules` count by `name@version`; plugins in the repository count by their files (`Fingerprint.types.d.ts:78-84`). Both values are the `balanced` preset's (`Presets.js:33-38`), written out so a library default can't move them. |
-| `useRNCoreAutolinkingFromExpo` | `false` for an app without `expo` in its `package.json`; not set for an Expo app | An app without `expo` gets React Native's autolinking from the React Native CLI even when the library finds an `expo` in a workspace root (there it would run Expo's command and write `rncoreAutolinkingConfig:<platform>`, which fails the guard). An Expo app keeps the library's default (or the project's `fingerprint.config.js`), so its id does not move. |
+| `useRNCoreAutolinkingFromExpo` | `false` for an app that is not an Expo app (see the checks below); not set for an Expo app | A bare app gets React Native's autolinking from the React Native CLI even when the library finds an `expo` in a workspace root (there it would run Expo's command and write `rncoreAutolinkingConfig:<platform>`, which fails the guard). An Expo app keeps the library's default (or the project's `fingerprint.config.js`), so Torq's option never changes its id. |
 | `silent` | `true` | Explicit options win over a project's `fingerprint.config.js`. Of the options Torq sets, only `ignorePaths` takes the config's additions; `useRNCoreAutolinkingFromExpo` (for an Expo app) and `enableReactImportsPatcher` stay the config's. |
 
 **What it hashes**, from spikes 3 and 4 and the library source:
@@ -624,15 +624,24 @@ publish to separate channels. The docs say both.
 *   **Autolinking must have worked.** The library catches a failed `npx react-native config` and goes on without it:
     spike 3 lost every native package (4 sources became 2) when the RN CLI was missing. Torq fails unless the
     sources include the `react-native` package and the autolinking results the library should have computed:
-    `rncoreAutolinkingConfig` for apps without `expo`; with it `rncoreAutolinkingConfig:<platform>` (the library gets it
+    `rncoreAutolinkingConfig` for an app that is not an Expo app; with it `rncoreAutolinkingConfig:<platform>` (the library gets it
     from `expo-modules-autolinking react-native-config` and drops it without an error when that fails). Whenever
     `expo-modules-autolinking` resolves from the project root the way the library resolves it (`expo`, then
     `expo-modules-autolinking` from there, so a workspace root's counts), Torq also wants
     `expoAutolinkingConfig:<platform>`, because the library runs `expo-modules-autolinking resolve` and drops its result
-    the same way. Torq decides Expo from the app's own `package.json`. For an app without `expo` it sets
-    `useRNCoreAutolinkingFromExpo: false`, so React Native's autolinking comes from the React Native CLI even when the
-    library finds an `expo` in a workspace root. The Expo sources that root `expo` adds stay in the id: Torq cannot tell
-    a bare app from an Expo app that gets `expo` from the root, and counting too much is the safe side. For an Expo app
+    the same way. Torq decides Expo like this: the app is an Expo app when its `package.json` lists `expo`, or when
+    `expo-modules-autolinking` resolves (so Expo's autolinking can run, as above) and, for the platform being
+    fingerprinted, its native folder is missing (only `expo prebuild` makes it, unless the app's `react-native.config.*` sets a
+    `sourceDir`, which moves a React Native CLI app's native project; such an app stays on the React Native CLI path) or holds Expo's hooks: `ios/Podfile` mentions `use_expo_modules` or `expo-modules-autolinking`, or
+    `android/settings.gradle(.kts)` mentions `useExpoModules`, `expo-autolinking-settings` or `expo-modules-autolinking`.
+    Config files such as `app.json` do not decide: a react-native-test-app bare app has `ios` and `android` keys in
+    its flat `app.json`, and an Expo app can have a flat one with only a `scheme`. Without `expo-modules-autolinking`
+    the library writes no Expo result to check, so nothing else counts then (an `expo` key left in `app.json` by an old
+    bare template must not make every check fail). The build of an Expo app autolinks with Expo's command even when
+    `expo` is hoisted to a workspace root, so such an app counts as Expo. For an app that is not an Expo app (the React
+    Native CLI path) it sets `useRNCoreAutolinkingFromExpo: false`, so React Native's autolinking comes from the React
+    Native CLI even when the library finds an `expo` in a workspace root. The Expo sources that root `expo` adds stay in
+    that bare app's id. For an Expo app
     it leaves the option to the library and the project's `fingerprint.config.js`, and also accepts
     `rncoreAutolinkingConfig` there, which the library writes when the config turns the option off. The error names the command to run to see why.
 *   **One engine on both sides.** `react-native-torq/package.json` carries
