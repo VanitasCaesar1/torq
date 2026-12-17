@@ -2487,7 +2487,13 @@ Commit subject `React Native: the Expo config plugin`.
     *   `withMainApplication`: tag `react-native-torq-bundle-file`, anchor `getDefaultReactHost(`, offset 1, inserting
         `jsBundleFilePath = com.margelo.nitro.torq.reactnative.Torq.jsBundleFile(applicationContext),` (fully
         qualified, so no import).
-    *   `withXcodeProject`: the app-target phase "Torq: check identity resource" with `rnCheckPhaseScript()`'s text.
+    *   `withXcodeProject`: the app-target phase "Torq: check identity resource" with `rnCheckPhaseScript()`'s text,
+        last in the target, after an empty "[CP] Embed Pods Frameworks" that the plugin adds when the app target has
+        none. `pod install` updates that phase where it stands (it appends one it cannot find, which would put it after
+        the check; when ReactNativeTorq is built as a dynamic framework the resource arrives only through it), fills it
+        when the app embeds any dynamic framework, and removes it otherwise. Only the app target's own phases are looked at. An embed phase
+        already after the check (one `pod install` appended) moves in front of it, so a prebuild without `--clean`
+        leaves one.
     *   An anchor not found throws `react-native-torq: cannot find "<anchor>" in <file>. Supported: Expo SDK 58 and
         59.` Applying the plugin twice gives the same
         output as applying it once.

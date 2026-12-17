@@ -109,6 +109,7 @@
 				13B07F8E1A680F5B00A75B9A /* Resources */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
+				943AE6686D0B7CEC39EC0B68 /* [CP] Embed Pods Frameworks */,
 				EED94732B3BD6EC982FAB8E9 /* Torq: check identity resource */,
 			);
 			buildRules = (
@@ -224,6 +225,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-HelloWorld/Pods-HelloWorld-resources.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		943AE6686D0B7CEC39EC0B68 /* [CP] Embed Pods Frameworks */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "[CP] Embed Pods Frameworks";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "";
 			showEnvVarsInLog = 0;
 		};
 		EED94732B3BD6EC982FAB8E9 /* Torq: check identity resource */ = {

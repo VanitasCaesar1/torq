@@ -27,6 +27,7 @@ import {
 
 const SUPPORTED = 'Supported: Expo SDK 58 and 59.'
 const CHECK_PHASE = 'Torq: check identity resource'
+const EMBED_PHASE = '[CP] Embed Pods Frameworks'
 const AGAIN = 'Fix it, then run "npx expo prebuild" again: "expo run" skips prebuild when ios/ and android/ exist.'
 const LOADER_IMPORT = 'import ReactNativeTorqLoader'
 const BUNDLE_URL_ANCHOR = 'override func bundleURL() -> URL? {'
@@ -234,12 +235,27 @@ function refusedGradleLine(error: Error): string {
 }
 
 /** The same uuid every prebuild, so two prebuilds of one project give one `project.pbxproj`. */
-function phaseUuid(targetUuid: string): string {
-  return createHash('sha1')
-    .update(`react-native-torq:${CHECK_PHASE}:${targetUuid}`)
-    .digest('hex')
-    .slice(0, 24)
-    .toUpperCase()
+function phaseUuid(targetUuid: string, name: string): string {
+  return createHash('sha1').update(`react-native-torq:${name}:${targetUuid}`).digest('hex').slice(0, 24).toUpperCase()
+}
+
+/** Adds the empty "[CP] Embed Pods Frameworks" phase to the project and returns its uuid. */
+function embedPhase(phases: Record<string, unknown>, targetUuid: string): string {
+  const uuid = phaseUuid(targetUuid, EMBED_PHASE)
+  phases[uuid] = {
+    isa: 'PBXShellScriptBuildPhase',
+    buildActionMask: 2147483647,
+    files: [],
+    inputPaths: [],
+    name: `"${EMBED_PHASE}"`,
+    outputPaths: [],
+    runOnlyForDeploymentPostprocessing: 0,
+    shellPath: '/bin/sh',
+    shellScript: '""',
+    showEnvVarsInLog: 0,
+  }
+  phases[`${uuid}_comment`] = EMBED_PHASE
+  return uuid
 }
 
 const withTorq: ConfigPlugin = (config) => {
@@ -353,15 +369,54 @@ const withTorq: ConfigPlugin = (config) => {
     if (refusal) WarningAggregator.addWarningIOS('react-native-torq', warning(refusal))
     const script = pbxString(refusal ? refusedPhaseScript(refusal) : rnCheckPhaseScript())
     const name = `"${CHECK_PHASE}"`
-    const existing = Object.entries(phases).find(
-      ([key, phase]) =>
-        !key.endsWith('_comment') && ((phase as { name?: string }).name ?? '').replace(/"/g, '') === CHECK_PHASE,
-    )
+    const list = target.target.buildPhases as { value: string; comment: string }[]
+    // Only the app target's own phases: an App Clip or a second app target has its own embed phase.
+    const phaseName = (item: { value: string }) =>
+      ((phases[item.value] as { name?: string } | undefined)?.name ?? '').replace(/"/g, '')
+    const named = (match: (name: string) => boolean) => list.filter((item) => match(phaseName(item)))
+    // CocoaPods updates a phase called "[CP] Embed Pods Frameworks" where it stands and appends one it cannot find.
+    // When ReactNativeTorq is built as a dynamic framework, the resource reaches the app only through that phase, so
+    // the check has to come after it. One embed phase stands before the check: an empty one is added, and one
+    // that `pod install` appended after the check moves in front of it. Where the app embeds no dynamic framework,
+    // `pod install` removes the empty one again.
+    const existing = named((n) => n === CHECK_PHASE)[0]
+    // CocoaPods matches the phase with end_with?, so a prefixed name is its phase too.
+    const embeds = named((n) => n.endsWith(EMBED_PHASE))
+    const checkAt = existing === undefined ? list.length : list.indexOf(existing)
+    const before = embeds.find((item) => list.indexOf(item) < checkAt)
+    const embed = before ?? embeds[0] ?? { value: embedPhase(phases, target.uuid), comment: EMBED_PHASE }
+    for (const item of embeds) {
+      if (item === embed) continue
+      list.splice(list.indexOf(item), 1)
+      // Take the orphaned phase out of the project too, unless another target (of any kind) still lists it.
+      const used = Object.entries(objects).some(
+        ([section, entries]) =>
+          section.endsWith('Target') &&
+          Object.values((entries ?? {}) as Record<string, unknown>).some(
+            (other) =>
+              typeof other === 'object' &&
+              other !== null &&
+              other !== target.target &&
+              ((other as { buildPhases?: { value: string }[] }).buildPhases ?? []).some(
+                (entry) => entry.value === item.value,
+              ),
+          ),
+      )
+      if (!used) {
+        delete phases[item.value]
+        delete phases[`${item.value}_comment`]
+      }
+    }
+    if (before === undefined) {
+      const at = list.indexOf(embed)
+      if (at !== -1) list.splice(at, 1)
+      list.splice(existing === undefined ? list.length : list.indexOf(existing), 0, embed)
+    }
     if (existing !== undefined) {
-      ;(existing[1] as { shellScript: string }).shellScript = script
+      ;(phases[existing.value] as { shellScript: string }).shellScript = script
       return c
     }
-    const uuid = phaseUuid(target.uuid)
+    const uuid = phaseUuid(target.uuid, CHECK_PHASE)
     phases[uuid] = {
       isa: 'PBXShellScriptBuildPhase',
       buildActionMask: 2147483647,
@@ -374,7 +429,7 @@ const withTorq: ConfigPlugin = (config) => {
       shellScript: script,
     }
     phases[`${uuid}_comment`] = CHECK_PHASE
-    target.target.buildPhases.push({ value: uuid, comment: CHECK_PHASE })
+    list.push({ value: uuid, comment: CHECK_PHASE })
     return c
   })
 
