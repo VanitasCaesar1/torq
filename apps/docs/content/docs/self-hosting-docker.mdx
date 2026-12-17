@@ -92,7 +92,7 @@ The same address limits launches that carry error offsets to 20 a minute (an IPv
 - `/data/objects/` holds the bundles, update assets (image and font files and their lists, each named by its SHA-256, beside the bundles) and screenshots.
 - `/data/backups/` holds the copies made before a migration.
 
-The image checks itself: it asks `/v1/health` on port 8787 every 30 seconds, and `docker compose ps` shows the result.
+The image checks itself: it asks `/v1/health` every 30 seconds, on the port in `PORT` (8787 unless you set it), and `docker compose ps` shows the result.
 
 ## Run one replica
 

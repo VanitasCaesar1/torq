@@ -89,7 +89,8 @@ test('the Caddyfile proxies to the port the image listens on, and the image runs
   expect(port).toBe('8787')
   expect(dockerfile).toContain(`EXPOSE ${port}`)
   expect(dockerfile).toContain('HEALTHCHECK')
-  expect(dockerfile).toContain(`127.0.0.1:${port}/v1/health`)
+  // The check asks the port the server listens on, which `PORT` can change.
+  expect(dockerfile).toContain(`'http://127.0.0.1:' + (process.env.PORT || ${port}) + '/v1/health'`)
   expect(caddyfile()).toContain(`reverse_proxy torq:${port}`)
   expect(caddyfile()).toContain('{$TORQ_DOMAIN} {')
   expect(caddyfile()).toContain('header Strict-Transport-Security "max-age=31536000"')

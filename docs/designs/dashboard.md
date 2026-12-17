@@ -3675,7 +3675,7 @@ USER bun
 ENV TORQ_DATA=/data PORT=8787
 VOLUME /data
 EXPOSE 8787
-HEALTHCHECK CMD ["bun", "-e", "fetch('http://127.0.0.1:8787/v1/health').then(r => process.exit(r.ok ? 0 : 1))"]
+HEALTHCHECK CMD ["bun", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 8787) + '/v1/health').then(r => process.exit(r.ok ? 0 : 1))"]
 CMD ["bun", "bun.js"]
 ```
 
