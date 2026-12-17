@@ -13,6 +13,19 @@ export const DOCKER_IMAGE = 'ghcr.io/vanitascaesar1/torq-server'
 export const DOCKER_DIR = '.torq/docker'
 
 /**
+ * The commands that put the folder's files on the host, first time and every time after. `scp -r <dir> host:torq` would
+ * copy the folder into an existing `torq/` as `torq/docker/`, so the server would keep its old `.env`. The files are named
+ * one by one because `.env` is a dotfile that a glob misses; `scp` and `ssh` are all it needs.
+ */
+export function dockerCopyCommands(): string[] {
+  const files = ['compose.yaml', 'Caddyfile', '.env'].map((name) => `${DOCKER_DIR}/${name}`)
+  return [
+    `ssh user@host 'mkdir -p torq' && scp ${files.join(' ')} user@host:torq/`,
+    "ssh user@host 'cd torq && docker compose up -d'",
+  ]
+}
+
+/**
  * The address people and apps use for a Docker server. It must be an `https:` origin, because Caddy serves HTTPS only and
  * iOS blocks plain HTTP. The host name is Caddy's site address, so it takes no port and no path.
  */

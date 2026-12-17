@@ -4,7 +4,16 @@ import { join } from 'node:path'
 import { findAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
-import { DOCKER_DIR, caddyfile, cliVersion, composeYaml, envFile, parseEnvFile, parseServerUrl } from '../docker'
+import {
+  DOCKER_DIR,
+  caddyfile,
+  dockerCopyCommands,
+  cliVersion,
+  composeYaml,
+  envFile,
+  parseEnvFile,
+  parseServerUrl,
+} from '../docker'
 import { makeServerKey, readServerKeyPub, serverKeyPubOfSecret, writeServerKeyPub } from '../keys'
 import { androidManifestBlock, infoPlistBlock } from '../native-blocks'
 import { refreshPublicKeys } from './keys'
@@ -77,8 +86,7 @@ export async function runDockerDeploy(
   ctx.out(
     '\nCopy the folder to your host and start it. DNS for the domain must already point at the host, and ports 80 and 443 must be open:\n',
   )
-  ctx.out(`  scp -r ${DOCKER_DIR} user@host:torq`)
-  ctx.out("  ssh user@host 'cd torq && docker compose up -d'")
+  for (const command of dockerCopyCommands()) ctx.out(`  ${command}`)
   ctx.out(
     '\nThe folder holds the admin token and the server keys, so copy it over a channel you trust. Run `torq deploy` again after a CLI update, copy the folder, and run `docker compose up -d`.',
   )
