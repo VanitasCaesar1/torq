@@ -16,7 +16,7 @@
   <a href="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml"><img src="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/package/torq-cli"><img src="https://img.shields.io/npm/v/torq-cli?label=torq-cli" alt="torq-cli on npm"></a>
   <a href="https://www.npmjs.com/package/nitro-ui-torq"><img src="https://img.shields.io/npm/v/nitro-ui-torq?label=nitro-ui-torq" alt="nitro-ui-torq on npm"></a>
-  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-234%2F234%20passing-brightgreen" alt="End-to-end checks: 234 of 234 passing"></a>
+  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-306%2F306%20passing-brightgreen" alt="End-to-end checks: 306 of 306 passing"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -109,14 +109,15 @@ step in full.
 
 ## Verified
 
-Version 0.4.1 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli)
-and [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq). Avoid 0.2.0, whose iOS module does not compile in
+Version 0.5.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli),
+[`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq) and
+[`react-native-torq`](https://www.npmjs.com/package/react-native-torq). Avoid 0.2.0, whose iOS module does not compile in
 an app ([#86](https://github.com/VanitasCaesar1/torq/pull/86)). The tests, the end-to-end harness, the pack
 smoke and a Release build of an Android app with the packed module run in CI on every change.
 
 - Unit tests for `torq-protocol`, `torq-server` (on the Workers runtime and on Bun), `torq-cli`, the console and
   `nitro-ui-torq`, plus the Swift (XCTest) and Kotlin (JVM) tests of the native store and verification code.
-- The end-to-end harness (`bun run e2e`): 234 of 234 checks against the built Workers under `wrangler dev --local`,
+- The end-to-end harness (`bun run e2e`): 306 of 306 checks against the built Workers under `wrangler dev --local`,
   the real `torq` CLI on a fresh `create-nitro-ui@0.3.0` app, and the Swift and Kotlin native code driven by the
   client's launch JavaScript. See [e2e/RESULTS.md](e2e/RESULTS.md). It models the app host and lifecycle; it is not a
   phone.
