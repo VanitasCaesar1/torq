@@ -1279,7 +1279,7 @@ async function gradleWarning(root: string): Promise<string[]> {
   }
   if (text.includes('torq-assets.gradle')) return []
   return [
-    "warning: android/app/build.gradle does not apply react-native-torq's torq-assets.gradle, so an Android build cannot tell which asset files it holds and refuses every release that lists files. Add the lines `torq init` prints, or run `expo prebuild`.",
+    "warning: android/app/build.gradle does not apply react-native-torq's torq-assets.gradle, so an Android build holds no listed file but `.xml`, downloads every other file once from the update (about one request per file), and refuses any release that lists a file over 25 MiB. Add the lines `torq init` prints, or run `expo prebuild`.",
   ]
 }
 
@@ -1385,7 +1385,7 @@ async function assetDoctorLines(
   }
   if (built.some((item) => item.platform === 'ios' && item.rn !== null) && (await usesAssetCatalog(root))) {
     lines.push(
-      'ios: note: RCTUseAssetCatalog is on, so the app holds its images in an asset catalog, not as files. A device cannot tell which listed images its build holds, so it refuses a release that lists files until the update ships them; each device then needs every file once, which costs about one request per image.',
+      'ios: note: RCTUseAssetCatalog is on, so the app holds its images in an asset catalog, not as files. A device cannot tell which listed images its build holds, so it downloads every listed png, jpg and jpeg image once from the update, which costs about one request per image, and it refuses a release that lists one over 25 MiB, which it cannot confirm.',
     )
   }
   if (config.server) {

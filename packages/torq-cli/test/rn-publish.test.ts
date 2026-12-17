@@ -659,6 +659,13 @@ describe('assets', () => {
     const text = out.join('\n')
     expect(text).toContain('warning: android/app/build.gradle does not apply react-native-torq')
     expect(text).toContain('ios: note: RCTUseAssetCatalog is on')
+    // A build that cannot tell which files it holds downloads them; it does not refuse the release.
+    expect(text).toContain('downloads every other file once')
+    expect(text).toContain('downloads every listed png, jpg and jpeg image once')
+    expect(text).toContain('refuses any release that lists a file over 25 MiB')
+    expect(text).toContain('refuses a release that lists one over 25 MiB, which it cannot confirm')
+    expect(text).not.toContain('refuses every release')
+    expect(text).not.toContain('refuses a release that lists files')
     expect(text).toContain('ios: warning: the bundle calls setCustomSourceTransformer or addCustomSourceTransformer')
     expect(text).toContain('problem: server: schema 16 is too old for update assets (needs 17)')
     const fixed = fakeRnDeps()

@@ -167,14 +167,14 @@ override val reactHost: ReactHost by lazy {
 
 ## Android asset index
 
-An update lists its image files, and the device checks that its build holds each one. On Android the build has to say which files it holds: `react-native-torq/android/torq-assets.gradle` adds a task that writes `torq-assets.json` into the app. The Expo plugin adds the line after `apply plugin: "com.facebook.react"` in `android/app/build.gradle`. A bare app adds it by hand (`torq init` prints it):
+An update lists its image files, and the device checks which of them its build holds and downloads the rest. On Android the build has to say which files it holds: `react-native-torq/android/torq-assets.gradle` adds a task that writes `torq-assets.json` into the app. The Expo plugin adds the line after `apply plugin: "com.facebook.react"` in `android/app/build.gradle`. A bare app adds it by hand (`torq init` prints it):
 
 ```groovy
 // react-native-torq: asset index (update-assets.md)
 apply from: new File(["node", "--print", "require.resolve('react-native-torq/package.json')"].execute(null, rootDir).text.trim(), "../android/torq-assets.gradle")
 ```
 
-Without it, the device can recognise only `.xml` files and refuses a release that lists any other.
+Without it, the device holds no listed file but `.xml`, so it downloads every other file once from the update (about one request per file, see [Images and fonts](/docs/assets)). It refuses a release that lists an `.xml` file the build lacks, and any release that lists a file over 25 MiB, because only the index lets it confirm that the build holds such a file.
 
 ## Import order
 
