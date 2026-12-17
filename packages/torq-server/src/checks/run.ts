@@ -173,26 +173,33 @@ async function deviceHealth(device: Fetcher): Promise<DeviceHealth> {
 
 /**
  * The items a run did not judge, so it leaves them as they are instead of counting a clean run. That is every item of a
- * held-back release, and the `regression` item of a judged release whose previous release was held back. The ramp check
- * judges every current ramp at every run, whatever the stats read held back, so its two kinds are never left alone.
+ * release past the release cap or held back by the stats row cap, and the `regression` item of a judged release whose
+ * previous release was held back, or may be past the cap (`truncated` and no previous release in the live set). A
+ * stopped release is not here: it is never checked, and its items resolve. The ramp check judges every current ramp at
+ * every run, whatever the live set or the stats read left out, so its two kinds are never left alone.
  */
 function leaveAlone(
   allLive: readonly LiveRelease[],
   held: readonly LiveRelease[],
+  pastCap: ReadonlySet<string>,
+  truncated: boolean,
 ): ((item: ItemRow) => boolean) | undefined {
-  if (held.length === 0) return undefined
+  if (held.length === 0 && pastCap.size === 0) return undefined
   const heldIds = new Set(held.map((release) => release.id))
-  const regressionHeld = new Set(
+  const regressionLeft = new Set(
     allLive.flatMap((release) => {
+      if (heldIds.has(release.id)) return []
       const previous = pickPrevious(release, allLive)
-      return !heldIds.has(release.id) && previous !== null && heldIds.has(previous.id) ? [release.id] : []
+      return (previous !== null && heldIds.has(previous.id)) || (previous === null && truncated) ? [release.id] : []
     }),
   )
   return (item) =>
     item.kind !== 'ramp_held' &&
     item.kind !== 'ramp_waiting' &&
     item.release_id !== null &&
-    (heldIds.has(item.release_id) || (item.kind === 'regression' && regressionHeld.has(item.release_id)))
+    (heldIds.has(item.release_id) ||
+      pastCap.has(item.release_id) ||
+      (item.kind === 'regression' && regressionLeft.has(item.release_id)))
 }
 
 /** Reads what a run needs and decides what it would do. Never writes. */
@@ -237,12 +244,19 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     held = allLive.filter((release) => release.seq <= last.seq)
     statResults = statResults.filter((row) => row.seq > last.seq)
   }
-  // The releases past the cap are not checked at all. Their number needs one more read, and only a deployment with more
-  // than 100 enabled releases pays it.
-  const cut = truncated
-    ? ((await db.prepare('SELECT COUNT(*) AS n FROM releases WHERE enabled = 1').first<{ n: number }>())?.n ?? 0) -
-      releaseCap
-    : 0
+  // The releases past the cap are not checked at all. Their ids need one more read, and only a deployment with more than
+  // 100 enabled releases pays it. The order is the live read's, so the ids are the ones it left out.
+  const pastCap = new Set(
+    truncated
+      ? (
+          await db
+            .prepare('SELECT id FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT -1 OFFSET ?')
+            .bind(releaseCap)
+            .all<{ id: string }>()
+        ).results.map((row) => row.id)
+      : [],
+  )
+  const cut = pastCap.size
 
   const evaluation = evaluate({
     live,
@@ -327,7 +341,7 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
     undecided,
     now,
     autoPause: settingsByKind(settings).get('failure_rate')?.autoPause === true,
-    leave: leaveAlone(allLive, held),
+    leave: leaveAlone(allLive, held, pastCap, truncated),
   })
   const error = notes.length > 0 ? notes.join('; ') : null
   return {
