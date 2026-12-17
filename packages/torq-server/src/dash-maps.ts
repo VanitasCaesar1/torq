@@ -110,24 +110,27 @@ export async function putSourceMap({ env, request, url, principal }: DashContext
  * release row: a map uploaded for a release that was never created is not readable. The headers keep the bytes a
  * download that no browser opens as a page.
  */
-export async function getSourceMap({ env }: DashContext, match: RegExpExecArray): Promise<Response> {
+export async function getSourceMap({ env, request }: DashContext, match: RegExpExecArray): Promise<Response> {
   const id = decodeURIComponent(match[1] ?? '')
   const [row, release] = await Promise.all([
     UUID.test(id) ? env.DB.prepare(SELECT).bind(id).first<SourceMapRow>() : null,
     UUID.test(id) ? env.DB.prepare('SELECT 1 AS found FROM releases WHERE id = ?').bind(id).first() : null,
   ])
   if (!row || !release) throw new HttpError('not_found', 'this release has no source map')
+  const etag = `"${row.sha256}"`
+  const headers = {
+    'content-disposition': `attachment; filename="${id}.map.gz"`,
+    'content-security-policy': 'sandbox',
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'private, max-age=0',
+    etag,
+  }
+  // The browser revalidates its copy on each load. The hash names the bytes, so a match needs no read from the bucket and
+  // no new download of a map of up to 25 MiB.
+  if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers })
   const object = await env.BUNDLES.get(mapKey(id, row.sha256))
   if (!object) throw new HttpError('not_found', 'this release has no source map')
   return new Response(object.body, {
-    headers: {
-      'content-type': 'application/gzip',
-      'content-length': String(object.size),
-      'content-disposition': `attachment; filename="${id}.map.gz"`,
-      'content-security-policy': 'sandbox',
-      'x-content-type-options': 'nosniff',
-      'cache-control': 'private, max-age=0',
-      etag: `"${row.sha256}"`,
-    },
+    headers: { ...headers, 'content-type': 'application/gzip', 'content-length': String(object.size) },
   })
 }

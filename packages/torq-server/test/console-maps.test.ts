@@ -93,6 +93,23 @@ describe('PUT and GET /v1/dash/releases/:id/source-map', () => {
     expect(response.headers.get('content-length')).toBe('300')
   })
 
+  it('a GET with the stored etag in if-none-match gets 304 and no body; another etag gets the map', async () => {
+    const app = freshApp()
+    const id = uuidv7()
+    const bytes = mapBytes(3, 2048)
+    await putMap(id, bytes)
+    await publish({ appId: app, id })
+    const etag = `"${await sha256Hex(bytes)}"`
+    const same = await getMap(id, { ...adminHeaders, 'if-none-match': etag })
+    expect(same.status).toBe(304)
+    expect((await same.arrayBuffer()).byteLength).toBe(0)
+    expect(same.headers.get('etag')).toBe(etag)
+    expect(same.headers.get('cache-control')).toBe('private, max-age=0')
+    const other = await getMap(id, { ...adminHeaders, 'if-none-match': `"${'0'.repeat(64)}"` })
+    expect(other.status).toBe(200)
+    expect((await other.arrayBuffer()).byteLength).toBe(2048)
+  })
+
   it('a second PUT without replace=1 gives 409 and keeps the first map', async () => {
     const id = uuidv7()
     const first = mapBytes(3)
