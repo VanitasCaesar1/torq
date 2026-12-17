@@ -265,6 +265,66 @@ describe('regression', () => {
     expect((await itemsOf(app)).map((i) => i.release_id)).toEqual([ids[1]])
   })
 
+  it('leaves the open items of a release past the release cap as they are', async () => {
+    const app = freshApp()
+    const old = await release({ appId: app, channel: 'a' })
+    await counts(old, BAD)
+    const t0 = new Date()
+    await run(t0)
+    expect((await itemsOf(app)).map((i) => [i.release_id, i.state])).toEqual([[old, 'open']])
+    // Two newer enabled releases push it past a cap of 2. It is not judged, so no run counts it clean.
+    await release({ appId: app, channel: 'b' })
+    await release({ appId: app, channel: 'c' })
+    for (const hours of [1, 2, 3]) {
+      const result = await run(new Date(t0.getTime() + hours * HOUR), { releaseCap: 2 })
+      expect(result).toMatchObject({ resolved: 0 })
+    }
+    const [item] = await itemsOf(app)
+    expect(item).toMatchObject({ release_id: old, state: 'open', clean_runs: 0 })
+    expect(await auditRows('item.resolved')).toEqual([])
+    // With the cap lifted, the release is judged again and the alert resolves after its clean runs as usual.
+    await counts(old, { applied: 200, failed: 0 })
+    await run(new Date(t0.getTime() + 4 * HOUR))
+    await run(new Date(t0.getTime() + 5 * HOUR))
+    expect((await itemsOf(app))[0]?.state).toBe('resolved')
+  })
+
+  it('leaves the regression item of a release whose previous release is past the release cap', async () => {
+    const app = freshApp()
+    const base = await release({ appId: app })
+    const worse = await release({ appId: app })
+    await counts(base, { applied: 196, failed: 4 })
+    await counts(worse, { applied: 100, failed: 100 })
+    await setting('failure_rate', { enabled: false, threshold: 0.05, minSample: 50 })
+    const t0 = new Date()
+    await run(t0)
+    expect((await itemsOf(app)).map((i) => [i.release_id, i.kind, i.state])).toEqual([[worse, 'regression', 'open']])
+    // A newer release on another channel pushes the baseline past a cap of 2: the middle release is judged, with no
+    // previous release in the live set, and its regression item is left alone.
+    await release({ appId: app, channel: 'other' })
+    await run(new Date(t0.getTime() + HOUR), { releaseCap: 2 })
+    await run(new Date(t0.getTime() + 2 * HOUR), { releaseCap: 2 })
+    expect((await itemsOf(app)).map((i) => [i.release_id, i.state, i.clean_runs])).toEqual([[worse, 'open', 0]])
+  })
+
+  it('still resolves the items of a release that was stopped, when the live set is cut by the cap', async () => {
+    const app = freshApp()
+    const bad = await release({ appId: app, channel: 'a' })
+    await counts(bad, BAD)
+    const t0 = new Date()
+    await run(t0)
+    expect((await itemsOf(app)).map((i) => i.state)).toEqual(['open'])
+    // Stopped, so it is no longer in the live set. Two newer releases make the live read truncated as well.
+    await env.DB.prepare('UPDATE releases SET enabled = 0 WHERE id = ?').bind(bad).run()
+    await release({ appId: app, channel: 'b' })
+    await release({ appId: app, channel: 'c' })
+    await release({ appId: app, channel: 'd' })
+    await run(new Date(t0.getTime() + HOUR), { releaseCap: 2 })
+    const second = await run(new Date(t0.getTime() + 2 * HOUR), { releaseCap: 2 })
+    expect(second.resolved).toBe(1)
+    expect((await itemsOf(app)).map((i) => i.state)).toEqual(['resolved'])
+  })
+
   it('does not count a first release as skipped when the live set holds everything', async () => {
     const app = freshApp()
     await release({ appId: app })

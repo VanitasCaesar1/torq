@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Fixed
+
+- Server: with more than 100 enabled releases, the checks no longer resolve the open alerts of the releases they leave out. An alert on a release past the cap, or a `regression` alert whose previous release is past it, now stays as it is instead of counting clean runs until it resolves itself (#222)
+
 ## 0.5.0 - 2026-12-18
 
 React Native support: the new `react-native-torq` package for bare and Expo apps, with `torq init`, `doctor`, `publish` and `binaries register` for them. Updates can ship files (images and fonts) as well as JavaScript. A store build can be registered before any device launches it, a release can ramp up on its own while it stays healthy, and errors are grouped per release and shown at their source positions with the release's source map. The server needs `torq deploy`, which applies migrations `0013` to `0019`.
