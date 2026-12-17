@@ -482,7 +482,7 @@ All on the console Worker, under the existing `/v1/dash/*` rules (session cookie
 | Method and path | Permission | Request | Response |
 |-----------------|-----------|---------|----------|
 | `PUT /v1/dash/releases/:id/source-map?sha256=<hex>[&replace=1]` | `release.upload` | Body: the gzip bytes, `content-type: application/gzip`, at most 25 MiB. `:id` is a UUID; the release need not exist yet (the map is uploaded first). | 200 `{ sourceMap: SourceMapInfo }`. 400 `invalid_request`, 400 `hash_mismatch`, 409 `conflict` when a map is stored and `replace=1` is absent, 413 `payload_too_large`. |
-| `GET /v1/dash/releases/:id/source-map` | `read` | | 200: the gzip bytes, `content-type: application/gzip`, `content-disposition: attachment; filename="<id>.map.gz"`, `content-security-policy: sandbox`, `x-content-type-options: nosniff`, `cache-control: private, max-age=0`, `etag: "<sha256>"`. 404 when there is no map or no such release. |
+| `GET /v1/dash/releases/:id/source-map` | `read` | | 200: the gzip bytes, `content-type: application/gzip`, `content-disposition: attachment; filename="<id>.map.gz"`, `content-security-policy: sandbox`, `x-content-type-options: nosniff`, `cache-control: private, max-age=0`, `etag: "<sha256>"`. 304 with no body and no bucket read when `if-none-match` is that etag. 404 when there is no map or no such release. |
 | `GET /v1/dash/releases/:id/errors` | `read` | | `{ groups: ErrorGroup[], sourceMap: SourceMapInfo \| null }` |
 | `DELETE /v1/dash/releases/:id/errors` | `feedback.admin` (owners and the admin token) | | 200 `{ cleared: n }`. Deletes the release's groups and today's `eg:` counter for it, so new groups can form at once. |
 
