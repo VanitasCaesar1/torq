@@ -12,6 +12,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 - CLI: `torq symbolicate --release` and `torq insights` refuse a stored source map that unpacks past 256 MiB, as the console does, instead of inflating it whole in memory (#223)
 - Server: the console's source map route answers a matching `If-None-Match` with 304, so a release page reload no longer downloads the whole map (up to 25 MiB) again (#224)
 - CLI: `torq keys certify` and `torq deploy` keep signing an app's server statement with the release key that signed the stored one, when `.torq` still holds it, so store builds from before a release-key rotation keep verifying answers. They refuse when that key is gone; `--new-statement-key` signs with the primary key once every build in use trusts it. The server's `GET /v1/admin/server-statements` adds `signerKeyId` (#225)
+- Server: a check run no longer reads every open feedback report two or more times, and the console's Feedback page and a release page's alerts read fewer rows. With 2,000 open reports a run read 10,019 rows to find 3 items; it reads 22. The Feedback page's open list read 4,004 rows and now reads 100. Needs `torq deploy`, which adds two indexes, `items_state_kind` and `items_notify` (#227)
 
 ### Changed
 

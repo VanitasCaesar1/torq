@@ -122,11 +122,15 @@ const columns = (prefix = '') => ITEM_COLUMNS.map((column) => `${prefix}${column
 
 /**
  * The unresolved check items, and the resolved ones that a finding is about (a resolved item whose condition is true
- * again reopens). Two index reads: `items_state` for the first, and the unique `fingerprint` index for the second,
- * driven from the finding fingerprints so that the resolved items of the past are never read. The unary `+` keeps the
- * planner from choosing `items_state` for the `state` test, which would read every resolved item there is.
+ * again reopens). Three index reads: `items_state_kind` for the first two, and the unique `fingerprint` index for the
+ * third, driven from the finding fingerprints so that the resolved items of the past are never read. The first two
+ * are the kinds before and after `feedback`, so a feedback report is never read (a `<>` would read it, then drop it)
+ * and a new check kind is still found. The unary `+` keeps the planner from choosing `items_state` for the `state`
+ * test, which would read every resolved item there is.
  */
-export const ITEMS_SQL = `SELECT ${columns()} FROM items WHERE state IN ('open', 'acknowledged') AND kind <> 'feedback'
+export const ITEMS_SQL = `SELECT ${columns()} FROM items WHERE state IN ('open', 'acknowledged') AND kind < 'feedback'
+  UNION ALL
+  SELECT ${columns()} FROM items WHERE state IN ('open', 'acknowledged') AND kind > 'feedback'
   UNION ALL
   SELECT ${columns('i.')} FROM json_each(?) j JOIN items i ON i.fingerprint = j.value
   WHERE +i.state = 'resolved'`

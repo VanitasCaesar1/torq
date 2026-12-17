@@ -151,6 +151,15 @@ export async function audit({ env, url }: DashContext): Promise<Response> {
 }
 
 /**
+ * The channel's open or acknowledged alerts, newest first. `+app_id` keeps the planner off the unique (app_id, number)
+ * index, which it would walk backwards to skip the sort and so read every item the app ever had; it reads the open
+ * alerts through `items_state_severity` and sorts those.
+ */
+export const CHANNEL_ALERTS_SQL = `SELECT release_id, number, first_at, auto_paused_at FROM items
+  WHERE state IN ('open', 'acknowledged') AND severity = 'alert' AND +app_id = ? AND platform = ? AND channel = ?
+  ORDER BY number DESC`
+
+/**
  * A `ramps` row as one JSON object with the API's `Ramp` fields. `steps` and `detail` are stored as JSON text, so
  * `json()` keeps them objects. The release reads join it, and so does `ramps.ts`, so there is one mapping.
  */
@@ -351,14 +360,8 @@ export async function releases({ env, request, url }: DashContext): Promise<Resp
       .all<ReleaseReadRow>(),
     channelRows(env.DB, channel, windowStart(now, SUMMARY_DAYS)),
     // One read for the whole page: the channel's open or acknowledged alerts, newest first, so the first one seen for a
-    // release is its newest. Reads `items_state`, then filters, so its cost follows the open items, not the releases.
-    env.DB.prepare(
-      `SELECT release_id, number, first_at, auto_paused_at FROM items
-       WHERE state IN ('open', 'acknowledged') AND severity = 'alert' AND app_id = ? AND platform = ? AND channel = ?
-       ORDER BY number DESC`,
-    )
-      .bind(channel.appId, channel.platform, channel.channel)
-      .all<AlertRow>(),
+    // release is its newest.
+    env.DB.prepare(CHANNEL_ALERTS_SQL).bind(channel.appId, channel.platform, channel.channel).all<AlertRow>(),
   ])
   const alertOf = newestAlerts(alerts.results)
   const summaries = summariesOf(
@@ -445,7 +448,7 @@ export async function release({ env, request, url }: DashContext, match: RegExpE
       .bind(row.id, windowStart(now, days))
       .all<{ day: string; event: string; reason: string; count: number }>(),
     events(env.DB, { release: row.id }, windowStart(now, days)),
-    // The newest alert that still needs someone: open or acknowledged. Reads `items_state`, then filters.
+    // The newest alert that still needs someone: open or acknowledged. Reads the open and acknowledged alerts, then filters.
     env.DB.prepare(
       `SELECT number, first_at, auto_paused_at FROM items WHERE state IN ('open', 'acknowledged') AND severity = 'alert'
        AND release_id = ? ORDER BY number DESC LIMIT 1`,

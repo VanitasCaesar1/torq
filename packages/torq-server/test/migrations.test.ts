@@ -1211,3 +1211,21 @@ describe('0019_binary_channels over the earlier migrations', () => {
     expect(await count("binary_channels WHERE app_id = 'chan-app'")).toBe(2)
   })
 })
+
+describe('0020_items_open_indexes over the earlier migrations', () => {
+  const indexes = async () =>
+    (
+      await db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'items'")
+        .all<{ name: string }>()
+    ).results.map((r) => r.name)
+
+  // The 0019 cases above already applied everything, so this one checks what the full set leaves and a second apply.
+  it('adds the two indexes for the open item reads, keeps the old ones, and applies again with no effect', async () => {
+    await migrateBefore()
+    expect(await indexes()).toEqual(expect.arrayContaining(['items_state', 'items_state_severity']))
+    expect(await indexes()).toEqual(expect.arrayContaining(['items_state_kind', 'items_notify']))
+    await migrateBefore()
+    expect(await indexes()).toContain('items_notify')
+  })
+})
