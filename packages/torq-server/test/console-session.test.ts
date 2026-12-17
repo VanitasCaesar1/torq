@@ -241,6 +241,27 @@ describe('the session cache cookie', () => {
     await consoleCall('/v1/dash/me', { headers: { cookie: stale.cookie } })
     expect(await read()).toEqual(after)
   })
+
+  it('sends the session cookie again with a fresh 30-day Max-Age when the expiry slides, and only then', async () => {
+    const stale = await seedMember('viewer', { now: new Date(Date.now() - 3 * 86_400_000) })
+    const sessionCookies = (response: Response) =>
+      response.headers.getSetCookie().filter((c) => c.startsWith('__Host-torq_session='))
+    const first = await consoleCall('/v1/dash/me', { headers: { cookie: stale.cookie } })
+    expect(first.status).toBe(200)
+    const [cookie] = sessionCookies(first)
+    expect(sessionCookies(first)).toHaveLength(1)
+    expect(cookie).toBe(
+      `__Host-torq_session=${stale.token}; Max-Age=${30 * 86_400}; Path=/; HttpOnly; SameSite=Strict; Secure`,
+    )
+    // The same day, no cache cookie: the row is read, it is not a day old, and no cookie is sent.
+    const second = await consoleCall('/v1/dash/me', { headers: { cookie: stale.cookie } })
+    expect(second.status).toBe(200)
+    expect(sessionCookies(second)).toEqual([])
+    // A session made today has nothing to slide.
+    const fresh = await seedMember('viewer')
+    const third = await consoleCall('/v1/dash/me', { headers: { cookie: fresh.cookie } })
+    expect(sessionCookies(third)).toEqual([])
+  })
 })
 
 describe('the local test server', () => {

@@ -94,15 +94,19 @@ export async function readSession(
     .first<{ user_id: string; refreshed_at: string; role: Role }>()
   if (!row) return null
 
-  // The expiry slides, but at most once a day: one write, and only when the last refresh is a day old.
+  const cookies: string[] = []
+  // The expiry slides, but at most once a day: one write, and only when the last refresh is a day old. When the write
+  // changes the row, the session cookie is sent again with a fresh Max-Age, so the browser keeps it as long as the row.
   const staleBefore = new Date(now.getTime() - DAY_MS).toISOString()
   if (row.refreshed_at < staleBefore) {
-    await env.DB.prepare('UPDATE sessions SET expires_at = ?, refreshed_at = ? WHERE id_hash = ? AND refreshed_at < ?')
+    const slid = await env.DB.prepare(
+      'UPDATE sessions SET expires_at = ?, refreshed_at = ? WHERE id_hash = ? AND refreshed_at < ?',
+    )
       .bind(new Date(now.getTime() + SESSION_SECONDS * 1000).toISOString(), now.toISOString(), hash, staleBefore)
       .run()
+    if (slid.meta.changes > 0) cookies.push(sessionCookie(env, request, raw))
   }
 
-  const cookies: string[] = []
   if (!options.fresh) {
     const cache = await makeCache(env.TORQ_AUTH_SECRET, {
       h: hash,
