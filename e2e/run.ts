@@ -1698,9 +1698,9 @@ async function assetsScenario(platform: Platform): Promise<void> {
   // A release fails its hash check. Its verified file that no kept release names must survive a healthy cold launch
   // 30 hours on (cleanup runs with no check), so the retry downloads only the damaged file.
   await check('a verified file no release names survives a cold launch 30 hours after a hash failure', async () => {
-    const keep = await app('keep')
+    const keep = await app('hashkeep')
     const base0 = await keep.ua.publishWithAssets(platform, shipped(['k/base.png', blob()]), {})
-    const k = await keep.phone('keep', await keep.release(base0.id))
+    const k = await keep.phone('hashkeep', await keep.release(base0.id))
     await k.coldLaunch({ check: false })
     const good = blob()
     const bad = blob()
