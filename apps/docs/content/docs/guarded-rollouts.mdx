@@ -46,6 +46,8 @@ The release is published at the first step's percentage, then the ramp is set. T
 Published ios release v14 at 1%, but its ramp was not set (<server message>). Set it with: torq rollout v14 --platform ios --ramp 1,5,25,100 --dwell 2h
 ```
 
+The printed command keeps `--replace-ramp` when the publish had it.
+
 | Flag | Meaning |
 | --- | --- |
 | `--ramp <p1,p2,…>` | 2 to 10 steps, whole percents from 1 to 100, each above the one before. A trailing `%` is allowed. |
@@ -174,7 +176,7 @@ The numbers are those of the last run, at most 15 minutes old. Every time a ramp
 
 A ramp still on its step a day after its dwell ended, whatever it waits on, opens a `ramp_waiting` reminder in the inbox. It is not sent anywhere. An advance, a hold or the ramp's end resolves it after two clean runs. The `rollout_waiting` reminder skips a release that has a current ramp, because the ramp raises it.
 
-`--status --json` prints `{ release: { id, label, platform, channel, rolloutPercent, state }, ramp }`, where `ramp` is the console's ramp object or `null`. It exits 0 whatever the ramp's state. `torq releases` adds the ramp to its state column: `live, ramp 2/4`, `paused, ramp held`, `live, ramp done`. If the console can't be read, the column is as it was and one line says "ramps: not shown (console unreachable)".
+`--status --json` prints `{ release: { id, label, platform, channel, rolloutPercent, state }, ramp }`, where `ramp` is the console's ramp object or `null`. It exits 0 whatever the ramp's state. `torq releases` adds the ramp to its state column: `live, ramp 2/4`, `paused, ramp held`, `live, ramp done`. If the ramps can't be read, the column is as it was and one line says why: "ramps: not shown (console unreachable)", "(this server is too old for ramps; run `torq deploy`)" or "(the console refused this token: 401)" or "(the console answered 404)".
 
 ## Change the plan
 

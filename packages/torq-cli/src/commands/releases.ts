@@ -3,7 +3,7 @@ import { RampApi } from '../api'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { readCredential } from '../config'
 import type { Context } from '../context'
-import { CliError } from '../errors'
+import { CliError, HttpError, RampsTooOldError } from '../errors'
 import { openSession } from '../session'
 import { formatTable } from '../table'
 import { releaseState } from './rollout'
@@ -26,6 +26,17 @@ function rampMark(ramp: Ramp | undefined): string | null {
   return null
 }
 
+/** What to tell the person when the ramps could not be read: an old server and a refused token are not an outage. */
+function whyRampsMissing(error: CliError): string {
+  if (error instanceof RampsTooOldError) return 'this server is too old for ramps; run `torq deploy`'
+  if (error instanceof HttpError) {
+    if (error.status === 401 || error.status === 403) return `the console refused this token: ${error.status}`
+    // The console answered, so it is not an outage; a 5xx is, and ConsoleUnreadableError covers it.
+    if (error.status < 500) return `the console answered ${error.status}`
+  }
+  return 'console unreachable'
+}
+
 export async function runReleases(ctx: Context, parsed: ParsedCommand): Promise<void> {
   const platforms = platformsOf(platformOption(parsed.values.platform, 'all'))
   const limit = intOption(parsed.values.limit, 'limit', 1, 100) ?? 20
@@ -37,7 +48,8 @@ export async function runReleases(ctx: Context, parsed: ParsedCommand): Promise<
   }
   // The ramps come from the console, one read per platform. Without a console the column is what it always was.
   const marks = new Map<string, string>()
-  let unreadable = false
+  // Why the ramps are missing, when they are: the first reason a read gave.
+  let missing: string | null = null
   if (config.console) {
     const ramps = new RampApi(config.console, await readCredential(root, ctx), ctx.fetch)
     for (const { platform, releases } of listed) {
@@ -55,7 +67,7 @@ export async function runReleases(ctx: Context, parsed: ParsedCommand): Promise<
         }
       } catch (error) {
         if (!(error instanceof CliError)) throw error
-        unreadable = true
+        missing ??= whyRampsMissing(error)
       }
     }
   }
@@ -82,5 +94,5 @@ export async function runReleases(ctx: Context, parsed: ParsedCommand): Promise<
     return
   }
   ctx.out(formatTable(['label', 'id', 'platform', 'created', 'rollout', 'state', 'message'], rows))
-  if (unreadable) ctx.out('ramps: not shown (console unreachable)')
+  if (missing !== null) ctx.out(`ramps: not shown (${missing})`)
 }

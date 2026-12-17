@@ -327,6 +327,16 @@ describe('torq publish --ramp', () => {
     expect(world.uploads).toBe(1)
   })
 
+  test('the command printed for an unset ramp keeps --replace-ramp, which the server needs to replace a ramp', async () => {
+    world.route = (sent) =>
+      sent.method === 'PUT'
+        ? Response.json({ error: 'conflict', message: 'the release changed; try again' }, { status: 409 })
+        : undefined
+    const result = await run(['publish', '--platform', 'ios', '--ramp', '5,100', '--replace-ramp'])
+    expect(result.code).toBe(1)
+    expect(result.err).toContain('Set it with: torq rollout v14 --platform ios --ramp 5,100 --replace-ramp')
+  })
+
   describe('--dry-run', () => {
     test('with a console, prints the plan and what a running ramp would mean, and writes nothing', async () => {
       world.current = [rampFixture({ releaseId: V14, step: 2 })]

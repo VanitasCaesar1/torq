@@ -834,14 +834,17 @@ ios v14 (01JG8Q2M…): rollout 5%, live, ramp step 2 of 4
 ```
 
 If the ramp request fails after a publish: `Published ios release v14 at 1%, but its ramp was not set (<server
-message>). Set it with: torq rollout v14 --platform ios --ramp 1,5,25,100 --dwell 2h` and exit 1.
+message>). Set it with: torq rollout v14 --platform ios --ramp 1,5,25,100 --dwell 2h` and exit 1. The command keeps
+`--replace-ramp` when the publish had it.
 
 `--status --json` prints `{ release: { id, label, platform, channel, rolloutPercent, state }, ramp }`, where `ramp` is
 the API's `Ramp` or null. It exits 0 whatever the ramp's state; a script reads `ramp.state` and `ramp.reason`.
 
 `torq releases` adds the ramp to its `state` column ("live, ramp 2/4", "paused, ramp held", "live, ramp done") from one
 `GET /v1/dash/ramps?…&releases=` per platform with the ids it listed; the releases themselves still come from the admin
-API. If the console can't be read, the column is as today and one line says "ramps: not shown (console unreachable)".
+API. If the ramps can't be read, the column is as today and one line says why: "ramps: not shown (console
+unreachable)" for no answer or a 5xx, "(this server is too old for ramps; run `torq deploy`)" for a console without the
+route, "(the console refused this token: 401)", or "(the console answered 404)" for any other answer below 500.
 
 `torq checks run --dry-run` prints the planned ramp changes after the items: "ios v14: would move to 25%",
 "ios v15: would hold at 5% (failure_rate)", "android v8: waits (sample)".

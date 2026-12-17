@@ -349,6 +349,42 @@ describe('releases and insights', () => {
       }
     })
 
+    test('a console older than ramps says so and points to `torq deploy`, not to an outage', async () => {
+      rampsAnswer = () => Response.json({ error: 'not_found', message: 'no such route' }, { status: 404 })
+      try {
+        const { ctx, lines } = makeContext(consoleRoot, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        expect(stateOf(lines[0], 'r2')).toBe('live')
+        expect(lines[1]).toBe('ramps: not shown (this server is too old for ramps; run `torq deploy`)')
+        expect(lines).toHaveLength(2)
+      } finally {
+        rampsAnswer = () => Response.json({ current: [], ramps: [] })
+      }
+    })
+
+    test('a console that refuses the token says so, not that it is unreachable', async () => {
+      rampsAnswer = () => Response.json({ error: 'unauthorized', message: 'bad token' }, { status: 401 })
+      try {
+        const { ctx, lines } = makeContext(consoleRoot, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        expect(lines[1]).toBe('ramps: not shown (the console refused this token: 401)')
+        expect(lines).toHaveLength(2)
+      } finally {
+        rampsAnswer = () => Response.json({ current: [], ramps: [] })
+      }
+    })
+
+    test('another answer below 500 gives its status, not an outage', async () => {
+      rampsAnswer = () => Response.json({ error: 'bad_request', message: 'no' }, { status: 400 })
+      try {
+        const { ctx, lines } = makeContext(consoleRoot, env)
+        await runReleases(ctx, parse(['releases', '--platform', 'ios']))
+        expect(lines[1]).toBe('ramps: not shown (the console answered 400)')
+      } finally {
+        rampsAnswer = () => Response.json({ current: [], ramps: [] })
+      }
+    })
+
     test('without a console in torq.json it prints no line and calls no console', async () => {
       calls.length = 0
       const { ctx, lines } = makeContext(root, env)
