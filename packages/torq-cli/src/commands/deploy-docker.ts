@@ -7,6 +7,7 @@ import { CliError } from '../errors'
 import { DOCKER_DIR, caddyfile, cliVersion, composeYaml, envFile, parseEnvFile, parseServerUrl } from '../docker'
 import { makeServerKey, readServerKeyPub, serverKeyPubOfSecret, writeServerKeyPub } from '../keys'
 import { androidManifestBlock, infoPlistBlock } from '../native-blocks'
+import { refreshPublicKeys } from './keys'
 
 /**
  * `torq deploy` for `"target": "docker"`: writes `.torq/docker/` (compose file, Caddyfile and `.env`) and deploys nothing.
@@ -58,6 +59,7 @@ export async function runDockerDeploy(
 
   const publicKeys = await readPublicKeys(root)
   ctx.out(`Wrote ${DOCKER_DIR}/compose.yaml, Caddyfile and .env (server image version ${version}).`)
+  await refreshPublicKeys(ctx, root, updated, publicKeys)
   if (rotate) {
     ctx.out(
       'Rotated the admin token in .torq/admin-token and .env. The server keeps the old one until you copy the folder and run `docker compose up -d`.',

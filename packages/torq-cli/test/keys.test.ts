@@ -470,6 +470,27 @@ describe('printNativeConfig for a React Native app', () => {
     expect(await printed(root)).toContain('Add this to Info.plist:')
   })
 
+  test('an Expo app with its native folders in git still gets a rotated key in torq.json', async () => {
+    const root = await cng([KEY('00000001')])
+    await mkdir(join(root, 'ios'), { recursive: true })
+    await Bun.write(join(root, '.torq/public-key.txt'), `${KEY('00000002')}\n`)
+    const out = await printed(root)
+    expect(out).toContain('Updated publicKeys in torq.json.')
+    expect(out).toContain('Add this to Info.plist:')
+    expect((await readTorqConfig(root)).publicKeys).toEqual([KEY('00000002')])
+  })
+
+  test('an Expo app with native folders in git and no publicKeys field does not get the field', async () => {
+    const root = await makeRnApp({ server: SERVER }, { expo: true })
+    await mkdir(join(root, '.torq'), { recursive: true })
+    await mkdir(join(root, 'ios'), { recursive: true })
+    await Bun.write(join(root, '.torq/public-key.txt'), `${KEY('00000002')}\n`)
+    const out = await printed(root)
+    expect(out).toContain('Add this to Info.plist:')
+    expect(out).not.toContain('Updated publicKeys')
+    expect((await readTorqConfig(root)).publicKeys).toBeUndefined()
+  })
+
   test('an Expo app that git-ignores ios/ and android/ is CNG even with the folders on disk', async () => {
     const root = await cng([KEY('00000001')])
     await mkdir(join(root, 'ios'), { recursive: true })

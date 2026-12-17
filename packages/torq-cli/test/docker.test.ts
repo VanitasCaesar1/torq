@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { statSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { realCliDeps, runCli, type CliDeps } from '../src/cli'
 import { readTorqConfig, writeTorqConfig } from '../src/config'
@@ -9,6 +10,7 @@ import { runDockerDeploy } from '../src/commands/deploy-docker'
 import { DOCKER_DIR, caddyfile, composeYaml, envFile, parseEnvFile, parseServerUrl, setEnvValues } from '../src/docker'
 import { makeServerKey, readServerKeyPub, serverKeyPubOfSecret, writeServerKeyPub } from '../src/keys'
 import { makeApp, makeContext } from './helpers'
+import { makeRnApp } from './rn-helpers'
 
 const SERVER = 'https://torq.example.com'
 const DOCKERFILE = join(import.meta.dir, '../../torq-server/Dockerfile')
@@ -532,4 +534,19 @@ test('setEnvValues replaces a line in place, adds a missing one, and leaves othe
   const text = '# note\nA=1\n\nB=2\nC=3\n'
   expect(setEnvValues(text, { B: '', D: '4' })).toBe('# note\nA=1\n\nB=\nC=3\nD=4\n')
   expect(setEnvValues('A=1', { A: '2' })).toBe('A=2\n')
+})
+
+test('deploy on Docker rewrites publicKeys in an Expo app after a key rotation, with native folders in git or not', async () => {
+  const KEY = (id: string) => `${id}:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE`
+  for (const native of [false, true]) {
+    const root = await makeRnApp({ target: 'docker', server: SERVER, publicKeys: [KEY('00000001')] }, { expo: true })
+    if (native) await mkdir(join(root, 'ios'), { recursive: true })
+    await mkdir(join(root, '.torq'), { recursive: true })
+    await Bun.write(join(root, '.torq/public-key.txt'), `${KEY('00000002')}\n`)
+    const { ctx, lines } = makeContext(root)
+    ctx.fetch = nothingAnswers
+    await runDockerDeploy(ctx, {}, '0.1.0')
+    expect((await readTorqConfig(root)).publicKeys).toEqual([KEY('00000002')])
+    expect(lines.join('\n')).toContain('Updated publicKeys in torq.json.')
+  }
 })
