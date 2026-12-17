@@ -112,10 +112,10 @@ export function positionsOf(map: LoadedMap, offsets: readonly number[]): (Positi
 }
 
 /** A frame line as Hermes prints it: the leftmost `at`, so a function named `at` or `Array.at` keeps its line. */
-const OWN_FRAME = /^(\s*)at\b[^()]*\(address at [^()]+?:1:\d+\)\s*$/
+const OWN_FRAME = /^(\s*)at\b[^()]*\(address at .+?:1:\d+\)\s*$/
 
 /** The last `at` before the frame's `(address at`, so a message with the word `at` in it keeps its text. */
-const FRAME_TAIL = /\bat\b(?:(?!\bat\b)[^()])*\(address at [^()]+?:1:\d+\)\s*$/
+const FRAME_TAIL = /\bat\b(?:(?!\bat\b)[^()])*\(address at .+?:1:\d+\)\s*$/
 
 /** A frame line with its `at ... (address at ...)` replaced. Text before the frame, such as a message, is kept. */
 function withReplacement(text: string, replacement: string): string {
