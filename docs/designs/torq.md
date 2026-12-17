@@ -1902,8 +1902,10 @@ an app set up before 0.2 has neither.
     one, which the server uses once the folder is copied and restarted. The
     folder's contents are in [dashboard.md](dashboard.md) ("Docker"). The
     server key slots are in `.env` as `TORQ_SERVER_KEY_A`, `_B` and
-    `_CURRENT`. A `.env` with no slot gets a key in slot A, unless a server
-    already answers `/v1/health` with a `serverKey`: then deploy stops with
+    `_CURRENT`. A `.env` with no slot stops when `.torq/server-key.pub` exists
+    ("Copy .torq/docker/.env from the checkout that deployed this server, or
+    delete .torq/server-key.pub to start a new server on purpose"). Otherwise it
+    gets a key in slot A, unless a server already answers `/v1/health` with a `serverKey`: then deploy stops with
     "Copy .torq/docker/.env and .torq/server-key.pub from the repo that deployed
     this server". A `.env` with a slot keeps its slots, and `.torq/server-key.pub`
     follows what `.env` holds. Deploy ends with "Start the container, then run

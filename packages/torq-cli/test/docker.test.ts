@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { statSync } from 'node:fs'
+import { rmSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { realCliDeps, runCli, type CliDeps } from '../src/cli'
@@ -569,4 +569,21 @@ test('Docker deploy stops, changing nothing, when TORQ_ADMIN_TOKEN differs from 
   // Rotating ignores the variable, as on Cloudflare.
   await runDockerDeploy(stale, { rotateAdminToken: true }, '0.5.0')
   expect((await Bun.file(join(root, '.torq/admin-token')).text()).trim()).not.toBe(file)
+})
+
+test('a Docker deploy with no key slot in .env keeps an existing .torq/server-key.pub, even when nothing answers', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.5.0')
+  const pub = await Bun.file(join(root, '.torq/server-key.pub')).text()
+  // A checkout that has .torq/ but lost (or never had) .torq/docker/.env, while the host is unreachable.
+  await Bun.write(join(root, DOCKER_DIR, '.env'), '')
+  await expect(runDockerDeploy(ctx, {}, '0.5.0')).rejects.toThrow(
+    /server-key\.pub exists but .*\.env holds no server key.*Copy .*\.env from the checkout that deployed this server.*delete .*server-key\.pub/s,
+  )
+  expect(await Bun.file(join(root, '.torq/server-key.pub')).text()).toBe(pub)
+  expect(await Bun.file(join(root, DOCKER_DIR, '.env')).text()).toBe('')
+  // Deleting the file is the way to start a new server on purpose.
+  rmSync(join(root, '.torq/server-key.pub'))
+  await runDockerDeploy(ctx, {}, '0.5.0')
+  expect(await Bun.file(join(root, '.torq/server-key.pub')).text()).not.toBe(pub)
 })
