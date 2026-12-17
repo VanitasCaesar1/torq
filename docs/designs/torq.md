@@ -1808,8 +1808,12 @@ an app set up before 0.2 has neither.
     `// pinned: react@19.3.0 nitro-ui-core@0.3.0 ...` header. Adds
     `import './torq-framework-pin'` as the first line of the entry unless it is
     there. Run it again after upgrading React or NitroUI.
-*   `torq deploy [--domain <host>] [--force] [--rotate-admin-token]`: runs
-    `bunx wrangler@4.170.0` with these steps, failing with the wrangler output on any error:
+*   `torq deploy [--domain <host>] [--force] [--rotate-admin-token] [--move-server]`: runs
+    `bunx wrangler@4.170.0` with these steps, failing with the wrangler output on any error.
+    Before step 1 it stops when `server` in `torq.json` is not a `*.workers.dev`
+    address and `--domain` is missing or names another host, because a device checks
+    that the signed statement names the server address compiled into its binary;
+    `--move-server` allows the change:
     1.  If `torq.json` has a `server`, `GET <server>/v1/health`. If its `schema`
         is higher than the highest migration number the CLI carries (a missing
         `schema` counts as 2), stop: older code must not replace newer code.

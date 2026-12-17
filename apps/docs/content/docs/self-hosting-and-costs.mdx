@@ -80,7 +80,8 @@ bunx torq deploy --domain torq.example.com
 This serves the device Worker at `torq.example.com` and the console Worker at `console.torq.example.com`, as Cloudflare custom domains. The domain's zone must be on your Cloudflare account. Deploy saves `https://torq.example.com` as `server` and `https://console.torq.example.com` as `console`, and prints the config blocks with the custom domain.
 
 - **Set the domain before your first store build.** The server URL is compiled into each binary, so changing it later means a new build.
-- **Pass `--domain` on every deploy.** Deploy does not remember it, and without it `server` and `console` in `torq.json` are set to the `workers.dev` addresses again.
+- **Pass `--domain` on every deploy.** Deploy does not remember the flag, but it reads `server` in `torq.json`. When that is a custom domain and you run `torq deploy` without `--domain`, it stops before it changes anything and tells you to run `torq deploy --domain <host>`. It stops the same way when `--domain` names another host than `server`.
+- **Moving the server needs new store builds.** A device accepts an answer only when the app's signed statement names the same server address that is compiled into the binary, so every installed build would reject a server at a new address. `torq deploy --move-server` allows the change (another domain, or back to `workers.dev`); use it only when you will ship new builds.
 
 ## Cost on the free tier
 
