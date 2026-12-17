@@ -549,7 +549,9 @@ These routes are the contract, and the built-in sign-in (D3) implements them.
 
 **Sessions**
 
-*   A session lasts 30 days. Its expiry is extended at most once a day, which is one write.
+*   A session lasts 30 days. Its expiry is extended at most once a day, which is one write. When that write changes the
+    row, the response sends the session cookie again with a fresh 30-day `Max-Age`, so the browser keeps the cookie as
+    long as the row. No other response sets it.
 *   A signed cache cookie, `__Host-torq_cache`, avoids a database read on most GET requests:
     *   it holds an HMAC-SHA256 under `TORQ_AUTH_SECRET` of the session hash, member id, role and an expiry 5 minutes
         ahead;
