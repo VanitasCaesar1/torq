@@ -187,24 +187,36 @@ function decide(target: CandidateRow | null, currentUpdateId: string | null): De
 }
 
 /**
- * Sums events per (release, day, event, reason), dropping updates that are not this app's. An error whose reason carries
- * frames (`js_error@3217.3301`) is counted in `stats` as a plain `js_error` event, as before frames existed, and, unless
- * it is the embedded bundle's, goes on `errors` for the group write.
+ * The ids among the request's events that name one of this app's releases, read by `handleLaunch` beside its other reads
+ * because it needs only the request. It never rejects: a failed read gives `null`, and the events are then not accepted.
+ * No events, or only the embedded bundle's, read nothing.
  */
-async function groupEvents(
-  env: Env,
-  req: LaunchRequest,
-): Promise<{ groups: [string, string, string, string, number][]; errors: ErrorReport[]; dropped: number }> {
-  if (req.events.length === 0) return { groups: [], errors: [], dropped: 0 }
-  const releaseIds = [...new Set(req.events.map((e) => e.updateId).filter((id) => id !== 'embedded'))]
+async function readKnownReleaseIds(env: Pick<Env, 'DB'>, req: LaunchRequest): Promise<Set<string> | null> {
   const known = new Set<string>()
-  if (releaseIds.length > 0) {
+  const releaseIds = [...new Set(req.events.map((e) => e.updateId).filter((id) => id !== 'embedded'))]
+  if (releaseIds.length === 0) return known
+  try {
     const marks = releaseIds.map(() => '?').join(',')
     const { results } = await env.DB.prepare(`SELECT id FROM releases WHERE app_id = ? AND id IN (${marks})`)
       .bind(req.appId, ...releaseIds)
       .all<{ id: string }>()
     for (const row of results) known.add(row.id)
+    return known
+  } catch {
+    return null
   }
+}
+
+/**
+ * Sums events per (release, day, event, reason), dropping updates that are not this app's (`known`). An error whose
+ * reason carries frames (`js_error@3217.3301`) is counted in `stats` as a plain `js_error` event, as before frames
+ * existed, and, unless it is the embedded bundle's, goes on `errors` for the group write.
+ */
+function groupEvents(
+  req: LaunchRequest,
+  known: Set<string>,
+): { groups: [string, string, string, string, number][]; errors: ErrorReport[]; dropped: number } {
+  if (req.events.length === 0) return { groups: [], errors: [], dropped: 0 }
   const groups = new Map<string, [string, string, string, string, number]>()
   const errors: ErrorReport[] = []
   let dropped = 0
@@ -239,6 +251,11 @@ async function groupEvents(
  * registration is what lets a release published after it reach the build. A launch of a known launched build matches
  * the conflict, fails the `WHERE` and writes nothing, as `INSERT OR IGNORE` did, so a build is still written at most
  * once. `WHERE true` keeps SQLite from reading `ON CONFLICT` as part of the `SELECT`. Exported for the cost test.
+ *
+ * `handleLaunch` sends it beside the candidate read, not after it, because the order cannot change what the read
+ * returns. The read takes `COALESCE(the row's min_seq, MAX(seq))`. For a build with no row that is the newest `seq`
+ * when the read runs, and the insert writes the same value, so a read that sees the new row gets the floor the
+ * fallback would have given. For a build with a row, the statement never writes `min_seq`.
  */
 export const BINARY_UPSERT_SQL = `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers, framework)
   SELECT ?1, ?2, ?3, ?4, ?5, COALESCE(MAX(seq), 0), ?6, ?7 FROM releases WHERE true
@@ -247,24 +264,14 @@ export const BINARY_UPSERT_SQL = `INSERT INTO binaries (app_id, platform, framew
     WHERE binaries.launched = 0`
 
 /**
- * `dropped` counts events removed for naming an unknown release; the caller adds validation drops. With `keep` false the
- * events are not recorded and not accepted, and only the `binaries` row is written. `ip` and `ctx` go to the error
- * groups' write.
+ * Records a build's first launch. It reads nothing the launch reads, so `handleLaunch` sends it beside the reads and it
+ * costs no round trip of its own. It never rejects: `false` means the write failed, and the events are then not
+ * recorded or accepted, as when the two writes were one batch.
  */
-async function recordEvents(
-  env: DeviceEnv,
-  req: LaunchRequest,
-  keep: boolean,
-  ip: string,
-  ctx?: Pick<ExecutionContext, 'waitUntil'>,
-): Promise<{ accepted: boolean; dropped: number }> {
-  let dropped = 0
+async function writeBinary(env: Pick<DeviceEnv, 'DB'>, req: LaunchRequest): Promise<boolean> {
   try {
-    const grouped = keep ? await groupEvents(env, req) : { groups: [], errors: [], dropped: 0 }
-    dropped = grouped.dropped
-    const { groups, errors } = grouped
-    const statements = [
-      env.DB.prepare(BINARY_UPSERT_SQL).bind(
+    await env.DB.prepare(BINARY_UPSERT_SQL)
+      .bind(
         req.appId,
         req.platform,
         req.frameworkId,
@@ -272,15 +279,51 @@ async function recordEvents(
         new Date().toISOString(),
         req.statementSeq === undefined ? 0 : 1,
         req.framework ?? DEFAULT_FRAMEWORK,
-      ),
-      ...groups.map(([releaseId, day, event, reason, count]) =>
-        env.DB.prepare(
-          `INSERT INTO stats (release_id, day, event, reason, count) VALUES (?, ?, ?, ?, ?)
+      )
+      .run()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * `dropped` counts events removed for naming an unknown release; the caller adds validation drops. With `keep` false the
+ * events are not recorded and not accepted. `pending` holds the write and the read `handleLaunch` started with its first
+ * reads; this waits for them, so the one round trip left is the `stats` batch, and only when an event survives. `ip` and
+ * `ctx` go to the error groups' write.
+ */
+async function recordEvents(
+  env: DeviceEnv,
+  req: LaunchRequest,
+  keep: boolean,
+  ip: string,
+  pending: { binary: Promise<boolean>; known: Promise<Set<string> | null> },
+  ctx?: Pick<ExecutionContext, 'waitUntil'>,
+): Promise<{ accepted: boolean; dropped: number }> {
+  let dropped = 0
+  try {
+    // A failed binary write leaves the `stats` rows unwritten too, so the device keeps its events for the next launch.
+    if (!(await pending.binary)) return { accepted: false, dropped }
+    let groups: [string, string, string, string, number][] = []
+    let errors: ErrorReport[] = []
+    if (keep) {
+      const known = await pending.known
+      if (!known) return { accepted: false, dropped }
+      const grouped = groupEvents(req, known)
+      dropped = grouped.dropped
+      ;({ groups, errors } = grouped)
+    }
+    if (groups.length > 0) {
+      await env.DB.batch(
+        groups.map(([releaseId, day, event, reason, count]) =>
+          env.DB.prepare(
+            `INSERT INTO stats (release_id, day, event, reason, count) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (release_id, day, event, reason) DO UPDATE SET count = count + excluded.count`,
-        ).bind(releaseId, day, event, reason, count),
-      ),
-    ]
-    await env.DB.batch(statements)
+          ).bind(releaseId, day, event, reason, count),
+        ),
+      )
+    }
     if (errors.length > 0) {
       // Best effort, and after `stats`: a failure here changes neither the counts nor `eventsAccepted`. With a context the
       // answer goes out first; without one (the Docker entry, the server tests) it waits for the writes.
@@ -359,7 +402,10 @@ export async function handleLaunch(
       message: error.message,
     })
   }
-  // The announcements and statement reads run beside the release reads. Neither rejects: a failed read gives none.
+  // The announcements and statement reads run beside the release reads, and so do the events' known-ids read and the
+  // binary's upsert: they need only the request. None rejects: a failed read gives none, a failed write is `false`.
+  const binary = writeBinary(env, req)
+  const known = readKnownReleaseIds(env, req)
   const [{ target, currentLabel }, announcements, { row: statement }] = await Promise.all([
     findTarget(env, req),
     announcementsFor(env, req),
@@ -371,7 +417,14 @@ export async function handleLaunch(
   // A device that sends `statementSeq` rejects every answer this server cannot sign, or that carries an older statement
   // than it has seen. It keeps those events for a launch that verifies, so recording them here would count them twice.
   const deviceRejects = req.statementSeq !== undefined && (!signer || !statement || statement.seq < req.statementSeq)
-  const { accepted: eventsAccepted, dropped } = await recordEvents(env, req, !deviceRejects, clientIp(request), ctx)
+  const { accepted: eventsAccepted, dropped } = await recordEvents(
+    env,
+    req,
+    !deviceRejects,
+    clientIp(request),
+    { binary, known },
+    ctx,
+  )
   const eventsDropped = invalidEvents + dropped
   const answerBody = {
     ...answer,

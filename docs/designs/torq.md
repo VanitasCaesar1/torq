@@ -905,6 +905,13 @@ platform and channel.
 
 Amended by [binary-registration.md](binary-registration.md): step 4 is an upsert in place of `INSERT OR IGNORE`.
 
+Amended (the launch's round trips): the `binaries` upsert of step 4 and the known-ids read of step 4's event check are
+sent with step 2 and 3's reads, because they need only the request. A launch with no event waits for one database round
+trip, and a launch with an event that is kept waits for two: those reads, then one batch of `stats` writes. Before, it
+waited for two and three. The upsert runs beside the candidate read, not after it, and the order cannot change the
+read: its floor is `COALESCE(the row's min_seq, MAX(seq))`, the upsert inserts `COALESCE(MAX(seq), 0)`, and for a build
+with a row it never writes `min_seq`, so the floor is the same whichever runs first.
+
 1.  Read the body as bytes, hash them (a v2 request's signature covers the hash)
     and parse the same bytes. Validate the top-level fields (`appId`, `platform`, `channel`, `installId`,
     `binaryVersion`, `frameworkId`, `currentUpdateId`, `failedUpdateIds`, and
@@ -958,7 +965,7 @@ Amended by [binary-registration.md](binary-registration.md): step 4 is an upsert
     caught and gives no statement. When the request is v2, the answer is wrapped
     in the envelope and signed with the key the statement names, if the server
     holds it.
-4.  In one `DB.batch`: `INSERT INTO binaries ... SELECT ..., now, COALESCE(MAX(seq), 0), <1 if the request carries
+4.  In the same round trip as the reads of steps 2 and 3, one statement: `INSERT INTO binaries ... SELECT ..., now, COALESCE(MAX(seq), 0), <1 if the request carries
     statementSeq, else 0>, <the request's framework, or nitro-ui> FROM releases WHERE true ON CONFLICT (app_id,
     platform, framework_id, binary_version) DO UPDATE SET launched = 1, first_seen = excluded.first_seen,
     signed_answers = excluded.signed_answers WHERE binaries.launched = 0` (exported as `BINARY_UPSERT_SQL`). A new
@@ -966,14 +973,17 @@ Amended by [binary-registration.md](binary-registration.md): step 4 is an upsert
     of 1. A launched build matches the conflict, the `WHERE` fails and nothing is written. A build that
     `torq binaries register` recorded is updated once, at its first launch: it becomes launched and `first_seen` the
     launch time, and `min_seq` stays as registered, because it is not in the `SET` list. The framework, engine,
-    bytecode version, bundle hash and registration time are left alone. And one
+    bytecode version, bundle hash and registration time are left alone.
+    Then, in one `DB.batch` once the upsert and the check below have answered, one
     upsert into `stats` per distinct (release, day, event, reason) group in the
-    valid events, adding the group's count. Events whose `updateId` is neither
+    valid events, adding the group's count; with no group the batch is not sent.
+    The check is one read, `SELECT id FROM releases WHERE app_id = ? AND id IN (...)`,
+    sent with the reads of step 2 and skipped when no event names a release. Events whose `updateId` is neither
     `embedded` nor a release of this app are dropped. The response carries
     `eventsDropped` when any event was dropped. When the request carries
     `statementSeq` and the device will reject the answer (the app has no
     statement, the server does not hold the key it names, or the statement's
-    `seq` is below `statementSeq`), the batch holds the `binaries` insert only:
+    `seq` is below `statementSeq`), only the `binaries` insert is written:
     the device keeps those events and sends them again with a launch that
     verifies, and the answer says `eventsAccepted: false`. An `answer_rejected`
     event is counted in `stats` against the bundle in its `updateId`, as
@@ -981,7 +991,7 @@ Amended by [binary-registration.md](binary-registration.md): step 4 is an upsert
     `js_error@` is counted under the plain reason (`js_error` for `failed`, none
     for `js_error`) and, unless its release is `embedded`, goes on a list for
     the error groups.
-5.  If the batch fails, answer anyway with `eventsAccepted: false`; the device
+5.  If the upsert, the check or the batch fails, no `stats` row is written, and answer anyway with `eventsAccepted: false`; the device
     keeps the events and sends them again.
 6.  After a successful `stats` batch, when the list is not empty, run the error
     group write (`recordErrorGroups`, error-reports.md "In the device Worker"):

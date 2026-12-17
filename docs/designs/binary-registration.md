@@ -608,8 +608,10 @@ and the column stores it as sent. `launch.ts` exports the statement as `BINARY_U
 same text. The update leaves a registered row's `framework`, `engine`, `bytecode_version`,
 `bundle_sha256` and `registered_at` alone.
 
-The candidate read (`NEWER_CANDIDATES_SQL`, `queryCandidates`) is unchanged and runs before this write
-(`launch.ts:143`, then `recordEvents` at `:327`), so the first launch reads the floor set at registration.
+The candidate read (`NEWER_CANDIDATES_SQL`, `queryCandidates`) is unchanged. The launch sends this write in the same
+round trip as that read, not after it, and the order does not matter: a registered row's floor is never written by the
+launch, so the first launch reads the floor set at registration, and a build with no row gets `COALESCE(MAX(seq), 0)`
+from the read's fallback and from the insert alike.
 
 **Device Worker, `GET /v1/admin/binaries`** (`device.ts:75-76`, `admin.ts:275-290`): unchanged. It lists registered
 rows too, with the registration time as `firstSeen` for an id only registered, and cannot tell them apart. The 0.5 CLI
