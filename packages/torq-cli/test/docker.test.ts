@@ -587,3 +587,35 @@ test('a Docker deploy with no key slot in .env keeps an existing .torq/server-ke
   await runDockerDeploy(ctx, {}, '0.5.0')
   expect(await Bun.file(join(root, '.torq/server-key.pub')).text()).not.toBe(pub)
 })
+
+test('a Docker deploy that stops on a server-key mismatch changes no file, even with --rotate-admin-token', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.5.0')
+  const tokenFile = join(root, '.torq/admin-token')
+  const before = await Bun.file(tokenFile).text()
+  const env = await Bun.file(join(root, DOCKER_DIR, '.env')).text()
+  await writeServerKeyPub(root, await makeServerKey()) // another repo's server-key.pub
+  await expect(runDockerDeploy(ctx, { rotateAdminToken: true }, '0.5.0')).rejects.toThrow(/server-key\.pub differs/)
+  expect(await Bun.file(tokenFile).text()).toBe(before)
+  expect(await Bun.file(join(root, DOCKER_DIR, '.env')).text()).toBe(env)
+})
+
+test('a Docker deploy with no token anywhere that stops on a server key leaves no .torq/admin-token behind', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.5.0')
+  const envPath = join(root, DOCKER_DIR, '.env')
+  const lines = (await Bun.file(envPath).text()).split('\n').filter((line) => !line.startsWith('TORQ_ADMIN_TOKEN='))
+  await Bun.write(envPath, lines.join('\n'))
+  rmSync(join(root, '.torq/admin-token'))
+  await writeServerKeyPub(root, await makeServerKey()) // another repo's server-key.pub
+  await expect(runDockerDeploy(ctx, {}, '0.5.0')).rejects.toThrow(/server-key\.pub differs/)
+  expect(await Bun.file(join(root, '.torq/admin-token')).exists()).toBe(false)
+})
+
+test('a Docker deploy writes .torq/admin-token with the same token it writes to .env', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.5.0')
+  const file = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
+  expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toBe(file)
+  expect(statSync(join(root, '.torq/admin-token')).mode & 0o777).toBe(0o600)
+})

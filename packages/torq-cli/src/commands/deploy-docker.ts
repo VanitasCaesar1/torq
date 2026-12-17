@@ -56,7 +56,8 @@ export async function runDockerDeploy(
   const previousFile = Bun.file(envPath)
   const previous = (await previousFile.exists()) ? parseEnvFile(await previousFile.text()) : new Map<string, string>()
   const rotate = options.rotateAdminToken === true
-  const adminToken = await adminTokenFor(ctx, root, origin, previous, rotate)
+  const admin = await adminTokenFor(ctx, root, origin, previous, rotate)
+  const adminToken = admin.value
   // The session secret is made once. A redeploy keeps it, because a new one would end every member's session.
   const authSecret = previous.get('TORQ_AUTH_SECRET') || randomBytes(32).toString('base64url')
   const keys = await serverKeysFor(ctx, root, origin, previous)
@@ -68,6 +69,12 @@ export async function runDockerDeploy(
     mode: 0o600,
   })
   await chmod(envPath, 0o600)
+  // The token file is written only now: a deploy that stopped above has changed no file, so `.env` and
+  // `.torq/admin-token` never hold different tokens.
+  if (admin.save) {
+    await saveAdminToken(root, adminToken)
+    if (admin.created && !rotate) ctx.out('Created the admin token in .torq/admin-token')
+  }
 
   // One process serves both, so the console is at the same address.
   // An app set up before 0.2 has no `signedAnswers`: it gets `true`. An explicit `false` is an opt-out that stays.
@@ -180,10 +187,19 @@ async function serverReportsKey(ctx: Context, origin: string): Promise<boolean> 
   }
 }
 
+/** Writes `.torq/admin-token`, owner-only. */
+async function saveAdminToken(root: string, value: string): Promise<void> {
+  const file = join(root, '.torq/admin-token')
+  await mkdir(join(root, '.torq'), { recursive: true })
+  await writeFile(file, `${value}\n`, { mode: 0o600 })
+  await chmod(file, 0o600)
+}
+
 /**
  * The admin token for `.env`: `TORQ_ADMIN_TOKEN`, then `.torq/admin-token`, then the last `.env`. With none of them,
  * a new one is made only when no Torq server answers at the address yet. A running server already has a token that
- * other checkouts and CI use, and copying a folder with a new one over it would lock them all out.
+ * other checkouts and CI use, and copying a folder with a new one over it would lock them all out. It writes no file:
+ * `save` says whether `.torq/admin-token` has to be written once `.env` is, and `created` whether the token is new.
  */
 async function adminTokenFor(
   ctx: Context,
@@ -191,21 +207,12 @@ async function adminTokenFor(
   origin: string,
   previous: Map<string, string>,
   rotate: boolean,
-): Promise<string> {
-  const file = join(root, '.torq/admin-token')
-  const save = async (value: string) => {
-    await mkdir(join(root, '.torq'), { recursive: true })
-    await writeFile(file, `${value}\n`, { mode: 0o600 })
-    await chmod(file, 0o600)
-  }
+): Promise<{ value: string; save: boolean; created: boolean }> {
   if (!rotate) {
     const found = await findAdminToken(root, ctx)
-    if (found) return found
+    if (found) return { value: found, save: false, created: false }
     const kept = previous.get('TORQ_ADMIN_TOKEN')
-    if (kept) {
-      await save(kept)
-      return kept
-    }
+    if (kept) return { value: kept, save: true, created: false }
     if (await torqServerAnswers(ctx, origin)) {
       throw new CliError(
         `A Torq server already answers at ${origin}. ` +
@@ -213,10 +220,7 @@ async function adminTokenFor(
       )
     }
   }
-  const token = randomBytes(32).toString('hex')
-  await save(token)
-  if (!rotate) ctx.out('Created the admin token in .torq/admin-token')
-  return token
+  return { value: randomBytes(32).toString('hex'), save: true, created: true }
 }
 
 /** True when `/v1/health` at the address answers the way a Torq server does. A failed or slow request is false. */

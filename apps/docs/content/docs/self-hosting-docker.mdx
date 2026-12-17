@@ -60,6 +60,8 @@ Deploy uses `TORQ_ADMIN_TOKEN` from the environment, then `.torq/admin-token`, t
 
 When `TORQ_ADMIN_TOKEN` is set and differs from `.torq/admin-token`, deploy stops before it writes anything: unset the variable or update it to the file's token. `--rotate-admin-token` skips that check.
 
+Deploy writes `.torq/admin-token` only after it has written `.env`, so a deploy that stops (for example on a server key that does not match) changes neither file.
+
 `torq deploy --rotate-admin-token` writes a new token to `.torq/admin-token` and `.env`. The server keeps the old one until you copy the folder and run `docker compose up -d`; after that, every other copy of the old token stops working.
 
 ### The server key

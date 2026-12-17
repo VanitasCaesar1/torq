@@ -1899,7 +1899,9 @@ an app set up before 0.2 has neither.
     last `.env`. With none of them, deploy makes a new one only if no Torq server
     answers `/v1/health` at the `server` address; if one does, it stops with the
     same "Copy .torq/admin-token ..." message. `--rotate-admin-token` makes a new
-    one, which the server uses once the folder is copied and restarted. The
+    one, which the server uses once the folder is copied and restarted. Every value is
+    worked out first, and `.torq/admin-token` is written after `.env`, so a deploy
+    that stops changes neither. The
     folder's contents are in [dashboard.md](dashboard.md) ("Docker"). The
     server key slots are in `.env` as `TORQ_SERVER_KEY_A`, `_B` and
     `_CURRENT`. A `.env` with no slot stops when `.torq/server-key.pub` exists
