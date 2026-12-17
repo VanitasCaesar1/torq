@@ -2,6 +2,7 @@ import { env, TARGET, type TestEnv } from './target'
 import { hermesVersion, summarize, type InsightsRow } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
 import { AUDIT_SQL, EVENTS_SQL, PROJECT_STATS_SQL } from '../src/dash-reads'
+import { summariesOf } from '../src/stats'
 import { PREVIOUS_SQL, pickPrevious, previousRelease, type ReleaseRow } from '../src/releases'
 import { register, registerBody } from './binary-helpers'
 import { adminHeaders, consoleCall, seedMember, type SeededMember } from './console-helpers'
@@ -359,11 +360,107 @@ describe('GET /v1/dash/projects', () => {
     await stat(embedded, daysAgo(1), 'active', 7)
     await stat(`embedded:${appId}:ios:beta`, daysAgo(1), 'active', 8)
     await stat(crypto.randomUUID(), daysAgo(1), 'active', 9)
-    const { results } = await env.DB.prepare(PROJECT_STATS_SQL).bind(daysAgo(13)).all<{ release_id: string }>()
+    const { results } = await env.DB.prepare(PROJECT_STATS_SQL)
+      .bind(daysAgo(13), daysAgo(1))
+      .all<{ release_id: string }>()
     const mine = results.filter((r) => r.release_id === id || r.release_id.includes(appId))
     expect(mine.map((r) => r.release_id).sort()).toEqual([embedded, id].sort())
     const project = (await get('/v1/dash/projects')).body.projects.find((p: { appId: string }) => p.appId === appId)
     expect(project.channels[0].live.activeDeviceDays).toBe(5)
+  })
+
+  it('gives each channel the summaries the page showed when it read every release’s rows', async () => {
+    const appId = freshApp()
+    const embedded = `embedded:${appId}:ios:production`
+    // Old releases: stopped ones, and superseded ones still enabled at 100%. Devices still run them, so they keep
+    // getting `active` rows. They are not shown, but their latest-day count is part of every adoption percentage.
+    const old: string[] = []
+    for (let i = 0; i < 12; i++) old.push(await release({ appId, enabled: i % 3 === 0 }))
+    const ramping = await release({ appId, percent: 25 })
+    const paused = await release({ appId, paused: true, percent: 50 })
+    const stopped = await release({ appId, enabled: false, percent: 10 })
+    const live = await release({ appId })
+    const beta = await release({ appId, channel: 'beta', enabled: false })
+    const android = await release({ appId, platform: 'android', percent: 5 })
+    // A channel that has only an embedded bundle's rows is not listed.
+    await stat(`embedded:${appId}:android:nightly`, daysAgo(1), 'active', 4)
+    for (const [n, id] of old.entries()) {
+      await stat(id, daysAgo(1), 'active', n + 1)
+      await stat(id, daysAgo(2), 'active', 2)
+      await stat(id, daysAgo(3), 'downloaded', 9)
+      await stat(id, daysAgo(3), 'failed', 1, 'js_error')
+      await stat(id, daysAgo(40), 'active', 6)
+    }
+    await stat(stopped, daysAgo(1), 'active', 11)
+    await stat(stopped, daysAgo(4), 'applied', 3)
+    await stat(beta, daysAgo(1), 'active', 5)
+    await stat(beta, daysAgo(2), 'downloaded', 5)
+    await stat(android, daysAgo(1), 'active', 2)
+    await stat(android, daysAgo(2), 'downloaded', 8)
+    await stat(android, daysAgo(2), 'applied', 7)
+    await stat(live, daysAgo(0), 'active', 3)
+    await stat(live, daysAgo(1), 'active', 30)
+    await stat(live, daysAgo(2), 'downloaded', 40)
+    await stat(live, daysAgo(2), 'applied', 38)
+    await stat(live, daysAgo(2), 'failed', 2, 'js_error')
+    await stat(live, daysAgo(2), 'failed', 1, 'incompatible')
+    await stat(ramping, daysAgo(1), 'active', 8)
+    await stat(ramping, daysAgo(5), 'downloaded', 12)
+    await stat(ramping, daysAgo(5), 'failed', 6, 'not_marked')
+    await stat(paused, daysAgo(1), 'active', 4)
+    await stat(paused, daysAgo(5), 'downloaded', 4)
+    await stat(embedded, daysAgo(1), 'active', 17)
+    await stat(embedded, daysAgo(2), 'hook_not_run', 7)
+    await stat(embedded, daysAgo(9), 'hook_not_run', 2)
+    await stat(embedded, daysAgo(30), 'hook_not_run', 50)
+    await stat(embedded, daysAgo(2), 'applied', 99)
+    // The old read, kept here: every row of the window for every release and embedded id.
+    const all = await env.DB.prepare(
+      `SELECT release_id, day, event, reason, count FROM stats WHERE day >= ?
+       AND release_id IN (SELECT id FROM releases UNION SELECT 'embedded:' || app_id || ':' || platform || ':' || channel FROM releases)`,
+    )
+      .bind(daysAgo(13))
+      .all<{ release_id: string; day: string; event: string; reason: string; count: number }>()
+    const releases = (
+      await env.DB.prepare(
+        'SELECT id, platform, channel, enabled, paused, rollout_percent FROM releases WHERE app_id = ? ORDER BY seq DESC',
+      )
+        .bind(appId)
+        .all<{
+          id: string
+          platform: string
+          channel: string
+          enabled: number
+          paused: number
+          rollout_percent: number
+        }>()
+    ).results
+    const project = (await get('/v1/dash/projects')).body.projects.find((p: { appId: string }) => p.appId === appId)
+    expect(project.channels.map((c: { platform: string; channel: string }) => `${c.platform}/${c.channel}`)).toEqual([
+      'android/production',
+      'ios/beta',
+      'ios/production',
+    ])
+    for (const c of project.channels as { platform: string; channel: string; live: any; rollingOut: any[] }[]) {
+      const inChannel = releases.filter((r) => r.platform === c.platform && r.channel === c.channel)
+      const ids = new Set([...inChannel.map((r) => r.id), `embedded:${appId}:${c.platform}:${c.channel}`])
+      const expected = summariesOf(
+        all.results.filter((r) => ids.has(r.release_id)).map((r) => ({ ...r, releaseId: r.release_id })),
+        inChannel.filter((r) => r.enabled === 1).map((r) => r.id),
+        new Date(),
+      )
+      const shown = [c.live, ...c.rollingOut].filter(Boolean)
+      for (const entry of shown) expect(entry).toMatchObject(expected.get(entry.releaseId) as object)
+    }
+    const production = project.channels[2]
+    expect(production.live.releaseId).toBe(live)
+    expect(production.rollingOut.map((r: { releaseId: string }) => r.releaseId)).toEqual([ramping])
+    // The adoption denominator counts the stopped and superseded releases' devices and the embedded bundle's.
+    const total = old.reduce((sum, _, n) => sum + n + 1, 0) + 11 + 30 + 8 + 4 + 17
+    expect(production.live.adoptionPercent).toBeCloseTo((30 / total) * 100, 10)
+    expect(production.rollingOut[0].warnings[0]).toContain('hook_not_run on embedded: 9.')
+    expect(production.live).toMatchObject({ downloaded: 40, applied: 38, failed: 3, incompatible: 1 })
+    expect(paused).toBeDefined()
   })
 
   it('has no name and feedback off for a project with no settings row', async () => {

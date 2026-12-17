@@ -1098,8 +1098,15 @@ and labels from `detail` and the member list.
     *   `wilson(f, n)`.
 *   **The console's window.** `summary` in `GET /v1/dash/releases` and `/v1/dash/projects` covers the last 14 UTC
     days, as `torq insights` does by default. The console and `torq insights --days 14 --json` must give equal
-    numbers. `GET /v1/dash/projects` reads those days' `stats` rows by release id (every release, and each channel's
-    `embedded:` id), so the primary key serves it and the read does not grow with the table's history.
+    numbers. `GET /v1/dash/projects` reads only the `stats` rows its response uses, by release id and day, so the primary
+    key serves it and the read grows with the number of releases, not with the rows a release keeps getting. A
+    channel's shown releases are its live release (the newest enabled one) and its enabled, unpaused releases under 100%.
+    The read takes: each shown release's rows in the 14 days; every other release's `active` rows on the latest complete
+    day, and the channel's `embedded:` id's, which are the adoption denominator; and the embedded id's `hook_not_run`
+    rows in the 14 days, which feed the not-marked warning. A stopped or superseded release keeps getting `active`
+    rows while a device runs it, and its other rows are never shown, so they are not read. The response is
+    byte-identical to the one built from every release's rows. On a database of 6,000 releases and 1.35M rows the read
+    returns 3,840 rows, not 113,160, and the handler takes about half the time on Bun. It has two binds (the first day and the latest complete day), well under D1's 100.
 *   **Failure rate** (torq.md's definition): failed, not counting `incompatible`, ÷ (applied + failed, not counting
     `incompatible`).
 *   **Wilson score interval** at 95% (z = 1.96) for f failures in n:
