@@ -7,7 +7,10 @@ import { patchSources } from './patches'
 /** The `@expo/fingerprint` version, pinned exactly in `package.json`. */
 export const FINGERPRINT_VERSION = '0.22.0'
 
-/** The engine: a new library version or a change to these options is a new engine, so every id changes on purpose. */
+/**
+ * The engine: a new library version or a change to these options is a new engine, so every id changes on purpose.
+ * Changes made before the first release with React Native support keep `+torq1` (design, "Changing the engine").
+ */
 export const ENGINE = `expo-fingerprint@${FINGERPRINT_VERSION}+torq1`
 
 const SOURCE_SKIPS =
