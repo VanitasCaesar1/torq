@@ -347,6 +347,9 @@ describe('android manifests', () => {
       versionCodeMajor: null,
     })
     expect(release.metaData['dev.torq.SERVER']).toEqual({ type: 'string', value: 'https://torq.example.com' })
+    expect(release.debuggable).toBe(false)
+    expect((await read('debuggable')).debuggable).toBe(true)
+    expect((await read('debuggable-reference')).debuggable).toBeNull()
     expect((await read('version-code-major')).versionCodeMajor).toBe(1)
     const typed = await read('typed-values')
     expect(typed.metaData['dev.torq.SIGNED_ANSWERS']).toEqual({ type: 'boolean', value: true })
