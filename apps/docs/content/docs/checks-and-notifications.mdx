@@ -173,7 +173,7 @@ The second line names where the alert is from: the app, the platform, the channe
 
 The Pause link is only on an alert about a release that is rolling out. It opens the Pause confirmation in the console and changes nothing by itself.
 
-Text that an app or a device can influence is escaped, so it can't ping anyone or make a link. Slack gets `&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;`, which makes `<!channel>` and `<http://x|y>` plain text. Discord gets a backslash in front of each markdown character (`\ * _ ~ | ` [ ] ( ) < > # -`) and in front of the `:` of `://`, so `[Open report](https://evil.example)` and a bare `https://…` show as text, and it is sent with `allowed_mentions` set to `{ "parse": [] }`, so `@everyone` and `<@123>` mention no one.
+Text that an app or a device can influence is escaped, so it can't ping anyone or make a link. Slack gets `&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;`, which makes `<!channel>` and `<http://x|y>` plain text. Discord gets a backslash in front of each markdown character (``\ * _ ~ | ` [ ] ( ) < > # -``) and in front of the `:` of `://`, so `[Open report](https://evil.example)` and a bare `https://…` show as text, and it is sent with `allowed_mentions` set to `{ "parse": [] }`, so `@everyone` and `<@123>` mention no one.
 
 ### Email
 
