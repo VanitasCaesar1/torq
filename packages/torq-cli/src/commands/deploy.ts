@@ -3,7 +3,14 @@ import { chmod, cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findAdminToken, findAppRoot, readPublicKeys, readTorqConfig, writeTorqConfig } from '../config'
+import {
+  findAdminToken,
+  findAppRoot,
+  refuseAdminTokenConflict,
+  readPublicKeys,
+  readTorqConfig,
+  writeTorqConfig,
+} from '../config'
 import { waitForHealth } from '../health'
 import { makeServerKey, readServerKeyPub, writeServerKeyPub } from '../keys'
 import { stringOption, type ParsedCommand } from '../args'
@@ -261,6 +268,7 @@ export async function runDeploy(
   const root = findAppRoot(ctx.cwd)
   const config = await readTorqConfig(root)
   if (config.target === 'docker') return runDockerDeploy(ctx, options)
+  if (!options.rotateAdminToken) await refuseAdminTokenConflict(root, ctx)
   const deps = typeof depsOrLoad === 'function' ? depsOrLoad() : depsOrLoad
   const { run } = deps
   const { domain } = options

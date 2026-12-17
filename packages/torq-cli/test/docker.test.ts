@@ -554,3 +554,19 @@ test('deploy on Docker rewrites publicKeys in an Expo app after a key rotation, 
     expect(lines.join('\n')).toContain('Updated publicKeys in torq.json.')
   }
 })
+
+test('Docker deploy stops, changing nothing, when TORQ_ADMIN_TOKEN differs from .torq/admin-token', async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.5.0')
+  const file = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
+  const env = await Bun.file(join(root, DOCKER_DIR, '.env')).text()
+  const stale = { ...ctx, env: { TORQ_ADMIN_TOKEN: 'stale-token' } }
+  const error = await runDockerDeploy(stale, {}, '0.5.0').catch((e: Error) => e)
+  expect((error as Error).message).toContain('differs from .torq/admin-token')
+  expect((error as Error).message).not.toContain('stale-token')
+  expect((error as Error).message).not.toContain(file)
+  expect(await Bun.file(join(root, DOCKER_DIR, '.env')).text()).toBe(env)
+  // Rotating ignores the variable, as on Cloudflare.
+  await runDockerDeploy(stale, { rotateAdminToken: true }, '0.5.0')
+  expect((await Bun.file(join(root, '.torq/admin-token')).text()).trim()).not.toBe(file)
+})

@@ -58,6 +58,8 @@ Then `https://torq.example.com/v1/health` answers, and the console is at the sam
 
 Deploy uses `TORQ_ADMIN_TOKEN` from the environment, then `.torq/admin-token`, then the token in an earlier `.env` (which it copies back to `.torq/admin-token`). With none of them, it asks `server` for `/v1/health`. If a Torq server answers, deploy stops with "Copy .torq/admin-token from the repo that deployed this server, or run with --rotate-admin-token": the server already has a token that other checkouts and CI use, and copying a folder with a new one over it would lock them out. If nothing answers, as before the first `docker compose up`, deploy makes a 32-byte token and saves it to `.torq/admin-token`.
 
+When `TORQ_ADMIN_TOKEN` is set and differs from `.torq/admin-token`, deploy stops before it writes anything: unset the variable or update it to the file's token. `--rotate-admin-token` skips that check.
+
 `torq deploy --rotate-admin-token` writes a new token to `.torq/admin-token` and `.env`. The server keeps the old one until you copy the folder and run `docker compose up -d`; after that, every other copy of the old token stops working.
 
 ### The server key

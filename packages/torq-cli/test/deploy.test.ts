@@ -465,6 +465,35 @@ test('--rotate-admin-token ignores TORQ_ADMIN_TOKEN and says it is now stale', a
   expect(lines.join('\n')).toContain('TORQ_ADMIN_TOKEN is set here and still holds the old token')
 })
 
+test('deploy stops, changing nothing, when TORQ_ADMIN_TOKEN differs from .torq/admin-token', async () => {
+  const { root, ctx, server } = await setup()
+  const calls: Call[] = []
+  const run = fakeWrangler(calls)
+  await runDeploy(ctx, { run, server })
+  const file = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
+  await runDeploy(ctx, { run, server }, { rotateAdminToken: true })
+  const rotated = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
+  calls.length = 0
+  const error = await runDeploy({ ...ctx, env: { TORQ_ADMIN_TOKEN: file } }, { run, server }).catch((e: Error) => e)
+  expect(error).toBeInstanceOf(Error)
+  expect((error as Error).message).toContain('TORQ_ADMIN_TOKEN in the environment differs from .torq/admin-token')
+  expect((error as Error).message).not.toContain(file)
+  expect((error as Error).message).not.toContain(rotated)
+  expect(calls).toEqual([])
+  expect((await Bun.file(join(root, '.torq/admin-token')).text()).trim()).toBe(rotated)
+})
+
+test('an environment token equal to the file, or with no file, is not a conflict, and --rotate-admin-token skips the check', async () => {
+  const { root, ctx, server } = await setup()
+  const calls: Call[] = []
+  const run = fakeWrangler(calls)
+  await runDeploy(ctx, { run, server })
+  const file = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
+  await runDeploy({ ...ctx, env: { TORQ_ADMIN_TOKEN: ` ${file}\n` } }, { run, server })
+  await runDeploy({ ...ctx, env: { TORQ_ADMIN_TOKEN: 'stale' } }, { run, server }, { rotateAdminToken: true })
+  expect((await Bun.file(join(root, '.torq/admin-token')).text()).trim()).not.toBe(file)
+})
+
 test('a failed device put during rotation keeps the old token file and changes no secret', async () => {
   const { root, ctx, server } = await setup()
   await Bun.write(join(root, '.torq/admin-token'), 'old-token\n')
