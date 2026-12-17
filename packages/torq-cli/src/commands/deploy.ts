@@ -93,6 +93,8 @@ export interface DeployOptions {
   rotateAdminToken?: boolean
   /** Let the deploy change a custom-domain `server` in torq.json: another domain, or back to workers.dev. */
   moveServer?: boolean
+  /** Let the certify step sign with the primary release key when the stored statement was signed with another. */
+  newStatementKey?: boolean
 }
 
 export function deployOptions(parsed: ParsedCommand): DeployOptions {
@@ -102,6 +104,7 @@ export function deployOptions(parsed: ParsedCommand): DeployOptions {
     force: parsed.values.force === true,
     rotateAdminToken: parsed.values['rotate-admin-token'] === true,
     moveServer: parsed.values['move-server'] === true,
+    newStatementKey: parsed.values['new-statement-key'] === true,
   }
 }
 
@@ -430,7 +433,9 @@ export async function runDeploy(
   const signedAnswers = config.signedAnswers ?? true
   const saved = { ...config, server, console: consoleUrl, signedAnswers }
   await writeTorqConfig(root, saved)
-  const updated = await certifyApp(ctx, { wrangler: run }, root, saved)
+  const updated = await certifyApp(ctx, { wrangler: run }, root, saved, {
+    newStatementKey: options.newStatementKey,
+  })
   const publicKeys = await readPublicKeys(root)
   ctx.out(`\nServer: ${server}`)
   ctx.out(`Console: ${consoleUrl}`)

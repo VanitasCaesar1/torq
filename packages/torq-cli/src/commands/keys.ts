@@ -183,7 +183,13 @@ async function retirePreviousKey(
  * the key in the local `.torq/server-key.pub`, with a `seq` from the local clock and `torq.json`. Health and the stored
  * statements are only compared with it. Returns the config with the new `minStatementSeq`, already written.
  */
-export async function certifyApp(ctx: Context, deps: KeysDeps, root: string, config: TorqConfig): Promise<TorqConfig> {
+export async function certifyApp(
+  ctx: Context,
+  deps: KeysDeps,
+  root: string,
+  config: TorqConfig,
+  options: { newStatementKey?: boolean } = {},
+): Promise<TorqConfig> {
   if (!config.server) throw new CliError('torq.json has no server yet. Run `torq deploy` first')
   const server = config.server
   const health = await readHealth(ctx, server)
@@ -200,8 +206,16 @@ export async function certifyApp(ctx: Context, deps: KeysDeps, root: string, con
     )
   }
   const seq = nextStatementSeq(config.minStatementSeq)
-  const signed = await signServerStatement(root, ctx, { appId: config.appId, server, key: local, seq })
   const api = new AdminApi(server, await readAdminTokenOnly(root, ctx), ctx.fetch)
+  const stored = (await api.serverStatements()).find((row) => row.appId === config.appId)
+  const signed = await signServerStatement(root, ctx, {
+    appId: config.appId,
+    server,
+    key: local,
+    seq,
+    storedSignerKeyId: stored?.signerKeyId,
+    newStatementKey: options.newStatementKey,
+  })
   try {
     await api.putServerStatement(config.appId, signed)
   } catch (error) {
@@ -219,10 +233,10 @@ export async function certifyApp(ctx: Context, deps: KeysDeps, root: string, con
   return updated
 }
 
-async function certify(ctx: Context, deps: KeysDeps): Promise<void> {
+async function certify(ctx: Context, deps: KeysDeps, newStatementKey: boolean): Promise<void> {
   const root = findAppRoot(ctx.cwd)
   const config = await readTorqConfig(root)
-  const updated = await certifyApp(ctx, deps, root, config)
+  const updated = await certifyApp(ctx, deps, root, config, { newStatementKey })
   await printNativeConfig(ctx, root, updated, updated.server as string)
 }
 
@@ -327,7 +341,7 @@ async function rotate(ctx: Context, deps: KeysDeps): Promise<void> {
 export async function runKeys(ctx: Context, parsed: ParsedCommand, deps: KeysDeps): Promise<void> {
   switch (parsed.subcommand) {
     case 'certify':
-      return certify(ctx, deps)
+      return certify(ctx, deps, parsed.values['new-statement-key'] === true)
     case 'rotate-server':
       return rotate(ctx, deps)
     default:

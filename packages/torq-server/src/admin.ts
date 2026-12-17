@@ -306,8 +306,9 @@ const STATEMENT_SIG = /^[0-9a-f]{8}\.[A-Za-z0-9_-]{86}$/
 
 export async function listServerStatements(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    'SELECT app_id, seq, key_id, uploaded_at FROM server_statements ORDER BY app_id',
-  ).all<{ app_id: string; seq: number; key_id: string; uploaded_at: string }>()
+    `SELECT app_id, seq, key_id, substr(signature, 1, instr(signature, '.') - 1) AS signer_key_id, uploaded_at
+     FROM server_statements ORDER BY app_id`,
+  ).all<{ app_id: string; seq: number; key_id: string; signer_key_id: string; uploaded_at: string }>()
   return json({ statements: results.map((row) => camel(row)) })
 }
 

@@ -187,7 +187,7 @@ describe('PUT /v1/admin/server-statements/:appId', () => {
 })
 
 describe('GET /v1/admin/server-statements', () => {
-  it('lists each app’s seq and key id, and no statement text, to the read permission', async () => {
+  it('lists each app’s seq, server key id and release signer key id, and no statement text, to the read permission', async () => {
     const { app, a, release, keys } = await setup()
     await withKeys({ ...keys, TORQ_SERVER_KEY_CURRENT: 'A' }, async () => {
       const statement = await certify(app, a, release, { seq: 4000 })
@@ -197,7 +197,14 @@ describe('GET /v1/admin/server-statements', () => {
       call('/v1/admin/server-statements', { headers: { authorization: 'Bearer test-token', ...headers } })
     const { statements } = (await (await read()).json()) as { statements: Record<string, unknown>[] }
     const mine = statements.find((s) => s.appId === app)
-    expect(mine).toEqual({ appId: app, seq: 4000, keyId: a.keyId, uploadedAt: expect.any(String) })
+    expect(mine).toEqual({
+      appId: app,
+      seq: 4000,
+      keyId: a.keyId,
+      signerKeyId: (await stored(app))?.signature.split('.')[0],
+      uploadedAt: expect.any(String),
+    })
+    expect(mine?.signerKeyId).toMatch(/^[0-9a-f]{8}$/)
 
     const viewer = await seedToken('svc', 'viewer')
     expect((await read(viewer.headers)).status).toBe(200)

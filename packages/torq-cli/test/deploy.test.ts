@@ -222,6 +222,7 @@ test('deploy points at `torq console claim` without asking the server, so a fail
   expect(fetched).toEqual([
     'https://torq.someone.workers.dev/v1/health',
     'https://torq.someone.workers.dev/v1/health',
+    'https://torq.someone.workers.dev/v1/admin/server-statements',
     'https://torq.someone.workers.dev/v1/admin/server-statements/myapp',
   ])
 })
@@ -580,6 +581,7 @@ test('deploy refuses to replace a newer server, and --force allows it', async ()
   expect(fetched.slice(1)).toEqual([
     'https://torq.someone.workers.dev/v1/health',
     'https://torq.someone.workers.dev/v1/health',
+    'https://torq.someone.workers.dev/v1/admin/server-statements',
     'https://torq.someone.workers.dev/v1/admin/server-statements/myapp',
   ])
   expect(lines.join('\n')).toContain('--force')
@@ -607,6 +609,7 @@ test('deploy skips the version check on a first deploy', async () => {
   expect(fetched.map((url) => new URL(url).pathname)).toEqual([
     '/v1/health',
     '/v1/health',
+    '/v1/admin/server-statements',
     '/v1/admin/server-statements/myapp',
   ])
 })
@@ -692,14 +695,22 @@ test('--move-server lets a deploy change a custom-domain server', async () => {
 test('deploy options come from the command line', () => {
   const parse = (args: string[]) =>
     deployOptions(parseCommand(['deploy', ...args]) as Parameters<typeof deployOptions>[0])
-  expect(parse([])).toEqual({ domain: undefined, force: false, rotateAdminToken: false, moveServer: false })
+  expect(parse([])).toEqual({
+    domain: undefined,
+    force: false,
+    rotateAdminToken: false,
+    moveServer: false,
+    newStatementKey: false,
+  })
   expect(parse(['--domain', 'Torq.Example.com', '--force'])).toEqual({
     domain: 'torq.example.com',
     force: true,
     rotateAdminToken: false,
     moveServer: false,
+    newStatementKey: false,
   })
   expect(parse(['--move-server'])).toMatchObject({ moveServer: true })
+  expect(parse(['--new-statement-key'])).toMatchObject({ newStatementKey: true })
   expect(parse(['--rotate-admin-token'])).toMatchObject({ rotateAdminToken: true })
   expect(() => parse(['--domain', 'https://torq.example.com'])).toThrow(/--domain must be a host name/)
 })

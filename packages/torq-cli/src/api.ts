@@ -444,6 +444,8 @@ export interface ServerStatementRow {
   appId: string
   seq: number
   keyId: string
+  /** The release key that signed the statement. An older server does not send it. */
+  signerKeyId?: string
   uploadedAt: string
 }
 

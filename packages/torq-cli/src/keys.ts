@@ -97,17 +97,54 @@ export function nextStatementSeq(minStatementSeq: number | undefined, now: Date 
   return seq
 }
 
+/** The private keys this checkout holds, as PEM: the primary first, then the files in `.torq/`. */
+async function localPrivateKeys(root: string, ctx: Pick<Context, 'env'>): Promise<string[]> {
+  const pems = [await readPrivateKey(root, ctx)]
+  for (const name of ['.torq/private-key.pem', '.torq/backup-private-key.pem']) {
+    const file = Bun.file(join(root, name))
+    if (await file.exists()) pems.push(await file.text())
+  }
+  return pems
+}
+
 /**
- * Signs a statement for `key` (the local `.torq/server-key.pub`), with the primary release key. The signing key must be
- * one the binaries trust, or devices would reject the statement.
+ * Signs a statement for `key` (the local `.torq/server-key.pub`). Builds already in the field trust the keys they were
+ * built with, so it signs with the key that signed the stored statement (`storedSignerKeyId`) when this checkout holds
+ * it, and with the primary key otherwise. A stored signer that is not held, and is not the primary, is an error unless
+ * `newStatementKey` says every build in use trusts the primary. The signing key must be one the binaries trust.
  */
 export async function signServerStatement(
   root: string,
   ctx: Pick<Context, 'env'>,
-  input: { appId: string; server: string; key: ServerKeyPub; seq: number },
+  input: {
+    appId: string
+    server: string
+    key: ServerKeyPub
+    seq: number
+    storedSignerKeyId?: string
+    newStatementKey?: boolean
+  },
 ): Promise<{ statement: string; signature: string }> {
-  const privatePem = await readPrivateKey(root, ctx)
-  const signingKeyId = await keyIdOfPrivatePem(privatePem)
+  const pems = await localPrivateKeys(root, ctx)
+  let privatePem = pems[0] as string
+  let signingKeyId = await keyIdOfPrivatePem(privatePem)
+  const stored = input.storedSignerKeyId
+  if (stored && stored !== signingKeyId && !input.newStatementKey) {
+    let held: string | undefined
+    for (const pem of pems.slice(1)) {
+      if ((await keyIdOfPrivatePem(pem).catch(() => null)) === stored) held = pem
+    }
+    if (!held) {
+      throw new CliError(
+        `this app's statement on the server is signed with release key ${stored}, and the signing key here is ${signingKeyId}. ` +
+          `Builds that do not trust key ${signingKeyId} will ignore every answer from this server, rollbacks included. ` +
+          `Put the private key ${stored} back in .torq (private-key.pem or backup-private-key.pem) to keep signing with it, ` +
+          `or pass \`--new-statement-key\` once every build in use trusts ${signingKeyId}`,
+      )
+    }
+    privatePem = held
+    signingKeyId = stored
+  }
   const trusted = (await readPublicKeys(root)).map((line) => line.split(':')[0])
   if (!trusted.includes(signingKeyId)) {
     throw new CliError(
