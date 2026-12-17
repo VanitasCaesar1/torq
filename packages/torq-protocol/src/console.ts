@@ -626,6 +626,8 @@ export interface Item {
 
 export interface ItemsResponse {
   items: Item[]
+  /** Set when the page is full: pass it as `before` for the next, older page. A server older than this never sends it. */
+  nextBefore?: number
 }
 
 /** What a feedback report holds besides its item: what the app user sent, and about the install it came from. */

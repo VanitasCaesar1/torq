@@ -239,6 +239,25 @@ describe('GET /v1/dash/items', () => {
       .first<{ id: number }>()
     const next = await get('admin', `/v1/dash/items?appId=${app}&limit=2&before=${rows?.id}`)
     expect(next.body.items.map((i: any) => i.number)).toEqual([3, 2])
+    expect(first.body.nextBefore).toBe(rows?.id)
+  })
+
+  it('sends nextBefore on a full page only, so a client can follow it to the end', async () => {
+    const app = freshApp()
+    for (let i = 0; i < 5; i += 1) await item({ appId: app })
+    const numbers: number[] = []
+    let path = `/v1/dash/items?appId=${app}&limit=2`
+    for (;;) {
+      const { body } = await get('admin', path)
+      numbers.push(...body.items.map((i: any) => i.number))
+      if (body.nextBefore === undefined) {
+        expect(body.items.length).toBeLessThan(2)
+        break
+      }
+      path = `/v1/dash/items?appId=${app}&limit=2&before=${body.nextBefore}`
+    }
+    expect(numbers).toEqual([5, 4, 3, 2, 1])
+    expect((await get('admin', `/v1/dash/items?appId=${app}&limit=10`)).body.nextBefore).toBeUndefined()
   })
 
   it('names the assignee', async () => {

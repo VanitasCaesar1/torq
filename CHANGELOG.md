@@ -15,6 +15,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 - Server: a check run no longer reads every open feedback report two or more times, and the console's Feedback page and a release page's alerts read fewer rows. With 2,000 open reports a run read 10,019 rows to find 3 items; it reads 22. The Feedback page's open list read 4,004 rows and now reads 100. Needs `torq deploy`, which adds two indexes, `items_state_kind` and `items_notify` (#227)
 - CLI: `torq rollback` with no flag finds the newest enabled release even when more than 100 stopped releases were published after it, instead of saying there is none and exiting 0. The admin release list takes `enabled=1`; against a server that ignores it, the command exits 1 and asks you to run `torq deploy` (#228)
 - CLI: `torq publish` refuses to store again the bytes of a stopped release that devices failed, because a device remembers a failure by release id and would be offered the same code under a new id. Change the code or pass `--force`; a matching release that is still live, or one with no failures, does not stop it. Needs `torq deploy` to read the failure counts (#230)
+- CLI: `torq inbox` and `torq feedback list` list every item and report, 100 at a time up to 5,000, instead of the newest 100 with no notice. A longer list prints a warning on stderr, and `--json` stays JSON. The console's item list sends `nextBefore` on a full page; against a server without it the CLI lists the newest 100 and says to run `torq deploy` (#229)
 
 ### Changed
 

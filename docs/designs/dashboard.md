@@ -1014,7 +1014,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `DELETE /v1/dash/releases/:id/ramp` | releaser | Cancels the current ramp; the release keeps its percent and state. Returns `{ ramp }`. |
 | `POST /v1/dash/releases/:id/ramp/resume` | releaser | A held ramp: unpauses the release, makes the ramp active, places it, starts the step again and resolves its `ramp_held` item. Returns `{ release, ramp }`. |
 | `GET /v1/dash/ramps?appId&platform&channel[&frameworkId][&releases=<id,…>]` | viewer | `{ current: Ramp[], ramps: Ramp[] }`: the channel's current ramps, and the ramps of the listed releases (at most 100). |
-| `GET /v1/dash/items?state&kind&severity&appId&assignee` | viewer | `{ items: Item[] }`. Each item carries its `tags`, sorted, so a list row can show its first two. They come from one more read in the same batch, whatever the page size. |
+| `GET /v1/dash/items?state&kind&severity&appId&assignee&before&limit` | viewer | `{ items: Item[], nextBefore?: number }`. `nextBefore` is the last item's id, sent when the page is full, so a client pages with `before` until a short page. The CLI does this up to 5,000 items. Each item carries its `tags`, sorted, so a list row can show its first two. They come from one more read in the same batch, whatever the page size. |
 | `GET /v1/dash/items/:appId/:number` | viewer | `{ item, feedback?, messages?, tags }` (`item.tags` is the same list as `tags`) |
 | `POST /v1/dash/items/:appId/:number` | releaser | `{ state?, assignee?, addTags?, removeTags? }` |
 | `POST /v1/dash/items/:appId/:number/messages` | releaser | `{ body }` (1-4,000 characters) |

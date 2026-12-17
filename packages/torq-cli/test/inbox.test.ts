@@ -148,6 +148,62 @@ describe('torq inbox', () => {
     expect(JSON.parse(result.out)).toEqual({ items })
   })
 
+  /** A server that pages like the console's: newest first, 100 at most, `nextBefore` on a full page. */
+  const pager =
+    (total: number, options: { cursor?: boolean } = {}) =>
+    (url: URL) => {
+      const limit = Number(url.searchParams.get('limit'))
+      const before = url.searchParams.has('before') ? Number(url.searchParams.get('before')) : total + 1
+      const ids = Array.from({ length: Math.min(limit, before - 1) }, (_, i) => before - 1 - i)
+      const last = ids[ids.length - 1]
+      return Response.json({
+        items: ids.map((id) => item('myapp', id, `Item ${id}`)),
+        ...(options.cursor !== false && ids.length === limit && last !== undefined ? { nextBefore: last } : {}),
+      })
+    }
+
+  test('follows the cursor: 250 items come back whole across 3 pages', async () => {
+    calls = []
+    answer = pager(250)
+    const result = await run(['inbox', '--state', 'open', '--json'])
+    expect(result.code).toBe(0)
+    expect(result.err).toBe('')
+    const { items } = JSON.parse(result.out) as { items: { number: number }[] }
+    expect(items.map((i) => i.number)).toEqual(Array.from({ length: 250 }, (_, i) => 250 - i))
+    expect(calls.map((c) => c.url)).toEqual([
+      '/v1/dash/items?limit=100&state=open',
+      '/v1/dash/items?limit=100&state=open&before=151',
+      '/v1/dash/items?limit=100&state=open&before=51',
+    ])
+  })
+
+  test('stops at 5,000 items with one line on stderr, and --json is still JSON', async () => {
+    answer = pager(5100)
+    const result = await run(['inbox', '--state', 'open', '--json'])
+    expect(result.code).toBe(0)
+    expect(result.err).toBe('warning: only the newest 5,000 items are listed. Narrow the list with --state or --app.')
+    const { items } = JSON.parse(result.out) as { items: { number: number }[] }
+    expect(items).toHaveLength(5000)
+    expect(items[0]?.number).toBe(5100)
+  })
+
+  test('exactly 5,000 items is not cut', async () => {
+    answer = pager(5000)
+    const result = await run(['inbox', '--state', 'open', '--json'])
+    expect((JSON.parse(result.out) as { items: unknown[] }).items).toHaveLength(5000)
+    expect(result.err).toBe('')
+  })
+
+  test('a server without the cursor that sends a full page: one notice, the page still listed', async () => {
+    answer = pager(250, { cursor: false })
+    const result = await run(['inbox'])
+    expect(result.code).toBe(0)
+    expect(result.err.split('\n')).toEqual([
+      "warning: only the newest 100 items are listed, and this console's server cannot page further. Run `torq deploy` to update it.",
+    ])
+    expect(result.out.split('\n')).toHaveLength(1 + 200)
+  })
+
   test('ack and resolve set the state, in the app from torq.json or --app', async () => {
     calls = []
     answer = () => Response.json({ item: item('myapp', 12, 'x', 'acknowledged'), tags: [] })

@@ -132,6 +132,42 @@ describe('torq feedback', () => {
     expect(bad.err).toContain('--state must be one of')
   })
 
+  /** A server that pages like the console's: newest first, 100 at most, `nextBefore` on a full page. */
+  const pager = (total: number) => (url: URL) => {
+    const limit = Number(url.searchParams.get('limit'))
+    const before = url.searchParams.has('before') ? Number(url.searchParams.get('before')) : total + 1
+    const ids = Array.from({ length: Math.min(limit, before - 1) }, (_, i) => before - 1 - i)
+    const last = ids[ids.length - 1]
+    return Response.json({
+      items: ids.map((id) => ({ ...item(1, `Report ${id}`), number: id })),
+      ...(ids.length === limit && last !== undefined ? { nextBefore: last } : {}),
+    })
+  }
+
+  test('list follows the cursor: 250 reports come back whole across 3 pages', async () => {
+    calls = []
+    answer = pager(250)
+    const result = await run(['feedback', 'list', '--json'])
+    expect(result.code).toBe(0)
+    expect(result.err).toBe('')
+    const { items } = JSON.parse(result.out) as { items: { number: number }[] }
+    expect(items.map((i) => i.number)).toEqual(Array.from({ length: 250 }, (_, i) => 250 - i))
+    expect(calls.map((c) => c.url)).toEqual([
+      '/v1/dash/items?kind=feedback&appId=myapp&limit=100',
+      '/v1/dash/items?kind=feedback&appId=myapp&limit=100&before=151',
+      '/v1/dash/items?kind=feedback&appId=myapp&limit=100&before=51',
+    ])
+  })
+
+  test('list stops at 5,000 reports with one line on stderr, and --json is still JSON', async () => {
+    answer = pager(5100)
+    const result = await run(['feedback', 'list', '--json'])
+    expect(result.code).toBe(0)
+    expect(result.err).toBe('warning: only the newest 5,000 items are listed. Narrow the list with --state or --app.')
+    const { items } = JSON.parse(result.out) as { items: unknown[] }
+    expect(items).toHaveLength(5000)
+  })
+
   test('show prints the message, the device and the thread', async () => {
     calls = []
     answer = () =>
