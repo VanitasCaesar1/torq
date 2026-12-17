@@ -85,7 +85,7 @@ export function toItem(row: ItemDbRow, tags: string[]): Item {
 const SEVERITIES: readonly string[] = ['alert', 'reminder', 'report']
 const KINDS: readonly string[] = [...CHECK_KINDS, 'feedback', 'ramp_held', 'ramp_waiting']
 
-/** `GET /v1/dash/items?state&kind&severity&appId&assignee&before&limit`: newest first, the cursor is the item's id. */
+/** `GET /v1/dash/items?state&kind&severity&appId&assignee&before&limit`: newest first. A full page carries `nextBefore`, the cursor for the next. */
 export async function listItems({ env, url }: DashContext): Promise<Response> {
   const { before, limit } = pageQuery(url)
   const where: string[] = []
@@ -141,8 +141,11 @@ export async function listItems({ env, url }: DashContext): Promise<Response> {
   for (const row of (tagged?.results ?? []) as { item_id: number; tag: string }[]) {
     tags.set(row.item_id, [...(tags.get(row.item_id) ?? []), row.tag])
   }
+  const rows = (found?.results ?? []) as ItemDbRow[]
   const body: ItemsResponse = {
-    items: ((found?.results ?? []) as ItemDbRow[]).map((row) => toItem(row, tags.get(row.id) ?? [])),
+    items: rows.map((row) => toItem(row, tags.get(row.id) ?? [])),
+    // A full page may have older items behind it: the last row's id is the cursor for them.
+    ...(rows.length === limit ? { nextBefore: rows[rows.length - 1]!.id } : {}),
   }
   return json(body)
 }

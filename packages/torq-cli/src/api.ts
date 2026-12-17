@@ -208,6 +208,39 @@ export class AssetsApi {
   }
 }
 
+/** The most items `torq inbox` and `torq feedback list` collect in one list. */
+export const ITEMS_CAP = 5000
+const ITEMS_PAGE = 100
+
+/** Items from `/v1/dash/items`, and why the list stops short of every item the console holds: `cap` or `old-server`. */
+export interface ItemList {
+  items: ItemsResponse['items']
+  cut: 'cap' | 'old-server' | null
+}
+
+/** The one line printed on stderr when a list is cut. */
+export function cutNotice(cut: NonNullable<ItemList['cut']>): string {
+  return cut === 'cap'
+    ? `warning: only the newest ${ITEMS_CAP.toLocaleString('en-US')} items are listed. Narrow the list with --state or --app.`
+    : `warning: only the newest ${ITEMS_PAGE} items are listed, and this console's server cannot page further. Run \`torq deploy\` to update it.`
+}
+
+/** Follows `nextBefore` until a short page, or the cap. A server that sends a full page but no cursor is older than it. */
+async function listItems(call: <T>(path: string) => Promise<T>, params: URLSearchParams): Promise<ItemList> {
+  const items: ItemsResponse['items'] = []
+  for (let before: number | undefined; ;) {
+    const page = new URLSearchParams(params)
+    if (before !== undefined) page.set('before', String(before))
+    const answer = await call<ItemsResponse>(`/v1/dash/items?${page}`)
+    items.push(...answer.items)
+    // The page after exactly 5,000 may be empty, so the cap only cuts once a 5,001st item turns up.
+    if (items.length > ITEMS_CAP) return { items: items.slice(0, ITEMS_CAP), cut: 'cap' }
+    if (answer.items.length < ITEMS_PAGE) return { items, cut: null }
+    if (typeof answer.nextBefore !== 'number') return { items, cut: 'old-server' }
+    before = answer.nextBefore
+  }
+}
+
 /** The inbox routes, on the same console: list items, and change one's state. */
 export class InboxApi {
   constructor(
@@ -220,12 +253,12 @@ export class InboxApi {
     return callServer<T>(this.console, this.token, this.doFetch, path, init)
   }
 
-  /** Items in one state (or any), newest first. */
-  async list(query: { state?: string; appId?: string }): Promise<ItemsResponse['items']> {
-    const params = new URLSearchParams({ limit: '100' })
+  /** Items in one state (or any), newest first, in pages of 100 up to the cap. */
+  list(query: { state?: string; appId?: string }): Promise<ItemList> {
+    const params = new URLSearchParams({ limit: String(ITEMS_PAGE) })
     if (query.state !== undefined) params.set('state', query.state)
     if (query.appId !== undefined) params.set('appId', query.appId)
-    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items
+    return listItems((path) => this.call(path), params)
   }
 
   /** `POST /v1/dash/items/:appId/:number` with a new state. */
@@ -247,10 +280,10 @@ export class FeedbackApi {
     return callServer<T>(this.console, this.token, this.doFetch, path, init)
   }
 
-  async list(query: { appId: string; state?: string }): Promise<ItemsResponse['items']> {
-    const params = new URLSearchParams({ kind: 'feedback', appId: query.appId, limit: '100' })
+  list(query: { appId: string; state?: string }): Promise<ItemList> {
+    const params = new URLSearchParams({ kind: 'feedback', appId: query.appId, limit: String(ITEMS_PAGE) })
     if (query.state !== undefined) params.set('state', query.state)
-    return (await this.call<ItemsResponse>(`/v1/dash/items?${params}`)).items
+    return listItems((path) => this.call(path), params)
   }
 
   show(appId: string, number: number): Promise<ItemResponse> {

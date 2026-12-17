@@ -1,6 +1,6 @@
 import type { Item } from 'torq-protocol'
 import { ITEM_STATES } from 'torq-protocol'
-import { InboxApi } from '../api'
+import { cutNotice, InboxApi, type ItemList } from '../api'
 import type { ParsedCommand } from '../args'
 import { readCredential, readTorqConfig } from '../config'
 import type { Context } from '../context'
@@ -75,12 +75,14 @@ export async function runInbox(ctx: Context, parsed: ParsedCommand): Promise<voi
       if (app !== undefined && (typeof app !== 'string' || app === '')) throw new CliError('--app needs an app id')
       const appId = typeof app === 'string' ? { appId: app } : {}
       // No state is what the console's Open shows: the server filters one state at a time, so two requests.
-      const items =
+      const lists: ItemList[] =
         state === undefined
-          ? (await Promise.all([api.list({ state: 'open', ...appId }), api.list({ state: 'acknowledged', ...appId })]))
-              .flat()
-              .sort(newest)
-          : await api.list({ ...(state === 'all' ? {} : { state }), ...appId })
+          ? await Promise.all([api.list({ state: 'open', ...appId }), api.list({ state: 'acknowledged', ...appId })])
+          : [await api.list({ ...(state === 'all' ? {} : { state }), ...appId })]
+      const items = lists.flatMap((l) => l.items)
+      if (lists.length > 1) items.sort(newest)
+      // On stderr, so `--json` stays JSON. One line for the cap, one for an older server, however many lists were cut.
+      for (const cut of new Set(lists.flatMap((l) => (l.cut === null ? [] : [l.cut])))) ctx.err(cutNotice(cut))
       if (parsed.values.json === true) return ctx.out(JSON.stringify({ items }, null, 2))
       printList(ctx, items)
       return

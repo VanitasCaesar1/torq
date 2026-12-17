@@ -1,6 +1,6 @@
 import type { FeedbackDetail, FeedbackMessage, Item } from 'torq-protocol'
 import { ITEM_STATES } from 'torq-protocol'
-import { FeedbackApi } from '../api'
+import { cutNotice, FeedbackApi } from '../api'
 import type { ParsedCommand } from '../args'
 import { readCredential, readTorqConfig } from '../config'
 import type { Context } from '../context'
@@ -79,7 +79,9 @@ export async function runFeedback(ctx: Context, parsed: ParsedCommand): Promise<
       if (state !== undefined && (typeof state !== 'string' || !(ITEM_STATES as readonly string[]).includes(state))) {
         throw new CliError(`--state must be one of ${ITEM_STATES.join(', ')}`)
       }
-      list(ctx, await api.list({ appId: app, ...(typeof state === 'string' ? { state } : {}) }), json)
+      const { items, cut } = await api.list({ appId: app, ...(typeof state === 'string' ? { state } : {}) })
+      if (cut !== null) ctx.err(cutNotice(cut))
+      list(ctx, items, json)
       return
     }
     case 'show': {

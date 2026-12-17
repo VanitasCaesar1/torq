@@ -353,7 +353,7 @@ torq inbox resolve <n> [--app <id>]
 
 Reads the console's inbox from the terminal, and changes an item's state. `torq inbox list` is the same as `torq inbox`.
 
-- `torq inbox`: the alerts, reminders and feedback reports, newest first, up to 100 in each state, with their number, where they are, their kind, state, the time they opened (UTC) and their title. Without `--state` it lists what the console's Open view shows: open and acknowledged items. `--state` keeps one state, or `all` lists every state. `--app` keeps one app's items; an item about the deployment itself has the app id `*`. `--json` prints the items as JSON.
+- `torq inbox`: the alerts, reminders and feedback reports, newest first, up to 5,000 in each state, with their number, where they are, their kind, state, the time they opened (UTC) and their title. Without `--state` it lists what the console's Open view shows: open and acknowledged items. `--state` keeps one state, or `all` lists every state. `--app` keeps one app's items; an item about the deployment itself has the app id `*`. `--json` prints the items as JSON. When a list holds more than 5,000, it prints a warning on stderr and lists the newest 5,000; a console server older than the cursor (`nextBefore`) lists the newest 100 and the warning says to run `torq deploy`.
 - `ack <n>`: acknowledges an item. A check that still finds the condition leaves it quiet for 24 hours, then reopens it.
 - `resolve <n>`: resolves an item, with the same 24 hours of quiet.
 
@@ -372,7 +372,7 @@ torq feedback erase --install <id> [--app <id>]
 
 Reads what app users sent, through the console. A report's number counts up per app. The app is the `appId` in `torq.json`, and `--app` names another.
 
-- `list`: the reports, newest first, up to 100, with their state, day and first line. `--state` keeps one state. `--json` prints the answer as JSON.
+- `list`: the reports, newest first, up to 5,000 (a warning on stderr says when more were left out), with their state, day and first line. `--state` keeps one state. `--json` prints the answer as JSON.
 - `show <n>`: the message, the install and device fields, the tags and the thread. `--json` prints it as JSON.
 - `export <n>`: the report, its thread and its tags as JSON, and the address of its screenshot. For an app user who asks what you hold about them. It needs the owner's session or the admin token.
 - `erase --install <id>`: deletes every report that install sent to the app, with their threads, tags and screenshots, and says how many. It can not be undone, and it needs the owner's session or the admin token. An install with thousands of reports takes a few requests, which the command repeats for you.
