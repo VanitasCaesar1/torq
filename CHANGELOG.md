@@ -9,6 +9,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 ### Fixed
 
 - Server: with more than 100 enabled releases, the checks no longer resolve the open alerts of the releases they leave out. An alert on a release past the cap, or a `regression` alert whose previous release is past it, now stays as it is instead of counting clean runs until it resolves itself (#222)
+- CLI: `torq symbolicate --release` and `torq insights` refuse a stored source map that unpacks past 256 MiB, as the console does, instead of inflating it whole in memory (#223)
 
 ## 0.5.0 - 2026-12-18
 

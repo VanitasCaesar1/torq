@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from '
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { realCliDeps, runCli } from '../src/cli'
+import { parseMapBytes } from '../src/commands/symbolicate'
+import { CliError } from '../src/errors'
 import { writeTorqConfig } from '../src/config'
 import { makeApp, makeContext } from './helpers'
 
@@ -224,5 +226,15 @@ describe('torq symbolicate', () => {
     const result = await torq(['symbolicate', '--map', 'bad.map', '1'])
     expect(result.code).toBe(1)
     expect(result.err).toContain('not a version 3 source map')
+  })
+
+  test('a map that unpacks past the limit is refused before it is inflated whole', () => {
+    // 2 MiB of zeros gzips to about 2 KiB: the same shape as a gzip bomb, at a size a test can afford.
+    const bomb = new Uint8Array(Bun.gzipSync(new Uint8Array(2 * 1024 * 1024)))
+    expect(() => parseMapBytes(bomb, 'the stored source map', 1024 * 1024)).toThrow(
+      new CliError('the stored source map unpacks to more than 1 MiB'),
+    )
+    // A real map under the limit still parses.
+    expect(parseMapBytes(new Uint8Array(gzip), 'cart.map.gz').map.version).toBe(3)
   })
 })
