@@ -69,9 +69,13 @@ export const LEASE_SQL = `INSERT INTO lease (name, holder, expires_at) VALUES ('
   ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at
   WHERE lease.expires_at < ?`
 
-/** The apps that have binaries with signed answers, each with the key id its statement names, or null with no statement. */
-export const SIGNED_APPS_SQL = `SELECT b.app_id, s.key_id FROM (SELECT DISTINCT app_id FROM binaries WHERE signed_answers = 1) b
-  LEFT JOIN server_statements s ON s.app_id = b.app_id`
+/**
+ * The apps that have binaries with signed answers and at least one release, each with the key id its statement names,
+ * or null with no statement. A launch needs no login, so a `binaries` row proves nothing about an app: one made up by a
+ * stranger would open an alert that nothing clears. A release is written only by someone with the admin token.
+ */
+export const SIGNED_APPS_SQL = `SELECT b.app_id, s.key_id FROM (SELECT DISTINCT app_id FROM binaries WHERE signed_answers = 1
+  AND app_id IN (SELECT app_id FROM releases)) b LEFT JOIN server_statements s ON s.app_id = b.app_id`
 
 /** The newest enabled releases. One more than the cap is read, to know whether older ones were left out. */
 export const LIVE_SQL = `SELECT r.seq, r.id, r.app_id, r.platform, r.channel, r.framework_id, r.enabled, r.paused,

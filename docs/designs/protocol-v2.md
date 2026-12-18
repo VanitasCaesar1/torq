@@ -449,7 +449,8 @@ Amended by [binary-registration.md](binary-registration.md): "Which binaries use
 *   **The `server_keys` check.** A new check kind, defined in `CHECK_KINDS` and `CHECK_DEFAULTS` and on by default.
     *   **Where it runs.** On Cloudflare it reads the device Worker's health through the existing service binding. On
         Docker, which has no binding, it calls the shared health function in-process.
-    *   **When it alerts.** For each app with `signed_answers` binaries, it raises an alert when either is true:
+    *   **When it alerts.** For each app with `signed_answers` binaries and at least one release (a launch needs no
+        login, so a binary row alone could be made up by anyone, and the alert would page on-call), it raises an alert when either is true:
         *   the app has no statement;
         *   the app's statement names a key the server does not hold, or holds only in a slot that does not parse.
     *   **The finding.** Its fingerprint is `server_keys:<appId>`, and its release, platform and channel are null. It

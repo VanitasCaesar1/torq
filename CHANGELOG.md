@@ -6,13 +6,17 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Fixed
+
+- Server: forged launch events no longer stop the checks. The stats read ends today and folds every failure reason but `incompatible` into one bucket, so a release costs at most 4 rows whatever devices send, and future-dated or many-reason rows can no longer end every run in `stats_truncated` (#241)
+- Server: the `server_keys` check looks only at apps that have a release, so an anonymous launch with a made-up app id can no longer open an alert that pages on-call and never clears (#242)
+
 ## 0.5.1 - 2026-12-18
 
 Fixes from an audit of 0.5.0. `torq publish` refuses to store again the bytes of a stopped release that devices failed. `torq keys certify` and `torq deploy` keep signing server statements with the key store builds trust. `torq rollback`, `torq inbox` and `torq feedback list` no longer stop at 100 entries. The checks, the console and launches read fewer database rows or make fewer round trips, and the Docker image runs Bun 1.4.5. The server needs `torq deploy`, which applies migration `0020`.
 
 ### Fixed
 
-- Server: forged launch events no longer stop the checks. The stats read ends today and folds every failure reason but `incompatible` into one bucket, so a release costs at most 4 rows whatever devices send, and future-dated or many-reason rows can no longer end every run in `stats_truncated` (#241)
 - Server: with more than 100 enabled releases, the checks no longer resolve the open alerts of the releases they leave out. An alert on a release past the cap, or a `regression` alert whose previous release is past it, now stays as it is instead of counting clean runs until it resolves itself (#222)
 - CLI: `torq symbolicate --release` and `torq insights` refuse a stored source map that unpacks past 256 MiB, as the console does, instead of inflating it whole in memory (#223)
 - Server: the console's source map route answers a matching `If-None-Match` with 304, so a release page reload no longer downloads the whole map (up to 25 MiB) again (#224)
