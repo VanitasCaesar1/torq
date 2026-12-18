@@ -37,6 +37,7 @@ export const copy = {
     inbox: 'Inbox',
     feedback: 'Feedback',
     announcements: 'Announcements',
+    notifications: 'Notifications',
     settings: 'Settings',
     main: 'Main',
     menu: 'Menu',
@@ -122,6 +123,14 @@ export const copy = {
       emailSettings: 'the email sender',
       announcements: 'the announcements',
       announcement: 'this announcement',
+      workflows: 'the workflows',
+      workflow: 'this workflow',
+      messages: 'the messages',
+      message: 'this message',
+      installs: 'the installs',
+      credentials: 'the credentials',
+      userKeys: 'the user keys',
+      webhooks: 'the webhooks',
       errorGroups: 'the errors',
       ramp: 'the ramp',
     },
@@ -583,7 +592,7 @@ export const copy = {
       roles: {
         viewer: { name: 'Viewer', line: 'Can read everything.' },
         releaser: { name: 'Releaser', line: 'Can publish, raise, pause, stop and roll back.' },
-        // Not offered yet: notifications are not released, so the form lists only viewer and releaser.
+        // Offered only on a deployment that runs notifications.
         notifier: { name: 'Notifier', line: 'Can send notifications and nothing else.' },
       },
       confirm: 'Create token',

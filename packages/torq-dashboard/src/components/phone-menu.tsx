@@ -13,7 +13,7 @@ import { setPref, useThemePref, type ThemePref } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import type { Member } from './account-menu'
 
-export type NavId = 'projects' | 'inbox' | 'feedback' | 'announcements' | 'settings'
+export type NavId = 'projects' | 'inbox' | 'feedback' | 'announcements' | 'notifications' | 'settings'
 
 const row =
   't-button-touch relative flex h-12 items-center justify-between px-4 text-muted-foreground hover:no-underline'
@@ -21,7 +21,7 @@ const row =
 /**
  * Under 640 px the top bar folds into a menu: a full-height sheet from the right, `min(320px, 100vw - 56px)` wide, with
  * 48 px rows. The header (56 px) has the member's Initials, name and role, and a 44 × 44 close button. Rows: Projects,
- * Inbox (with its count), Feedback, Announcements, Settings. The current page is foreground with a 2 px accent line on
+ * Inbox (with its count), Feedback, Announcements, Notifications (only where notifications are on), Settings. The current page is foreground with a 2 px accent line on
  * its left edge. Then a Theme row, then Passkeys, Tokens and Sign out. The foot shows the console's host in mono.
  * Focus moves to the close button. Escape, the scrim, the close button and choosing a row close it. It has no drag.
  */

@@ -26,7 +26,7 @@ bun run --cwd packages/torq-dashboard test:e2e  # WebKit screenshots and axe on 
 | --- | --- |
 | `src/styles/tokens.css` | The only file with colour, duration and curve literals, in light and dark, and the keyframes. |
 | `src/motion.generated.ts` | The tokens JavaScript reads, generated from `tokens.css` by `scripts/tokens-ts.ts`. Don't edit it. |
-| `src/copy.ts` | Every string on screen. |
+| `src/copy.ts` | Every string on screen, except the notification pages': those are in `src/copy-notifications.ts`, so the first screen of other routes does not carry them. |
 | `src/components/ui/` | shadcn/ui components, copied and restyled. Only the ones the design lists. |
 | `src/components/` | The console's own components: Panel, StateBadge, Tile, CommandChip, the top bar and the rest. |
 | `src/components/logo.tsx` | The real wordmark, generated from the docs site's by `scripts/logo.ts`. Never redraw it. |

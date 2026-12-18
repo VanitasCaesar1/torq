@@ -50,17 +50,25 @@ export class ApiError extends Error {
 export async function api<T>(
   path: string,
   /** `keepalive`: the request still goes out if the page closes while it is on its way (a deferred revoke). */
-  init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; keepalive?: boolean } = {},
+  init: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+    body?: unknown
+    keepalive?: boolean
+    /** Extra request headers, such as a notification trigger's `Idempotency-Key`. */
+    headers?: Record<string, string>
+  } = {},
 ): Promise<T> {
   let response: Response
   try {
     response = await fetch(path, {
       method: init.method ?? 'GET',
       credentials: 'same-origin',
-      headers:
-        init.method === undefined || init.method === 'GET'
+      headers: {
+        ...init.headers,
+        ...(init.method === undefined || init.method === 'GET'
           ? { accept: 'application/json' }
-          : { 'content-type': 'application/json', 'x-torq': '1' },
+          : { 'content-type': 'application/json', 'x-torq': '1' }),
+      },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       keepalive: init.keepalive,
     })
@@ -115,7 +123,7 @@ export const queryClient = new QueryClient({
   },
 })
 
-const qs = (params: Record<string, string | number | undefined>) =>
+export const qs = (params: Record<string, string | number | undefined>) =>
   Object.entries(params)
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
@@ -149,6 +157,8 @@ export const keys = {
   invites: ['invites'] as const,
   passkeys: ['passkeys'] as const,
   targets: ['alert-targets'] as const,
+  /** Everything the notification pages read for one app, so one invalidation refreshes a tab. */
+  notify: (appId: string | undefined) => ['notify', appId ?? ''] as const,
 }
 
 export const meQuery = () => ({ queryKey: keys.me, queryFn: () => api<MeResponse>('/v1/dash/me') })

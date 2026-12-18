@@ -5,7 +5,7 @@ description: "Send push notifications to your app's users from your own Torq ser
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
 
-Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences, preferences, the notification inbox and its live updates, webhooks, the message log, retention and erasure.
+Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences, preferences, the notification inbox and its live updates, webhooks, the message log, retention and erasure, and the console's Notifications pages.
 
 ## What you need
 
@@ -23,7 +23,7 @@ Keep a copy of `.torq/docker/.env` somewhere safe. If the key is lost or changed
 
 ## Provider credentials
 
-Credentials are per app. Torq seals each one with AES-256-GCM before it is stored. No command and no console page shows a key again. The list shows a fingerprint, which is the first 8 bytes of the SHA-256 of the key text, so you can tell two keys apart.
+Credentials are per app. Torq seals each one with AES-256-GCM before it is stored. No command and no console page shows a key again, and the console's Settings tab holds the same list. The list shows a fingerprint, which is the first 8 bytes of the SHA-256 of the key text, so you can tell two keys apart.
 
 ```sh
 torq notify credentials apns --key AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG --team-id TEAM123456 --bundle-id com.example.shop
@@ -72,7 +72,7 @@ A retired key's tokens are refused at once.
 
 A `notifier` is a service token for your backend. It can do the notification actions and nothing else. It cannot read releases, publish, roll back or revoke tokens. The `releaser` role gets none of the notification actions, so a CI token that publishes updates cannot send a push.
 
-The console's token form will offer it once notifications are released. Until then an owner makes one with `POST /v1/dash/tokens` and `{ "kind": "svc", "label": "backend", "role": "notifier" }`. A server that does not run notifications refuses with `400 notifications_off`.
+The console's token form offers it on a server that has released notifications. Until then an owner makes one with `POST /v1/dash/tokens` and `{ "kind": "svc", "label": "backend", "role": "notifier" }`. A server that does not run notifications refuses with `400 notifications_off`.
 
 A `notifier` token is stored as a `viewer` with an extra marker. Revoke `notifier` tokens before you downgrade Torq. Older code would read them as viewers.
 
@@ -304,7 +304,7 @@ torq notify webhooks test <id>
 torq notify webhooks remove <id>
 ```
 
-`add` prints the signing secret once. Keep it: no command, route or console page shows it again. A webhook needs an owner or the admin token. An app has at most 10. `list` shows the host of each URL and its last error, never the path, which may carry a token.
+`add` prints the signing secret once, and the console's Add webhook shows it once. Keep it: no command, route or console page shows it again. A webhook needs an owner or the admin token. An app has at most 10. `list` shows the host of each URL and its last error, never the path, which may carry a token.
 
 The URL must be `https` and public, as an alert webhook's must be. The server sends through its guarded fetch: a private address is refused when you add the webhook and again when the server resolves the host, and a redirect is not followed (it counts as a failure).
 
@@ -399,6 +399,26 @@ What erasure does not reach:
 - Any backup you made yourself.
 - The text your own backend sent. A trigger's `data`, a message's title and body, and a schedule's `data` are your payload, and Torq does not search them. Do not put user ids in a trigger's `data` or in an activity's data; it is deleted with the trigger after 30 days.
 - Push payloads that Apple and Google already have, and events that your own URLs received.
+
+## The console
+
+A server that runs notifications and has released them adds a Notifications link to the console's top bar, after Announcements. Until then the link is not shown and `/notifications` is not found. The pages read one app. The project switcher chooses it, and the choice is in the address as `?appId=`, so a link keeps it. Every tab is its own address, and the filters of a list are in it too.
+
+| Tab | What it shows | Who can use it |
+| --- | --- | --- |
+| Workflows | Each workflow with its version, whether it is on, and its category. A workflow opens its versions, with the definition of each. | Everyone who can read the console. |
+| Messages | The message log as a table, filtered by workflow, status and recipient, 50 to a page with `Load more`. A message opens its facts and the delivery to each install. | Everyone who can read the console. |
+| Installs | The installs of the app, searched by user or by install id. | Everyone can read. An owner can erase an install or a user. |
+| Send | Trigger a workflow for a list of recipients or for an audience. | Releasers and owners. |
+| Settings | Credentials, user keys and webhooks. | Owners. |
+
+Workflows change from your project folder with `torq notify workflows push`, `activate` and `deactivate`. The console only shows them, so a page in the browser can't switch off the workflow that your backend is sending.
+
+**Send** asks first, always. `Send…` opens a dialog that says how many recipients get the push now, and it sends nothing until you confirm. For an audience, the page asks the server how many recipients and installs the filters reach, as you change them, and the dialog repeats that count. Over 1,000 recipients the dialog says so, and the button reads `Send to <count>`. The request carries that count as `confirm`, so a larger audience than the one you saw is refused. A list takes up to 1,000 recipients: one per line, a user id, or `i:` and an install id. The data is a JSON object of at most 32 KB. The preview shows the first steps as the server renders them for the workflow's sample and your data, for plain `{{ name }}` values. A template that uses a tag, a filter or an object shows "renders on the server" instead, because the console does not run the template engine. After an audience send, the page asks until the server has found the recipients, then says how many.
+
+**Settings** shows each credential with its fingerprint and its breaker: closed (pushes go out) or refused (the provider rejected the key, and pushes stop until you upload a new one). Uploading a key asks for the file or its pasted text, and the page shows the new fingerprint. The key itself is not kept in the page after the request. User keys are listed with their state, and a key is retired after a confirmation. A webhook's secret is shown once, when it is made; the list shows the host of each URL, its events and its last error. `Send test` posts a test event to one and says what it answered.
+
+**Erase** is on the Installs tab for owners. It names what goes, says it can't be undone, and has Cancel as its first focus.
 
 ## What the database holds
 
