@@ -651,13 +651,16 @@ describe('server_keys', () => {
           previousServerKeySlot: previous === null ? null : 'B',
         }),
     }) as unknown as Fetcher
-  const signedBinary = (app: string, signed = 1) =>
-    env.DB.prepare(
+  /** A binary row, and by default a release for the app: the check looks only at apps that have one. */
+  const signedBinary = async (app: string, signed = 1, released = true) => {
+    await env.DB.prepare(
       `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers)
        VALUES (?, 'ios', ?, '1.0.0', '2026-12-01T00:00:00.000Z', 0, ?)`,
     )
       .bind(app, FRAMEWORK, signed)
       .run()
+    if (released) await release({ appId: app })
+  }
   const statement = (app: string, keyId: string) =>
     env.DB.prepare(
       "INSERT INTO server_statements (app_id, seq, key_id, statement, signature, uploaded_at) VALUES (?, 1, ?, 's', 'g', 'now')",
@@ -672,6 +675,18 @@ describe('server_keys', () => {
     const result = await run(new Date(), {}, { DEVICE: healthOf(null) })
     expect(result).toMatchObject({ ok: true, opened: 0 })
     expect(await itemsOf(app)).toEqual([])
+  })
+
+  it('raises nothing for an app with signed binaries and no release, so a forged launch opens no alert', async () => {
+    const forged = freshApp()
+    await signedBinary(forged, 1, false)
+    const result = await run(new Date(), {}, { DEVICE: healthOf('aaaaaaaa') })
+    expect(result).toMatchObject({ ok: true, opened: 0 })
+    expect(await itemsOf(forged)).toEqual([])
+    // The same app alerts once it has a release.
+    await release({ appId: forged })
+    await run(at(15), {}, { DEVICE: healthOf('aaaaaaaa') })
+    expect((await itemsOf(forged)).map((i) => i.kind)).toEqual(['server_keys'])
   })
 
   it('raises an alert for an app with signed binaries and no statement, naming the app and the fix', async () => {
