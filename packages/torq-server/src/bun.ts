@@ -30,6 +30,7 @@ import type { ConsoleEnv, DeviceEnv } from './env'
 import { createEngine, type Engine, type EngineHooks } from './notifications/engine'
 import { movingResponse } from './moving'
 import { handleNotify, createNotifyState, type NotifyOrigins, type NotifyState } from './notifications/routes'
+import { SOCKET_PATH, type SocketData, type SocketOptions } from './notifications/sockets'
 import { checkSecrets, createSecrets, parseSecretsKey } from './notifications/secrets'
 
 /** The checks run every 15 minutes, on the quarter hour, as the Worker's cron does. */
@@ -49,8 +50,11 @@ const PRODUCTION_NOTIFY = {
   oauthUrl: 'https://oauth2.googleapis.com/token',
 }
 
-/** `sensitiveHeaders` needs Bun 1.4.3: earlier releases also send a literal `nodejs.http2.sensitiveheaders` header. */
-const MIN_BUN_FOR_NOTIFICATIONS = [1, 4, 3] as const
+/**
+ * `sensitiveHeaders` needs Bun 1.4.3: earlier releases also send a literal `nodejs.http2.sensitiveheaders` header. The
+ * inbox's sockets need 1.4.4, which fixed `Bun.serve` WebSocket bugs (the close code on `stop(true)`, a leak on reload).
+ */
+const MIN_BUN_FOR_NOTIFICATIONS = [1, 4, 4] as const
 
 function bunIsOldForNotifications(version: string): boolean {
   const parts = version.split('.').map((part) => Number.parseInt(part, 10) || 0)
@@ -106,6 +110,8 @@ export interface ServerConfig {
     fetch?: typeof fetch
     /** Test-only seams of the engine: a crash before or after a commit, and a clock for the slice budget. */
     engine?: EngineHooks
+    /** The inbox sockets' idle timeout (120 s) and ping interval (30 s), which the tests shorten, and their clock. */
+    sockets?: SocketOptions
   }
   /** Launches per minute per IP; off when absent. */
   launchLimit?: number
@@ -264,7 +270,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   } else if (secretsKey) {
     try {
       const secrets = await createSecrets(secretsKey)
-      const { engine: hooks, ...overrides } = config.notify ?? {}
+      const { engine: hooks, sockets, ...overrides } = config.notify ?? {}
       const origins: NotifyOrigins = {
         ...PRODUCTION_NOTIFY,
         ...overrides,
@@ -272,7 +278,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
         apnsSandboxOrigin: overrides.apnsSandboxOrigin ?? overrides.apnsOrigin ?? PRODUCTION_NOTIFY.apnsSandboxOrigin,
         fetch: overrides.fetch ?? guarded,
       }
-      notify = createNotifyState({ db, secrets, origins, log: config.log })
+      notify = createNotifyState({ db, secrets, origins, log: config.log, sockets })
       engine = createEngine({ db, state: notify, hooks, timer: config.timer, log: config.log })
       if ((await checkSecrets(db, secrets, new Date())) === 'mismatch') {
         // The key changed. Notifications stay on; credentials sealed under the old key must be uploaded again.
@@ -380,13 +386,21 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   }
   if (config.timer) schedule()
 
-  const server = Bun.serve({
+  const server = Bun.serve<SocketData>({
     port: config.port,
     maxRequestBodySize: MAX_BODY_BYTES,
     idleTimeout: 30,
-    fetch: (request, bunServer) => handle(request, bunServer.requestIP(request)?.address ?? null),
+    // The inbox socket is answered here, before `handle()` rebuilds the request: `server.upgrade` needs the original.
+    // A moving server leaves it to `handle()`, which refuses it as it refuses every notification route.
+    fetch: (request, bunServer) =>
+      notify && !config.moving && new URL(request.url).pathname === SOCKET_PATH
+        ? notify.sockets.upgrade(request, bunServer)
+        : handle(request, bunServer.requestIP(request)?.address ?? null),
+    // With notifications off nothing upgrades, so the handlers are never used.
+    websocket: notify?.sockets.handlers ?? { message() {} },
     error: () => Response.json({ error: 'internal', message: 'internal error' }, { status: 500 }),
   })
+  notify?.sockets.attach(server)
   config.log(
     `torq ${__TORQ_VERSION__} (schema ${migrated.schema}) is listening on port ${server.port} for ${config.publicUrl}`,
   )
@@ -414,6 +428,8 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
         // Without `true`, Bun stops listening and lets in-flight requests finish: a device downloading a bundle gets all
         // of it, and a publish does not lose its upload. Whatever is still open after the grace is closed.
         const closed = server.stop()
+        // Open sockets do not end with `stop()`. They close now, before the grace, and the database closes after.
+        notify?.sockets.closeAll()
         const grace = setTimeout(() => void server.stop(true), graceMs)
         try {
           await closed

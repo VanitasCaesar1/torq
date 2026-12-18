@@ -8,6 +8,7 @@ import { generateKeyPair, signManifest } from 'torq-protocol'
 import { start, type RunningServer, type ServerConfig } from '../../src/bun'
 import { sha256Url, toBase64Url } from '../../src/encoding'
 import type { EngineHooks } from '../../src/notifications/engine'
+import type { SocketOptions } from '../../src/notifications/sockets'
 import { ASSETS, MIGRATIONS, cleanup, tempDir } from '../helpers'
 import { createFakeApns, type FakeApns } from './fake-apns'
 import { createFakeFcm, type FakeFcm } from './fake-fcm'
@@ -307,6 +308,7 @@ export async function startPush(
     secretsKey?: string
     timer?: boolean
     apns?: Parameters<typeof createFakeApns>[0]
+    sockets?: SocketOptions
   } = {},
 ): Promise<Pushing> {
   const apns = await createFakeApns(options.apns)
@@ -324,6 +326,7 @@ export async function startPush(
       ca: FIXTURE_CERT,
       fetch,
       engine: options.engine,
+      sockets: options.sockets,
     },
   })
   await seedApp(started.server)
@@ -478,4 +481,136 @@ export const logOf = (run: { log: string | null }): { step: number; outcome: str
 /** One slice that moves runs and a second that settles the sends. */
 export async function settle(engine: Pushing['engine'], now: Date = new Date(), times = 2): Promise<void> {
   for (let n = 0; n < times; n++) await engine.slice(now)
+}
+
+// ---- The inbox ---------------------------------------------------------------------------------------------------
+
+export interface Device {
+  installId: string
+  secret: string
+}
+
+/** The headers a device call carries: the install secret, and the user token when the install is signed in. */
+export const deviceHeaders = (install: Pick<Device, 'secret'>, token?: string): Record<string, string> => ({
+  'x-torq-install-secret': install.secret,
+  ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+})
+
+export interface InboxAnswer {
+  items: {
+    id: string
+    workflow: string | null
+    title: string | null
+    body: string | null
+    seenAt: string | null
+    readAt: string | null
+    archivedAt: string | null
+    interactedAt: string | null
+    createdAt: string
+  }[]
+  unread: number
+  unseen: number
+  next: string | null
+}
+
+/** `GET /v1/notify/inbox`. */
+export const readInbox = (server: RunningServer, device: Device, token?: string, query = ''): Promise<Response> =>
+  send(server, `/v1/notify/inbox?appId=${APP}&installId=${device.installId}${query}`, {
+    headers: deviceHeaders(device, token),
+  })
+
+/** The inbox's answer, failing the test on anything but 200. */
+export async function inboxOf(server: RunningServer, device: Device, token?: string, query = ''): Promise<InboxAnswer> {
+  const answer = await readInbox(server, device, token, query)
+  if (answer.status !== 200) throw new Error(`the inbox answered ${answer.status}`)
+  return (await answer.json()) as InboxAnswer
+}
+
+/** `POST /v1/notify/inbox/status`. */
+export const changeInbox = (
+  server: RunningServer,
+  device: Device,
+  body: Record<string, unknown>,
+  token?: string,
+): Promise<Response> =>
+  send(server, '/v1/notify/inbox/status', {
+    method: 'POST',
+    headers: deviceHeaders(device, token),
+    body: { appId: APP, installId: device.installId, ...body },
+  })
+
+/** `POST /v1/notify/inbox/ticket`. */
+export const askTicket = (server: RunningServer, device: Device, token?: string): Promise<Response> =>
+  send(server, '/v1/notify/inbox/ticket', {
+    method: 'POST',
+    headers: deviceHeaders(device, token),
+    body: { appId: APP, installId: device.installId },
+  })
+
+/** A ticket, failing the test when the server refuses one. */
+export async function ticketFor(server: RunningServer, device: Device, token?: string): Promise<string> {
+  const answer = await askTicket(server, device, token)
+  if (answer.status !== 200) throw new Error(`the ticket answered ${answer.status}`)
+  return ((await answer.json()) as { ticket: string }).ticket
+}
+
+export const socketUrl = (server: RunningServer, ticket: string): string =>
+  `ws://127.0.0.1:${server.port}/v1/notify/inbox/socket?ticket=${encodeURIComponent(ticket)}`
+
+/** A WebSocket to the test server that keeps every frame it gets. */
+export interface TestSocket {
+  ws: WebSocket
+  frames: Record<string, unknown>[]
+  /** The first frame of this type not taken yet, or a failure after `ms`. */
+  next(type: string, ms?: number): Promise<Record<string, unknown>>
+  /** Resolves with the close code. */
+  closed: Promise<number>
+}
+
+/** Opens a socket with a ticket; rejects when the server refuses the upgrade. */
+export function openSocket(server: RunningServer, ticket: string): Promise<TestSocket> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(socketUrl(server, ticket))
+    const frames: Record<string, unknown>[] = []
+    const waiting: (() => void)[] = []
+    const closed = new Promise<number>((done) => ws.addEventListener('close', (event) => done(event.code)))
+    ws.addEventListener('message', (event) => {
+      frames.push(JSON.parse(String(event.data)) as Record<string, unknown>)
+      for (const wake of waiting.splice(0)) wake()
+    })
+    ws.addEventListener('error', () => reject(new Error('the socket did not open')))
+    ws.addEventListener('open', () => {
+      cleanup(() => ws.close())
+      resolve({
+        ws,
+        frames,
+        closed,
+        async next(type, ms = 2000) {
+          const deadline = Date.now() + ms
+          for (;;) {
+            const found = frames.findIndex((frame) => frame.type === type)
+            if (found >= 0) return frames.splice(found, 1)[0] as Record<string, unknown>
+            const left = deadline - Date.now()
+            if (left <= 0) throw new Error(`no ${type} frame within ${ms} ms`)
+            await new Promise<void>((wake) => {
+              waiting.push(wake)
+              setTimeout(wake, left)
+            })
+          }
+        },
+      })
+    })
+  })
+}
+
+/** What the server answers to an upgrade request, with the headers a WebSocket client sends. */
+export function rawUpgrade(server: RunningServer, ticket: string): Promise<Response> {
+  return fetch(socketUrl(server, ticket).replace('ws://', 'http://'), {
+    headers: {
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-version': '13',
+      'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+    },
+  })
 }
