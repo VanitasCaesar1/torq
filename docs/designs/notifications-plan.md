@@ -128,6 +128,12 @@ The change (branch `nitro-ui/ota-provider`, one PR, amending torq.md's "iOS load
     #961). A short spike before P4 answers whether Torq's framework id and bytecode build still hold.
 *   Can be written against NitroUI's `main` now, and merged when NitroUI publishes the release. NitroUI images through
     `OTAAssetRegistry` are a separate change to update-assets.md, not part of P4.
+*   **Decided 2026-12-18 (the owner took the recommended defaults).** In the CLI change that widens
+    `resolveNitroUI`'s range: `torq doctor` and `torq publish` refuse an app built with NitroUI's `ota.enabled`,
+    whose full-surface framework split gives a framework id Torq's split does not produce; `torq doctor` warns when
+    the app depends on `nitro-ota`, whose iOS module sets the provider when the runtime starts and replaces Torq's; and Torq's split passes the app's
+    bundler plugins and env file as NitroUI's `bundleApp.ts` does. Forwarding NitroUI's native
+    `reportUncaughtError` to the server would need a new event in the protocol, and is left for later.
 
 ## 4. Spikes (not merged)
 
