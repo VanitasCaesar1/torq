@@ -60,14 +60,21 @@ export async function runDockerDeploy(
   const adminToken = admin.value
   // The session secret is made once. A redeploy keeps it, because a new one would end every member's session.
   const authSecret = previous.get('TORQ_AUTH_SECRET') || randomBytes(32).toString('base64url')
+  // The secrets key is made once, too: a new one would leave every stored notification credential unreadable.
+  const heldSecretsKey = previous.get('TORQ_SECRETS_KEY')
+  const secretsKey = heldSecretsKey || randomBytes(32).toString('base64url')
   const keys = await serverKeysFor(ctx, root, origin, previous)
 
   await Bun.write(join(dir, 'compose.yaml'), composeYaml())
   await Bun.write(join(dir, 'Caddyfile'), caddyfile())
   // Bun.write ignores `mode`, so node:fs writes the file owner-only, and chmod covers a file that already existed.
-  await writeFile(envPath, envFile({ version, domain, publicUrl: origin, adminToken, authSecret, ...keys, previous }), {
-    mode: 0o600,
-  })
+  await writeFile(
+    envPath,
+    envFile({ version, domain, publicUrl: origin, adminToken, authSecret, secretsKey, ...keys, previous }),
+    {
+      mode: 0o600,
+    },
+  )
   await chmod(envPath, 0o600)
   // The token file is written only now: a deploy that stopped above has changed no file, so `.env` and
   // `.torq/admin-token` never hold different tokens.
@@ -82,6 +89,9 @@ export async function runDockerDeploy(
   await writeTorqConfig(root, updated)
 
   const publicKeys = await readPublicKeys(root)
+  if (!heldSecretsKey) {
+    ctx.out('Created TORQ_SECRETS_KEY in .torq/docker/.env. It is reserved for a feature that is not released yet.')
+  }
   ctx.out(`Wrote ${DOCKER_DIR}/compose.yaml, Caddyfile and .env (server image version ${version}).`)
   await refreshPublicKeys(ctx, root, updated, publicKeys)
   if (rotate) {

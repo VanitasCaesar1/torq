@@ -28,6 +28,8 @@ interface TokenRow {
   hash: string
   kind: TokenKind
   token_role: 'viewer' | 'releaser' | null
+  /** Set when the token is listed in `notifier_tokens`: it then acts as `notifier`, whatever its role says. */
+  notifier: string | null
   last_used_at: string | null
   /** The owner of a personal token's current role; null when the token has no member or the member is gone. */
   member_role: 'viewer' | 'releaser' | 'owner' | null
@@ -53,8 +55,10 @@ export async function authenticateToken(
   if (!kind) return null
   const hash = await sha256Url(bearer)
   const row = await env.DB.prepare(
-    `SELECT t.id, t.hash, t.kind, t.role AS token_role, t.last_used_at, t.user_id, m.role AS member_role
-     FROM tokens t LEFT JOIN members m ON m.user_id = t.user_id WHERE t.hash = ? AND t.revoked_at IS NULL`,
+    `SELECT t.id, t.hash, t.kind, t.role AS token_role, t.last_used_at, t.user_id, m.role AS member_role,
+       n.token_id AS notifier
+     FROM tokens t LEFT JOIN members m ON m.user_id = t.user_id LEFT JOIN notifier_tokens n ON n.token_id = t.id
+     WHERE t.hash = ? AND t.revoked_at IS NULL`,
   )
     .bind(hash)
     .first<TokenRow>()
@@ -67,7 +71,7 @@ export async function authenticateToken(
     principal = { kind: 'personal', tokenId: row.id, userId: row.user_id, role: row.member_role }
   } else {
     if (!row.token_role) return null
-    principal = { kind: 'service', tokenId: row.id, role: row.token_role }
+    principal = { kind: 'service', tokenId: row.id, role: row.notifier ? 'notifier' : row.token_role }
   }
 
   const staleBefore = new Date(now.getTime() - LAST_USED_EVERY_MS).toISOString()

@@ -176,6 +176,26 @@ test('a second deploy keeps the session secret, the Resend key and settings adde
   expect(statSync(envPath).mode & 0o777).toBe(0o600)
 })
 
+test('deploy writes a 43-character TORQ_SECRETS_KEY once, keeps it on every later deploy, and never prints it', async () => {
+  const { root, ctx, lines } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const first = (await envOf(root)).get('TORQ_SECRETS_KEY') as string
+  expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  // 32 random bytes: it decodes to 32 bytes.
+  expect(Buffer.from(first, 'base64url')).toHaveLength(32)
+  expect(lines.some((line) => line.includes('Created TORQ_SECRETS_KEY'))).toBe(true)
+  expect(lines.join('\n')).not.toContain(first)
+
+  lines.length = 0
+  await runDockerDeploy(ctx, {}, '0.2.0')
+  expect((await envOf(root)).get('TORQ_SECRETS_KEY')).toBe(first)
+  expect(lines.some((line) => line.includes('Created TORQ_SECRETS_KEY'))).toBe(false)
+
+  // Even a rotated admin token and a rewritten .env around it leave the key as it was.
+  await runDockerDeploy(ctx, { rotateAdminToken: true }, '0.3.0')
+  expect((await envOf(root)).get('TORQ_SECRETS_KEY')).toBe(first)
+})
+
 test('a fresh checkout refuses to make a token while a Torq server answers at the address', async () => {
   const { root, ctx } = await dockerApp()
   ctx.fetch = torqAnswers

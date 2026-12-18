@@ -27,6 +27,13 @@ import type {
   ListExperimentsResponse,
   ListReleasesResponse,
   MeResponse,
+  NotifyAddKeyResponse,
+  NotifyCredentialsResponse,
+  NotifyInstallsResponse,
+  NotifyKeysResponse,
+  NotifyPutApnsCredentialRequest,
+  NotifyPutCredentialResponse,
+  NotifyPutFcmCredentialRequest,
   PatchReleaseRequest,
   Platform,
   PutRampRequest,
@@ -337,6 +344,69 @@ export class AnnouncementsApi {
   async end(id: string): Promise<DashAnnouncement> {
     const path = `/v1/dash/announcements/${encodeURIComponent(id)}/end`
     return (await this.call<AnnouncementResponse>(path, { method: 'POST' })).announcement
+  }
+}
+
+/**
+ * The notification routes (notifications.md, section 9), on the same server, under `/v1/notify/apps/<app>/`. They take
+ * a bearer token: the admin token, a personal token of an owner, or a `notifier` token where the route allows it.
+ */
+export class NotifyApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+    private readonly appId: string,
+  ) {}
+
+  private path(rest: string): string {
+    return `/v1/notify/apps/${encodeURIComponent(this.appId)}${rest}`
+  }
+
+  private json(method: string, body: unknown): RequestInit {
+    return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+  }
+
+  /** A request whose success answer has no body (204). */
+  private async none(path: string, init: RequestInit): Promise<void> {
+    const response = await send(this.console, this.token, this.doFetch, path, init)
+    if (!response.ok) throw failure(response, await response.text())
+  }
+
+  listCredentials(): Promise<NotifyCredentialsResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/credentials'))
+  }
+
+  putApns(request: NotifyPutApnsCredentialRequest): Promise<NotifyPutCredentialResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/credentials/apns'), this.json('PUT', request))
+  }
+
+  putFcm(request: NotifyPutFcmCredentialRequest): Promise<NotifyPutCredentialResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/credentials/fcm'), this.json('PUT', request))
+  }
+
+  removeCredential(provider: 'apns' | 'fcm'): Promise<void> {
+    return this.none(this.path(`/credentials/${provider}`), { method: 'DELETE' })
+  }
+
+  listKeys(): Promise<NotifyKeysResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/keys'))
+  }
+
+  addKey(publicKeyPem: string): Promise<NotifyAddKeyResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/keys'), this.json('POST', { publicKeyPem }))
+  }
+
+  retireKey(kid: string): Promise<void> {
+    return this.none(this.path(`/keys/${encodeURIComponent(kid)}/retire`), { method: 'POST' })
+  }
+
+  /** One page of installs. `next` is the cursor of the following page, or null. */
+  listInstalls(filter: { user?: string; install?: string; cursor?: string }): Promise<NotifyInstallsResponse> {
+    const params = new URLSearchParams()
+    for (const [name, value] of Object.entries(filter)) if (value !== undefined) params.set(name, value)
+    const query = params.size > 0 ? `?${params}` : ''
+    return callServer(this.console, this.token, this.doFetch, this.path(`/installs${query}`))
   }
 }
 

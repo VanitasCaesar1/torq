@@ -1,0 +1,104 @@
+---
+title: Notifications
+description: "Send push notifications to your app's users from your own Torq server. Not released yet."
+---
+
+{/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
+
+Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys and the `notifier` role. Sending comes in later changes.
+
+## What you need
+
+- A Torq server on Docker. Notifications do not run on Cloudflare. If your server is on Cloudflare, see [Self-hosting on Docker](/docs/self-hosting-docker).
+- A `TORQ_SECRETS_KEY` in the server's `.env`. `torq deploy` writes one the first time and keeps it after that.
+- The server image from a version that has notifications.
+
+Without a valid `TORQ_SECRETS_KEY`, the server runs as before. Every notification route answers `503 notifications_off`, and the server logs one line at start that says why. A valid key is 32 bytes in base64url (43 characters).
+
+## Back up `.env`
+
+`TORQ_SECRETS_KEY` seals your provider credentials. The database holds only the sealed copies. A copy of the database is useless without the key, and so is the key without the database.
+
+Keep a copy of `.torq/docker/.env` somewhere safe. If the key is lost or changed, the server still starts and notifications stay on, but the stored credentials can no longer be opened. `torq notify credentials list` shows them as `unreadable`. Upload them again to fix that.
+
+## Provider credentials
+
+Credentials are per app. Torq seals each one with AES-256-GCM before it is stored. No command and no console page shows a key again. The list shows a fingerprint, which is the first 8 bytes of the SHA-256 of the key text, so you can tell two keys apart.
+
+```sh
+torq notify credentials apns --key AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG --team-id TEAM123456 --bundle-id com.example.shop
+torq notify credentials fcm --service-account firebase-service-account.json
+torq notify credentials list
+torq notify credentials remove apns
+```
+
+- The APNs key is the `.p8` file from Apple. It must be a P-256 key.
+- `--environment sandbox|production|all` says where an APNs key works. The default is `all`, which is right for older keys. Apple now issues keys limited to one environment.
+- The FCM file is the service account JSON from Firebase. It must have `project_id`, `client_email` and an RSA `private_key`.
+- A bad upload answers `400 invalid_credential`. The answer never repeats what you sent.
+
+You need an owner, or the admin token, for these commands.
+
+## User keys
+
+Your backend proves who a user is by signing a short token for them. Torq checks the token with a public key you give it. The private half never reaches Torq.
+
+Make a key pair in your backend and upload the public half:
+
+```sh
+torq notify keys add user-key-public.pem
+```
+
+If you have no tool for it, let the CLI make a pair:
+
+```sh
+torq notify keys create
+```
+
+It writes the private half to `.torq/notify/<app>-user-key.pem` with mode `0600`, uploads the public half and prints the key id (`kid`). Keep the file out of git. `.torq/` is already ignored.
+
+A token is a compact ES256 JWT. The header is `{ "alg": "ES256", "kid": "<kid>" }`. The claims are `sub` (your user id), `aud` (the app id), `iat` and `exp`. A token may live at most 24 hours. Torq allows 30 seconds of clock difference.
+
+An app can have two live keys, so you can rotate without a gap. Add the new key, switch your backend to it, then retire the old one:
+
+```sh
+torq notify keys list
+torq notify keys retire <kid>
+```
+
+A retired key's tokens are refused at once.
+
+## The `notifier` role
+
+A `notifier` is a service token for your backend. It can do the notification actions and nothing else. It cannot read releases, publish, roll back or revoke tokens. The `releaser` role gets none of the notification actions, so a CI token that publishes updates cannot send a push.
+
+The console's token form will offer it once notifications are released. Until then an owner makes one with `POST /v1/dash/tokens` and `{ "kind": "svc", "label": "backend", "role": "notifier" }`. A server that does not run notifications refuses with `400 notifications_off`.
+
+A `notifier` token is stored as a `viewer` with an extra marker. Revoke `notifier` tokens before you downgrade Torq. Older code would read them as viewers.
+
+## Installs
+
+Each app install registers once and gets a random secret that only its hash is stored for. A reinstall registers again with a new install id, and the old record goes away.
+
+```sh
+torq notify installs --user ana
+torq notify installs --install <install id>
+```
+
+The list never shows device tokens or install secrets.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `torq notify credentials apns` | Store the APNs key for the app. |
+| `torq notify credentials fcm` | Store the FCM service account for the app. |
+| `torq notify credentials list` | List the credentials, with fingerprints and state. |
+| `torq notify credentials remove <apns\|fcm>` | Remove a credential. |
+| `torq notify keys create` | Make a user key pair and upload the public half. |
+| `torq notify keys add <pem>` | Upload a public key. |
+| `torq notify keys list` | List the user keys. |
+| `torq notify keys retire <kid>` | Retire a user key. |
+| `torq notify installs` | List the installs of the app, by user or by id. |
+
+Every command takes `--app <id>`. The default is the app in `torq.json`.

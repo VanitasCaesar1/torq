@@ -15,7 +15,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
 
-function withSecurityHeaders(response: Response): Response {
+export function withSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers)
   // A route that sets one of these itself keeps its value: a screenshot's `Content-Security-Policy: sandbox` is stricter.
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (!headers.has(name)) headers.set(name, value)

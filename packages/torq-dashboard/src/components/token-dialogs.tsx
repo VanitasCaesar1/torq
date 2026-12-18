@@ -16,7 +16,7 @@ import { motion } from '@/motion.generated'
 type Kind = DashToken['kind']
 type Role = NonNullable<DashToken['role']>
 
-/** A service token is never an owner's. */
+/** A service token is never an owner's. `notifier` joins the list when notifications are released. */
 const ROLES: readonly Role[] = ['viewer', 'releaser']
 
 export interface TokenLayerProps {

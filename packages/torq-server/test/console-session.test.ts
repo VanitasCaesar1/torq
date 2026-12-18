@@ -5,6 +5,7 @@ import { can, PERMISSIONS, type Action, type Principal } from '../src/permission
 import { authenticate } from '../src/session'
 import { sha256Url } from '../src/encoding'
 import { ADMIN_TOKEN, adminHeaders, browserCall, consoleCall, freshIp, ORIGIN, seedMember } from './console-helpers'
+import { seedToken } from './token-helpers'
 
 async function errorCode(response: Response): Promise<string> {
   return ((await response.json()) as { error: string }).error
@@ -355,7 +356,7 @@ describe('the permission table', () => {
     {
       session: ('viewer' | 'releaser' | 'owner')[]
       admin: boolean
-      service: ('viewer' | 'releaser')[]
+      service: ('viewer' | 'releaser' | 'notifier')[]
       sessionOnly: boolean
     }
   > = {
@@ -382,6 +383,17 @@ describe('the permission table', () => {
     'passkeys.own': { session: ['viewer', 'releaser', 'owner'], admin: false, service: [], sessionOnly: true },
     'owner.settings': { session: ['owner'], admin: false, service: [], sessionOnly: true },
     'owner.claim': { session: [], admin: true, service: [], sessionOnly: false },
+    // notifications.md, section 9. A `notifier` is on none of the rows above and only on some of these.
+    'notify.read': {
+      session: ['viewer', 'releaser', 'owner'],
+      admin: true,
+      service: ['viewer', 'releaser', 'notifier'],
+      sessionOnly: false,
+    },
+    'notify.send': { session: ['releaser', 'owner'], admin: true, service: ['notifier'], sessionOnly: false },
+    'notify.workflows': { session: ['releaser', 'owner'], admin: true, service: ['notifier'], sessionOnly: false },
+    'notify.users': { session: ['owner'], admin: true, service: ['notifier'], sessionOnly: false },
+    'notify.admin': { session: ['owner'], admin: true, service: [], sessionOnly: false },
   }
   const roles = ['viewer', 'releaser', 'owner'] as const
 
@@ -399,7 +411,7 @@ describe('the permission table', () => {
         const personal: Principal = { kind: 'personal', tokenId: 't', userId: 'u', role }
         expect(can(action, personal), `personal ${role}`).toBe(!want.sessionOnly && want.session.includes(role))
       }
-      for (const role of ['viewer', 'releaser'] as const) {
+      for (const role of ['viewer', 'releaser', 'notifier'] as const) {
         const service: Principal = { kind: 'service', tokenId: 't', role }
         expect(can(action, service), `service ${role}`).toBe(want.service.includes(role))
       }
@@ -409,6 +421,82 @@ describe('the permission table', () => {
   it('is named by every route', () => {
     expect(ROUTES.length).toBeGreaterThan(0)
     for (const route of ROUTES) expect(PERMISSIONS[route.action], String(route.pattern)).toBeDefined()
+  })
+})
+
+describe('the notifier role', () => {
+  /** A service token as `POST /v1/dash/tokens` leaves a notifier: a viewer row, listed in `notifier_tokens`. */
+  async function seedNotifier() {
+    const token = await seedToken('svc', 'viewer')
+    await env.DB.prepare('INSERT INTO notifier_tokens (token_id) VALUES (?)').bind(token.id).run()
+    return token
+  }
+
+  it('is refused read, release.act, release.upload and token.self, whatever its stored role says', async () => {
+    const notifier = await seedNotifier()
+    const call = (path: string, method: string) =>
+      consoleCall(path, {
+        method,
+        headers: { ...notifier.headers, 'content-type': 'application/json' },
+        body: method === 'GET' ? undefined : '{}',
+      })
+    expect((await call('/v1/dash/projects', 'GET')).status).toBe(403)
+    expect((await call('/v1/dash/rollback', 'POST')).status).toBe(403)
+    expect((await call('/v1/dash/assets/missing', 'POST')).status).toBe(403)
+    expect((await call('/v1/dash/tokens/self', 'DELETE')).status).toBe(403)
+    // The token itself is still valid: it is a viewer in every table the notifier is not named in.
+    const principal = await authenticate(
+      env,
+      new Request('https://console.test/v1/dash/me', { headers: notifier.headers }),
+    )
+    expect(principal?.principal).toMatchObject({ kind: 'service', role: 'notifier' })
+  })
+
+  it('is not granted to a releaser token: notify.send is the notifier’s alone', async () => {
+    const releaser = await seedToken('svc', 'releaser')
+    const principal = await authenticate(
+      env,
+      new Request('https://console.test/v1/dash/me', { headers: releaser.headers }),
+    )
+    expect(principal?.principal).toMatchObject({ kind: 'service', role: 'releaser' })
+    for (const action of ['notify.send', 'notify.workflows', 'notify.users', 'notify.admin'] as const) {
+      expect(can(action, principal?.principal as Principal), action).toBe(false)
+    }
+    expect(can('notify.read', principal?.principal as Principal)).toBe(true)
+  })
+
+  it('cannot be made on a server that does not run notifications', async () => {
+    const owner = await seedMember('owner')
+    const refused = await browserCall(
+      '/v1/dash/tokens',
+      { body: { kind: 'svc', label: 'backend', role: 'notifier' }, cookie: owner.cookie },
+      { NOTIFY_ENABLED: undefined },
+    )
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ error: 'notifications_off' })
+    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM tokens WHERE label = 'backend'").first<{ n: number }>()
+    expect(rows?.n).toBe(0)
+  })
+
+  it('is made as a viewer plus a notifier_tokens row when notifications run, and listed as notifier', async () => {
+    const owner = await seedMember('owner')
+    const made = await browserCall(
+      '/v1/dash/tokens',
+      { body: { kind: 'svc', label: 'backend-on', role: 'notifier' }, cookie: owner.cookie },
+      { NOTIFY_ENABLED: true },
+    )
+    expect(made.status).toBe(200)
+    const body = (await made.json()) as { id: string; role: string; token: string }
+    expect(body.role).toBe('notifier')
+    const stored = await env.DB.prepare(
+      'SELECT t.role, n.token_id FROM tokens t LEFT JOIN notifier_tokens n ON n.token_id = t.id WHERE t.id = ?',
+    )
+      .bind(body.id)
+      .first<{ role: string; token_id: string | null }>()
+    expect(stored).toEqual({ role: 'viewer', token_id: body.id })
+    const listed = await browserCall('/v1/dash/tokens', { method: 'GET', cookie: owner.cookie })
+    const tokens = ((await listed.json()) as { tokens: { id: string; role: string }[] }).tokens
+    expect(tokens.find((token) => token.id === body.id)?.role).toBe('notifier')
   })
 })
 

@@ -151,6 +151,8 @@ describe('GET /v1/dash/me', () => {
       version: 'test',
       schema: expect.any(Number),
       target: TARGET,
+      // Notifications are not released, so no server reports them.
+      features: { notifications: false },
     })
     expect(body.checks).toEqual({ lastOk: null, skipped: 0 })
     expect(body.thresholds).toEqual([

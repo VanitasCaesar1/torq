@@ -1,3 +1,4 @@
+import type { LaunchRequest } from 'torq-protocol'
 import type { KeyEnv } from './server-key'
 
 export interface Env {
@@ -23,6 +24,8 @@ export interface DeviceEnv extends Env, KeyEnv {
   REPLIES_LIMIT: RateLimit
   /** 20 launch requests with error frames per 60 seconds per IP (IPv6: per /64). Namespace 1005. */
   ERRORS_IP_LIMIT: RateLimit
+  /** Docker only: told of every launch that was answered 200, with no I/O. Absent on Cloudflare. */
+  NOTIFY_LAUNCH?: (launch: LaunchRequest) => void
 }
 
 /**
@@ -48,6 +51,8 @@ export interface ConsoleEnv extends Env, KeyEnv {
   RESEND_API_KEY?: string
   /** Docker only: the `fetch` that sends alerts, which refuses private addresses. On Cloudflare it is absent and the global `fetch` is used. */
   ALERT_FETCH?: typeof fetch
+  /** Docker only, and only when the server holds a valid `TORQ_SECRETS_KEY`: the server runs notifications. */
+  NOTIFY_ENABLED?: true
 }
 
 declare global {
