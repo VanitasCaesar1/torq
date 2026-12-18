@@ -424,6 +424,71 @@ Workflows change from your project folder with `torq notify workflows push`, `ac
 
 Per registered install: a device token, a hash of the install secret, the SDK version, locale and time zone, the updates that failed on it and, once identified, your user id. Per user: the properties your backend sends, preferences, inbox messages and message history. Erasure deletes these. Webhook events carry the recipient's id to your own URL.
 
+## In your app
+
+The device SDKs (`nitro-ui-torq` and `react-native-torq`) carry the app's half. It is not released yet. Run `torq notify setup` in your project and it prints the edits your project needs, for its framework, without changing a file.
+
+### Setting up
+
+**Expo.** Turn the plugin option on, then run `npx expo prebuild`:
+
+```json
+{ "plugins": [["react-native-torq", { "notifications": { "silent": false, "channels": ["alerts", "news"] } }]] }
+```
+
+`notifications: true` is the same with the defaults. The plugin adds the `aps-environment` entitlement, the AppDelegate forwarding, `torqNotifications=true` in `gradle.properties` and the Android channels (the first is the default). `silent` adds the `remote-notification` background mode, which a silent push needs on iOS. For Android, set `android.googleServicesFile` to your `google-services.json`. Turn the option off, or add `expo-notifications` or `@react-native-firebase/messaging`, and the next `npx expo prebuild` takes these edits out again: the AppDelegate blocks, `torqNotifications=true` and the Android channels. (It leaves the `aps-environment` entitlement and the background mode, which another library may use.)
+
+**NitroUI and bare React Native.** Make the edits `torq notify setup` prints: three forwarding calls and one registration call in `AppDelegate.swift`, the Push Notifications capability, `torqNotifications=true` in `android/gradle.properties`, the Google services plugin with your `google-services.json`, and, in NitroUI, the messaging service entry in the app's manifest (React Native's library manifest carries it). They are in the binary, so a release that adds them goes through the stores, not through `torq publish`. The printed `application(...)` methods are plain methods: `NitroUIAppDelegate` and React Native's template `AppDelegate` declare none of them, so they take no `override` and no `super` call. If your delegate subclasses one that has them, add both.
+
+**Silent pushes on NitroUI iOS** reach only builds with `nitro-ui-torq` 0.6.0 or later, the release that counts only launches that show a screen. A silent push can start the app with no screen, and an older build would count that as a launch and could fail a healthy update, so Torq skips silent pushes to older NitroUI iOS builds (`sdk_too_old`).
+
+Without `torqNotifications=true`, the Android build has no Firebase code at all, and the dex files hold nothing of it.
+
+### Another push library
+
+An app that already uses `expo-notifications` or `@react-native-firebase/messaging` keeps it. Torq then leaves the native side to that library and listens to nothing native. Say so at the top of your entry file, and hand Torq what the library sees:
+
+```ts
+Torq.notifications.configure({ native: 'external' })
+// when the library gets a token:
+await Torq.notifications.setDeviceToken(token) // an APNs token on iOS, the FCM token or a Firebase Installation ID on Android
+// when a person taps a notification:
+await Torq.notifications.opened(response)
+```
+
+Torq waits up to 5 seconds for `setDeviceToken` before it registers the install, so a registration never replaces the token the server already holds with none. Call it as early as you can; an app that only reads the inbox waits those 5 seconds once per launch.
+
+The option must match the build. If it does not, Torq reports `push_conflict` in the update statistics (it counts under `other`) and nothing else changes. Torq checks once the app has called `configure` or any other `Torq.notifications` call or inbox hook, so an app that never uses notifications is never reported. Firebase gives each message to one messaging service: an app with its own keeps it and forwards to `TorqNotifications.handle(message)` and `TorqNotifications.newToken(token)` instead of adding Torq's.
+
+### What the app calls
+
+```ts
+import { Torq, TorqInbox, useTorqInbox } from 'nitro-ui-torq' // or 'react-native-torq'
+
+await Torq.notifications.requestPermission()   // asks the person, registers, and keeps registering on every launch
+await Torq.notifications.identify(user.id, { getUserToken: () => api.torqToken() })
+Torq.notifications.onMessage((message) => {})  // a push that arrives while the app is open
+Torq.notifications.onOpen((message) => {})     // a tap; without a handler the message's link opens
+await Torq.notifications.signOut()
+```
+
+- `identify` signs the install in as your user. `getUserToken` is called when Torq needs a token, and once more when the server says the token expired. The token is the one your backend signs, see [User keys](#user-keys). **Call `identify` on every launch**, as soon as you know the user: Torq keeps the user in memory only, and the server answers an install that belongs to a user, without that user's token, with `user_token_invalid`. Until you call it, the inbox shows an error (`error` is `user_token_invalid`, and `<TorqInbox />` says to sign in) and Torq stops retrying. A later `identify` or `signOut` wins over an earlier one still in flight.
+- `permission()` answers `granted`, `denied`, `provisional` or `undetermined`. `requestPermission({ provisional: true })` asks for quiet delivery on iOS.
+- `preferences()` and `setPreferences(patch)` read and change what the user has switched off, see [Preferences](#preferences).
+- `useTorqInbox({ status })` gives `items`, `unread`, `loading`, `error` (the code of the last read that failed, or `null`) and the calls to read, archive and open them. Show the error and not an empty list when it is set. `useTorqPreferences()` and `useTorqNotificationPermission()` do the same for the other two.
+- `<TorqInbox />` is a ready-made list: the messages newest first, a dot on each unread one, a tap that opens it and marks it read, a button that archives it, and "Mark all read". With none it shows a picture of what will fill the space. It has no swipe to archive yet. Draw your own with `useTorqInbox`.
+
+An install registers once it has a permission answer or a token, and the server gives it a secret that the app's store keeps. A secret the server refuses makes the install a new one: a new install id, registered again, and signed in again when the app had a user. Calls that were refused at the same time make one new id, not several. The install id also decides the install's rollout bucket and experiment arm, so a new id can move an install to another bucket or arm.
+
+### What to know
+
+- The native store is not there in a Debug build, so registration is unavailable and the calls fail with `unavailable`. Try push in a Release build.
+- The first push token can take a moment: iOS gives it after `registerForRemoteNotifications`, Android after Firebase's own start.
+- A visible push shows when the app is in the background. While the app is open, iOS shows it only when the app's `Info.plist` has `TorqForegroundPresentation`; `onMessage` gets it either way.
+- On Android 13 and later the permission is asked with the system dialog, from the activity that is in front.
+- The inbox follows a live connection and polls every 60 seconds when it cannot have one, see [Live updates](#live-updates). It reads the same inbox on every phone of a user.
+- Whether a notification reaches the phone's lock screen and how it looks is the operating system's. The by-hand device matrix covers it before a release.
+
 ## Sending a test push
 
 Once an app has a credential and an install that registered a token, send one push to it:
@@ -470,6 +535,7 @@ If `TORQ_SECRETS_KEY` changed, every stored credential is `unreadable` and its p
 
 | Command | What it does |
 | --- | --- |
+| `torq notify setup` | Print the app edits that turn notifications on for this project's framework. Changes nothing. |
 | `torq notify credentials apns` | Store the APNs key for the app. |
 | `torq notify credentials fcm` | Store the FCM service account for the app. |
 | `torq notify credentials list` | List the credentials, with fingerprints and state. |
