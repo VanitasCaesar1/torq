@@ -5,7 +5,7 @@ description: "Send push notifications to your app's users from your own Torq ser
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
 
-Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences, preferences, the notification inbox and its live updates. Webhooks come in a later change.
+Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences, preferences, the notification inbox and its live updates, webhooks, the message log, retention and erasure.
 
 ## What you need
 
@@ -293,6 +293,117 @@ A recipient can have 5 open sockets, and the server 2,000. Past a cap the ticket
 
 Sockets need HTTP/1.1. Behind a reverse proxy, let it pass WebSocket upgrades on `/v1/notify/inbox/socket`; Caddy does by default. Stopping the server closes every socket.
 
+## Webhooks
+
+A webhook tells your backend what happened to a message: it was sent, bounced, read. Torq posts one JSON event for each change to the URL you give.
+
+```sh
+torq notify webhooks add https://api.example.com/torq-events --events message.sent,message.bounced,run.failed
+torq notify webhooks list
+torq notify webhooks test <id>
+torq notify webhooks remove <id>
+```
+
+`add` prints the signing secret once. Keep it: no command, route or console page shows it again. A webhook needs an owner or the admin token. An app has at most 10. `list` shows the host of each URL and its last error, never the path, which may carry a token.
+
+The URL must be `https` and public, as an alert webhook's must be. The server sends through its guarded fetch: a private address is refused when you add the webhook and again when the server resolves the host, and a redirect is not followed (it counts as a failure).
+
+| Event | When |
+| --- | --- |
+| `message.sent` | A push message first reaches `sent`: a provider accepted it for a phone. |
+| `message.undelivered` | A push message ended with no phone taking it, and the reason says why. |
+| `message.bounced` | Every phone's token was dead. |
+| `message.skipped` | A step wrote no push, because of a preference, no token, or denied permission. |
+| `message.seen`, `message.read`, `message.archived` | An inbox message changed that way. |
+| `message.interacted` | A push was opened or an inbox message was marked interacted. A second tap writes nothing. |
+| `run.completed`, `run.failed` | A run finished all its steps, or failed. The reason names why. |
+
+A message with several phones reports when its status changes, not once for each phone. Marking a message read does not also write `message.seen`.
+
+Each request is a `POST` of JSON with `X-Torq-Event` and `X-Torq-Signature: t=<unix seconds>,v1=<hex>`. The signature is the HMAC-SHA256 of `<t>.<body>` with the secret as the key, as for alert webhooks. Check it, and refuse an old `t`:
+
+```ts
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+function verify(secret: string, header: string, body: string): boolean {
+  const [t, v1] = header.split(',').map((part) => part.split('=')[1] ?? '')
+  if (Math.abs(Date.now() / 1000 - Number(t)) > 300) return false
+  const expected = createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')
+  return v1.length === expected.length && timingSafeEqual(Buffer.from(v1), Buffer.from(expected))
+}
+```
+
+```json
+{
+  "id": "01JAXYZ…",
+  "type": "message.bounced",
+  "appId": "shop",
+  "createdAt": "2027-03-01T10:00:00.000Z",
+  "message": {
+    "id": "01JAXYY…",
+    "runId": "01JAXYX…",
+    "workflow": "order-shipped",
+    "channel": "push",
+    "recipient": { "user": "ana" },
+    "status": "bounced",
+    "reason": "Unregistered"
+  }
+}
+```
+
+A run event has a `run` object (`id`, `workflow`, `recipient`, `state`, `reason`) in place of `message`. Answer with any 2xx. Torq sends each event at least once, so keep the `id` of the ones you handled.
+
+A failed request (no connection, a timeout after 5 seconds, a status that is not 2xx) is tried again after 15, 15, 30 and 60 minutes, then given up, so an event gets 5 tries over about 2 hours. After the fourth failure `torq notify webhooks list` shows the error, until a send works. Events are sent in order of their due time, up to 50 a slice with 10 requests at once. Removing a webhook deletes the events that wait for it.
+
+## The message log
+
+```sh
+torq notify log
+torq notify log --user ana --status bounced
+torq notify log --install <install id> --workflow order-shipped --limit 200
+```
+
+The log lists messages newest first with their workflow, channel, recipient and status, and the reason of a skipped or failed one. `--status` is one of `queued`, `sending`, `delivery_attempted`, `sent`, `bounced`, `undelivered` and `skipped`. The routes behind it are `GET /v1/notify/apps/<app>/messages`, which takes `workflow`, `recipient` (`u:<user id>` or `i:<install id>`), `status` and `cursor`, and `GET /v1/notify/apps/<app>/runs/<id>`, which shows one run with its step log and the messages it wrote. Anyone who can read notifications can read the log, so it shows message titles.
+
+## Retention and the disk
+
+Torq keeps what it needs to debug a campaign and then deletes it:
+
+| What | Kept |
+| --- | --- |
+| Push messages, their deliveries and runs | 30 days |
+| Inbox messages | 90 days from creation |
+| Triggers and idempotency keys (a key replays for 24 hours) | 30 days |
+| Finished webhook events | 30 days |
+
+A run that is still waiting is kept, and so is the trigger it reads. Once the UTC day changes, the engine deletes expired rows between its other work, at most 500 rows at a time, so a launch is never held up by it.
+
+The database is a single SQLite file. At 100,000 installs and a million pushes a month, with an inbox copy for a third of them, retention holds about 1 million push messages and runs and 1 million inbox messages: about 2.2 GB. SQLite reuses freed pages, so the file stays near that size once deleting starts. Before each migration the server copies the database and keeps the newest 5 copies, so the disk needs about 6 times the database size, and an upgrade spends the time to copy it before the server listens.
+
+## Erasing a user or an install
+
+```sh
+torq notify erase --user ana
+torq notify erase --install <install id> --yes
+```
+
+The command asks first; `--yes` answers for a script. It needs an owner, the admin token or a `notifier` token. It is `DELETE /v1/notify/apps/<app>/users/<id>` and `…/installs/<id>`, and it runs as one step between the engine's slices, so nothing is sent for the person afterwards.
+
+Erasing a user deletes their properties, preferences, inbox and push messages with their deliveries, runs (the waiting ones too), digests, throttle counts and webhook events. It takes their activities out of other people's open digests, takes them out of schedules (a schedule left with nobody is deleted), and signs their installs out, which also closes their open inbox sockets. Erasing an install deletes its registration (device token and secret hash), the updates that failed on it, its own inbox and messages, the deliveries to it, and its place in other runs' install lists and in schedules.
+
+Torq writes one audit row with the action and a SHA-256 of the app id and the id, never the id itself.
+
+What erasure does not reach:
+
+- Copies of the database that the server made before a migration. It keeps the newest 5 and deletes older ones as it makes new ones.
+- Any backup you made yourself.
+- The text your own backend sent. A trigger's `data`, a message's title and body, and a schedule's `data` are your payload, and Torq does not search them. Do not put user ids in a trigger's `data` or in an activity's data; it is deleted with the trigger after 30 days.
+- Push payloads that Apple and Google already have, and events that your own URLs received.
+
+## What the database holds
+
+Per registered install: a device token, a hash of the install secret, the SDK version, locale and time zone, the updates that failed on it and, once identified, your user id. Per user: the properties your backend sends, preferences, inbox messages and message history. Erasure deletes these. Webhook events carry the recipient's id to your own URL.
+
 ## Sending a test push
 
 Once an app has a credential and an install that registered a token, send one push to it:
@@ -359,5 +470,11 @@ If `TORQ_SECRETS_KEY` changed, every stored credential is `unreadable` and its p
 | `torq notify schedules create <workflow>` | Schedule a workflow with `--to`, `--at`, and `--daily HH:MM` or `--weekly mon,tue@HH:MM`. |
 | `torq notify schedules list` | List the schedules and their next time. |
 | `torq notify schedules delete <id>` | Delete a schedule and cancel the runs it wrote that have not started. |
+| `torq notify log` | List the app's messages, newest first. `--user`, `--install`, `--workflow`, `--status` and `--limit` narrow it. |
+| `torq notify erase --user <id>` or `--install <id>` | Delete everything Torq holds about them. Asks first; `--yes` answers. |
+| `torq notify webhooks add <url> --events a,b` | Add a signed webhook. The secret is shown once. |
+| `torq notify webhooks list` | List the webhooks, with their last error. |
+| `torq notify webhooks test <id>` | Send one signed test event and print the status your server answered. |
+| `torq notify webhooks remove <id>` | Remove a webhook and the events that wait for it. |
 
 Every command takes `--app <id>`. The default is the app in `torq.json`.

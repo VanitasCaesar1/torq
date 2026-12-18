@@ -175,6 +175,20 @@ function write(db: Database, row: BatchRow, contents: Contents): void {
   )
 }
 
+/**
+ * Takes every activity of one actor out of an open batch, for an erasure: the activities kept, the total and the
+ * actors list. An owner left with nothing in its batch finds it empty when the window ends.
+ */
+export function removeActor(db: Database, row: BatchRow, actor: string): void {
+  const contents = contentsOf(row)
+  const entry = contents.actors.find(([name]) => name === actor)
+  if (!entry) return
+  contents.total = Math.max(0, contents.total - entry[1])
+  contents.actors = contents.actors.filter(([name]) => name !== actor)
+  contents.list = contents.list.filter((activity) => activity.actor !== actor)
+  write(db, row, contents)
+}
+
 export function batchRow(
   db: Database,
   appId: string,

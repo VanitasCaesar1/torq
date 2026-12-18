@@ -8,6 +8,7 @@
 import type { Database } from 'bun:sqlite'
 import type { NotifyInboxItem, NotifyInboxSet, NotifyInboxStatus } from 'torq-protocol'
 import { NotifyHttpError } from './errors'
+import { recordEvent, type WebhookEvent } from './events'
 import { ulid } from './ids'
 
 /** The most messages one read answers, and the default. */
@@ -225,10 +226,19 @@ const CHANGES: Record<NotifyInboxSet, { set: string; when: string }> = {
   },
 }
 
+/** The webhook event a status change reports. `unread` and `unarchived` take something back and report nothing. */
+const EVENT_OF: Partial<Record<NotifyInboxSet, WebhookEvent>> = {
+  seen: 'message.seen',
+  read: 'message.read',
+  archived: 'message.archived',
+  interacted: 'message.interacted',
+}
+
 /**
  * Applies a status change to the recipient's own messages only: an id that is another recipient's, or not a message,
  * changes nothing. `all` takes the messages that are not archived, or the archived ones for `unarchived`. Returns the
- * ids that changed and the unread count after.
+ * ids that changed and the unread count after. Each change is also an event for the webhooks that want it, written
+ * in the same transaction.
  */
 export function changeStatus(
   db: Database,
@@ -247,8 +257,31 @@ export function changeStatus(
   const params: (string | null)[] = [now.toISOString(), appId, recipient]
   const sql = `UPDATE notify_messages SET ${rule.set}, updated_at = ?1
     WHERE app_id = ?2 AND recipient = ?3 AND channel = 'inbox' AND status = 'sent' AND ${rule.when} AND ${target}
-    RETURNING id`
+    RETURNING id, run_id, workflow_key`
   if (change.ids !== null) params.push(JSON.stringify(change.ids))
-  const rows = db.query(sql).all(...params) as { id: string }[]
-  return { changed: rows.map((row) => row.id), unread: unreadCount(db, appId, recipient) }
+  return db.transaction(() => {
+    const rows = db.query(sql).all(...params) as { id: string; run_id: string | null; workflow_key: string | null }[]
+    const type = EVENT_OF[change.set]
+    if (type !== undefined) {
+      for (const row of rows) {
+        recordEvent(
+          db,
+          type,
+          appId,
+          () => ({
+            kind: 'message',
+            id: row.id,
+            runId: row.run_id,
+            workflow: row.workflow_key,
+            channel: 'inbox',
+            recipient,
+            status: 'sent',
+            reason: null,
+          }),
+          now.toISOString(),
+        )
+      }
+    }
+    return { changed: rows.map((row) => row.id), unread: unreadCount(db, appId, recipient) }
+  })()
 }

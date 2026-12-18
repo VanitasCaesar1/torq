@@ -309,6 +309,8 @@ export async function startPush(
     timer?: boolean
     apns?: Parameters<typeof createFakeApns>[0]
     sockets?: SocketOptions
+    /** What the server's guarded fetch is in the test: the webhook sender and the FCM sender use it. */
+    fetch?: typeof fetch
   } = {},
 ): Promise<Pushing> {
   const apns = await createFakeApns(options.apns)
@@ -324,7 +326,7 @@ export async function startPush(
       fcmOrigin: fcm.origin,
       oauthUrl: fcm.oauthUrl,
       ca: FIXTURE_CERT,
-      fetch,
+      fetch: options.fetch ?? fetch,
       engine: options.engine,
       sockets: options.sockets,
     },
@@ -613,4 +615,46 @@ export function rawUpgrade(server: RunningServer, ticket: string): Promise<Respo
       'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
     },
   })
+}
+
+// ---- Webhooks ------------------------------------------------------------------------------------------------------
+
+export const HOOK_HOST = 'https://hooks.example.com'
+
+export interface HookCall {
+  url: string
+  headers: Record<string, string>
+  body: string
+  redirect: string | undefined
+}
+
+/** A fetch that answers for `HOOK_HOST` from a script and records the calls, and passes every other request on. */
+export function fakeHooks(answer: (call: HookCall, n: number) => number | 'fail' = () => 200) {
+  const calls: HookCall[] = []
+  const hooked = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!url.startsWith(HOOK_HOST)) return fetch(input, init)
+    const call: HookCall = {
+      url,
+      headers: Object.fromEntries(new Headers(init?.headers as Record<string, string>).entries()),
+      body: String(init?.body),
+      redirect: init?.redirect,
+    }
+    calls.push(call)
+    const result = answer(call, calls.length)
+    if (result === 'fail') throw new TypeError('connection refused')
+    return new Response(null, { status: result })
+  }) as unknown as typeof fetch
+  return { calls, fetch: hooked }
+}
+
+/** `POST …/webhooks`; returns the id and the secret. */
+export async function addWebhook(
+  server: RunningServer,
+  events: string[],
+  path = '/torq',
+): Promise<{ id: string; secret: string }> {
+  const answer = await backend(server, '/webhooks', { method: 'POST', body: { url: `${HOOK_HOST}${path}`, events } })
+  if (answer.status !== 200) throw new Error(`adding a webhook answered ${answer.status}: ${await answer.text()}`)
+  return (await answer.json()) as { id: string; secret: string }
 }

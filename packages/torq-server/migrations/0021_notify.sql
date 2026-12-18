@@ -144,7 +144,7 @@ CREATE TABLE notify_triggers (
 CREATE INDEX notify_triggers_schedule ON notify_triggers (schedule_id) WHERE schedule_id IS NOT NULL;
 CREATE UNIQUE INDEX notify_triggers_idempotency ON notify_triggers (app_id, workflow_key, idempotency_key);
 CREATE INDEX notify_triggers_created ON notify_triggers (created_at);
--- The triggers still choosing recipients, so the engine's slice reads only those.
+-- The triggers still choosing recipients, so the engine's slice and an erasure read only those.
 CREATE INDEX notify_triggers_resolving ON notify_triggers (created_at) WHERE status = 'resolving';
 
 CREATE TABLE notify_runs (
@@ -169,6 +169,8 @@ CREATE INDEX notify_runs_wake ON notify_runs (state, wake_at);
 CREATE INDEX notify_runs_cancellation ON notify_runs (app_id, workflow_key, cancellation_key);
 CREATE INDEX notify_runs_created ON notify_runs (created_at);
 CREATE INDEX notify_runs_trigger ON notify_runs (trigger_id);
+-- Erasure finds a recipient's runs by it.
+CREATE INDEX notify_runs_recipient ON notify_runs (app_id, recipient);
 
 CREATE TABLE notify_batches (
   app_id TEXT NOT NULL,
@@ -186,6 +188,7 @@ CREATE TABLE notify_batches (
   PRIMARY KEY (app_id, workflow_key, recipient, batch_key)
 );
 CREATE INDEX notify_batches_run ON notify_batches (run_id);
+CREATE INDEX notify_batches_recipient ON notify_batches (app_id, recipient);
 
 CREATE TABLE notify_throttles (
   app_id TEXT NOT NULL,
@@ -197,6 +200,9 @@ CREATE TABLE notify_throttles (
   run_ids TEXT,
   PRIMARY KEY (app_id, workflow_key, recipient, throttle_key, window_start)
 );
+-- Erasure finds a recipient's rows by the first, retention the old windows by the second.
+CREATE INDEX notify_throttles_recipient ON notify_throttles (app_id, recipient);
+CREATE INDEX notify_throttles_window ON notify_throttles (window_start);
 
 CREATE TABLE notify_messages (
   id TEXT PRIMARY KEY,
@@ -222,6 +228,9 @@ CREATE TABLE notify_messages (
 );
 CREATE INDEX notify_messages_recipient ON notify_messages (app_id, recipient, channel, created_at);
 CREATE INDEX notify_messages_created ON notify_messages (created_at);
+-- Retention deletes push and inbox messages on different ages, and a run's page lists its messages.
+CREATE INDEX notify_messages_channel_created ON notify_messages (channel, created_at);
+CREATE INDEX notify_messages_run ON notify_messages (run_id);
 
 CREATE TABLE notify_deliveries (
   message_id TEXT NOT NULL,
@@ -235,6 +244,9 @@ CREATE TABLE notify_deliveries (
   sent_at TEXT,
   PRIMARY KEY (message_id, install_id)
 );
+
+-- Erasing an install deletes the deliveries that name it.
+CREATE INDEX notify_deliveries_install ON notify_deliveries (install_id);
 
 -- The deliveries the engine may send now: a partial index, so the table's settled rows are never read.
 CREATE INDEX notify_deliveries_due ON notify_deliveries (next_at) WHERE status IN ('queued', 'delivery_attempted');
@@ -276,7 +288,9 @@ CREATE TABLE notify_webhooks (
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
--- The webhook outbox: one event per message change, retried on the alert outbox's schedule.
+CREATE INDEX notify_webhooks_app ON notify_webhooks (app_id);
+-- The webhook outbox: one event per message change, retried on the alert outbox's schedule. `next_at` is when the
+-- event is next due (its creation time at first); `sent_at` is set when it was delivered or given up on.
 CREATE TABLE notify_events (
   id TEXT PRIMARY KEY,
   webhook_id TEXT NOT NULL,
@@ -288,6 +302,9 @@ CREATE TABLE notify_events (
   sent_at TEXT,
   error TEXT
 );
+CREATE INDEX notify_events_due ON notify_events (next_at) WHERE sent_at IS NULL;
+CREATE INDEX notify_events_sent ON notify_events (sent_at) WHERE sent_at IS NOT NULL;
+CREATE INDEX notify_events_recipient ON notify_events (recipient) WHERE recipient IS NOT NULL;
 
 -- A service token listed here acts as `notifier`, whatever its `tokens.role` says.
 CREATE TABLE notifier_tokens (token_id TEXT PRIMARY KEY);
