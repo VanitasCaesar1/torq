@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-18
+
+Fixes from an audit of 0.5.0. `torq publish` refuses to store again the bytes of a stopped release that devices failed. `torq keys certify` and `torq deploy` keep signing server statements with the key store builds trust. `torq rollback`, `torq inbox` and `torq feedback list` no longer stop at 100 entries. The checks, the console and launches read fewer database rows or make fewer round trips, and the Docker image runs Bun 1.4.5. The server needs `torq deploy`, which applies migration `0020`.
+
 ### Fixed
 
 - Server: with more than 100 enabled releases, the checks no longer resolve the open alerts of the releases they leave out. An alert on a release past the cap, or a `regression` alert whose previous release is past it, now stays as it is instead of counting clean runs until it resolves itself (#222)
