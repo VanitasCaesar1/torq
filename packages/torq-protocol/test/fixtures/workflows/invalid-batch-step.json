@@ -1,0 +1,11 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "batch",
+      "window": "10m",
+      "key": "k"
+    }
+  ]
+}

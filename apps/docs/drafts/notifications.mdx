@@ -5,7 +5,7 @@ description: "Send push notifications to your app's users from your own Torq ser
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
 
-Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role and a test push. Workflows and sending to users come in later changes.
+Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, triggers, audiences and preferences. Digests, schedules, the notification inbox and webhooks come in later changes.
 
 ## What you need
 
@@ -87,6 +87,130 @@ torq notify installs --install <install id>
 
 The list never shows device tokens or install secrets.
 
+## Workflows
+
+A workflow says what to send, to whom, and when. It is a JSON file in your repository, `notifications/<key>.json`:
+
+```json
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "category": "orders",
+  "sample": { "data": { "order": "1042", "carrier": "DHL" } },
+  "steps": [
+    { "ref": "inbox", "type": "inbox", "title": "Order {{ data.order }} shipped", "body": "With {{ data.carrier }}" },
+    { "type": "delay", "window": { "days": ["mon", "tue", "wed", "thu", "fri"], "from": "09:00", "to": "18:00" } },
+    { "type": "push", "title": "Your order shipped", "body": "Order {{ data.order }} is on its way with {{ data.carrier }}.",
+      "url": "shop://orders/{{ data.order }}", "badge": "inbox_unread" }
+  ]
+}
+```
+
+The [workflow reference](/docs/notifications-reference) lists every field. Five commands work with the files and the workflows on the server:
+
+```sh
+torq notify workflows check
+torq notify workflows push
+torq notify workflows list
+torq notify workflows deactivate order-shipped
+torq notify workflows activate order-shipped
+```
+
+- `check` needs no server. It validates the files against the JSON Schema, renders every template against the `sample`, refuses a variable that does not exist, and prints the size of the APNs and FCM payload of each push. It also prints where the schema file is, so your editor can check as you type.
+- `push` checks every file first, then uploads each one. A push of changed content adds a version. The same content again adds none. A run keeps the version it started with, so a push never changes a run that is waiting.
+- `deactivate` switches a workflow off. Triggers of it answer `409 workflow_inactive` until you run `activate`. A push never switches a workflow back on, so you can fix a template and push it while the workflow stays off.
+- `activate` switches it back on.
+
+The server checks every pushed file again, so a file that did not go through `check` is refused with the field of each problem.
+
+### Steps
+
+A workflow is a list of steps. Each runs for one recipient, in order.
+
+| Step | What it does |
+| --- | --- |
+| `push` | Writes a message and sends it to the recipient's phones. |
+| `inbox` | Writes a message for the recipient's notification inbox. |
+| `delay` | Waits: `for` a time, `until` a time from the trigger's data, or for a weekly `window` in the recipient's time zone. |
+| `throttle` | Lets a recipient through only so many times in a window. The run over the limit ends `exited` with the reason `throttled`. |
+| `branch` | Picks the first branch whose conditions hold, or the default, and runs its steps. |
+
+Any step can carry `conditions`. All must hold, or the step is skipped. A condition is a `variable`, an `operator` and an `argument`. The variables are `data.*` (what the trigger sent), `recipient.*` (`kind`, `id`, `locale`, `timezone` and the user's properties), `install.*` (`platform`, `channel`, `binaryVersion`, `framework`) and `refs.<ref>.status`. `install.*` exists only when the run's install set has exactly one install. A condition on it is false otherwise. `version_at_least` compares versions as numbers, so `1.10.0` is at least `1.4.0`.
+
+A step with a `ref` can be read by later steps: `refs.push.status` is what became of it (`queued`, `sent`, `skipped`, `undelivered` and so on), so a workflow can send an inbox message when the push was skipped.
+
+A `window` delay waits for the next time inside the window in the recipient's time zone: the user's own `timezone` first, then the time zone of the user's most recently registered install, then UTC. A time that does not exist that day, because the clocks skip it, runs at the next minute that does.
+
+### Templates
+
+Titles, bodies, URLs and data values are [Liquid](https://shopify.github.io/liquid/) templates. Torq runs them with strict settings: a variable the trigger did not send is an error, not an empty string, and so is a filter that does not exist. A step that cannot render ends its run `failed` with the reason `render_error`. Use a `conditions` entry with `exists` for data that is sometimes missing.
+
+Templates can not read files: `include`, `render` and `layout` do not work. A `for` loop stops after 100 items, and a template that runs for more than 50 ms or builds more than 1 MB fails. A rendered field is at most 4 KB.
+
+## Triggers
+
+Your backend triggers a workflow with a `notifier` token:
+
+```sh
+curl -X POST https://torq.example.com/v1/notify/apps/shop/workflows/order-shipped/trigger \
+  -H "Authorization: Bearer $TORQ_NOTIFIER_TOKEN" \
+  -H "Idempotency-Key: order-1042-shipped" \
+  -H "Content-Type: application/json" \
+  -d '{ "recipients": ["user-42"], "data": { "order": "1042", "carrier": "DHL" } }'
+```
+
+A trigger names `recipients` (up to 1,000) or an `audience`, and the `data` the templates read (at most 32 KB). A recipient is a user id, `{ "user": id, "properties": { … } }` or `{ "install": id }`.
+
+- A **user id** reaches all of that user's phones. A user Torq has never seen, from an identified install or a `PUT …/users/:userId`, is skipped and counted as `unknownUser`. A user with no install is counted as `noInstall`. The answer is `202 { triggerId, runs, skipped }`.
+- **`properties`** are merged into the user, and templates read them as `recipient.*`. A property set to `null` is removed. A user's properties are at most 4 KB.
+- **`{ "install": id }`** pushes to that install only. If the install is signed in, the recipient is its user, so their preferences and inbox apply, but the push goes to that phone alone.
+- **`Idempotency-Key`** (up to 255 characters) makes a retry safe. The same key and body within 24 hours return the first answer with `Idempotent-Replayed: true`. The same key with another body answers `409 idempotency_mismatch`. After 24 hours the key starts a new trigger.
+
+A trigger row keeps counts and the data, never a list of recipients. `GET /v1/notify/apps/<app>/triggers/<id>` shows its status.
+
+You can set a user's time zone, locale and properties ahead of a trigger with `PUT /v1/notify/apps/<app>/users/<user id>`, which takes `{ timezone?, locale?, properties? }`.
+
+## Audiences
+
+A trigger can name an audience instead of recipients. The audience chooses installs by what Torq knows about them:
+
+| Field | Selects |
+| --- | --- |
+| `platform` | `ios` or `android`. |
+| `channel` | Installs on this update channel. |
+| `binary` | A binary version range such as `>=1.4.0` or `<2.0.0`. |
+| `update` | Installs running this update. |
+| `rolledBack` | Installs whose launches reported this update as failed. |
+| `users` | `all`, `identified` or `anonymous`. |
+
+A user with two phones where one matches gets one run, one inbox message and a push to the phone that matched. An install with no user is its own recipient.
+
+The server resolves an audience in short steps so launches stay fast. `POST …/audience/count` with `{ "audience": … }` answers `{ recipients, installs }` at once. An audience of more than 1,000 recipients must carry `confirm` set to the count the sender saw. The server refuses the trigger (`refused`, reason `audience_grew`) if the audience has grown by more than 10% since, or if `confirm` is missing.
+
+```sh
+torq notify send order-shipped --user user-42 --data '{"order":"1042","carrier":"DHL"}'
+torq notify send app-update --platform ios --binary ">=1.4.0" --channel production
+torq notify send rollback-apology --rolled-back 2f1c9a
+```
+
+`torq notify send` shows the recipient count of an audience first and asks you to confirm when it is over 1,000. `--yes` answers the question, for a script. With `--user` or `--install` it sends at once.
+
+## Preferences
+
+Each user can turn messages off by channel, by category and by workflow. A workflow names its `category` in the file. Preferences are a small JSON document:
+
+```json
+{
+  "channels": { "push": true },
+  "categories": { "marketing": false, "orders": { "channels": { "push": false } } },
+  "workflows": { "comment-added": { "channels": { "inbox": false } } }
+}
+```
+
+A name that is not set is on. Any `false` that applies to a message turns it off: its channel, its category, its workflow, or its channel inside its category or its workflow. A skipped message is written with the status `skipped` and the reason `preference`. A workflow with `"required": true` ignores preferences, for receipts and security messages.
+
+The app reads and changes them with `GET` and `PUT /v1/notify/preferences`, using the install secret, and the user token for an install that is signed in. A change is merged into what is stored, and `null` removes a name. An anonymous install has preferences of its own. They are dropped when it signs in.
+
 ## Sending a test push
 
 Once an app has a credential and an install that registered a token, send one push to it:
@@ -143,5 +267,11 @@ If `TORQ_SECRETS_KEY` changed, every stored credential is `unreadable` and its p
 | `torq notify keys retire <kid>` | Retire a user key. |
 | `torq notify installs` | List the installs of the app, by user or by id. |
 | `torq notify test --install <id>` | Send a test push to one install and show its status. |
+| `torq notify workflows check [file…]` | Check workflow files offline and print payload sizes. |
+| `torq notify workflows push [file…]` | Check and upload workflow files. |
+| `torq notify workflows list` | List the workflows, their versions and whether they are on. |
+| `torq notify workflows deactivate <key>` | Switch a workflow off. |
+| `torq notify workflows activate <key>` | Switch a workflow back on. |
+| `torq notify send <workflow>` | Trigger a workflow for users, installs or an audience. |
 
 Every command takes `--app <id>`. The default is the app in `torq.json`.

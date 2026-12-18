@@ -20,6 +20,7 @@ import { clientIp, limitKey } from '../rate-limit'
 import { requireBrowserRules } from '../request-rules'
 import { authenticate } from '../session'
 import { createRateLimit } from '../adapters/rate-limit-memory'
+import { countAudience, parseAudience } from './audience'
 import { listCredentials, putApns, putFcm, removeCredential } from './credentials'
 import { enqueueTestPush } from './engine'
 import { NotifyHttpError, notifyError } from './errors'
@@ -36,8 +37,12 @@ import {
   type LaunchMap,
 } from './installs'
 import { addKey, listKeys, retireKey } from './keys'
+import { parsePreferences, putPreferences, readPreferences } from './preferences'
 import type { Secrets } from './secrets'
 import { createSenders, type Answer, type SenderOrigins, type Senders } from './senders'
+import { createTrigger, parseTriggerBody, putUser, triggerStatus, MAX_IDEMPOTENCY_KEY } from './trigger'
+import { verifyUserToken } from './user-token'
+import { headOf, listWorkflows, MAX_WORKFLOW_BYTES, putWorkflow, readWorkflow, setActive } from './workflows'
 
 /**
  * Where the senders talk to: Apple's and Google's by default, a fake in the tests. `ca` is the PEM of an extra
@@ -130,6 +135,111 @@ const decode = (text: string | undefined): string => {
 }
 
 const APP_ROUTES: AppRoute[] = [
+  {
+    method: 'GET',
+    pattern: /^\/workflows$/,
+    action: 'notify.read',
+    handler: (c) => ok(listWorkflows(c.db, c.appId)),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/workflows\/([^/]+)$/,
+    action: 'notify.read',
+    handler: (c) => {
+      const workflow = readWorkflow(c.db, c.appId, decode(c.params[0]))
+      if (!workflow) throw new NotifyHttpError('workflow', 'no such workflow')
+      return ok(workflow)
+    },
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/workflows\/([^/]+)$/,
+    action: 'notify.workflows',
+    handler: async (c) => {
+      const key = decode(c.params[0])
+      if (!SLUG.test(key)) throw new NotifyHttpError('invalid_request', 'the workflow key is not valid')
+      const body = await readJsonObject(c.request, MAX_WORKFLOW_BYTES + 1024)
+      if (!('definition' in body)) throw new NotifyHttpError('invalid_request', 'definition is required')
+      return ok(putWorkflow(c.db, c.appId, key, body.definition, actorOf(c.principal), c.now))
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/workflows\/([^/]+)\/(activate|deactivate)$/,
+    action: 'notify.workflows',
+    handler: (c) => {
+      setActive(c.db, c.appId, decode(c.params[0]), c.params[1] === 'activate', actorOf(c.principal), c.now)
+      return noContent()
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/workflows\/([^/]+)\/trigger$/,
+    action: 'notify.send',
+    handler: async (c) => {
+      const key = decode(c.params[0])
+      const head = SLUG.test(key) ? headOf(c.db, c.appId, key) : null
+      if (!head) throw new NotifyHttpError('workflow', 'no such workflow')
+      if (!head.active) throw new NotifyHttpError('workflow_inactive', 'this workflow is switched off')
+      const idempotencyKey = c.request.headers.get('idempotency-key')
+      if (
+        idempotencyKey !== null &&
+        (idempotencyKey === '' ||
+          idempotencyKey.length > MAX_IDEMPOTENCY_KEY ||
+          /[\u0000-\u001f\u007f]/.test(idempotencyKey))
+      ) {
+        throw new NotifyHttpError('invalid_request', `Idempotency-Key must be 1 to ${MAX_IDEMPOTENCY_KEY} characters`)
+      }
+      const raw = await readCapped(c.request, TRIGGER_BODY_BYTES, 'body')
+      const body = parseJsonObject(raw)
+      const { answer, replayed } = createTrigger(c.db, {
+        appId: c.appId,
+        key,
+        version: head.version,
+        body: parseTriggerBody(body),
+        bodyHash: new Bun.CryptoHasher('sha256').update(raw).digest('hex'),
+        idempotencyKey,
+        actor: actorOf(c.principal),
+        now: c.now,
+      })
+      if (!replayed) c.state.wake()
+      return json(answer, 202, {
+        'cache-control': 'no-store',
+        ...(replayed ? { 'idempotent-replayed': 'true' } : {}),
+      })
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/triggers\/([^/]+)$/,
+    action: 'notify.read',
+    handler: (c) => {
+      const status = triggerStatus(c.db, c.appId, decode(c.params[0]))
+      if (!status) throw new NotifyHttpError('trigger', 'no such trigger')
+      return ok(status)
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/audience\/count$/,
+    action: 'notify.send',
+    handler: async (c) => {
+      const body = await readObject(c.request)
+      return ok(countAudience(c.db, c.appId, parseAudience(body.audience)))
+    },
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/users\/([^/]+)$/,
+    action: 'notify.users',
+    handler: async (c) => {
+      const userId = decode(c.params[0])
+      if (userId === '' || userId.length > 255 || /[\u0000-\u001f\u007f]/.test(userId)) {
+        throw new NotifyHttpError('invalid_request', 'the user id must be 1 to 255 characters')
+      }
+      return ok({ user: putUser(c.db, c.appId, userId, await readObject(c.request), c.now) })
+    },
+  },
   {
     method: 'GET',
     pattern: /^\/credentials$/,
@@ -239,6 +349,26 @@ const APP_ROUTES: AppRoute[] = [
     },
   },
 ]
+
+/** The largest trigger body: 1,000 recipients and 32 KB of data fit well inside it. */
+const TRIGGER_BODY_BYTES = 512 * 1024
+
+function parseJsonObject(bytes: Uint8Array): Record<string, unknown> {
+  let value: unknown
+  try {
+    value = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    throw new NotifyHttpError('invalid_request', 'body is not valid JSON')
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NotifyHttpError('invalid_request', 'body must be an object')
+  }
+  return value as Record<string, unknown>
+}
+
+async function readJsonObject(request: Request, max: number): Promise<Record<string, unknown>> {
+  return parseJsonObject(await readCapped(request, max, 'body'))
+}
 
 const TEST_TITLE = 'Torq test'
 const TEST_BODY = 'This push came from torq notify test.'
@@ -371,8 +501,45 @@ async function handleDevice(
     markOpened(db, ids, userId, messageId, now)
     return noContent()
   }
-  // The inbox and preferences arrive with later pull requests.
+  if (path === '/v1/notify/preferences') {
+    if (request.method === 'GET') {
+      const ids = readInstallIds(Object.fromEntries(new URL(request.url).searchParams))
+      const recipient = await recipientOf(db, ids, secret, request, now)
+      return ok({ preferences: readPreferences(db, ids.appId, recipient) })
+    }
+    if (request.method === 'PUT') {
+      const body = (await deviceBody(request)) as Record<string, unknown>
+      const ids = readInstallIds(body)
+      const recipient = await recipientOf(db, ids, secret, request, now)
+      return ok({ preferences: putPreferences(db, ids.appId, recipient, parsePreferences(body.preferences), now) })
+    }
+    return notifyError('method_not_allowed', 'method not allowed for this path')
+  }
+  // The inbox arrives with a later pull request.
   return notifyError('not_found', 'no such route')
+}
+
+/**
+ * Whose preferences a device call reads or writes: the user's when the install is signed in, which needs that user's
+ * token, and the install's own otherwise.
+ */
+async function recipientOf(
+  db: Database,
+  ids: { appId: string; installId: string },
+  secret: string | null,
+  request: Request,
+  now: Date,
+): Promise<string> {
+  const { userId } = await verifyInstall(db, ids.appId, ids.installId, secret, now)
+  if (userId === null) return `i:${ids.installId}`
+  const header = request.headers.get('authorization') ?? ''
+  if (!header.startsWith('Bearer ') || header.length === 'Bearer '.length) {
+    throw new NotifyHttpError('user_token_invalid', 'send the user token as Authorization: Bearer <token>')
+  }
+  const subject = await verifyUserToken(db, ids.appId, header.slice('Bearer '.length), now)
+  // A token for another user is no proof for this install's user.
+  if (subject !== userId) throw new NotifyHttpError('user_token_invalid', 'the user token is for another user')
+  return `u:${userId}`
 }
 
 /**
@@ -467,7 +634,9 @@ export async function handleNotify(
         : await handleDevice(request, path, db, state, now)
     return finish(response)
   } catch (error) {
-    if (error instanceof NotifyHttpError) return finish(notifyError(error.code, error.message))
+    if (error instanceof NotifyHttpError) {
+      return finish(notifyError(error.code, error.message, error.headers, error.extra))
+    }
     if (error instanceof HttpError) return finish(errorResponse(error.code, error.message))
     if (error instanceof ValidationError) return finish(notifyError('invalid_request', error.message))
     // Only the error's name is logged: a message can carry what a request held.

@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./symbolicate": "./src/symbolicate.ts"
+    "./symbolicate": "./src/symbolicate.ts",
+    "./workflow": "./src/workflow.ts",
+    "./workflow.schema.json": "./src/workflow.schema.json"
   },
   "scripts": {
     "test": "bun test"

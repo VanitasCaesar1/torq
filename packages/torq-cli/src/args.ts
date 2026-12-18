@@ -542,8 +542,8 @@ export const COMMANDS = {
     },
   },
   notify: {
-    usage: 'torq notify <credentials|keys|installs|test>',
-    summary: 'Notifications: provider credentials, user keys and installs (Docker servers; not released yet)',
+    usage: 'torq notify <credentials|keys|installs|test|workflows|send>',
+    summary: 'Notifications: credentials, user keys, installs, workflows and sends (Docker servers; not released yet)',
     options: {},
     positionals: 0,
     notes: [
@@ -599,6 +599,50 @@ export const COMMANDS = {
           json: { type: 'boolean' },
         },
         positionals: 0,
+      },
+      workflows: {
+        usage:
+          'torq notify workflows check [file…] | push [file…] | list | activate <key> | deactivate <key> [--app <id>] [--json]',
+        summary: 'Check, push, list, or switch on or off the notification workflows in notifications/',
+        notes: [
+          'A workflow is a JSON file, notifications/<key>.json. With no file named, check and push use every notifications/*.json.',
+          'check   needs no server. It validates the file against the schema, renders every template against its `sample`, refuses unknown variables, and prints the APNs and FCM payload sizes of each push. It prints the path of the JSON Schema for your editor.',
+          'push    checks every file first, then uploads each. A file whose content did not change adds no version. A push never switches a workflow back on',
+          'deactivate   triggers of the workflow answer 409 workflow_inactive until it is activated',
+          'activate     switches a workflow back on',
+        ],
+        options: { app: { type: 'string' }, json: { type: 'boolean' } },
+        positionals: 1,
+        optionalPositionals: 100,
+      },
+      send: {
+        usage:
+          'torq notify send <workflow> (--user <id>… | --install <id>… | [--platform ios|android] [--channel <c>] [--binary <range>] [--update <id>] [--rolled-back <id>] [--users all|identified|anonymous]) [--data <json> | --data-file <file>] [--actor <name>] [--cancellation-key <k>] [--idempotency-key <k>] [--yes] [--app <id>] [--json]',
+        summary: 'Trigger a workflow for some users or installs, or for an audience chosen by release data',
+        notes: [
+          'With --user or --install the workflow runs for those recipients (up to 1,000). With any audience option it runs for the installs that match; the command shows how many recipients that is first.',
+          'An audience of more than 1,000 recipients asks you to confirm the count. --yes answers it, for a script. The server refuses the send if the audience has grown by more than 10% since the count.',
+          '--binary takes a range such as ">=1.4.0" or "<2.0.0". --rolled-back selects the installs whose launches reported that update as failed.',
+        ],
+        options: {
+          user: { type: 'string', multiple: true },
+          install: { type: 'string', multiple: true },
+          platform: { type: 'string' },
+          channel: { type: 'string' },
+          binary: { type: 'string' },
+          update: { type: 'string' },
+          'rolled-back': { type: 'string' },
+          users: { type: 'string' },
+          data: { type: 'string' },
+          'data-file': { type: 'string' },
+          actor: { type: 'string' },
+          'cancellation-key': { type: 'string' },
+          'idempotency-key': { type: 'string' },
+          yes: { type: 'boolean' },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 1,
       },
       test: {
         usage: 'torq notify test --install <id> [--title <text>] [--body <text>] [--app <id>] [--json]',
