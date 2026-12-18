@@ -2115,6 +2115,10 @@ Amended by [react-native.md](react-native.md): the Release page details gain the
         devices report while running v13 appear here, grouped by where they were thrown." and `Symbolicate a
         stack…`. Never shown while loading or on an error.
 *   **Details.** A definition list: Size, Signing key, Framework ("NitroUI" or "React Native", from the manifest's `framework`; a manifest without one reads "NitroUI"), Framework id, "Bytecode version" (Hermes), "Source map", Message.
+*   **Loading.** Failure reasons, Rejected answers, Audit and Details are one lazy chunk, loaded when the page goes
+    idle, like Ramp and Errors: the release route is near the 250 KB budget. Their headings show at once, and each
+    panel's place is held at its usual height until the chunk arrives. A chunk that fails to load shows the section's
+    "Couldn't load" line with Try again.
     Every term fits on one line at 375 px. "Source map" is the stored map's gzip size (`48 KB`), or "None" in muted
     text, from `sourceMap` in `GET /v1/dash/releases/:id`.
 *   **Symbolicate a stack…** (error-reports.md, PR 5). An item in the `…` menu, before **Roll back…** and **Copy

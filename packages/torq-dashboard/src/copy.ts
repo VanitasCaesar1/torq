@@ -133,6 +133,8 @@ export const copy = {
       webhooks: 'the webhooks',
       errorGroups: 'the errors',
       ramp: 'the ramp',
+      reasons: 'the failure reasons',
+      details: 'the details',
     },
     dialogFailed: 'Couldn’t open this window.',
     networkLine: 'The network is down, or the server didn’t answer.',

@@ -5,7 +5,6 @@ import type { ReleaseResponse } from 'torq-protocol'
 import { Chart, ChartSkeleton, useChartGroup, type ChartLine, type ChartProps } from '@/components/chart/chart'
 import { dayLabel } from '@/components/chart/events'
 import { ChartPanel, ChartTable } from '@/components/chart/panel'
-import { BarList } from '@/components/bar-list'
 import { ArmTag } from '@/components/experiment-badge'
 import { Icon } from '@/components/icon'
 import { Link } from '@/components/link'
@@ -33,7 +32,7 @@ import { EMPTY, formatInt, formatInterval, formatRate, shortId } from '@/lib/for
 import { useIdleLoad } from '@/lib/idle-load'
 import { eventItemHref, useInboxItems } from '@/lib/items'
 import { usePage } from '@/lib/page'
-import { RANGES, dayRate, eventsIn, lastDays, parseRange, reasonShares, rejectedShares } from '@/lib/series'
+import { RANGES, dayRate, eventsIn, lastDays, parseRange } from '@/lib/series'
 import { usePageStatus } from '@/lib/status'
 import { NotFound } from '@/routes/not-found'
 
@@ -51,14 +50,21 @@ const RampSection = retryableLazy(() => loadRampSection().then((m) => ({ default
 const loadErrorGroups = () => import('@/components/error-groups')
 const ErrorGroupsSection = retryableLazy(() => loadErrorGroups().then((m) => ({ default: m.ErrorGroupsSection })))
 
+/**
+ * The panels under the charts (failure reasons, rejected answers, the audit and the details) load the same way, so the
+ * first load holds the header, the tiles and the charts. Each panel's place is held at its usual height meanwhile.
+ */
+const loadPanels = () => import('@/components/release-panels')
+const ReasonsPanel = retryableLazy(() => loadPanels().then((m) => ({ default: m.ReasonsPanel })))
+const RejectedPanel = retryableLazy(() => loadPanels().then((m) => ({ default: m.RejectedPanel })))
+const AuditPanel = retryableLazy(() => loadPanels().then((m) => ({ default: m.AuditPanel })))
+const Details = retryableLazy(() => loadPanels().then((m) => ({ default: m.Details })))
+
 /** `6.1` and `%`: a tile's number and its unit, from one measured rate. */
 const splitRate = (percent: number): [string, string] => {
   const text = formatRate(percent)
   return [text.slice(0, -1), '%']
 }
-
-const bytes = (size: number) =>
-  size >= 1_048_576 ? `${(size / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`
 
 function PreviousLink({ id }: { id: string }) {
   return (
@@ -439,170 +445,6 @@ function Section({ title, actions, children }: { title: string; actions?: ReactN
   )
 }
 
-function ReasonsPanel({ data, range }: { data: ReleaseResponse; range: number }) {
-  const items = reasonShares(lastDays(data.days, range))
-  return (
-    <Panel className="p-4">
-      {items.length === 0 ? (
-        <p className="t-cell text-muted-foreground">{copy.release.noFailures}</p>
-      ) : (
-        <BarList
-          label={copy.release.failureReasons}
-          items={items.map((i) => ({ label: i.reason, count: i.count, share: i.share }))}
-        />
-      )}
-    </Panel>
-  )
-}
-
-/** Rejected launch answers, in their own list with their own shares. Left out when the range has none. */
-function RejectedPanel({ data, range }: { data: ReleaseResponse; range: number }) {
-  const items = rejectedShares(lastDays(data.days, range))
-  if (items.length === 0) return null
-  return (
-    <section className="mt-8">
-      <h2 className="t-section mb-3 flex min-h-7 items-center">{copy.release.rejectedAnswers}</h2>
-      <Panel className="p-4">
-        <BarList
-          label={copy.release.rejectedAnswers}
-          items={items.map((i) => ({
-            label: copy.release.rejectedReasons[i.reason] ?? i.reason,
-            count: i.count,
-            share: i.share,
-          }))}
-        />
-      </Panel>
-    </section>
-  )
-}
-
-function AuditPanel({ audit }: { audit: ReturnType<typeof useAudit> }) {
-  const entries = audit.data?.entries ?? []
-  return (
-    <Panel className="overflow-clip" aria-busy={audit.isPending || undefined}>
-      {audit.isPending ? (
-        <div aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="flex h-9 items-center gap-3 border-b border-border px-4 last:border-0">
-              <Bar width="40%" />
-              <Bar width="16%" />
-            </div>
-          ))}
-        </div>
-      ) : audit.isError ? (
-        <PanelError
-          what={copy.errors.what.audit}
-          error={audit.error}
-          onRetry={() => void audit.refetch()}
-          retrying={audit.isFetching}
-        />
-      ) : entries.length === 0 ? (
-        <p className="t-cell p-4 text-muted-foreground">{copy.audit.empty}</p>
-      ) : (
-        <ul>
-          {entries.map((entry) => {
-            const who = whoText(entry)
-            const machine =
-              entry.actor.startsWith('pat:') || entry.actor.startsWith('svc:') || entry.actor === 'admin-token'
-            return (
-              <li key={entry.id} className="flex h-9 items-center gap-3 border-b border-border px-4 last:border-0">
-                <span className="t-cell min-w-0 shrink-0 truncate-1">{sentence(entry)}</span>
-                <span className={`${machine ? 'mono-12' : 't-cell'} min-w-0 truncate-1 text-muted-foreground`}>
-                  {who}
-                </span>
-                <span className="t-cell ml-auto flex-none whitespace-nowrap text-muted-foreground">
-                  <RelTime at={entry.at} />
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </Panel>
-  )
-}
-
-function Details({ data }: { data: ReleaseResponse }) {
-  const { release } = data
-  let key: string | null = null
-  let framework = 'nitro-ui'
-  try {
-    const manifest = JSON.parse(release.manifest) as { keyId?: string; framework?: string }
-    key = manifest.keyId ?? null
-    framework = manifest.framework ?? framework
-  } catch {
-    key = null
-  }
-  const terms = copy.release.detailTerms
-  const rows: [string, ReactNode][] = [
-    [terms.size, bytes(release.bundleSize)],
-    [
-      terms.key,
-      key ? (
-        <span className="mono" title={key}>
-          {shortId(key)}
-        </span>
-      ) : (
-        EMPTY
-      ),
-    ],
-    [terms.frameworkName, copy.release.frameworkNames[framework] ?? framework],
-    [
-      terms.framework,
-      <span key="f" className="mono" title={release.frameworkId}>
-        {shortId(release.frameworkId)}
-      </span>,
-    ],
-    // Null when the bundle has no Hermes header the server could read.
-    [
-      terms.bytecode,
-      typeof data.bytecodeVersion === 'number' ? (
-        <span key="b" className="mono">
-          {data.bytecodeVersion}
-        </span>
-      ) : (
-        <span key="b" className="text-subtle">
-          {EMPTY}
-        </span>
-      ),
-    ],
-    // The gzip size of the stored map: it is what a download costs.
-    [
-      terms.sourceMap,
-      data.sourceMap ? (
-        bytes(data.sourceMap.bytes)
-      ) : (
-        <span key="s" className="text-subtle">
-          {copy.release.noSourceMap}
-        </span>
-      ),
-    ],
-    [
-      terms.message,
-      release.message ?? (
-        <span key="m" className="text-subtle">
-          {EMPTY}
-        </span>
-      ),
-    ],
-  ]
-  return (
-    <Panel className="overflow-clip">
-      <dl>
-        {rows.map(([term, value]) => (
-          <div
-            key={term}
-            className="t-cell grid min-h-9 grid-cols-[120px_minmax(0,1fr)] items-center gap-3 border-b border-border px-4 py-1.5 last:border-0 sm:grid-cols-[172px_minmax(0,1fr)]"
-          >
-            <dt className="text-muted-foreground">{term}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </Panel>
-  )
-}
-
 /** One release: the header, the open alert, four tiles, the charts, the failure reasons, the audit and the details. */
 export function Release() {
   const { releaseId } = useParams({ strict: false }) as { releaseId: string }
@@ -616,6 +458,7 @@ export function Release() {
   const actions = useReleaseActions(query.data)
   useIdleLoad(loadRampSection)
   useIdleLoad(loadErrorGroups)
+  useIdleLoad(loadPanels)
   const status = usePageStatus([query])
   const data = query.data
   const channel = data ? `${data.release.platform}/${data.release.channel}` : ''
@@ -766,8 +609,12 @@ export function Release() {
           <section>
             <h2 className="t-section mb-3 flex min-h-7 items-center">{copy.release.failureReasons}</h2>
             <Region ready={r2} above={r1} skeleton={<Panel className="h-[88px]" />}>
-              <ReasonsPanel data={data} range={range} />
-              <RejectedPanel data={data} range={range} />
+              <LazyBoundary fallback={(retry) => <SectionFailed what={copy.errors.what.reasons} retry={retry} />}>
+                <Suspense fallback={<Panel aria-hidden="true" className="h-[88px]" />}>
+                  <ReasonsPanel data={data} range={range} />
+                  <RejectedPanel data={data} range={range} />
+                </Suspense>
+              </LazyBoundary>
             </Region>
           </section>
           <section>
@@ -777,7 +624,12 @@ export function Release() {
                 {copy.release.viewAll}
               </Link>
             </div>
-            <AuditPanel audit={audit} />
+            <LazyBoundary fallback={(retry) => <SectionFailed what={copy.errors.what.audit} retry={retry} />}>
+              {/* Four rows of 36 px, as the panel's own skeleton. */}
+              <Suspense fallback={<Panel aria-hidden="true" className="h-[146px]" />}>
+                <AuditPanel audit={audit} />
+              </Suspense>
+            </LazyBoundary>
           </section>
         </div>
       ) : null}
@@ -819,7 +671,12 @@ export function Release() {
 
       {data ? (
         <Section title={copy.release.details}>
-          <Details data={data} />
+          <LazyBoundary fallback={(retry) => <SectionFailed what={copy.errors.what.details} retry={retry} />}>
+            {/* Seven rows of 36 px. */}
+            <Suspense fallback={<Panel aria-hidden="true" className="h-[254px]" />}>
+              <Details data={data} />
+            </Suspense>
+          </LazyBoundary>
         </Section>
       ) : null}
       {actions.bar}
