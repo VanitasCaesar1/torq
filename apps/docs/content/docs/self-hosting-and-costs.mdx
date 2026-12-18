@@ -12,7 +12,7 @@ A Torq server is two Workers that share one D1 database and one R2 bucket:
 - **The device Worker**, named `<workerName>` (default `torq`). Your apps and the CLI call it: `/v1/launch`, `/v1/bundles/:sha256` and `/v1/admin/*`. It has no runtime dependencies, so every app launch stays small and fast. Its address is the `server` in `torq.json`, and the one compiled into your binaries.
 - **The console Worker**, named `<workerName>-console`. It serves the Torq Console's files and its own routes. For now that is a placeholder page and `/v1/health`. Its address is the `console` in `torq.json`. It reaches the device Worker through a service binding named `DEVICE`, because a Worker cannot fetch another Worker on its own domain by URL.
 
-Both Workers answer `/v1/health` with `{ ok, version, schema }`. `schema` is the number of the newest database migration the Worker was built with. Requests for the console's static files do not count toward the daily request limit.
+Both Workers answer `/v1/health` with `{ ok, version, schema }` and, since the move to Docker was designed, `target` (`cloudflare` here, `docker` under Bun) and `moving` (`true` only in moving mode, see `TORQ_MOVING` below). `schema` is the number of the newest database migration the Worker was built with. Requests for the console's static files do not count toward the daily request limit.
 
 ## Running under Bun
 
@@ -42,6 +42,9 @@ Settings come from the environment, and the process lists every problem it finds
 | `TORQ_LAUNCH_LIMIT` | Launches per minute per IP on `/v1/launch` (an IPv6 address counts as its /64). Off when not set. |
 | `RESEND_API_KEY` | Optional. Same meaning as on Cloudflare. |
 | `TORQ_DEV` | `1` for a local server on `localhost`: the cookies drop `Secure` and `__Host-`. |
+| `TORQ_CHECKS` | `0` starts the server with its 15-minute check timer off: no check, ramp step or alert runs. Any other value, or none, leaves it on. |
+| `TORQ_CONSOLE_URL` | Optional. The address the console routes are served at when it is not `TORQ_PUBLIC_URL`, in the same form (an origin, no path). Passkeys and the `Origin` check then use this host for the console, and the device routes keep `TORQ_PUBLIC_URL`. The `Host` header is still ignored. |
+| `TORQ_MOVING` | `1` puts the server in moving mode: it serves `GET /v1/health` and `GET /v1/bundles/<sha256>`, answers every other request `503` with code `moving`, and runs no check. Used by the move from Cloudflare to Docker. |
 
 **Migrations run before the server listens.** First it checks the database. If the database holds a migration this version does not have, the process refuses to start and changes nothing, because older code could damage a database that newer code migrated. When no migration is pending, that is all. When some are, it copies an existing database to `backups/torq-<schema>-<time>.db` (the newest 5 are kept), then applies every pending migration in one transaction. A new database has nothing to back up.
 

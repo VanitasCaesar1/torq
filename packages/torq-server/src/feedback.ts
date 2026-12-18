@@ -23,7 +23,7 @@ const DEFAULT_DAILY_BYTES = 209_715_200
 const TOO_MANY = 'too many reports; try later'
 
 /** The image's type from its first bytes, whatever the client called it. Null for anything but a JPEG or a PNG. */
-function imageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | null {
+export function imageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | null {
   const head = String.fromCharCode(...bytes.subarray(0, 8))
   return head === '\x89PNG\r\n\x1a\n' ? 'image/png' : head.startsWith('\xff\xd8\xff') ? 'image/jpeg' : null
 }

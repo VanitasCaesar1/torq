@@ -1,4 +1,4 @@
-import { env } from './target'
+import { env, TARGET } from './target'
 import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
 import { describe, expect, it } from 'vitest'
 import {
@@ -102,6 +102,8 @@ describe('routing', () => {
         version: 'test',
         schema,
         protocol: 2,
+        target: TARGET,
+        moving: false,
         serverKey: null,
         serverKeySlot: null,
         previousServerKeyId: null,

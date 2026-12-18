@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { consoleCall, env } from './target'
+import { consoleCall, env, TARGET } from './target'
 import { newServerKey } from './server-key-helpers'
 
 describe('console Worker routes', () => {
@@ -13,6 +13,8 @@ describe('console Worker routes', () => {
       version: 'test',
       schema,
       protocol: 2,
+      target: TARGET,
+      moving: false,
       checks: { lastOk: null, skipped: 0 },
     })
   })

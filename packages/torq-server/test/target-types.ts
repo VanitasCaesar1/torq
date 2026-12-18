@@ -1,6 +1,9 @@
 // Types both targets share. This file imports nothing from `cloudflare:*` or `bun:*`.
 import type { ConsoleEnv, DeviceEnv } from '../src/env'
 
+/** Bindings a call replaces for itself only, such as `{ TORQ_MOVING: '1' }`. */
+export type CallOverrides = Partial<TestEnv>
+
 export interface TestMigration {
   name: string
   queries: string[]

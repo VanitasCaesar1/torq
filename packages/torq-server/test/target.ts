@@ -10,9 +10,9 @@ import { applyD1Migrations, createScheduledController } from 'cloudflare:test'
 import { env as workersEnv } from 'cloudflare:workers'
 import consoleWorker from '../src/console'
 import deviceWorker from '../src/index'
-import type { TestEnv, TestMigration } from './target-types'
+import type { CallOverrides, TestEnv, TestMigration } from './target-types'
 
-export type { TestEnv, TestMigration } from './target-types'
+export type { CallOverrides, TestEnv, TestMigration } from './target-types'
 
 export const env: TestEnv = workersEnv
 
@@ -22,24 +22,27 @@ export const TARGET: 'cloudflare' | 'docker' = 'cloudflare'
 /** The base the device handlers see in every request. */
 const DEVICE_ORIGIN = 'https://torq.test'
 
-/** A request to the device handlers, as they receive it from Cloudflare. */
-export function call(path: string, init: RequestInit = {}): Promise<Response> {
-  return deviceWorker.fetch(new Request(`${DEVICE_ORIGIN}${path}`, init), env as never)
+/** A request to the device handlers, as they receive it from Cloudflare. `overrides` replace bindings for this call only. */
+export function call(path: string, init: RequestInit = {}, overrides: CallOverrides = {}): Promise<Response> {
+  return deviceWorker.fetch(new Request(`${DEVICE_ORIGIN}${path}`, init), { ...env, ...overrides } as never)
 }
 
 /** A request to the console handlers. `overrides` replace bindings for this call only; `base` is the origin it names. */
 export function consoleCall(
   path: string,
   init: RequestInit = {},
-  overrides: Partial<TestEnv> = {},
+  overrides: CallOverrides = {},
   base = 'https://console.test',
 ): Promise<Response> {
   return consoleWorker.fetch(new Request(`${base}${path}`, init), { ...env, ...overrides } as never)
 }
 
-/** The 15-minute trigger at `at`: Cloudflare's cron here, the timer's pass on Bun. */
-export async function runScheduled(at: Date): Promise<void> {
-  await consoleWorker.scheduled(createScheduledController({ scheduledTime: at, cron: '*/15 * * * *' }), env as never)
+/** The 15-minute trigger at `at`: Cloudflare's cron here, the timer's pass on Bun. `overrides` replace bindings for this run only. */
+export async function runScheduled(at: Date, overrides: CallOverrides = {}): Promise<void> {
+  await consoleWorker.scheduled(createScheduledController({ scheduledTime: at, cron: '*/15 * * * *' }), {
+    ...env,
+    ...overrides,
+  } as never)
 }
 
 /** Applies the migrations `db` has not seen yet, in order, and records them. */

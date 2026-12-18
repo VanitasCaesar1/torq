@@ -39,8 +39,15 @@ const MAX_BODY_BYTES = 100 * 1024 * 1024
 const STOP_GRACE_MS = 8000
 
 export interface ServerConfig {
-  /** The console's address as people type it, such as `https://torq.example.com`. The passkey relying party and the `Origin` check. */
+  /** The server's address as people type it, such as `https://torq.example.com`. The device routes see it as their origin; the console routes too, unless `consoleUrl` is set. */
   publicUrl: string
+  /**
+   * The origin of the console routes when it differs from `publicUrl`: a moved server keeps its console at the host
+   * members already use, so passkeys (bound to that host) stay valid. `TORQ_CONSOLE_URL`; the same shape as `publicUrl`.
+   */
+  consoleUrl?: string
+  /** `TORQ_MOVING=1`: moving mode (`moving.ts`). The handlers serve only health and bundles, and no check runs. */
+  moving?: boolean
   adminToken: string
   authSecret: string
   /** Holds `torq.db`, `objects/` and `backups/`. */
@@ -59,7 +66,7 @@ export interface ServerConfig {
   launchLimit?: number
   migrationsDir: string
   consoleDir: string
-  /** False in the tests, which call `tick()` themselves. */
+  /** False in the tests, which call `tick()` themselves, and with `TORQ_CHECKS=0`. */
   timer: boolean
   log: (line: string) => void
 }
@@ -78,10 +85,11 @@ export function readConfig(env: Record<string, string | undefined>, bundleDir: s
   }
   const adminToken = need('TORQ_ADMIN_TOKEN')
   const authSecret = need('TORQ_AUTH_SECRET')
-  let publicUrl = need('TORQ_PUBLIC_URL')
-  if (publicUrl) {
+  /** An origin such as `https://torq.example.com`, or a problem and an empty text. */
+  const origin = (name: string, value: string): string => {
+    if (!value) return ''
     try {
-      const url = new URL(publicUrl)
+      const url = new URL(value)
       if (
         (url.protocol !== 'https:' && url.protocol !== 'http:') ||
         url.pathname !== '/' ||
@@ -91,11 +99,14 @@ export function readConfig(env: Record<string, string | undefined>, bundleDir: s
       ) {
         throw new Error('not an origin')
       }
-      publicUrl = url.origin
+      return url.origin
     } catch {
-      problems.push('TORQ_PUBLIC_URL must be an address such as https://torq.example.com, with no path')
+      problems.push(`${name} must be an address such as https://torq.example.com, with no path`)
+      return value
     }
   }
+  const publicUrl = origin('TORQ_PUBLIC_URL', need('TORQ_PUBLIC_URL'))
+  const consoleUrl = origin('TORQ_CONSOLE_URL', env.TORQ_CONSOLE_URL?.trim() ?? '') || undefined
   const count = (name: string, fallback: number | undefined) => {
     const text = env[name]?.trim()
     if (!text) return fallback
@@ -113,6 +124,8 @@ export function readConfig(env: Record<string, string | undefined>, bundleDir: s
   if (problems.length > 0) throw new ConfigError(problems.join('\n'))
   return {
     publicUrl,
+    consoleUrl,
+    moving: env.TORQ_MOVING === '1',
     adminToken,
     authSecret,
     dataDir: env.TORQ_DATA?.trim() || '/data',
@@ -127,7 +140,8 @@ export function readConfig(env: Record<string, string | undefined>, bundleDir: s
     launchLimit,
     migrationsDir: migrationsDir as string,
     consoleDir: consoleDir as string,
-    timer: true,
+    // `TORQ_CHECKS=0` starts a server that runs no check, such as a moved one until cut-over; any other value runs them.
+    timer: env.TORQ_CHECKS?.trim() !== '0',
     log: (line) => console.log(line),
   }
 }
@@ -173,6 +187,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     TORQ_ADMIN_TOKEN: config.adminToken,
     TORQ_AUTH_SECRET: config.authSecret,
     TORQ_TARGET: 'docker',
+    TORQ_MOVING: config.moving ? '1' : undefined,
     // The same numbers as `wrangler-config.ts`: feedback 5 per install and 10 per IP, replies 30 per IP, launches with
     // error frames 20 per IP, sign-in 30.
     FEEDBACK_INSTALL_LIMIT: limit(5),
@@ -193,19 +208,24 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   async function handle(request: Request, socketAddress: string | null = null): Promise<Response> {
     const incoming = new URL(request.url)
     const ip = clientIp(request.headers, socketAddress, config.trustProxy)
-    // Every request is handled as one for the public origin, whatever Host it arrived with: the relying party and the
-    // `Origin` check use it. It is joined as text, so a path such as `//host/x` can't name another host.
+    // Every request is handled as one for a configured origin, whatever Host it arrived with: the relying party and the
+    // `Origin` check use it. The device routes get `publicUrl`; the console's routes get `consoleUrl` when it is set.
+    // It is joined as text, so a path such as `//host/x` can't name another host.
+    const device = DEVICE_ROUTES.test(incoming.pathname)
     const headers = withClientIp(request.headers, ip)
     headers.delete('host')
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
-    const inner = new Request(`${config.publicUrl}${incoming.pathname}${incoming.search}`, {
-      method: request.method,
-      headers,
-      body: hasBody ? request.body : undefined,
-      // A streamed body needs `duplex`.
-      duplex: 'half',
-    })
-    if (DEVICE_ROUTES.test(incoming.pathname)) {
+    const inner = new Request(
+      `${device ? config.publicUrl : (config.consoleUrl ?? config.publicUrl)}${incoming.pathname}${incoming.search}`,
+      {
+        method: request.method,
+        headers,
+        body: hasBody ? request.body : undefined,
+        // A streamed body needs `duplex`.
+        duplex: 'half',
+      },
+    )
+    if (device) {
       if (
         launchLimit &&
         incoming.pathname === '/v1/launch' &&
@@ -225,6 +245,8 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   // The pass in flight, so a stop can wait for it before it closes the database.
   let pass: Promise<void> | null = null
   function tick(now: Date = new Date()): Promise<void> {
+    // A moving server runs no pass, even if a caller ticks it.
+    if (config.moving) return Promise.resolve()
     // The lease already keeps two processes apart; this keeps a slow pass from starting a second one in this process.
     if (running) return Promise.resolve()
     running = true
@@ -235,6 +257,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   }
   async function runPass(now: Date): Promise<void> {
     try {
+      if (config.moving) return
       await runChecks(env, now, { fetch: guarded })
     } catch (error) {
       config.log(`checks failed: ${error instanceof Error ? error.message : String(error)}`)
