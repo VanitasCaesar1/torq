@@ -8,6 +8,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Fixed
 
+- Server: forged launch events no longer stop the checks. The stats read ends today and folds every failure reason but `incompatible` into one bucket, so a release costs at most 4 rows whatever devices send, and future-dated or many-reason rows can no longer end every run in `stats_truncated` (#PR)
 - Server: with more than 100 enabled releases, the checks no longer resolve the open alerts of the releases they leave out. An alert on a release past the cap, or a `regression` alert whose previous release is past it, now stays as it is instead of counting clean runs until it resolves itself (#222)
 - CLI: `torq symbolicate --release` and `torq insights` refuse a stored source map that unpacks past 256 MiB, as the console does, instead of inflating it whole in memory (#223)
 - Server: the console's source map route answers a matching `If-None-Match` with 304, so a release page reload no longer downloads the whole map (up to 25 MiB) again (#224)
