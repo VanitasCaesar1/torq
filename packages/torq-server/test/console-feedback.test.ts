@@ -707,7 +707,8 @@ describe('reports in notifications', () => {
     expect(sent).toHaveLength(2)
     const bodies = sent.map((r) => JSON.parse(r.body))
     const slackText = bodies.find((b) => b.text)?.text as string
-    expect(slackText).toContain('Hi &lt;!channel&gt; &amp; &lt;http://x|y&gt; @everyone `code`')
+    // A zero-width space after the `:` of `://` keeps the typed address from making a link (#244).
+    expect(slackText).toContain('Hi &lt;!channel&gt; &amp; &lt;http:\u200b//x|y&gt; @everyone `code`')
     expect(slackText).not.toContain('<!channel>')
     const discord = bodies.find((b) => b.content)
     expect(discord.allowed_mentions).toEqual({ parse: [] })
