@@ -1318,3 +1318,63 @@ describe('0021_notify over the earlier migrations', () => {
     )
   })
 })
+
+describe('0022_ship over the earlier migrations', () => {
+  it('adds the build number counter and the store upload records, and nothing else', async () => {
+    await migrateBefore()
+    expect(await tables()).toEqual(expect.arrayContaining(['build_numbers', 'store_uploads']))
+    const file = env.TEST_MIGRATIONS.find((m) => m.name.startsWith('0022_'))
+    expect(file?.name).toBe('0022_ship.sql')
+    // Every statement creates one of the two tables, or an index on one: no ALTER, no DROP, no rebuild.
+    const statements = (file?.queries ?? [])
+      .join(';\n')
+      .replace(/--.*$/gm, '')
+      .split(';')
+      .map((query) => query.trim())
+      .filter(Boolean)
+    expect(statements.length).toBeGreaterThanOrEqual(3)
+    for (const statement of statements) {
+      expect(statement, statement).toMatch(/^CREATE (TABLE (build_numbers|store_uploads)|INDEX \w+ ON store_uploads) /)
+    }
+  })
+
+  it('keys the counter by app and platform, and numbers uploads in order with a unique id', async () => {
+    await migrateBefore()
+    const counter = (app: string, platform: string) =>
+      db
+        .prepare("INSERT INTO build_numbers (app_id, platform, last, updated_at) VALUES (?, ?, 5, 'x')")
+        .bind(app, platform)
+    await counter('ship-app', 'ios').run()
+    await counter('ship-app', 'android').run()
+    await expect(counter('ship-app', 'ios').run()).rejects.toThrow(/UNIQUE constraint failed/)
+    const upload = (id: string, store = 'app_store', state = 'uploading') =>
+      db
+        .prepare(
+          `INSERT INTO store_uploads (id, app_id, platform, binary_version, build_number, channel, store, state,
+             artifact_sha256, artifact_size, actor, started_at, updated_at)
+           VALUES (?, 'ship-app', 'ios', '1.0.0/5', 5, 'production', ?, ?, 'h', 1, 'admin-token', 'x', 'x')`,
+        )
+        .bind(id, store, state)
+    await upload('u1').run()
+    await upload('u2').run()
+    await expect(upload('u1').run()).rejects.toThrow(/UNIQUE constraint failed/)
+    await expect(upload('u3', 'galaxy').run()).rejects.toThrow(/CHECK constraint failed/)
+    await expect(upload('u4', 'play', 'done').run()).rejects.toThrow(/CHECK constraint failed/)
+    const { results } = await db
+      .prepare("SELECT id, forced, store_ref FROM store_uploads WHERE app_id = 'ship-app' ORDER BY seq")
+      .all<{ id: string; forced: number; store_ref: string | null }>()
+    expect(results).toEqual([
+      { id: 'u1', forced: 0, store_ref: null },
+      { id: 'u2', forced: 0, store_ref: null },
+    ])
+    const plan = await db
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT * FROM store_uploads WHERE app_id = 'a' AND platform = 'ios' ORDER BY seq DESC",
+      )
+      .all<{ detail: string }>()
+    expect(plan.results.map((r) => r.detail).join(' ')).toContain('store_uploads_app')
+    // Applying the migrations again changes nothing.
+    await migrateBefore()
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM store_uploads').first<{ n: number }>())?.n).toBe(2)
+  })
+})

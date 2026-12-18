@@ -381,6 +381,86 @@ export interface RegisterBinaryResponse {
   sameVersion: { frameworkId: string; source: BinarySource }[]
 }
 
+/** The largest build number Play accepts is 2,100,000,000, so the server never hands out that or more. */
+export const MAX_BUILD_NUMBER_FLOOR = 2_099_999_999
+
+/** `POST /v1/dash/build-numbers` (ship.md, D7). */
+export interface BuildNumberRequest {
+  appId: string
+  platform: Platform
+  /** The highest build number the project or the store already has; the server answers with a higher one. */
+  floor: number
+  /** Allows a floor more than 1,000 above the server's own highest number. Needs the `build_number.raise` permission. */
+  raise?: boolean
+}
+
+export interface BuildNumberResponse {
+  buildNumber: number
+}
+
+/** Only moves forward: `uploading`, then `processing` (App Store only), then `ready` or `failed` (ship.md, D15). */
+export type StoreUploadState = 'uploading' | 'processing' | 'ready' | 'failed'
+
+export type StoreName = 'app_store' | 'play'
+
+/** `POST /v1/dash/store-uploads`. */
+export interface CreateStoreUploadRequest {
+  appId: string
+  platform: Platform
+  binaryVersion: string
+  buildNumber: number
+  channel: string
+  store: StoreName
+  artifactSha256: string
+  artifactSize: number
+  /** 40 hex (SHA-1) or 64 hex (SHA-256), or null outside git. */
+  commit: string | null
+  /** True when `--force` skipped the registration check. */
+  forced: boolean
+}
+
+export interface CreateStoreUploadResponse {
+  id: string
+}
+
+/** `PATCH /v1/dash/store-uploads/<id>`. */
+export interface UpdateStoreUploadRequest {
+  state: StoreUploadState
+  storeRef?: string
+  /** Redacted by the CLI. The server keeps the first 1,000 characters. */
+  detail?: string
+}
+
+export interface StoreUpload {
+  seq: number
+  id: string
+  appId: string
+  platform: Platform
+  binaryVersion: string
+  buildNumber: number
+  channel: string
+  store: StoreName
+  state: StoreUploadState
+  storeRef: string | null
+  artifactSha256: string
+  artifactSize: number
+  commit: string | null
+  forced: boolean
+  actor: string
+  startedAt: string
+  updatedAt: string
+  detail: string | null
+  /** In `uploading` or `processing` with no change for more than 2 hours: the uploader may have died. */
+  stale: boolean
+}
+
+/** `GET /v1/dash/store-uploads`, newest first. */
+export interface StoreUploadsResponse {
+  uploads: StoreUpload[]
+  /** The `before` of the next page, or null on the last one. */
+  nextBefore: number | null
+}
+
 export interface AuditResponse {
   entries: AuditEntry[]
 }

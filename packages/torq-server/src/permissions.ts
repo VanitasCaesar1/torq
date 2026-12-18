@@ -5,6 +5,7 @@ export type Action =
   | 'read'
   | 'release.act'
   | 'release.upload'
+  | 'build_number.raise'
   | 'item.update'
   | 'announcement.publish'
   | 'feedback.admin'
@@ -72,6 +73,9 @@ export const PERMISSIONS: Record<Action, Row> = {
   'release.act': RELEASE_ACT,
   // `torq publish`. Uploading isn't signing: devices still reject anything not signed with the app's key.
   'release.upload': RELEASE_UPLOAD,
+  // Ship's build numbers: take one far above the server's own highest, which can use up Play's range (ship.md, D7). A
+  // token can do it when it is the admin token or a personal token of an owner; no service token.
+  'build_number.raise': { roles: OWNER, admin: true, services: NONE },
   // Item state, tags and assignee, and replies to feedback.
   'item.update': { roles: RELEASER_UP, admin: true, services: RELEASER_ONLY },
   'announcement.publish': { roles: RELEASER_UP, admin: true, services: RELEASER_ONLY },

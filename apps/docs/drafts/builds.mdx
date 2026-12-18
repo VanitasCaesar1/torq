@@ -1,0 +1,67 @@
+---
+title: Build numbers and store uploads
+description: "How your Torq server hands out build numbers and records uploads to the stores. Not released yet."
+---
+
+{/* A draft. It is not in content/docs, so the site does not publish it. It moves there with `torq build` and `torq submit` (docs/designs/ship.md). */}
+
+`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. No command uses them yet.
+
+## Build numbers
+
+Every build you send to a store needs a build number that is higher than the one before. Two people or two CI jobs that pick numbers from a file in the repository collide. Your Torq server hands the numbers out instead, so each request gets a different one.
+
+The server takes the highest of these, adds 1, and answers with that:
+
+- the floor the request sends: the highest number your project or the store already has,
+- the server's own counter for the app and platform,
+- the build part of every store build registered for the app and platform. A build's version is `<version>/<build>`, such as `2.4.0/45`, so `2.4.0/45` counts as 45. A version whose part after the last `/` is not all digits is ignored.
+
+A number the server hands out is not given again, even when the build that used it failed.
+
+### Limits
+
+Google Play refuses a `versionCode` of 2,100,000,000 or more, and an app that reaches it can never upload again. Two limits keep one wrong value from using up the range:
+
+- A floor more than 1,000 above the server's highest number is refused with `409 conflict`. This catches a typo. To use such a floor on purpose, ask for a raise. Only an owner, or the admin token, can raise a number.
+- The server never hands out 2,100,000,000 or more. It refuses the request and stores nothing.
+
+A request that asks for a raise without that permission gets `403`.
+
+## Store uploads
+
+The server keeps one row for each attempt to upload a build to a store: the app, platform, version, build number, channel, store, state, the store's own reference, the SHA-256 and size of the file, the commit, whether the registration check was skipped with `--force`, who started it, and when it started and last changed. A retry after a failure is a new row. The row holds no credential and no store token.
+
+A row moves forward only:
+
+| State | Meaning |
+| --- | --- |
+| `uploading` | The file is being sent to the store. |
+| `processing` | The App Store is processing it. Only App Store uploads have this state. |
+| `ready` | The store has the build. |
+| `failed` | The upload or the store's processing failed. A short `detail`, at most 1,000 characters, says why. |
+
+A row can go from `uploading` to `processing`, `ready` or `failed`, and from `processing` to `ready` or `failed`. Nothing else is allowed.
+
+A row in `uploading` or `processing` with no change for 2 hours is shown as stale: the machine that uploaded may have died. A stale row is not treated as failed or ready until something reports.
+
+## Who can use them
+
+| Action | Who |
+| --- | --- |
+| Take a build number, start an upload, change an upload's state | Releasers and owners, the admin token, and releaser service tokens |
+| List uploads | Anyone who can read the project |
+| Raise a build number | Owners and the admin token. Not service tokens. |
+
+## Audit log
+
+| Action | When |
+| --- | --- |
+| `build_number.taken` | A build number was handed out. |
+| `build_number.raised` | A build number was handed out after a raise. The row holds the server's old highest number and the new one. |
+| `store_upload.started` | An upload record was created. |
+| `store_upload.changed` | An upload's state changed. The row holds the old and the new state. |
+
+## Updating the server
+
+The tables come from migration `0022`. Run `torq deploy` to apply it. An older server answers `404` on these routes.
