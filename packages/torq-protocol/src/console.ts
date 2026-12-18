@@ -552,7 +552,8 @@ export const CHECK_KINDS = [
 export type CheckKind = (typeof CHECK_KINDS)[number]
 
 /** What an item is about: a check, or (from PR 21) a feedback report. */
-export type ItemKind = CheckKind | 'feedback' | 'ramp_held' | 'ramp_waiting'
+/** `push_credential` is the alert of a refused push credential (notifications.md); no check writes it. */
+export type ItemKind = CheckKind | 'feedback' | 'ramp_held' | 'ramp_waiting' | 'push_credential'
 export type ItemSeverity = 'alert' | 'reminder' | 'report'
 export type ItemState = 'open' | 'acknowledged' | 'resolved'
 export const ITEM_STATES: readonly ItemState[] = ['open', 'acknowledged', 'resolved']

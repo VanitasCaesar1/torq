@@ -1087,6 +1087,15 @@ export const copy = {
       errorGroup: 'Top group',
       reports: 'Reports',
       endedUpdate: 'Ended the update',
+      provider: 'Provider',
+    },
+    /** `push_credential` items: the push credential of an app was refused (docs/designs/notifications.md, section 5). */
+    credential: {
+      heading: 'Push credential refused',
+      providers: { apns: 'APNs', fcm: 'FCM' } as Record<string, string>,
+      sentence: (provider: string, reason: string | null) =>
+        `${provider} refused the credential${reason ? ` (${reason})` : ''}. Pushes for this app wait until it is uploaded again.`,
+      close: 'Upload the credential to close this.',
     },
     /** `ramp_held` and `ramp_waiting` items (docs/designs/guarded-rollouts.md, section 9). */
     ramp: {
