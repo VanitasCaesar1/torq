@@ -22,6 +22,14 @@ import type {
   ListExperimentsResponse,
   MeResponse,
   MembersResponse,
+  NotifyCredentialsResponse,
+  NotifyInstallsResponse,
+  NotifyKeysResponse,
+  NotifyMessageResponse,
+  NotifyMessagesResponse,
+  NotifyWebhooksResponse,
+  NotifyWorkflowResponse,
+  NotifyWorkflowsResponse,
   PasskeysResponse,
   ProjectsResponse,
   RampsResponse,
@@ -50,17 +58,25 @@ export class ApiError extends Error {
 export async function api<T>(
   path: string,
   /** `keepalive`: the request still goes out if the page closes while it is on its way (a deferred revoke). */
-  init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; keepalive?: boolean } = {},
+  init: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+    body?: unknown
+    keepalive?: boolean
+    /** Extra request headers, such as a notification trigger's `Idempotency-Key`. */
+    headers?: Record<string, string>
+  } = {},
 ): Promise<T> {
   let response: Response
   try {
     response = await fetch(path, {
       method: init.method ?? 'GET',
       credentials: 'same-origin',
-      headers:
-        init.method === undefined || init.method === 'GET'
+      headers: {
+        ...init.headers,
+        ...(init.method === undefined || init.method === 'GET'
           ? { accept: 'application/json' }
-          : { 'content-type': 'application/json', 'x-torq': '1' },
+          : { 'content-type': 'application/json', 'x-torq': '1' }),
+      },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       keepalive: init.keepalive,
     })
@@ -149,6 +165,8 @@ export const keys = {
   invites: ['invites'] as const,
   passkeys: ['passkeys'] as const,
   targets: ['alert-targets'] as const,
+  /** Everything the notification pages read for one app, so one invalidation refreshes a tab. */
+  notify: (appId: string | undefined) => ['notify', appId ?? ''] as const,
 }
 
 export const meQuery = () => ({ queryKey: keys.me, queryFn: () => api<MeResponse>('/v1/dash/me') })
@@ -313,3 +331,99 @@ export function oldestFetch(results: { dataUpdatedAt: number }[]): Date {
   const times = results.map((r) => r.dataUpdatedAt).filter((t) => t > 0)
   return new Date(times.length > 0 ? Math.min(...times) : Date.now())
 }
+
+// ---- Notifications (docs/designs/notifications.md, section 9). The same routes the backend calls, under `/v1/dash`. ----
+
+/** `/v1/dash/notify/apps/:appId` plus a path. */
+export const notifyPath = (appId: string, rest: string) => `/v1/dash/notify/apps/${encodeURIComponent(appId)}${rest}`
+
+/** The notification calls are off until an app is chosen: a deployment with no project has nothing to read. */
+const notifyKey = (appId: string | undefined, ...rest: unknown[]) => [...keys.notify(appId), ...rest] as const
+
+/** The app's workflows: key, current version, whether it is switched on, and its category. */
+export const useNotifyWorkflows = (appId: string | undefined): UseQueryResult<NotifyWorkflowsResponse, ApiError> =>
+  useQuery({
+    queryKey: notifyKey(appId, 'workflows'),
+    queryFn: () => api<NotifyWorkflowsResponse>(notifyPath(appId!, '/workflows')),
+    enabled: Boolean(appId),
+  })
+
+/** One workflow: its head, and every version with its definition. */
+export const useNotifyWorkflow = (
+  appId: string | undefined,
+  key: string,
+): UseQueryResult<NotifyWorkflowResponse, ApiError> =>
+  useQuery({
+    queryKey: notifyKey(appId, 'workflow', key),
+    queryFn: () => api<NotifyWorkflowResponse>(notifyPath(appId!, `/workflows/${encodeURIComponent(key)}`)),
+    enabled: Boolean(appId) && key !== '',
+  })
+
+/** The message log, newest first. `Load more` asks for the page after `next`. */
+export const useNotifyMessages = (
+  appId: string | undefined,
+  filter: { workflow?: string; recipient?: string; status?: string },
+) =>
+  useInfiniteQuery({
+    queryKey: notifyKey(appId, 'messages', filter),
+    enabled: Boolean(appId),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api<NotifyMessagesResponse>(notifyPath(appId!, `/messages?${qs({ ...filter, cursor: pageParam })}`)),
+    getNextPageParam: (last) => last.next ?? undefined,
+  })
+
+/** One message and what became of each push. */
+export const useNotifyMessage = (
+  appId: string | undefined,
+  id: string,
+): UseQueryResult<NotifyMessageResponse, ApiError> =>
+  useQuery({
+    queryKey: notifyKey(appId, 'message', id),
+    queryFn: () => api<NotifyMessageResponse>(notifyPath(appId!, `/messages/${encodeURIComponent(id)}`)),
+    enabled: Boolean(appId) && id !== '',
+  })
+
+/** The installs, found by user or by install id. */
+export const useNotifyInstalls = (appId: string | undefined, filter: { user?: string; install?: string }) =>
+  useInfiniteQuery({
+    queryKey: notifyKey(appId, 'installs', filter),
+    enabled: Boolean(appId),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api<NotifyInstallsResponse>(notifyPath(appId!, `/installs?${qs({ ...filter, cursor: pageParam })}`)),
+    getNextPageParam: (last) => last.next ?? undefined,
+  })
+
+/** Settings → Credentials. Only an owner can read them. */
+export const useNotifyCredentials = (
+  appId: string | undefined,
+  enabled = true,
+): UseQueryResult<NotifyCredentialsResponse, ApiError> =>
+  useQuery({
+    queryKey: notifyKey(appId, 'credentials'),
+    queryFn: () => api<NotifyCredentialsResponse>(notifyPath(appId!, '/credentials')),
+    enabled: Boolean(appId) && enabled,
+  })
+
+/** Settings → User keys. Only an owner can read them. */
+export const useNotifyKeys = (
+  appId: string | undefined,
+  enabled = true,
+): UseQueryResult<NotifyKeysResponse, ApiError> =>
+  useQuery({
+    queryKey: notifyKey(appId, 'keys'),
+    queryFn: () => api<NotifyKeysResponse>(notifyPath(appId!, '/keys')),
+    enabled: Boolean(appId) && enabled,
+  })
+
+/** Settings → Webhooks. Only an owner can read them. The list shows each URL's host, never the path. */
+export const useNotifyWebhooks = (
+  appId: string | undefined,
+  enabled = true,
+): UseQueryResult<NotifyWebhooksResponse, ApiError> =>
+  useQuery({
+    queryKey: notifyKey(appId, 'webhooks'),
+    queryFn: () => api<NotifyWebhooksResponse>(notifyPath(appId!, '/webhooks')),
+    enabled: Boolean(appId) && enabled,
+  })

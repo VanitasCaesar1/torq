@@ -11,6 +11,7 @@ import { api, ApiError, oldestFetch, releaseQuery, useMe, useProjects } from '@/
 import { shortId } from '@/lib/format'
 import type { AnnouncementSearch, NewAnnouncementSearch } from '@/lib/announcements'
 import { useInboxCount, type FeedbackSearch, type InboxSearch } from '@/lib/items'
+import type { NotifySearch } from '@/lib/notify-search'
 import { useOnline } from '@/lib/online'
 import { useFavicon } from '@/lib/favicon'
 import { OpenCountContext } from '@/lib/page'
@@ -25,6 +26,21 @@ const LINKS: TopBarLink[] = [
   { id: 'announcements', href: '/announcements' },
   { id: 'settings', href: '/settings' },
 ]
+
+/** Notifications sits before Settings, and only on a deployment that runs and has released it. */
+const LINKS_WITH_NOTIFICATIONS: TopBarLink[] = [
+  ...LINKS.slice(0, -1),
+  { id: 'notifications', href: '/notifications' },
+  ...LINKS.slice(-1),
+]
+
+/** The tab a switcher choice lands on: a workflow or a message belongs to one app, so choosing another goes to its list. */
+const notifyTab = (path: string): string =>
+  path.startsWith('/notifications/workflows/')
+    ? '/notifications'
+    : path.startsWith('/notifications/messages/')
+      ? '/notifications/messages'
+      : path
 
 /**
  * The frame every signed-in screen sits in: the top bar (switcher, trail, links and account menu, from the session and
@@ -47,13 +63,16 @@ export function Layout({ children }: { children?: ReactNode }) {
   const search = useSearch({ strict: false }) as InboxSearch &
     FeedbackSearch &
     AnnouncementSearch &
-    NewAnnouncementSearch
+    NewAnnouncementSearch &
+    NotifySearch
   const coarse = useCoarse()
   const shortcutsOn = useShortcutsOn()
   const [help, setHelp] = useState(false)
   const onInbox = path.startsWith('/inbox')
   const onFeedback = path.startsWith('/feedback')
   const onAnnouncements = path.startsWith('/announcements')
+  const onNotifications = path.startsWith('/notifications')
+  const notifications = me.data?.deployment.features?.notifications === true
   // The list is a view, so the switcher filters it in place. The form and one announcement are pages inside it.
   const announcementPage = onAnnouncements && path !== '/announcements'
   const inbox = useInboxCount(me.data !== undefined)
@@ -64,8 +83,13 @@ export function Layout({ children }: { children?: ReactNode }) {
 
   // On the inbox, Feedback and Announcements the switcher is a filter: `/inbox/:appId/:number` names an item's project,
   // not the filtered one.
-  const appId = onInbox || onFeedback || onAnnouncements ? search.appId : (params.appId ?? release.data?.release.appId)
   const projectList = projects.data?.projects ?? []
+  // Notifications always reads one app: the one in the address, or the first project until the switcher chooses.
+  const appId = onNotifications
+    ? (search.appId ?? projectList[0]?.appId)
+    : onInbox || onFeedback || onAnnouncements
+      ? search.appId
+      : (params.appId ?? release.data?.release.appId)
   const options = useMemo(
     () =>
       projectList.map((p) => ({
@@ -143,28 +167,30 @@ export function Layout({ children }: { children?: ReactNode }) {
                   projects: options,
                   onSelect: (id) =>
                     void navigate(
-                      onAnnouncements
-                        ? ({
-                            // The form keeps its own project and the duplicate it came from; one announcement goes to
-                            // the list, filtered.
-                            to: path === '/announcements/new' ? path : '/announcements',
-                            search:
-                              path === '/announcements/new'
-                                ? { ...search, appId: id ?? undefined }
-                                : { ...(search.show ? { show: search.show } : {}), appId: id ?? undefined },
-                          } as never)
-                        : onInbox || onFeedback
+                      onNotifications
+                        ? ({ to: notifyTab(path), search: { appId: id ?? undefined } } as never)
+                        : onAnnouncements
                           ? ({
-                              to: onInbox ? '/inbox' : '/feedback',
-                              search: { ...search, appId: id ?? undefined, confirm: undefined },
+                              // The form keeps its own project and the duplicate it came from; one announcement goes to
+                              // the list, filtered.
+                              to: path === '/announcements/new' ? path : '/announcements',
+                              search:
+                                path === '/announcements/new'
+                                  ? { ...search, appId: id ?? undefined }
+                                  : { ...(search.show ? { show: search.show } : {}), appId: id ?? undefined },
                             } as never)
-                          : { to: (id === null ? '/' : `/p/${id}`) as never },
+                          : onInbox || onFeedback
+                            ? ({
+                                to: onInbox ? '/inbox' : '/feedback',
+                                search: { ...search, appId: id ?? undefined, confirm: undefined },
+                              } as never)
+                            : { to: (id === null ? '/' : `/p/${id}`) as never },
                     ),
                 }
               : undefined
           }
           trail={trail}
-          links={member ? LINKS : []}
+          links={member ? (notifications ? LINKS_WITH_NOTIFICATIONS : LINKS) : []}
           active={
             path.startsWith('/settings')
               ? 'settings'
@@ -174,7 +200,9 @@ export function Layout({ children }: { children?: ReactNode }) {
                   ? 'feedback'
                   : onAnnouncements
                     ? 'announcements'
-                    : undefined
+                    : onNotifications
+                      ? 'notifications'
+                      : undefined
           }
           inboxCount={inbox.count}
           inboxHasAlert={inbox.alert}

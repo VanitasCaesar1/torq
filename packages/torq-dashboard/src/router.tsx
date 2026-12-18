@@ -10,6 +10,7 @@ import {
 import { safeNext, setUnauthorizedHandler } from '@/lib/api'
 import { validateAnnouncementSearch, validateNewAnnouncementSearch } from '@/lib/announcements'
 import { validateFeedbackSearch, validateInboxSearch } from '@/lib/items'
+import { validateNotifySearch } from '@/lib/notify-search'
 import { Layout } from '@/routes/layout'
 import { NotFound } from '@/routes/not-found'
 import { Project } from '@/routes/project'
@@ -136,6 +137,49 @@ const announcementRoute = createRoute({
   validateSearch: validateAnnouncementSearch,
   component: lazyRouteComponent(() => import('@/routes/announcements'), 'AnnouncementPage'),
 })
+// Notifications exists only on a deployment that runs and has released it; each page checks that and is a 404 otherwise.
+const notificationsRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/notifications',
+  validateSearch: validateNotifySearch,
+  component: lazyRouteComponent(() => import('@/routes/notifications'), 'Notifications'),
+})
+const notificationsWorkflowRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/notifications/workflows/$key',
+  validateSearch: validateNotifySearch,
+  component: lazyRouteComponent(() => import('@/routes/notifications-workflow'), 'NotificationsWorkflow'),
+})
+const notificationsMessagesRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/notifications/messages',
+  validateSearch: validateNotifySearch,
+  component: lazyRouteComponent(() => import('@/routes/notifications-messages'), 'NotificationsMessages'),
+})
+const notificationsMessageRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/notifications/messages/$id',
+  validateSearch: validateNotifySearch,
+  component: lazyRouteComponent(() => import('@/routes/notifications-message'), 'NotificationsMessage'),
+})
+const notificationsInstallsRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/notifications/installs',
+  validateSearch: validateNotifySearch,
+  component: lazyRouteComponent(() => import('@/routes/notifications-installs'), 'NotificationsInstalls'),
+})
+const notificationsSendRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/notifications/send',
+  validateSearch: validateNotifySearch,
+  component: lazyRouteComponent(() => import('@/routes/notifications-send'), 'NotificationsSend'),
+})
+const notificationsSettingsRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/notifications/settings',
+  validateSearch: validateNotifySearch,
+  component: lazyRouteComponent(() => import('@/routes/notifications-settings'), 'NotificationsSettings'),
+})
 const settingsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings',
@@ -179,6 +223,13 @@ const routes: AnyRoute[] = [
     announcementsRoute,
     newAnnouncementRoute,
     announcementRoute,
+    notificationsRoute,
+    notificationsWorkflowRoute,
+    notificationsMessagesRoute,
+    notificationsMessageRoute,
+    notificationsInstallsRoute,
+    notificationsSendRoute,
+    notificationsSettingsRoute,
     settingsRoute,
     settingsNotificationsRoute,
     settingsSectionRoute,

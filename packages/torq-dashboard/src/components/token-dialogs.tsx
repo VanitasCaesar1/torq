@@ -6,7 +6,7 @@ import { ActionLayer, Estimate } from '@/components/release-actions/layer'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/copy'
-import { ApiError } from '@/lib/api'
+import { ApiError, useMe } from '@/lib/api'
 import { useIsPhone } from '@/lib/platform'
 import { reason } from '@/lib/reason'
 import { MAX_LABEL, cleanLabel, tokenName, useTokenWrites } from '@/lib/tokens'
@@ -16,8 +16,9 @@ import { motion } from '@/motion.generated'
 type Kind = DashToken['kind']
 type Role = NonNullable<DashToken['role']>
 
-/** A service token is never an owner's. `notifier` joins the list when notifications are released. */
+/** A service token is never an owner's. `notifier` joins the list where notifications are on. */
 const ROLES: readonly Role[] = ['viewer', 'releaser']
+const ROLES_WITH_NOTIFIER: readonly Role[] = [...ROLES, 'notifier']
 
 export interface TokenLayerProps {
   open: boolean
@@ -53,6 +54,7 @@ function Line({ parts }: { parts: readonly string[] }) {
 export function CreateTokenDialog({ kind, ...props }: TokenLayerProps & { kind: Kind }) {
   const writes = useTokenWrites()
   const phone = useIsPhone()
+  const notifications = useMe().data?.deployment.features?.notifications === true
   const words = copy.tokens.form
   const [label, setLabel] = useState('')
   const [role, setRole] = useState<Role>('viewer')
@@ -175,7 +177,7 @@ export function CreateTokenDialog({ kind, ...props }: TokenLayerProps & { kind: 
           <RolePicker
             id="token-role"
             label={words.role}
-            roles={ROLES}
+            roles={notifications ? ROLES_WITH_NOTIFIER : ROLES}
             words={words.roles}
             value={role}
             onChange={(next) => {

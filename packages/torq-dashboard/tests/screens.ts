@@ -10,6 +10,7 @@ import { FRAMEWORK, IDS, LINKS, NOW, SESSIONS } from './fixtures/seed'
 import { ANNOUNCEMENTS, mockAnnouncements } from './announcements-mock'
 import { mockFeedbackSettings } from './feedback-mock'
 import { mockAlerts } from './alerts-mock'
+import { mockNotify, type MockOptions as NotifyOptions } from './notify-mock'
 import { interceptWrite, mockScreenshot } from './report-mock'
 import { mockTeam, stubPasskeyPrompt, type TeamMock } from './team-mock'
 import { mockTokens } from './tokens-mock'
@@ -428,6 +429,13 @@ const feedbackLayer = (appId: string) => async (page: Page) => {
   await layer(page).waitFor()
   await page.waitForTimeout(350)
 }
+
+/** Turns notifications on and answers their API from tests/notify-mock.ts. */
+const withNotify =
+  (options: NotifyOptions = {}) =>
+  async (page: Page): Promise<void> => {
+    await mockNotify(page, options)
+  }
 
 /** Answers Settings → Alerts' API from tests/alerts-mock.ts. */
 const withAlerts =
@@ -1395,6 +1403,69 @@ export const SCREENS: Screen[] = [
     role: 'owner',
     before: (page) =>
       mock(page, '**/v1/dash/releases/*', json({ error: 'internal', message: 'The database is busy.' }, 500)),
+  },
+  { name: 'notifications', path: '/notifications', role: 'owner', before: withNotify() },
+  { name: 'notifications-empty', path: '/notifications', role: 'owner', before: withNotify({ workflows: [] }) },
+  {
+    name: 'notifications-error',
+    path: '/notifications',
+    role: 'owner',
+    noAxe: true,
+    before: async (page) => {
+      await withNotify()(page)
+      await mock(
+        page,
+        '**/v1/dash/notify/apps/*/workflows',
+        json({ error: 'internal', message: 'The database is busy.' }, 500),
+      )
+    },
+  },
+  {
+    name: 'notifications-workflow',
+    path: '/notifications/workflows/order-shipped',
+    role: 'owner',
+    before: withNotify(),
+  },
+  { name: 'notifications-messages', path: '/notifications/messages', role: 'owner', before: withNotify() },
+  {
+    name: 'notifications-messages-empty',
+    path: '/notifications/messages',
+    role: 'owner',
+    before: withNotify({ messages: [] }),
+  },
+  { name: 'notifications-message', path: '/notifications/messages/msg-2', role: 'owner', before: withNotify() },
+  { name: 'notifications-installs', path: '/notifications/installs', role: 'owner', before: withNotify() },
+  {
+    name: 'notifications-installs-releaser',
+    path: '/notifications/installs',
+    role: 'owner',
+    before: withNotify({ role: 'releaser' }),
+  },
+  {
+    name: 'notifications-installs-empty',
+    path: '/notifications/installs',
+    role: 'owner',
+    before: withNotify({ installs: [] }),
+  },
+  {
+    name: 'notifications-send',
+    path: '/notifications/send?workflow=order-shipped',
+    role: 'owner',
+    before: withNotify(),
+  },
+  { name: 'notifications-send-viewer', path: '/notifications/send', role: 'viewer', before: withNotify() },
+  { name: 'notifications-settings', path: '/notifications/settings', role: 'owner', before: withNotify() },
+  {
+    name: 'notifications-settings-empty',
+    path: '/notifications/settings',
+    role: 'owner',
+    before: withNotify({ credentials: [], keys: [], webhooks: [] }),
+  },
+  {
+    name: 'notifications-settings-releaser',
+    path: '/notifications/settings',
+    role: 'owner',
+    before: withNotify({ role: 'releaser' }),
   },
 ]
 
