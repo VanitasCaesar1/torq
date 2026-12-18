@@ -88,7 +88,7 @@ final class VectorTests: XCTestCase {
     XCTAssertFalse(cases.isEmpty)
     for vector in cases {
       let counts = TorqLaunchRule.counts(
-        scenesConnected: (vector["scenesConnected"] as! NSNumber).intValue,
+        foregroundScenes: (vector["foregroundScenes"] as! NSNumber).intValue,
         applicationState: vector["applicationState"] as! String)
       XCTAssertEqual(counts, vector["counts"] as? Bool, vector["name"] as! String)
     }

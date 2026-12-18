@@ -1471,12 +1471,14 @@ const cleanup = cleanupCases();
 // The counting rule of each platform (TorqLaunchRule).
 const launchRule = {
   ios: [
-    { name: "a scene is connected and the app is active", scenesConnected: 1, applicationState: "active", counts: true },
-    { name: "a scene is connected while applicationState is background (a cold start in willConnectTo)", scenesConnected: 1, applicationState: "background", counts: true },
-    { name: "a scene is connected and the app is inactive", scenesConnected: 1, applicationState: "inactive", counts: true },
-    { name: "no scene and the app is inactive (an app that starts React Native in didFinishLaunching)", scenesConnected: 0, applicationState: "inactive", counts: true },
-    { name: "no scene and the app is active", scenesConnected: 0, applicationState: "active", counts: true },
-    { name: "no scene and the app is in the background (a silent push)", scenesConnected: 0, applicationState: "background", counts: false },
+    { name: "a scene in the foreground and the app is active", foregroundScenes: 1, applicationState: "active", counts: true },
+    { name: "a scene in the foreground and the app is inactive", foregroundScenes: 1, applicationState: "inactive", counts: true },
+    { name: "a scene in the foreground while applicationState is still background", foregroundScenes: 1, applicationState: "background", counts: true },
+    { name: "a scene connected in the background (a silent push that connects one; counted later, if it comes to the foreground)", foregroundScenes: 0, applicationState: "background", counts: false },
+    { name: "a cold start in willConnectTo, its scene still unattached (counted at willEnterForeground)", foregroundScenes: 0, applicationState: "background", counts: false },
+    { name: "no scene and the app is inactive (an app that starts React Native in didFinishLaunching)", foregroundScenes: 0, applicationState: "inactive", counts: true },
+    { name: "no scene and the app is active", foregroundScenes: 0, applicationState: "active", counts: true },
+    { name: "no scene and the app is in the background (a silent push)", foregroundScenes: 0, applicationState: "background", counts: false },
   ],
   android: [
     { name: "the created activity is a ReactActivity", activityIsReact: true, counts: true },
