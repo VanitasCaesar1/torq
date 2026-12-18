@@ -20,6 +20,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Changed
 
+- Server: the Docker image runs Bun 1.4.5 instead of 1.4.0, a release with security fixes in its SQLite, BoringSSL and HTTP parser. CI tests on the same version. Rebuild or pull the image to get it (#233)
 - Server: a launch waits for one fewer database round trip: with no events, one instead of two; with events, two instead of three (#226)
 
 ## 0.5.0 - 2026-12-18

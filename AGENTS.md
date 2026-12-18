@@ -56,7 +56,7 @@ docker build --tag torq-server:ci packages/torq-server       # the image, after 
 bun run --cwd apps/docs dev                                  # docs site at http://localhost:3000/torq/
 ```
 
-Bun is pinned to 1.4.0 in CI. Run the checks that match what you changed, and report which ones you ran. CI runs the
+Bun is pinned to 1.4.5 in CI. Run the checks that match what you changed, and report which ones you ran. CI runs the
 React Native builds in three jobs, `rn-smoke` (Android, React Native 0.89 and 0.88), `rn-ios` (iOS) and
 `rn-expo-builds` (Expo 58 and 59, each on iOS and Android); the `native` job is NitroUI only.
 

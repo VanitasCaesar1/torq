@@ -5,7 +5,7 @@ that follow their own rules.
 
 ## Set up
 
-You need [Bun](https://bun.sh) 1.4.0 (CI pins it). For the native tests you also need Xcode's Swift toolchain and
+You need [Bun](https://bun.sh) 1.4.5 (CI pins it). For the native tests you also need Xcode's Swift toolchain and
 JDK 17.
 
 ```sh
