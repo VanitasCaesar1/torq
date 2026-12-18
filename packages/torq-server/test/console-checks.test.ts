@@ -1202,7 +1202,22 @@ describe('what a run costs', () => {
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind<\?\)/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind>\?\)/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/SEARCH i USING INDEX sqlite_autoindex_items_\d \(fingerprint=\?\)/)
-    expect(await plan(STATS_SQL, 100, daysAgo(13), 3000)).toMatch(/releases_enabled/)
+    expect(await plan(STATS_SQL, 100, daysAgo(13), daysAgo(0), 3000)).toMatch(/releases_enabled/)
+  })
+
+  it('is not stopped by forged future-dated rows with many distinct reasons', async () => {
+    const app = freshApp()
+    const id = await release({ appId: app })
+    await counts(id, BAD)
+    // What anonymous launch events can store: any valid day, any free-text reason.
+    const insert = env.DB.prepare('INSERT INTO stats (release_id, day, event, reason, count) VALUES (?, ?, ?, ?, 1)')
+    const forged = []
+    for (let i = 0; i < 3100; i++) forged.push(insert.bind(id, '9999-12-31', 'downloaded', `x${i}`))
+    for (let i = 0; i < 100; i++) forged.push(insert.bind(id, daysAgo(2), 'failed', `y${i}`))
+    for (let i = 0; i < forged.length; i += 500) await env.DB.batch(forged.slice(i, i + 500))
+    const result = await run()
+    expect(result).toMatchObject({ ok: true, error: null, skipped: 0 })
+    expect((await itemsOf(app)).map((item) => item.kind)).toContain('failure_rate')
   })
 
   it('fails the run, and says why, when the newest release alone fills the stats read', async () => {

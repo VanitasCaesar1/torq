@@ -49,7 +49,7 @@ export interface RunOptions {
   /** How many enabled releases to check, newest first. 100: the free plan's CPU allows no more. */
   releaseCap?: number
   /**
-   * How many grouped stats rows to read. 3,000, about 8 per release at the release cap. A read that reaches it is cut
+   * How many grouped stats rows to read. 3,000, at most 4 per release, so 100 releases never reach it. A read that reaches it is cut
    * short: the run checks the releases it read in full and skips the rest.
    */
   statRowCap?: number
@@ -80,14 +80,18 @@ export const LIVE_SQL = `SELECT r.seq, r.id, r.app_id, r.platform, r.channel, r.
   FROM releases r LEFT JOIN experiments e ON e.id = r.experiment_id WHERE r.enabled = 1 ORDER BY r.seq DESC LIMIT ?`
 
 /**
- * The window's counts for the same releases, grouped so a release costs about 8 rows. Binds: the release cap, the first
- * day, the row cap. The rows come newest release first (`seq` is unique), so a read cut short at the row cap holds whole
- * releases and then part of one: the last release in it, and only that one, may be incomplete.
+ * The window's counts for the same releases, grouped so a release costs at most 4 rows whatever devices send: the
+ * checks use three events, and of a reason only whether a failure is `incompatible`, so every other reason folds into
+ * one bucket (the empty string). The window ends today, so a forged future day never counts. Binds: the release cap,
+ * the first day, the last day, the row cap. The rows come newest release first (`seq` is unique), so a read cut short
+ * at the row cap holds whole releases and then part of one: the last release in it, and only that one, may be incomplete.
  */
 export const STATS_SQL = `WITH live AS (SELECT id, seq FROM releases WHERE enabled = 1 ORDER BY seq DESC LIMIT ?)
-  SELECT s.release_id, live.seq, s.event, s.reason, SUM(s.count) AS total FROM live
-  JOIN stats s ON s.release_id = live.id WHERE s.day >= ?
-  GROUP BY s.release_id, s.event, s.reason ORDER BY live.seq DESC LIMIT ?`
+  SELECT s.release_id, live.seq, s.event, CASE WHEN s.reason = 'incompatible' THEN s.reason ELSE '' END AS reason,
+  SUM(s.count) AS total FROM live
+  JOIN stats s ON s.release_id = live.id WHERE s.day >= ? AND s.day <= ? AND s.event IN ('downloaded', 'applied', 'failed')
+  GROUP BY s.release_id, s.event, CASE WHEN s.reason = 'incompatible' THEN s.reason ELSE '' END
+  ORDER BY live.seq DESC LIMIT ?`
 
 /** The note on a run that skipped releases because the stats read was cut short. */
 const skippedNote = (n: number) => `Skipped ${n} release${n === 1 ? '' : 's'}: too many stats rows to read at once`
@@ -218,7 +222,10 @@ export async function decide(env: ChecksEnv, now: Date, options: RunOptions = {}
       .prepare(LIVE_SQL)
       .bind(releaseCap + 1)
       .all<LiveRelease>(),
-    db.prepare(STATS_SQL).bind(releaseCap, windowStart(now, SUMMARY_DAYS), statRowCap).all<StatRow>(),
+    db
+      .prepare(STATS_SQL)
+      .bind(releaseCap, windowStart(now, SUMMARY_DAYS), windowStart(now, 1), statRowCap)
+      .all<StatRow>(),
     env.DEVICE ? deviceHealth(env.DEVICE) : Promise.resolve(null),
     db.prepare(SIGNED_APPS_SQL).all<{ app_id: string; key_id: string | null }>(),
     db
