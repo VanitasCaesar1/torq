@@ -130,6 +130,9 @@ private fun handle(request: JSONObject): Any? {
     "newLaunchNonce" -> TorqVerify.newLaunchNonce()
     "verifyLaunchAnswer" -> s.verifyLaunchAnswer(request.getString("requestBody"), request.getInt("status"), request.getString("responseBody"))
     "getState" -> s.stateJson()
+    // Notifications: the real store keeps the install secret and the install id the JavaScript above it registered.
+    "setInstallSecret" -> s.setInstallSecret(request.getString("secret"))
+    "resetInstallId" -> s.resetInstallId()
     "inspect" -> JSONObject().put("loaded", s.loaded ?: JSONObject.NULL).put("launchRan", s.launchRan)
     else -> error("unknown op $op")
   }

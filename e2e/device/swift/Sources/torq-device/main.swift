@@ -155,6 +155,9 @@ func handle(_ request: [String: Any]) throws -> Any {
       requestBody: request["requestBody"] as! String, status: (request["status"] as! NSNumber).intValue,
       responseBody: request["responseBody"] as! String)
   case "getState": return store.stateJson()
+  // Notifications: the real store keeps the install secret and the install id the JavaScript above it registered.
+  case "setInstallSecret": store.setInstallSecret(request["secret"] as! String); return NSNull()
+  case "resetInstallId": return store.resetInstallId()
   case "inspect": return ["loaded": store.loaded as Any? ?? NSNull(), "launchRan": store.launchRan] as [String: Any]
   default: throw NSError(domain: "torq-device", code: 2, userInfo: [NSLocalizedDescriptionKey: "unknown op"])
   }

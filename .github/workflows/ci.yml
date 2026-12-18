@@ -378,10 +378,13 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json') }}
+          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json', 'packages/nitro-ui-torq/android/*.gradle') }}
           restore-keys: native-gradle-${{ matrix.platform }}-
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
+      # The same app with push (notifications.md, section 7): its APK holds Firebase Messaging and Torq's service; the run
+      # above holds no Firebase class.
+      - run: bun run smoke:pack -- --no-pack --work "$RUNNER_TEMP/torq-native-push" --native ${{ matrix.platform }} --notifications
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -396,6 +399,7 @@ jobs:
           name: native-${{ matrix.platform }}
           path: |
             ${{ runner.temp }}/torq-native/logs
+            ${{ runner.temp }}/torq-native-push/logs
   rn-smoke:
     # React Native on Android: a Release build of the community template at React Native 0.89, then at 0.88, the oldest
     # version `react-native-torq` supports, each with the packed `react-native-torq` and `torq-cli`, `torq init`,
@@ -435,6 +439,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --framework react-native --native android --work "$RUNNER_TEMP/torq-rn-089"
       - run: bun run smoke:pack -- --no-pack --framework react-native --rn 0.88 --native android --work "$RUNNER_TEMP/torq-rn-088"
+      # With push: `torqNotifications=true`, the Google services plugin and a stub google-services.json; the APK must hold
+      # Torq's messaging service.
+      - run: bun run smoke:pack -- --no-pack --framework react-native --native android --notifications --work "$RUNNER_TEMP/torq-rn-push"
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -450,6 +457,7 @@ jobs:
           path: |
             ${{ runner.temp }}/torq-rn-089/logs
             ${{ runner.temp }}/torq-rn-088/logs
+            ${{ runner.temp }}/torq-rn-push/logs
   rn-ios:
     # React Native on iOS: Release builds of the community template for the iphonesimulator SDK, as the template has it
     # and with `use_frameworks! :linkage => :static`, each of which must hold the identity resource. It boots no
@@ -532,6 +540,8 @@ jobs:
           ruby-version: "3.3"
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --work "$RUNNER_TEMP/torq-rn-expo"
+      # With expo-notifications installed, Torq is in `external` mode and adds no messaging service of its own.
+      - run: bun run smoke:pack -- --no-pack --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --expo-notifications --work "$RUNNER_TEMP/torq-rn-expo-push"
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: always() && matrix.platform == 'android' && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -544,7 +554,9 @@ jobs:
         if: always()
         with:
           name: rn-expo-${{ matrix.sdk }}-${{ matrix.platform }}
-          path: ${{ runner.temp }}/torq-rn-expo/logs
+          path: |
+            ${{ runner.temp }}/torq-rn-expo/logs
+            ${{ runner.temp }}/torq-rn-expo-push/logs
   macos:
     # The Swift and Kotlin store tests. They read only the ios, android and tests folders of torq-native-core and
     # nitro-ui-torq and the protocol's test vectors, so a change to none of them skips the job, on main as well, and

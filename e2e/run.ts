@@ -27,9 +27,11 @@ import {
   type Experiment,
   sha256Hex,
   type Item,
+  signManifest,
   type Release,
 } from 'torq-protocol'
 import { symbolicate, type ComposedMap } from 'torq-protocol/symbolicate'
+import type { PushToken } from '../packages/nitro-ui-torq/src/notifications'
 import type { Announcement } from '../packages/nitro-ui-torq/src/types'
 import type { CheckResult } from '../packages/nitro-ui-torq/src/updateStore'
 import { parseCommand, type ParsedCommand } from '../packages/torq-cli/src/args'
@@ -64,6 +66,7 @@ import {
   sleep,
   type RunResult,
   utcToday,
+  waitFor,
 } from './lib/util'
 import { adminJson, bundleOf, CliWorld, SyntheticWorld, type Platform, type World } from './lib/world'
 
@@ -4051,6 +4054,297 @@ async function writeResults(stability: string, app: string): Promise<void> {
   console.log(`results written to ${join(WORK, 'RESULTS.md')}${updateResults ? ' and e2e/RESULTS.md' : ''}`)
 }
 
+/** True when the server runs the notification routes: the Docker entry on Bun 1.4.4 or later with a secrets key. */
+async function notificationsOn(): Promise<boolean> {
+  const answer = await fetch(`${server.url}/v1/notify/installs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+  // A server without the routes answers 404. One that has them but runs without a secrets key, which is what Bun before
+  // 1.4.4 gets, answers 503 `notifications_off`.
+  return answer.status !== 404 && answer.status !== 503
+}
+
+const spkiPem = (spkiBase64: string) =>
+  `-----BEGIN PUBLIC KEY-----\n${(spkiBase64.match(/.{1,64}/g) ?? []).join('\n')}\n-----END PUBLIC KEY-----\n`
+
+/**
+ * The device half of notifications (notifications.md, section 7): the real `notifications.ts` both SDKs ship, over the
+ * real Swift or Kotlin store, against the real server. The operating system's side (permission, push token) is
+ * scripted, and so are the timers, so a polling interval costs nothing. What the phone's notification system does with
+ * a push stays in the by-hand device matrix (notifications-plan.md, section 7).
+ */
+async function notificationsScenario(platform: Platform, setup: NotificationsSetup): Promise<void> {
+  section(`${platform} notifications (${KIND[platform]} store, real notifications.ts, real server)`)
+  const token = (): PushToken =>
+    platform === 'ios'
+      ? { provider: 'apns', kind: 'token', token: randomBytes(32).toString('hex'), apnsEnvironment: 'development' }
+      : { provider: 'fcm', kind: 'token', token: `e2e:${randomBytes(60).toString('base64url')}` }
+  const phone = async (name: string) => {
+    const device = newDevice(platform, name)
+    await device.coldLaunch()
+    return device
+  }
+  const stateOf = (device: Device) => device.state() as unknown as { installId: string; installSecret?: string }
+  const api = (path: string, init: RequestInit = {}) =>
+    fetch(`${server.url}/v1/notify/apps/${world.appId}${path}`, {
+      ...init,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${server.token}`,
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    })
+  const trigger = async (recipient: unknown, order: string) => {
+    const answer = await api(`/workflows/${setup.workflow}/trigger`, {
+      method: 'POST',
+      body: JSON.stringify({ recipients: [recipient], data: { order } }),
+    })
+    assertEqual(answer.status, 202, `triggering for ${JSON.stringify(recipient)}`)
+  }
+  const userToken = async (sub: string, exp?: number) => {
+    const now = Math.floor(Date.now() / 1000)
+    const text = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const head = text({ alg: 'ES256', kid: setup.kid })
+    const body = text({ sub, aud: world.appId, iat: now - 5, exp: exp ?? now + 3600 })
+    return `${head}.${body}.${await signManifest(`${head}.${body}`, setup.privatePem)}`
+  }
+  const tokens = (sub: string) => {
+    let calls = 0
+    return { calls: () => calls, getUserToken: async () => (calls++, userToken(sub)) }
+  }
+  const titles = (n: ReturnType<Device['notifications']>) =>
+    n.core
+      .inbox('all')
+      .getSnapshot()
+      .items.map((item) => item.title)
+      .sort()
+
+  const d = await phone('notify')
+  let first!: ReturnType<Device['notifications']>
+  let installId = ''
+  let secret = ''
+
+  await check('first registration returns a secret the store keeps', async () => {
+    first = d.notifications({ permission: 'undetermined', grant: 'granted' })
+    assertEqual(await first.core.requestPermission(), 'granted', 'the permission')
+    await first.core.registerForPush()
+    first.tokenArrived(token())
+    await waitFor('the registration', async () => stateOf(d).installSecret, 10_000, 100)
+    installId = stateOf(d).installId
+    secret = stateOf(d).installSecret as string
+    assert(secret.length >= 16, 'a real secret')
+    // The server accepts the secret it gave: a call that needs it works.
+    assertEqual(await first.core.preferences(), {}, 'preferences of a new install')
+    return first.requests.filter((line) => line.startsWith('POST /v1/notify/installs')).join(', ')
+  })
+
+  await check('the secret and the install id survive a restart, and the next registration keeps them', async () => {
+    first.dispose()
+    d.restartStore()
+    const again = d.notifications({ permission: 'granted' })
+    await again.core.setPreferences({ channels: { push: false } })
+    assertEqual(stateOf(d).installId, installId, 'the install id')
+    assertEqual(stateOf(d).installSecret, secret, 'the install secret')
+    assert(
+      again.requests.some((line) => line === 'POST /v1/notify/installs -> 200'),
+      `registered again: ${again.requests.join(', ')}`,
+    )
+    again.dispose()
+  })
+
+  await check('a registration the server refuses makes a new install id, which registers and works', async () => {
+    d.restartStore()
+    // The phone lost the secret it was given: the store holds another one.
+    d.bridge.call('setInstallSecret', { secret: 'not-the-secret-the-server-gave' })
+    const lost = d.notifications({ permission: 'granted' })
+    await lost.core.preferences()
+    assert(stateOf(d).installId !== installId, 'a new install id')
+    assert(stateOf(d).installSecret !== undefined && stateOf(d).installSecret !== secret, 'a new secret')
+    assert(
+      lost.requests.some((line) => line === 'POST /v1/notify/installs -> 401'),
+      `the refusal: ${lost.requests.join(', ')}`,
+    )
+    lost.dispose()
+  })
+
+  await check(
+    'identify, rebind to another user and sign out; an expired user token asks getUserToken once more',
+    async () => {
+      const n = d.notifications({ permission: 'granted' })
+      let calls = 0
+      // The first token is already expired: the server says so, and the SDK asks for a new one, once.
+      await n.core.identify('e2e-user-1', {
+        getUserToken: async () => (
+          calls++,
+          calls === 1 ? userToken('e2e-user-1', Math.floor(Date.now() / 1000) - 60) : userToken('e2e-user-1')
+        ),
+      })
+      assertEqual(calls, 2, 'getUserToken calls for the expired token')
+      await n.core.preferences()
+      assertEqual(calls, 2, 'getUserToken calls after a call that needed the token')
+      const second = tokens('e2e-user-2')
+      await n.core.identify('e2e-user-2', second)
+      assertEqual(second.calls(), 1, 'getUserToken calls for the new user')
+      await n.core.signOut()
+      await n.core.preferences()
+      assertEqual(second.calls(), 1, 'a signed-out install does not ask for a token')
+      n.dispose()
+    },
+  )
+
+  // Two installs of one user, and a third that finds the sockets taken.
+  const a = await phone('notify-a')
+  const b = await phone('notify-b')
+  const na = a.notifications({ permission: 'granted' })
+  const nb = b.notifications({ permission: 'granted' })
+  const user = `e2e-inbox-${randomBytes(3).toString('hex')}`
+  const snapshot = (n: typeof na) => n.core.inbox('all').getSnapshot()
+
+  await check('an inbox step creates an unread item that reaches an open socket', async () => {
+    await na.core.identify(user, tokens(user))
+    await nb.core.identify(user, tokens(user))
+    na.core.inbox('all').subscribe(() => {})
+    nb.core.inbox('all').subscribe(() => {})
+    await waitFor(
+      'both sockets',
+      async () => na.sockets.some((s) => s.open) && nb.sockets.some((s) => s.open),
+      10_000,
+      100,
+    )
+    await trigger(user, 'one')
+    await waitFor(
+      'the item on both phones',
+      async () => titles(na).length === 1 && titles(nb).length === 1,
+      15_000,
+      100,
+    )
+    assertEqual(titles(na), ['Order one'], 'the title')
+    assertEqual(snapshot(na).unread, 1, 'unread')
+  })
+
+  await check('a read on one install sends a status frame to the other', async () => {
+    const [item] = snapshot(na).items
+    assert(item !== undefined, 'an item')
+    await na.core.inbox('all').change([item.id], 'read')
+    await waitFor(
+      'the status frame',
+      async () => nb.sockets.some((s) => s.frames.some((f) => f.type === 'status')),
+      10_000,
+      100,
+    )
+    await waitFor('the other phone to show it read', async () => snapshot(nb).unread === 0, 10_000, 100)
+  })
+
+  await check('a sixth socket answers 429 and the SDK polls', async () => {
+    const c = await phone('notify-c')
+    const nc = c.notifications({ permission: 'granted' })
+    await nc.core.identify(user, tokens(user))
+    // Two sockets are open (a and b). Three more, opened by hand, take the recipient to its cap of five.
+    const held: WebSocket[] = []
+    for (let i = 0; i < 3; i++) {
+      const asked = await fetch(`${server.url}/v1/notify/inbox/ticket`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-torq-install-secret': stateOf(a).installSecret as string,
+          authorization: `Bearer ${await userToken(user)}`,
+        },
+        body: JSON.stringify({ appId: world.appId, installId: stateOf(a).installId }),
+      })
+      assertEqual(asked.status, 200, 'a ticket under the cap')
+      const { ticket } = (await asked.json()) as { ticket: string }
+      const socket = new WebSocket(`${server.url.replace(/^http/, 'ws')}/v1/notify/inbox/socket?ticket=${ticket}`)
+      await new Promise<void>((resolve, reject) => {
+        socket.onopen = () => resolve()
+        socket.onerror = () => reject(new Error('a socket under the cap did not open'))
+      })
+      held.push(socket)
+    }
+    nc.core.inbox('all').subscribe(() => {})
+    await waitFor('the polling timer', async () => nc.timers.some((t) => t.ms === 60_000), 10_000, 100)
+    assertEqual(nc.sockets.length, 0, 'no socket was opened')
+    await trigger(user, 'two')
+    await waitFor('the engine to deliver', async () => titles(na).includes('Order two'), 15_000, 100)
+    assert(!titles(nc).includes('Order two'), 'the polling phone has not looked again yet')
+    assert(nc.fire(60_000), 'the polling timer fires')
+    await waitFor('the poll to show the item', async () => titles(nc).includes('Order two'), 10_000, 100)
+    nc.dispose()
+    for (const socket of held) socket.close()
+  })
+
+  await check('an unbound install reads only its own inbox', async () => {
+    const e = await phone('notify-unbound')
+    const f = await phone('notify-other')
+    const ne = e.notifications({ permission: 'granted' })
+    const nf = f.notifications({ permission: 'granted' })
+    await ne.core.inbox('all').refresh()
+    await nf.core.inbox('all').refresh()
+    await trigger({ install: stateOf(e).installId }, 'own')
+    await waitFor(
+      'the unbound inbox',
+      async () => (await ne.core.inbox('all').refresh(), titles(ne).length === 1),
+      15_000,
+      300,
+    )
+    assertEqual(titles(ne), ['Order own'], 'the unbound install’s own message')
+    await nf.core.inbox('all').refresh()
+    assertEqual(titles(nf), [], 'another unbound install sees nothing')
+    ne.dispose()
+    nf.dispose()
+  })
+
+  na.dispose()
+  nb.dispose()
+}
+
+interface NotificationsSetup {
+  workflow: string
+  kid: string
+  privatePem: string
+}
+
+/** The app's user key and one inbox workflow, as `torq notify keys add` and `torq notify workflows push` leave them. */
+async function notificationsSetup(): Promise<NotificationsSetup> {
+  const pair = await generateKeyPair()
+  const base = `${server.url}/v1/notify/apps/${world.appId}`
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${server.token}` }
+  const added = await fetch(`${base}/keys`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ publicKeyPem: spkiPem(pair.publicSpkiBase64) }),
+  })
+  if (added.status !== 200) throw new Error(`adding the user key answered ${added.status}: ${await added.text()}`)
+  const { kid } = (await added.json()) as { kid: string }
+  const workflow = 'e2e-order'
+  const pushed = await fetch(`${base}/workflows/${workflow}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({
+      definition: {
+        key: workflow,
+        app: world.appId,
+        steps: [{ type: 'inbox', title: 'Order {{ data.order }}', body: 'Shipped' }],
+      },
+    }),
+  })
+  if (pushed.status !== 200) throw new Error(`pushing the workflow answered ${pushed.status}: ${await pushed.text()}`)
+  return { workflow, kid, privatePem: pair.privatePem }
+}
+
+/** The notification checks run where the server does: the Docker entry on Bun 1.4.4 or later. */
+async function notificationsScenarios(): Promise<void> {
+  if (!(await notificationsOn())) {
+    console.log(
+      '\nSKIPPED: notification checks (this server runs no notification routes: the Workers target, or Bun < 1.4.4)',
+    )
+    return
+  }
+  const setup = await notificationsSetup()
+  for (const platform of PLATFORMS) await scoped(() => notificationsScenario(platform, setup))
+}
+
 async function main(): Promise<void> {
   // The tracked results are the Workers' run. Another target has other check names.
   if (updateResults && TARGET !== 'cloudflare')
@@ -4093,6 +4387,11 @@ async function main(): Promise<void> {
       await moveScenario()
     } else if (only === 'assets') {
       for (const platform of PLATFORMS) await assetsScenario(platform)
+    } else if (only === 'notifications') {
+      world = await SyntheticWorld.create(server)
+      // An app is known to the notification routes once it has a release.
+      await world.publish(PLATFORMS[0] as Platform, { message: 'e2e notifications' })
+      await notificationsScenarios()
     } else {
       await serverBasics()
       if (source.kind === 'app') {
@@ -4106,6 +4405,7 @@ async function main(): Promise<void> {
       for (const platform of PLATFORMS) await scoped(() => platformFlow(platform))
       for (const platform of PLATFORMS) await scoped(() => reactNativeScenario(platform))
       for (const platform of PLATFORMS) await scoped(() => assetsScenario(platform))
+      await notificationsScenarios()
       if (world instanceof CliWorld) await scoped(() => rotationScenario(world as CliWorld))
       await errorLimitCheck()
       await verifyMatrix()
