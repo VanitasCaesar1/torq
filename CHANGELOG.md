@@ -26,6 +26,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Changed
 
+- Console: the release page's Failure reasons, Rejected answers, Audit and Details panels load just after the page has painted, as Ramp and Errors already do. The page's first load is 248.1 KB of gzipped JavaScript instead of 249.0 KB, which leaves room under the 250 KB budget (#264)
 - Console, CLI help and docs: Settings → Notifications is now Settings → Alerts, and the docs page Checks and notifications is now Checks and alerts. The old addresses lead to the new ones. The API, the database and devices do not change (#236)
 
 ### Internal
