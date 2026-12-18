@@ -29,6 +29,7 @@
   },
   "files": [
     "dist/bin.js",
+    "dist/workflow.schema.json",
     "dist/split-child.js",
     "dist/pin-child.js",
     "dist/server",
@@ -50,7 +51,9 @@
     "@expo/fingerprint": "0.22.0",
     "@jridgewell/remapping": "2.3.5",
     "@jridgewell/trace-mapping": "0.3.31",
+    "liquidjs": "10.31.0",
     "torq-protocol": "workspace:*",
-    "torq-rn-fingerprint": "workspace:*"
+    "torq-rn-fingerprint": "workspace:*",
+    "torq-server": "workspace:*"
   }
 }

@@ -1,0 +1,29 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "branch",
+      "branches": [
+        {
+          "steps": [
+            {
+              "type": "branch",
+              "branches": [
+                {
+                  "steps": [
+                    {
+                      "type": "push",
+                      "title": "Shipped",
+                      "body": "Order {{ data.id }} is on its way"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

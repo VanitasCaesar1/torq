@@ -1,0 +1,7 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": {
+    "type": "push"
+  }
+}

@@ -10,11 +10,25 @@
 // A step's effects and the run's next step commit together. Sending is at least once: a crash after the `sending`
 // commit sends the delivery again, with the same collapse id, so the repeat replaces the first notification.
 import type { Database } from 'bun:sqlite'
+import { AUDIENCE_CHUNK, resolveAudiences } from './audience'
 import { binaryKey } from './installs'
 import { ulid } from './ids'
 import { silentSkipReason, ttlOf, type PushContent, type PushOptions } from './payload'
+import { blocked, readPreferences, type Channel, type Preferences } from './preferences'
 import { HOLD_RECHECK_MS, refreshMessage, writeAnswer, type DeliveryJob } from './senders'
 import type { NotifyState } from './routes'
+import {
+  conditionsHold,
+  validZone,
+  windowOpensAt,
+  type Field,
+  type InboxOp,
+  type Op,
+  type PushOp,
+  type Scope,
+} from './steps'
+import { renderTemplate, TemplateError } from './templates'
+import { compiledVersion, type Compiled } from './workflows'
 
 /** A slice takes no new run once this long has passed. Starting value (N9) until the spike measures launch p95. */
 export const SLICE_BUDGET_MS = 6
@@ -46,6 +60,8 @@ export interface EngineHooks {
   /** The monotonic clock the slice budget reads, in milliseconds. */
   monotonic?: () => number
   sliceBudgetMs?: number
+  /** Installs one pass over an audience reads in a slice. A test lowers it to stop in the middle. */
+  audienceChunk?: number
 }
 
 export interface EngineDeps {
@@ -75,6 +91,7 @@ interface RunRow {
   trigger_id: string
   app_id: string
   workflow_key: string
+  version: number
   recipient: string
   installs: string | null
   step: number
@@ -82,8 +99,8 @@ interface RunRow {
   log: string | null
 }
 
+/** A push as the `push` function writes it: its text is already rendered. */
 interface PushStep {
-  type: 'push'
   title?: string
   body?: string
   url?: string
@@ -93,8 +110,6 @@ interface PushStep {
   messageId?: string
 }
 
-type Step = PushStep
-
 interface InstallRow {
   install_id: string
   provider: 'apns' | 'fcm'
@@ -103,7 +118,21 @@ interface InstallRow {
   platform: string
   framework: string
   sdk_version: string
+  channel: string | null
+  binary_version: string | null
+  locale: string | null
+  timezone: string | null
 }
+
+/** What a run's step reads and a failed step reports. `reason` is a short code, never a value from the data. */
+class RunFailure extends Error {
+  constructor(readonly reason: string) {
+    super(reason)
+  }
+}
+
+/** How many rendered fields of triggers are kept, and how many triggers' data. */
+const MAX_RENDERED = 500
 
 interface LogEntry {
   step: number
@@ -206,36 +235,28 @@ export function createEngine(deps: EngineDeps): Engine {
 
   // ---- Steps ---------------------------------------------------------------------------------------------------
 
-  /** The steps of a run's workflow. Workflows from the database arrive with PR 5; today only the test push has any. */
-  function stepsOf(run: RunRow): Step[] | null {
-    if (run.workflow_key !== TEST_WORKFLOW) return null
-    const trigger = db.query('SELECT data FROM notify_triggers WHERE id = ?').get(run.trigger_id) as {
-      data: string | null
-    } | null
-    const data = JSON.parse(trigger?.data ?? '{}') as { title?: string; body?: string; options?: PushOptions }
-    const extra = JSON.parse(run.extra ?? '{}') as { messageId?: string }
-    return [{ type: 'push', title: data.title, body: data.body, options: data.options, messageId: extra.messageId }]
-  }
-
   function appendLog(run: RunRow, entry: LogEntry): string {
     const entries = JSON.parse(run.log ?? '[]') as LogEntry[]
     entries.push(entry)
     return JSON.stringify(entries.slice(-LOG_ENTRIES))
   }
 
+  const INSTALL_COLUMNS =
+    'install_id, provider, device_token, permission, platform, framework, sdk_version, channel, binary_version, locale, timezone'
+
   function installsOf(run: RunRow): InstallRow[] {
-    const columns = 'install_id, provider, device_token, permission, platform, framework, sdk_version'
     if (run.installs !== null) {
       return db
         .query(
-          `SELECT ${columns} FROM notify_installs WHERE app_id = ? AND install_id IN (SELECT value FROM json_each(?))`,
+          `SELECT ${INSTALL_COLUMNS} FROM notify_installs WHERE app_id = ? AND install_id IN (SELECT value FROM json_each(?))`,
         )
         .all(run.app_id, run.installs) as InstallRow[]
     }
     const [kind, id] = [run.recipient.slice(0, 1), run.recipient.slice(2)]
     return db
       .query(
-        `SELECT ${columns} FROM notify_installs WHERE app_id = ? AND ${kind === 'u' ? 'user_id' : 'install_id'} = ?`,
+        `SELECT ${INSTALL_COLUMNS} FROM notify_installs WHERE app_id = ? AND ${kind === 'u' ? 'user_id' : 'install_id'} = ?
+         ORDER BY updated_at DESC, install_id`,
       )
       .all(run.app_id, id) as InstallRow[]
   }
@@ -251,11 +272,15 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   /** The push step: one message, and one delivery for each install that can show it. Returns the outcome for the log. */
-  function push(run: RunRow, step: PushStep, now: Date): { outcome: string; reason?: string } {
+  function push(
+    run: RunRow,
+    step: PushStep,
+    now: Date,
+    installs: InstallRow[],
+  ): { outcome: string; reason?: string; messageId: string } {
     const at = now.toISOString()
     const options: PushOptions = { ...step.options }
     const silent = options.silent === true
-    const installs = installsOf(run)
     const hourAgo = iso(now.getTime() - 3_600_000)
     const skipped: string[] = []
     const targets: InstallRow[] = []
@@ -308,30 +333,351 @@ export function createEngine(deps: EngineDeps): Engine {
         `INSERT INTO notify_deliveries (message_id, install_id, provider, status, attempts) VALUES (?, ?, ?, 'queued', 0)`,
       ).run(id, install.install_id, install.provider)
     }
-    return targets.length === 0 ? { outcome: 'skipped', reason: reason ?? undefined } : { outcome: 'queued' }
+    return targets.length === 0
+      ? { outcome: 'skipped', reason: reason ?? undefined, messageId: id }
+      : { outcome: 'queued', messageId: id }
   }
 
-  /** Runs a run's steps from its current one. Every step here is synchronous, so a run ends in one call. */
+  /** The inbox step: one message, readable from the recipient's inbox as soon as it is written. */
+  function inbox(run: RunRow, step: PushStep, now: Date): { outcome: string; messageId: string } {
+    const at = now.toISOString()
+    const id = ulid(now.getTime())
+    db.query(
+      `INSERT INTO notify_messages (id, run_id, app_id, workflow_key, channel, recipient, status, title, body, url, data,
+         created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, 'inbox', ?5, 'sent', ?6, ?7, ?8, ?9, ?10, ?10)`,
+    ).run(
+      id,
+      run.id,
+      run.app_id,
+      run.workflow_key,
+      run.recipient,
+      step.title ?? null,
+      step.body ?? null,
+      step.url ?? null,
+      step.data === undefined ? null : JSON.stringify(step.data),
+      at,
+    )
+    return { outcome: 'sent', messageId: id }
+  }
+
+  /** A message a preference turned off: written so the log shows it, with no content and no delivery. */
+  function skipForPreference(run: RunRow, channel: Channel, now: Date): string {
+    const at = now.toISOString()
+    const id = ulid(now.getTime())
+    db.query(
+      `INSERT INTO notify_messages (id, run_id, app_id, workflow_key, channel, recipient, status, reason, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'skipped', 'preference', ?7, ?7)`,
+    ).run(id, run.id, run.app_id, run.workflow_key, channel, run.recipient, at)
+    return id
+  }
+
+  // Rendered fields that read only `data` are the same for every run of a trigger, so they are rendered once.
+  const rendered = new Map<string, string>()
+  const triggerData = new Map<string, Record<string, unknown>>()
+
+  function dataOf(triggerId: string): Record<string, unknown> {
+    let data = triggerData.get(triggerId)
+    if (data === undefined) {
+      const row = db.query('SELECT data FROM notify_triggers WHERE id = ?').get(triggerId) as {
+        data: string | null
+      } | null
+      data = JSON.parse(row?.data ?? '{}') as Record<string, unknown>
+      if (triggerData.size >= MAX_RENDERED) triggerData.delete(triggerData.keys().next().value as string)
+      triggerData.set(triggerId, data)
+    }
+    return data
+  }
+
+  /** Everything one advance of a run reads about its recipient, read once and only when a step asks. */
+  function context(run: RunRow, refs: Record<string, RefState>) {
+    let installs: InstallRow[] | null = null
+    let user: { timezone: string | null; locale: string | null; properties: string | null } | null | undefined
+    const installsNow = () => (installs ??= installsOf(run))
+    const userNow = () => {
+      if (user === undefined && run.recipient.startsWith('u:')) {
+        user = db
+          .query('SELECT timezone, locale, properties FROM notify_users WHERE app_id = ? AND user_id = ?')
+          .get(run.app_id, run.recipient.slice(2)) as typeof user
+      }
+      return user ?? null
+    }
+    /** The user's own zone, then the zone of their most recently registered install, then UTC. */
+    const zone = (): string => {
+      for (const candidate of [userNow()?.timezone, installsNow()[0]?.timezone]) {
+        if (candidate && validZone(candidate)) return candidate
+      }
+      return 'UTC'
+    }
+    const scope = (): Scope => {
+      const recipient: Record<string, unknown> = {}
+      const properties = userNow()?.properties
+      if (properties) Object.assign(recipient, JSON.parse(properties) as Record<string, unknown>)
+      const first = installsNow()[0]
+      Object.assign(recipient, {
+        kind: run.recipient.startsWith('u:') ? 'user' : 'install',
+        id: run.recipient.slice(2),
+        locale: userNow()?.locale ?? first?.locale ?? null,
+        timezone: zone(),
+      })
+      const only = installsNow().length === 1 ? installsNow()[0] : undefined
+      const statuses: Scope['refs'] = {}
+      for (const [name, ref] of Object.entries(refs)) {
+        const message =
+          ref.messageId === undefined
+            ? null
+            : (db.query('SELECT status FROM notify_messages WHERE id = ?').get(ref.messageId) as {
+                status: string
+              } | null)
+        statuses[name] = { status: message?.status ?? ref.status ?? 'unknown' }
+      }
+      return {
+        data: dataOf(run.trigger_id),
+        recipient,
+        ...(only === undefined
+          ? {}
+          : {
+              install: {
+                platform: only.platform,
+                channel: only.channel,
+                binaryVersion: only.binary_version,
+                framework: only.framework,
+              },
+            }),
+        refs: statuses,
+      }
+    }
+    return { installs: installsNow, zone, scope }
+  }
+
+  interface RefState {
+    messageId?: string
+    status?: string
+  }
+
+  /** Renders one field of a step, or null when the step has none. A bad template fails the run. */
+  function render(run: RunRow, pc: number, name: string, field: Field | undefined, scope: () => Scope): string | null {
+    if (field === undefined) return null
+    const { parsed } = field
+    const shared = [...parsed.roots].every((root) => root === 'data')
+    const cacheKey = `${run.trigger_id}\u0000${pc}\u0000${name}`
+    if (shared) {
+      const kept = rendered.get(cacheKey)
+      if (kept !== undefined) return kept
+    }
+    let text: string
+    try {
+      text = renderTemplate(parsed, { ...scope() })
+    } catch (error) {
+      if (error instanceof TemplateError) throw new RunFailure('render_error')
+      throw error
+    }
+    if (shared) {
+      if (rendered.size >= MAX_RENDERED) rendered.delete(rendered.keys().next().value as string)
+      rendered.set(cacheKey, text)
+    }
+    return text
+  }
+
+  function renderStep(
+    run: RunRow,
+    pc: number,
+    op: PushOp | InboxOp,
+    scope: () => Scope,
+  ): { title?: string; body?: string; url?: string; data?: Record<string, string> } {
+    const made: { title?: string; body?: string; url?: string; data?: Record<string, string> } = {}
+    for (const name of ['title', 'body', 'url'] as const) {
+      const text = render(run, pc, name, op[name], scope)
+      if (text !== null) made[name] = text
+    }
+    const names = Object.keys(op.data)
+    if (names.length > 0) {
+      made.data = {}
+      for (const name of names) made.data[name] = render(run, pc, `data.${name}`, op.data[name], scope) as string
+    }
+    return made
+  }
+
+  /** The most a rendered throttle key may be. */
+  const MAX_KEY_CHARS = 64
+
+  /** Counts a run in a throttle window. True when it may go on, false when the window is full. */
+  function throttle(run: RunRow, key: string, seconds: number, limit: number, now: Date): boolean {
+    const at = now.toISOString()
+    const current = db
+      .query(
+        `SELECT window_start, count, run_ids FROM notify_throttles
+         WHERE app_id = ? AND workflow_key = ? AND recipient = ? AND throttle_key = ? AND window_start > ? AND window_start <= ?
+         ORDER BY window_start DESC LIMIT 1`,
+      )
+      .get(run.app_id, run.workflow_key, run.recipient, key, iso(now.getTime() - seconds * 1000), at) as {
+      window_start: string
+      count: number
+      run_ids: string | null
+    } | null
+    if (!current) {
+      db.query(
+        `INSERT INTO notify_throttles (app_id, workflow_key, recipient, throttle_key, window_start, count, run_ids)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+      ).run(run.app_id, run.workflow_key, run.recipient, key, at, JSON.stringify([run.id]))
+      return true
+    }
+    const ids = JSON.parse(current.run_ids ?? '[]') as string[]
+    // A step run again after a crash is already counted.
+    if (ids.includes(run.id)) return true
+    if (current.count >= limit) return false
+    ids.push(run.id)
+    db.query(
+      `UPDATE notify_throttles SET count = ?, run_ids = ?
+       WHERE app_id = ? AND workflow_key = ? AND recipient = ? AND throttle_key = ? AND window_start = ?`,
+    ).run(ids.length, JSON.stringify(ids), run.app_id, run.workflow_key, run.recipient, key, current.window_start)
+    return true
+  }
+
+  /** The longest a `delay` may wait. */
+  const MAX_DELAY_MS = 365 * 86_400_000
+
+  /** Runs a run's steps from its current one, until it waits, ends or fails. */
   function advance(run: RunRow, now: Date): void {
     const at = now.toISOString()
-    const steps = stepsOf(run)
-    if (steps === null) {
-      db.query("UPDATE notify_runs SET state = 'failed', log = ?, updated_at = ? WHERE id = ?").run(
-        appendLog(run, { step: run.step, outcome: 'failed', reason: 'no_workflow', at }),
-        at,
-        run.id,
+    let logText = run.log
+    let pc = run.step
+    const log = (entry: Omit<LogEntry, 'at' | 'step'>, step = pc) => {
+      logText = appendLog({ ...run, log: logText }, { step, ...entry, at })
+    }
+    const save = (state: string, wakeAt: string | null, extra: string | null) =>
+      db
+        .query(
+          'UPDATE notify_runs SET state = ?, step = ?, wake_at = ?, extra = ?, log = ?, updated_at = ? WHERE id = ?',
+        )
+        .run(state, pc, wakeAt, extra, logText, at, run.id)
+
+    if (run.workflow_key === TEST_WORKFLOW) {
+      // A test push has one step, built from its trigger, and no templates or preferences.
+      const data = dataOf(run.trigger_id) as { title?: string; body?: string; options?: PushOptions }
+      const extra = JSON.parse(run.extra ?? '{}') as { messageId?: string }
+      const result = push(
+        run,
+        { title: data.title, body: data.body, options: data.options, messageId: extra.messageId },
+        now,
+        installsOf(run),
       )
+      log({ outcome: result.outcome, reason: result.reason })
+      pc = 1
+      save('done', null, run.extra)
       return
     }
-    let logText = run.log
-    let step = run.step
-    for (; step < steps.length; step++) {
-      const result = push(run, steps[step] as PushStep, now)
-      logText = appendLog({ ...run, log: logText }, { step, outcome: result.outcome, reason: result.reason, at })
+
+    const compiled: Compiled | null = compiledVersion(db, run.app_id, run.workflow_key, run.version)
+    if (compiled === null) {
+      log({ outcome: 'failed', reason: 'no_workflow' })
+      save('failed', null, run.extra)
+      return
     }
-    db.query(
-      "UPDATE notify_runs SET state = 'done', step = ?, log = ?, wake_at = NULL, updated_at = ? WHERE id = ?",
-    ).run(step, logText, at, run.id)
+    const { program, meta } = compiled
+    const extra = JSON.parse(run.extra ?? '{}') as { refs?: Record<string, RefState> }
+    const refs = extra.refs ?? {}
+    const here = context(run, refs)
+    let preferences: Preferences | null = null
+    try {
+      while (pc < program.length) {
+        const op: Op = program[pc] as Op
+        if (op.kind === 'jump') {
+          pc = op.to
+          continue
+        }
+        if (!conditionsHold(op.conditions, here.scope())) {
+          log({ outcome: 'skipped', reason: 'conditions' })
+          if (op.ref !== undefined) refs[op.ref] = { status: 'skipped' }
+          pc = op.kind === 'branch' ? op.end : pc + 1
+          continue
+        }
+        const step = pc
+        switch (op.kind) {
+          case 'branch': {
+            const chosen = op.cases.findIndex((entry) => conditionsHold(entry.conditions, here.scope()))
+            log({ outcome: 'branch', reason: chosen === -1 ? 'default' : `branch ${chosen + 1}` })
+            if (op.ref !== undefined) refs[op.ref] = { status: 'done' }
+            pc = chosen === -1 ? op.otherwise : (op.cases[chosen] as { to: number }).to
+            break
+          }
+          case 'throttle': {
+            const key = render(run, step, 'key', op.key, here.scope) ?? ''
+            if (key.length > MAX_KEY_CHARS) throw new RunFailure('key_too_long')
+            if (!throttle(run, key, op.seconds, op.limit, now)) {
+              if (op.ref !== undefined) refs[op.ref] = { status: 'throttled' }
+              log({ outcome: 'exited', reason: 'throttled' })
+              pc = step
+              save('exited', null, JSON.stringify({ ...extra, refs }))
+              return
+            }
+            log({ outcome: 'passed' })
+            if (op.ref !== undefined) refs[op.ref] = { status: 'done' }
+            pc++
+            break
+          }
+          case 'delay': {
+            let wakeMs = now.getTime()
+            if (op.seconds !== undefined) wakeMs += op.seconds * 1000
+            else if (op.until !== undefined) {
+              const text = render(run, step, 'until', op.until, here.scope) as string
+              wakeMs = Date.parse(text)
+              if (Number.isNaN(wakeMs)) throw new RunFailure('bad_until')
+              if (wakeMs - now.getTime() > MAX_DELAY_MS) throw new RunFailure('delay_too_long')
+            } else if (op.window !== undefined) wakeMs = windowOpensAt(now.getTime(), here.zone(), op.window)
+            if (op.ref !== undefined) refs[op.ref] = { status: 'done' }
+            pc++
+            if (wakeMs > now.getTime()) {
+              log({ outcome: 'waiting', reason: iso(wakeMs) }, step)
+              save('waiting', iso(wakeMs), JSON.stringify({ ...extra, refs }))
+              return
+            }
+            log({ outcome: 'passed' }, step)
+            break
+          }
+          case 'push':
+          case 'inbox': {
+            const channel: Channel = op.kind
+            preferences ??= readPreferences(db, run.app_id, run.recipient)
+            let result: { outcome: string; reason?: string; messageId: string }
+            if (
+              blocked(preferences, {
+                workflow: run.workflow_key,
+                category: meta.category,
+                required: meta.required,
+                channel,
+              })
+            ) {
+              result = { outcome: 'skipped', reason: 'preference', messageId: skipForPreference(run, channel, now) }
+            } else {
+              const text = renderStep(run, step, op, here.scope)
+              if (op.kind === 'inbox') result = inbox(run, text, now)
+              else {
+                const options: PushOptions = {}
+                if (op.silent) options.silent = true
+                if (op.sound !== undefined) options.sound = op.sound
+                if (op.badge !== undefined) options.badge = op.badge
+                if (op.collapseId !== undefined) options.collapseId = op.collapseId
+                if (op.ttl !== undefined) options.ttl = op.ttl
+                if (op.urgent !== undefined) options.urgent = op.urgent
+                if (op.channelId !== undefined) options.channelId = op.channelId
+                result = push(run, { ...text, options }, now, here.installs())
+              }
+            }
+            log({ outcome: result.outcome, reason: result.reason })
+            if (op.ref !== undefined) refs[op.ref] = { messageId: result.messageId }
+            pc++
+            break
+          }
+        }
+      }
+      log({ outcome: 'done' }, Math.max(0, program.length - 1))
+      save('done', null, JSON.stringify({ ...extra, refs }))
+    } catch (error) {
+      if (!(error instanceof RunFailure)) throw error
+      log({ outcome: 'failed', reason: error.reason })
+      save('failed', null, JSON.stringify({ ...extra, refs }))
+    }
   }
 
   // ---- A slice ---------------------------------------------------------------------------------------------------
@@ -474,10 +820,17 @@ export function createEngine(deps: EngineDeps): Engine {
       const answers = state.answers.slice()
       for (const answer of answers) writeAnswer(db, answer, now)
       writeLaunches(now)
+      // Audiences resolve before the runs, so a recipient written here can start in this same slice.
+      const resolving = resolveAudiences(
+        db,
+        now,
+        hooks?.audienceChunk ?? AUDIENCE_CHUNK,
+        () => monotonic() - started >= budgetMs,
+      )
       const due = db
         .query("SELECT * FROM notify_runs WHERE state = 'waiting' AND wake_at <= ? ORDER BY wake_at LIMIT ?")
         .all(at, MAX_DUE_RUNS) as RunRow[]
-      let more = due.length === MAX_DUE_RUNS
+      let more = resolving || due.length === MAX_DUE_RUNS
       for (const run of due) {
         if (monotonic() - started >= budgetMs) {
           more = true

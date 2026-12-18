@@ -1,0 +1,9 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "delay"
+    }
+  ]
+}

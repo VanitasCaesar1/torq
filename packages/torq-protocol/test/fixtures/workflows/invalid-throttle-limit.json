@@ -1,0 +1,11 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "throttle",
+      "window": "1h",
+      "limit": 0
+    }
+  ]
+}

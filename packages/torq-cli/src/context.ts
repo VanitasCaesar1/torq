@@ -12,6 +12,8 @@ export interface Context {
   readStdin: () => Promise<string>
   /** Asks a person at the keyboard for a secret, without showing what they type. Refuses when standard input is a pipe. */
   readSecret: (prompt: string) => Promise<string>
+  /** Asks a person at the keyboard a yes or no question. Refuses when standard input is a pipe. */
+  confirm?: (question: string) => Promise<boolean>
 }
 
 /** What a command that takes a secret reads it with. A person at a keyboard is told to pipe it, not left waiting. */
@@ -69,6 +71,19 @@ async function promptHidden(prompt: string): Promise<string> {
   })
 }
 
+/** Asks a yes or no question on the terminal. Only `y` or `yes` is a yes. */
+async function askYesNo(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY)
+    throw new CliError('standard input is not a terminal, so there is no one to ask. Pass --yes to go on')
+  const { createInterface } = await import('node:readline/promises')
+  const lines = createInterface({ input: process.stdin, output: process.stderr })
+  try {
+    return /^y(es)?$/i.test((await lines.question(`${question} [y/N] `)).trim())
+  } finally {
+    lines.close()
+  }
+}
+
 export function defaultContext(): Context {
   return {
     cwd: process.cwd(),
@@ -78,5 +93,6 @@ export function defaultContext(): Context {
     fetch: globalThis.fetch,
     readStdin: readPipedStdin,
     readSecret: promptHidden,
+    confirm: askYesNo,
   }
 }

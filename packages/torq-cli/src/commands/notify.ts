@@ -1,10 +1,11 @@
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
-import type { NotifyEnvironment, NotifyInstall } from 'torq-protocol'
+import { chmod, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import type { NotifyAudience, NotifyEnvironment, NotifyInstall, NotifyTriggerRequest } from 'torq-protocol'
 import { generateKeyPair } from 'torq-protocol'
+import { checkWorkflow } from 'torq-server/src/notifications/check'
 import { NotifyApi } from '../api'
-import type { ParsedCommand } from '../args'
-import { ensureGitignored, readCredential } from '../config'
+import { stringsOption, type ParsedCommand } from '../args'
+import { ensureGitignored, findAppRoot, readCredential } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { formatTable } from '../table'
@@ -243,10 +244,276 @@ async function test(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promis
   }
 }
 
-/** `torq notify credentials | keys | installs | test`: the notification routes under `/v1/notify/apps/<app>/`. */
+// ---- Workflows ---------------------------------------------------------------------------------------------------
+
+/**
+ * Where the workflow JSON Schema is: beside `bin.js` in a published CLI (the build copies it there), or in the protocol
+ * package when the CLI runs from the checkout.
+ */
+async function schemaPath(): Promise<string | null> {
+  for (const candidate of [
+    new URL('./workflow.schema.json', import.meta.url),
+    new URL('../../dist/workflow.schema.json', import.meta.url),
+    new URL('../../../torq-protocol/src/workflow.schema.json', import.meta.url),
+  ]) {
+    if (await Bun.file(candidate).exists()) return candidate.pathname
+  }
+  return null
+}
+
+interface WorkflowFile {
+  /** The path as the person typed it or as `notifications/` listed it, for messages. */
+  name: string
+  definition: unknown
+}
+
+/** The files `check` and `push` read: the ones named, or every `notifications/*.json` of the project. */
+async function workflowFiles(ctx: Context, parsed: ParsedCommand, root: string): Promise<WorkflowFile[]> {
+  const named = parsed.positionals.slice(1)
+  let paths: string[]
+  if (named.length > 0) {
+    paths = named.map((file) => (isAbsolute(file) ? file : resolve(ctx.cwd, file)))
+  } else {
+    const folder = join(root, 'notifications')
+    let names: string[]
+    try {
+      names = (await readdir(folder)).filter((name) => name.endsWith('.json')).sort()
+    } catch {
+      throw new CliError(
+        'there is no notifications/ folder. Put workflow files in notifications/<key>.json, or name a file',
+      )
+    }
+    if (names.length === 0) throw new CliError('notifications/ has no .json files')
+    paths = names.map((name) => join(folder, name))
+  }
+  const files: WorkflowFile[] = []
+  for (const path of paths) {
+    const name = relative(ctx.cwd, path) || path
+    const file = Bun.file(path)
+    if (!(await file.exists())) throw new CliError(`${name}: no such file`)
+    try {
+      files.push({ name, definition: JSON.parse(await file.text()) as unknown })
+    } catch {
+      throw new CliError(`${name}: not valid JSON`)
+    }
+  }
+  return files
+}
+
+/** Checks every file. Prints what it found; throws when any file has a problem. */
+function checkFiles(ctx: Context, files: WorkflowFile[], json: boolean): void {
+  const results = files.map((file) => ({ file: file.name, ...checkWorkflow(file.definition) }))
+  const bad = results.filter((result) => result.errors.length > 0)
+  if (json) ctx.out(JSON.stringify({ files: results }, null, 2))
+  else {
+    for (const result of results) {
+      for (const error of result.errors)
+        ctx.out(`${result.file}: ${error.path === '' ? '(file)' : error.path}: ${error.message}`)
+      if (result.errors.length === 0) {
+        ctx.out(`${result.file}: ok`)
+        for (const size of result.payloads) {
+          ctx.out(
+            `  ${size.path}: APNs ${size.apnsBytes} bytes, FCM ${size.fcmBytes} bytes${size.truncated ? ' (cut to fit 4 KB)' : ''}`,
+          )
+        }
+      }
+    }
+  }
+  if (bad.length > 0) {
+    const count = bad.reduce((sum, result) => sum + result.errors.length, 0)
+    throw new CliError(`${count} problem(s) in ${bad.length} file(s); nothing was sent`)
+  }
+}
+
+async function workflows(
+  ctx: Context,
+  parsed: ParsedCommand,
+  root: string,
+  api: (() => Promise<NotifyApi>) | null,
+  appId: string | null,
+): Promise<void> {
+  const action = parsed.positionals[0]
+  const json = parsed.values.json === true
+  switch (action) {
+    case 'check': {
+      checkFiles(ctx, await workflowFiles(ctx, parsed, root), json)
+      const schema = await schemaPath()
+      if (schema !== null && !json) ctx.out(`JSON Schema for editors: ${schema}`)
+      return
+    }
+    case 'push': {
+      const files = await workflowFiles(ctx, parsed, root)
+      checkFiles(ctx, files, false)
+      const server = await (api as () => Promise<NotifyApi>)()
+      for (const file of files) {
+        const definition = file.definition as { key: string; app: string }
+        if (appId !== null && definition.app !== appId) {
+          throw new CliError(
+            `${file.name}: app is "${definition.app}", but this command runs for "${appId}" (use --app)`,
+          )
+        }
+        const { version, created } = await server.putWorkflow(definition.key, definition)
+        ctx.out(`${definition.key}: ${created ? `version ${version}` : `version ${version} (no change)`}`)
+      }
+      return
+    }
+    case 'list': {
+      const { items } = await (await (api as () => Promise<NotifyApi>)()).listWorkflows()
+      if (json) return ctx.out(JSON.stringify({ items }, null, 2))
+      if (items.length === 0) return ctx.out('No workflows yet.')
+      ctx.out(
+        formatTable(
+          ['KEY', 'VERSION', 'STATE', 'CATEGORY'],
+          items.map((item) => [item.key, String(item.version), item.active ? 'active' : 'off', item.category ?? '']),
+        ),
+      )
+      return
+    }
+    case 'activate':
+    case 'deactivate': {
+      const key = parsed.positionals[1]
+      if (key === undefined || parsed.positionals.length > 2) {
+        throw new CliError(`expected a workflow key. Usage: torq notify workflows ${action} <key>`)
+      }
+      const active = action === 'activate'
+      await (await (api as () => Promise<NotifyApi>)()).setWorkflowActive(key, active)
+      ctx.out(
+        active
+          ? `Switched on ${key}.`
+          : `Switched off ${key}. Triggers answer 409 workflow_inactive until you run torq notify workflows activate ${key}.`,
+      )
+      return
+    }
+    default:
+      throw new CliError(
+        'expected check, push, list, activate or deactivate. Usage: torq notify workflows <check|push|list|activate|deactivate>',
+      )
+  }
+}
+
+// ---- Send --------------------------------------------------------------------------------------------------------
+
+/** More recipients than this need a confirmation of the count. */
+const CONFIRM_ABOVE = 1000
+const RESOLVE_WAIT_MS = 60_000
+const RESOLVE_POLL_MS = 500
+
+async function dataOf(ctx: Context, parsed: ParsedCommand): Promise<Record<string, unknown>> {
+  const inline = text(parsed, 'data')
+  const file = text(parsed, 'data-file')
+  if (inline !== undefined && file !== undefined) throw new CliError('use --data or --data-file, not both')
+  if (inline === undefined && file === undefined) return {}
+  let value: unknown
+  try {
+    value = JSON.parse(inline ?? (await readFileFor(ctx, 'data-file', file as string)))
+  } catch (error) {
+    if (error instanceof CliError) throw error
+    throw new CliError(`--${inline === undefined ? 'data-file' : 'data'} must be a JSON object`)
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new CliError(`--${inline === undefined ? 'data-file' : 'data'} must be a JSON object`)
+  }
+  return value as Record<string, unknown>
+}
+
+/** `torq notify send <workflow> …`: trigger a workflow for recipients or for an audience. */
+async function sendWorkflow(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise<void> {
+  const key = parsed.positionals[0] as string
+  const users = stringsOption(parsed.values.user)
+  const installs = stringsOption(parsed.values.install)
+  const audience: NotifyAudience = {}
+  const platform = text(parsed, 'platform')
+  if (platform !== undefined) {
+    if (platform !== 'ios' && platform !== 'android') throw new CliError('--platform must be ios or android')
+    audience.platform = platform
+  }
+  const channel = text(parsed, 'channel')
+  if (channel !== undefined) audience.channel = channel
+  const binary = text(parsed, 'binary')
+  if (binary !== undefined) audience.binary = binary
+  const update = text(parsed, 'update')
+  if (update !== undefined) audience.update = update
+  const rolledBack = text(parsed, 'rolled-back')
+  if (rolledBack !== undefined) audience.rolledBack = rolledBack
+  const kind = text(parsed, 'users')
+  if (kind !== undefined) {
+    if (kind !== 'all' && kind !== 'identified' && kind !== 'anonymous') {
+      throw new CliError('--users must be all, identified or anonymous')
+    }
+    audience.users = kind
+  }
+  const byAudience = Object.keys(audience).length > 0
+  const byRecipients = users.length + installs.length > 0
+  if (byAudience === byRecipients) {
+    throw new CliError(
+      'name who gets it: --user or --install (one or more), or audience options such as --platform, but not both',
+    )
+  }
+  const request: NotifyTriggerRequest = { data: await dataOf(ctx, parsed) }
+  const actor = text(parsed, 'actor')
+  if (actor !== undefined) request.actor = actor
+  const cancellationKey = text(parsed, 'cancellation-key')
+  if (cancellationKey !== undefined) request.cancellationKey = cancellationKey
+
+  if (byRecipients) {
+    request.recipients = [...users, ...installs.map((install) => ({ install }))]
+  } else {
+    const count = await api.audienceCount(audience)
+    ctx.out(`This reaches ${count.recipients} recipient(s) on ${count.installs} install(s).`)
+    if (count.recipients === 0) throw new CliError('no install matches: nothing was sent')
+    if (count.recipients > CONFIRM_ABOVE && parsed.values.yes !== true) {
+      if (!ctx.confirm) throw new CliError(`that is more than ${CONFIRM_ABOVE} recipients. Pass --yes to send`)
+      if (!(await ctx.confirm(`Send to ${count.recipients} recipients?`)))
+        throw new CliError('cancelled: nothing was sent')
+    }
+    request.audience = audience
+    request.confirm = count.recipients
+  }
+
+  const answer = await api.trigger(key, request, text(parsed, 'idempotency-key'))
+  if (answer.runs !== undefined) {
+    if (parsed.values.json === true) return ctx.out(JSON.stringify(answer, null, 2))
+    const skipped = answer.skipped ?? { unknownUser: 0, noInstall: 0 }
+    ctx.out(`Triggered ${key}: ${answer.runs} run(s), trigger ${answer.triggerId}`)
+    if (skipped.unknownUser > 0) ctx.out(`  ${skipped.unknownUser} user(s) are not known to Torq and were skipped`)
+    if (skipped.noInstall > 0) ctx.out(`  ${skipped.noInstall} recipient(s) have no install and were skipped`)
+    return
+  }
+  // An audience is resolved by the server in slices: wait for it to say how many runs it made.
+  const waitUntil = Date.now() + RESOLVE_WAIT_MS
+  let status = await api.triggerStatus(answer.triggerId)
+  while (status.status === 'resolving' && Date.now() < waitUntil) {
+    await new Promise((resolveWait) => setTimeout(resolveWait, RESOLVE_POLL_MS))
+    status = await api.triggerStatus(answer.triggerId)
+  }
+  if (parsed.values.json === true) ctx.out(JSON.stringify({ ...answer, ...status }, null, 2))
+  if (status.status === 'refused') {
+    throw new CliError(
+      `the server refused the send (${status.reason ?? 'refused'}): the audience grew since it was counted. Nothing was sent`,
+    )
+  }
+  if (parsed.values.json === true) return
+  if (status.status === 'resolving') {
+    ctx.out(`Trigger ${answer.triggerId} is still choosing recipients. Check it later in the console.`)
+    return
+  }
+  ctx.out(`Triggered ${key}: ${status.counts?.recipients ?? 0} recipient(s), trigger ${answer.triggerId}`)
+}
+
+/** `torq notify credentials | keys | installs | test | workflows | send`: the routes under `/v1/notify/apps/<app>/`. */
 export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<void> {
   if (parsed.subcommand === null)
-    throw new CliError('expected a subcommand. Usage: torq notify <credentials|keys|installs|test>')
+    throw new CliError('expected a subcommand. Usage: torq notify <credentials|keys|installs|test|workflows|send>')
+  if (parsed.subcommand === 'workflows' && parsed.positionals[0] === 'check') {
+    // `check` reads files and needs no server or token.
+    let root = ctx.cwd
+    try {
+      root = findAppRoot(ctx.cwd)
+    } catch {
+      // Outside a project, files named on the command line are still checked.
+    }
+    return workflows(ctx, parsed, root, null, null)
+  }
   const { root, url } = await consoleUrl(ctx)
   const appId = await appOf(ctx, parsed, root)
   const api = new NotifyApi(url, await readCredential(root, ctx), ctx.fetch, appId)
@@ -259,5 +526,9 @@ export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<vo
       return installs(ctx, parsed, api)
     case 'test':
       return test(ctx, parsed, api)
+    case 'workflows':
+      return workflows(ctx, parsed, root, () => Promise.resolve(api), appId)
+    case 'send':
+      return sendWorkflow(ctx, parsed, api)
   }
 }

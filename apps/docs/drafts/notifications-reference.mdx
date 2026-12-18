@@ -1,0 +1,105 @@
+---
+title: Notification workflow reference
+description: "Every field of a notification workflow file. Not released yet."
+---
+
+{/* A draft. It is not in content/docs, so the site does not publish it. It moves there with the notifications page. */}
+
+A workflow is a JSON file, `notifications/<key>.json`. [Notifications](/docs/notifications) explains how they are used. This page lists the fields. The JSON Schema is `workflow.schema.json`, and `torq notify workflows check` prints where it is. Editors that read JSON Schema can use it for completion and errors.
+
+The schema says what a schema can. `check` and the server also refuse a `ref` used twice, a window whose `from` is not before its `to`, a duration over its limit, branches nested more than 3 deep, more than 100 steps in all, and any template that does not parse or render.
+
+## The file
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `$schema` | text | Optional. Where the schema is, for your editor. |
+| `key` | text | Required. 1 to 64 lower-case letters, digits or `-`. It is the file name without `.json`. |
+| `app` | text | Required. The app id. |
+| `category` | text | The category preferences use. Same characters as `key`. |
+| `required` | true or false | `true` ignores every preference. For receipts and security messages. Default `false`. |
+| `sample` | object | `{ data, recipient, install }`: the values `check` renders templates against. |
+| `steps` | list | Required. 1 to 50 steps. |
+
+## Steps
+
+Every step has a `type`. It can also have `ref` and `conditions`.
+
+| Field | Meaning |
+| --- | --- |
+| `ref` | A name for the step, such as `push`. Lower-case letters, digits, `-` and `_`, starting with a letter, at most 32. Each is used once. Later conditions read `refs.<ref>.status`. |
+| `conditions` | Up to 10. All must hold, or the step is skipped. |
+
+### `push`
+
+| Field | Meaning |
+| --- | --- |
+| `title`, `body`, `url` | Templates. `url` goes to the app when the push is opened. |
+| `sound` | The iOS sound name. Default `default`. |
+| `badge` | A number, or `"inbox_unread"` for the recipient's unread inbox count. |
+| `silent` | `true` sends a push that shows nothing. It takes no `title`, `body`, `sound` or `badge`. |
+| `collapseId` | At most 64 characters. Replaces the message id as the collapse id (iOS) and tag (Android). |
+| `ttl` | How long the provider keeps the push, such as `1d`. At most 28 days. Default `1d`. |
+| `urgent` | `false` sends at the lower priority. |
+| `channelId` | The Android notification channel. |
+| `data` | An object of templates, sent to the app as strings. FCM's reserved names (`from`, `message_type`, `google.*`, `gcm.*`) are refused. |
+
+### `inbox`
+
+`title`, `body`, `url` and `data`, as in `push`.
+
+### `delay`
+
+Exactly one of:
+
+| Field | Meaning |
+| --- | --- |
+| `for` | A duration such as `90s`, `10m`, `2h`, `1d` or `2w`. At most 365 days. |
+| `until` | A template that renders to an ISO 8601 time. A time that is not one fails the run (`bad_until`). At most 365 days ahead. |
+| `window` | `{ days, from, to }`: the days (`mon` … `sun`) and the times (`09:00`, 24-hour) the run may go on in, in the recipient's time zone. Inside the window the run goes on at once. |
+
+### `throttle`
+
+| Field | Meaning |
+| --- | --- |
+| `window` | Required. A duration, at most 31 days. It starts at the first run counted. |
+| `key` | A template. Runs with different keys are counted apart. At most 64 characters once rendered. |
+| `limit` | How many runs may pass in the window, 1 to 1,000. Default 1. |
+
+The run over the limit ends `exited` with the reason `throttled`.
+
+### `branch`
+
+| Field | Meaning |
+| --- | --- |
+| `branches` | 1 to 10 of `{ conditions, steps }`. The first whose conditions hold runs its steps. |
+| `default` | `{ steps }`, run when no branch matches. |
+
+The steps after the `branch` run once the chosen branch is done. Branches nest at most 3 deep.
+
+## Conditions
+
+`{ "variable": "install.binaryVersion", "operator": "version_at_least", "argument": "1.4.0" }`
+
+| Variable | Value |
+| --- | --- |
+| `data.*` | What the trigger sent. |
+| `recipient.kind` | `user` or `install`. |
+| `recipient.id`, `.locale`, `.timezone` | The recipient's id, locale and time zone. |
+| `recipient.<property>` | A property of the user. |
+| `install.platform`, `.channel`, `.binaryVersion`, `.framework` | Only when the run's install set has exactly one install. Otherwise every condition on `install.*` is false. |
+| `refs.<ref>.status` | What became of an earlier step with that `ref`. |
+
+| Operator | Holds when |
+| --- | --- |
+| `equal_to`, `not_equal_to` | The values are equal. Numbers compare as numbers. |
+| `greater_than`, `less_than` | Both are numbers and the first is greater or less. |
+| `contains`, `not_contains` | A list holds the argument, or a text contains it. |
+| `exists`, `not_exists` | The variable is set. These take no argument. |
+| `version_at_least` | The version is the argument or newer, compared as numbers. |
+
+## Template variables
+
+A template reads `data`, `recipient`, `install` and `refs`, and nothing else. `check` refuses any other name. Templates are Liquid with strict variables and strict filters, so a missing value is an error. See [Notifications](/docs/notifications) for the limits.
+
+A field that reads no `recipient.*`, `install.*` or `refs.*` is rendered once for a trigger and shared by all its recipients.

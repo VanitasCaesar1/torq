@@ -38,6 +38,10 @@ export class NotifyHttpError extends Error {
   constructor(
     readonly code: keyof typeof NOTIFY_ERRORS,
     message: string,
+    /** Fields added to the answer, such as the `errors` of `400 invalid_workflow`. */
+    readonly extra: Record<string, unknown> = {},
+    /** Headers added to the answer, such as `Idempotent-Replayed`. */
+    readonly headers: Record<string, string> = {},
   ) {
     super(message)
   }
@@ -48,8 +52,9 @@ export function notifyError(
   code: keyof typeof NOTIFY_ERRORS,
   message: string,
   headers: Record<string, string> = {},
+  extra: Record<string, unknown> = {},
 ): Response {
-  return new Response(JSON.stringify({ error: code, message }), {
+  return new Response(JSON.stringify({ error: code, message, ...extra }), {
     status: NOTIFY_ERRORS[code],
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
   })

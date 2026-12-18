@@ -500,7 +500,8 @@ A workflow file, `notifications/<key>.json`:
 *   **Checks.** `torq notify workflows check` validates the schema, renders every template against the file's `sample`
     data, refuses unknown variables, and reports the APNs and FCM payload sizes. The server repeats the schema check.
 *   **Versions.** Each push of changed content adds a version. A run keeps the version it started with. `torq notify
-    workflows deactivate <key>` makes triggers answer `409 workflow_inactive`.
+    workflows deactivate <key>` makes triggers answer `409 workflow_inactive` until `torq notify workflows activate
+    <key>`; a push never switches a workflow back on.
 
 ### 4. Triggers, recipients, audiences, cancellation and schedules
 
@@ -854,7 +855,7 @@ the health window. The shared store (`TorqStore.swift`) already has `beginLaunch
     recipients or audience, data; shows the audience count and the rendered payload before sending) and Settings
     (credentials with fingerprints and breaker state, user keys, webhooks).
 *   **CLI** (`torq notify …`): `setup`, `credentials apns|fcm|list|remove`, `keys create|add|list|retire`, `workflows
-    check|push|list|deactivate`, `send`, `cancel`, `schedules create|list|delete`, `test --install`, `installs`, `log`,
+    check|push|list|activate|deactivate`, `send`, `cancel`, `schedules create|list|delete`, `test --install`, `installs`, `log`,
     `erase --user|--install`, `webhooks add|list|remove|test`. A backend's `notifier` token is made in the console's
     Settings → Tokens, like other service tokens.
 *   **Rename to Alerts.** Settings → Notifications becomes Settings → Alerts; `checks-and-notifications.mdx` becomes
@@ -1142,7 +1143,7 @@ personal-data section change to say so (owner approvals 1 and 2).
 *   `liquidjs` (MIT): https://liquidjs.com, its DoS guide (https://liquidjs.com/tutorials/dos) and options. 10.31.0 is
     the latest on 2026-12-18. Of its 18 advisories, GHSA-gf2q-c269-pqgc (critical remote code execution) was fixed in
     10.26.0 and the newest two in 10.27.2; GHSA-fwxr-j5w2-587m (`ownPropertyOnly` and inherited array indices) is only
-    partly fixed in 10.31.0.
+    partly fixed in 10.31.0. PR 5 pins 10.31.0 exactly, in the server's `dependencies` and the CLI's `devDependencies`.
 *   Bun issue #47959 ("node:http2 client ignores server SETTINGS_MAX_CONCURRENT_STREAMS → GOAWAY", open on
     2026-12-18). Bun 1.4.3 fixed `sensitiveHeaders` sending a literal `nodejs.http2.sensitiveheaders` header; 1.4.4
     fixed `Bun.serve` WebSocket bugs (close code on `stop(true)`, a reload leak, Safari with compression); 1.4.5
@@ -1498,7 +1499,7 @@ Paths are in `packages/torq-server/` unless stated.
 *   `packages/torq-server/package.json` and `packages/torq-cli/package.json` (Modify): `liquidjs` at one exact version, 10.31.0 or later,
     version, recorded in Additional Resources when the PR lands; in the server's dependencies (bundled into `bun.js`
     only) and the CLI's devDependencies (bundled into the CLI for `workflows check`). `bun.lock` (Modify).
-*   `packages/torq-cli/src/commands/notify.ts`, `src/args.ts` (Modify): `workflows check|push|list|deactivate`, `send`
+*   `packages/torq-cli/src/commands/notify.ts`, `src/args.ts` (Modify): `workflows check|push|list|activate|deactivate`, `send`
     (shows the audience count and asks for confirmation when it is over 1,000; `--yes` skips the question).
 *   Docs: `apps/docs/drafts/notifications.mdx` (Modify): workflows, steps, conditions, templates, triggers,
     audiences, preferences. `apps/docs/drafts/notifications-reference.mdx` (Create): the workflow format.
@@ -1744,7 +1745,7 @@ server's error code otherwise:
 | `installs` | 3 | `--user <id>` or `--install <id>` | table |
 | `test` | 4 | `--install <id> [--title] [--body]` | message id and its status after 10 s |
 | `workflows check [dir]`, `workflows push [dir]` | 5 | default `notifications/` | errors and payload sizes; versions pushed |
-| `workflows list`, `workflows deactivate <key>` | 5 | | table; nothing |
+| `workflows list`, `workflows deactivate <key>`, `workflows activate <key>` | 5 | | table; nothing; nothing |
 | `send <key>` | 5 | `--to <ids>` or audience flags (`--platform --channel --binary --update --rolled-back`), `--data <file or JSON>`, `--idempotency-key`, `--yes` | trigger id and counts |
 | `cancel <key>` | 6 | `--cancellation-key <k> [--to <ids>]` | count cancelled |
 | `schedules create <key>`, `list`, `delete <id>` | 6 | `--to <ids> --at <ISO time> [--daily HH:MM \| --weekly mon,tue@HH:MM] [--until]` | id and next time; table; nothing |

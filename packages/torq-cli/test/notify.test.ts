@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { commandHelp, parseCommand } from '../src/args'
 import { realCliDeps, runCli } from '../src/cli'
@@ -48,8 +48,10 @@ describe('torq notify', () => {
   })
   afterAll(() => server.stop(true))
 
-  async function run(argv: string[]) {
-    const { ctx, lines } = makeContext(root, {})
+  let questions: string[] = []
+
+  async function run(argv: string[], confirmation?: boolean) {
+    const { ctx, lines } = makeContext(root, {}, undefined, undefined, confirmation, questions)
     const errors: string[] = []
     const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => void errors.push(args.join(' ')))
     try {
@@ -376,6 +378,218 @@ describe('torq notify', () => {
     const missing = await run(['notify', 'test', '--install', 'nope'])
     expect(missing.code).toBe(1)
     expect(missing.err).toContain('no such install')
+  })
+
+  const workflow = {
+    key: 'order-shipped',
+    app: 'myapp',
+    sample: { data: { id: '7' } },
+    steps: [{ type: 'push', title: 'Shipped', body: 'Order {{ data.id }} is on its way' }],
+  }
+
+  async function writeWorkflow(name: string, definition: unknown) {
+    await mkdir(join(root, 'notifications'), { recursive: true })
+    await writeFile(
+      join(root, 'notifications', name),
+      typeof definition === 'string' ? definition : JSON.stringify(definition),
+    )
+  }
+
+  test('parses workflows and send', () => {
+    expect(parseCommand(['notify', 'workflows', 'check', 'a.json', 'b.json'])).toMatchObject({
+      subcommand: 'workflows',
+      positionals: ['check', 'a.json', 'b.json'],
+    })
+    expect(parseCommand(['notify', 'workflows', 'deactivate', 'k'])).toMatchObject({ positionals: ['deactivate', 'k'] })
+    expect(
+      parseCommand(['notify', 'send', 'order-shipped', '--user', 'a', '--user', 'b', '--install', 'i', '--yes']),
+    ).toMatchObject({ subcommand: 'send', values: { user: ['a', 'b'], install: ['i'], yes: true } })
+    expect(() => parseCommand(['notify', 'send'])).toThrow(/Usage: torq notify send/)
+    expect(commandHelp('notify', 'workflows')).toContain('check')
+  })
+
+  test('workflows check on a bad file exits non-zero and names the field, without calling the server', async () => {
+    calls = []
+    await writeWorkflow('bad.json', {
+      ...workflow,
+      steps: [
+        { type: 'push', badge: 'lots' },
+        { type: 'push', body: '{{ data.nope }}' },
+      ],
+    })
+    const result = await run(['notify', 'workflows', 'check', 'notifications/bad.json'])
+    expect(result.code).toBe(1)
+    expect(result.out).toContain('notifications/bad.json: steps[0].badge')
+    expect(result.err).toContain('problem(s)')
+    expect(calls).toHaveLength(0)
+
+    await writeWorkflow('bad.json', { ...workflow, steps: [{ type: 'push', body: '{{ data.nope }}' }] })
+    const unknown = await run(['notify', 'workflows', 'check', 'notifications/bad.json'])
+    expect(unknown.code).toBe(1)
+    expect(unknown.out).toContain('steps[0].body')
+    expect(unknown.out).toContain('undefined variable')
+
+    await writeWorkflow('bad.json', '{ not json')
+    const broken = await run(['notify', 'workflows', 'check', 'notifications/bad.json'])
+    expect(broken.code).toBe(1)
+    expect(broken.err).toContain('notifications/bad.json: not valid JSON')
+    await rm(join(root, 'notifications', 'bad.json'))
+  })
+
+  test('workflows check prints the payload sizes and where the schema is', async () => {
+    calls = []
+    await writeWorkflow('order-shipped.json', workflow)
+    const result = await run(['notify', 'workflows', 'check'])
+    expect(result.code).toBe(0)
+    expect(result.out).toContain('notifications/order-shipped.json: ok')
+    expect(result.out).toMatch(/steps\[0\]: APNs \d+ bytes, FCM \d+ bytes/)
+    expect(result.out).toContain('workflow.schema.json')
+    expect(calls).toHaveLength(0)
+  })
+
+  test('workflows push checks first, then uploads each file; list, deactivate and activate call the routes', async () => {
+    calls = []
+    answer = (_url, method) => (method === 'PUT' ? Response.json({ version: 2, created: true }) : Response.json({}))
+    const pushed = await run(['notify', 'workflows', 'push'])
+    expect(pushed.code).toBe(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ method: 'PUT', url: '/v1/notify/apps/myapp/workflows/order-shipped' })
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ definition: workflow })
+    expect(pushed.out).toContain('order-shipped: version 2')
+
+    // A file with a problem stops the push before anything is uploaded.
+    await writeWorkflow('worse.json', { ...workflow, key: 'worse', steps: [] })
+    calls = []
+    const refused = await run(['notify', 'workflows', 'push'])
+    expect(refused.code).toBe(1)
+    expect(calls).toHaveLength(0)
+    await rm(join(root, 'notifications', 'worse.json'))
+
+    // A file for another app is refused locally.
+    calls = []
+    const other = await run(['notify', 'workflows', 'push', '--app', 'elsewhere'])
+    expect(other.err).toContain('but this command runs for "elsewhere"')
+    expect(calls).toHaveLength(0)
+
+    answer = () => Response.json({ items: [{ key: 'order-shipped', version: 2, active: true, category: 'orders' }] })
+    const listed = await run(['notify', 'workflows', 'list'])
+    expect(listed.out).toMatch(/order-shipped\s+2\s+active\s+orders/)
+    answer = () => new Response(null, { status: 204 })
+    calls = []
+    const off = await run(['notify', 'workflows', 'deactivate', 'order-shipped'])
+    expect(off.code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/v1/notify/apps/myapp/workflows/order-shipped/deactivate' })
+    expect(off.out).toContain('torq notify workflows activate order-shipped')
+    calls = []
+    const on = await run(['notify', 'workflows', 'activate', 'order-shipped'])
+    expect(on.code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/v1/notify/apps/myapp/workflows/order-shipped/activate' })
+  })
+
+  test('workflows push shows the server’s problems with their fields', async () => {
+    answer = () =>
+      Response.json(
+        {
+          error: 'invalid_workflow',
+          message: 'the workflow has 1 problem(s)',
+          errors: [{ path: 'steps[0].body', message: 'bad template' }],
+        },
+        { status: 400 },
+      )
+    const result = await run(['notify', 'workflows', 'push'])
+    expect(result.code).toBe(1)
+    expect(result.err).toContain('steps[0].body: bad template')
+  })
+
+  test('send to users runs the workflow and reports what was skipped', async () => {
+    calls = []
+    answer = () =>
+      Response.json({ triggerId: 'T1', runs: 1, skipped: { unknownUser: 1, noInstall: 0 } }, { status: 202 })
+    const result = await run([
+      'notify',
+      'send',
+      'order-shipped',
+      '--user',
+      'ana',
+      '--user',
+      'ghost',
+      '--data',
+      '{"id":"7"}',
+      '--idempotency-key',
+      'k1',
+    ])
+    expect(result.code).toBe(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/v1/notify/apps/myapp/workflows/order-shipped/trigger' })
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ recipients: ['ana', 'ghost'], data: { id: '7' } })
+    expect(result.out).toContain('1 run(s)')
+    expect(result.out).toContain('1 user(s) are not known')
+    expect(questions).toHaveLength(0)
+    const both = await run(['notify', 'send', 'order-shipped', '--user', 'a', '--platform', 'ios'])
+    expect(both.err).toContain('but not both')
+    const neither = await run(['notify', 'send', 'order-shipped'])
+    expect(neither.err).toContain('name who gets it')
+    expect((await run(['notify', 'send', 'order-shipped', '--user', 'a', '--data', '[1]'])).err).toContain(
+      'must be a JSON object',
+    )
+  })
+
+  test('send to an audience over 1,000 asks before sending, and sends the count it showed', async () => {
+    questions = []
+    calls = []
+    answer = (url) => {
+      if (url.pathname.endsWith('/audience/count')) return Response.json({ recipients: 4200, installs: 5000 })
+      if (url.pathname.includes('/triggers/'))
+        return Response.json({
+          status: 'ready',
+          counts: { recipients: 4200, installs: 5000, unknownUsers: 0, noInstalls: 0 },
+        })
+      return Response.json({ triggerId: 'T2' }, { status: 202 })
+    }
+    const declined = await run(['notify', 'send', 'order-shipped', '--platform', 'ios', '--binary', '>=1.4.0'], false)
+    expect(declined.code).toBe(1)
+    expect(declined.out).toContain('This reaches 4200 recipient(s) on 5000 install(s).')
+    expect(declined.err).toContain('cancelled: nothing was sent')
+    expect(questions).toEqual(['Send to 4200 recipients?'])
+    expect(calls.map((call) => call.url)).toEqual(['/v1/notify/apps/myapp/audience/count'])
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ audience: { platform: 'ios', binary: '>=1.4.0' } })
+
+    questions = []
+    calls = []
+    const accepted = await run(['notify', 'send', 'order-shipped', '--platform', 'ios'], true)
+    expect(accepted.code).toBe(0)
+    expect(questions).toHaveLength(1)
+    const trigger = calls.find((call) => call.url.endsWith('/trigger'))
+    expect(JSON.parse(trigger?.body ?? '')).toEqual({ data: {}, audience: { platform: 'ios' }, confirm: 4200 })
+    expect(accepted.out).toContain('4200 recipient(s), trigger T2')
+
+    // --yes asks nothing, and with no way to ask the command says so.
+    questions = []
+    calls = []
+    expect((await run(['notify', 'send', 'order-shipped', '--platform', 'ios', '--yes'])).code).toBe(0)
+    expect(questions).toHaveLength(0)
+    expect(calls.some((call) => call.url.endsWith('/trigger'))).toBe(true)
+  })
+
+  test('send to an audience of 1,000 or fewer asks nothing, and a refused send exits non-zero', async () => {
+    questions = []
+    calls = []
+    answer = (url) => {
+      if (url.pathname.endsWith('/audience/count')) return Response.json({ recipients: 1000, installs: 1000 })
+      if (url.pathname.includes('/triggers/'))
+        return Response.json({ status: 'refused', counts: null, reason: 'audience_grew' })
+      return Response.json({ triggerId: 'T3' }, { status: 202 })
+    }
+    const result = await run(['notify', 'send', 'order-shipped', '--channel', 'beta'])
+    expect(questions).toHaveLength(0)
+    expect(result.code).toBe(1)
+    expect(result.err).toContain('audience_grew')
+    answer = (url) =>
+      url.pathname.endsWith('/audience/count') ? Response.json({ recipients: 0, installs: 0 }) : Response.json({})
+    calls = []
+    const none = await run(['notify', 'send', 'order-shipped', '--channel', 'beta'])
+    expect(none.err).toContain('no install matches')
+    expect(calls).toHaveLength(1)
   })
 
   test('shows the server’s error code for a refusal', async () => {

@@ -1,0 +1,14 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "branch",
+      "branches": [
+        {
+          "conditions": []
+        }
+      ]
+    }
+  ]
+}

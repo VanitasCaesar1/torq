@@ -402,3 +402,80 @@ export function rawDb(config: ServerConfig): Database {
   cleanup(() => db.close())
   return db
 }
+
+/** A workflow definition for `APP`. */
+export const workflowOf = (steps: unknown[], overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  key: 'order-shipped',
+  app: APP,
+  steps,
+  ...overrides,
+})
+
+/** `PUT …/workflows/:key`. */
+export const putWorkflow = (server: RunningServer, definition: Record<string, unknown>): Promise<Response> =>
+  backend(server, `/workflows/${definition.key as string}`, { method: 'PUT', body: { definition } })
+
+/** Pushes a workflow and fails the test when the server refuses it. */
+export async function pushWorkflow(server: RunningServer, definition: Record<string, unknown>): Promise<void> {
+  const answer = await putWorkflow(server, definition)
+  if (answer.status !== 200) throw new Error(`pushing the workflow answered ${answer.status}: ${await answer.text()}`)
+}
+
+/** `POST …/workflows/:key/trigger`. */
+export const triggerWorkflow = (
+  server: RunningServer,
+  key: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Promise<Response> => backend(server, `/workflows/${key}/trigger`, { method: 'POST', body, headers })
+
+/** Triggers and returns the answer, failing the test on anything but 202. */
+export async function trigger(
+  server: RunningServer,
+  key: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Promise<{ triggerId: string; runs?: number; skipped?: { unknownUser: number; noInstall: number } }> {
+  const answer = await triggerWorkflow(server, key, body, headers)
+  if (answer.status !== 202) throw new Error(`the trigger answered ${answer.status}: ${await answer.text()}`)
+  return (await answer.json()) as { triggerId: string }
+}
+
+/** Signs an install in as a user, with a token from a key the app has. */
+export async function signIn(
+  server: RunningServer,
+  install: { installId: string; secret: string },
+  userId: string,
+  key: UserKey,
+): Promise<void> {
+  const answer = await send(server, '/v1/notify/identify', {
+    method: 'POST',
+    headers: {
+      'x-torq-install-secret': install.secret,
+      authorization: `Bearer ${await userToken(key, { sub: userId })}`,
+    },
+    body: { appId: APP, installId: install.installId },
+  })
+  if (answer.status !== 204) throw new Error(`identify answered ${answer.status}`)
+}
+
+/** The runs of an app, oldest first. */
+export const runsOf = (server: RunningServer) =>
+  rows<{
+    id: string
+    state: string
+    step: number
+    recipient: string
+    installs: string | null
+    wake_at: string | null
+    log: string | null
+  }>(server, 'SELECT id, state, step, recipient, installs, wake_at, log FROM notify_runs ORDER BY created_at, id')
+
+/** The reasons a run logged, in order. */
+export const logOf = (run: { log: string | null }): { step: number; outcome: string; reason?: string; at: string }[] =>
+  JSON.parse(run.log ?? '[]') as { step: number; outcome: string; reason?: string; at: string }[]
+
+/** One slice that moves runs and a second that settles the sends. */
+export async function settle(engine: Pushing['engine'], now: Date = new Date(), times = 2): Promise<void> {
+  for (let n = 0; n < times; n++) await engine.slice(now)
+}

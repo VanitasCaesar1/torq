@@ -126,6 +126,8 @@ CREATE TABLE notify_triggers (
   audience TEXT,
   confirm INTEGER,
   status TEXT NOT NULL,
+  -- Why a trigger ended `refused`, such as `audience_grew`.
+  reason TEXT,
   resolve_phase TEXT,
   resolve_cursor TEXT,
   resolved_recipients INTEGER NOT NULL DEFAULT 0,
@@ -137,6 +139,8 @@ CREATE TABLE notify_triggers (
 );
 CREATE UNIQUE INDEX notify_triggers_idempotency ON notify_triggers (app_id, workflow_key, idempotency_key);
 CREATE INDEX notify_triggers_created ON notify_triggers (created_at);
+-- The triggers still choosing recipients, so the engine's slice reads only those.
+CREATE INDEX notify_triggers_resolving ON notify_triggers (created_at) WHERE status = 'resolving';
 
 CREATE TABLE notify_runs (
   id TEXT PRIMARY KEY,

@@ -1,0 +1,14 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "delay",
+      "window": {
+        "days": ["monday"],
+        "from": "09:00",
+        "to": "18:00"
+      }
+    }
+  ]
+}

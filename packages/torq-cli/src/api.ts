@@ -28,6 +28,8 @@ import type {
   ListReleasesResponse,
   MeResponse,
   NotifyAddKeyResponse,
+  NotifyAudience,
+  NotifyAudienceCountResponse,
   NotifyCredentialsResponse,
   NotifyInstallsResponse,
   NotifyKeysResponse,
@@ -35,8 +37,14 @@ import type {
   NotifyPutApnsCredentialRequest,
   NotifyPutCredentialResponse,
   NotifyPutFcmCredentialRequest,
+  NotifyPutWorkflowResponse,
   NotifyTestRequest,
   NotifyTestResponse,
+  NotifyTriggerRequest,
+  NotifyTriggerResponse,
+  NotifyTriggerStatusResponse,
+  NotifyWorkflowResponse,
+  NotifyWorkflowsResponse,
   PatchReleaseRequest,
   Platform,
   PutRampRequest,
@@ -66,6 +74,12 @@ function failure(response: Response, text: string): HttpError {
     detail = `${body.error}: ${body.message}`
     code = body.error
     sentence = body.message
+    // A refused workflow lists its problems with the field of each.
+    const problems = (body as { errors?: { path?: string; message?: string }[] }).errors
+    if (Array.isArray(problems)) {
+      const lines = problems.slice(0, 10).map((problem) => `${problem.path ?? ''}: ${problem.message ?? ''}`)
+      detail += ` ${lines.join('; ')}${problems.length > 10 ? `; and ${problems.length - 10} more` : ''}`
+    }
   } catch {
     // Not JSON; keep the raw text.
   }
@@ -412,6 +426,62 @@ export class NotifyApi {
   /** One message and what became of each of its pushes. */
   message(id: string): Promise<NotifyMessageResponse> {
     return callServer(this.console, this.token, this.doFetch, this.path(`/messages/${encodeURIComponent(id)}`))
+  }
+
+  /** `GET …/workflows`. */
+  listWorkflows(): Promise<NotifyWorkflowsResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/workflows'))
+  }
+
+  /** `GET …/workflows/:key`: the head and every version. */
+  workflow(key: string): Promise<NotifyWorkflowResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path(`/workflows/${encodeURIComponent(key)}`))
+  }
+
+  /** `PUT …/workflows/:key`: adds a version when the content changed. */
+  putWorkflow(key: string, definition: unknown): Promise<NotifyPutWorkflowResponse> {
+    return callServer(
+      this.console,
+      this.token,
+      this.doFetch,
+      this.path(`/workflows/${encodeURIComponent(key)}`),
+      this.json('PUT', { definition }),
+    )
+  }
+
+  /** `POST …/workflows/:key/activate` or `…/deactivate`. */
+  setWorkflowActive(key: string, active: boolean): Promise<void> {
+    const action = active ? 'activate' : 'deactivate'
+    return this.none(this.path(`/workflows/${encodeURIComponent(key)}/${action}`), { method: 'POST' })
+  }
+
+  /** `POST …/audience/count`. */
+  audienceCount(audience: NotifyAudience): Promise<NotifyAudienceCountResponse> {
+    return callServer(
+      this.console,
+      this.token,
+      this.doFetch,
+      this.path('/audience/count'),
+      this.json('POST', { audience }),
+    )
+  }
+
+  /** `POST …/workflows/:key/trigger`. */
+  trigger(key: string, request: NotifyTriggerRequest, idempotencyKey?: string): Promise<NotifyTriggerResponse> {
+    const init = this.json('POST', request)
+    if (idempotencyKey !== undefined)
+      init.headers = { ...(init.headers as Record<string, string>), 'idempotency-key': idempotencyKey }
+    return callServer(
+      this.console,
+      this.token,
+      this.doFetch,
+      this.path(`/workflows/${encodeURIComponent(key)}/trigger`),
+      init,
+    )
+  }
+
+  triggerStatus(id: string): Promise<NotifyTriggerStatusResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path(`/triggers/${encodeURIComponent(id)}`))
   }
 
   /** One page of installs. `next` is the cursor of the following page, or null. */

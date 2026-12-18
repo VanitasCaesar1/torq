@@ -30,6 +30,10 @@ export function makeContext(
   stdin?: string,
   /** What a person types at a hidden prompt. Without it, a command that prompts fails. */
   secret?: string,
+  /** What a person answers when asked to confirm. Without it, a command that asks fails. */
+  confirmation?: boolean,
+  /** Each question asked, in order. */
+  questions: string[] = [],
 ): { ctx: Context; lines: string[] } {
   const lines: string[] = []
   const readStdin = () =>
@@ -45,6 +49,12 @@ export function makeContext(
       fetch: globalThis.fetch,
       readStdin,
       readSecret,
+      confirm: (question) => {
+        questions.push(question)
+        return confirmation === undefined
+          ? Promise.reject(new Error('no question expected'))
+          : Promise.resolve(confirmation)
+      },
     },
     lines,
   }
