@@ -528,7 +528,7 @@ async function importEas(ctx: Context, root: string, parsed: ParsedCommand): Pro
 }
 
 /** What is in a store, without any secret: ids, emails and fingerprints. */
-function itemsOf(store: Store): CredentialItem[] {
+export function itemsOf(store: Store): CredentialItem[] {
   const items: CredentialItem[] = []
   const asc = store.files.get(ASC_FILE)
   if (asc !== undefined) {
@@ -631,7 +631,7 @@ function itemsOf(store: Store): CredentialItem[] {
 }
 
 /** A line for each stored certificate, profile or key that has expired or expires within 30 days. */
-function expiryWarnings(items: CredentialItem[]): string[] {
+export function expiryWarnings(items: CredentialItem[]): string[] {
   const warnings: string[] = []
   for (const item of items) {
     if (item.expires === null) continue
@@ -739,7 +739,7 @@ async function remove(ctx: Context, root: string, parsed: ParsedCommand): Promis
   ctx.out(`Removed the ${kind} from .torq/store/${platform}/`)
 }
 
-/** `torq credentials import-asc-key | import-play-key | import-ios | ios-setup | import-android | import-eas | list | export | remove`. Hidden until Ship is released. */
+/** `torq credentials import-asc-key | import-play-key | import-ios | ios-setup | import-android | import-eas | list | export | remove`. */
 export async function runCredentials(
   ctx: Context,
   parsed: ParsedCommand,

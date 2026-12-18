@@ -124,7 +124,7 @@ describe('torq binaries next-number', () => {
     return root
   }
 
-  async function run(argv: string[], env: Record<string, string | undefined> = { TORQ_EXPERIMENTAL_SHIP: '1' }) {
+  async function run(argv: string[], env: Record<string, string | undefined> = {}) {
     const { ctx, lines } = makeContext(await project(), env)
     const errors: string[] = []
     const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => void errors.push(args.join(' ')))
@@ -186,11 +186,7 @@ describe('torq binaries next-number', () => {
     expect(taken()).toEqual([])
   })
 
-  test('is refused without TORQ_EXPERIMENTAL_SHIP=1, and needs a platform', async () => {
-    const hidden = await run(['binaries', 'next-number', '-p', 'ios'], {})
-    expect(hidden.code).toBe(1)
-    expect(hidden.err).toContain('unknown command')
-    expect(taken()).toEqual([])
+  test('needs a platform', async () => {
     const bare = await run(['binaries', 'next-number'])
     expect(bare.code).toBe(1)
     expect(bare.err).toContain('--platform must be ios or android')

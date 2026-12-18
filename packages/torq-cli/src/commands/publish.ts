@@ -62,6 +62,7 @@ import {
   schemaOf,
 } from '../health'
 import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
+import { hasShipStore, realShipDoctorDeps, shipDoctorLines, type ShipDoctorDeps } from '../ship/doctor'
 import { describePin } from './pin'
 import { putBody, putLines, rampFlags, rampOptions, requireRamps, type RampOptions } from './ramp'
 import { RELEASE_LIST_LIMIT } from '../releaseRef'
@@ -1699,11 +1700,12 @@ export async function runPublish(
   options: PublishOptions,
   deps: BuildDeps,
   rnDeps: RnBuildDeps = realRnBuildDeps,
+  shipDeps: ShipDoctorDeps = realShipDoctorDeps,
 ): Promise<number> {
   // The folders the bundle command wrote to hold the assets until the publish ends.
   const tmpDirs: string[] = []
   try {
-    return await publishRun(ctx, options, deps, rnDeps, tmpDirs)
+    return await publishRun(ctx, options, deps, rnDeps, tmpDirs, shipDeps)
   } finally {
     await Promise.all(tmpDirs.map((dir) => rm(dir, { recursive: true, force: true })))
   }
@@ -1715,6 +1717,7 @@ async function publishRun(
   deps: BuildDeps,
   rnDeps: RnBuildDeps,
   tmpDirs: string[],
+  shipDeps: ShipDoctorDeps,
 ): Promise<number> {
   // A missing app is the NitroUI path's error to report, in the form each mode prints it.
   const appRoot = (() => {
@@ -1827,6 +1830,11 @@ async function publishRun(
       for (const line of await describePin(root)) ctx.out(line)
     }
     if (rn === null || hasConfig) for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
+    // Ship's checks: warnings only, and only for a project that has a credential store. `publish` never runs them.
+    if (hasShipStore(root, ctx.env)) {
+      const project = detectFramework(root)
+      for (const line of await shipDoctorLines(ctx, root, project, shipDeps)) ctx.out(line)
+    }
     if (config.signedAnswers === true && !api) {
       ctx.out('signed answers: not checked (no server or admin token)')
     } else if (config.signedAnswers === true) {

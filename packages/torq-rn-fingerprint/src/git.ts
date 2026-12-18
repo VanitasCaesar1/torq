@@ -1,10 +1,8 @@
 import { execFileSync } from 'node:child_process'
 
-/** The process environment without Torq's own secrets (every `TORQ_*` variable but `TORQ_EXPERIMENTAL_SHIP`). */
+/** The process environment without Torq's own secrets (every `TORQ_*` variable). */
 function cleanEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith('TORQ_') || name === 'TORQ_EXPERIMENTAL_SHIP'),
-  )
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('TORQ_')))
 }
 
 /** The output of `git -C <root> <args>`, or null when git is missing, or `root` is not in a repository, or it fails. */

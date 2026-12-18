@@ -5,7 +5,11 @@ description: "What Torq does not do, and what can stop an update from reaching a
 
 ## Scope
 
-- **JavaScript only.** Torq does not build or submit native binaries, and it does not manage signing credentials.
+- **Updates are JavaScript only.** An update never changes native code. Native changes need a store build, which [`torq build`](/docs/builds) can make and upload.
+- **Uploads go to testers only.** `torq submit` sends builds to the Google Play internal track and to TestFlight. Torq makes no production releases, and does not manage store listings, review or phased releases.
+- **The stores' first steps are manual.** A new app needs its first upload by hand in the Play Console, and the app must exist in App Store Connect before Torq uploads to it. Torq never changes a bundle id or its capabilities.
+- **NitroUI iOS builds need Xcode 27.** The Swift package NitroUI 0.3 generates uses Swift tools 6.4. iOS builds run on a Mac only.
+- **Builds run on your machine or in CI.** There are no cloud builders, and Torq stores no credentials on the server: they live in `.torq/store/` or in a CI secret.
 - **Files in updates.** A React Native update ships every image and font file it changed, and a NitroUI update ships fonts. A NitroUI update cannot ship a new image or SVG: the device rejects an update that needs one the binary lacks. See [Images and fonts in updates](/docs/assets).
 - **NitroUI 0.3.x.** `torq publish` refuses other versions.
 - **Cloudflare or Docker.** The server runs on your Cloudflare account or, with [Docker](/docs/self-hosting-docker), on your own host. There are no other deploy targets.

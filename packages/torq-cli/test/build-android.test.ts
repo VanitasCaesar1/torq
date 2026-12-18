@@ -264,7 +264,6 @@ async function project(
     tmp,
     sdk,
     env: {
-      TORQ_EXPERIMENTAL_SHIP: '1',
       TORQ_SECRET_TOKEN: TORQ_SECRET,
       PATH: '/usr/bin',
       HOME: tmp,
@@ -356,7 +355,7 @@ describe('torq build --platform android', () => {
     for (const name of Object.keys(call.env)) expect(name).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/)
     expect(call.argv.join(' ')).not.toContain(STORE_PASSWORD)
     expect(call.argv.join(' ')).not.toContain(KEY_PASSWORD)
-    expect(Object.keys(call.env).filter((name) => name.startsWith('TORQ_'))).toEqual(['TORQ_EXPERIMENTAL_SHIP'])
+    expect(Object.keys(call.env).filter((name) => name.startsWith('TORQ_'))).toEqual([])
     expect(Object.values(call.env)).not.toContain(TORQ_SECRET)
     expect(call.env.ANDROID_HOME).toBe(p.sdk)
 
@@ -592,15 +591,6 @@ describe('torq build --platform android', () => {
     )
     expect(numberRequests).toEqual([])
   })
-
-  test('the command is hidden without TORQ_EXPERIMENTAL_SHIP=1', async () => {
-    const p = await project()
-    const run = await torq(p, ['build', '--platform', 'android'], {
-      env: { ...p.env, TORQ_EXPERIMENTAL_SHIP: undefined },
-    })
-    expect(run.code).toBe(1)
-    expect(gradleCalls).toEqual([])
-  })
 })
 
 describe('the native project step', () => {
@@ -639,7 +629,7 @@ describe('the native project step', () => {
       framework: 'react-native',
       expo: true,
       platform: 'android',
-      env: { PATH: '/usr/bin', TORQ_SECRET_TOKEN: TORQ_SECRET, TORQ_EXPERIMENTAL_SHIP: '1' },
+      env: { PATH: '/usr/bin', TORQ_SECRET_TOKEN: TORQ_SECRET },
       run: async (argv, options) => {
         seen.push({ argv, cwd: options.cwd, env: options.env })
         options.onLine('prebuild output')
@@ -649,9 +639,7 @@ describe('the native project step', () => {
     })
     expect(seen).toHaveLength(1)
     expect(seen[0]?.cwd).toBe(root)
-    expect(Object.keys(seen[0]?.env ?? {}).filter((name) => name.startsWith('TORQ_'))).toEqual([
-      'TORQ_EXPERIMENTAL_SHIP',
-    ])
+    expect(Object.keys(seen[0]?.env ?? {}).filter((name) => name.startsWith('TORQ_'))).toEqual([])
     expect(lines).toContain('prebuild output')
   })
 

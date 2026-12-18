@@ -51,7 +51,7 @@
  * `--expo-notifications` (Expo only) the app also installs `expo-notifications`, so Torq is in `external` mode: its
  * messaging service must be in neither the manifest nor the APK, and the app delegate has no Torq push call.
  *
- * With `TORQ_EXPERIMENTAL_SHIP=1` and `--native android` (NitroUI, React Native and Expo), it also runs `torq build --platform
+ * With `--native android` (NitroUI, React Native and Expo), it also runs `torq build --platform
  * android` on the app, in addition to the Gradle calls above (ship.md, "PR 8"): a keystore made here with `keytool` is
  * imported with `torq credentials import-android`, and the build must be signed with it and registered on the local server.
  *
@@ -119,8 +119,6 @@ const APP = join(WORK, 'pack-app')
 const DERIVED = join(WORK, 'DerivedData')
 /** `TORQ_SMOKE_KEEP=1` keeps each iOS product under `<work>/kept/` and the app's `node_modules` and `Pods`, to inspect the build. */
 const KEEP = process.env.TORQ_SMOKE_KEEP === '1'
-/** `TORQ_EXPERIMENTAL_SHIP=1`: the Android legs also run `torq build --platform android`. */
-const SHIP = process.env.TORQ_EXPERIMENTAL_SHIP === '1'
 let step = 0
 
 async function sh(
@@ -600,7 +598,7 @@ async function reactNativeApp(
 
   if (native === 'android') {
     await reactNativeAndroidBuild(expo !== undefined)
-    if (SHIP) await shipAndroidBuild(local.url, local.token)
+    await shipAndroidBuild(local.url, local.token)
   }
   if (native === 'ios') await reactNativeIosBuilds(expo !== undefined, local.token)
 }
@@ -1131,7 +1129,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     assert(existsSync(aab), 'the release AAB exists')
     await registerDryRun('.aab', aab, 'android', doctorId)
     assert(server, 'the local server is running')
-    if (SHIP) await shipAndroidBuild(server.consoleUrl, server.token)
+    await shipAndroidBuild(server.consoleUrl, server.token)
   }
 }
 
@@ -1145,7 +1143,6 @@ async function shipAndroidBuild(consoleAddress: string, token: string): Promise<
   const keystore = join(WORK, 'upload.jks')
   // Made for this run only; the password reaches keytool and torq through a variable, as in a real setup.
   const env = {
-    TORQ_EXPERIMENTAL_SHIP: '1',
     TORQ_ADMIN_TOKEN: token,
     SMOKE_KEYSTORE_PASSWORD: 'torq-smoke-keystore',
     ORG_GRADLE_PROJECT_reactNativeArchitectures: 'arm64-v8a',

@@ -441,6 +441,43 @@ On the owner's Mac and accounts: answer each Q7 item, using eas-cli's and ShipDe
 manual steps each store needs for a new app and how long each step takes. The design is updated with the results
 before the PR that depends on each answer.
 
+**Results (2026-12-19).** Run on the owner's Mac against Treato's accounts, with Treato's Liken (Expo 58, React
+Native 0.88, one bundle id, no extensions) as the app, an existing app on both stores. `expo-updates` was swapped for
+`react-native-torq` in a scratch checkout; nothing was committed to Liken. The server was a `workers.dev`
+deployment. `PROVEN.md` holds the store answers.
+
+*   **Upload from the owner's Mac:** `torq build --platform android --submit` released 0.3.0 (6) on Play's internal
+    track, and `torq build --platform ios --submit` uploaded 0.3.0 (51) through `/v1/buildUploads`, which Apple
+    processed (VALID, internal testing). The App Store Connect key used is the team's usual one and can create
+    certificates, so the least role that uploads was not measured, nor an upload from Linux.
+*   **Gradle (D9):** the init script signed and numbered Liken's release bundle on macOS; Play took the upload key's
+    signature. CI covers React Native 0.89 and 0.88 on Linux.
+*   **`.p12`:** a file made with OpenSSL 3's `openssl pkcs12 -export -legacy` imports into the session keychain and
+    signs the archive. macOS's own `openssl` (LibreSSL) has no `-legacy` flag.
+*   **`ios-setup` and Xcode's cloud signing:** a team that signs with Xcode's automatic signing already has a
+    distribution certificate whose private key is not on any Mac, so `ios-setup` stops and asks for an import. The
+    spike made a second certificate and an App Store profile with the API and imported them. The docs must say how.
+*   **Build numbers on iOS:** Xcode's export renumbered the build to App Store Connect's next free number until the
+    export options set `manageAppVersionAndBuildNumber` to false (fixed in PR 9). Expo's prebuild writes the
+    version into `Info.plist` and leaves `MARKETING_VERSION` at 1.0, so Torq now reads a literal
+    `CFBundleShortVersionString` first (PR 9); before that it asked Apple about version 1.0 and took a number below
+    the store's.
+*   **`react-native-torq`:** an Android release build of an app whose bundle has an image failed in
+    `torqAssetIndexRelease` (#284). An app whose `tsconfig` checks `node_modules` sources reports two errors in
+    `react-native-torq/src/index.ts` (`ErrorUtils` and `HermesInternal` on `globalThis`).
+*   **A build that cannot update:** `torq doctor` and `torq build` check that the bundle imports `react-native-torq`
+    (`__torqClient`), not that the app renders `TorqProvider`, which is what checks for updates in a Release build.
+    Liken's first pair (Play 6, TestFlight 51) went to both stores without it and never asks for an update. With the
+    provider, a simulator build of 0.3.0 (51) downloaded release v2 on its first launch, ran it on the next and
+    confirmed it (server: 1 downloaded, 1 applied, 0 failed).
+*   **`torq build` checks late:** it finds a missing `__torqClient` only after the native build (15 minutes on
+    Android), which `torq doctor` finds in seconds.
+*   **`TORQ_STORE_IOS` size:** 18.3 KB for one target with the App Store Connect key, and `TORQ_STORE_ANDROID` 9.1
+    KB. An app with four extensions was not measured.
+*   **Play permissions:** the service account has account-wide release rights, so the least permissions were not
+    measured. Parallel builds and edits were not run.
+*   **Manual steps for an app already on both stores:** none.
+
 ### Sections of earlier designs this amends (PR 0)
 
 *   **torq.md:**
