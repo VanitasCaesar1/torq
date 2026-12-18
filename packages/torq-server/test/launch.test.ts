@@ -1,4 +1,4 @@
-import { canonicalManifest, sha256Hex, type Manifest } from 'torq-protocol'
+import { canonicalManifest, inRollout, sha256Hex, type Manifest } from 'torq-protocol'
 import { env } from './target'
 import { describe, expect, it } from 'vitest'
 import { LAUNCH_BODY_MAX_BYTES, NEWER_CANDIDATES_SQL, handleLaunch } from '../src/launch'
@@ -167,16 +167,22 @@ describe('target selection', () => {
     expect(second.body.bundleUrl).toBe(`/v1/bundles/${newest20[0]?.sha256}`)
   })
 
-  it('10% rollout over 1,000 install ids gives 70-130 devices, and the rest get none', async () => {
+  // Which devices land in 10% depends on the random release id, so the test checks each device against inRollout
+  // rather than a count. The spread of inRollout itself is tested in torq-protocol's rollout.test.ts.
+  it('a 10% rollout updates exactly the install ids inRollout puts in it, and the rest get none', async () => {
     const app = freshApp()
-    await publish({ appId: app, rolloutPercent: 10 })
+    const release = await publish({ appId: app, rolloutPercent: 10 })
     let updated = 0
     for (let i = 0; i < 1000; i++) {
-      const { body } = await launch({ appId: app }, { installId: uuidv4() })
-      if (body.action === 'update') updated++
+      const installId = `00000000-0000-4000-8000-${i.toString().padStart(12, '0')}`
+      const want = await inRollout(installId, release.id, 10)
+      const { body } = await launch({ appId: app }, { installId })
+      expect(body.action).toBe(want ? 'update' : 'none')
+      if (want) updated++
     }
-    expect(updated).toBeGreaterThanOrEqual(70)
-    expect(updated).toBeLessThanOrEqual(130)
+    // Both answers were exercised.
+    expect(updated).toBeGreaterThan(0)
+    expect(updated).toBeLessThan(1000)
   }, 60_000)
 
   it('falls through to an older release when the newest rollout excludes the device', async () => {
