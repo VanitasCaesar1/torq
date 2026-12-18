@@ -37,15 +37,15 @@ The rest of this section is the state on 2026-12-18, when the plan was written.
 *   `move-to-docker.md` is a first draft with no review yet.
 *   Research for r5 and r6 found two things to settle before notification code (section 3): NitroUI support past 0.3
     (no user impact today: the CLI refuses those versions) and the scene term of React Native's launch rule.
-*   NitroUI's unreleased `main` (commit `5f7ab2b`, 2026-12-17) changes the ground under both NitroUI loaders: it
-    breaks Torq's iOS loader at its next release and offers the hooks Torq needs to support NitroUI past 0.3 (P4).
+*   NitroUI 0.7.0 (from `main` commit `5f7ab2b`, 2026-12-17) changes the ground under both NitroUI loaders: it
+    breaks Torq's iOS loader and offers the hooks Torq needs to support NitroUI past 0.3 (P4).
 
 ## 2. Owner decisions
 
 | # | Decision | Answer | Blocks |
 | --- | --- | --- | --- |
 | O1 | The four approvals in `notifications.md` (personal data, per-install rows, Docker-only feature, launch rule for NitroUI and the narrower scene term) | **Approved, 2026-12-18** | PR 2 (approval 4), PR 3 (1–3) |
-| O2 | How Torq supports NitroUI past 0.3.x (P1) | **Decided 2026-12-18: build on the newest NitroUI.** Move both NitroUI loaders onto NitroUI's own `OTABundleProvider` (P4) when NitroUI releases it; no shim; NitroUI PR #1101 is no longer needed | P4 |
+| O2 | How Torq supports NitroUI past 0.3.x (P1) | **Decided 2026-12-18: build on the newest NitroUI.** Move both NitroUI loaders onto NitroUI's own `OTABundleProvider` (P4) (NitroUI 0.7.0); no shim; NitroUI PR #1101 is no longer needed | P4 |
 | O3 | Run Goldfish review on `move-to-docker.md` before its PRs | **Open.** Recommendation: one round (zoom-out, design, implementation readiness) | M1–M3 |
 | O4 | Notification Open Questions 2–5: React Native inbox UI, workflow file format, retention settings, two user keys | **Decided 2026-12-18:** hooks only; JSON; defaults only; two keys | — |
 | O5 | Move CI's Bun pin from 1.4.0 to 1.4.5 | **Yes, 2026-12-18** (P3) | PR 4 |
@@ -64,7 +64,7 @@ The rest of this section is the state on 2026-12-18, when the plan was written.
     `runtime.evaluateAsset(applicationContext.assets, bundleAsset)`. `TorqLoadHook` arms on the `bundleAsset` read and
     swaps the update in from `JSRuntime.<init>`'s `getApplicationContext()` call, so on a cold start it never arms
     (`hook_not_run`), and after a reload in the same activity it fires but the embedded bundle runs anyway, failing the
-    update with `hook_miss`. On iOS, NitroUI's next release breaks `TorqLoader`'s build (P4).
+    update with `hook_miss`. On iOS, NitroUI 0.7.0 breaks `TorqLoader`'s build (P4).
 *   **Fix (O2): P4,** on NitroUI's own `OTABundleProvider`, with the CLI's bundle pipeline checked against the same
     release. The Kotlin shim and NitroUI PR #1101 (open since 2026-12-04, no reviews) are no longer needed.
 *   **No pull request before P4.** The loader-check PR planned in r5 is dropped: on a newer `create-nitro-ui` the smoke
@@ -99,7 +99,7 @@ cap stays.
 
 ### P4. NitroUI's `OTABundleProvider` (both NitroUI loaders)
 
-NitroUI's `main` (commit `5f7ab2b`, 2026-12-17; not in 0.6.1) adds what Torq's
+NitroUI 0.7.0 (from `main` commit `5f7ab2b`, 2026-12-17; not in 0.6.1) adds what Torq's
 `docs/upstream/nitro-ui-bundle-hooks.md` asked for, and torq.md's Alternative C said "can replace the workaround
 later":
 
@@ -116,7 +116,7 @@ later":
     deferred for NitroUI images.
 *   **Breaking for Torq on iOS:** `DevLoader.showLauncher(onAppLoaded:)` became `showLauncher(modules:onAppLoaded:)`
     (#1518), and `JSRuntime()` became `JSRuntime(modules:bundle:)`. `TorqLoader` as published will not compile
-    against NitroUI's next release. With `devLoader` set, NitroUI also skips `notifyForegroundLaunch`.
+    against NitroUI 0.7.0. With `devLoader` set, NitroUI also skips `notifyForegroundLaunch`.
 *   **NitroUI's own OTA** (`nitro-ota`, #1487–#1494) uses the same provider and asset registry, with Callstack's hosted
     service or a custom `UpdateDriver`. Both are one static slot, so an app cannot run `nitro-ota` and Torq together.
     Building Torq as an `UpdateDriver` was considered and rejected: the driver checks signatures in JavaScript and
@@ -146,8 +146,15 @@ The change (branch `nitro-ui/ota-provider`, one PR, amending torq.md's "iOS load
     its own OTA (#1487: Static Hermes compiles the full public surface of React and NitroUI when OTA is on; #1538;
     #961). A short spike before P4 answers whether Torq's framework id and bytecode build still hold.
 *   NitroUI 0.7.0 shipped the provider on 2026-12-20, and this change targets that release (peer range
-    `>=0.7.0 <0.8.0`). NitroUI images through
-    `OTAAssetRegistry` are a separate change to update-assets.md, not part of P4.
+    `>=0.7.0 <0.8.0`). NitroUI images through `OTAAssetRegistry` are a separate change to update-assets.md, not part
+    of P4.
+*   **Decided 2026-12-18 (the owner took the recommended defaults).** In the CLI change that widens
+    `resolveNitroUI`'s range: `torq doctor` and `torq publish` refuse an app built with NitroUI's `ota.enabled`,
+    whose full-surface framework split gives a framework id Torq's split does not produce; `torq doctor` warns when
+    the app depends on `nitro-ota`, whose iOS module sets the provider when the runtime starts and replaces Torq's;
+    and Torq's split passes the app's bundler plugins and env file as NitroUI's `bundleApp.ts` does. Forwarding
+    NitroUI's native `reportUncaughtError` to the server would need a new event in the protocol, and is left for
+    later.
 
 ## 4. Spikes (not merged)
 
@@ -171,7 +178,7 @@ Device spike ────┴─▶ PR 2 launch rule (both SDKs) ─────�
                                                                                                 PR 9 SDKs (after PR 7) ────┤
                                                                                                                            ▼
                                                                                                      PR 10 console + release
-P4 NitroUI provider (on NitroUI's next release) ─▶ PR 2's NitroUI part and PR 9 (both need it)
+P4 NitroUI provider (NitroUI 0.7.0)            ─▶ PR 2's NitroUI part and PR 9 (both need it)
 Move: O3 review ─▶ Move spike ─▶ M1 server ─▶ M2 CLI ─▶ M3 e2e fixture   (independent of PR 3–10; ships before or with PR 10)
 ```
 
@@ -301,23 +308,23 @@ not emulate FCM; the Google APIs emulator uses the real service.
 
 ## 10. Issue drafts (not filed)
 
-**Title:** Support NitroUI past 0.3 (0.4.0–0.6.1 and the next release)
+**Title:** Support NitroUI past 0.3 (0.4.0–0.6.1 and 0.7.0)
 
 **Labels:** `enhancement`, `upstream`, `area: native`, `area: cli`, `triage: needs-decision`
 
 > Torq supports NitroUI 0.3.x only: `torq doctor` and `torq publish` refuse any other `nitro-ui-cli`
-> (`resolveNitroUI`). NitroUI is at 0.6.1, and its `main` has more changes. Widening the range alone would not work:
+> (`resolveNitroUI`). NitroUI is at 0.7.0. Widening the range alone would not work:
 >
 > *   **Android, 0.4.0 and later:** `NitroActivity.startBundled()` creates the runtime first and evaluates the APK asset
 >     directly, so `TorqLoadHook` never arms on a cold start (`hook_not_run`) and fails the update with `hook_miss`
 >     after a reload. Checked in the published 0.4.0, 0.5.0, 0.6.0 and 0.6.1 packages.
-> *   **iOS, the next release:** NitroUI `main` (#1518) changed `DevLoader.showLauncher(onAppLoaded:)` to
+> *   **iOS, 0.7.0:** NitroUI (#1518) changed `DevLoader.showLauncher(onAppLoaded:)` to
 >     `showLauncher(modules:onAppLoaded:)` and `JSRuntime()` to `JSRuntime(modules:bundle:)`, so `TorqLoader` will not
 >     compile.
 >
-> **Proposed:** move both loaders onto NitroUI's `OTABundleProvider` (NitroUI #1485, on `main` since 2026-12-17, not
-> yet released), check the CLI's framework pin and bundle build against that release, and declare the supported
-> `nitro-ui-runtime` range (`docs/designs/notifications-plan.md`, P4).
+> **Proposed:** move both loaders onto NitroUI's `OTABundleProvider` (NitroUI #1485, released in 0.7.0), check the
+> CLI's framework pin and bundle build against that release, and declare the supported `nitro-ui-runtime` range
+> (`docs/designs/notifications-plan.md`, P4).
 
 **Title:** A background launch with a connected scene may count as a launch attempt on iOS
 
