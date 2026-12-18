@@ -22,7 +22,14 @@ import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
 import { requireRegisterServer, requireShipServer } from '../health'
-import { playStoreHighest, projectBuildNumber, realNumberDeps, takeBuildNumber, type NumberDeps } from '../ship/numbers'
+import {
+  appleStoreHighest,
+  playStoreHighest,
+  projectBuildNumber,
+  realNumberDeps,
+  takeBuildNumber,
+  type NumberDeps,
+} from '../ship/numbers'
 import { realSleep } from '../ship/stores/play'
 import { consoleUrl } from './console'
 
@@ -482,7 +489,9 @@ async function nextNumber(
   const token = await readCredential(root, ctx)
   await requireShipServer(ctx, url)
   const { framework } = detectFramework(root)
-  const storeHighest = await playStoreHighest(ctx, root, framework, platform, numberDeps, sleep)
+  const storeHighest =
+    (await playStoreHighest(ctx, root, framework, platform, numberDeps, sleep)) ??
+    (await appleStoreHighest(ctx, root, framework, platform, numberDeps, sleep))
   const floor = Math.max(given ?? 0, await projectBuildNumber(root, framework, platform, numberDeps), storeHighest ?? 0)
   const buildNumber = await takeBuildNumber(
     new ShipApi(url, token, ctx.fetch),

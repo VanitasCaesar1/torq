@@ -1,15 +1,17 @@
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { sha256Hex, type StoreUpload } from 'torq-protocol'
 import { BinariesApi, ShipApi } from '../api'
-import { platformOption, stringOption, type ParsedCommand } from '../args'
-import { readArtifact, type ArtifactInfo } from '../artifact/read'
+import { intOption, platformOption, stringOption, type ParsedCommand } from '../args'
+import { readArtifact, readIpaInfoPlist, type ArtifactInfo } from '../artifact/read'
 import { detectFramework, readCredential, readTorqConfig } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
 import { requireShipServer } from '../health'
-import { androidPackage, type NumberDeps } from '../ship/numbers'
+import { androidPackage, iosIdentity, type NumberDeps } from '../ship/numbers'
+import { AppleError, connectApple } from '../ship/stores/apple'
+import { fileDigests, uploadIpa, waitForBuild, type WaitResult } from '../ship/stores/apple-upload'
 import { connectPlay, type PlayOutcome } from '../ship/stores/play'
 import { formatTable } from '../table'
 import { consoleUrl } from './console'
@@ -18,6 +20,9 @@ import { consoleUrl } from './console'
 const TRACK = 'internal'
 /** The server keeps the first 1,000 characters of a `detail`. */
 const MAX_DETAIL = 1_000
+/** `--wait-minutes` is an hour or two at most. */
+const MAX_WAIT_MINUTES = 120
+const DEFAULT_WAIT_MINUTES = 30
 
 type Sleep = (ms: number) => Promise<void>
 
@@ -62,12 +67,33 @@ async function requireRegistration(
   }
 }
 
-/** `torq submit upload <file.aab> [--track internal] [--force] [--json]`. */
+/** What TestFlight needs from an `.ipa`'s `Info.plist`, which Torq checks before it makes a record. */
+async function ipaFacts(file: string): Promise<{ version: string; buildNumber: number }> {
+  const plist = await readIpaInfoPlist(file)
+  const encryption = plist['ITSAppUsesNonExemptEncryption']
+  if (typeof encryption !== 'boolean') {
+    throw new CliError(
+      `this build's Info.plist has no ITSAppUsesNonExemptEncryption (true or false), so App Store Connect would hold it at "Missing Compliance" until someone answers by hand. Add it, build again and register that build: <key>ITSAppUsesNonExemptEncryption</key><false/> in Info.plist, or ios.infoPlist.ITSAppUsesNonExemptEncryption: false in app.json for Expo. Use true only when the app uses encryption beyond what the system provides`,
+    )
+  }
+  const version = plist['CFBundleShortVersionString']
+  const build = plist['CFBundleVersion']
+  if (typeof version !== 'string' || version === '')
+    throw new CliError("this build's Info.plist has no CFBundleShortVersionString")
+  if (typeof build !== 'string' || !/^\d+$/.test(build) || Number(build) < 1 || !Number.isSafeInteger(Number(build)))
+    throw new CliError("this build's CFBundleVersion must be a whole number of 1 or more, as Torq's build numbers are")
+  return { version, buildNumber: Number(build) }
+}
+
+/** `torq submit upload <file.aab|file.ipa> [--track internal] [--force] [--no-wait] [--wait-minutes <n>] [--json]`. */
 async function upload(ctx: Context, parsed: ParsedCommand, sleep: Sleep): Promise<number> {
   const json = parsed.values.json === true
   const force = parsed.values.force === true
   const track = stringOption(parsed.values.track) ?? TRACK
   if (track !== TRACK) throw new CliError(`--track must be ${TRACK}: Torq makes no production releases`)
+  const waitMinutes = intOption(parsed.values['wait-minutes'], 'wait-minutes', 1, MAX_WAIT_MINUTES)
+  const noWait = parsed.values['no-wait'] === true
+  if (noWait && waitMinutes !== undefined) throw new CliError('--no-wait and --wait-minutes cannot be used together')
   const file = resolve(ctx.cwd, parsed.positionals[0] as string)
 
   const { root, url } = await consoleUrl(ctx)
@@ -76,10 +102,10 @@ async function upload(ctx: Context, parsed: ParsedCommand, sleep: Sleep): Promis
   await requireShipServer(ctx, url)
 
   const info = await readArtifact(file, undefined, detectFramework(root).framework)
-  if (info.kind !== 'aab') {
+  if (info.kind !== 'aab' && info.kind !== 'ipa') {
     throw new CliError(
       info.platform === 'ios'
-        ? 'uploads to TestFlight are not available yet; `torq submit upload` takes an Android App Bundle (.aab)'
+        ? 'TestFlight takes an .ipa, not an .app folder'
         : 'Google Play takes an Android App Bundle (.aab), not an .apk',
     )
   }
@@ -87,6 +113,12 @@ async function upload(ctx: Context, parsed: ParsedCommand, sleep: Sleep): Promis
     throw new CliError(
       `this build's Torq config block names app "${info.config.appId}", but torq.json has appId "${config.appId}"`,
     )
+  }
+  if (info.kind === 'ipa') {
+    const facts = await ipaFacts(file)
+    if (force) ctx.err('warning: the registration check was skipped (--force); the upload is recorded as forced')
+    else await requireRegistration(ctx, url, token, config.appId, info)
+    return uploadIos(ctx, { file, root, url, token, config, info, facts, force, noWait, waitMinutes, json }, sleep)
   }
   const buildNumber = buildNumberOf(info)
   if (force) ctx.err('warning: the registration check was skipped (--force); the upload is recorded as forced')
@@ -159,25 +191,237 @@ async function upload(ctx: Context, parsed: ParsedCommand, sleep: Sleep): Promis
   return 0
 }
 
-/** `torq submit status --platform android --build <n> [--json]`. */
+interface IosUpload {
+  file: string
+  root: string
+  url: string
+  token: string
+  config: { appId: string }
+  info: ArtifactInfo
+  facts: { version: string; buildNumber: number }
+  force: boolean
+  noWait: boolean
+  waitMinutes: number | undefined
+  json: boolean
+}
+
+const NO_ASC_KEY =
+  'no App Store Connect key is stored. Run `torq credentials import-asc-key --key-id <id> --issuer-id <id> --p8 <file>`'
+
+const statusCommand = (build: number): string => `torq submit status --platform ios --build ${build}`
+
+/** An App Store Connect refusal of the key, with what to change. Other errors pass as they are. */
+function explainApple(error: unknown, bundleId: string): unknown {
+  if (error instanceof AppleError && error.status === 403)
+    return new CliError(
+      `${error.message}. The key's role cannot reach ${bundleId}: create a key with the App Manager role in App Store Connect (Users and Access, Integrations) and import it with \`torq credentials import-asc-key\``,
+    )
+  return error
+}
+
+/** The TestFlight half of `upload`: check the app record, send the .ipa, then wait for Apple to process it. */
+async function uploadIos(ctx: Context, input: IosUpload, sleep: Sleep): Promise<number> {
+  const { info, facts, json } = input
+  const bundleId = info.bundleId
+  const apple = await connectApple(
+    { root: input.root, env: ctx.env, fetch: ctx.fetch, registerSecret: ctx.registerSecret },
+    sleep,
+  )
+  if (apple === null) throw new CliError(NO_ASC_KEY)
+  let appId: string | null
+  try {
+    appId = await apple.client.appExists(bundleId)
+  } catch (error) {
+    throw explainApple(error, bundleId)
+  }
+  if (appId === null)
+    throw new CliError(
+      `App Store Connect has no app with bundle id ${bundleId} that this key can see. Create the app in App Store Connect (My Apps) first, and check the key's access`,
+    )
+
+  const digests = await fileDigests(input.file)
+  const api = new ShipApi(input.url, input.token, ctx.fetch)
+  const git = await headCommit(input.root)
+  const { id } = await api.storeUploads.create({
+    appId: input.config.appId,
+    platform: 'ios',
+    binaryVersion: info.binaryVersion,
+    buildNumber: facts.buildNumber,
+    channel: info.config.channel,
+    store: 'app_store',
+    artifactSha256: digests.sha256,
+    artifactSize: digests.size,
+    commit: git?.commit ?? null,
+    forced: input.force,
+  })
+  if (!json) ctx.out(`Uploading ${bundleId} ${facts.version} (${facts.buildNumber}) to TestFlight`)
+
+  const mask = (message: string): string => (ctx.mask?.(message) ?? message).slice(0, MAX_DETAIL)
+  const fail = async (message: string, storeRef?: string): Promise<number> => {
+    const detail = mask(message)
+    // The record is updated before the command exits; a failure to update it must not hide the upload's own error.
+    await api.storeUploads.update(id, { state: 'failed', detail, storeRef }).catch((failure: unknown) => {
+      ctx.err(
+        `warning: could not record the failure on the server (${failure instanceof Error ? failure.message : String(failure)})`,
+      )
+    })
+    if (json) ctx.out(JSON.stringify({ result: 'error', id, error: { message: detail } }))
+    ctx.err(`torq: ${detail}`)
+    return 1
+  }
+
+  let uploadId: string
+  try {
+    uploadId = await uploadIpa(apple.client, {
+      path: input.file,
+      fileName: basename(input.file),
+      appId,
+      version: facts.version,
+      buildNumber: facts.buildNumber,
+      digests,
+    })
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error))
+  }
+  const processing = 'uploaded; Apple is processing the build'
+  await api.storeUploads.update(id, { state: 'processing', detail: processing })
+
+  const report = (result: string, state: string, detail: string, storeRef?: string): void => {
+    if (json)
+      ctx.out(
+        JSON.stringify({
+          result,
+          id,
+          bundleId,
+          version: facts.version,
+          buildNumber: facts.buildNumber,
+          state,
+          storeRef: storeRef ?? null,
+          detail,
+        }),
+      )
+    else ctx.out(`build ${facts.buildNumber}: ${detail}`)
+  }
+  const later = `Check it later with \`${statusCommand(facts.buildNumber)}\``
+  if (input.noWait) {
+    report('processing', 'processing', `${processing}. ${later}`)
+    return 0
+  }
+
+  let waited: WaitResult
+  try {
+    waited = await waitForBuild(apple.client, {
+      appId,
+      uploadId,
+      version: facts.version,
+      buildNumber: facts.buildNumber,
+      waitMs: (input.waitMinutes ?? DEFAULT_WAIT_MINUTES) * 60_000,
+    })
+  } catch (error) {
+    // The upload was accepted, so the record stays `processing`: a failed poll says nothing about the build.
+    const message = mask(error instanceof Error ? error.message : String(error))
+    if (json) ctx.out(JSON.stringify({ result: 'error', id, error: { message } }))
+    ctx.err(`torq: ${message}. The upload was accepted. ${later}`)
+    return 1
+  }
+  if (waited.outcome === 'timeout') {
+    report('processing', 'processing', `Apple is still processing the build. ${later}`)
+    return 0
+  }
+  if (waited.outcome === 'failed') {
+    return fail(waited.detail, waited.build?.id)
+  }
+  const detail = 'processed; available in TestFlight'
+  await api.storeUploads.update(id, { state: 'ready', storeRef: waited.build.id, detail })
+  report('uploaded', 'ready', detail, waited.build.id)
+  return 0
+}
+
+/** The iOS half of `status`: ask Apple about the build, and move an open record forward. */
+async function iosStatus(
+  ctx: Context,
+  parsed: ParsedCommand,
+  input: { root: string; api: ShipApi; row: StoreUpload; build: number },
+  numbers: NumberDeps,
+  sleep: Sleep,
+): Promise<number> {
+  const { api, row, build } = input
+  const apple = await connectApple(
+    { root: input.root, env: ctx.env, fetch: ctx.fetch, registerSecret: ctx.registerSecret },
+    sleep,
+  )
+  if (apple === null) throw new CliError(NO_ASC_KEY)
+  const identity = await iosIdentity(input.root, detectFramework(input.root).framework, numbers)
+  if (identity === null) throw new CliError("the project's iOS bundle identifier could not be found")
+  // The record holds `<version>/<build>`; the version is what Apple files the build under.
+  const version = row.binaryVersion.slice(0, Math.max(0, row.binaryVersion.lastIndexOf('/')))
+  let found
+  try {
+    const appId = await apple.client.appExists(identity.bundleId)
+    if (appId === null) throw new CliError(`App Store Connect has no app with bundle id ${identity.bundleId}`)
+    found = await apple.client.buildState(appId, version, build)
+  } catch (error) {
+    throw explainApple(error, identity.bundleId)
+  }
+
+  let current: StoreUpload = row
+  let note = 'Apple does not list this build'
+  if (found !== null) {
+    note =
+      found.state === 'ready'
+        ? 'Apple finished processing this build'
+        : found.state === 'failed'
+          ? `Apple's processing ended as ${found.processingState}`
+          : 'Apple is processing this build'
+    const open = row.state === 'uploading' || row.state === 'processing'
+    if (open && found.state === 'ready')
+      current = await api.storeUploads.update(row.id, {
+        state: 'ready',
+        storeRef: found.id,
+        detail: 'processed; available in TestFlight',
+      })
+    else if (open && found.state === 'failed')
+      current = await api.storeUploads.update(row.id, {
+        state: 'failed',
+        storeRef: found.id,
+        detail: `Apple's processing ended as ${found.processingState}`,
+      })
+    else if (row.state === 'uploading' && found.state === 'processing')
+      current = await api.storeUploads.update(row.id, {
+        state: 'processing',
+        storeRef: found.id,
+        detail: 'Apple is processing the build',
+      })
+  }
+  if (parsed.values.json === true) ctx.out(JSON.stringify({ build: found, upload: current, note }))
+  else ctx.out(`build ${build}: ${current.state}. ${note}`)
+  return 0
+}
+
+/** `torq submit status --platform ios|android --build <n> [--json]`. */
 async function status(ctx: Context, parsed: ParsedCommand, numbers: NumberDeps, sleep: Sleep): Promise<number> {
   const platform = platformOption(parsed.values.platform, 'all')
-  if (platform === 'ios') throw new CliError('iOS uploads are not available yet; only --platform android')
-  if (platform !== 'android') throw new CliError('--platform android is required')
+  if (platform !== 'android' && platform !== 'ios')
+    throw new CliError('--platform ios or --platform android is required')
   const given = stringOption(parsed.values.build)
   const build = given !== undefined && /^\d+$/.test(given) ? Number(given) : NaN
-  if (!Number.isSafeInteger(build) || build < 1) throw new CliError('--build is required: the versionCode')
+  if (!Number.isSafeInteger(build) || build < 1)
+    throw new CliError(`--build is required: the ${platform === 'ios' ? 'build number' : 'versionCode'}`)
 
   const { root, url } = await consoleUrl(ctx)
   const config = await readTorqConfig(root)
   const token = await readCredential(root, ctx)
   await requireShipServer(ctx, url)
   const api = new ShipApi(url, token, ctx.fetch)
-  const row = (await api.storeUploads.list(config.appId, 'android')).find(
-    (upload) => upload.buildNumber === build && upload.store === 'play',
+  const storeName = platform === 'ios' ? 'app_store' : 'play'
+  const row = (await api.storeUploads.list(config.appId, platform)).find(
+    (upload) => upload.buildNumber === build && upload.store === storeName,
   )
   if (row === undefined)
-    throw new CliError(`no upload of build ${build} is recorded for ${config.appId} on Google Play`)
+    throw new CliError(
+      `no upload of build ${build} is recorded for ${config.appId} on ${platform === 'ios' ? 'TestFlight' : 'Google Play'}`,
+    )
+  if (platform === 'ios') return iosStatus(ctx, parsed, { root, api, row, build }, numbers, sleep)
 
   const play = await connectPlay({ root, env: ctx.env, fetch: ctx.fetch, registerSecret: ctx.registerSecret }, sleep)
   if (play === null)

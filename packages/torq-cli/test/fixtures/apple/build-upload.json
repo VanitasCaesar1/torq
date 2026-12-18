@@ -1,0 +1,12 @@
+{
+  "data": {
+    "type": "buildUploads",
+    "id": "bu-0001",
+    "attributes": {
+      "cfBundleShortVersionString": "2.4.0",
+      "cfBundleVersion": "45",
+      "platform": "IOS",
+      "state": { "state": "AWAITING_UPLOAD" }
+    }
+  }
+}

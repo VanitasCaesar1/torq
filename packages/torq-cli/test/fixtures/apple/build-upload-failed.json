@@ -1,0 +1,21 @@
+{
+  "data": {
+    "type": "buildUploads",
+    "id": "bu-0001",
+    "attributes": {
+      "cfBundleShortVersionString": "2.4.0",
+      "cfBundleVersion": "45",
+      "platform": "IOS",
+      "state": {
+        "state": "FAILED",
+        "errors": [
+          {
+            "code": "90062",
+            "description": "The bundle version must be higher than the previously uploaded version: '45'."
+          }
+        ],
+        "warnings": []
+      }
+    }
+  }
+}

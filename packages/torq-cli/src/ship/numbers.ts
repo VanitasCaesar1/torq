@@ -8,6 +8,7 @@ import { detectFramework } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { childEnv } from './env'
+import { connectApple } from './stores/apple'
 import { connectPlay } from './stores/play'
 
 /** The CLI refuses a number this far above the store's highest build (ship.md, D7). */
@@ -193,6 +194,84 @@ export async function playStoreHighest(
     return await play.client.highestVersionCode(play.token, packageName)
   } catch (error) {
     ctx.err(`note: Play's highest build was not read (${error instanceof Error ? error.message : String(error)})`)
+    return null
+  }
+}
+
+/** What a build setting file says: the first value of `name` that is a literal, not `$(OTHER)`. */
+const setting = (text: string, name: string): string[] =>
+  [...text.matchAll(new RegExp(`\\b${name}\\s*=\\s*"?([^";\\s]*)"?`, 'g'))]
+    .map((match) => match[1] ?? '')
+    .filter((value) => value !== '' && !value.includes('$('))
+
+/**
+ * The bundle identifier and marketing version of the project's iOS app. An Expo app gives its config's
+ * `ios.bundleIdentifier` and `version`; an app with native folders gives Xcode's settings. With several targets the
+ * shortest identifier is the app's, because an extension's identifier extends it. Null when either is not found.
+ */
+export async function iosIdentity(
+  root: string,
+  framework: Framework,
+  deps: NumberDeps,
+): Promise<{ bundleId: string; version: string } | null> {
+  if (framework === 'react-native' && detectFramework(root).expo) {
+    const config = await expoConfigOf(root, deps)
+    const ios = config?.ios
+    const bundleId = typeof ios === 'object' && ios !== null ? (ios as Record<string, unknown>).bundleIdentifier : null
+    const version = config?.version
+    if (typeof bundleId === 'string' && bundleId !== '' && typeof version === 'string' && version !== '')
+      return { bundleId, version }
+  }
+  const dir = join(root, 'ios')
+  if (!existsSync(dir)) return null
+  const bundleIds: string[] = []
+  const versions: string[] = []
+  for (const name of readdirSync(dir).filter((item) => item.endsWith('.xcodeproj') && item !== 'Pods.xcodeproj')) {
+    const project = join(dir, name)
+    const text = (await deps.xcodeSettings(project)) ?? (await readIfExists(join(project, 'project.pbxproj'))) ?? ''
+    bundleIds.push(...setting(text, 'PRODUCT_BUNDLE_IDENTIFIER'))
+    versions.push(...setting(text, 'MARKETING_VERSION'))
+  }
+  const bundleId = bundleIds.sort((a, b) => a.length - b.length)[0]
+  const version = versions[0]
+  return bundleId === undefined || version === undefined ? null : { bundleId, version }
+}
+
+/**
+ * The highest build number App Store Connect holds for the project's marketing version, when an iOS build is asked for
+ * and an App Store Connect key is in the store. Null otherwise, and null with a note on standard error when Apple
+ * cannot be asked: the floor then rests on the project and the server, as it does without a key.
+ */
+export async function appleStoreHighest(
+  ctx: Pick<Context, 'env' | 'fetch' | 'err' | 'registerSecret'>,
+  root: string,
+  framework: Framework,
+  platform: Platform,
+  deps: NumberDeps,
+  sleep: (ms: number) => Promise<void>,
+): Promise<number | null> {
+  if (platform !== 'ios') return null
+  try {
+    const apple = await connectApple(
+      { root, env: ctx.env, fetch: ctx.fetch, registerSecret: ctx.registerSecret },
+      sleep,
+    )
+    if (apple === null) return null
+    const identity = await iosIdentity(root, framework, deps)
+    if (identity === null) {
+      ctx.err(
+        "note: Apple's highest build was not read: the project's bundle identifier and version could not be found",
+      )
+      return null
+    }
+    const appId = await apple.client.appExists(identity.bundleId)
+    if (appId === null) {
+      ctx.err(`note: Apple's highest build was not read: App Store Connect has no app ${identity.bundleId}`)
+      return null
+    }
+    return await apple.client.highestBuild(appId, identity.version)
+  } catch (error) {
+    ctx.err(`note: Apple's highest build was not read (${error instanceof Error ? error.message : String(error)})`)
     return null
   }
 }
