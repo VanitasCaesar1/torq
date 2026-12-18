@@ -113,8 +113,10 @@ export interface DueRow {
 }
 
 /**
- * Due rows of targets that are on and take the item's severity, oldest first. Rows of a target that is off, of a severity
- * it no longer takes, or of an item that is gone, are not read: the finishing batch closes them.
+ * Due rows of targets that are on and take the item's severity: alerts first, then the rest, oldest first within each. A
+ * run sends only `SEND_LIMIT`, so a queue of reports (anyone can send feedback) must not hold an alert back. Rows of a
+ * target that is off, of a severity it no longer takes, or of an item that is gone, are not read: the finishing batch
+ * closes them. Only the unsent rows are sorted, and there are few.
  */
 export const DUE_SQL = `SELECT o.id, o.target_id, o.attempts, t.kind AS target_kind, t.url, t.secret, t.addresses, i.app_id, i.number,
     i.kind AS item_kind, i.severity, i.state, i.title, i.platform, i.channel, i.release_id, r.label, i.detail, i.first_at, i.last_at,
@@ -126,7 +128,7 @@ export const DUE_SQL = `SELECT o.id, o.target_id, o.attempts, t.kind AS target_k
   JOIN alert_targets t ON t.id = o.target_id AND t.enabled = 1
   JOIN items i ON i.id = o.item_id AND ${TAKES}
   LEFT JOIN releases r ON r.id = i.release_id
-  WHERE o.sent_at IS NULL AND o.next_at <= ? ORDER BY o.id LIMIT ?`
+  WHERE o.sent_at IS NULL AND o.next_at <= ? ORDER BY i.severity = 'alert' DESC, o.id LIMIT ?`
 
 function parseDetail(text: string | null): Record<string, unknown> | null {
   if (text === null) return null

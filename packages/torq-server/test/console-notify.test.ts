@@ -640,6 +640,31 @@ describe('what a run costs with notifications', () => {
     expect((await outbox()).every((row) => row.sent_at !== null)).toBe(true)
   })
 
+  it('sends an alert before a queue of reports, so reports cannot hold it back', async () => {
+    await remember()
+    const id = await target({ severities: 'alert,report' })
+    const app = freshApp()
+    // More reports than one run sends, all queued before the alert is: a flood of feedback must not delay a page.
+    const queued = SEND_LIMIT + 5
+    for (let n = 1; n <= queued; n += 1) {
+      const itemId = await report(app, `Report ${n}`, { number: n })
+      await env.DB.prepare('INSERT INTO outbox (item_id, target_id, next_at) VALUES (?, ?, ?)')
+        .bind(itemId, id, new Date(0).toISOString())
+        .run()
+    }
+    await failingApp()
+    const t0 = base()
+    await run(t0)
+    const sent = (await sunk()).map((request) => (JSON.parse(request.body) as { text: string }).text)
+    expect(sent).toHaveLength(SEND_LIMIT)
+    expect(sent.filter((text) => !text.includes('Open report'))).toHaveLength(1)
+    // The reports left over go out on the next run, oldest first.
+    await run(at(t0, 15))
+    const rest = (await sunk()).map((request) => (JSON.parse(request.body) as { text: string }).text)
+    expect(rest).toHaveLength(6)
+    expect(rest.some((text) => text.includes(`Report ${SEND_LIMIT}`))).toBe(true)
+  })
+
   it('makes 13 queries or fewer when nothing is notified, and reads no item for the targets when none is on', async () => {
     for (let i = 0; i < 3; i += 1) await failingApp()
     await target({ enabled: false })

@@ -10,6 +10,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 - Server: forged launch events no longer stop the checks. The stats read ends today and folds every failure reason but `incompatible` into one bucket, so a release costs at most 4 rows whatever devices send, and future-dated or many-reason rows can no longer end every run in `stats_truncated` (#241)
 - Server: the `server_keys` check looks only at apps that have a release, so an anonymous launch with a made-up app id can no longer open an alert that pages on-call and never clears (#242)
+- Server: a run sends its alerts before reminders and reports, so a queue of feedback reports can no longer delay an alert past the 20 messages a run sends (#243)
 
 ## 0.5.1 - 2026-12-18
 

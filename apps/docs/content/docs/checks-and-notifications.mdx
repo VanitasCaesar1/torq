@@ -140,7 +140,7 @@ Each run that notices something puts one message per target in an outbox, and th
 
 ### Delivery and retries
 
-A run sends at most 20 messages, oldest first, so it stays inside the free plan's subrequest limit. The rest go out on the next run.
+A run sends at most 20 messages, alerts first and then the rest, oldest first within each, so it stays inside the free plan's subrequest limit. The rest go out on the next run.
 
 A message that fails is tried again on later runs, at least 15, 30, 60 and 120 minutes after the first try, and then given up on. The runs are 15 minutes apart, so a retry can come a little later than that. After a message has failed 4 times, the target shows its `last_error` (a short reason such as `answered 500`, `timed out` or `could not connect`, never the address). The console shows it in **Last delivery** as "Failing. Last error 10:42:" and the reason. The next message that is delivered clears it. Any 2xx answer is delivery. A redirect is not followed and counts as a failure.
 
