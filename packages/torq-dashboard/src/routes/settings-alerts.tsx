@@ -21,7 +21,7 @@ import { api, keys, useSettings, useTargets } from '@/lib/api'
 import { keepFieldFocus } from '@/lib/forms'
 import { useDeferredRemoval } from '@/lib/deferred-removal'
 import { useLayers } from '@/lib/layers'
-import { isSender, sendsLabel, useTargetWrites } from '@/lib/notifications'
+import { isSender, sendsLabel, useTargetWrites } from '@/lib/alerts'
 import { useOnline } from '@/lib/online'
 import { reason } from '@/lib/reason'
 import { formatClockOrDate } from '@/lib/time'
@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils'
 
 type Layer = { kind: 'add' } | { kind: 'change'; target: AlertTarget }
 
-const words = copy.notifications
+const words = copy.alerts
 
 function Skeleton({ rows }: { rows: number }) {
   return (
@@ -368,14 +368,14 @@ function EmailSender() {
 }
 
 /**
- * Settings → Notifications (owner). The targets that get alerts and reports: a table with the On switch, what each
+ * Settings → Alerts (owner). The targets that get alerts and reports: a table with the On switch, what each
  * sends, its last failure and the messages not delivered, `Send test` and a `…` menu. `Add target…` is the action. A link, an address or a secret is
  * never shown after the target is made. Under 640 px each row is a card.
  *
  * The On switch and Delete apply at once: the switch goes back with an error toast if saving fails, and a deleted row
  * waits for its Undo toast before the request is sent.
  */
-export function Notifications() {
+export function Alerts() {
   const targets = useTargets()
   const writes = useTargetWrites()
   const online = useOnline()
@@ -456,7 +456,7 @@ export function Notifications() {
         <Panel
           className="overflow-clip"
           role="region"
-          aria-label={copy.settings.names.notifications}
+          aria-label={copy.settings.names.alerts}
           aria-busy={targets.isPending || undefined}
         >
           {targets.isPending ? (

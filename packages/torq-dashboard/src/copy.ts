@@ -118,7 +118,7 @@ export const copy = {
       feedback: 'the reports',
       checks: 'the check settings',
       settings: 'the feedback settings',
-      targets: 'notification targets',
+      targets: 'alert targets',
       emailSettings: 'the email sender',
       announcements: 'the announcements',
       announcement: 'this announcement',
@@ -472,19 +472,19 @@ export const copy = {
     itemTaggedAndUntagged: (number: number, added: string, removed: string) =>
       `Tagged #${number} ${added} and untagged ${removed}`,
     /**
-     * A notification target (`alert_target.changed` and `.updated`). Its name is the one the owner typed, shown as it is.
-     * A row without a name reads "a notification target".
+     * An alert target (`alert_target.changed` and `.updated`). Its name is the one the owner typed, shown as it is.
+     * A row without a name reads "an alert target".
      */
-    targetAdded: (name: string | null) => (name ? `Added the target ${name}` : 'Added a notification target'),
-    targetDeleted: (name: string | null) => (name ? `Deleted the target ${name}` : 'Deleted a notification target'),
+    targetAdded: (name: string | null) => (name ? `Added the target ${name}` : 'Added an alert target'),
+    targetDeleted: (name: string | null) => (name ? `Deleted the target ${name}` : 'Deleted an alert target'),
     targetSwitched: (name: string | null, on: boolean) =>
-      `Turned ${on ? 'on' : 'off'} ${name ? `the target ${name}` : 'a notification target'}`,
-    targetSends: (name: string | null) => `Changed what ${name ?? 'a notification target'} sends`,
+      `Turned ${on ? 'on' : 'off'} ${name ? `the target ${name}` : 'an alert target'}`,
+    targetSends: (name: string | null) => `Changed what ${name ?? 'an alert target'} sends`,
     // The second half of a row that did both: "Turned off the target #releases and changed what it sends".
     targetAlsoSends: 'changed what it sends',
     /** `alert_target.resent`: "Sent 3 messages to #releases again", "Sent 1 message to #releases again". */
     targetResent: (name: string | null, count: number) =>
-      `Sent ${count} ${count === 1 ? 'message' : 'messages'} to ${name ?? 'a notification target'} again`,
+      `Sent ${count} ${count === 1 ? 'message' : 'messages'} to ${name ?? 'an alert target'} again`,
     empty: 'Nothing has changed on this release.',
     // The rest of the sentences (Settings → Audit). Items, members, tokens and settings come with their own screens, and
     // their rows read as these until then.
@@ -519,8 +519,8 @@ export const copy = {
       'server_statement.upload': 'Certified a server key',
       'settings.changed': 'Changed settings',
       'check_settings.changed': 'Changed check settings',
-      'alert_target.changed': 'Changed a notification target',
-      'alert_target.updated': 'Changed a notification target',
+      'alert_target.changed': 'Changed an alert target',
+      'alert_target.updated': 'Changed an alert target',
       'alert_target.resent': 'Sent messages again',
     } as Record<string, string>,
   },
@@ -597,9 +597,9 @@ export const copy = {
     },
   },
 
-  /** Settings → Notifications (docs/designs/dashboard.md, Settings → Notifications). */
-  notifications: {
-    table: 'Notification targets',
+  /** Settings → Alerts (docs/designs/dashboard.md, Settings → Notifications). */
+  alerts: {
+    table: 'Alert targets',
     add: 'Add target…',
     columns: {
       on: 'On',
@@ -786,7 +786,7 @@ export const copy = {
     names: {
       projects: 'Projects',
       members: 'Members',
-      notifications: 'Notifications',
+      alerts: 'Alerts',
       checks: 'Checks',
       feedback: 'Feedback',
       passkeys: 'Passkeys',
@@ -909,7 +909,7 @@ export const copy = {
         button: 'Rename…',
         title: 'Rename deployment',
         label: 'Name',
-        help: 'Shown in the console and in notifications.',
+        help: 'Shown in the console and in alerts.',
         confirm: 'Save name',
         busy: 'Saving…',
         required: 'Enter a name.',

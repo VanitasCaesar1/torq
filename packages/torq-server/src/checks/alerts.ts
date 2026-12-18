@@ -1,9 +1,9 @@
-// The notification steps of a run (dashboard.md, "Notifications"): which items go to which targets, the sends, and what
+// The alert steps of a run (dashboard.md, "Notifications"): which items go to which targets, the sends, and what
 // is written down about them. A run writes outbox rows in its results batch, sends the due rows (at most 20, so a run's
 // subrequests stay under the free plan's limit), and records the outcomes in its finishing batch.
 import type { PlannedItem } from 'torq-protocol'
-import { deliver } from '../notify/deliver'
-import type { Notice } from '../notify/message'
+import { deliver } from '../alerts/deliver'
+import type { Notice } from '../alerts/message'
 import { plannedItem, type Change } from './lifecycle'
 
 /** How many due rows one run sends: 20 fetches, 1 device Worker call and (from PR 21) 1 R2 call make 22 subrequests. */

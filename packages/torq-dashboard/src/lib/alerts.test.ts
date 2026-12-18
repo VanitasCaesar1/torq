@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { copy } from '@/copy'
-import { cleanName, isHttpsLink, isSender, parseAddresses, sameSends, sendsLabel } from './notifications'
+import { cleanName, isHttpsLink, isSender, parseAddresses, sameSends, sendsLabel } from './alerts'
 
 describe('a target’s name', () => {
   test('is trimmed, and 1 to 60 characters', () => {
@@ -68,7 +68,7 @@ describe('what a target sends', () => {
 
 describe('Last delivery', () => {
   test('says Failing, with the time and the error, and no count', () => {
-    const { lastDelivery } = copy.notifications
+    const { lastDelivery } = copy.alerts
     expect(lastDelivery('10:42', 'answered 500')).toBe('Failing. Last error 10:42: answered 500')
     expect(lastDelivery(null, 'timed out')).toBe('Failing. Last error: timed out')
   })

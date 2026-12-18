@@ -1,4 +1,4 @@
-// Helpers for the notification tests: targets written directly, what the sink Worker recorded, and the outbox.
+// Helpers for the alert tests: targets written directly, what the sink Worker recorded, and the outbox.
 import { env } from './target'
 
 export interface Recorded {

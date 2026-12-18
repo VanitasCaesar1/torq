@@ -17,7 +17,7 @@ import { toast } from '@/lib/toast'
 
 /** The most characters a target's name may have (`MAX_NAME_LENGTH` in the server's dash-targets.ts). */
 export const MAX_TARGET_NAME = 60
-/** The most addresses an email target may have (`MAX_ADDRESSES` in the server's notify/email.ts). */
+/** The most addresses an email target may have (`MAX_ADDRESSES` in the server's alerts/email.ts). */
 export const MAX_ADDRESSES = 5
 
 /** The name as the server will keep it: trimmed, 1 to 60 characters. Null when it isn't. */
@@ -42,7 +42,7 @@ export function isHttpsLink(value: string): boolean {
 const MAX_ADDRESS_LENGTH = 254
 const MAX_LOCAL_LENGTH = 64
 const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?'
-/** The server's own pattern (notify/email.ts): `local@host.tld` in plain ASCII. */
+/** The server's own pattern (alerts/email.ts): `local@host.tld` in plain ASCII. */
 const ADDRESS = new RegExp(`^([A-Za-z0-9.!#$%&'*+/=?^_\`{|}~-]+)@(${LABEL}(?:\\.${LABEL})+)$`)
 const SENDER = /^([^<>\r\n\x00-\x1f\x7f]+?) *<([^<>\s]+)>$/
 
@@ -79,17 +79,17 @@ export function parseAddresses(text: string): string[] | null {
 /** "Alerts", or "Alerts and reports". A target takes at least one. */
 export const sendsLabel = (severities: readonly TargetSeverity[]): string =>
   severities.includes('alert') && severities.includes('report')
-    ? copy.notifications.sends.both
+    ? copy.alerts.sends.both
     : severities.includes('report')
-      ? copy.notifications.sends.report
-      : copy.notifications.sends.alert
+      ? copy.alerts.sends.report
+      : copy.alerts.sends.alert
 
 /** The same two choices in the one order the server keeps them. */
 export const sameSends = (a: readonly TargetSeverity[], b: readonly TargetSeverity[]): boolean =>
   a.includes('alert') === b.includes('alert') && a.includes('report') === b.includes('report')
 
 /**
- * Settings → Notifications' writes. The secret a webhook's create returns goes to the caller and nowhere else: only the
+ * Settings → Alerts' writes. The secret a webhook's create returns goes to the caller and nowhere else: only the
  * target, which has no secret, URL or address in it, joins the list. A target's URL and addresses are never read back.
  */
 export function useTargetWrites() {
@@ -154,7 +154,7 @@ export function useTargetWrites() {
         } catch (error) {
           failed.current.add(id)
           set(before)
-          toast.error(copy.notifications.updateFailed(name, reason(error)))
+          toast.error(copy.alerts.updateFailed(name, reason(error)))
         } finally {
           const left = (waiting.current.get(id) ?? 1) - 1
           if (left <= 0) {

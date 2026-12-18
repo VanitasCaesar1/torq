@@ -14,6 +14,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 - Server: a title that a device or an end user wrote can no longer make a link in a Slack or email notification, or a bare domain in a Discord one; a zero-width space breaks `://` and the dots of host-like words, and Torq's own links are unchanged (#244)
 - Server: a launch no longer writes `stats` rows for any day or any reason a stranger invents. Events dated more than 90 days back or more than one day ahead are dropped and counted in `eventsDropped`, and a failure reason no device sends is counted as `other`. Events for the embedded bundle are still accepted for any app id (#245)
 
+### Changed
+
+- Console, CLI help and docs: Settings → Notifications is now Settings → Alerts, and the docs page Checks and notifications is now Checks and alerts. The old addresses lead to the new ones. The API, the database and devices do not change (#236)
+
 ## 0.5.1 - 2026-12-18
 
 Fixes from an audit of 0.5.0. `torq publish` refuses to store again the bytes of a stopped release that devices failed. `torq keys certify` and `torq deploy` keep signing server statements with the key store builds trust. `torq rollback`, `torq inbox` and `torq feedback list` no longer stop at 100 entries. The checks, the console and launches read fewer database rows or make fewer round trips, and the Docker image runs Bun 1.4.5. The server needs `torq deploy`, which applies migration `0020`.

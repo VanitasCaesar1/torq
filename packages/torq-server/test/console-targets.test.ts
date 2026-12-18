@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { adminHeaders, browserCall, clearAccounts, consoleCall, ORIGIN, seedMember } from './console-helpers'
 import type { SeededMember } from './console-helpers'
 import { auditRows, clearChecks } from './checks-helpers'
-import { outbox, sunk, target, verifies } from './notify-helpers'
+import { outbox, sunk, target, verifies } from './alerts-helpers'
 
 beforeEach(async () => {
   await clearAccounts()

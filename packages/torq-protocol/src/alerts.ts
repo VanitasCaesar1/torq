@@ -1,4 +1,4 @@
-// The notification targets' types (dashboard.md, "Console API"): where alerts and reports are sent.
+// The alert targets' types (dashboard.md, "Console API"): where alerts and reports are sent.
 
 /** What a target can be. */
 export type AlertTargetKind = 'slack' | 'discord' | 'webhook' | 'email'

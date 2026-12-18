@@ -5,7 +5,7 @@ import { requestNow } from './clock'
 import type { DashContext } from './dash'
 import { readObject } from './dash-team'
 import { HttpError, json } from './http'
-import { isSender } from './notify/email'
+import { isSender } from './alerts/email'
 import { actorOf } from './permissions'
 
 const MAX_NAME_LENGTH = 60

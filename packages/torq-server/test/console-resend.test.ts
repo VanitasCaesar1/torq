@@ -6,7 +6,7 @@ import { browserCall, clearAccounts, consoleCall, seedMember } from './console-h
 import type { SeededMember } from './console-helpers'
 import { auditRows, clearChecks, DAY, HOUR, run } from './checks-helpers'
 import { freshApp } from './helpers'
-import { outbox, sunk, target } from './notify-helpers'
+import { outbox, sunk, target } from './alerts-helpers'
 
 const PATH = '/v1/dash/alert-targets'
 const KEY = 're_test_0123456789abcdefghijklmnopqrstuv'

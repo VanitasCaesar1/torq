@@ -19,7 +19,7 @@ import {
   type StatRow,
 } from './evaluate'
 import { changeStatements, isRampChange, planChanges, plannedItem, type Change, type ItemRow } from './lifecycle'
-import { notifyStatements, plannedSends, sendDue } from './notify'
+import { notifyStatements, plannedSends, sendDue } from './alerts'
 import { pruneFeedback } from './prune'
 import {
   RAMPS_SQL,
@@ -53,7 +53,7 @@ export interface RunOptions {
    * short: the run checks the releases it read in full and skips the rest.
    */
   statRowCap?: number
-  /** What sends a notification. The global `fetch`; a test, or the Docker server's guarded fetch, passes its own. */
+  /** What sends an alert. The global `fetch`; a test, or the Docker server's guarded fetch, passes its own. */
   fetch?: typeof fetch
 }
 

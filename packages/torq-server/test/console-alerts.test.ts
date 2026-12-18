@@ -1,7 +1,7 @@
 import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DUE_SQL, SEND_LIMIT } from '../src/checks/notify'
-import { discordBody, emailMessage, escapeDiscord, slackBody, testNotice, webhookBody } from '../src/notify/message'
+import { DUE_SQL, SEND_LIMIT } from '../src/checks/alerts'
+import { discordBody, emailMessage, escapeDiscord, slackBody, testNotice, webhookBody } from '../src/alerts/message'
 import { dryRunResponse, runChecks } from '../src/checks/run'
 import { browserCall, seedMember } from './console-helpers'
 import {
@@ -17,7 +17,7 @@ import {
   run,
 } from './checks-helpers'
 import { freshApp } from './helpers'
-import { outbox, report, sunk, target, targetState, verifies } from './notify-helpers'
+import { outbox, report, sunk, target, targetState, verifies } from './alerts-helpers'
 
 const BAD = { applied: 80, failed: 20 }
 const GOOD = { applied: 98, failed: 2 }
@@ -647,7 +647,7 @@ describe('the dry run', () => {
   })
 })
 
-describe('what a run costs with notifications', () => {
+describe('what a run costs with alerts', () => {
   it('stays within 15 queries and 22 subrequests, sending 20 messages at most and the rest next run', async () => {
     for (let i = 0; i < 4; i += 1) await failingApp()
     for (let i = 0; i < 7; i += 1) await target()

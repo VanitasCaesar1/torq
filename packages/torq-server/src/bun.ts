@@ -8,7 +8,7 @@
 //   cf-connecting-ip   set here, by the client IP rule
 //
 // It also runs the checks from a 15-minute timer (the Worker's cron), applies the migrations before it listens, and
-// sends notifications through the webhook guard.
+// sends alerts through the webhook guard.
 //
 // Nothing here is imported by `device.ts`, `console.ts` or `index.ts`, so the Worker bundles don't grow.
 import { Database } from 'bun:sqlite'
@@ -186,7 +186,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     TORQ_SERVER_KEY_A: config.serverKeyA,
     TORQ_SERVER_KEY_B: config.serverKeyB,
     TORQ_SERVER_KEY_CURRENT: config.serverKeyCurrent,
-    NOTIFY_FETCH: guarded,
+    ALERT_FETCH: guarded,
   } satisfies ConsoleEnv & DeviceEnv
   const launchLimit = config.launchLimit === undefined ? null : limit(config.launchLimit)
 

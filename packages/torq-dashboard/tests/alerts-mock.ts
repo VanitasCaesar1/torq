@@ -1,5 +1,5 @@
 /**
- * A stand-in for the routes Settings → Notifications uses: `/v1/dash/alert-targets` (list, add, `PATCH`, `DELETE`,
+ * A stand-in for the routes Settings → Alerts uses: `/v1/dash/alert-targets` (list, add, `PATCH`, `DELETE`,
  * Send test and Send again) and `GET`/`PATCH /v1/dash/settings` for the email sender. It answers the way the server does: a webhook's
  * secret comes back once from the add, no route returns a link or an address, a `PATCH` that changes nothing is a 200,
  * and a test the other side refuses is a 502. Every request it sees is kept in `calls`, and a write can be held until the
@@ -61,7 +61,7 @@ export interface Call {
 
 type Kind = 'list' | 'create' | 'patch' | 'delete' | 'test' | 'resend' | 'settings' | 'save'
 
-export interface NotificationsMock {
+export interface AlertsMock {
   calls: Call[]
   targets: AlertTarget[]
   settings: DashSettings
@@ -81,18 +81,18 @@ const refuse = (status: number, message = 'the database is busy') =>
   answer({ error: status === 502 ? 'bad_gateway' : 'unavailable', message }, status)
 
 /** The writes the page sent, without the reads. */
-export const written = (api: NotificationsMock) => api.calls.filter((c) => c.method !== 'GET')
+export const written = (api: AlertsMock) => api.calls.filter((c) => c.method !== 'GET')
 
 /** An address, or `Name <address>`: close enough to the server's check for the mocked tests. */
 const looksLikeSender = (text: string) =>
   /^([^<>@\s]+@[^<>@\s]+\.[^<>@\s]+|[^<>]+ <[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+>)$/.test(text)
 
-export async function mockNotifications(
+export async function mockAlerts(
   page: Page,
   options: { targets?: AlertTarget[]; settings?: Partial<DashSettings> } = {},
-): Promise<NotificationsMock> {
+): Promise<AlertsMock> {
   const gates: Partial<Record<'patch' | 'delete' | 'test' | 'create' | 'resend', Promise<void>>> = {}
-  const state: NotificationsMock = {
+  const state: AlertsMock = {
     calls: [],
     targets: (options.targets ?? TARGETS).map((t) => ({ ...t })),
     settings: { ...SETTINGS, ...options.settings },

@@ -1,5 +1,5 @@
 ---
-title: Checks and notifications
+title: Checks and alerts
 description: "The background checks that watch your releases, the inbox items they open, and what pauses a release."
 ---
 
@@ -79,7 +79,7 @@ Counts are not authenticated, as for every check. A step judged on forged health
 
 ## What a run costs
 
-On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 16 queries and 22 subrequests: one service call (to the device Worker's health route) and at most 20 notifications. It takes a 5-minute lease first, so two runs never overlap, and writes its results, with the outbox rows for the messages they need, in one batch.
+On Cloudflare the free plan allows 50 database queries, 50 subrequests and 10 ms of CPU for each run. A run makes at most 16 queries and 22 subrequests: one service call (to the device Worker's health route) and at most 20 messages. It takes a 5-minute lease first, so two runs never overlap, and writes its results, with the outbox rows for the messages they need, in one batch.
 
 Measured on this repository's test database with 100 enabled releases, each with 14 days of stats, and 44 open items, with no target added:
 
@@ -103,7 +103,7 @@ Owners change the checks in Settings → Checks, or with `PUT /v1/dash/check-set
 - change the sample the check needs. It is a whole number, and **never under 20**: the console refuses less.
 - turn on auto-pause (`failure_rate` only).
 
-The console has screens for both: [the inbox](/docs/console#inbox) and [Settings → Checks](/docs/console#settings--checks). The console API has the routes: `GET /v1/dash/items`, `GET` and `POST /v1/dash/items/<app id>/<number>`, `GET`/`PUT /v1/dash/check-settings`, and the notification routes below.
+The console has screens for both: [the inbox](/docs/console#inbox) and [Settings → Checks](/docs/console#settings--checks). The console API has the routes: `GET /v1/dash/items`, `GET` and `POST /v1/dash/items/<app id>/<number>`, `GET`/`PUT /v1/dash/check-settings`, and the alert target routes below.
 
 ## See what the next run would do
 
@@ -113,11 +113,11 @@ bunx torq checks run --dry-run
 
 Asks the console what the next run would open, update, resolve and pause, from the same reads and rules as a real one. It changes nothing, and it needs a releaser role or the admin token. A run by hand is always a dry run. See [CLI reference](/docs/cli-reference#torq-checks).
 
-## Notifications
+## Alerts
 
 A **target** is a place to send messages: a Slack incoming webhook, a Discord webhook, any URL of your own that accepts a signed JSON `POST`, or up to 5 email addresses. Until you add a target, items show in the inbox only.
 
-Targets belong to owners. Add, switch, change and delete them in [Settings → Notifications](/docs/console#settings--notifications), or with the console API: `GET` and `POST /v1/dash/alert-targets`, `PATCH` and `DELETE /v1/dash/alert-targets/<id>`, and `POST /v1/dash/alert-targets/<id>/test`. These routes take an owner's browser session. A token, including the admin token, is refused.
+Targets belong to owners. Add, switch, change and delete them in [Settings → Alerts](/docs/console#settings--alerts), or with the console API: `GET` and `POST /v1/dash/alert-targets`, `PATCH` and `DELETE /v1/dash/alert-targets/<id>`, and `POST /v1/dash/alert-targets/<id>/test`. These routes take an owner's browser session. A token, including the admin token, is refused.
 
 ```json
 { "kind": "webhook", "name": "pager", "url": "https://example.com/torq", "severities": ["alert"] }
@@ -186,7 +186,7 @@ A title that a device or an end user wrote can't make a link in Slack, Discord o
 Email goes through [Resend](https://resend.com)'s HTTP API. It needs two things, and both are optional until you add an email target:
 
 1. **A Resend API key**, stored as the console Worker's secret `RESEND_API_KEY`. Pipe it to `torq console email`: `pbpaste | torq console email`. The key is never an argument. No route, screen or log shows it, and the database never holds it. See [CLI reference](/docs/cli-reference#torq-console).
-2. **A sender address** that you verified in Resend, in the setting `emailFrom`: `PATCH /v1/dash/settings` with `{ "emailFrom": "Torq <torq@example.com>" }`. It is an address, or a name and an address. `{ "emailFrom": null }` clears it, which turns email off. In the console it is the **From address** under **Email** in [Settings → Notifications](/docs/console#settings--notifications): leave it empty and save to turn email off.
+2. **A sender address** that you verified in Resend, in the setting `emailFrom`: `PATCH /v1/dash/settings` with `{ "emailFrom": "Torq <torq@example.com>" }`. It is an address, or a name and an address. `{ "emailFrom": null }` clears it, which turns email off. In the console it is the **From address** under **Email** in [Settings → Alerts](/docs/console#settings--alerts): leave it empty and save to turn email off.
 
 A target has 1 to 5 addresses. An address is plain, like `ops@example.com`: a name, quotes, commas and spaces are refused, and the same address twice (in any letter case) counts once. All of a target's addresses are in one message, which is one request to Resend, so a target counts as one of the 20 messages a run sends.
 
@@ -238,7 +238,7 @@ function verify(header, rawBody, secret, toleranceSeconds = 300) {
 }
 ```
 
-To forward these messages to Knock, see [Send notifications to Knock](/docs/knock).
+To forward these messages to Knock, see [Send alerts to Knock](/docs/knock).
 
 ### Send test
 

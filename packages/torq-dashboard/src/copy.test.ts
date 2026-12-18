@@ -72,7 +72,7 @@ describe('the channel table’s Alert badge', () => {
 })
 
 describe('Send again reads right for one message', () => {
-  const words = copy.notifications
+  const words = copy.alerts
 
   test('the hint for the count in the Last delivery cell', () => {
     expect(words.undeliveredHint(1)).toBe('1 message in the last 7 days was not delivered.')

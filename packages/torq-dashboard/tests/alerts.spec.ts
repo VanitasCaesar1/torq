@@ -1,13 +1,13 @@
 /**
- * Settings → Notifications (docs/designs/dashboard.md, Settings → Notifications; PR 16 and 17's console half). Most tests
- * read the API from tests/notifications-mock.ts, which answers the way the server does, keeps every request and can hold
+ * Settings → Alerts (docs/designs/dashboard.md, Settings → Notifications; PR 16 and 17's console half). Most tests
+ * read the API from tests/alerts-mock.ts, which answers the way the server does, keeps every request and can hold
  * a write, so a test can look at the page while the server is still thinking. The last ones use the real server for what
  * it decides itself: who can open the section, and what a change leaves in the database and the audit log. Every link,
  * address and secret in the tests is made up, and the tests look for each one where it must not be.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { resetDb, sql } from './fixtures/reset'
-import { FAKE_HOOK, FAKE_SECRET, TARGETS, WITH_UNDELIVERED, mockNotifications, written } from './notifications-mock'
+import { FAKE_HOOK, FAKE_SECRET, TARGETS, WITH_UNDELIVERED, mockAlerts, written } from './alerts-mock'
 import { NOW, ORIGIN, fixClock, layer, settle, signIn } from './screens'
 
 const confirm = (page: Page) => layer(page).locator('[data-slot="confirm"]')
@@ -25,7 +25,7 @@ const phone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 640
 async function go(page: Page, role: 'owner' | 'viewer' = 'owner'): Promise<void> {
   await fixClock(page.context())
   await signIn(page.context(), role)
-  await page.goto(`${ORIGIN}/settings/notifications`)
+  await page.goto(`${ORIGIN}/settings/alerts`)
   await page.waitForSelector('h1', { timeout: 15_000 })
   await settle(page)
 }
@@ -64,9 +64,9 @@ async function expectNowhere(page: Page, logged: string[], secrets: string[]): P
 
 test.describe('with the API mocked', () => {
   test('lists each target with its kind, what it sends and its last failure, and shows no link', async ({ page }) => {
-    await mockNotifications(page)
+    await mockAlerts(page)
     await go(page)
-    await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Alerts', exact: true })).toBeVisible()
     await expect(row(page, 'tgt-releases')).toContainText('#releases')
     await expect(row(page, 'tgt-releases')).toContainText('Slack')
     await expect(row(page, 'tgt-releases')).toContainText(/Alerts(?! and)/)
@@ -87,7 +87,7 @@ test.describe('with the API mocked', () => {
   test('Last delivery is empty until a target fails, then says "Failing." with the time and the error', async ({
     page,
   }) => {
-    await mockNotifications(page)
+    await mockAlerts(page)
     await go(page)
     await expect(row(page, 'tgt-releases').locator('[data-slot="last-delivery"]')).toHaveCount(0)
     const failing = row(page, 'tgt-oncall').locator('[data-slot="last-delivery"]')
@@ -102,7 +102,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('no link, address or secret is in the page', async ({ page }) => {
-    await mockNotifications(page)
+    await mockAlerts(page)
     await go(page)
     const html = await page.content()
     expect(html).not.toMatch(/https:\/\/hooks\./)
@@ -110,7 +110,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Add target… adds a Slack target, checks the link when focus leaves it, and keeps no link', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     const logged: string[] = []
     page.on('console', (message) => logged.push(message.text()))
     await go(page)
@@ -150,7 +150,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Add target… sends both kinds of message when both are checked, for Discord', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await openAdd(page, 'Discord')
     await layer(page).getByLabel('Name').fill('Ops room')
@@ -163,7 +163,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Add target… adds an Email target: addresses, the limit of 5, and the Resend key help', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await openAdd(page, 'Email')
     await expect(layer(page).getByLabel('Webhook URL')).toHaveCount(0)
@@ -203,7 +203,7 @@ test.describe('with the API mocked', () => {
   test('a Webhook shows its secret once; Escape and a click outside keep it open, and Done removes it', async ({
     page,
   }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     const logged: string[] = []
     page.on('console', (message) => logged.push(message.text()))
     page.on('pageerror', (error) => logged.push(error.message))
@@ -243,7 +243,7 @@ test.describe('with the API mocked', () => {
 
   test('Copy secret puts the secret on the clipboard', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'WebKit gives the clipboard to the page only on a real gesture')
-    await mockNotifications(page)
+    await mockAlerts(page)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await go(page)
     await openAdd(page, 'Webhook')
@@ -255,7 +255,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('"Choose at least one." when both Sends boxes are off, and nothing is sent', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await openAdd(page)
     await layer(page).getByLabel('Name').fill('#deploys')
@@ -269,7 +269,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('an empty name is refused in the dialog', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await openAdd(page)
     await layer(page).getByLabel('Webhook URL').fill('https://hooks.example.com/x')
@@ -280,7 +280,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('an add the server refuses keeps the form, says why, and can be sent again', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     api.fail.create = 503
     await openAdd(page)
@@ -296,7 +296,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('the On switch moves at once, saves in the background, and has no toast', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     const release = api.hold('patch')
     await toggle(page, 'tgt-releases').click()
@@ -320,7 +320,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('if saving the switch fails, it goes back and an error toast says what didn’t save', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     api.fail.patch = 503
     await toggle(page, 'tgt-releases').click()
@@ -332,7 +332,7 @@ test.describe('with the API mocked', () => {
   test('two quick changes of one switch reach the server in order and end where the member left it', async ({
     page,
   }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await toggle(page, 'tgt-releases').click()
     await toggle(page, 'tgt-releases').click()
@@ -344,7 +344,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Change what it sends… starts from what the target sends, and Save waits for a change', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await menu(page, 'tgt-releases').click()
     await page.getByRole('menuitem', { name: 'Change what it sends…' }).click()
@@ -369,7 +369,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Change what it sends… refuses both boxes off, and Cancel changes nothing', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await menu(page, 'tgt-oncall').click()
     await page.getByRole('menuitem', { name: 'Change what it sends…' }).click()
@@ -385,7 +385,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('a change the server refuses stays in the dialog and can be sent again', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await menu(page, 'tgt-releases').click()
     await page.getByRole('menuitem', { name: 'Change what it sends…' }).click()
@@ -399,7 +399,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Send test says "Sending…", then names the target; it works on a switched-off one too', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     const release = api.hold('test')
     await sendTest(page, 'tgt-releases').click()
@@ -417,7 +417,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('a test the other side refuses shows the API’s message in an error toast', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     api.fail.test = 502
     await sendTest(page, 'tgt-releases').click()
@@ -428,7 +428,7 @@ test.describe('with the API mocked', () => {
   test('Last delivery adds "3 not delivered" after the last error, or shows it alone, and says nothing when there are none', async ({
     page,
   }) => {
-    await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    await mockAlerts(page, { targets: WITH_UNDELIVERED })
     await go(page)
     // Alone: no error, so no triangle and no "Failing."
     await expect(undelivered(page, 'tgt-releases')).toContainText('3 not delivered')
@@ -459,7 +459,7 @@ test.describe('with the API mocked', () => {
   test('Send again is the first item of the menu, on only for a target that is on and has messages to send', async ({
     page,
   }) => {
-    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    const api = await mockAlerts(page, { targets: WITH_UNDELIVERED })
     await go(page)
     await menu(page, 'tgt-releases').click()
     await expect(page.getByRole('menuitem').first()).toHaveText('Send again')
@@ -485,7 +485,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Send again queues the messages with no question first, says how many, and the count goes', async ({ page }) => {
-    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    const api = await mockAlerts(page, { targets: WITH_UNDELIVERED })
     await go(page)
     await menu(page, 'tgt-releases').click()
     await sendAgain(page).click()
@@ -506,7 +506,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Send again says so when nothing was left to send, and the list catches up', async ({ page }) => {
-    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    const api = await mockAlerts(page, { targets: WITH_UNDELIVERED })
     await go(page)
     // Another owner already sent them again: the server has none, the page doesn't know yet.
     api.targets.find((t) => t.id === 'tgt-releases')!.undelivered = 0
@@ -517,7 +517,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('a Send again the server refuses shows the API’s message in an error toast', async ({ page }) => {
-    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    const api = await mockAlerts(page, { targets: WITH_UNDELIVERED })
     await go(page)
     api.fail.resend = 500
     await menu(page, 'tgt-releases').click()
@@ -527,7 +527,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('a second Send again while the first is on its way sends nothing more', async ({ page }) => {
-    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    const api = await mockAlerts(page, { targets: WITH_UNDELIVERED })
     await go(page)
     const release = api.hold('resend')
     await menu(page, 'tgt-releases').click()
@@ -541,7 +541,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('a target that is switched on again can send again', async ({ page }) => {
-    const api = await mockNotifications(page, { targets: WITH_UNDELIVERED })
+    const api = await mockAlerts(page, { targets: WITH_UNDELIVERED })
     await go(page)
     await toggle(page, 'tgt-ops').click()
     await expect(toggle(page, 'tgt-ops')).toBeChecked()
@@ -556,7 +556,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('Delete target takes the row away at once, and Undo brings it back without a request', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await menu(page, 'tgt-pager').click()
     await page.getByRole('menuitem', { name: 'Delete target' }).click()
@@ -572,7 +572,7 @@ test.describe('with the API mocked', () => {
 
   test('the delete is sent when the toast closes', async ({ page }) => {
     test.setTimeout(45_000)
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await menu(page, 'tgt-pager').click()
     await page.getByRole('menuitem', { name: 'Delete target' }).click()
@@ -587,7 +587,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('the delete is sent when the member leaves the page', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     await menu(page, 'tgt-pager').click()
     await page.getByRole('menuitem', { name: 'Delete target' }).click()
@@ -602,7 +602,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('a second delete sends the first, and a failed one brings its row back with an error', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     api.fail.delete = 503
     await go(page)
     await menu(page, 'tgt-pager').click()
@@ -618,7 +618,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('deleting the last target shows the empty state, and Undo brings the row back', async ({ page }) => {
-    await mockNotifications(page, { targets: [TARGETS[0]!] })
+    await mockAlerts(page, { targets: [TARGETS[0]!] })
     await go(page)
     await menu(page, 'tgt-releases').click()
     await page.getByRole('menuitem', { name: 'Delete target' }).click()
@@ -628,7 +628,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('with no targets, it says alerts only show in the inbox and offers Add target…', async ({ page }) => {
-    await mockNotifications(page, { targets: [] })
+    await mockAlerts(page, { targets: [] })
     await go(page)
     await expect(page.getByRole('heading', { name: 'No targets yet' })).toBeVisible()
     await expect(page.getByText('Until you add one, alerts only show in the inbox.')).toBeVisible()
@@ -645,7 +645,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('a list that fails says so and tries again', async ({ page }) => {
-    await mockNotifications(page)
+    await mockAlerts(page)
     // The console asks again on its own: this one keeps failing until it is lifted.
     const down = /\/v1\/dash\/alert-targets$/
     await page.route(down, (route) =>
@@ -656,7 +656,7 @@ test.describe('with the API mocked', () => {
       }),
     )
     await go(page)
-    await expect(page.getByRole('heading', { name: 'Couldn’t load notification targets.' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Couldn’t load alert targets.' })).toBeVisible({
       timeout: 15_000,
     })
     await expect(page.getByText('the database is busy')).toBeVisible()
@@ -666,7 +666,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('offline, Add target…, the switches, Send test and the menu are off', async ({ page, context }) => {
-    await mockNotifications(page)
+    await mockAlerts(page)
     await go(page)
     await context.setOffline(true)
     await expect(page.getByRole('status').filter({ hasText: 'You’re offline' })).toBeVisible()
@@ -681,7 +681,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('at this width it is a table or cards, with the same controls', async ({ page }) => {
-    await mockNotifications(page)
+    await mockAlerts(page)
     await go(page)
     const table = page.getByRole('table')
     if (phone(page)) {
@@ -707,7 +707,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('the Email sender form: Save waits for a change, an empty address turns email off', async ({ page }) => {
-    const api = await mockNotifications(page)
+    const api = await mockAlerts(page)
     await go(page)
     const form = page.locator('[data-slot="email-sender"]')
     const save = form.locator('[data-action="save-email-sender"]')
@@ -744,7 +744,7 @@ test.describe('with the API mocked', () => {
   })
 
   test('the Email sender form starts from what is saved, and a failed save says why', async ({ page }) => {
-    const api = await mockNotifications(page, { settings: { emailFrom: 'alerts@example.com' } })
+    const api = await mockAlerts(page, { settings: { emailFrom: 'alerts@example.com' } })
     await go(page)
     const form = page.locator('[data-slot="email-sender"]')
     await expect(form.getByLabel('From address')).toHaveValue('alerts@example.com')
@@ -757,8 +757,8 @@ test.describe('with the API mocked', () => {
     await expect(toast(page, 'Email sender saved.')).toBeVisible()
   })
 
-  test('someone who isn’t an owner has no Notifications, and its address shows the 403 panel', async ({ page }) => {
-    const api = await mockNotifications(page)
+  test('someone who isn’t an owner has no Alerts, and its address shows the 403 panel', async ({ page }) => {
+    const api = await mockAlerts(page)
     await go(page, 'viewer')
     await expect(page.getByText('Your role can’t open this.')).toBeVisible()
     await expect(page.getByText('Owners can.')).toBeVisible()
@@ -766,18 +766,28 @@ test.describe('with the API mocked', () => {
     if (!phone(page)) {
       const list = page.getByRole('navigation', { name: 'Settings sections' })
       await expect(list.getByRole('link', { name: 'Passkeys' })).toBeVisible()
-      await expect(list.getByRole('link', { name: 'Notifications' })).toHaveCount(0)
+      await expect(list.getByRole('link', { name: 'Alerts' })).toHaveCount(0)
     }
     // The panel asked for nothing.
     expect(api.calls).toHaveLength(0)
   })
 
-  test('an owner’s Settings lists Notifications between Members and Checks', async ({ page }) => {
+  test('an owner’s Settings lists Alerts between Members and Checks', async ({ page }) => {
     test.skip(phone(page), 'the list is a select under 640 px')
-    await mockNotifications(page)
+    await mockAlerts(page)
     await go(page)
     const names = await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link').allTextContents()
-    expect(names.slice(0, 4)).toEqual(['Projects', 'Members', 'Notifications', 'Checks'])
+    expect(names.slice(0, 4)).toEqual(['Projects', 'Members', 'Alerts', 'Checks'])
+  })
+
+  test('the old address, /settings/notifications, lands on /settings/alerts', async ({ page }) => {
+    await mockAlerts(page)
+    await fixClock(page.context())
+    await signIn(page.context(), 'owner')
+    await page.goto(`${ORIGIN}/settings/notifications`)
+    await page.waitForSelector('h1', { timeout: 15_000 })
+    await expect(page).toHaveURL(`${ORIGIN}/settings/alerts`)
+    await expect(page.getByRole('heading', { name: 'Alerts', exact: true })).toBeVisible()
   })
 })
 
