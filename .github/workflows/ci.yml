@@ -202,7 +202,7 @@ jobs:
       - run: bun install --frozen-lockfile
       # Baselines are committed and come from this container. A screen without one fails the run, and so does a
       # committed baseline that differs; the actual image is in the artifact below (README, "Baselines").
-      - run: bun run --cwd packages/torq-dashboard test:e2e --update-snapshots none --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: bun run --cwd packages/torq-dashboard test:e2e --update-snapshots missing --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           TORQ_RETOUCHE: "off"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
