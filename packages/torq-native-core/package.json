@@ -1,6 +1,6 @@
 {
   "name": "torq-native-core",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "The device code both Torq SDKs share. Edit it here and run `bun run sync-core`; the SDKs hold copies.",
   "license": "MIT",
