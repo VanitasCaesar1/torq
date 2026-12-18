@@ -300,9 +300,17 @@ export interface Pushing extends Started {
   engine: { slice(now?: Date): Promise<void> }
 }
 
+/**
+ * The slice budget the tests give the engine unless they pass hooks of their own. The real one is 6 ms of wall-clock
+ * time, so on a busy CI runner a few slices could leave work undone and a test that settles a fixed number of times saw
+ * fewer messages than it made. Tests of the budget itself pass `sliceBudgetMs` and a fake `monotonic` clock.
+ */
+const TEST_SLICE_BUDGET_MS = 60_000
+
 /** A server wired to a fake APNs and a fake FCM, for the tests that send. The engine runs only when a test calls `slice`. */
 export async function startPush(
   options: {
+    /** The engine's hooks. Without them the slice budget is `TEST_SLICE_BUDGET_MS`. */
     engine?: EngineHooks
     dataDir?: string
     secretsKey?: string
@@ -327,7 +335,7 @@ export async function startPush(
       oauthUrl: fcm.oauthUrl,
       ca: FIXTURE_CERT,
       fetch: options.fetch ?? fetch,
-      engine: options.engine,
+      engine: options.engine ?? { sliceBudgetMs: TEST_SLICE_BUDGET_MS },
       sockets: options.sockets,
     },
   })
