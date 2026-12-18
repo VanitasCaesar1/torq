@@ -19,6 +19,7 @@ import {
 } from './commands/deploy'
 import { initOptions, runInit } from './commands/init'
 import { runLogin, runLogout } from './commands/login'
+import { runNotify } from './commands/notify'
 import { runPin } from './commands/pin'
 import { runInsights } from './commands/insights'
 import { publishOptions, runPublish } from './commands/publish'
@@ -130,6 +131,9 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         return await runBinaries(ctx, parsed, deps.build, deps.rnBuild)
       case 'announce':
         await runAnnounce(ctx, parsed)
+        break
+      case 'notify':
+        await runNotify(ctx, parsed)
         break
     }
     return 0

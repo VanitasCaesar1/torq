@@ -553,7 +553,7 @@ export const copy = {
     },
     never: 'Never',
     lastUsedNever: 'last used never',
-    roles: { viewer: 'Viewer', releaser: 'Releaser' },
+    roles: { viewer: 'Viewer', releaser: 'Releaser', notifier: 'Notifier' },
     removedMember: 'Removed member',
     actionsFor: (name: string) => `Actions for ${name}`,
     revokeItem: 'Revoke token…',
@@ -571,6 +571,8 @@ export const copy = {
       roles: {
         viewer: { name: 'Viewer', line: 'Can read everything.' },
         releaser: { name: 'Releaser', line: 'Can publish, raise, pause, stop and roll back.' },
+        // Not offered yet: notifications are not released, so the form lists only viewer and releaser.
+        notifier: { name: 'Notifier', line: 'Can send notifications and nothing else.' },
       },
       confirm: 'Create token',
       busy: 'Creating…',

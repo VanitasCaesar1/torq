@@ -2,7 +2,8 @@
 // answers, the server key slots and the statement routes) and 20 KB for experiments (their admin routes and guarded
 // writes, docs/designs/experiments.md) and 3 KB for error reports (their guarded writes and per-IP limit,
 // docs/designs/error-reports.md) and 0.5 KB for event bounds (docs/designs/torq.md) and 0.5 KB for moving mode
-// (docs/designs/move-to-docker.md). Every app launch loads this file, so the console, its sign-in code and its checks
+// (docs/designs/move-to-docker.md) and 140 bytes for notifications (the launch hook and the permission rows' new shape,
+// docs/designs/notifications.md). Every app launch loads this file, so the console, its sign-in code and its checks
 // must stay out of it.
 //
 //   bun run size   (builds the Workers first)
@@ -23,6 +24,12 @@ const ERROR_REPORTS_BYTES = 3 * 1024
 const EVENT_BOUNDS_BYTES = 512
 /** Moving mode adds about 0.3 KB: the allow-list in front of the routes, its refusal, and the health fields `target` and `moving` (docs/designs/move-to-docker.md, MD5). */
 const MOVING_BYTES = 512
+/**
+ * Notifications add about 136 bytes: the `NOTIFY_LAUNCH` call in the launch handler, and the permission rows, whose
+ * service roles became a list so `notifier` can be named on the notify rows only. The notification code itself is
+ * Docker only and is not in this file: see the markers below.
+ */
+const NOTIFICATIONS_BYTES = 140
 const BUDGET_BYTES =
   BASELINE_BYTES +
   12 * 1024 +
@@ -30,7 +37,8 @@ const BUDGET_BYTES =
   EXPERIMENTS_BYTES +
   ERROR_REPORTS_BYTES +
   EVENT_BOUNDS_BYTES +
-  MOVING_BYTES
+  MOVING_BYTES +
+  NOTIFICATIONS_BYTES
 
 const file = new URL('../dist/worker.js', import.meta.url)
 let size: number
@@ -40,7 +48,7 @@ try {
   console.error('dist/worker.js is missing. Run `bun run build` in packages/torq-server first.')
   process.exit(1)
 }
-const line = `worker.js is ${size} bytes; the limit is ${BUDGET_BYTES} (${BASELINE_BYTES} at f91b853 + 12 KB + 7 KB for protocol v2 + 20 KB for experiments + 3 KB for error reports + 0.5 KB for event bounds + 0.5 KB for moving mode)`
+const line = `worker.js is ${size} bytes; the limit is ${BUDGET_BYTES} (${BASELINE_BYTES} at f91b853 + 12 KB + 7 KB for protocol v2 + 20 KB for experiments + 3 KB for error reports + 0.5 KB for event bounds + 0.5 KB for moving mode + ${NOTIFICATIONS_BYTES} bytes for notifications)`
 if (size > BUDGET_BYTES) {
   console.error(`${line}. It is ${size - BUDGET_BYTES} bytes over.`)
   process.exit(1)
@@ -76,3 +84,16 @@ for (const marker of ['asset_objects', '/v1/dash/assets']) {
   }
 }
 console.log('worker.js does not mention asset uploads.')
+
+// Notifications run in the Docker entry only (docs/designs/notifications.md, N3 and N8). If either Worker mentions their
+// tables or their folder, a file of `src/notifications/` has been imported into it.
+for (const name of ['worker.js', 'console.js']) {
+  const text = readFileSync(new URL(`../dist/${name}`, import.meta.url), 'utf8')
+  for (const marker of ['notify_', 'notifications/']) {
+    if (text.includes(marker)) {
+      console.error(`${name} contains "${marker}". Notifications are the Docker entry's: do not import them here.`)
+      process.exit(1)
+    }
+  }
+}
+console.log('worker.js and console.js do not mention notifications.')

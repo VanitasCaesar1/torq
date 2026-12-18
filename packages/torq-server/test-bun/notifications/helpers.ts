@@ -1,0 +1,288 @@
+// Shared by the notification tests: a server with a secrets key, the helpers that sign user tokens, and the calls the
+// devices and backends make. The certificate in `fixtures/` is self-signed and used only by these tests (the senders'
+// fakes serve it from PR 4 on); the server trusts it as `ca`.
+import { readFileSync } from 'node:fs'
+import { generateKeyPair, signManifest } from 'torq-protocol'
+import { start, type RunningServer, type ServerConfig } from '../../src/bun'
+import { sha256Url, toBase64Url } from '../../src/encoding'
+import { ASSETS, MIGRATIONS, cleanup, tempDir } from '../helpers'
+
+export const ADMIN = 'admin-token-for-tests'
+export const adminHeaders = { authorization: `Bearer ${ADMIN}` }
+export const APP = 'shop'
+
+export const FIXTURE_CERT = readFileSync(new URL('./fixtures/cert.pem', import.meta.url), 'utf8')
+export const FIXTURE_KEY = readFileSync(new URL('./fixtures/key.pem', import.meta.url), 'utf8')
+
+/** A valid `TORQ_SECRETS_KEY`: 32 random bytes in base64url. */
+export const newSecretsKey = (): string => toBase64Url(crypto.getRandomValues(new Uint8Array(32)))
+
+export interface Started {
+  server: RunningServer
+  config: ServerConfig
+  logs: string[]
+}
+
+/** Starts a server over a new data folder, with notifications on unless `secretsKey` is overridden. */
+export async function startNotify(overrides: Partial<ServerConfig> = {}): Promise<Started> {
+  const logs: string[] = []
+  const config: ServerConfig = {
+    publicUrl: 'https://torq.test',
+    adminToken: ADMIN,
+    authSecret: 'auth-secret-for-tests',
+    secretsKey: newSecretsKey(),
+    dataDir: tempDir(),
+    port: 0,
+    trustProxy: false,
+    dev: false,
+    migrationsDir: MIGRATIONS,
+    consoleDir: ASSETS,
+    timer: false,
+    log: (line) => logs.push(line),
+    notify: {
+      apnsOrigin: 'https://127.0.0.1:1',
+      fcmOrigin: 'https://127.0.0.1:1',
+      oauthUrl: 'https://127.0.0.1:1/token',
+      ca: FIXTURE_CERT,
+      fetch,
+    },
+    ...overrides,
+  }
+  const server = await start(config)
+  cleanup(() => server.stop())
+  return { server, config, logs }
+}
+
+/** Marks the app as known, as a first release or a project row would. */
+export async function seedApp(server: RunningServer, appId: string = APP): Promise<void> {
+  await server.env.DB.prepare('INSERT OR IGNORE INTO project_settings (app_id) VALUES (?)').bind(appId).run()
+}
+
+/** One row of the server's database, for the tests that look at what was stored. */
+export function row<T = Record<string, unknown>>(
+  server: RunningServer,
+  sql: string,
+  ...binds: string[]
+): Promise<T | null> {
+  return server.env.DB.prepare(sql)
+    .bind(...binds)
+    .first<T>()
+}
+
+/** Every row of a query. */
+export async function rows<T = Record<string, unknown>>(
+  server: RunningServer,
+  sql: string,
+  ...binds: string[]
+): Promise<T[]> {
+  return (
+    await server.env.DB.prepare(sql)
+      .bind(...binds)
+      .all<T>()
+  ).results
+}
+
+let nextHost = 1
+/** A request through the whole server, from an address of its own so the per-IP limits do not meet. */
+export function send(
+  server: RunningServer,
+  path: string,
+  init: { method?: string; headers?: Record<string, string>; body?: unknown; ip?: string } = {},
+): Promise<Response> {
+  const headers: Record<string, string> = { ...init.headers }
+  let body: string | undefined
+  if (init.body !== undefined) {
+    body = typeof init.body === 'string' ? init.body : JSON.stringify(init.body)
+    headers['content-type'] ??= 'application/json'
+  }
+  const ip = init.ip ?? `10.1.${Math.floor(nextHost / 250)}.${(nextHost++ % 250) + 1}`
+  return server.handle(new Request(`https://torq.test${path}`, { method: init.method ?? 'GET', headers, body }), ip)
+}
+
+export const newInstallId = (): string => crypto.randomUUID()
+
+export function registration(installId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    appId: APP,
+    installId,
+    platform: 'ios',
+    framework: 'nitro-ui',
+    sdkVersion: '0.6.0',
+    provider: 'apns',
+    deviceToken: `token-${installId}`,
+    apnsEnvironment: 'sandbox',
+    permission: 'granted',
+    locale: 'en-US',
+    timezone: 'Europe/Berlin',
+    channel: 'production',
+    binaryVersion: '2.4.0/45',
+    ...overrides,
+  }
+}
+
+/** Registers an install and returns its secret. */
+export async function register(
+  server: RunningServer,
+  installId: string,
+  overrides: Record<string, unknown> = {},
+  secret?: string,
+): Promise<Response> {
+  return send(server, '/v1/notify/installs', {
+    method: 'POST',
+    body: registration(installId, overrides),
+    headers: secret === undefined ? {} : { 'x-torq-install-secret': secret },
+  })
+}
+
+export async function registerFresh(
+  server: RunningServer,
+  overrides: Record<string, unknown> = {},
+): Promise<{ installId: string; secret: string }> {
+  const installId = newInstallId()
+  const answer = (await (await register(server, installId, overrides)).json()) as { installSecret: string }
+  return { installId, secret: answer.installSecret }
+}
+
+export function publicPem(spkiBase64: string): string {
+  return `-----BEGIN PUBLIC KEY-----\n${(spkiBase64.match(/.{1,64}/g) ?? []).join('\n')}\n-----END PUBLIC KEY-----\n`
+}
+
+export interface UserKey {
+  kid: string
+  privatePem: string
+  publicPem: string
+}
+
+/** Makes a user key pair and adds its public half to the app, as `torq notify keys add` does. */
+export async function addUserKey(server: RunningServer, appId: string = APP): Promise<UserKey> {
+  const pair = await generateKeyPair()
+  const answer = await send(server, `/v1/notify/apps/${appId}/keys`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: { publicKeyPem: publicPem(pair.publicSpkiBase64) },
+  })
+  if (answer.status !== 200) throw new Error(`adding a key answered ${answer.status}`)
+  const { kid } = (await answer.json()) as { kid: string }
+  return { kid, privatePem: pair.privatePem, publicPem: publicPem(pair.publicSpkiBase64) }
+}
+
+const text = (value: unknown) => toBase64Url(new TextEncoder().encode(JSON.stringify(value)))
+
+/** A user token signed the way a team's backend signs it. `exp` and `iat` are Unix seconds. */
+export async function userToken(
+  key: Pick<UserKey, 'kid' | 'privatePem'>,
+  claims: { sub?: string; aud?: string; iat?: number; exp?: number } = {},
+  header: Record<string, unknown> = {},
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000)
+  const head = text({ alg: 'ES256', kid: key.kid, ...header })
+  const payload = text({ sub: 'user-1', aud: APP, iat: now, exp: now + 3600, ...claims })
+  return `${head}.${payload}.${await signManifest(`${head}.${payload}`, key.privatePem)}`
+}
+
+/** The body of `PUT …/credentials/apns` with a real P-256 key, which is what an Apple `.p8` holds. */
+export async function apnsBody(
+  overrides: Record<string, unknown> = {},
+): Promise<{ body: Record<string, unknown>; p8: string }> {
+  const { privatePem } = await generateKeyPair()
+  return {
+    p8: privatePem,
+    body: { keyP8: privatePem, keyId: 'ABC123DEFG', teamId: 'TEAM123456', topic: 'com.example.shop', ...overrides },
+  }
+}
+
+function pem(label: string, der: ArrayBuffer): string {
+  const base64 = btoa(String.fromCharCode(...new Uint8Array(der)))
+  return `-----BEGIN ${label}-----\n${(base64.match(/.{1,64}/g) ?? []).join('\n')}\n-----END ${label}-----\n`
+}
+
+/** A service account object shaped like the file Firebase gives out, with a real RSA key. */
+export async function serviceAccount(overrides: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify'],
+  )
+  return {
+    type: 'service_account',
+    project_id: 'shop-1234',
+    private_key_id: 'abcdef',
+    private_key: pem('PRIVATE KEY', await crypto.subtle.exportKey('pkcs8', pair.privateKey)),
+    client_email: 'push@shop-1234.iam.gserviceaccount.com',
+    ...overrides,
+  }
+}
+
+/** A call to a backend route with the admin token. */
+export const backend = (
+  server: RunningServer,
+  path: string,
+  init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+): Promise<Response> =>
+  send(server, `/v1/notify/apps/${APP}${path}`, { ...init, headers: { ...adminHeaders, ...init.headers } })
+
+/** Inserts a service token (a `notifier` when asked, which is stored as a viewer) and returns its bearer headers. */
+export async function seedServiceToken(
+  server: RunningServer,
+  role: 'viewer' | 'releaser' | 'notifier',
+): Promise<{ authorization: string }> {
+  const token = `torq_svc_${toBase64Url(crypto.getRandomValues(new Uint8Array(32)))}`
+  const id = toBase64Url(crypto.getRandomValues(new Uint8Array(9)))
+  const at = new Date().toISOString()
+  await server.env.DB.prepare(
+    `INSERT INTO tokens (id, hash, kind, role, label, created_by, created_at) VALUES (?, ?, 'svc', ?, 'test', 'someone', ?)`,
+  )
+    .bind(id, await sha256Url(token), role === 'notifier' ? 'viewer' : role, at)
+    .run()
+  if (role === 'notifier')
+    await server.env.DB.prepare('INSERT INTO notifier_tokens (token_id) VALUES (?)').bind(id).run()
+  return { authorization: `Bearer ${token}` }
+}
+
+/** A personal token of a member with this role. */
+export async function seedPersonalToken(
+  server: RunningServer,
+  role: 'viewer' | 'releaser' | 'owner',
+): Promise<{ authorization: string }> {
+  const token = `torq_pat_${toBase64Url(crypto.getRandomValues(new Uint8Array(32)))}`
+  const id = toBase64Url(crypto.getRandomValues(new Uint8Array(9)))
+  const userId = toBase64Url(crypto.getRandomValues(new Uint8Array(9)))
+  const at = new Date().toISOString()
+  await server.env.DB.batch([
+    server.env.DB.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').bind(userId, 'Member', at),
+    server.env.DB.prepare('INSERT INTO members (user_id, role, created_at) VALUES (?, ?, ?)').bind(userId, role, at),
+    server.env.DB.prepare(
+      `INSERT INTO tokens (id, hash, kind, user_id, label, created_by, created_at) VALUES (?, ?, 'pat', ?, 'test', ?, ?)`,
+    ).bind(id, await sha256Url(token), userId, userId, at),
+  ])
+  return { authorization: `Bearer ${token}` }
+}
+
+/** A signed-in member's cookie header, as the console's sign-in leaves one. */
+export async function seedSession(server: RunningServer, role: 'viewer' | 'releaser' | 'owner'): Promise<string> {
+  const raw = toBase64Url(crypto.getRandomValues(new Uint8Array(32)))
+  const userId = toBase64Url(crypto.getRandomValues(new Uint8Array(9)))
+  const at = new Date()
+  await server.env.DB.batch([
+    server.env.DB.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').bind(
+      userId,
+      'Member',
+      at.toISOString(),
+    ),
+    server.env.DB.prepare('INSERT INTO members (user_id, role, created_at) VALUES (?, ?, ?)').bind(
+      userId,
+      role,
+      at.toISOString(),
+    ),
+    server.env.DB.prepare(
+      'INSERT INTO sessions (id_hash, user_id, expires_at, refreshed_at, reauth_at) VALUES (?, ?, ?, ?, ?)',
+    ).bind(
+      await sha256Url(raw),
+      userId,
+      new Date(at.getTime() + 86_400_000).toISOString(),
+      at.toISOString(),
+      at.toISOString(),
+    ),
+  ])
+  return `__Host-torq_session=${raw}`
+}

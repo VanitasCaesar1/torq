@@ -60,6 +60,44 @@ describe('the body cap', () => {
   })
 })
 
+describe('the notification hook', () => {
+  it('is told of each launch that is answered 200, and a hook that throws changes nothing', async () => {
+    const app = freshApp()
+    const seen: string[] = []
+    const answer = async (hook: ((launch: { installId: string }) => void) | undefined) => {
+      const installId = uuidv4()
+      const response = await handleLaunch(
+        { ...env, NOTIFY_LAUNCH: hook } as never,
+        new Request('https://torq.test/v1/launch', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': freshIp() },
+          body: JSON.stringify(launchBody({ appId: app }, { installId })),
+        }),
+      )
+      return { response, installId }
+    }
+    const plain = await answer(undefined)
+    expect(plain.response.status).toBe(200)
+    const heard = await answer((launch) => void seen.push(launch.installId))
+    expect(heard.response.status).toBe(200)
+    expect(seen).toEqual([heard.installId])
+    const thrown = await answer(() => {
+      throw new Error('the notification code failed')
+    })
+    expect(thrown.response.status).toBe(200)
+    // The same body, the same answer: the hook added and removed nothing.
+    expect(await thrown.response.json()).toEqual(await plain.response.json())
+    // A launch refused with 400 (the handler throws, and the Worker entry answers) is not announced.
+    await expect(
+      handleLaunch(
+        { ...env, NOTIFY_LAUNCH: (launch: { installId: string }) => void seen.push(launch.installId) } as never,
+        new Request('https://torq.test/v1/launch', { method: 'POST', body: '{}' }),
+      ),
+    ).rejects.toMatchObject({ code: 'invalid_request' })
+    expect(seen).toHaveLength(1)
+  })
+})
+
 describe('decision table', () => {
   it('none + embedded device: none', async () => {
     const app = freshApp()

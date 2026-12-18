@@ -456,5 +456,9 @@ export async function handleLaunch(
     ...(announcements.length > 0 ? { announcements } : {}),
   }
   const headers = { 'cache-control': 'private, max-age=0' }
+  // Docker only: tells the notification code which release this install runs. It must never change the answer.
+  try {
+    env.NOTIFY_LAUNCH?.(req)
+  } catch {}
   return v2 ? envelope(signer, statement, 200, bytes, answerBody, headers) : json(answerBody, 200, headers)
 }

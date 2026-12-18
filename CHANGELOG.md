@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Added
+
+- Docker: `torq deploy` writes `TORQ_SECRETS_KEY` to `.torq/docker/.env` once and keeps it on later deploys, and the token API accepts the service role `notifier`. Both are reserved for notifications, which are not released yet, and do nothing today. The server needs `torq deploy`, which applies migration `0021` (#238)
+
 ### Fixed
 
 - Server: forged launch events no longer stop the checks. The stats read ends today and folds every failure reason but `incompatible` into one bucket, so a release costs at most 4 rows whatever devices send, and future-dated or many-reason rows can no longer end every run in `stats_truncated` (#241)

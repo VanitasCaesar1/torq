@@ -308,7 +308,7 @@ Rows marked **proposed** are the draft's choice, kept after the review unless no
 | N8 | Where the code lives | `packages/torq-server/src/notifications/`, imported only by `src/bun.ts`. Routes are matched in `bun.ts` before the device and console handlers. **proposed** | `worker.js` and `console.js` must not gain notification code; the size check gets a marker for this folder. | A third package (inline: shares auth, DB and migrations, so a package adds only wiring) |
 | N9 | Where the engine runs | On the main event loop, in slices: each slice stops taking new work after 6 ms (initial value), so the slice including its COMMIT stays near 10 ms, ends in one transaction, then yields with `setTimeout(0)`. **proposed**, measured by Phase 0 | `bun:sqlite` is synchronous and the server has one connection; one connection means no write ever waits on another, so a launch write never blocks behind the engine. | An engine thread with its own connection (K) |
 | N10 | Schedule store | One `notify_runs` table with `wake_at`; the engine sleeps until the earliest `wake_at` (at most 30 s) or until a route wakes it. **proposed** | One place for delays, batch windows, retries and schedules; survives restarts. | An in-memory timer wheel (inline: lost on restart) |
-| N11 | Migrations | The new tables join the shared sequence (`0020_notify.sql` onward). On Cloudflare they stay empty. **proposed** | One schema sequence for both targets, so a database moved at the same migration number needs no conversion. | A Docker-only migrations folder (inline: two schema numbers to keep in step) |
+| N11 | Migrations | The new tables join the shared sequence (`0021_notify.sql` onward). On Cloudflare they stay empty. **proposed** | One schema sequence for both targets, so a database moved at the same migration number needs no conversion. | A Docker-only migrations folder (inline: two schema numbers to keep in step) |
 | N12 | APNs transport | `node:http2`, one session per key and environment, kept open; at most `min(500, the peer's MAX_CONCURRENT_STREAMS)` streams, the first request alone (section 5). **proposed**, Phase 0 sets the limit | Apple's "Sending notification requests to APNs" requires HTTP/2 and asks providers to keep connections open; Bun's `fetch` is not known to keep one HTTP/2 connection to APNs (Open Question 1). | `fetch` (inline) |
 | N13 | FCM transport | `fetch` with keep-alive to the HTTP v1 API, an OAuth token from the service account cached until 5 minutes before it expires, at most 100 concurrent requests (initial value). **proposed**, Phase 0 sets the limit | FCM v1 has no batch send. | The Firebase Admin SDK (inline: a large dependency for two calls) |
 | N14 | Workflow files | JSON files in `notifications/` checked against a JSON Schema the CLI ships; `torq notify workflows push` uploads them. **owner** | Reviewable in git, no build step, and the same schema checks the console's read-only view. | TypeScript files compiled by the CLI (rejected by the owner, Open Question 3) |
@@ -341,7 +341,7 @@ Rows marked **proposed** are the draft's choice, kept after the review unless no
  signed webhooks to the team's backend  ◀───────────── notify_events through the guarded fetch
 ```
 
-### 1. Data model (`0020_notify.sql`)
+### 1. Data model (`0021_notify.sql`)
 
 All tables carry `app_id`. A recipient is written `u:<user id>` or `i:<install id>`, so one column serves both kinds.
 
@@ -1307,7 +1307,7 @@ Paths are in `packages/nitro-ui-torq/` unless stated. **Needs P4** (plan): Nitro
 
 Paths are in `packages/torq-server/` unless stated.
 
-*   `migrations/0020_notify.sql` (Create): every `notify_*` table and index in section 1, with a header comment naming
+*   `migrations/0021_notify.sql` (Create): every `notify_*` table and index in section 1, with a header comment naming
     this design, and `notifier_tokens (token_id TEXT PRIMARY KEY)`. Additive only, as dashboard.md requires: `tokens`
     is not rebuilt (see `src/tokens.ts` below).
 *   `packages/torq-protocol/src/notify.ts` (Create) and `index.ts` (Modify): request and answer types for every route
@@ -1397,7 +1397,7 @@ Paths are in `packages/torq-server/` unless stated.
     *   `test/console-session.test.ts` (Modify): the GRID gains the `notify.*` rows and a `notifier` service column; a
         `notifier` token is refused `read`, `release.act`, `release.upload` and `token.self`; a `releaser` token is
         refused `notify.send`; creating a `notifier` token without `NOTIFY_ENABLED` answers `400 notifications_off`.
-    *   `test/migrations.test.ts` (Modify): 0020 applies on D1 and on Bun and changes no existing table.
+    *   `test/migrations.test.ts` (Modify): 0021 applies on D1 and on Bun and changes no existing table.
     *   `test/launch.test.ts` (Modify): a throwing `NOTIFY_LAUNCH` does not change the launch answer.
     *   `packages/torq-cli/test/docker.test.ts` (Modify): `.env` gets a 43-character key once and keeps it on a second
         deploy. `packages/torq-cli/test/notify.test.ts` (Create): `credentials`, `keys create` (writes the PEM with

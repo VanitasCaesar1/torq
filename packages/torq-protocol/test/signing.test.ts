@@ -91,6 +91,32 @@ async function launchSetup() {
   return { release, server, serverKey, text, statementSig, config, request, answer, sig }
 }
 
+// Notification user tokens are ES256 JWTs that a team's backend signs with any JWT library, and the server checks them
+// with verifyManifest. RFC 7515, appendix A.3, is the standard ES256 example: if it verifies, so do tokens from those
+// libraries.
+describe('JWS ES256 compatibility', () => {
+  const jwk = {
+    kty: 'EC',
+    crv: 'P-256',
+    x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
+    y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
+  }
+  const signingInput =
+    'eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ'
+  const signature = 'DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q'
+
+  async function spkiBase64(): Promise<string> {
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify'])
+    return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('spki', key))))
+  }
+
+  test('verifies the RFC 7515 A.3 example and refuses it changed', async () => {
+    const spki = await spkiBase64()
+    expect(await verifyManifest(signingInput, signature, spki)).toBe(true)
+    expect(await verifyManifest(`${signingInput}x`, signature, spki)).toBe(false)
+  })
+})
+
 describe('base64url and PEM helpers', () => {
   test('base64UrlEncode and base64UrlDecode round trip, and decode refuses other characters', () => {
     const bytes = Uint8Array.from([251, 255, 0, 1, 2])

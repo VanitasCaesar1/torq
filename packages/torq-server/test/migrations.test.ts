@@ -1229,3 +1229,92 @@ describe('0020_items_open_indexes over the earlier migrations', () => {
     expect(await indexes()).toContain('items_notify')
   })
 })
+
+describe('0021_notify over the earlier migrations', () => {
+  const NOTIFY_TABLES = [
+    'notifier_tokens',
+    'notify_batches',
+    'notify_credentials',
+    'notify_deliveries',
+    'notify_events',
+    'notify_install_failures',
+    'notify_installs',
+    'notify_messages',
+    'notify_preferences',
+    'notify_runs',
+    'notify_schedules',
+    'notify_secrets_check',
+    'notify_throttles',
+    'notify_triggers',
+    'notify_user_keys',
+    'notify_users',
+    'notify_webhooks',
+    'notify_workflow_heads',
+    'notify_workflows',
+  ]
+
+  const count = async (table: string) =>
+    (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n
+
+  it('adds the notification tables and indexes, and nothing else', async () => {
+    await migrateBefore()
+    expect(await tables()).toEqual(expect.arrayContaining(NOTIFY_TABLES))
+    const file = env.TEST_MIGRATIONS.find((m) => m.name.startsWith('0021_'))
+    expect(file?.name).toBe('0021_notify.sql')
+    // Every statement creates one of the new tables, or an index on one: no ALTER, no DROP, no rebuild.
+    // D1 hands over one query per statement and the Bun target one per file, so both are cut at the semicolons here.
+    const statements = (file?.queries ?? [])
+      .join(';\n')
+      .replace(/--.*$/gm, '')
+      .split(';')
+      .map((query) => query.trim())
+      .filter(Boolean)
+    expect(statements.length).toBeGreaterThan(NOTIFY_TABLES.length)
+    for (const statement of statements) {
+      expect(statement, statement).toMatch(/^CREATE (UNIQUE )?(TABLE|INDEX) (notify_\w+|notifier_tokens)\b/)
+    }
+    const indexed = statements.filter((statement) => /^CREATE (UNIQUE )?INDEX/.test(statement))
+    for (const statement of indexed) expect(statement, statement).toMatch(/ ON (notify_\w+|notifier_tokens) \(/)
+  })
+
+  it('leaves tokens as it was: its role check still allows only viewer and releaser', async () => {
+    await migrateBefore()
+    expect((await columns('tokens')).map((c) => c.name)).toEqual([
+      'id',
+      'hash',
+      'kind',
+      'user_id',
+      'role',
+      'label',
+      'created_by',
+      'created_at',
+      'last_used_at',
+      'revoked_at',
+    ])
+    const sql = await db.prepare("SELECT sql FROM sqlite_master WHERE name = 'tokens'").first<string>('sql')
+    expect(sql).toContain("role IN ('viewer','releaser')")
+    expect(sql).not.toContain('notifier')
+  })
+
+  it('keeps one row per token and one per install, and the token index stops a second install on a token', async () => {
+    await migrateBefore()
+    const install = (id: string, token: string) =>
+      db
+        .prepare(
+          `INSERT INTO notify_installs (install_id, app_id, platform, framework, sdk_version, provider, device_token,
+             secret_hash, permission, created_at, updated_at)
+           VALUES (?, 'mig-app', 'ios', 'nitro-ui', '1', 'apns', ?, 'h', 'granted', 'x', 'x')`,
+        )
+        .bind(id, token)
+    await install('i1', 't1').run()
+    await expect(install('i2', 't1').run()).rejects.toThrow(/UNIQUE constraint failed/)
+    await install('i3', 't3').run()
+    // Applying the migrations again changes nothing.
+    await migrateBefore()
+    expect(await count("notify_installs WHERE app_id = 'mig-app'")).toBe(2)
+    await db.prepare("INSERT INTO notifier_tokens (token_id) VALUES ('tok')").run()
+    await expect(db.prepare("INSERT INTO notifier_tokens (token_id) VALUES ('tok')").run()).rejects.toThrow(
+      /UNIQUE constraint failed/,
+    )
+  })
+})

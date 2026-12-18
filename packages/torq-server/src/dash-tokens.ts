@@ -16,15 +16,17 @@ interface TokenRow {
   id: string
   kind: TokenKind
   label: string
-  role: 'viewer' | 'releaser' | null
+  role: 'viewer' | 'releaser' | 'notifier' | null
   created_by: string
   created_by_name: string | null
   created_at: string
   last_used_at: string | null
 }
 
-const TOKEN_SELECT = `SELECT t.id, t.kind, t.label, t.role, t.created_by, u.name AS created_by_name, t.created_at, t.last_used_at
-  FROM tokens t LEFT JOIN users u ON u.id = t.created_by`
+// A `notifier` token is stored with the role `viewer` and a row in `notifier_tokens`, and is listed as `notifier`.
+const TOKEN_SELECT = `SELECT t.id, t.kind, t.label, CASE WHEN n.token_id IS NULL THEN t.role ELSE 'notifier' END AS role,
+  t.created_by, u.name AS created_by_name, t.created_at, t.last_used_at
+  FROM tokens t LEFT JOIN users u ON u.id = t.created_by LEFT JOIN notifier_tokens n ON n.token_id = t.id`
 
 function toToken(row: TokenRow): DashToken {
   return {
@@ -71,8 +73,9 @@ function labelOf(value: unknown): string {
 
 /**
  * `POST /v1/dash/tokens`: `{ kind, label, role? }`. A personal token is the caller's and has no role of its own. A
- * service token needs an owner and a role, `viewer` or `releaser`: never `owner`. The token is returned once, and
- * only its SHA-256 is stored.
+ * service token needs an owner and a role, `viewer`, `releaser` or `notifier`: never `owner`. The token is returned
+ * once, and only its SHA-256 is stored. A `notifier` token needs a server that runs notifications; it is stored as a
+ * `viewer` plus a row in `notifier_tokens`, both written in one batch.
  */
 export async function createToken({ env, request, principal }: DashContext): Promise<Response> {
   const { userId } = member(principal)
@@ -80,15 +83,25 @@ export async function createToken({ env, request, principal }: DashContext): Pro
   const kind = body.kind
   if (kind !== 'pat' && kind !== 'svc') throw new HttpError('invalid_request', 'kind must be pat or svc')
   const label = labelOf(body.label)
-  let role: 'viewer' | 'releaser' | null = null
+  let role: 'viewer' | 'releaser' | 'notifier' | null = null
   if (kind === 'pat') {
     if (body.role !== undefined) {
       throw new HttpError('invalid_request', 'a personal token acts with your role; it takes no role')
     }
   } else {
     if (!mayManageService(principal)) throw new HttpError('forbidden', 'only an owner can make a service token')
-    if (body.role !== 'viewer' && body.role !== 'releaser') {
-      throw new HttpError('invalid_request', 'a service token needs a role, viewer or releaser')
+    if (body.role !== 'viewer' && body.role !== 'releaser' && body.role !== 'notifier') {
+      throw new HttpError('invalid_request', 'a service token needs a role, viewer, releaser or notifier')
+    }
+    if (body.role === 'notifier' && !env.NOTIFY_ENABLED) {
+      // Not an `ErrorCode`: the shared table is bundled into the device Worker, which has no use for this one.
+      return json(
+        {
+          error: 'notifications_off',
+          message: 'this server does not run notifications, so it makes no notifier token',
+        },
+        400,
+      )
     }
     role = body.role
   }
@@ -101,7 +114,20 @@ export async function createToken({ env, request, principal }: DashContext): Pro
     env.DB.prepare(
       `INSERT INTO tokens (id, hash, kind, user_id, role, label, created_by, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM members WHERE user_id = ?7)`,
-    ).bind(id, await sha256Url(token), kind, kind === 'pat' ? userId : null, role, label, userId, at),
+    ).bind(
+      id,
+      await sha256Url(token),
+      kind,
+      kind === 'pat' ? userId : null,
+      role === 'notifier' ? 'viewer' : role,
+      label,
+      userId,
+      at,
+    ),
+    // The `tokens` table's role check allows only viewer and releaser, so a notifier is a viewer that is listed here.
+    ...(role === 'notifier'
+      ? [env.DB.prepare('INSERT INTO notifier_tokens (token_id) SELECT id FROM tokens WHERE id = ?').bind(id)]
+      : []),
     env.DB.prepare(
       `INSERT INTO audit (at, actor, action, target, detail) SELECT ?, ?, 'token.created', id, ? FROM tokens WHERE id = ?`,
     ).bind(at, actorOf(principal), detail, id),

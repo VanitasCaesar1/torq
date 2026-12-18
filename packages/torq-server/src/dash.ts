@@ -90,6 +90,8 @@ async function me({ env, url, principal }: DashContext): Promise<Response> {
       schema: __TORQ_SCHEMA__,
       // Set by the Docker entry; Cloudflare has no such binding.
       target: env.TORQ_TARGET === 'docker' ? 'docker' : 'cloudflare',
+      // Notifications are not released yet, so no server reports them, whatever `NOTIFY_ENABLED` says.
+      features: { notifications: false },
     },
     checks,
     deviceWorker: await deviceWorker(env),

@@ -11,6 +11,7 @@
   "include": [
     "src/adapters",
     "src/bun.ts",
+    "src/notifications",
     "test-bun",
     "test/target.bun.ts",
     "test/bun-preload.ts",

@@ -541,6 +541,67 @@ export const COMMANDS = {
       },
     },
   },
+  notify: {
+    usage: 'torq notify <credentials|keys|installs>',
+    summary: 'Notifications: provider credentials, user keys and installs (Docker servers; not released yet)',
+    options: {},
+    positionals: 0,
+    notes: [
+      'Notifications run on a Docker server that holds a TORQ_SECRETS_KEY, which `torq deploy` writes. The feature is reserved and not released yet.',
+      'The commands use the server directly, so they need a token: TORQ_TOKEN, .torq/token or the admin token. Credentials and keys need an owner or the admin token.',
+    ],
+    subcommands: {
+      credentials: {
+        usage:
+          'torq notify credentials apns --key <p8> --key-id <id> --team-id <id> --bundle-id <id> [--environment sandbox|production|all] | fcm --service-account <json> | list | remove <apns|fcm> [--app <id>] [--json]',
+        summary: 'Store, list or remove the APNs key or the FCM service account of an app',
+        notes: [
+          'The key is sealed with TORQ_SECRETS_KEY before it is stored. Nothing prints it back: `list` shows the fingerprint, the first 8 bytes of the SHA-256 of the key text.',
+          '--key               the .p8 file from Apple',
+          '--key-id --team-id  the 10 characters Apple shows for the key and for your team',
+          "--bundle-id         the app's bundle id, which APNs calls the topic",
+          "--environment       the key's environment: sandbox, production or all (the default, for older keys)",
+          '--service-account   the service account JSON file from Firebase',
+        ],
+        options: {
+          key: { type: 'string' },
+          'key-id': { type: 'string' },
+          'team-id': { type: 'string' },
+          'bundle-id': { type: 'string' },
+          environment: { type: 'string' },
+          'service-account': { type: 'string' },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 1,
+        optionalPositionals: 1,
+      },
+      keys: {
+        usage: 'torq notify keys create | add <pem> | list | retire <kid> [--app <id>] [--json]',
+        summary: "Make, add, list or retire the user keys that verify your backend's user tokens",
+        notes: [
+          'create   makes a P-256 key pair, writes the private half to .torq/notify/<app>-user-key.pem (mode 0600), uploads the public half and prints its kid',
+          'add      uploads the public half of a key your backend made. The file must be a public key: a private key is refused before anything is sent',
+          'retire   tokens signed with the key are refused from then on. An app has at most 2 live keys',
+        ],
+        options: { app: { type: 'string' }, json: { type: 'boolean' } },
+        positionals: 1,
+        optionalPositionals: 1,
+      },
+      installs: {
+        usage: 'torq notify installs [--user <id> | --install <id>] [--app <id>] [--json]',
+        summary: 'List the installs of an app that registered for notifications',
+        notes: ['The device token and the install secret are never listed.'],
+        options: {
+          user: { type: 'string' },
+          install: { type: 'string' },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 0,
+      },
+    },
+  },
   binaries: {
     usage: 'torq binaries <register|unregister>',
     summary: 'Record a store build before any device launches it, or remove one that no device has launched',

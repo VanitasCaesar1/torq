@@ -276,6 +276,11 @@ describe('moving mode and the console origin', () => {
     expect(await launch.json()).toMatchObject({ error: 'moving' })
     expect((await at(server, '/v1/dash/me')).status).toBe(503)
     expect((await at(server, '/v1/admin/releases')).status).toBe(503)
+    // The notification routes write too, and they are handled before the Workers' own allow-list.
+    const register = await at(server, '/v1/notify/installs', { method: 'POST', body: '{}' })
+    expect(register.status).toBe(503)
+    expect(await register.json()).toMatchObject({ error: 'moving' })
+    expect(await (await at(server, '/v1/dash/notify/apps/a/workflows')).json()).toMatchObject({ error: 'moving' })
     // The device handler's own answer for a bundle nobody has stored: not the moving refusal.
     expect((await at(server, `/v1/bundles/${'0'.repeat(64)}`)).status).toBe(404)
     // The console's files still load.

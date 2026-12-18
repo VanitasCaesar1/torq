@@ -83,6 +83,7 @@ const MANAGED = [
   'TORQ_PUBLIC_URL',
   'TORQ_ADMIN_TOKEN',
   'TORQ_AUTH_SECRET',
+  'TORQ_SECRETS_KEY',
   'TORQ_TRUST_PROXY',
   'TORQ_SERVER_KEY_A',
   'TORQ_SERVER_KEY_B',
@@ -108,6 +109,11 @@ export interface EnvInput {
   /** Kept from the last deploy: replacing it would end every member's session. */
   authSecret: string
   /**
+   * 32 random bytes in base64url that seal the notification credentials, kept from the last deploy: a new one would make
+   * every stored credential unreadable. Reserved for a feature that is not released yet. Empty counts as unset.
+   */
+  secretsKey?: string
+  /**
    * The server key slots (protocol-v2.md): each the base64 of a PKCS #8 DER, and the letter of the current one. Each is
    * optional, and an empty value counts as unset. They are private keys, so only `.env` ever holds them.
    */
@@ -126,6 +132,7 @@ export function envFile(input: EnvInput): string {
     TORQ_PUBLIC_URL: input.publicUrl,
     TORQ_ADMIN_TOKEN: input.adminToken,
     TORQ_AUTH_SECRET: input.authSecret,
+    TORQ_SECRETS_KEY: input.secretsKey ?? '',
     TORQ_TRUST_PROXY: '1',
     TORQ_SERVER_KEY_A: input.serverKeyA ?? '',
     TORQ_SERVER_KEY_B: input.serverKeyB ?? '',

@@ -12,6 +12,7 @@
 //
 // Nothing here is imported by `device.ts`, `console.ts` or `index.ts`, so the Worker bundles don't grow.
 import { Database } from 'bun:sqlite'
+import type { LaunchRequest } from 'torq-protocol'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createGuardedFetch } from './adapters/guard'
@@ -26,12 +27,25 @@ import { runChecks } from './checks/run'
 import consoleWorker, { SECURITY_HEADERS } from './console'
 import deviceWorker from './device'
 import type { ConsoleEnv, DeviceEnv } from './env'
+import { movingResponse } from './moving'
+import { handleNotify, createNotifyState, type NotifyOrigins, type NotifyState } from './notifications/routes'
+import { checkSecrets, createSecrets, parseSecretsKey } from './notifications/secrets'
 
 /** The checks run every 15 minutes, on the quarter hour, as the Worker's cron does. */
 export const CHECK_INTERVAL_MS = 15 * 60_000
 
 /** The routes the device Worker serves. Everything else, `/v1/health` included, is the console's. */
 const DEVICE_ROUTES = /^\/v1\/(launch|feedback|feedback\/replies|bundles\/[^/]+|admin\/.*)$/
+
+/** The notification routes (notifications.md, section 9): the devices' and backends', and the console's own. */
+const NOTIFY_ROUTES = /^\/v1\/(dash\/)?notify\//
+
+/** Where the notification senders connect, as `ServerConfig.notify` leaves them out. */
+const PRODUCTION_NOTIFY = {
+  apnsOrigin: 'https://api.push.apple.com',
+  fcmOrigin: 'https://fcm.googleapis.com',
+  oauthUrl: 'https://oauth2.googleapis.com/token',
+}
 
 /** Cloudflare's request body limit on the free plan. */
 const MAX_BODY_BYTES = 100 * 1024 * 1024
@@ -62,6 +76,13 @@ export interface ServerConfig {
   serverKeyA?: string
   serverKeyB?: string
   serverKeyCurrent?: string
+  /**
+   * `TORQ_SECRETS_KEY`: 32 bytes in base64url, which seals the notification credentials (notifications.md, N5).
+   * Missing, or not 32 bytes, means notifications are off.
+   */
+  secretsKey?: string
+  /** Where the notification senders connect. Production values by default; the tests point them at fakes. */
+  notify?: { apnsOrigin?: string; fcmOrigin?: string; oauthUrl?: string; ca?: string; fetch?: typeof fetch }
   /** Launches per minute per IP; off when absent. */
   launchLimit?: number
   migrationsDir: string
@@ -137,6 +158,7 @@ export function readConfig(env: Record<string, string | undefined>, bundleDir: s
     serverKeyA: env.TORQ_SERVER_KEY_A?.trim() || undefined,
     serverKeyB: env.TORQ_SERVER_KEY_B?.trim() || undefined,
     serverKeyCurrent: env.TORQ_SERVER_KEY_CURRENT?.trim() || undefined,
+    secretsKey: env.TORQ_SECRETS_KEY?.trim() || undefined,
     launchLimit,
     migrationsDir: migrationsDir as string,
     consoleDir: consoleDir as string,
@@ -205,6 +227,39 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
   } satisfies ConsoleEnv & DeviceEnv
   const launchLimit = config.launchLimit === undefined ? null : limit(config.launchLimit)
 
+  // Notifications run only with a valid secrets key. Without one every notification route answers 503.
+  let notify: NotifyState | null = null
+  const secretsKey = parseSecretsKey(config.secretsKey)
+  if (secretsKey) {
+    try {
+      const secrets = await createSecrets(secretsKey)
+      const origins: NotifyOrigins = { ...PRODUCTION_NOTIFY, ...config.notify, fetch: config.notify?.fetch ?? guarded }
+      notify = createNotifyState({ secrets, origins, log: config.log })
+      if ((await checkSecrets(db, secrets, new Date())) === 'mismatch') {
+        // The key changed. Notifications stay on; credentials sealed under the old key must be uploaded again.
+        config.log(
+          'notifications: TORQ_SECRETS_KEY differs from the key that sealed the stored credentials; upload them again',
+        )
+      }
+    } catch (error) {
+      db.close()
+      throw error
+    }
+  } else {
+    config.log(
+      config.secretsKey === undefined
+        ? 'notifications are off: TORQ_SECRETS_KEY is not set'
+        : 'notifications are off: TORQ_SECRETS_KEY must be 32 bytes in base64url',
+    )
+  }
+  if (notify) {
+    const launches = notify.launches
+    Object.assign(env, {
+      NOTIFY_ENABLED: true as const,
+      NOTIFY_LAUNCH: (launch: LaunchRequest) => launches.record(launch),
+    })
+  }
+
   async function handle(request: Request, socketAddress: string | null = null): Promise<Response> {
     const incoming = new URL(request.url)
     const ip = clientIp(request.headers, socketAddress, config.trustProxy)
@@ -215,16 +270,24 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     const headers = withClientIp(request.headers, ip)
     headers.delete('host')
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
-    const inner = new Request(
-      `${device ? config.publicUrl : (config.consoleUrl ?? config.publicUrl)}${incoming.pathname}${incoming.search}`,
-      {
-        method: request.method,
-        headers,
-        body: hasBody ? request.body : undefined,
-        // A streamed body needs `duplex`.
-        duplex: 'half',
-      },
-    )
+    // Notification routes: the console's (`/v1/dash/notify/`) are console routes; the rest are device and backend ones.
+    const consoleNotify = incoming.pathname.startsWith('/v1/dash/notify/')
+    const origin =
+      device || (NOTIFY_ROUTES.test(incoming.pathname) && !consoleNotify)
+        ? config.publicUrl
+        : (config.consoleUrl ?? config.publicUrl)
+    const inner = new Request(`${origin}${incoming.pathname}${incoming.search}`, {
+      method: request.method,
+      headers,
+      body: hasBody ? request.body : undefined,
+      // A streamed body needs `duplex`.
+      duplex: 'half',
+    })
+    if (NOTIFY_ROUTES.test(incoming.pathname)) {
+      // Moving mode serves only health and bundles (`moving.ts`), and the notification routes write.
+      if (config.moving) return movingResponse()
+      return handleNotify(inner, env, db, notify)
+    }
     if (device) {
       if (
         launchLimit &&

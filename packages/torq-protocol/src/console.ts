@@ -61,7 +61,14 @@ export interface MeResponse {
   /** Null when the request used the admin token, which belongs to no member. */
   member: { id: string; name: string; role: Role } | null
   /** `target` is where the server runs: two Workers on Cloudflare, or one Bun process on Docker. A server that predates the field has none, and the console reads that as Cloudflare. */
-  deployment: { name: string; version: string; schema: number; target?: DeploymentTarget }
+  deployment: {
+    name: string
+    version: string
+    schema: number
+    target?: DeploymentTarget
+    /** What this server runs beyond updates. A server that predates the field has none. */
+    features?: { notifications: boolean }
+  }
   /** `lastOk` is when the newest run that finished `ok` finished (null before the first), and `skipped` is how many releases that run did not check. */
   checks: { lastOk: string | null; skipped: number }
   /** Null when the device Worker could not be reached, and always null on Docker, where one process serves both. */
@@ -489,7 +496,7 @@ export interface DashToken {
   kind: 'pat' | 'svc'
   label: string
   /** A service token's role. A personal token has none: it acts with its member's role at the time of the request. */
-  role: 'viewer' | 'releaser' | null
+  role: 'viewer' | 'releaser' | 'notifier' | null
   /** The id and name of the member who made it. The name is null when that member has been removed. */
   createdBy: string
   createdByName: string | null
@@ -506,7 +513,8 @@ export interface TokensResponse {
 export interface CreateTokenRequest {
   kind: 'pat' | 'svc'
   label: string
-  role?: 'viewer' | 'releaser'
+  /** `notifier` holds only the notification actions and needs a Docker server running notifications. */
+  role?: 'viewer' | 'releaser' | 'notifier'
 }
 
 /** The token is shown once, here, and nowhere else. */
