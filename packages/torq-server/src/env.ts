@@ -40,8 +40,8 @@ export interface ConsoleEnv extends Env, KeyEnv {
   TORQ_DEV?: string
   /** Optional. `torq console email` stores it; without it email targets fail with `no_resend_key`. Only the send step and Send test read it, and nothing returns or logs it. */
   RESEND_API_KEY?: string
-  /** Docker only: the `fetch` that sends notifications, which refuses private addresses. On Cloudflare it is absent and the global `fetch` is used. */
-  NOTIFY_FETCH?: typeof fetch
+  /** Docker only: the `fetch` that sends alerts, which refuses private addresses. On Cloudflare it is absent and the global `fetch` is used. */
+  ALERT_FETCH?: typeof fetch
 }
 
 declare global {

@@ -266,7 +266,7 @@ export const useMembers = (enabled: boolean): UseQueryResult<MembersResponse, Ap
 export const useInvites = (): UseQueryResult<InvitesResponse, ApiError> =>
   useQuery({ queryKey: keys.invites, queryFn: () => api<InvitesResponse>('/v1/dash/invites') })
 
-/** Settings → Notifications: every target, in the order they were added. Only an owner can read them. */
+/** Settings → Alerts: every target, in the order they were added. Only an owner can read them. */
 export const useTargets = (): UseQueryResult<AlertTargetsResponse, ApiError> =>
   useQuery({ queryKey: keys.targets, queryFn: () => api<AlertTargetsResponse>('/v1/dash/alert-targets') })
 

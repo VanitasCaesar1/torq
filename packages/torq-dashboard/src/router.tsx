@@ -1,5 +1,6 @@
 import {
   createRootRoute,
+  redirect,
   type AnyRoute,
   createRoute,
   createRouter,
@@ -140,6 +141,14 @@ const settingsRoute = createRoute({
   path: '/settings',
   component: lazyRouteComponent(() => import('@/routes/settings'), 'Settings'),
 })
+// Settings → Notifications is now Alerts: the old address leads to the new one.
+const settingsNotificationsRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/settings/notifications',
+  beforeLoad: () => {
+    throw redirect({ to: '/settings/alerts', replace: true })
+  },
+})
 const settingsSectionRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings/$section',
@@ -171,6 +180,7 @@ const routes: AnyRoute[] = [
     newAnnouncementRoute,
     announcementRoute,
     settingsRoute,
+    settingsNotificationsRoute,
     settingsSectionRoute,
   ]),
 ]

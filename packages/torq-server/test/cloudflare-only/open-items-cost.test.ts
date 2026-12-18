@@ -2,7 +2,7 @@
 // feedback reports is checked on Cloudflare only. The reads are the checks' items and notify statements, the Feedback
 // page's lists, and the releases page's alert read (migration 0020).
 import { beforeEach, describe, expect, it } from 'vitest'
-import { notifyStatements } from '../../src/checks/notify'
+import { notifyStatements } from '../../src/checks/alerts'
 import { ITEMS_SQL, runChecks } from '../../src/checks/run'
 import { CHANNEL_ALERTS_SQL } from '../../src/dash-reads'
 import { clearChecks, counting } from '../checks-helpers'

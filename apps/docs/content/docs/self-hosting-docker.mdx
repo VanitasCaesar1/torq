@@ -86,7 +86,7 @@ A later deploy also keeps any other line you added, such as `TORQ_LAUNCH_LIMIT`.
 
 The same address limits launches that carry error offsets to 20 a minute (an IPv6 address counts as its /64), in memory. Those launches still get their update check and their counts; only their error groups are dropped. Without `TORQ_TRUST_PROXY=1` behind a reverse proxy, every request has the proxy's address, so the limit becomes one limit of 20 a minute for the whole deployment.
 
-**Email notifications.** `torq console email` is for Cloudflare. On Docker, put the Resend key in `RESEND_API_KEY` in `.torq/docker/.env` (or in the host's copy), copy the folder and run `docker compose up -d`.
+**Email alerts.** `torq console email` is for Cloudflare. On Docker, put the Resend key in `RESEND_API_KEY` in `.torq/docker/.env` (or in the host's copy), copy the folder and run `docker compose up -d`.
 
 ## The image
 
@@ -135,5 +135,5 @@ A 1 MB bundle sent to 25,000 devices is about 25 GB per release per platform, an
 
 - There is one process, so the console does not report a separate device Worker (Settings → Deployment reads "Same process as the console"), and the `server_outdated` check does not run.
 - The rate limits are counted in memory and start again at zero when the container restarts. At most 50,000 addresses are counted at once; when a flood fills that and no window has expired, a new address is refused until one does.
-- Notifications to a webhook go through a guard that refuses private and internal addresses. See [Running under Bun](/docs/self-hosting-and-costs#running-under-bun).
+- Alerts to a webhook go through a guard that refuses private and internal addresses. See [Running under Bun](/docs/self-hosting-and-costs#running-under-bun).
 - `torq deploy` does not log in anywhere or change your host. You copy the folder and start it.

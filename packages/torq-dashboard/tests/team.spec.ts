@@ -414,7 +414,7 @@ test.describe('Rename on Settings → Deployment, with the API mocked', () => {
     await expect(page.locator('[data-slot="deployment-name"]')).toHaveText('Acme releases')
     await page.locator('[data-action="rename"]').click()
     await expect(layer(page).getByRole('heading', { name: 'Rename deployment' })).toBeVisible()
-    await expect(layer(page).getByText('Shown in the console and in notifications.')).toBeVisible()
+    await expect(layer(page).getByText('Shown in the console and in alerts.')).toBeVisible()
     await expect(layer(page).getByLabel('Name')).toHaveValue('Acme releases')
 
     // Empty is refused in the dialog, and no request leaves.

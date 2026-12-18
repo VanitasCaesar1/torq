@@ -4,7 +4,7 @@ import { PRUNE_LIMIT, pruneFeedback } from '../src/checks/prune'
 import { DAY, clearChecks, counting, run } from './checks-helpers'
 import { clearFeedback, count, png, screenshotKeys, setSetting } from './feedback-helpers'
 import { freshApp } from './helpers'
-import { outbox, sunk, target } from './notify-helpers'
+import { outbox, sunk, target } from './alerts-helpers'
 
 beforeEach(async () => {
   await clearChecks()

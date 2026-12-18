@@ -111,8 +111,8 @@ export const env = Object.assign(server.env, {
   TEST_MIGRATIONS: migrations,
   DB_UPGRADE: upgradeDb,
 }) as unknown as TestEnv
-// Notifications go through the global `fetch`, which is the recorder, so the webhook guard (tested in `test-bun/`) is out.
-delete env.NOTIFY_FETCH
+// Alerts go through the global `fetch`, which is the recorder, so the webhook guard (tested in `test-bun/`) is out.
+delete env.ALERT_FETCH
 
 const answered: Response[] = []
 

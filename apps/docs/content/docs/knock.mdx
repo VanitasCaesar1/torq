@@ -1,11 +1,11 @@
 ---
-title: Send notifications to Knock
+title: Send alerts to Knock
 description: "Forward Torq's alerts and feedback reports to Knock with a signed webhook target, so Knock's workflows and channels deliver them."
 ---
 
 [Knock](https://knock.app) is a notification service. You build a workflow in it, with steps for email, SMS, push, chat apps such as Slack or an in-app feed, and Knock sends the messages to the recipients you set up there. If your team already gets its product notifications from Knock, you can route Torq's alerts through it too.
 
-Torq has no Knock code. It uses the [webhook target](/docs/checks-and-notifications#webhooks) it already has: a signed JSON `POST` to a URL you choose. This page shows two ways to point that URL at Knock, and which one to pick.
+Torq has no Knock code. It uses the [webhook target](/docs/checks-and-alerts#webhooks) it already has: a signed JSON `POST` to a URL you choose. This page shows two ways to point that URL at Knock, and which one to pick.
 
 ## Pick a route
 
@@ -112,13 +112,13 @@ What the Worker sends Knock: `recipients` from your setting, and `data` holding 
 
 ### 2. Add the webhook target in Torq
 
-In the console, open **Settings → Notifications** and choose **Add target…**.
+In the console, open **Settings → Alerts** and choose **Add target…**.
 
 1. Pick **Webhook**, give it a name such as `knock`, and paste the Worker's address.
 2. Under **Sends**, leave **Alerts** on. Turn on **Feedback reports** if you want those in Knock too. Reminders are never sent.
 3. Choose **Add target**. The dialog shows the signing secret once, starting with `whsec_`. Copy it, then press **Done**. Torq keeps no copy.
 
-The same call is `POST /v1/dash/alert-targets` with `{ "kind": "webhook", "name": "knock", "url": "...", "severities": ["alert"] }`. See [Notifications](/docs/checks-and-notifications#notifications).
+The same call is `POST /v1/dash/alert-targets` with `{ "kind": "webhook", "name": "knock", "url": "...", "severities": ["alert"] }`. See [Alerts](/docs/checks-and-alerts#alerts).
 
 ### 3. Give the Worker the secret
 
@@ -171,13 +171,13 @@ With Route A, a template reads the webhook's fields as `data.<name>`. With Route
 | `firstAt`, `lastAt` | When the item was first seen and last updated. |
 | `detail` | The numbers behind the item, or `null`. For `failure_rate` it holds `failed`, `n`, `rate`, `lower` and `threshold`. |
 
-`detail` differs by kind. The message each kind sends to Slack shows which keys it has: see [What a message says](/docs/checks-and-notifications#what-a-message-says). A newer server may add a `label` to the item. Servers before 0.4.0 do not send one, so a template should not need it.
+`detail` differs by kind. The message each kind sends to Slack shows which keys it has: see [What a message says](/docs/checks-and-alerts#what-a-message-says). A newer server may add a `label` to the item. Servers before 0.4.0 do not send one, so a template should not need it.
 
 Send test uses `appId` `*`, `number` 0, `kind` `test`, the title "Test message" and `detail` `null`.
 
 ## Try it
 
-Press **Send test** on the target in **Settings → Notifications**. Torq sends a `torq.test` webhook, and the toast says "Test sent to knock." when the other side answers with a 2xx. A test creates no item and no audit row.
+Press **Send test** on the target in **Settings → Alerts**. Torq sends a `torq.test` webhook, and the toast says "Test sent to knock." when the other side answers with a 2xx. A test creates no item and no audit row.
 
 - **Route A.** Knock starts the workflow for your recipients, and you should see the message on the channel. The Worker answers 401 for a wrong secret, 500 if `TORQ_WEBHOOK_SECRET` is missing, and 502 when Knock refuses the call. Torq shows these as `answered 401`, `answered 500` and `answered 502`. Check the Worker's logs and the workflow's run in Knock.
 - **Route B.** Look for the event in the source's logs, and the action's result in its action log.
@@ -186,7 +186,7 @@ Then open an alert in the console if you have one, or wait for the next real one
 
 ## Limits
 
-- **Retries.** Torq tries a failed message again on later runs, at least 15, 30, 60 and 120 minutes after the first try, then gives up. After 4 failures the target shows `last_error`. See [Delivery and retries](/docs/checks-and-notifications#delivery-and-retries). Route A answers 2xx only once Knock has accepted the trigger, so a Knock outage becomes a Torq retry.
+- **Retries.** Torq tries a failed message again on later runs, at least 15, 30, 60 and 120 minutes after the first try, then gives up. After 4 failures the target shows `last_error`. See [Delivery and retries](/docs/checks-and-alerts#delivery-and-retries). Route A answers 2xx only once Knock has accepted the trigger, so a Knock outage becomes a Torq retry.
 - **No delivery reports.** A 2xx answer from the Worker or from Knock means the trigger or the event was accepted. Torq never learns whether Knock then sent the message, or whether anyone received it. Knock's own message logs show that.
 - **A late answer can double a message.** Torq waits 5 seconds. If Knock accepted the trigger but the answer came late, Torq counts a failure and sends it again, and Route A has no idempotency key to stop a second run.
 - **Keys.** The Worker holds your Knock secret key. It can run any request in that Knock environment, so keep it a Worker secret, never a `vars` entry, and rotate it from Knock's API keys page if it leaks.

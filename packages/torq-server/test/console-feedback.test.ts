@@ -16,7 +16,7 @@ import {
   setFeedback,
 } from './feedback-helpers'
 import { freshApp } from './helpers'
-import { outbox, sunk, target } from './notify-helpers'
+import { outbox, sunk, target } from './alerts-helpers'
 import { seedToken } from './token-helpers'
 
 beforeEach(async () => {
@@ -672,7 +672,7 @@ describe('GET /v1/dash/feedback/:appId/:number/export', () => {
   })
 })
 
-describe('reports in notifications', () => {
+describe('reports in alerts', () => {
   it('sends a report once to the targets that take reports, with its title and a link to it', async () => {
     await env.DB.prepare(
       "INSERT OR REPLACE INTO settings (key, value) VALUES ('console_url', 'https://console.test')",

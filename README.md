@@ -177,7 +177,7 @@ on it.
 ## Documentation
 
 - [Website and docs](https://vanitascaesar1.github.io/torq/): getting started, client setup, publishing, framework
-  pin, rollouts and rollbacks, insights, the console, checks and notifications, feedback, self-hosting and costs,
+  pin, rollouts and rollbacks, insights, the console, checks and alerts, feedback, self-hosting and costs,
   self-hosting on Docker, how it works, CLI reference and limitations. Also as
   [llms.txt](https://vanitascaesar1.github.io/torq/llms.txt) for coding agents.
 - [docs/designs/torq.md](docs/designs/torq.md): the design, with the verification plan.

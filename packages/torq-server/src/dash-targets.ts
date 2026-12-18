@@ -1,4 +1,4 @@
-// The notification targets' routes (dashboard.md, "Console API"): list, add, switch on or off and re-scope, delete,
+// The alert targets' routes (dashboard.md, "Console API"): list, add, switch on or off and re-scope, delete,
 // Send test, and Send again. They need an owner's browser session. URLs and secrets are write-only: no route returns them.
 import {
   TARGET_SEVERITIES,
@@ -10,16 +10,16 @@ import {
   type ResendAlertTargetResponse,
   type TargetSeverity,
 } from 'torq-protocol'
-import { deploymentName, TAKES } from './checks/notify'
+import { deploymentName, TAKES } from './checks/alerts'
 import { requestNow } from './clock'
 import type { DashContext } from './dash'
 import { readObject } from './dash-team'
 import { randomToken } from './encoding'
 import { HttpError, json } from './http'
-import { deliver } from './notify/deliver'
-import { MAX_ADDRESSES, parseAddresses } from './notify/email'
-import { testNotice } from './notify/message'
-import { checkTargetUrl } from './notify/url'
+import { deliver } from './alerts/deliver'
+import { MAX_ADDRESSES, parseAddresses } from './alerts/email'
+import { testNotice } from './alerts/message'
+import { checkTargetUrl } from './alerts/url'
 import { actorOf } from './permissions'
 
 const MAX_NAME_LENGTH = 60
@@ -339,7 +339,7 @@ export async function testTarget({ env, request, url }: DashContext, match: RegE
   const consoleUrl = stored.get('console_url') ?? url.origin
   const now = requestNow(env, request)
   const notice = testNotice(deploymentName(stored.get('name') ?? null, consoleUrl), consoleUrl, now)
-  const delivery = await deliver(target, notice, env.NOTIFY_FETCH ?? fetch, now, {
+  const delivery = await deliver(target, notice, env.ALERT_FETCH ?? fetch, now, {
     apiKey: env.RESEND_API_KEY,
     from: stored.get('email_from') ?? null,
   })

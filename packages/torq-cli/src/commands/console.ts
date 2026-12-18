@@ -93,7 +93,7 @@ async function storeResendKey(ctx: Context, deps: ConsoleDeps): Promise<void> {
     throw new CliError(`secret put RESEND_API_KEY failed:\n${text}`)
   }
   ctx.out('Stored RESEND_API_KEY on the console Worker. It is not shown again.')
-  ctx.out('Next, set the From address (one you verified in Resend) under Settings → Notifications in the console.')
+  ctx.out('Next, set the From address (one you verified in Resend) under Settings → Alerts in the console.')
 }
 
 export async function runConsole(ctx: Context, parsed: ParsedCommand, deps: ConsoleDeps): Promise<void> {

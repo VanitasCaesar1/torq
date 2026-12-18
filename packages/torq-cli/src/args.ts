@@ -377,7 +377,7 @@ export const COMMANDS = {
       },
       email: {
         usage: 'torq console email < key-file',
-        summary: 'Store the Resend API key that email notifications are sent with',
+        summary: 'Store the Resend API key that email alerts are sent with',
         options: {},
         positionals: 0,
         notes: [

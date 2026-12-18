@@ -200,7 +200,7 @@ A binary built with signed answers checks every launch answer against a key your
 
 The console lists these on a release's page under **Rejected answers**, apart from the failure reasons, and with their own shares: a failure share is out of launches that applied an update, and this one is out of the rejections. They are not failures, so they never count in the failure rate. `torq insights --json` includes the `answer_rejected` rows in its raw rows.
 
-A few rejections can come from one network, such as a proxy that rewrites responses. A burst across many devices points at the server: look for a [`server_keys`](/docs/checks-and-notifications#the-checks) alert.
+A few rejections can come from one network, such as a proxy that rewrites responses. A burst across many devices points at the server: look for a [`server_keys`](/docs/checks-and-alerts#the-checks) alert.
 
 ## What Torq stores
 

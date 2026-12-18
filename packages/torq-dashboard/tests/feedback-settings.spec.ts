@@ -391,7 +391,7 @@ test.describe('against the real server', () => {
     await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText([
       'Projects',
       'Members',
-      'Notifications',
+      'Alerts',
       'Checks',
       'Feedback',
       'Passkeys',

@@ -47,7 +47,7 @@ Settings come from the environment, and the process lists every problem it finds
 
 **Client addresses.** The server sets `cf-connecting-ip` itself and throws away any the client sent. By default it uses the address of the connection, and ignores `X-Forwarded-For`. With `TORQ_TRUST_PROXY=1` it uses the last entry of `X-Forwarded-For`, the one the nearest proxy added. Turn that on only when a proxy you control is the only way in; otherwise a client can pick the address the rate limits count.
 
-**Notifications.** A Cloudflare Worker cannot reach a private network, but a container can reach its host, its neighbours and the cloud metadata service. So every notification goes through a guard: `https:` only, every address the host name resolves to must be public, the request goes to the address that was checked, and a redirect is never followed.
+**Alerts.** A Cloudflare Worker cannot reach a private network, but a container can reach its host, its neighbours and the cloud metadata service. So every alert goes through a guard: `https:` only, every address the host name resolves to must be public, the request goes to the address that was checked, and a redirect is never followed.
 
 Under Bun there is no separate device Worker, so the console reports no `deviceWorker` in its status, and its `deployment.target` is `docker`.
 

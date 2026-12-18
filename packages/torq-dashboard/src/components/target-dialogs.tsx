@@ -11,14 +11,7 @@ import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
-import {
-  MAX_TARGET_NAME,
-  cleanName,
-  isHttpsLink,
-  parseAddresses,
-  sameSends,
-  useTargetWrites,
-} from '@/lib/notifications'
+import { MAX_TARGET_NAME, cleanName, isHttpsLink, parseAddresses, sameSends, useTargetWrites } from '@/lib/alerts'
 import { useIsPhone } from '@/lib/platform'
 import { reason } from '@/lib/reason'
 import { toast } from '@/lib/toast'
@@ -65,7 +58,7 @@ function SendsPicker({
   return (
     <div role="group" aria-labelledby={`${id}-label`} aria-describedby={error ? `${id}-error` : undefined}>
       <p id={`${id}-label`} className="t-label mb-1.5">
-        {copy.notifications.form.sends}
+        {copy.alerts.form.sends}
       </p>
       <div className="flex flex-col gap-2">
         {(['alert', 'report'] as const).map((kind) => (
@@ -77,7 +70,7 @@ function SendsPicker({
               data-sends={kind}
               onCheckedChange={(next) => onChange({ ...value, [kind]: next === true })}
             />
-            {copy.notifications.sends[kind]}
+            {copy.alerts.sends[kind]}
           </label>
         ))}
       </div>
@@ -102,7 +95,7 @@ function SendsPicker({
 export function AddTargetDialog(props: TargetLayerProps) {
   const writes = useTargetWrites()
   const phone = useIsPhone()
-  const words = copy.notifications.form
+  const words = copy.alerts.form
   const [kind, setKind] = useState<AlertTargetKind>('slack')
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -179,28 +172,28 @@ export function AddTargetDialog(props: TargetLayerProps) {
   }
 
   if (created) {
-    const parts = copy.notifications.added.line
+    const parts = copy.alerts.added.line
     return (
       <ActionLayer
         open={props.open}
         onOpenChange={(open) => !open && props.onClose()}
-        title={copy.notifications.added.title}
+        title={copy.alerts.added.title}
         kind="dialog"
         hold
         hideCancel
         busy={false}
         described={false}
         confirm={{
-          label: copy.notifications.added.done,
-          busyLabel: copy.notifications.added.done,
+          label: copy.alerts.added.done,
+          busyLabel: copy.alerts.added.done,
           onClick: () => armed.current && props.onClose(),
         }}
         onCloseAutoFocus={props.onCloseAutoFocus}
       >
         <CopyField
           value={created.secret}
-          label={copy.notifications.added.field}
-          copyLabel={copy.notifications.added.copy}
+          label={copy.alerts.added.field}
+          copyLabel={copy.alerts.added.copy}
           slot="target-secret"
         />
         <p className="t-secondary mt-3">
@@ -242,7 +235,7 @@ export function AddTargetDialog(props: TargetLayerProps) {
         >
           {KINDS.map((k) => (
             <ToggleGroupItem key={k} value={k} disabled={busy} className="h-7 flex-1 coarse:h-10 coarse:text-[13px]">
-              {copy.notifications.kinds[k]}
+              {copy.alerts.kinds[k]}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -346,7 +339,7 @@ export function AddTargetDialog(props: TargetLayerProps) {
  */
 export function SendsDialog({ target, ...props }: TargetLayerProps & { target: AlertTarget }) {
   const writes = useTargetWrites()
-  const words = copy.notifications.change
+  const words = copy.alerts.change
   const [sends, setSends] = useState<Sends>(fromSeverities(target.severities))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -357,7 +350,7 @@ export function SendsDialog({ target, ...props }: TargetLayerProps & { target: A
   const save = async () => {
     if (sent.current) return
     const severities = toSeverities(sends)
-    if (severities.length === 0) return setError(copy.notifications.form.sendsError)
+    if (severities.length === 0) return setError(copy.alerts.form.sendsError)
     sent.current = true
     setBusy(true)
     setFailure(null)
@@ -367,7 +360,7 @@ export function SendsDialog({ target, ...props }: TargetLayerProps & { target: A
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) {
         writes.reload()
-        toast.error(copy.notifications.gone)
+        toast.error(copy.alerts.gone)
         props.onClose()
         return
       }
@@ -403,7 +396,7 @@ export function SendsDialog({ target, ...props }: TargetLayerProps & { target: A
         onChange={(next) => {
           setSends(next)
           setFailure(null)
-          setError(toSeverities(next).length > 0 ? null : copy.notifications.form.sendsError)
+          setError(toSeverities(next).length > 0 ? null : copy.alerts.form.sendsError)
         }}
       />
     </ActionLayer>

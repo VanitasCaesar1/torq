@@ -141,9 +141,9 @@ describe('chart events', () => {
     test('added and deleted', () => {
       expect(changed({ change: 'added', kind: 'slack', name: '#releases' })).toBe('Added the target #releases')
       expect(changed({ change: 'deleted', kind: 'slack', name: '#releases' })).toBe('Deleted the target #releases')
-      expect(changed({ change: 'added', kind: 'email' })).toBe('Added a notification target')
-      expect(changed({ change: 'deleted', kind: 'email' })).toBe('Deleted a notification target')
-      expect(sentence(entry('alert_target.changed'))).toBe('Changed a notification target')
+      expect(changed({ change: 'added', kind: 'email' })).toBe('Added an alert target')
+      expect(changed({ change: 'deleted', kind: 'email' })).toBe('Deleted an alert target')
+      expect(sentence(entry('alert_target.changed'))).toBe('Changed an alert target')
     })
 
     test('switched on or off, and what it sends', () => {
@@ -153,10 +153,10 @@ describe('chart events', () => {
       expect(updated({ name: '#releases', enabled: false, severities: ['report'] })).toBe(
         'Turned off the target #releases and changed what it sends',
       )
-      expect(updated({ enabled: false })).toBe('Turned off a notification target')
-      expect(updated({ severities: ['alert'] })).toBe('Changed what a notification target sends')
-      expect(updated({ name: '#releases' })).toBe('Changed a notification target')
-      expect(sentence(entry('alert_target.updated'))).toBe('Changed a notification target')
+      expect(updated({ enabled: false })).toBe('Turned off an alert target')
+      expect(updated({ severities: ['alert'] })).toBe('Changed what an alert target sends')
+      expect(updated({ name: '#releases' })).toBe('Changed an alert target')
+      expect(sentence(entry('alert_target.updated'))).toBe('Changed an alert target')
     })
   })
 
@@ -165,7 +165,7 @@ describe('chart events', () => {
     expect(resent({ name: '#releases', count: 3 })).toBe('Sent 3 messages to #releases again')
     expect(resent({ name: '#releases', count: 1 })).toBe('Sent 1 message to #releases again')
     expect(resent({ name: '#releases', count: 50 })).toBe('Sent 50 messages to #releases again')
-    expect(resent({ count: 2 })).toBe('Sent 2 messages to a notification target again')
+    expect(resent({ count: 2 })).toBe('Sent 2 messages to an alert target again')
     expect(resent({ name: '#releases' })).toBe('Sent messages again')
     expect(resent()).toBe('Sent messages again')
   })

@@ -5,7 +5,7 @@ import { RAMPS_SQL, evaluateRamps, rampStatements, rampsBinds, type RampReadRow 
 import { previousRelease, rollBack, type ReleaseRow } from '../src/releases'
 import { auditRows, clearChecks, counts, itemOf, release, run, type SeedRelease } from './checks-helpers'
 import { FRAMEWORK, daysAgo, freshApp, patchRelease } from './helpers'
-import { target } from './notify-helpers'
+import { target } from './alerts-helpers'
 import {
   OTHER_FRAMEWORK,
   actionsOf,
