@@ -181,6 +181,8 @@ A launch counts as healthy when the root component has committed and no uncaught
 | `hash` | The downloaded bytes did not match the manifest, almost always a bad transfer. This covers the bundle and every file the release ships (an image or a font), each tried twice. The device skips the release for 24 hours, then can try again. |
 | `signature`, `bytecode`, `invalid`, `failed_before` | The update did not pass native verification. These are permanent for that device. |
 
+The server counts any other reason as `other`, and drops an event whose day is more than 90 days old or more than one day ahead of its own date.
+
 A burst of `signature` failures usually means the signing key is not in the binary's key list. Run [`torq doctor`](/docs/cli-reference#torq-doctor) and compare the signing keyId with the ones in your config blocks.
 
 The `hook_not_run` event is counted for the embedded bundle when the Android hook did not fire. It means a NitroUI change broke Torq's call-order assumption.

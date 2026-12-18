@@ -994,7 +994,12 @@ with a row it never writes `min_seq`, so the floor is the same whichever runs fi
     valid events, adding the group's count; with no group the batch is not sent.
     The check is one read, `SELECT id FROM releases WHERE app_id = ? AND id IN (...)`,
     sent with the reads of step 2 and skipped when no event names a release. Events whose `updateId` is neither
-    `embedded` nor a release of this app are dropped. The response carries
+    `embedded` nor a release of this app are dropped. Events whose `day` is before
+    today (UTC) minus 90 days, the longest window the console reads, or after tomorrow (clock skew) are dropped too,
+    so one request cannot write rows on any day from 0000 to 9999. A `reason` that is not one a device sends
+    (`FAILURE_REASONS`, `ANSWER_REJECTED_REASONS`, `assets:resolver`; frames are folded as before) is stored as
+    `other`, so a stranger cannot multiply rows by inventing reasons. Embedded events are not checked against a
+    release: a binary can launch before its first release, so their rows still exist for an app with none. The response carries
     `eventsDropped` when any event was dropped. When the request carries
     `statementSeq` and the device will reject the answer (the app has no
     statement, the server does not hold the key it names, or the statement's

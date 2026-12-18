@@ -1,5 +1,7 @@
 import {
+  ANSWER_REJECTED_REASONS,
   ERROR_CODES,
+  FAILURE_REASONS,
   SLUG,
   ValidationError,
   experimentDraw,
@@ -208,7 +210,19 @@ async function readKnownReleaseIds(env: Pick<Env, 'DB'>, req: LaunchRequest): Pr
 }
 
 /**
- * Sums events per (release, day, event, reason), dropping updates that are not this app's (`known`). An error whose
+ * An event's day must be within this many days before the server's UTC today, and at most one day after it (clock skew).
+ * The console reads at most 90 days (`GET /v1/admin/insights`, docs/designs/torq.md), so an older row is never shown,
+ * and a device queues at most 200 events with no age limit. Without a window, one request could write 40 rows on any
+ * day from 0000 to 9999.
+ */
+const EVENT_DAYS_BACK = 90
+
+/** The reasons an honest device sends (`FAILURE_REASONS`, `ANSWER_REJECTED_REASONS`, the asset check's). Others count as `other`. */
+const KNOWN_REASONS = new Set<string>([...FAILURE_REASONS, ...ANSWER_REJECTED_REASONS, 'assets:resolver'])
+
+/**
+ * Sums events per (release, day, event, reason), dropping updates that are not this app's (`known`) and days outside the
+ * window above. A reason that no device sends is counted as `other`, so a stranger cannot multiply rows. An error whose
  * reason carries frames (`js_error@3217.3301`) is counted in `stats` as a plain `js_error` event, as before frames
  * existed, and, unless it is the embedded bundle's, goes on `errors` for the group write.
  */
@@ -220,7 +234,14 @@ function groupEvents(
   const groups = new Map<string, [string, string, string, string, number]>()
   const errors: ErrorReport[] = []
   let dropped = 0
+  const now = Date.now()
+  const first = new Date(now - EVENT_DAYS_BACK * 864e5).toISOString().slice(0, 10)
+  const last = new Date(now + 864e5).toISOString().slice(0, 10)
   for (const event of req.events) {
+    if (event.day < first || event.day > last) {
+      dropped += 1
+      continue
+    }
     const releaseId = event.updateId === 'embedded' ? embeddedReleaseId(req) : event.updateId
     if (event.updateId !== 'embedded' && !known.has(event.updateId)) {
       dropped += 1
@@ -232,6 +253,7 @@ function groupEvents(
       if (releaseId === event.updateId) errors.push([releaseId, reason, failed])
       reason = failed ? 'js_error' : ''
     }
+    if (reason && !KNOWN_REASONS.has(reason)) reason = 'other'
     const key = JSON.stringify([releaseId, event.day, event.type, reason])
     const group = groups.get(key)
     if (group) group[4] += 1

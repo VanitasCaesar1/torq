@@ -114,7 +114,7 @@ The console Worker does the work of an upload: it parses and hashes a list of at
 
 ## Public endpoints
 
-Anyone can call `/v1/launch`. Events are aggregated and only accepted for real releases of your app, but a flood of requests can use up the daily limit and pause update checks until 00:00 UTC. Devices keep working. The device Worker refuses a launch body over 256 KiB (a real one is a few KB) before it reads it all, and the feedback endpoint refuses one over 1.6 MB the same way. Cloudflare's Workers rate-limiting binding can restrict the rest, and counts an IPv6 address as its /64.
+Anyone can call `/v1/launch`. Events are aggregated. Events for a release are only accepted for real releases of your app, and an event's day must be within 90 days before today (UTC) and at most one day after it; a reason no device sends is counted as `other`. Events for the embedded bundle are accepted for any app id, so a stranger can still add rows for a made-up app, at most 40 a request. A flood of requests can use up the daily limit and pause update checks until 00:00 UTC. Devices keep working. The device Worker refuses a launch body over 256 KiB (a real one is a few KB) before it reads it all, and the feedback endpoint refuses one over 1.6 MB the same way. Cloudflare's Workers rate-limiting binding can restrict the rest, and counts an IPv6 address as its /64.
 
 ## Signing keys, backup and rotation
 
