@@ -4,6 +4,7 @@ import { realRnBuildDeps, type RnBuildDeps } from './bundle/rn/build'
 import { runAnnounce } from './commands/announce'
 import { runBinaries } from './commands/binaries'
 import { runChecks } from './commands/checks'
+import { runCredentials } from './commands/credentials'
 import { runExperiment } from './commands/experiment'
 import { runFeedback } from './commands/feedback'
 import { runInbox } from './commands/inbox'
@@ -31,6 +32,7 @@ import { runSymbolicate } from './commands/symbolicate'
 import type { Context } from './context'
 import { realNumberDeps, type NumberDeps } from './ship/numbers'
 import { printable } from './printable'
+import { createMasker } from './ship/redact'
 import { CliError } from './errors'
 
 declare const __TORQ_CLI_VERSION__: string | undefined
@@ -58,11 +60,15 @@ export const realCliDeps: CliDeps = {
 
 /** Runs one command. Returns the process exit code. */
 export async function runCli(argv: string[], context: Context, deps: CliDeps = realCliDeps): Promise<number> {
-  // Every line a command prints may carry text a device or the server sent, so it is cleaned in one place.
+  // Every line a command prints may carry text a device or the server sent, so it is cleaned in one place. The same
+  // place masks store secrets, which also covers the error line below. GitHub's `::add-mask::` lines go to standard
+  // error, which the runner reads too, so `--json` output and piped values stay clean.
+  const masker = createMasker(context.env, context.err)
   const ctx: Context = {
     ...context,
-    out: (line) => context.out(printable(line, true)),
-    err: (line) => context.err(printable(line, true)),
+    out: (line) => context.out(printable(masker.mask(line), true)),
+    err: (line) => context.err(printable(masker.mask(line), true)),
+    registerSecret: masker.add,
   }
   try {
     if (argv[0] === '--version' || argv[0] === '-v') {
@@ -133,6 +139,8 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         break
       case 'binaries':
         return await runBinaries(ctx, parsed, deps.build, deps.rnBuild, deps.numbers)
+      case 'credentials':
+        return await runCredentials(ctx, parsed)
       case 'announce':
         await runAnnounce(ctx, parsed)
         break

@@ -822,6 +822,58 @@ export const COMMANDS = {
       },
     },
   },
+  credentials: {
+    usage: 'torq credentials <import-asc-key|import-play-key|list|export|remove>',
+    summary: 'Store the keys that upload builds to the stores, on this machine',
+    hidden: true,
+    options: {},
+    positionals: 0,
+    notes: [
+      'Credentials stay in .torq/store/ on the machine that builds, and in CI in one environment variable per platform. Torq never sends them to the Torq server or prints them.',
+    ],
+    subcommands: {
+      'import-asc-key': {
+        usage: 'torq credentials import-asc-key --key-id <id> --issuer-id <id> --p8 <file>',
+        summary: 'Store the upload-only App Store Connect API key',
+        notes: [
+          '--key-id     the key id shown on the Keys page',
+          '--issuer-id  the issuer id shown above the keys',
+          '--p8         the AuthKey_<id>.p8 file you downloaded',
+          'Create the key in App Store Connect with the lowest role that can upload builds, not Admin.',
+        ],
+        options: { 'key-id': { type: 'string' }, 'issuer-id': { type: 'string' }, p8: { type: 'string' } },
+        positionals: 0,
+      },
+      'import-play-key': {
+        usage: 'torq credentials import-play-key --json-key <file>',
+        summary: 'Store the Google Play service account key',
+        notes: ['--json-key  the service account key file (JSON) from Google Cloud'],
+        options: { 'json-key': { type: 'string' } },
+        positionals: 0,
+      },
+      list: {
+        usage: 'torq credentials list [--json]',
+        summary: 'List the stored credentials: key ids, emails, fingerprints and expiry, never secrets',
+        options: { json: { type: 'boolean' } },
+        positionals: 0,
+      },
+      export: {
+        usage: 'torq credentials export --ci ios|android',
+        summary: 'Print the value for the CI secret TORQ_STORE_IOS or TORQ_STORE_ANDROID',
+        notes: [
+          'It writes only to a pipe or a file, never to a terminal: torq credentials export --ci ios | gh secret set TORQ_STORE_IOS',
+        ],
+        options: { ci: { type: 'string' } },
+        positionals: 0,
+      },
+      remove: {
+        usage: 'torq credentials remove <asc-key|play-key>',
+        summary: 'Delete one stored credential',
+        options: {},
+        positionals: 1,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>
 
 export type CommandName = keyof typeof COMMANDS
