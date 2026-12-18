@@ -117,8 +117,8 @@ export async function firstImportWarning(entry: string): Promise<string[]> {
   ]
 }
 
-/** The plugin names in the Expo config as `expo config` resolves it, or null when it cannot be read. */
-async function expoPlugins(root: string): Promise<string[] | null> {
+/** The Expo config as `expo config` resolves it, or null when it cannot be read. */
+export async function readExpoConfig(root: string): Promise<Record<string, unknown> | null> {
   let cli: string
   try {
     cli = expoCliPath(root)
@@ -134,12 +134,18 @@ async function expoPlugins(root: string): Promise<string[] | null> {
   const [stdout, exit] = await Promise.all([new Response(child.stdout).text(), child.exited])
   if (exit !== 0) return null
   try {
-    const config = JSON.parse(stdout.slice(stdout.indexOf('{'))) as { plugins?: unknown }
-    if (!Array.isArray(config.plugins)) return []
-    return config.plugins.map((plugin) => (Array.isArray(plugin) ? String(plugin[0]) : String(plugin)))
+    return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Record<string, unknown>
   } catch {
     return null
   }
+}
+
+/** The plugin names in the Expo config as `expo config` resolves it, or null when it cannot be read. */
+async function expoPlugins(root: string): Promise<string[] | null> {
+  const config = await readExpoConfig(root)
+  if (config === null) return null
+  if (!Array.isArray(config.plugins)) return []
+  return config.plugins.map((plugin) => (Array.isArray(plugin) ? String(plugin[0]) : String(plugin)))
 }
 
 /**

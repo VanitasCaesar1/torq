@@ -1,8 +1,16 @@
 import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { hermesSourceHash, sha256Hex, type Framework, type Platform, type RegisterBinaryRequest } from 'torq-protocol'
-import { BinariesApi } from '../api'
-import { stringOption, type ParsedCommand } from '../args'
+import {
+  MAX_BUILD_NUMBER_FLOOR,
+  hermesSourceHash,
+  sha256Hex,
+  type Framework,
+  type Platform,
+  type RegisterBinaryRequest,
+  type RegisterBinaryResponse,
+} from 'torq-protocol'
+import { BinariesApi, ShipApi } from '../api'
+import { intOption, platformOption, stringOption, type ParsedCommand } from '../args'
 import { readArtifact, type ArtifactInfo } from '../artifact/read'
 import { diffSources, type Source } from 'torq-rn-fingerprint'
 import { buildBundle, type BuildDeps } from '../bundle/build'
@@ -13,7 +21,8 @@ import { detectFramework, findAppRoot, readAppJson, readCredential, readTorqConf
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
-import { requireRegisterServer } from '../health'
+import { requireRegisterServer, requireShipServer } from '../health'
+import { projectBuildNumber, realNumberDeps, takeBuildNumber, type NumberDeps } from '../ship/numbers'
 import { consoleUrl } from './console'
 
 /** With `banner: false` the release id is not in the output, so any value does. */
@@ -23,7 +32,7 @@ const OUTSIDE_GIT =
   'this checkout is not in a git repository with a commit, so no commit is recorded and the ancestry check cannot protect this build'
 
 /** What `register` read and proved. */
-interface Proof {
+export interface Proof {
   info: ArtifactInfo
   framework: Framework
   frameworkId: string
@@ -217,7 +226,7 @@ async function proveRn(
 }
 
 /** The `binary` object of the JSON output. */
-interface BinaryReport {
+export interface BinaryReport {
   platform: Platform
   binaryVersion: string
   appId: string
@@ -258,6 +267,34 @@ function describeBinary(info: ArtifactInfo, binary: BinaryReport, proved: string
     `  bytecode: Hermes ${binary.bytecodeVersion}, ${info.bundle.byteLength.toLocaleString('en-US')} bytes, sha256 ${short(binary.bundleSha256)}`,
     `  commit: ${commit}`,
   ]
+}
+
+/**
+ * Sends the registration of a proved build to the console, once the server is known to be new enough, and returns the
+ * console's address with its answer. `root` is the checkout's.
+ */
+export async function registerArtifact(
+  ctx: Context,
+  root: string,
+  binary: BinaryReport,
+): Promise<{ url: string; answer: RegisterBinaryResponse }> {
+  const { url } = await consoleUrl(ctx)
+  const token = await readCredential(root, ctx)
+  await requireRegisterServer(ctx, url)
+  const request: RegisterBinaryRequest = {
+    appId: binary.appId,
+    platform: binary.platform,
+    frameworkId: binary.frameworkId,
+    binaryVersion: binary.binaryVersion,
+    framework: binary.framework,
+    engine: binary.engine,
+    bytecodeVersion: binary.bytecodeVersion,
+    bundleSha256: binary.bundleSha256,
+    signedAnswers: binary.signedAnswers,
+    channel: binary.channel,
+    commit: binary.commit,
+  }
+  return { url, answer: await new BinariesApi(url, token, ctx.fetch).register(request) }
 }
 
 /** `torq binaries register <artifact> [--dry-run] [--json]`. Returns the exit code. */
@@ -335,23 +372,7 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
       result = 'checked'
       if (!json) ctx.out('checked only (--dry-run): nothing was sent')
     } else {
-      const { url } = await consoleUrl(ctx)
-      const token = await readCredential(root, ctx)
-      await requireRegisterServer(ctx, url)
-      const request: RegisterBinaryRequest = {
-        appId: binary.appId,
-        platform: binary.platform,
-        frameworkId: binary.frameworkId,
-        binaryVersion: binary.binaryVersion,
-        framework: binary.framework,
-        engine: binary.engine,
-        bytecodeVersion: binary.bytecodeVersion,
-        bundleSha256: binary.bundleSha256,
-        signedAnswers: binary.signedAnswers,
-        channel: binary.channel,
-        commit: binary.commit,
-      }
-      const answer = await new BinariesApi(url, token, ctx.fetch).register(request)
+      const { url, answer } = await registerArtifact(ctx, root, binary)
       binary.minSeq = answer.minSeq
       floorSet = answer.floorSet ?? null
       floorAt = answer.floorAt ?? null
@@ -444,18 +465,38 @@ async function unregister(ctx: Context, parsed: ParsedCommand): Promise<number> 
   return 0
 }
 
-/** `torq binaries register | unregister`. Returns the exit code. */
+/** `torq binaries next-number --platform ios|android [--floor <n>] [--json]`: prints the number it took. */
+async function nextNumber(ctx: Context, parsed: ParsedCommand, numberDeps: NumberDeps): Promise<number> {
+  const platform = platformOption(parsed.values.platform, 'all')
+  if (platform !== 'ios' && platform !== 'android') throw new CliError('--platform must be ios or android')
+  const given = intOption(parsed.values.floor, 'floor', 0, MAX_BUILD_NUMBER_FLOOR)
+
+  const { root, url } = await consoleUrl(ctx)
+  const config = await readTorqConfig(root)
+  const token = await readCredential(root, ctx)
+  await requireShipServer(ctx, url)
+  const { framework } = detectFramework(root)
+  const floor = Math.max(given ?? 0, await projectBuildNumber(root, framework, platform, numberDeps))
+  const buildNumber = await takeBuildNumber(new ShipApi(url, token, ctx.fetch), config.appId, platform, floor)
+  ctx.out(parsed.values.json === true ? JSON.stringify({ buildNumber, floor }) : String(buildNumber))
+  return 0
+}
+
+/** `torq binaries register | unregister | next-number`. Returns the exit code. */
 export async function runBinaries(
   ctx: Context,
   parsed: ParsedCommand,
   deps: BuildDeps,
   rnDeps: RnBuildDeps = realRnBuildDeps,
+  numberDeps: NumberDeps = realNumberDeps,
 ): Promise<number> {
   switch (parsed.subcommand) {
     case 'register':
       return register(ctx, parsed, deps, rnDeps)
     case 'unregister':
       return unregister(ctx, parsed)
+    case 'next-number':
+      return nextNumber(ctx, parsed, numberDeps)
     default:
       throw new CliError('expected a subcommand. Usage: torq binaries <register|unregister>')
   }

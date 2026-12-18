@@ -5,6 +5,13 @@ import type {
   AnnouncementsResponse,
   ApiError,
   BinariesResponse,
+  BuildNumberRequest,
+  BuildNumberResponse,
+  CreateStoreUploadRequest,
+  CreateStoreUploadResponse,
+  StoreUpload,
+  StoreUploadsResponse,
+  UpdateStoreUploadRequest,
   ChecksDryRunResponse,
   CreateAnnouncementRequest,
   CreateReleaseResponse,
@@ -635,6 +642,51 @@ export class BinariesApi {
       if (error instanceof CliError) throw new ConsoleUnreadableError(this.console, error.message)
       throw error
     }
+  }
+}
+
+/** The Ship routes, on the same console: build numbers, and the records of uploads to a store. */
+export class ShipApi {
+  constructor(
+    private readonly console: string,
+    private readonly token: string,
+    private readonly doFetch: typeof fetch,
+  ) {}
+
+  private call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return callServer<T>(this.console, this.token, this.doFetch, path, init)
+  }
+
+  private json(method: string, body: unknown): RequestInit {
+    return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+  }
+
+  readonly buildNumbers = {
+    /** `POST /v1/dash/build-numbers`: the next number, one above the floor and everything the server knows. */
+    take: (request: BuildNumberRequest): Promise<BuildNumberResponse> =>
+      this.call<BuildNumberResponse>('/v1/dash/build-numbers', this.json('POST', request)),
+  }
+
+  readonly storeUploads = {
+    /** `POST /v1/dash/store-uploads`. */
+    create: (request: CreateStoreUploadRequest): Promise<CreateStoreUploadResponse> =>
+      this.call<CreateStoreUploadResponse>('/v1/dash/store-uploads', this.json('POST', request)),
+    /** `PATCH /v1/dash/store-uploads/<id>`. */
+    update: (id: string, request: UpdateStoreUploadRequest): Promise<StoreUpload> =>
+      this.call<StoreUpload>(`/v1/dash/store-uploads/${encodeURIComponent(id)}`, this.json('PATCH', request)),
+    /** `GET /v1/dash/store-uploads`: every page of the app's uploads, newest first, by following `nextBefore`. */
+    list: async (appId: string, platform?: Platform): Promise<StoreUpload[]> => {
+      const uploads: StoreUpload[] = []
+      for (let before: number | undefined; ;) {
+        const params = new URLSearchParams({ appId, limit: '100' })
+        if (platform !== undefined) params.set('platform', platform)
+        if (before !== undefined) params.set('before', String(before))
+        const page = await this.call<StoreUploadsResponse>(`/v1/dash/store-uploads?${params}`)
+        uploads.push(...page.uploads)
+        if (typeof page.nextBefore !== 'number') return uploads
+        before = page.nextBefore
+      }
+    },
   }
 }
 
