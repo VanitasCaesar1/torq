@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": 400,
+    "message": "Version code 45 has already been used.",
+    "errors": [{ "message": "Version code 45 has already been used.", "domain": "global", "reason": "badRequest" }],
+    "status": "INVALID_ARGUMENT"
+  }
+}

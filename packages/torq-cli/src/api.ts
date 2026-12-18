@@ -624,8 +624,10 @@ export class BinariesApi {
    * registered build, its `bytecodeVersion`, which the grouped read leaves out. Errors are `binaryFrameworks`'s. Null
    * means the console answered without `binaries`.
    */
-  async binaryRows(appId: string, platform: Platform): Promise<DashBinary[] | null> {
+  async binaryRows(appId: string, platform: Platform, channel?: string): Promise<DashBinary[] | null> {
     const params = new URLSearchParams({ appId, platform })
+    // With a channel, a build registered for it answers with that channel instead of its first registration's.
+    if (channel !== undefined) params.set('channel', channel)
     const body = await this.read<Partial<DashBinariesResponse>>(`/v1/dash/binaries?${params}`)
     return Array.isArray(body?.binaries) ? body.binaries : null
   }

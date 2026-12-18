@@ -18,5 +18,6 @@ Nothing is taken from `@expo/build-tools`, which is BUSL licensed.
 | --- | --- | --- |
 | `src/ship/redact.ts` | ShipDeck `src/core/credentials/jwt.ts` (`redact`) | Adapted: masks to `***`, collects values as they are read, announces `::add-mask::` in GitHub Actions |
 | `packages/torq-protocol/src/jwt.ts` | ShipDeck `src/core/credentials/jwt.ts` (`signJwt`), and Torq's own `torq-server/src/notifications/provider.ts`, `apns.ts` and `fcm.ts` | Adapted: the same WebCrypto signing, without Node's `Buffer` so it runs in Workers |
+| `src/ship/stores/play.ts` | ShipDeck `src/core/submit/play.ts` (`uploadToPlay`), and Google's public Android Publisher API v3 documentation (edits, bundles, tracks) | Adapted: an injected `fetch`, retries on 429 and 5xx, `bundles.list` and `canRelease`, the internal track only, the draft retry, one new edit on a 409, and errors that name the endpoint and never a token. eas-cli's Play code is in `@expo/build-tools` (BUSL) and was not read |
 
-eas-cli is the reference for the store layout and the credential kinds. No file here is taken from it yet.
+eas-cli is the reference for the store layout and the credential kinds. No file here is taken from it.

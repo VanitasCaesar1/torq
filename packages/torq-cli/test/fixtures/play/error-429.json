@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": 429,
+    "message": "Quota exceeded for quota metric.",
+    "errors": [{ "message": "Quota exceeded for quota metric.", "domain": "global", "reason": "rateLimitExceeded" }],
+    "status": "RESOURCE_EXHAUSTED"
+  }
+}
