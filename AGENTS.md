@@ -75,6 +75,10 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   the commit of a registered build on that framework id and channel that no device has launched yet, and the bytes of
   a stopped release that devices failed (a device remembers a failure by release id).
 - Signing keys and the admin token live in `.torq/`, which git ignores. Never commit, print or log them.
+- Store credentials stay on the machine that builds (docs/designs/ship.md): no Torq command sends one to the Torq
+  server, prints it, logs it or puts it in `--json` output, and child processes Torq starts run without Torq's own
+  secrets in their environment. The one exception is `torq credentials export --ci`, which writes only to a pipe or
+  a file, never to a terminal.
 
 ## Conventions
 

@@ -160,7 +160,8 @@ candidate is the framework id. This design records only ids it proves.
 *   **A build-phase hook that posts to the server.** It would put a credential on every build machine. Registration runs
     as a CI step after the build, with the same token `publish` uses.
 *   **`torq binaries register --compare`** (why two framework ids differ, like `eas fingerprint:compare`). Later.
-*   **Building, signing or submitting store builds.** Torq reads artifacts; it does not make them.
+*   **Building, signing or submitting store builds** in this design. [ship.md](ship.md) adds them and calls this
+    design's registration for every build it makes.
 *   **Uploading the artifact.** Only the facts read from it reach the server.
 *   **Offering a build releases published before Torq knew of it.** A release published before registration (or,
     without registration, before the first launch) stays at or below the floor, as today.
