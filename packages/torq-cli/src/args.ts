@@ -626,7 +626,7 @@ export const COMMANDS = {
     },
   },
   notify: {
-    usage: 'torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules|log|erase|webhooks>',
+    usage: 'torq notify <setup|credentials|keys|installs|test|workflows|send|cancel|schedules|log|erase|webhooks>',
     summary:
       'Notifications: credentials, user keys, installs, workflows, sends, schedules, the log, erasure and webhooks (Docker servers; not released yet)',
     options: {},
@@ -636,6 +636,15 @@ export const COMMANDS = {
       'The commands use the server directly, so they need a token: TORQ_TOKEN, .torq/token or the admin token. Credentials and keys need an owner or the admin token.',
     ],
     subcommands: {
+      setup: {
+        usage: 'torq notify setup',
+        summary: 'Print the edits an app makes to receive push: the app delegate, Gradle, the manifest and Firebase',
+        notes: [
+          'It reads the project only and needs no server. An Expo app gets the plugin option instead. The edits belong to the binary: an over-the-air update cannot make them.',
+        ],
+        options: {},
+        positionals: 0,
+      },
       credentials: {
         usage:
           'torq notify credentials apns --key <p8> --key-id <id> --team-id <id> --bundle-id <id> [--environment sandbox|production|all] | fcm --service-account <json> | list | remove <apns|fcm> [--app <id>] [--json]',
