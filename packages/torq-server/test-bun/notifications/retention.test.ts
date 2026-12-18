@@ -80,7 +80,8 @@ describe('retention', () => {
       for (let n = 0; n < 50; n++) trigger(db, `old-trigger-${n}`, 'ready', old(30))
       trigger(db, 'held-trigger', 'ready', old(40))
       trigger(db, 'new-trigger', 'ready', recent(30))
-      // The outbox: finished events past 30 days go, waiting ones stay.
+      // The outbox: finished events past 30 days go, waiting ones stay. The waiting one is due tomorrow, so no slice
+      // sends it: a send would be a real request to the webhook's address, which can take the test's whole 5 seconds.
       db.query(
         `INSERT INTO notify_webhooks (id, app_id, url, secret, events, created_by, created_at) VALUES ('hook', 'shop', 'https://h.example.com', 's', '[]', 'admin', ?)`,
       ).run(old(40))
@@ -94,7 +95,7 @@ describe('retention', () => {
       ).run(recent(30))
       db.query(
         `INSERT INTO notify_events (id, webhook_id, type, payload, next_at) VALUES ('waiting-event', 'hook', 'message.sent', '{}', ?)`,
-      ).run(old(40))
+      ).run(iso(day1.getTime() + DAY))
       // Throttle windows: a 31-day window may still count at 31 days, so rows go at 32.
       db.query(
         `INSERT INTO notify_throttles (app_id, workflow_key, recipient, throttle_key, window_start, count) VALUES ('shop', 'w', 'u:a', 'old', ?, 1)`,
