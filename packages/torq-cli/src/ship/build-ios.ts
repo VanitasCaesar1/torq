@@ -62,6 +62,8 @@ export interface IosTarget {
   xcodeproj: string
   /** Its Info.plist, when the target has a file. */
   infoPlist: string | null
+  /** Its entitlements file (`CODE_SIGN_ENTITLEMENTS`), when the target has one. */
+  entitlements: string | null
   /** Whether it is the app (not an extension or Watch app). */
   app: boolean
   /**
@@ -116,6 +118,7 @@ export async function readTargets(project: IosProject, env: Env, tool: Runner): 
     if (/(^|\/)Pods\//.test(xcodeproj)) continue
     if (targets.some((known) => known.name === name && known.xcodeproj === xcodeproj)) continue
     const plist = text('INFOPLIST_FILE')
+    const entitlements = text('CODE_SIGN_ENTITLEMENTS')
     const infoPlist =
       plist === null ? null : isAbsolute(plist) ? plist : join(text('SRCROOT') ?? dirname(xcodeproj), plist)
     targets.push({
@@ -123,6 +126,12 @@ export async function readTargets(project: IosProject, env: Env, tool: Runner): 
       bundleId,
       xcodeproj,
       infoPlist,
+      entitlements:
+        entitlements === null
+          ? null
+          : isAbsolute(entitlements)
+            ? entitlements
+            : join(text('SRCROOT') ?? dirname(xcodeproj), entitlements),
       app: type === 'com.apple.product-type.application',
       marketingVersion: (await literalShortVersion(infoPlist)) ?? text('MARKETING_VERSION'),
       encryption: text('INFOPLIST_KEY_ITSAppUsesNonExemptEncryption'),

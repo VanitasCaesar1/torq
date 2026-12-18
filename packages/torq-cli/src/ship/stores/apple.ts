@@ -85,6 +85,32 @@ function errorMessage(body: unknown): string {
 const processingOf = (state: string): BuildProcessing =>
   state === 'VALID' ? 'ready' : state === 'FAILED' || state === 'INVALID' ? 'failed' : 'processing'
 
+/**
+ * Requests Torq never makes (docs/designs/ship.md, D6): revoking a certificate, and creating, changing or removing a
+ * capability or a bundle id. The client throws before any such request leaves, so no code path can send one.
+ */
+function forbidden(method: string, path: string): string | null {
+  if (method === 'GET') return null
+  const where = path.split('?')[0] ?? ''
+  if (method === 'DELETE' && /^\/v1\/certificates(\/|$)/.test(where)) return 'revokes a certificate'
+  if (/bundleIdCapabilities/.test(where)) return 'changes a capability'
+  if (/^\/v1\/bundleIds(\/|$)/.test(where)) return 'changes a bundle id'
+  return null
+}
+
+/** A distribution certificate as Apple lists it. */
+export interface AppleCertificate {
+  id: string
+  /** Upper-case hex without leading zeros, so it compares with a certificate's own serial number. */
+  serial: string
+  /** ISO date, or null when Apple gave none. */
+  expires: string | null
+  /** The certificate's DER, base64, when Apple gave it. */
+  content: string | null
+}
+
+export const normalSerial = (serial: string): string => serial.toUpperCase().replace(/^0+(?=.)/, '')
+
 export class AppleClient {
   private cached: { token: string; expires: number } | null = null
 
@@ -116,6 +142,9 @@ export class AppleClient {
 
   /** One request, retried on 429 and 5xx. Returns the answer's JSON, `{}` when it has no body. */
   private async call(method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
+    const refused = forbidden(method, path)
+    if (refused !== null)
+      throw new AppleError(`Torq refused a request that ${refused}: ${method} ${path.split('?')[0]}`, 0)
     // A pagination link is absolute; it must stay on Apple's host.
     const url = path.startsWith('/') ? `${API}${path}` : path
     if (!url.startsWith(`${API}/`)) throw new AppleError('App Store Connect answered a link to another host', 0)
@@ -158,6 +187,104 @@ export class AppleClient {
       }
       return asRecord(parsed)
     }
+  }
+
+  /** Every item of a list endpoint, following Apple's pagination links a few pages deep. */
+  private async list(path: string): Promise<Record<string, unknown>[]> {
+    const found: Record<string, unknown>[] = []
+    let next: string | undefined = path
+    for (let page = 0; next !== undefined && page < MAX_PAGES; page++) {
+      const answer: Record<string, unknown> = await this.call('GET', next)
+      for (const item of Array.isArray(answer.data) ? answer.data : []) found.push(asRecord(item))
+      const link = asRecord(answer.links).next
+      next = typeof link === 'string' && link !== '' ? link : undefined
+    }
+    return found
+  }
+
+  /** The team's distribution certificates (`DISTRIBUTION`, and the older `IOS_DISTRIBUTION`). */
+  async distributionCertificates(): Promise<AppleCertificate[]> {
+    const items = await this.list(
+      `/v1/certificates?${new URLSearchParams({ 'filter[certificateType]': 'DISTRIBUTION,IOS_DISTRIBUTION', limit: '200' })}`,
+    )
+    return items.flatMap((item) => {
+      const attributes = asRecord(item.attributes)
+      if (typeof item.id !== 'string' || typeof attributes.serialNumber !== 'string') return []
+      const { expirationDate, certificateContent } = attributes
+      return [
+        {
+          id: item.id,
+          serial: normalSerial(attributes.serialNumber),
+          expires: typeof expirationDate === 'string' ? expirationDate : null,
+          content: typeof certificateContent === 'string' ? certificateContent : null,
+        },
+      ]
+    })
+  }
+
+  /** Asks Apple to issue a distribution certificate for a certificate signing request (PEM). */
+  async createCertificate(csr: string): Promise<AppleCertificate> {
+    const created = await this.call('POST', '/v1/certificates', {
+      data: { type: 'certificates', attributes: { certificateType: 'DISTRIBUTION', csrContent: csr } },
+    })
+    const attributes = asRecord(asRecord(created.data).attributes)
+    const content = attributes.certificateContent
+    if (typeof content !== 'string' || content === '')
+      throw new AppleError('App Store Connect answered a certificate without its content', 200)
+    return {
+      id: idOf(created, 'certificate'),
+      serial: normalSerial(String(attributes.serialNumber ?? '')),
+      expires: typeof attributes.expirationDate === 'string' ? attributes.expirationDate : null,
+      content,
+    }
+  }
+
+  /** The id of the bundle id registered in the team with exactly this identifier, or null. */
+  async findBundleId(identifier: string): Promise<string | null> {
+    const items = await this.list(
+      `/v1/bundleIds?${new URLSearchParams({ 'filter[identifier]': identifier, limit: '200' })}`,
+    )
+    const found = items.find((item) => asRecord(item.attributes).identifier === identifier)
+    return typeof found?.id === 'string' ? found.id : null
+  }
+
+  /** The capability types switched on for a bundle id. */
+  async bundleIdCapabilities(id: string): Promise<string[]> {
+    const items = await this.list(`/v1/bundleIds/${encodeURIComponent(id)}/bundleIdCapabilities?limit=200`)
+    return items.flatMap((item) => {
+      const type = asRecord(item.attributes).capabilityType
+      return typeof type === 'string' ? [type] : []
+    })
+  }
+
+  /** The ids of the profiles with exactly this name. */
+  async profilesNamed(name: string): Promise<string[]> {
+    const items = await this.list(`/v1/profiles?${new URLSearchParams({ 'filter[name]': name, limit: '200' })}`)
+    return items.flatMap((item) =>
+      asRecord(item.attributes).name === name && typeof item.id === 'string' ? [item.id] : [],
+    )
+  }
+
+  /** Creates an App Store profile. Returns its id and the file's bytes. */
+  async createProfile(name: string, bundleIdId: string, certificateId: string): Promise<{ id: string; bytes: Buffer }> {
+    const created = await this.call('POST', '/v1/profiles', {
+      data: {
+        type: 'profiles',
+        attributes: { name, profileType: 'IOS_APP_STORE' },
+        relationships: {
+          bundleId: { data: { type: 'bundleIds', id: bundleIdId } },
+          certificates: { data: [{ type: 'certificates', id: certificateId }] },
+        },
+      },
+    })
+    const content = asRecord(asRecord(created.data).attributes).profileContent
+    if (typeof content !== 'string' || content === '')
+      throw new AppleError('App Store Connect answered a profile without its content', 200)
+    return { id: idOf(created, 'profile'), bytes: Buffer.from(content, 'base64') }
+  }
+
+  async deleteProfile(id: string): Promise<void> {
+    await this.call('DELETE', `/v1/profiles/${encodeURIComponent(id)}`)
   }
 
   /** The App Store Connect id of the app with this bundle id, or null when the key can see none. */

@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "type": "bundleIds",
+      "id": "BID-APP-0001",
+      "attributes": { "identifier": "dev.example.app", "name": "Example", "platform": "IOS", "seedId": "ABCDE12345" },
+      "links": { "self": "https://api.appstoreconnect.apple.com/v1/bundleIds/BID-APP-0001" }
+    },
+    {
+      "type": "bundleIds",
+      "id": "BID-EXT-0002",
+      "attributes": {
+        "identifier": "dev.example.app.share",
+        "name": "Example Share",
+        "platform": "IOS",
+        "seedId": "ABCDE12345"
+      },
+      "links": { "self": "https://api.appstoreconnect.apple.com/v1/bundleIds/BID-EXT-0002" }
+    },
+    {
+      "type": "bundleIds",
+      "id": "BID-OTHER-0003",
+      "attributes": {
+        "identifier": "dev.example.app.sharing",
+        "name": "Not the extension",
+        "platform": "IOS",
+        "seedId": "ABCDE12345"
+      }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/bundleIds?limit=200" },
+  "meta": { "paging": { "total": 3, "limit": 200 } }
+}

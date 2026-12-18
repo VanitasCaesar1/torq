@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "type": "bundleIdCapabilities",
+      "id": "BID-APP-0001_GAME_CENTER",
+      "attributes": { "capabilityType": "GAME_CENTER", "settings": null }
+    },
+    {
+      "type": "bundleIdCapabilities",
+      "id": "BID-APP-0001_PUSH_NOTIFICATIONS",
+      "attributes": { "capabilityType": "PUSH_NOTIFICATIONS", "settings": null }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/bundleIds/BID-APP-0001/bundleIdCapabilities?limit=200" },
+  "meta": { "paging": { "total": 2, "limit": 200 } }
+}

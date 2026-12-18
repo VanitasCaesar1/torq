@@ -927,7 +927,8 @@ export const COMMANDS = {
     ],
   },
   credentials: {
-    usage: 'torq credentials <import-asc-key|import-play-key|import-ios|import-android|import-eas|list|export|remove>',
+    usage:
+      'torq credentials <import-asc-key|import-play-key|import-ios|ios-setup|import-android|import-eas|list|export|remove>',
     summary: 'Store the keys and signing credentials for store builds, on this machine',
     hidden: true,
     options: {},
@@ -969,6 +970,20 @@ export const COMMANDS = {
           'password-env': { type: 'string' },
           profile: { type: 'string', multiple: true },
         },
+        positionals: 0,
+      },
+      'ios-setup': {
+        usage: 'torq credentials ios-setup [--admin-p8 <file> --key-id <id> --issuer-id <id>]',
+        summary:
+          'One time: make the distribution certificate and an App Store profile for each target, with an Admin key',
+        notes: [
+          "--admin-p8   the Admin App Store Connect key (.p8); or TORQ_ASC_ADMIN_P8, the file's contents",
+          '--key-id     its key id; or TORQ_ASC_ADMIN_KEY_ID',
+          '--issuer-id  its issuer id; or TORQ_ASC_ADMIN_ISSUER_ID',
+          "The Admin key is held in memory only and never stored. It prepares the native project, then lists the team's distribution certificates: it uses the stored one when Apple still lists it, stops and asks for an import when the team has certificates and none is stored, and makes a key and certificate on this machine only when the team has none.",
+          'For each target it finds the bundle id, checks that its capabilities cover the entitlements, and makes a profile named `Torq <bundle id>`, replacing only profiles with that name. It never revokes a certificate and never changes a bundle id or a capability: a missing one is named and nothing is made.',
+        ],
+        options: { 'admin-p8': { type: 'string' }, 'key-id': { type: 'string' }, 'issuer-id': { type: 'string' } },
         positionals: 0,
       },
       'import-android': {

@@ -23,7 +23,8 @@ export interface AppleCall {
   bytes: number
 }
 
-export type Answer = { status?: number; fixture?: string; body?: unknown }
+/** `respond` builds the body from the request, for answers that depend on it (a certificate for the request sent). */
+export type Answer = { status?: number; fixture?: string; body?: unknown; respond?: (call: AppleCall) => unknown }
 
 export function fakeApple(options: { parts?: number } = {}) {
   const calls: AppleCall[] = []
@@ -76,15 +77,28 @@ export function fakeApple(options: { parts?: number } = {}) {
       if (new URL(url).host === PART_HOST) {
         key = `${method} part`
       } else {
-        const match = /^https:\/\/api\.appstoreconnect\.apple\.com\/v1\/([A-Za-z]+)(\/[^?]*)?(\?.*)?$/.exec(url)
+        const match =
+          /^https:\/\/api\.appstoreconnect\.apple\.com\/v1\/([A-Za-z]+)(?:\/([^/?]+))?(?:\/([A-Za-z]+))?(\?.*)?$/.exec(
+            url,
+          )
         if (match === null) throw new Error(`the fake App Store Connect was asked for ${url}`)
-        key = `${method} ${match[1]}${match[2] === undefined ? '' : '/:id'}`
+        key = `${method} ${match[1]}${match[2] === undefined ? '' : '/:id'}${match[3] === undefined ? '' : `/${match[3]}`}`
       }
-      calls.push({ method, key, url, authorization: headers.get('authorization'), headers, body: text, bytes })
+      const call: AppleCall = {
+        method,
+        key,
+        url,
+        authorization: headers.get('authorization'),
+        headers,
+        body: text,
+        bytes,
+      }
+      calls.push(call)
       const line = queued.get(key)
       const answer = line === undefined ? defaults[key] : line.length > 1 ? line.shift() : line[0]
       if (answer === undefined) throw new Error(`the fake App Store Connect has no answer for ${key}`)
-      const json = answer.body ?? (answer.fixture === undefined ? {} : fixture(answer.fixture))
+      const json =
+        answer.respond?.(call) ?? answer.body ?? (answer.fixture === undefined ? {} : fixture(answer.fixture))
       if (key === 'POST buildUploadFiles' && answer.fixture === 'build-upload-file') {
         const { fileSize } = (JSON.parse(text) as { data: { attributes: { fileSize: number } } }).data.attributes
         const file = json as { data: { attributes: Record<string, unknown> } }
