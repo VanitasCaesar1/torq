@@ -30,7 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { copy } from '@/copy'
 import { useItem, useMe, releaseQuery } from '@/lib/api'
 import { formatInterval, formatRate, shortId } from '@/lib/format'
-import { rampBlock, type InboxSearch, type useItemWrites } from '@/lib/items'
+import { credentialBlock, rampBlock, type InboxSearch, type useItemWrites } from '@/lib/items'
 import { useOnline } from '@/lib/online'
 import { useIdleLoad } from '@/lib/idle-load'
 import { useIsPhone } from '@/lib/platform'
@@ -303,6 +303,16 @@ function numbersOf(item: Item, names?: ReadonlyMap<string, string>): [string, Re
     }
     case 'feedback':
       return [since(t.opened), ...channel, project]
+    case 'push_credential': {
+      const provider = text(d.provider)
+      return [
+        ...(provider !== null
+          ? ([[t.provider, copy.inbox.credential.providers[provider] ?? provider]] as [string, ReactNode][])
+          : []),
+        since(t.opened),
+        project,
+      ]
+    }
   }
 }
 
@@ -512,7 +522,7 @@ export function ItemDetail({
 
   // In the split view the page's own heading is "Inbox"; under 1,024 px the item is the page, so its title is the h1.
   const Title = wide ? 'h2' : 'h1'
-  const block = item ? rampBlock(item) : null
+  const block = item ? (rampBlock(item) ?? credentialBlock(item)) : null
   const body = item ? (
     <div data-slot="item-detail" className="p-5 px-6 max-lg:p-0">
       <div className="flex items-start justify-between gap-4">

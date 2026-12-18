@@ -100,6 +100,7 @@ describe('what the checks cost when many feedback reports are open', () => {
   it('plans the items read and the notify statements on the new indexes', async () => {
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind<\?\)/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind>\?\)/)
+    expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind>\? AND kind<\?\)/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/SEARCH i USING INDEX sqlite_autoindex_items_\d \(fingerprint=\?\)/)
     const notify = notifyStatements(env.DB, new Date())
     expect(notify).toHaveLength(2)

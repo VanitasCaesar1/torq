@@ -119,6 +119,14 @@ function numbersLine(notice: Notice): string | null {
           : ''
       return `${detail.sentence}${resume}`
     }
+    case 'push_credential': {
+      // `provider` is `apns` or `fcm`; `reason` is the provider's own word for the refusal, kept to plain characters.
+      const provider = detail.provider === 'apns' ? 'APNs' : detail.provider === 'fcm' ? 'FCM' : null
+      if (provider === null) return null
+      const reason =
+        typeof detail.reason === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(detail.reason) ? ` (${detail.reason})` : ''
+      return `${provider} refused the credential${reason}. Pushes for this app wait. Upload the credential again to close this.`
+    }
     case 'server_outdated':
       if (!isNumber(detail.consoleSchema)) return null
       return `Device Worker schema ${isNumber(detail.deviceSchema) ? detail.deviceSchema : 'none'}, console schema ${detail.consoleSchema}.`

@@ -83,6 +83,7 @@ describe('torq notify', () => {
     expect(parseCommand(['notify', 'credentials', 'remove', 'fcm'])).toMatchObject({ positionals: ['remove', 'fcm'] })
     expect(parseCommand(['notify', 'keys', 'retire', 'abcd1234'])).toMatchObject({ subcommand: 'keys' })
     expect(parseCommand(['notify', 'installs', '--user', 'ana'])).toMatchObject({ values: { user: 'ana' } })
+    expect(parseCommand(['notify', 'test', '--install', 'i-1'])).toMatchObject({ subcommand: 'test' })
     expect(() => parseCommand(['notify', 'credentials'])).toThrow(/Usage: torq notify credentials/)
     expect(() => parseCommand(['notify', 'nope'])).toThrow(/unknown subcommand "nope"/)
     expect(commandHelp('notify')).toContain('credentials')
@@ -332,6 +333,49 @@ describe('torq notify', () => {
     expect((await run(['notify', 'installs', '--user', 'a', '--install', 'b'])).err).toContain('not both')
     answer = () => Response.json({ items: [], next: null })
     expect((await run(['notify', 'installs'])).out).toBe('No installs match.')
+  })
+
+  test('test queues a push, waits for its status and prints what became of it', async () => {
+    calls = []
+    let reads = 0
+    answer = (url, method) => {
+      if (method === 'POST') return Response.json({ messageId: 'M1' })
+      reads++
+      return Response.json({
+        id: 'M1',
+        status: reads < 2 ? 'queued' : 'sent',
+        reason: null,
+        title: 'Torq test',
+        body: 'b',
+        createdAt: 'x',
+        deliveries: [
+          {
+            installId: 'i-1',
+            provider: 'apns',
+            status: reads < 2 ? 'queued' : 'sent',
+            reason: null,
+            attempts: 1,
+            sentAt: null,
+          },
+        ],
+      })
+    }
+    const result = await run(['notify', 'test', '--install', 'i-1', '--title', 'Hi'])
+    expect(result.code).toBe(0)
+    expect(calls[0]).toMatchObject({
+      method: 'POST',
+      url: '/v1/notify/apps/myapp/test',
+      authorization: `Bearer ${ADMIN}`,
+    })
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ installId: 'i-1', title: 'Hi' })
+    expect(calls.slice(1).map((call) => call.url)).toEqual(Array(2).fill('/v1/notify/apps/myapp/messages/M1'))
+    expect(result.out).toContain('Message M1: sent')
+    expect(result.out).toContain('apns i-1: sent')
+    expect((await run(['notify', 'test'])).err).toContain('missing --install')
+    answer = () => Response.json({ error: 'install', message: 'no such install' }, { status: 404 })
+    const missing = await run(['notify', 'test', '--install', 'nope'])
+    expect(missing.code).toBe(1)
+    expect(missing.err).toContain('no such install')
   })
 
   test('shows the server’s error code for a refusal', async () => {

@@ -83,7 +83,7 @@ export function toItem(row: ItemDbRow, tags: string[]): Item {
 }
 
 const SEVERITIES: readonly string[] = ['alert', 'reminder', 'report']
-const KINDS: readonly string[] = [...CHECK_KINDS, 'feedback', 'ramp_held', 'ramp_waiting']
+const KINDS: readonly string[] = [...CHECK_KINDS, 'feedback', 'ramp_held', 'ramp_waiting', 'push_credential']
 
 /** `GET /v1/dash/items?state&kind&severity&appId&assignee&before&limit`: newest first. A full page carries `nextBefore`, the cursor for the next. */
 export async function listItems({ env, url }: DashContext): Promise<Response> {

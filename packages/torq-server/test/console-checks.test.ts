@@ -1216,6 +1216,7 @@ describe('what a run costs', () => {
     expect(await plan(LIVE_SQL, 101)).toMatch(/INDEX releases_enabled/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind<\?\)/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind>\?\)/)
+    expect(await plan(ITEMS_SQL, '[]')).toMatch(/INDEX items_state_kind \(state=\? AND kind>\? AND kind<\?\)/)
     expect(await plan(ITEMS_SQL, '[]')).toMatch(/SEARCH i USING INDEX sqlite_autoindex_items_\d \(fingerprint=\?\)/)
     expect(await plan(STATS_SQL, 100, daysAgo(13), daysAgo(0), 3000)).toMatch(/releases_enabled/)
   })
@@ -1233,6 +1234,31 @@ describe('what a run costs', () => {
     const result = await run()
     expect(result).toMatchObject({ ok: true, error: null, skipped: 0 })
     expect((await itemsOf(app)).map((item) => item.kind)).toContain('failure_rate')
+  })
+
+  it('does not read a feedback report or a push credential alert, so a run can neither count them clean nor resolve them', async () => {
+    const app = freshApp()
+    const at = new Date().toISOString()
+    for (const [kind, severity] of [
+      ['failure_rate', 'alert'],
+      ['feedback', 'report'],
+      ['push_credential', 'alert'],
+      ['rollout_waiting', 'reminder'],
+    ] as const) {
+      await env.DB.prepare(
+        `INSERT INTO items (app_id, number, kind, severity, fingerprint, state, title, first_at, last_at)
+         VALUES (?1, (SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?1), ?2, ?3, ?4, 'open', 't', ?5, ?5)`,
+      )
+        .bind(app, kind, severity, `${kind}:${app}`, at)
+        .run()
+    }
+    const read = await env.DB.prepare(ITEMS_SQL).bind('[]').all<{ kind: string; app_id: string }>()
+    expect(
+      read.results
+        .filter((item) => item.app_id === app)
+        .map((item) => item.kind)
+        .sort(),
+    ).toEqual(['failure_rate', 'rollout_waiting'])
   })
 
   it('fails the run, and says why, when the newest release alone fills the stats read', async () => {

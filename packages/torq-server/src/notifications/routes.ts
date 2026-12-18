@@ -7,7 +7,7 @@
 //   backend routes  `/v1/notify/apps/:appId/…`: a bearer token (service, personal or admin), never a cookie
 //   console routes  `/v1/dash/notify/apps/:appId/…`: the same handlers, through `handleDash`'s checks in its order
 import type { Database } from 'bun:sqlite'
-import { ValidationError, SLUG } from 'torq-protocol'
+import { ValidationError, SLUG, type NotifyMessageResponse } from 'torq-protocol'
 import { readCapped } from '../body-cap'
 import { requestNow } from '../clock'
 import { withSecurityHeaders } from '../console'
@@ -21,6 +21,7 @@ import { requireBrowserRules } from '../request-rules'
 import { authenticate } from '../session'
 import { createRateLimit } from '../adapters/rate-limit-memory'
 import { listCredentials, putApns, putFcm, removeCredential } from './credentials'
+import { enqueueTestPush } from './engine'
 import { NotifyHttpError, notifyError } from './errors'
 import {
   SECRET_HEADER,
@@ -31,20 +32,18 @@ import {
   readInstallIds,
   registerInstall,
   signOut,
+  verifyInstall,
   type LaunchMap,
 } from './installs'
 import { addKey, listKeys, retireKey } from './keys'
 import type { Secrets } from './secrets'
+import { createSenders, type Answer, type SenderOrigins, type Senders } from './senders'
 
-/** Where the senders talk to (PR 4). Tests point them at fakes; production uses Apple's and Google's. */
-export interface NotifyOrigins {
-  apnsOrigin: string
-  fcmOrigin: string
-  oauthUrl: string
-  /** PEM of an extra certificate authority, for a test server with a self-signed certificate. */
-  ca?: string
-  fetch: typeof fetch
-}
+/**
+ * Where the senders talk to: Apple's and Google's by default, a fake in the tests. `ca` is the PEM of an extra
+ * certificate authority for a test server with a self-signed certificate; `apnsSandboxOrigin` falls back to `apnsOrigin`.
+ */
+export type NotifyOrigins = SenderOrigins
 
 /** What the notification routes need beyond the bindings. Absent when notifications are off. */
 export interface NotifyState {
@@ -56,19 +55,44 @@ export interface NotifyState {
   /** 5 registrations a minute per install. */
   registerInstallLimit: RateLimit
   log: (line: string) => void
+  senders: Senders
+  /** Provider answers, written by the engine's next slice. */
+  answers: Answer[]
+  /** The engine sets this when it starts, so a route or an answer can ask for a slice. */
+  wake: () => void
+  /** A test moves the senders' clock while it runs a slice at a time of its own. */
+  clock: { override: number | null }
 }
 
 export function createNotifyState(options: {
+  db: Database
   secrets: Secrets
   origins: NotifyOrigins
   log: (line: string) => void
 }): NotifyState {
-  return {
-    ...options,
+  const { db, ...rest } = options
+  const state: NotifyState = {
+    ...rest,
     launches: createLaunchMap(),
     registerIpLimit: createRateLimit(60, 60),
     registerInstallLimit: createRateLimit(5, 60),
+    answers: [],
+    wake: () => {},
+    clock: { override: null },
+    senders: null as unknown as Senders,
   }
+  state.senders = createSenders({
+    db,
+    secrets: options.secrets,
+    origins: options.origins,
+    now: () => state.clock.override ?? Date.now(),
+    log: options.log,
+    onAnswer: (answer) => {
+      state.answers.push(answer)
+      state.wake()
+    },
+  })
+  return state
 }
 
 type NotifyEnv = ConsoleEnv & DeviceEnv
@@ -110,7 +134,12 @@ const APP_ROUTES: AppRoute[] = [
     method: 'GET',
     pattern: /^\/credentials$/,
     action: 'notify.admin',
-    handler: async (c) => ok(await listCredentials(c.db, c.state.secrets, c.appId)),
+    handler: async (c) =>
+      ok(
+        await listCredentials(c.db, c.state.secrets, c.appId, (provider, environment) =>
+          c.state.senders.breakerOf(c.appId, provider, environment),
+        ),
+      ),
   },
   {
     method: 'PUT',
@@ -131,7 +160,14 @@ const APP_ROUTES: AppRoute[] = [
     pattern: /^\/credentials\/([^/]+)$/,
     action: 'notify.admin',
     handler: (c) => {
-      removeCredential(c.db, c.appId, decode(c.params[0]), actorOf(c.principal), c.now)
+      removeCredential(
+        c.db,
+        c.appId,
+        decode(c.params[0]),
+        actorOf(c.principal),
+        c.now,
+        c.state.senders.credentialChanged,
+      )
       return noContent()
     },
   },
@@ -167,9 +203,106 @@ const APP_ROUTES: AppRoute[] = [
         }),
       ),
   },
+  {
+    method: 'POST',
+    pattern: /^\/test$/,
+    action: 'notify.send',
+    handler: async (c) => {
+      const body = await readObject(c.request)
+      const installId = body.installId
+      if (typeof installId !== 'string' || installId === '' || installId.length > 64) {
+        throw new NotifyHttpError('invalid_request', 'installId is required')
+      }
+      const title = optionalText(body, 'title', TEST_TITLE, 200)
+      const text = optionalText(body, 'body', TEST_BODY, 2000)
+      const messageId = enqueueTestPush(c.db, {
+        appId: c.appId,
+        installId,
+        title,
+        body: text,
+        actor: actorOf(c.principal),
+        now: c.now,
+      })
+      if (messageId === null) throw new NotifyHttpError('install', 'no such install')
+      c.state.wake()
+      return ok({ messageId })
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/messages\/([^/]+)$/,
+    action: 'notify.read',
+    handler: (c) => {
+      const message = readMessage(c.db, c.appId, decode(c.params[0]))
+      if (!message) throw new NotifyHttpError('message', 'no such message')
+      return ok(message)
+    },
+  },
 ]
 
-const deps = (c: Call) => ({ db: c.db, secrets: c.state.secrets, now: c.now, actor: actorOf(c.principal) })
+const TEST_TITLE = 'Torq test'
+const TEST_BODY = 'This push came from torq notify test.'
+
+/** A text field of at most `max` characters, or the fallback when it is absent. */
+function optionalText(body: Record<string, unknown>, name: string, fallback: string, max: number): string {
+  const value = body[name]
+  if (value === undefined) return fallback
+  if (typeof value !== 'string' || value === '' || value.length > max) {
+    throw new NotifyHttpError('invalid_request', `${name} must be text of 1 to ${max} characters`)
+  }
+  return value
+}
+
+/** One message with its deliveries, for `torq notify test` to show what became of the push. */
+function readMessage(db: Database, appId: string, id: string): NotifyMessageResponse | null {
+  const message = db
+    .query('SELECT id, status, reason, title, body, created_at FROM notify_messages WHERE id = ? AND app_id = ?')
+    .get(id, appId) as {
+    id: string
+    status: string
+    reason: string | null
+    title: string | null
+    body: string | null
+    created_at: string
+  } | null
+  if (!message) return null
+  const deliveries = db
+    .query(
+      `SELECT install_id, provider, status, reason, attempts, sent_at FROM notify_deliveries WHERE message_id = ? ORDER BY install_id`,
+    )
+    .all(id) as {
+    install_id: string
+    provider: 'apns' | 'fcm'
+    status: string
+    reason: string | null
+    attempts: number
+    sent_at: string | null
+  }[]
+  return {
+    id: message.id,
+    status: message.status,
+    reason: message.reason,
+    title: message.title,
+    body: message.body,
+    createdAt: message.created_at,
+    deliveries: deliveries.map((delivery) => ({
+      installId: delivery.install_id,
+      provider: delivery.provider,
+      status: delivery.status,
+      reason: delivery.reason,
+      attempts: delivery.attempts,
+      sentAt: delivery.sent_at,
+    })),
+  }
+}
+
+const deps = (c: Call) => ({
+  db: c.db,
+  secrets: c.state.secrets,
+  now: c.now,
+  actor: actorOf(c.principal),
+  changed: c.state.senders.credentialChanged,
+})
 
 /** An app is known once it has a release, a `project_settings` row or a notification credential. */
 function appKnown(db: Database, appId: string): boolean {
@@ -226,8 +359,45 @@ async function handleDevice(
     }
     return notifyError('method_not_allowed', 'method not allowed for this path')
   }
-  // The inbox, preferences and taps arrive with later pull requests.
+  if (path === '/v1/notify/opened') {
+    if (request.method !== 'POST') return notifyError('method_not_allowed', 'method not allowed for this path')
+    const body = (await deviceBody(request)) as Record<string, unknown>
+    const ids = readInstallIds(body)
+    const messageId = body.messageId
+    if (typeof messageId !== 'string' || messageId === '' || messageId.length > 64) {
+      throw new NotifyHttpError('invalid_request', 'messageId is required')
+    }
+    const { userId } = await verifyInstall(db, ids.appId, ids.installId, secret, now)
+    markOpened(db, ids, userId, messageId, now)
+    return noContent()
+  }
+  // The inbox and preferences arrive with later pull requests.
   return notifyError('not_found', 'no such route')
+}
+
+/**
+ * `POST /v1/notify/opened`: a tap on a push. The message must be one of this install's: addressed to it, or to the user
+ * it is signed in as. `interacted_at` is set once, so a second tap changes nothing. Another recipient's message
+ * answers the same `404 message` as one that does not exist.
+ */
+function markOpened(
+  db: Database,
+  ids: { appId: string; installId: string },
+  userId: string | null,
+  messageId: string,
+  now: Date,
+): void {
+  const recipients = [`i:${ids.installId}`, ...(userId === null ? [] : [`u:${userId}`])]
+  const message = db
+    .query(
+      `SELECT 1 AS found FROM notify_messages WHERE id = ? AND app_id = ? AND recipient IN (SELECT value FROM json_each(?))`,
+    )
+    .get(messageId, ids.appId, JSON.stringify(recipients))
+  if (!message) throw new NotifyHttpError('message', 'no such message')
+  const at = now.toISOString()
+  db.query(
+    'UPDATE notify_messages SET interacted_at = ?2, updated_at = ?2 WHERE id = ?1 AND interacted_at IS NULL',
+  ).run(messageId, at)
 }
 
 const APP_PATH = /^\/v1\/notify\/apps\/([^/]+)(\/.*)?$/

@@ -27,6 +27,7 @@ import { runChecks } from './checks/run'
 import consoleWorker, { SECURITY_HEADERS } from './console'
 import deviceWorker from './device'
 import type { ConsoleEnv, DeviceEnv } from './env'
+import { createEngine, type Engine, type EngineHooks } from './notifications/engine'
 import { movingResponse } from './moving'
 import { handleNotify, createNotifyState, type NotifyOrigins, type NotifyState } from './notifications/routes'
 import { checkSecrets, createSecrets, parseSecretsKey } from './notifications/secrets'
@@ -43,8 +44,22 @@ const NOTIFY_ROUTES = /^\/v1\/(dash\/)?notify\//
 /** Where the notification senders connect, as `ServerConfig.notify` leaves them out. */
 const PRODUCTION_NOTIFY = {
   apnsOrigin: 'https://api.push.apple.com',
+  apnsSandboxOrigin: 'https://api.sandbox.push.apple.com',
   fcmOrigin: 'https://fcm.googleapis.com',
   oauthUrl: 'https://oauth2.googleapis.com/token',
+}
+
+/** `sensitiveHeaders` needs Bun 1.4.3: earlier releases also send a literal `nodejs.http2.sensitiveheaders` header. */
+const MIN_BUN_FOR_NOTIFICATIONS = [1, 4, 3] as const
+
+function bunIsOldForNotifications(version: string): boolean {
+  const parts = version.split('.').map((part) => Number.parseInt(part, 10) || 0)
+  for (let i = 0; i < 3; i++) {
+    const have = parts[i] ?? 0
+    const need = MIN_BUN_FOR_NOTIFICATIONS[i] as number
+    if (have !== need) return have < need
+  }
+  return false
 }
 
 /** Cloudflare's request body limit on the free plan. */
@@ -82,7 +97,16 @@ export interface ServerConfig {
    */
   secretsKey?: string
   /** Where the notification senders connect. Production values by default; the tests point them at fakes. */
-  notify?: { apnsOrigin?: string; fcmOrigin?: string; oauthUrl?: string; ca?: string; fetch?: typeof fetch }
+  notify?: {
+    apnsOrigin?: string
+    apnsSandboxOrigin?: string
+    fcmOrigin?: string
+    oauthUrl?: string
+    ca?: string
+    fetch?: typeof fetch
+    /** Test-only seams of the engine: a crash before or after a commit, and a clock for the slice budget. */
+    engine?: EngineHooks
+  }
   /** Launches per minute per IP; off when absent. */
   launchLimit?: number
   migrationsDir: string
@@ -177,6 +201,8 @@ export interface RunningServer {
   migrated: MigrateResult
   /** Handles one request as the HTTP server would, from the given socket address. */
   handle(request: Request, socketAddress?: string | null): Promise<Response>
+  /** The notification engine; absent with notifications off. With `timer: false` it never runs on its own. */
+  engine?: { slice(now?: Date): Promise<void> }
   /** One pass of the checks, as the timer runs it. Skipped when a pass is still running. */
   tick(now?: Date): Promise<void>
   /** Stops listening, lets in-flight requests and a running check pass finish (open ones are closed after `graceMs`), then closes the database. */
@@ -229,12 +255,25 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
 
   // Notifications run only with a valid secrets key. Without one every notification route answers 503.
   let notify: NotifyState | null = null
+  let engine: Engine | null = null
   const secretsKey = parseSecretsKey(config.secretsKey)
-  if (secretsKey) {
+  if (secretsKey && bunIsOldForNotifications(Bun.version)) {
+    config.log(
+      `notifications are off: they need Bun ${MIN_BUN_FOR_NOTIFICATIONS.join('.')} or later, this is ${Bun.version}`,
+    )
+  } else if (secretsKey) {
     try {
       const secrets = await createSecrets(secretsKey)
-      const origins: NotifyOrigins = { ...PRODUCTION_NOTIFY, ...config.notify, fetch: config.notify?.fetch ?? guarded }
-      notify = createNotifyState({ secrets, origins, log: config.log })
+      const { engine: hooks, ...overrides } = config.notify ?? {}
+      const origins: NotifyOrigins = {
+        ...PRODUCTION_NOTIFY,
+        ...overrides,
+        // A test that points `apnsOrigin` at its fake means the sandbox too.
+        apnsSandboxOrigin: overrides.apnsSandboxOrigin ?? overrides.apnsOrigin ?? PRODUCTION_NOTIFY.apnsSandboxOrigin,
+        fetch: overrides.fetch ?? guarded,
+      }
+      notify = createNotifyState({ db, secrets, origins, log: config.log })
+      engine = createEngine({ db, state: notify, hooks, timer: config.timer, log: config.log })
       if ((await checkSecrets(db, secrets, new Date())) === 'mismatch') {
         // The key changed. Notifications stay on; credentials sealed under the old key must be uploaded again.
         config.log(
@@ -352,6 +391,11 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     `torq ${__TORQ_VERSION__} (schema ${migrated.schema}) is listening on port ${server.port} for ${config.publicUrl}`,
   )
 
+  // The engine starts once the server listens: recovery of what a crash left, then the loop (not in the tests).
+  const notifying = engine
+  // A moving server sends nothing and writes nothing (`moving.ts`); `TORQ_CHECKS=0` already keeps the loop off.
+  if (!config.moving) notifying?.start()
+
   return {
     url: config.publicUrl,
     port: server.port as number,
@@ -359,10 +403,14 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
     migrated,
     handle,
     tick,
+    engine: notifying ? { slice: (now) => notifying.slice(now) } : undefined,
     stop(graceMs: number = STOP_GRACE_MS) {
       stopping ??= (async () => {
         stopped = true
         if (timer) clearTimeout(timer)
+        // The engine ends its slice and its sends, writes their answers and closes the HTTP/2 sessions first, so what
+        // is left of a send is at most a delivery that goes out again after the next start.
+        await engine?.stop()
         // Without `true`, Bun stops listening and lets in-flight requests finish: a device downloading a bundle gets all
         // of it, and a publish does not lose its upload. Whatever is still open after the grace is closed.
         const closed = server.stop()
@@ -374,6 +422,8 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
         }
         // A scheduled pass uses the database, so it ends before the database closes.
         await pass
+        // The launches that arrived while requests were finishing.
+        engine?.flushLaunches()
         // Folds the write-ahead log into the database file.
         db.close()
       })()

@@ -19,6 +19,8 @@ export interface CredentialDeps {
   now: Date
   /** The audit actor, such as `admin-token`. */
   actor: string
+  /** Called after a credential is stored or removed, so the senders drop their sessions and close the breaker. */
+  changed?: (appId: string, provider: NotifyProvider) => void
 }
 
 const ENVIRONMENTS: readonly NotifyEnvironment[] = ['sandbox', 'production', 'all']
@@ -81,7 +83,10 @@ async function store(
       `${appId}:${provider}`,
       JSON.stringify({ environment, fingerprint }),
     )
+    // An upload is the fix a refused credential waits for, so its alert closes with it.
+    resolveBreakerItem(db, appId, provider, actor, now)
   })()
+  deps.changed?.(appId, provider)
   return { fingerprint }
 }
 
@@ -164,6 +169,8 @@ export async function listCredentials(
   db: Database,
   secrets: Secrets,
   appId: string,
+  /** The reason of the open breaker of a stored credential, or null. */
+  breakerOf: (provider: NotifyProvider, environment: NotifyEnvironment) => string | null = () => null,
 ): Promise<NotifyCredentialsResponse> {
   const rows = db
     .query(
@@ -174,12 +181,13 @@ export async function listCredentials(
   const items: NotifyCredential[] = []
   for (const row of rows) {
     const unreadable = (await secrets.open(credentialAad(appId, row.provider), row)) === null
+    const refused = unreadable ? 'credential_unreadable' : breakerOf(row.provider, row.environment)
     items.push({
       provider: row.provider,
       environment: row.environment,
       meta: JSON.parse(row.meta) as Record<string, string>,
       fingerprint: row.fingerprint,
-      breaker: unreadable ? { state: 'open', reason: 'credential_unreadable' } : { state: 'closed', reason: null },
+      breaker: refused === null ? { state: 'closed', reason: null } : { state: 'open', reason: refused },
       unreadable,
       createdAt: row.created_at,
     })
@@ -188,7 +196,14 @@ export async function listCredentials(
 }
 
 /** `DELETE …/credentials/:provider`: every environment of the provider. Removing what is not there is not an error. */
-export function removeCredential(db: Database, appId: string, provider: string, actor: string, now: Date): void {
+export function removeCredential(
+  db: Database,
+  appId: string,
+  provider: string,
+  actor: string,
+  now: Date,
+  changed?: (appId: string, provider: NotifyProvider) => void,
+): void {
   if (provider !== 'apns' && provider !== 'fcm') {
     throw new NotifyHttpError('invalid_request', 'the provider must be apns or fcm')
   }
@@ -204,4 +219,84 @@ export function removeCredential(db: Database, appId: string, provider: string, 
       null,
     )
   })()
+  changed?.(appId, provider)
+}
+
+const PROVIDER_NAME: Record<NotifyProvider, string> = { apns: 'APNs', fcm: 'FCM' }
+const fingerprintOfItem = (appId: string, provider: NotifyProvider) => `push_credential:${appId}:${provider}`
+
+/**
+ * Opens the alert for a refused credential (a `push_credential` check item), the way the checks open one: a new
+ * per-app number, severity `alert`, the audit row `item.opened`. An item that was resolved opens again and is sent
+ * again on the next check run; one that is still open only takes the newest reason. The checks never touch it: their
+ * read skips this kind, so a run can neither count it clean nor resolve it. Call it inside a transaction.
+ */
+export function openBreakerItem(
+  db: Database,
+  appId: string,
+  provider: NotifyProvider,
+  reason: string,
+  now: Date,
+): void {
+  const at = now.toISOString()
+  const fingerprint = fingerprintOfItem(appId, provider)
+  const title = `The ${PROVIDER_NAME[provider]} credential for ${appId} is refused`
+  const detail = JSON.stringify({ provider, reason })
+  const actor = 'notify:breaker'
+  const existing = db.query('SELECT id, state FROM items WHERE fingerprint = ?').get(fingerprint) as {
+    id: number
+    state: string
+  } | null
+  const audit = (number: number, extra: string) =>
+    db
+      .query('INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, NULL, ?)')
+      .run(at, actor, 'item.opened', JSON.stringify({ appId, number, kind: 'push_credential', ...JSON.parse(extra) }))
+  if (existing && existing.state !== 'resolved') {
+    db.query('UPDATE items SET detail = ?, last_at = ? WHERE id = ?').run(detail, at, existing.id)
+    return
+  }
+  if (existing) {
+    db.query(
+      `UPDATE items SET state = 'open', title = ?, detail = ?, first_at = ?, last_at = ?, clean_runs = 0,
+         quiet_until = NULL, last_notified_at = NULL, acted_by = ?, acted_at = ? WHERE id = ?`,
+    ).run(title, detail, at, at, actor, at, existing.id)
+    const { number } = db.query('SELECT number FROM items WHERE id = ?').get(existing.id) as { number: number }
+    audit(number, '{"reopened":true}')
+    return
+  }
+  db.query(
+    `INSERT INTO items (app_id, number, kind, severity, fingerprint, state, title, detail, first_at, last_at,
+       clean_runs, acted_by, acted_at)
+     VALUES (?1, (SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?1), 'push_credential', 'alert', ?2,
+       'open', ?3, ?4, ?5, ?5, 0, ?6, ?5)`,
+  ).run(appId, fingerprint, title, detail, at, actor)
+  const { number } = db.query('SELECT number FROM items WHERE fingerprint = ?').get(fingerprint) as { number: number }
+  audit(number, '{}')
+}
+
+/** Resolves the alert of a credential when it is uploaded again. `actor` is the member or token that uploaded it. */
+export function resolveBreakerItem(
+  db: Database,
+  appId: string,
+  provider: NotifyProvider,
+  actor: string,
+  now: Date,
+): void {
+  const at = now.toISOString()
+  const fingerprint = fingerprintOfItem(appId, provider)
+  const item = db
+    .query("SELECT number FROM items WHERE fingerprint = ? AND state IN ('open', 'acknowledged')")
+    .get(fingerprint) as { number: number } | null
+  if (!item) return
+  db.query("UPDATE items SET state = 'resolved', acted_by = ?, acted_at = ? WHERE fingerprint = ?").run(
+    actor,
+    at,
+    fingerprint,
+  )
+  db.query('INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, NULL, ?)').run(
+    at,
+    actor,
+    'item.resolved',
+    JSON.stringify({ appId, number: item.number, kind: 'push_credential' }),
+  )
 }

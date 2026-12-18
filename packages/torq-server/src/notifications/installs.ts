@@ -174,12 +174,13 @@ export async function registerInstall(
 
     if (row) {
       db.query(
-        `UPDATE notify_installs SET platform = ?, framework = ?, sdk_version = ?, provider = ?, device_token = ?,
-           token_kind = ?, apns_environment = ?, permission = ?, locale = COALESCE(?, locale),
-           timezone = COALESCE(?, timezone), channel = COALESCE(?, channel),
-           binary_version = COALESCE(?, binary_version), binary_key = COALESCE(?, binary_key),
-           secret_hash = ?, secret_used_at = COALESCE(secret_used_at, ?), updated_at = ?
-         WHERE install_id = ?`,
+        `UPDATE notify_installs SET platform = ?1, framework = ?2, sdk_version = ?3, provider = ?4,
+           token_at = CASE WHEN device_token IS ?5 THEN token_at ELSE ?16 END, device_token = ?5, token_kind = ?6,
+           apns_environment = ?7, permission = ?8, locale = COALESCE(?9, locale), timezone = COALESCE(?10, timezone),
+           channel = COALESCE(?11, channel), binary_version = COALESCE(?12, binary_version),
+           binary_key = COALESCE(?13, binary_key), secret_hash = ?14, secret_used_at = COALESCE(secret_used_at, ?15),
+           updated_at = ?16
+         WHERE install_id = ?17`,
       ).run(
         request.platform,
         request.framework,
@@ -203,8 +204,8 @@ export async function registerInstall(
       db.query(
         `INSERT INTO notify_installs (install_id, app_id, platform, framework, sdk_version, provider, device_token,
            token_kind, apns_environment, secret_hash, permission, locale, timezone, channel, binary_version,
-           binary_key, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           binary_key, created_at, updated_at, token_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         request.installId,
         request.appId,
@@ -224,6 +225,7 @@ export async function registerInstall(
         binary,
         at,
         at,
+        request.deviceToken === null ? null : at,
       )
     }
     return newSecret ? { installSecret: issued } : {}
@@ -311,7 +313,7 @@ export async function signOut(
   )
 }
 
-/** What a launch said about an install, kept in memory until the engine writes it (PR 4). */
+/** What a launch said about an install, kept in memory until the engine writes it. */
 export interface LaunchValues {
   appId: string
   channel: string
@@ -329,6 +331,8 @@ export interface LaunchMap {
   /** Records a launch's values. It does no I/O, so a launch answer never waits for it. */
   record(launch: LaunchRequest, now?: number): void
   get(installId: string): LaunchValues | undefined
+  /** Takes up to `max` of the oldest entries out of the map, for the engine to write. */
+  drain(max: number): [installId: string, values: LaunchValues][]
   readonly size: number
 }
 
@@ -352,6 +356,15 @@ export function createLaunchMap(max: number = MAX_LAUNCHES): LaunchMap {
       })
     },
     get: (installId) => map.get(installId),
+    drain(max) {
+      const taken: [string, LaunchValues][] = []
+      for (const entry of map) {
+        if (taken.length >= max) break
+        taken.push(entry)
+      }
+      for (const [installId] of taken) map.delete(installId)
+      return taken
+    },
     get size() {
       return map.size
     },
