@@ -98,6 +98,36 @@ export async function readIpaInfoPlist(path: string, limits: ZipLimits = DEFAULT
   }
 }
 
+export interface IpaBundle {
+  /** The bundle's folder inside the `.ipa`, such as `Payload/Example.app/PlugIns/Share.appex`. */
+  path: string
+  bundleId: string
+  /** `CFBundleVersion`, when it is text. */
+  build: string | null
+}
+
+/** Every app and app extension bundle in an `.ipa` (the app, its `PlugIns`, a Watch app), each with its build number. */
+export async function readIpaBundles(path: string, limits: ZipLimits = DEFAULT_ZIP_LIMITS): Promise<IpaBundle[]> {
+  const zip = await openZip(await fileSource(path), limits)
+  try {
+    const found: IpaBundle[] = []
+    for (const entry of zip.entries) {
+      const match = /^(Payload\/(?:[^/]+\/)*?[^/]+\.(?:app|appex))\/Info\.plist$/.exec(entry.name)
+      if (!match) continue
+      const plist = parsePlist(await zip.read(entry))
+      const text = (value: unknown) => (typeof value === 'string' ? value : null)
+      found.push({
+        path: match[1] as string,
+        bundleId: text(plist['CFBundleIdentifier']) ?? '',
+        build: text(plist['CFBundleVersion']),
+      })
+    }
+    return found
+  } finally {
+    await zip.close()
+  }
+}
+
 function kindOf(path: string): ArtifactKind {
   const extension = /\.(ipa|app|apk|aab)\/*$/i.exec(path)?.[1]?.toLowerCase()
   if (!extension) {

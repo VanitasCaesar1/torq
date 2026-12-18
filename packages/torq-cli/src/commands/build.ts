@@ -1,8 +1,8 @@
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { sha256Hex } from 'torq-protocol'
+import { sha256Hex, type Platform } from 'torq-protocol'
 import { ShipApi } from '../api'
-import { platformOption, type ParsedCommand } from '../args'
+import { platformOption, stringOption, type ParsedCommand } from '../args'
 import { readArtifact } from '../artifact/read'
 import type { BuildDeps } from '../bundle/build'
 import type { RnBuildDeps } from '../bundle/rn/build'
@@ -13,21 +13,41 @@ import { CliError } from '../errors'
 import { headCommit } from '../git'
 import { requireShipServer } from '../health'
 import { checkSigner, checkToolchain, readAndroidKey, runGradle, safeName } from '../ship/build-android'
+import {
+  answersEncryption,
+  checkIpa,
+  findProject,
+  mainTarget,
+  planSigning,
+  readIosCredentials,
+  readTargets,
+  runXcode,
+} from '../ship/build-ios'
 import { spawnRunner, type Runner } from '../ship/certs'
-import { androidPackage, playStoreHighest, projectBuildNumber, takeBuildNumber, type NumberDeps } from '../ship/numbers'
+import {
+  androidPackage,
+  appleStoreHighest,
+  iosIdentity,
+  playStoreHighest,
+  projectBuildNumber,
+  takeBuildNumber,
+  type NumberDeps,
+} from '../ship/numbers'
 import { prepareProject } from '../ship/project'
 import { closeSession, openSession, recoverSessions, type Session } from '../ship/session'
 import { spawnStream, type StreamRunner } from '../ship/stream'
+import { connectApple } from '../ship/stores/apple'
 import { connectPlay } from '../ship/stores/play'
+import { checkXcode } from '../ship/xcode'
 import { binaryReport, proveArtifact, registerArtifact } from './binaries'
 import { consoleUrl } from './console'
-import { uploadFile } from './submit'
+import { ENCRYPTION_MESSAGE, explainApple, NO_ASC_KEY, uploadFile } from './submit'
 
 /** What `torq build` starts or reads on the machine. Tests replace each. */
 export interface ShipBuildDeps {
-  /** Expo, `nitro-ui` and Gradle: output goes to the person as it arrives. */
+  /** Expo, `nitro-ui`, CocoaPods, Gradle and `xcodebuild archive`: output goes to the person as it arrives. */
   run: StreamRunner
-  /** `java`, `keytool`: short commands whose output is read. */
+  /** `java`, `keytool`, `security` and `xcodebuild -version`: short commands whose output is read. */
   tool: Runner
   /** The React Native setup checks of `torq doctor`. */
   setupWarnings: (root: string, expo: boolean, platform: 'ios' | 'android') => Promise<string[]>
@@ -37,22 +57,24 @@ export const realShipBuildDeps: ShipBuildDeps = { run: spawnStream, tool: spawnR
 
 type Sleep = (ms: number) => Promise<void>
 
-/** `torq build --platform android [--submit] [--json]`. Returns the exit code. */
+/** `torq build --platform ios|android [--scheme <name>] [--submit] [--json]`. Returns the exit code. */
 export async function runBuild(
   ctx: Context,
   parsed: ParsedCommand,
   deps: { build: BuildDeps; rnBuild: RnBuildDeps; numbers: NumberDeps; sleep: Sleep; ship: ShipBuildDeps },
 ): Promise<number> {
-  const platform = platformOption(parsed.values.platform, 'all')
-  if (platform === 'ios') throw new CliError('torq build --platform ios is not available yet')
-  if (platform !== 'android') throw new CliError('--platform android is required')
+  const choice = platformOption(parsed.values.platform, 'all')
+  if (choice === 'all') throw new CliError('--platform ios or --platform android is required')
+  const platform: Platform = choice
+  const scheme = stringOption(parsed.values.scheme)
+  if (scheme !== undefined && platform !== 'ios') throw new CliError('--scheme is for iOS builds')
   const json = parsed.values.json === true
   const submit = parsed.values.submit === true
   // Progress goes to standard error with `--json`, so standard output holds the one JSON object.
   const log = json ? ctx.err : ctx.out
 
   // 1. Sessions that a crashed run left.
-  const recovered = await recoverSessions(ctx.env).catch(() => [])
+  const recovered = await recoverSessions(ctx.env, deps.ship.tool).catch(() => [])
   if (recovered.length > 0) ctx.err(`torq: removed ${recovered.length} temporary folder(s) left by an earlier run`)
 
   // 2. The project: set up by `torq init`, with no other update system.
@@ -68,8 +90,88 @@ export async function runBuild(
     if (problems.length > 0) throw new CliError(problems.map((text) => text.replace(/^warning: /, '')).join('\n'))
   }
 
-  let session: Session | null = null
-  try {
+  const held: { session: Session | null } = { session: null }
+  const register = (value: string): void => ctx.registerSecret?.(value)
+  type Built = { artifact: string; versionName: string; buildNumber: number }
+
+  /** The iOS half: checks first, then the number, then Xcode (docs/designs/ship.md, "How a build runs"). */
+  async function buildIos(): Promise<Built> {
+    // 3. The session first: a second iOS build of this user is refused before anything is built or changed.
+    const session = (held.session = await openSession(ctx.env, { ios: true }))
+    await prepareProject({ root, framework, expo, platform, env: ctx.env, run: deps.ship.run, log: ctx.err })
+
+    // 4. Xcode, the project, and its targets.
+    await checkXcode(framework, ctx.env, deps.ship.tool)
+    const project = findProject(root, framework, scheme)
+    const targets = await readTargets(project, ctx.env, deps.ship.tool)
+    const main = mainTarget(targets)
+    if (submit && !(await answersEncryption(main))) throw new CliError(ENCRYPTION_MESSAGE)
+
+    // 5. The credentials: a profile for every target, trusting the stored certificate.
+    const credentials = await readIosCredentials(root, ctx.env, register)
+    const entries = planSigning(targets, credentials)
+
+    // 6. With --submit, what the upload needs, before a number is spent.
+    let storeHighest: number | null
+    if (submit) {
+      const apple = await connectApple(
+        { root, env: ctx.env, fetch: ctx.fetch, registerSecret: ctx.registerSecret },
+        deps.sleep,
+      )
+      if (apple === null) throw new CliError(NO_ASC_KEY)
+      const version = main.marketingVersion ?? (await iosIdentity(root, framework, deps.numbers))?.version
+      if (version === undefined) throw new CliError("the app's marketing version could not be found")
+      let appId: string | null
+      try {
+        appId = await apple.client.appExists(main.bundleId)
+      } catch (error) {
+        throw explainApple(error, main.bundleId)
+      }
+      if (appId === null)
+        throw new CliError(
+          `App Store Connect has no app with bundle id ${main.bundleId} that this key can see. Create the app in App Store Connect (My Apps) first, and check the key's access`,
+        )
+      storeHighest = await apple.client.highestBuild(appId, version)
+    } else {
+      storeHighest = await appleStoreHighest(ctx, root, framework, platform, deps.numbers, deps.sleep)
+    }
+
+    // 7. The number. Nothing above has used one.
+    const floor = Math.max(await projectBuildNumber(root, framework, platform, deps.numbers), storeHighest ?? 0)
+    const buildNumber = await takeBuildNumber(
+      new ShipApi(url, token, ctx.fetch),
+      config.appId,
+      platform,
+      floor,
+      storeHighest,
+    )
+    log(`Building ${config.appId} for ios, build ${buildNumber}`)
+
+    // 8. Xcode: archive and export in a temporary keychain.
+    const made = await runXcode({
+      session,
+      project,
+      entries,
+      credentials,
+      buildNumber,
+      env: ctx.env,
+      run: deps.ship.run,
+      security: deps.ship.tool,
+      register,
+      log: ctx.err,
+    })
+
+    // 9, 10. Every bundle's number, then a copy in `.torq/builds/`.
+    const info = await checkIpa(made, buildNumber, framework)
+    const versionName = info.binaryVersion.slice(0, info.binaryVersion.lastIndexOf('/'))
+    const builds = join(root, '.torq', 'builds')
+    await mkdir(builds, { recursive: true })
+    const artifact = join(builds, `ios-${safeName(versionName)}-${buildNumber}.ipa`)
+    await copyFile(made, artifact)
+    return { artifact, versionName, buildNumber }
+  }
+
+  async function buildAndroid(): Promise<Built> {
     // 3. The native project.
     await prepareProject({ root, framework, expo, platform, env: ctx.env, run: deps.ship.run, log: ctx.err })
 
@@ -77,8 +179,8 @@ export async function runBuild(
     const toolchain = await checkToolchain(root, ctx.env, deps.ship.tool)
 
     // 5. The upload key.
-    session = await openSession(ctx.env)
-    const key = await readAndroidKey(root, ctx.env, session, (value) => ctx.registerSecret?.(value))
+    const session = (held.session = await openSession(ctx.env))
+    const key = await readAndroidKey(root, ctx.env, session, register)
 
     // 6. With --submit, what the upload needs, before a number is spent.
     let storeHighest: number | null
@@ -133,6 +235,11 @@ export async function runBuild(
     await mkdir(builds, { recursive: true })
     const artifact = join(builds, `android-${safeName(versionName)}-${buildNumber}.aab`)
     await copyFile(made, artifact)
+    return { artifact, versionName, buildNumber }
+  }
+
+  try {
+    const { artifact, versionName, buildNumber } = platform === 'ios' ? await buildIos() : await buildAndroid()
 
     // 11. Register the file, as `torq binaries register` does.
     const proof =
@@ -158,7 +265,7 @@ export async function runBuild(
     const sha256 = await sha256Hex(bytes)
     log(`Built ${artifact}`)
     log(
-      `  android ${versionName}, build ${buildNumber}, sha256 ${sha256.slice(0, 12)}…, framework id ${proof.frameworkId.slice(0, 6)}…`,
+      `  ${platform} ${versionName}, build ${buildNumber}, sha256 ${sha256.slice(0, 12)}…, framework id ${proof.frameworkId.slice(0, 6)}…`,
     )
     log('  registered on the server')
 
@@ -193,7 +300,12 @@ export async function runBuild(
     }
     return code
   } finally {
-    // 13.
-    if (session !== null) await closeSession(session)
+    // 13. The keychain, the profiles and the project files go back, and the temporary folder is removed.
+    if (held.session !== null)
+      await closeSession(held.session, { security: deps.ship.tool, env: ctx.env }).catch((error: unknown) => {
+        ctx.err(
+          `warning: could not undo every change of this build (${error instanceof Error ? error.message : String(error)}). The next \`torq build\` or \`torq credentials\` tries again`,
+        )
+      })
   }
 }

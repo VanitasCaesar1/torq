@@ -1,6 +1,5 @@
 // The native project step of a build (docs/designs/ship.md, "How a build runs"): what makes the `android/` or `ios/`
-// folder that Gradle or Xcode builds. Every step runs with `childEnv` and shows its output as it goes. PR 9 adds the
-// iOS pods step to `projectSteps`.
+// folder that Gradle or Xcode builds. Every step runs with `childEnv` and shows its output as it goes.
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Framework, Platform } from 'torq-protocol'
@@ -14,6 +13,8 @@ type Env = Record<string, string | undefined>
 export interface ProjectStep {
   label: string
   argv: string[]
+  /** Where it runs. The project root when absent. */
+  cwd?: string
 }
 
 /** `node_modules/.bin/nitro-ui`, looked for in `root` and each folder above it, as Node looks for a package. */
@@ -26,7 +27,7 @@ function nitroUiBinary(root: string): string {
   }
 }
 
-/** The commands that make the native project: Expo's prebuild, NitroUI's prepare, nothing for a bare React Native app. */
+/** The commands that make the native project: Expo's prebuild, NitroUI's prepare, and for iOS in React Native the pods. */
 export function projectSteps(
   root: string,
   framework: Framework,
@@ -35,15 +36,23 @@ export function projectSteps(
   env: Env,
 ): ProjectStep[] {
   if (framework === 'nitro-ui') return [{ label: 'nitro-ui prepare', argv: [nitroUiBinary(root), 'prepare'] }]
+  const steps: ProjectStep[] = []
   if (expo) {
-    return [
-      {
-        label: `expo prebuild (${platform})`,
-        argv: [nodeBinary(env), expoCliPath(root), 'prebuild', '--clean', '--no-install', '--platform', platform],
-      },
-    ]
+    steps.push({
+      label: `expo prebuild (${platform})`,
+      argv: [nodeBinary(env), expoCliPath(root), 'prebuild', '--clean', '--no-install', '--platform', platform],
+    })
   }
-  return []
+  if (platform === 'ios') {
+    // The template's Gemfile pins CocoaPods, so `bundle exec` runs the version the app expects.
+    const bundler = existsSync(join(root, 'Gemfile')) || existsSync(join(root, 'ios', 'Gemfile'))
+    steps.push({
+      label: bundler ? 'bundle exec pod install' : 'pod install',
+      argv: bundler ? ['bundle', 'exec', 'pod', 'install'] : ['pod', 'install'],
+      cwd: join(root, 'ios'),
+    })
+  }
+  return steps
 }
 
 /** Runs the steps in order and stops at the first that fails. `log` gets progress and each line of the tools' output. */
@@ -61,7 +70,7 @@ export async function prepareProject(input: {
     log(`Running ${step.label}`)
     // `CI=1` keeps Expo from asking questions: nobody is at its standard input.
     const env = { ...childEnv(input.env), ...(input.expo ? { CI: '1' } : {}) }
-    const code = await input.run(step.argv, { cwd: root, env, onLine: log })
+    const code = await input.run(step.argv, { cwd: step.cwd ?? root, env, onLine: log })
     if (code !== 0) throw new CliError(`${step.label} failed (exit ${code})`)
   }
 }

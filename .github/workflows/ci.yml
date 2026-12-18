@@ -494,6 +494,11 @@ jobs:
           ruby-version: "3.3"
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --framework react-native --native ios --work "$RUNNER_TEMP/torq-rn-ios"
+      # `torq build --platform ios` makes its own keychain and changes the user's keychain search list. The test runs
+      # only here, where nothing else uses the runner; on a developer's Mac it skips.
+      - run: bun test packages/torq-cli/test/keychain.test.ts
+        env:
+          TORQ_KEYCHAIN_TEST: "1"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

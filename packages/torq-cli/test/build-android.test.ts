@@ -584,12 +584,12 @@ describe('torq build --platform android', () => {
     expectNoSecret(run.printed, run.sent)
   })
 
-  test('only android is built, and iOS says it is not available yet', async () => {
+  test('a platform is required, and --scheme is for iOS', async () => {
     const p = await project()
-    const ios = await torq(p, ['build', '--platform', 'ios'])
-    expect(ios.code).toBe(1)
-    expect(ios.err.join('\n')).toContain('not available yet')
-    expect((await torq(p, ['build'])).err.join('\n')).toContain('--platform android is required')
+    expect((await torq(p, ['build'])).err.join('\n')).toContain('--platform ios or --platform android is required')
+    expect((await torq(p, ['build', '--platform', 'android', '--scheme', 'App'])).err.join('\n')).toContain(
+      '--scheme is for iOS builds',
+    )
     expect(numberRequests).toEqual([])
   })
 

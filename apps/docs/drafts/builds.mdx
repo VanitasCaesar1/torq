@@ -259,3 +259,26 @@ In order, it:
 6. registers it, as `torq binaries register` does, and with `--submit` uploads it as `torq submit upload` does.
 
 `--json` prints `{ platform, artifact, sha256, size, version, buildNumber, frameworkId, registered, upload }`; `upload` is the report of `torq submit upload`, or `null` without `--submit`. Gradle's output goes to standard error with the passwords masked. A keystore that came from `TORQ_STORE_ANDROID` is written to a temporary folder for the run and removed when it ends, or by the next `torq build` or `torq credentials` after a crash.
+
+## Building for iOS
+
+`torq build --platform ios` makes the signed `.ipa` that `torq submit upload` sends to TestFlight. It is hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use it. It runs on a Mac only, in a project that `torq init` set up, with the distribution certificate and an App Store profile for every target (the app and each extension) imported with `torq credentials import-ios`. NitroUI needs Xcode 27; React Native and Expo use the Xcode your app already builds with.
+
+```sh
+torq build --platform ios                  # builds, checks and registers the .ipa
+torq build --platform ios --submit         # also uploads it to TestFlight
+torq build --platform ios --scheme MyApp   # when the scheme is not named like the workspace
+```
+
+In order, it:
+
+1. refuses when another iOS build of this user is running, because the keychain search list is shared by every build;
+2. prepares the native project (`expo prebuild`, `nitro-ui prepare`) and runs `bundle exec pod install` when the project has a `Gemfile`, otherwise `pod install`, in `ios/`;
+3. reads the signed targets from `xcodebuild -showBuildSettings`, and stops, naming each one, when a target has no stored profile or a profile does not trust the stored certificate. With `--submit` it also checks that the app has `ITSAppUsesNonExemptEncryption`, that an App Store Connect key is stored and that the app exists. Nothing before this step uses a build number;
+4. takes the build number from your Torq server;
+5. makes a keychain in a temporary folder (its password is random and never an argument), imports the certificate, adds the keychain to your search list and installs the profiles in Xcode's profile folders. It never touches your login keychain, and never overwrites a profile file that is already there;
+6. writes the team, manual signing, the certificate, the profile and the build number into each target's Release configuration, then runs `xcodebuild archive` and `-exportArchive` with the App Store method;
+7. puts the changed project files back, removes the profile files it installed and takes only its own keychain out of the search list, keeping any entry another tool added meanwhile. A crashed build is cleaned up the same way by the next `torq build` or `torq credentials`;
+8. reads every bundle in the `.ipa` and refuses one whose `CFBundleVersion` is not the number, copies the file to `.torq/builds/ios-<version>-<build>.ipa`, registers it, and with `--submit` uploads it as `torq submit upload` does.
+
+`--json` prints the same report as on Android. Xcode's output goes to standard error with the passwords masked.
