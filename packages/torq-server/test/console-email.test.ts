@@ -166,9 +166,9 @@ describe('the Resend call', () => {
     }
     const { subject, text } = emailMessage(notice)
     expect(subject).not.toMatch(/[\r\n\u2028]/)
-    expect(subject).toBe('[Torq] <b>Boom</b> @everyone  Bcc: attacker@example.com `x` &amp;')
+    expect(subject).toBe('[Torq] <b>Boom</b> @everyone  Bcc: attacker@example.\u200bcom `x` &amp;')
     // Plain text is not HTML: the characters stay as they came, and no line is added by a line break in the title.
-    expect(text.split('\n')[0]).toBe('[Torq] <b>Boom</b> @everyone  Bcc: attacker@example.com `x` &amp;')
+    expect(text.split('\n')[0]).toBe('[Torq] <b>Boom</b> @everyone  Bcc: attacker@example.\u200bcom `x` &amp;')
     expect(text.split('\n').filter((line) => line.startsWith('Bcc'))).toEqual([])
     expect(text).not.toMatch(/[\r\u2028]/)
   })
