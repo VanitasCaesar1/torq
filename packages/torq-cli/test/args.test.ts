@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { commandHelp, intOption, parseCommand, platformOption } from '../src/args'
+import { commandHelp, intOption, parseCommand, platformOption, topLevelHelp } from '../src/args'
 import { publishOptions } from '../src/commands/publish'
 import { runRollout } from '../src/commands/rollout'
 import { CliError } from '../src/errors'
@@ -229,5 +229,33 @@ describe('symbolicate and source-map', () => {
     expect(() => parseCommand(['source-map', 'nope'])).toThrow(/unknown subcommand "nope"/)
     expect(parseCommand(['source-map', '--help'])).toMatchObject({ subcommand: null, help: true })
     expect(commandHelp('source-map', 'upload')).toContain('--replace')
+  })
+})
+
+describe('hidden commands', () => {
+  const next = ['binaries', 'next-number', '-p', 'ios', '--floor', '7', '--json']
+
+  test('stay out of help', () => {
+    expect(commandHelp('binaries')).not.toContain('next-number')
+    expect(commandHelp('binaries')).toContain('unregister')
+    expect(topLevelHelp()).toContain('binaries')
+  })
+
+  test('are refused as unknown without TORQ_EXPERIMENTAL_SHIP=1', () => {
+    expect(() => parseCommand(next)).toThrow('unknown command "binaries next-number"')
+    expect(() => parseCommand(next, {})).toThrow('unknown command')
+    expect(() => parseCommand(next, { TORQ_EXPERIMENTAL_SHIP: '0' })).toThrow('unknown command')
+  })
+
+  test('are accepted with it, and -p is --platform', () => {
+    const parsed = parseCommand(next, { TORQ_EXPERIMENTAL_SHIP: '1' })
+    if (parsed.command === null) throw new Error('unexpected help')
+    expect(parsed.subcommand).toBe('next-number')
+    expect(parsed.values).toEqual({ platform: 'ios', floor: '7', json: true })
+    expect(
+      parseCommand(['binaries', 'next-number', '--platform', 'android'], { TORQ_EXPERIMENTAL_SHIP: '1' }),
+    ).toMatchObject({
+      values: { platform: 'android' },
+    })
   })
 })

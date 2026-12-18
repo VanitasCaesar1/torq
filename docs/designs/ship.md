@@ -308,7 +308,8 @@ release PR, these commands are hidden and refused unless `TORQ_EXPERIMENTAL_SHIP
     bad value from using up Play's range (Play's largest `versionCode` is 2,100,000,000): the server refuses a floor
     more than 1,000 above its own highest value unless the request sets `raise`, which needs the new
     `build_number.raise` permission (owner and admin); it refuses any result at or above 2,100,000,000; and the CLI
-    refuses a number more than 1,000 above the floor it sent.
+    refuses a number more than 1,000 above the store's highest build when an upload key gives it. The project's own
+    number is no such check: builds that take their number from Torq leave it unchanged, so the counter outgrows it.
 *   **D8. Both server targets.** The counter and the upload records are two tables and four routes on the console
     Worker and on Docker. They hold no secret and add nothing to the device Worker (`worker.js`).
 *   **D9. Signing inside the build, the way EAS does it.**
@@ -704,8 +705,8 @@ useful without Torq's builders. "Proven" means checked with the owner's real acc
         `android.versionCode` (through `expo config`); bare React Native and NitroUI, `CFBundleVersion` from
         `xcodebuild -showBuildSettings` (`CURRENT_PROJECT_VERSION`) or the literal in `Info.plist`, and `versionCode`
         from `android/app/build.gradle` or `build.gradle.kts`. Non-integer values count as 0.
-    *   `takeBuildNumber(api, appId, platform, floor)`: calls the route and refuses a number more than 1,000 above the
-        floor.
+    *   `takeBuildNumber(api, appId, platform, floor, storeHighest)`: calls the route and refuses a number at or below
+        the floor, at or above Play's limit, or more than 1,000 above `storeHighest` when it is known (PRs 4 and 5).
 5.  **`packages/torq-cli/src/api.ts`** (Modify). `buildNumbers.take` and `storeUploads.create`, `update` and `list`
     (paging through `nextBefore` like the other lists).
 6.  **`packages/torq-cli/src/commands/binaries.ts`** (Modify). `next-number` prints the number (or `--json`

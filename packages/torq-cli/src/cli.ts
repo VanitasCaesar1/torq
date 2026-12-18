@@ -29,6 +29,7 @@ import { runRollout } from './commands/rollout'
 import { runSourceMap } from './commands/source-map'
 import { runSymbolicate } from './commands/symbolicate'
 import type { Context } from './context'
+import { realNumberDeps, type NumberDeps } from './ship/numbers'
 import { printable } from './printable'
 import { CliError } from './errors'
 
@@ -42,6 +43,8 @@ export interface CliDeps {
   open: (url: string) => Promise<void>
   /** Runs wrangler, for the commands that change a Worker's secrets. */
   wrangler: WranglerRunner
+  /** What reads a project's build numbers: Expo's config and `xcodebuild`. */
+  numbers: NumberDeps
 }
 
 export const realCliDeps: CliDeps = {
@@ -50,6 +53,7 @@ export const realCliDeps: CliDeps = {
   deploy: () => ({ run: runWrangler, server: findServerFiles() }),
   open: openInBrowser,
   wrangler: runWrangler,
+  numbers: realNumberDeps,
 }
 
 /** Runs one command. Returns the process exit code. */
@@ -65,7 +69,7 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
       ctx.out(typeof __TORQ_CLI_VERSION__ === 'string' ? __TORQ_CLI_VERSION__ : 'dev')
       return 0
     }
-    const parsed = parseCommand(argv)
+    const parsed = parseCommand(argv, ctx.env)
     if (parsed.command === null) {
       ctx.out(topLevelHelp())
       return 0
@@ -128,7 +132,7 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         await runInbox(ctx, parsed)
         break
       case 'binaries':
-        return await runBinaries(ctx, parsed, deps.build, deps.rnBuild)
+        return await runBinaries(ctx, parsed, deps.build, deps.rnBuild, deps.numbers)
       case 'announce':
         await runAnnounce(ctx, parsed)
         break

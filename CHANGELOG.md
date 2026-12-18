@@ -8,6 +8,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Added
 
+- CLI: `torq binaries next-number --platform ios|android` takes the next store build number from the server and prints it, for fastlane, Gradle or Xcode. It is hidden, and works only with `TORQ_EXPERIMENTAL_SHIP=1`, until Ship is released. It needs `torq deploy`, which applies migration `0022` (#258)
 - Docker: `torq deploy` writes `TORQ_SECRETS_KEY` to `.torq/docker/.env` once and keeps it on later deploys, and the token API accepts the service role `notifier`. Both are reserved for notifications, which are not released yet, and do nothing today. The server needs `torq deploy`, which applies migration `0021` (#238)
 - Docker: the server has the notification engine and the APNs and FCM senders, and `torq notify test --install <id>` sends a test push. A refused push credential holds its pushes and opens an Inbox alert until it is uploaded again. Notifications are not released yet, so nothing changes for apps today (#246)
 - Docker: notification workflows. `torq notify workflows check|push|list|activate|deactivate` works with the JSON files in `notifications/` (steps `push`, `inbox`, `delay`, `throttle` and `branch`, with Liquid templates and conditions), and `torq notify send` triggers one for users, installs or an audience chosen by release data, such as the installs that rolled an update back. Users can turn messages off by channel, category and workflow. Notifications are not released yet, so nothing changes for apps today (#248)

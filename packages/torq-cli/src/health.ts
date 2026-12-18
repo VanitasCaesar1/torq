@@ -113,3 +113,13 @@ export const ASSETS_TOO_OLD =
 export async function requireAssetServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
   if (schemaOf(await readHealth(ctx, server)) < ASSETS_SCHEMA) throw new CliError(ASSETS_TOO_OLD)
 }
+
+/** The first migration with build numbers and store uploads (`0022`). A server on an earlier schema lacks the routes. */
+export const SHIP_SCHEMA = 22
+
+/** Stops, before anything is sent, when the server is too old for build numbers. `server` is the console's URL. */
+export async function requireShipServer(ctx: Pick<Context, 'fetch'>, server: string): Promise<void> {
+  if (schemaOf(await readHealth(ctx, server)) < SHIP_SCHEMA) {
+    throw new CliError('This server is too old for build numbers. Run `torq deploy` to upgrade it, then try again.')
+  }
+}

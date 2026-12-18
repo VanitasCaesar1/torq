@@ -5,7 +5,7 @@ description: "How your Torq server hands out build numbers and records uploads t
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there with `torq build` and `torq submit` (docs/designs/ship.md). */}
 
-`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. No command uses them yet.
+`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. One hidden command, `torq binaries next-number`, takes a build number; nothing uses the upload records yet.
 
 ## Build numbers
 
@@ -27,6 +27,37 @@ Google Play refuses a `versionCode` of 2,100,000,000 or more, and an app that re
 - The server never hands out 2,100,000,000 or more. It refuses the request and stores nothing.
 
 A request that asks for a raise without that permission gets `403`.
+
+### Using Torq's build numbers with fastlane, Gradle or Xcode
+
+`torq binaries next-number` takes a number from the server and prints it, and nothing else. Until release it is hidden: set `TORQ_EXPERIMENTAL_SHIP=1` to use it.
+
+It sends a floor of the higher of `--floor` and the number already in your project (Expo's `ios.buildNumber` and `android.versionCode`, or the numbers in `ios/` and `android/app/build.gradle`). It prints `{ "buildNumber": n, "floor": f }` with `--json`. It stops with an error when the server is too old (run `torq deploy`) and when the server answers a number that is not above the floor or is at Play's limit.
+
+fastlane:
+
+```ruby
+number = `TORQ_EXPERIMENTAL_SHIP=1 bunx torq binaries next-number --platform ios`.strip
+increment_build_number(build_number: number)
+```
+
+Gradle:
+
+```sh
+number=$(TORQ_EXPERIMENTAL_SHIP=1 bunx torq binaries next-number --platform android)
+./gradlew bundleRelease -PversionCode=$number
+```
+
+Your `build.gradle` reads the property: `versionCode (findProperty("versionCode") ?: 1).toInteger()`.
+
+Xcode:
+
+```sh
+number=$(TORQ_EXPERIMENTAL_SHIP=1 bunx torq binaries next-number --platform ios)
+xcodebuild archive -workspace ios/App.xcworkspace -scheme App CURRENT_PROJECT_VERSION=$number
+```
+
+Take the number once per build. A number taken for a build that then fails is not used again.
 
 ## Store uploads
 
