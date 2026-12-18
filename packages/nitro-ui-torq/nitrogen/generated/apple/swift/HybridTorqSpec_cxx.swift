@@ -420,4 +420,87 @@ public final class HybridTorqSpec_cxx {
       return bridge.Result_void.withError(error.toCpp())
     }
   }
+
+  public class func notificationPermission(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.notificationPermission()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func requestNotificationPermission(provisional: Bool, __outResult: UnsafeMutableRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.requestNotificationPermission(provisional: provisional)
+      __outResult.initializeMemory(as: margelo.nitro.torq.swift_bridge.Promise_swift__String.self, repeating: value.toCpp(), count: 1)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func registerForPush(__outResult: UnsafeMutableRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.registerForPush()
+      __outResult.initializeMemory(as: margelo.nitro.torq.swift_bridge.Promise_swift__String.self, repeating: value.toCpp(), count: 1)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func addOnPushTokenListener(callback: UnsafeRawPointer, __outResult: UnsafeMutableRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.addOnPushTokenListener(callback: callback.load(as: margelo.nitro.torq.swift_bridge.Callback_void_swift__String.self))
+      __outResult.initializeMemory(as: margelo.nitro.torq.swift_bridge.Callback_void.self, repeating: value.toCpp(), count: 1)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func setInstallSecret(secret: String) -> bridge.Result_void {
+    do {
+      try HybridTorq.setInstallSecret(secret: secret)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func resetInstallId(__onResult: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.resetInstallId()
+      withUnsafePointer(to: value) { pointer in
+        margelo.nitro.SwiftResultConsumer.consume(__onResult, UnsafeRawPointer(pointer))
+      }
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func addOnPushReceivedListener(callback: UnsafeRawPointer, __outResult: UnsafeMutableRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.addOnPushReceivedListener(callback: callback.load(as: margelo.nitro.torq.swift_bridge.Callback_void_swift__String.self))
+      __outResult.initializeMemory(as: margelo.nitro.torq.swift_bridge.Callback_void.self, repeating: value.toCpp(), count: 1)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
+
+  public class func addOnPushOpenedListener(callback: UnsafeRawPointer, __outResult: UnsafeMutableRawPointer) -> bridge.Result_void {
+    do {
+      let value = try HybridTorq.addOnPushOpenedListener(callback: callback.load(as: margelo.nitro.torq.swift_bridge.Callback_void_swift__String.self))
+      __outResult.initializeMemory(as: margelo.nitro.torq.swift_bridge.Callback_void.self, repeating: value.toCpp(), count: 1)
+      return bridge.Result_void.withValue()
+    } catch {
+      return bridge.Result_void.withError(error.toCpp())
+    }
+  }
 }

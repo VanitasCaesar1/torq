@@ -425,12 +425,15 @@ existing `limitKey` rule (an IPv6 /64 counts as one address).
     right one (`401 install_secret`). The SDK keeps the secret in `state.json` (N16). Recovery: while the install has
     made no call with its secret (`secret_used_at` is empty), a registration without one gets a new secret, so a lost
     first answer does not lock the install out; after that, the SDK answers `401 install_secret` by making a new
-    install id and registering again. Limits: 60 a minute per IP, 5 a minute per install.
+    install id and registering again (once, whatever number of calls were refused together). The rollout bucket and the experiment arm are drawn
+    from the install id, so a new id can move the install to another bucket or arm. Limits: 60 a minute per IP, 5 a minute per install.
 3.  **`POST /v1/notify/identify`** `{ appId, installId }` with the install secret and `Authorization: Bearer <user
     token>`. The server checks the user token and sets `user_id`; an install bound to another user is rebound, and
     the previous user's inbox is no longer readable from it. The install's own `i:` preferences are dropped; its `i:`
     inbox stays with the install and is no longer shown once it has a user. **`DELETE /v1/notify/identify`** unbinds
-    (sign-out).
+    (sign-out). The SDK keeps the user in memory only, so the app calls `identify` on every launch; until it does, calls
+    from a bound install answer `401 user_token_invalid`, and the SDK stops retrying the inbox's connection and polling
+    and shows the error state.
 4.  **User tokens.** A compact JWT: header `{ alg: 'ES256', kid }`, claims `{ sub, aud: appId, iat, exp }`. Valid when
     `kid` names an unretired key of `aud`, the signature checks (with the P-256 verifier in
     `torq-protocol/src/signing.ts`), `exp - iat <= 86400`, and `exp` is in the future (30 seconds of clock skew

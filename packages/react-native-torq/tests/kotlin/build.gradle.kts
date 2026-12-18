@@ -29,6 +29,7 @@ sourceSets {
         "TorqBinary.kt",
         "TorqLaunchGateState.kt",
         "TorqRollback.kt",
+        "TorqPendingPrompt.kt",
       )
     }
   }

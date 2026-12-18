@@ -30,6 +30,15 @@ public protocol HybridTorqSpec_protocol: HybridObject {
   func getBinary() throws -> String
   func reload() throws -> Bool
   func onCounted(callback: @escaping () -> Void) throws -> Void
+  func notificationPermission() throws -> String
+  func requestNotificationPermission(provisional: Bool) throws -> Promise<String>
+  func registerForPush() throws -> Promise<String>
+  func addOnPushTokenListener(callback: @escaping (_ json: String) -> Void) throws -> () -> Void
+  func setInstallSecret(secret: String) throws -> Void
+  func resetInstallId() throws -> String
+  func addOnPushReceivedListener(callback: @escaping (_ json: String) -> Void) throws -> () -> Void
+  func addOnPushOpenedListener(callback: @escaping (_ json: String) -> Void) throws -> () -> Void
+  func notificationsMode() throws -> String
 }
 
 public extension HybridTorqSpec_protocol {

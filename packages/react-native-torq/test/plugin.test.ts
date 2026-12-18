@@ -82,9 +82,9 @@ function appConfig(root: string): ExpoConfig {
 }
 
 /** Runs the plugin `times` times over the app's folder, as `expo prebuild` does, and writes the files back. */
-async function prebuild(root: string, times = 1): Promise<void> {
+async function prebuild(root: string, times = 1, props?: Parameters<typeof withTorq>[1]): Promise<void> {
   let config = appConfig(root)
-  for (let i = 0; i < times; i++) config = withTorq(config)
+  for (let i = 0; i < times; i++) config = withTorq(config, props)
   await compileModsAsync(config, { projectRoot: root, platforms: ['ios', 'android'], assertMissingModProviders: false })
 }
 
@@ -119,6 +119,171 @@ describe('output', () => {
       )
     })
   }
+})
+
+describe('the notifications option', () => {
+  const GRADLE_PROPERTIES = 'android/gradle.properties'
+  const ENTITLEMENTS = 'ios/HelloWorld/HelloWorld.entitlements'
+  const ENTITLEMENTS_XML =
+    '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n'
+
+  async function app(sdk: string, options: AppOptions = {}): Promise<string> {
+    const root = await makeApp(sdk, options)
+    await writeFile(join(root, GRADLE_PROPERTIES), 'org.gradle.jvmargs=-Xmx2048m\n')
+    await writeFile(join(root, ENTITLEMENTS), ENTITLEMENTS_XML)
+    return root
+  }
+
+  for (const sdk of SDKS) {
+    test(`${sdk}: off by default, the files are the same as without the option`, async () => {
+      const root = await app(sdk)
+      await prebuild(root, 1, {})
+      expect(await read(root, 'ios/HelloWorld/AppDelegate.swift')).not.toContain('registerNotifications')
+      expect(await read(root, GRADLE_PROPERTIES)).not.toContain('torqNotifications')
+      expect(await read(root, ENTITLEMENTS)).not.toContain('aps-environment')
+      expect(await read(root, 'android/app/src/main/AndroidManifest.xml')).not.toContain('dev.torq.notify')
+    })
+
+    test(`${sdk}: on, it writes the entitlement, the delegate calls, the Gradle property and the channels`, async () => {
+      const root = await app(sdk)
+      await prebuild(root, 1, { notifications: true })
+      const delegate = await read(root, 'ios/HelloWorld/AppDelegate.swift')
+      expect(delegate).toContain('Torq.registerNotifications()')
+      // Before the factory is made, so a tap that launched the app is seen.
+      expect(delegate.indexOf('Torq.registerNotifications()')).toBeLessThan(delegate.indexOf('ReactNativeDelegate()'))
+      for (const call of [
+        'Torq.didRegisterForRemoteNotifications(deviceToken: deviceToken)',
+        'Torq.didFailToRegisterForRemoteNotifications(error: error)',
+        'if Torq.didReceiveRemoteNotification(userInfo, fetchCompletionHandler: completionHandler) { return }',
+      ]) {
+        expect(delegate).toContain(call)
+      }
+      // The other subscribers of Expo's app delegate still hear everything.
+      expect(delegate).toContain(
+        'super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)',
+      )
+      expect(await read(root, ENTITLEMENTS)).toContain('<key>aps-environment</key>')
+      expect(await read(root, ENTITLEMENTS)).toContain('<string>development</string>')
+      expect(await read(root, 'ios/HelloWorld/Info.plist')).not.toContain('remote-notification')
+      expect(await read(root, GRADLE_PROPERTIES)).toContain('torqNotifications=true')
+      const manifest = await read(root, 'android/app/src/main/AndroidManifest.xml')
+      expect(manifest).toContain('<meta-data android:name="dev.torq.notify.channels" android:value="default"/>')
+      expect(manifest).toContain(
+        '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="default"/>',
+      )
+    })
+
+    test(`${sdk}: silent adds the background mode, channels set the list and the first is the default`, async () => {
+      const root = await app(sdk)
+      await prebuild(root, 1, { notifications: { silent: true, channels: ['alerts', 'news'] } })
+      expect(await read(root, 'ios/HelloWorld/Info.plist')).toContain('<string>remote-notification</string>')
+      const manifest = await read(root, 'android/app/src/main/AndroidManifest.xml')
+      expect(manifest).toContain('android:name="dev.torq.notify.channels" android:value="alerts,news"')
+      expect(manifest).toContain('default_notification_channel_id" android:value="alerts"')
+    })
+
+    test(`${sdk}: three prebuilds write each thing once`, async () => {
+      const root = await app(sdk)
+      await prebuild(root, 3, { notifications: { silent: true } })
+      const delegate = await read(root, 'ios/HelloWorld/AppDelegate.swift')
+      expect(delegate.split('Torq.registerNotifications()').length - 1).toBe(1)
+      expect(delegate.split('didFailToRegisterForRemoteNotificationsWithError error').length - 1).toBe(1)
+      expect((await read(root, GRADLE_PROPERTIES)).split('torqNotifications=true').length - 1).toBe(1)
+      const manifest = await read(root, 'android/app/src/main/AndroidManifest.xml')
+      expect(manifest.split('dev.torq.notify.channels').length - 1).toBe(1)
+      expect((await read(root, 'ios/HelloWorld/Info.plist')).split('remote-notification').length - 1).toBe(1)
+    })
+  }
+
+  test.each(['expo-notifications', '@react-native-firebase/messaging'])(
+    'with %s installed Torq is in external mode and writes nothing for push',
+    async (library) => {
+      const root = await app('expo-59', { dependencies: { [library]: '*' } })
+      await prebuild(root, 1, { notifications: true })
+      expect(await read(root, 'ios/HelloWorld/AppDelegate.swift')).not.toContain('registerNotifications')
+      expect(await read(root, GRADLE_PROPERTIES)).not.toContain('torqNotifications')
+      expect(await read(root, ENTITLEMENTS)).not.toContain('aps-environment')
+      expect(await read(root, 'android/app/src/main/AndroidManifest.xml')).not.toContain('dev.torq.notify')
+    },
+  )
+
+  describe('turning push off, or adding another push library, takes out what an earlier prebuild wrote', () => {
+    const MANIFEST = 'android/app/src/main/AndroidManifest.xml'
+
+    async function expectNoPush(root: string) {
+      const delegate = await read(root, 'ios/HelloWorld/AppDelegate.swift')
+      expect(delegate).not.toContain('registerNotifications')
+      expect(delegate).not.toContain('didRegisterForRemoteNotifications')
+      expect(delegate).not.toContain('react-native-torq-notifications')
+      expect(await read(root, GRADLE_PROPERTIES)).not.toContain('torqNotifications')
+      const manifest = await read(root, MANIFEST)
+      expect(manifest).not.toContain('dev.torq.notify')
+      expect(manifest).not.toContain('default_notification_channel_id')
+    }
+
+    for (const sdk of SDKS) {
+      test(`${sdk}: the option removed`, async () => {
+        const root = await app(sdk)
+        await prebuild(root, 1, { notifications: true })
+        expect(await read(root, GRADLE_PROPERTIES)).toContain('torqNotifications=true')
+        await prebuild(root, 1, {})
+        await expectNoPush(root)
+        // What is not push stays: the loader and its bundle URL.
+        expect(await read(root, 'ios/HelloWorld/AppDelegate.swift')).toContain('Torq.bundleURL()')
+        expect(await read(root, GRADLE_PROPERTIES)).toContain('org.gradle.jvmargs=-Xmx2048m')
+      })
+
+      test(`${sdk}: the files come out as if push had never been on`, async () => {
+        const never = await app(sdk)
+        await prebuild(never, 1, {})
+        const root = await app(sdk)
+        await prebuild(root, 1, { notifications: true })
+        await prebuild(root, 1, {})
+        for (const file of ['ios/HelloWorld/AppDelegate.swift', GRADLE_PROPERTIES, MANIFEST]) {
+          expect(await read(root, file)).toBe(await read(never, file))
+        }
+      })
+    }
+
+    test('expo-notifications added after Torq made its edits', async () => {
+      const root = await app('expo-59')
+      await prebuild(root, 1, { notifications: true })
+      await writeFile(
+        join(root, 'package.json'),
+        JSON.stringify({ name: 'app', dependencies: { 'expo-notifications': '*' } }),
+      )
+      await prebuild(root, 1, { notifications: true })
+      await expectNoPush(root)
+    })
+
+    test('a default channel the app set itself stays when Torq never wrote channels', async () => {
+      const root = await app('expo-59')
+      const path = join(root, MANIFEST)
+      const mine =
+        '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="mine"/>'
+      await writeFile(path, (await readFile(path, 'utf8')).replace('</application>', `${mine}</application>`))
+      await prebuild(root, 1, {})
+      expect(await read(root, MANIFEST)).toContain('android:value="mine"')
+    })
+  })
+
+  test('a refused prebuild writes nothing for push either', async () => {
+    const root = await app('expo-59', { torq: null })
+    await prebuild(root, 1, { notifications: true })
+    expect(await read(root, 'ios/HelloWorld/AppDelegate.swift')).not.toContain('registerNotifications')
+    expect(await read(root, GRADLE_PROPERTIES)).not.toContain('torqNotifications')
+    expect(await read(root, ENTITLEMENTS)).not.toContain('aps-environment')
+  })
+
+  test('the two Android manifests differ in the messaging service only', async () => {
+    const main = await readFile(join(PACKAGE, 'android/src/main/AndroidManifest.xml'), 'utf8')
+    const own = await readFile(join(PACKAGE, 'android/src/notifications/AndroidManifest.xml'), 'utf8')
+    const service = /\n    <!-- Torq's messaging service[\s\S]*?<\/service>/.exec(own)
+    expect(service).not.toBeNull()
+    expect(own.replace(service![0], '')).toBe(main)
+    expect(service![0]).toContain('android:name="com.margelo.nitro.torq.TorqMessagingService"')
+    expect(service![0]).toContain('com.google.firebase.MESSAGING_EVENT')
+  })
 })
 
 describe('applying twice', () => {

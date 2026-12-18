@@ -63,4 +63,48 @@ public enum TorqModuleAPI {
 
   /// Keeps one callback; calls it at once when this load is already counted.
   public static func onCounted(_ callback: @escaping () -> Void) { Torq.setCountedCallback(callback) }
+
+  // MARK: Notifications
+
+  /// Gives `TorqNotifications` the store, which it may use only on the store queue.
+  static func linkNotifications() {
+    TorqNotifications.onStoreThread = { body in Torq.onStore { body() } }
+    TorqNotifications.storeProvider = { Torq.store }
+  }
+
+  public static func notificationPermission() -> String {
+    linkNotifications()
+    return TorqNotifications.shared.permission()
+  }
+
+  public static func requestNotificationPermission(provisional: Bool, completion: @escaping (String) -> Void) {
+    linkNotifications()
+    TorqNotifications.shared.requestPermission(provisional: provisional, completion: completion)
+  }
+
+  public static func registerForPush(completion: @escaping (Result<String, Error>) -> Void) {
+    linkNotifications()
+    TorqNotifications.shared.registerForPush(completion: completion)
+  }
+
+  /// The three listeners add a callback and answer the function that removes it. Events that came before the first
+  /// listener are given to it now.
+  public static func addTokenListener(_ callback: @escaping (String) -> Void) -> () -> Void {
+    linkNotifications()
+    return TorqNotifications.shared.tokenEvents.add(callback)
+  }
+
+  public static func addReceivedListener(_ callback: @escaping (String) -> Void) -> () -> Void {
+    linkNotifications()
+    return TorqNotifications.shared.receivedEvents.add(callback)
+  }
+
+  public static func addOpenedListener(_ callback: @escaping (String) -> Void) -> () -> Void {
+    linkNotifications()
+    return TorqNotifications.shared.openedEvents.add(callback)
+  }
+
+  public static func setInstallSecret(_ secret: String) { Torq.onStore { Torq.store?.setInstallSecret(secret) } }
+
+  public static func resetInstallId() -> String { Torq.onStore { Torq.store?.resetInstallId() ?? "" } }
 }

@@ -230,6 +230,15 @@ private class State(var installId: String, var binaryKey: String) {
    */
   var installReport: String? = null
 
+  /**
+   * The secret the notification server gave this install on its first registration (notifications.md, N16). Left out of
+   * the file while there is none, and a value that is not text counts as none. A new install id drops it.
+   */
+  var installSecret: String? = null
+
+  /** True once the app asked for notification permission or a push token. Left out of the file while false. */
+  var pushOptIn = false
+
   fun toJson(): JSONObject =
     JSONObject()
       .put("v", 1)
@@ -250,6 +259,8 @@ private class State(var installId: String, var binaryKey: String) {
         if (sentFeedback.isNotEmpty()) json.put("sentFeedback", JSONArray().also { array -> sentFeedback.forEach { array.put(it.toJson()) } })
         if (statementSeq > 0) json.put("statementSeq", statementSeq)
         installReport?.let { json.put("installReport", it) }
+        installSecret?.let { json.put("installSecret", it) }
+        if (pushOptIn) json.put("pushOptIn", true)
       }
 
   companion object {
@@ -307,6 +318,8 @@ private class State(var installId: String, var binaryKey: String) {
       // A missing or unreadable value is 0: it never decides whether the update fields load.
       state.statementSeq = ((json.opt("statementSeq") as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
       state.installReport = (json.opt("installReport") as? String)?.takeIf { it.isNotEmpty() }
+      state.installSecret = (json.opt("installSecret") as? String)?.takeIf { it.isNotEmpty() }
+      state.pushOptIn = json.opt("pushOptIn") == true
       return state
     }
   }
@@ -624,6 +637,34 @@ class TorqStore(internal val env: TorqEnvironment) {
 
   /** The stored install report, or "" when there is none. */
   fun installReportJson(): String = state.installReport ?: ""
+
+  // Notifications
+
+  /** Stores the install secret the notification server gave. An empty string clears it. */
+  fun setInstallSecret(secret: String) {
+    state.installSecret = secret.ifEmpty { null }
+    save()
+  }
+
+  /**
+   * A new install id, with no secret: the recovery of `401 install_secret` (notifications.md, section 2). The server then
+   * sees a new install. Returns the new id.
+   */
+  fun resetInstallId(): String {
+    state.installId = env.newUUID()
+    state.installSecret = null
+    save()
+    return state.installId
+  }
+
+  /** Remembers that the app asked for permission or a push token. */
+  fun setPushOptIn(optedIn: Boolean) {
+    if (state.pushOptIn == optedIn) return
+    state.pushOptIn = optedIn
+    save()
+  }
+
+  val pushOptedIn: Boolean get() = state.pushOptIn
 
   /** state.json plus the native config, as JSON. */
   fun stateJson(): String {

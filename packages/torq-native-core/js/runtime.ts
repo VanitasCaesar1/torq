@@ -1,5 +1,6 @@
 import type { ErrorSink } from './errors'
 import type { LaunchCheckOptions } from './launch'
+import type { NotificationsDeps } from './notifications'
 import type { TorqLaunchNative } from './types'
 
 /**
@@ -45,4 +46,9 @@ export interface TorqRuntime {
   assetSelfCheck?(): string | null
   /** The running bundle's file, as `bundleFileOf(new Error().stack)` gives it, null when unknown. */
   bundleFile(): string | null
+  /**
+   * What the notifications code needs from the SDK: its native module, version, socket and link opener. The core adds the
+   * launch check's `fetch`. An SDK whose binary has no notification methods leaves it out.
+   */
+  notifications?(): Omit<NotificationsDeps, 'fetch'>
 }

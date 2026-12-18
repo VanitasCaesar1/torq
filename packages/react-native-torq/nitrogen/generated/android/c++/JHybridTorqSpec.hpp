@@ -71,6 +71,15 @@ namespace margelo::nitro::torq::reactnative {
     std::string getBinary() override;
     bool reload() override;
     void onCounted(const std::function<void()>& callback) override;
+    std::string notificationPermission() override;
+    std::shared_ptr<Promise<std::string>> requestNotificationPermission(bool provisional) override;
+    std::shared_ptr<Promise<std::string>> registerForPush() override;
+    std::function<void()> addOnPushTokenListener(const std::function<void(const std::string& /* json */)>& callback) override;
+    void setInstallSecret(const std::string& secret) override;
+    std::string resetInstallId() override;
+    std::function<void()> addOnPushReceivedListener(const std::function<void(const std::string& /* json */)>& callback) override;
+    std::function<void()> addOnPushOpenedListener(const std::function<void(const std::string& /* json */)>& callback) override;
+    std::string notificationsMode() override;
 
   private:
     jni::global_ref<JHybridTorqSpec::JavaPart> _javaPart;

@@ -25,7 +25,7 @@ returns E404).
 git status --short        # must print nothing
 
 # 2. Bump versions together (the packages use the same number). Edit "version" in
-#    packages/torq-cli/package.json, packages/nitro-ui-torq/package.json and packages/react-native-torq/package.json, and update the version the docs
+#    packages/torq-cli/package.json, packages/nitro-ui-torq/package.json and packages/react-native-torq/package.json (and `SDK_VERSION` in `packages/nitro-ui-torq/src/version.ts` and `packages/react-native-torq/src/version.ts`; their tests fail when it differs), and update the version the docs
 #    and e2e mention if they do. Move the entries under "## Unreleased" in CHANGELOG.md into a new
 #    "## 0.1.0 - <date>" section below it, and leave "## Unreleased" empty. Commit: git commit -am "Release 0.1.0"
 

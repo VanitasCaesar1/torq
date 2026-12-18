@@ -11,6 +11,8 @@ import {
   withAndroidManifest,
   withAppBuildGradle,
   withAppDelegate,
+  withEntitlementsPlist,
+  withGradleProperties,
   withInfoPlist,
   withMainApplication,
   withXcodeProject,
@@ -32,6 +34,40 @@ const AGAIN = 'Fix it, then run "npx expo prebuild" again: "expo run" skips preb
 const LOADER_IMPORT = 'import ReactNativeTorqLoader'
 const BUNDLE_URL_ANCHOR = 'override func bundleURL() -> URL? {'
 const BUNDLE_URL_SOURCE = ['#if !DEBUG', '    if let url = Torq.bundleURL() { return url }', '#endif'].join('\n')
+
+/** Libraries that own the native push code. Installed (in any field), they put Torq in `external` mode. */
+const EXTERNAL_PUSH_LIBRARIES = ['expo-notifications', '@react-native-firebase/messaging']
+const DELEGATE_CLASS_ANCHOR = 'var reactNativeFactory: RCTReactNativeFactory?'
+const DELEGATE_LAUNCH_ANCHOR = 'let delegate = ReactNativeDelegate()'
+const NOTIFICATIONS_LAUNCH_SOURCE = '    Torq.registerNotifications()'
+const NOTIFICATIONS_DELEGATE_SOURCE = [
+  '  public override func application(',
+  '    _ application: UIApplication,',
+  '    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data',
+  '  ) {',
+  '    Torq.didRegisterForRemoteNotifications(deviceToken: deviceToken)',
+  '    super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)',
+  '  }',
+  '',
+  '  public override func application(',
+  '    _ application: UIApplication,',
+  '    didFailToRegisterForRemoteNotificationsWithError error: Error',
+  '  ) {',
+  '    Torq.didFailToRegisterForRemoteNotifications(error: error)',
+  '    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)',
+  '  }',
+  '',
+  '  public override func application(',
+  '    _ application: UIApplication,',
+  '    didReceiveRemoteNotification userInfo: [AnyHashable: Any],',
+  '    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void',
+  '  ) {',
+  '    if Torq.didReceiveRemoteNotification(userInfo, fetchCompletionHandler: completionHandler) { return }',
+  '    super.application(application, didReceiveRemoteNotification: userInfo, fetchCompletionHandler: completionHandler)',
+  '  }',
+].join('\n')
+const CHANNELS_META = 'dev.torq.notify.channels'
+const DEFAULT_CHANNEL_META = 'com.google.firebase.messaging.default_notification_channel_id'
 const GRADLE_ANCHOR = 'apply plugin: "com.facebook.react"'
 const HOST_ANCHOR = 'getDefaultReactHost('
 const BUNDLE_FILE_SOURCE =
@@ -47,6 +83,47 @@ const OTHER_UPDATE_SYSTEMS = [
   'react-native-update',
   'react-native-ota-hot-update',
 ]
+
+/**
+ * What the app passes in `plugins`: `["react-native-torq", { "notifications": true }]`. `notifications` is off unless
+ * set. `silent` adds the `remote-notification` background mode, which a silent push needs on iOS (an app that sends
+ * visible pushes only should leave it off). `channels` lists the Android notification channels to create; the first is
+ * the default one.
+ */
+export interface TorqPluginProps {
+  notifications?: boolean | { silent?: boolean; channels?: string[] }
+}
+
+interface NotificationOptions {
+  silent: boolean
+  channels: string[]
+}
+
+/** Null when the app did not turn notifications on, or when another library owns the native push code. */
+/**
+ * The tagged block that `merge` wrote earlier, taken out again. When the option is turned off (or `expo-notifications`
+ * is added) a later prebuild must not leave Torq as the notification center's delegate, which would take it from the
+ * other library. A file with no such block is returned as it is.
+ */
+function unmerge(src: string, tag: string): string {
+  return CodeGenerator.removeContents({ src, tag }).contents
+}
+
+function notificationOptions(root: string, props: TorqPluginProps | void): NotificationOptions | null {
+  const given = props?.notifications
+  if (given === undefined || given === false) return null
+  const pkg = readJson(join(root, 'package.json'))
+  const external = EXTERNAL_PUSH_LIBRARIES.some((name) =>
+    ['dependencies', 'devDependencies', 'peerDependencies'].some((field) => {
+      const group = pkg?.[field]
+      return group !== null && typeof group === 'object' && name in (group as Record<string, unknown>)
+    }),
+  )
+  if (external) return null
+  const object = typeof given === 'object' ? given : {}
+  const channels = (object.channels ?? ['default']).filter((id) => typeof id === 'string' && /^[\w.-]+$/.test(id))
+  return { silent: object.silent === true, channels: channels.length > 0 ? channels : ['default'] }
+}
 
 const PUBLIC_KEY_LINE = /^[0-9a-f]{8}:[A-Za-z0-9+/]+={0,2}$/
 
@@ -258,7 +335,7 @@ function embedPhase(phases: Record<string, unknown>, targetUuid: string): string
   return uuid
 }
 
-const withTorq: ConfigPlugin = (config) => {
+const withTorq: ConfigPlugin<TorqPluginProps | void> = (config, props) => {
   const root = config._internal?.projectRoot ?? process.cwd()
   // Expo calls a plugin whenever it reads the app config (`expo start`, `expo config`), and the project may not be
   // ready then, so nothing here throws. The checks run in the mods. Expo makes ios/ and android/ from its template
@@ -269,6 +346,7 @@ const withTorq: ConfigPlugin = (config) => {
   // platform's mods would stop the other platform's before its guard is written. The next prebuild that passes
   // replaces the guard.
   let outcome: { blocks: Blocks; refusal?: undefined } | { refusal: Error } | undefined
+  const notifications = notificationOptions(root, props)
   const check = () => {
     if (outcome === undefined) {
       try {
@@ -286,17 +364,58 @@ const withTorq: ConfigPlugin = (config) => {
     const result = check()
     if (result.refusal) delete c.modResults.Torq
     else c.modResults.Torq = result.blocks.info as never
+    if (!result.refusal && notifications?.silent) {
+      const modes = new Set((c.modResults.UIBackgroundModes as string[] | undefined) ?? [])
+      modes.add('remote-notification')
+      c.modResults.UIBackgroundModes = [...modes]
+    }
     return c
   })
+
+  if (notifications !== null) {
+    // Xcode switches `aps-environment` to production when it archives for the App Store.
+    config = withEntitlementsPlist(config, (c) => {
+      if (c.modRequest.introspect || check().refusal) return c
+      c.modResults['aps-environment'] = 'development'
+      return c
+    })
+
+    config = withGradleProperties(config, (c) => {
+      if (c.modRequest.introspect || check().refusal) return c
+      const items = c.modResults.filter((item) => !(item.type === 'property' && item.key === 'torqNotifications'))
+      items.push({ type: 'property', key: 'torqNotifications', value: 'true' })
+      c.modResults = items
+      return c
+    })
+  } else if (existsSync(join(root, 'android', 'gradle.properties'))) {
+    // The option is off (or another push library took over): an earlier prebuild's property must not keep compiling
+    // Torq's messaging service in beside the other library's. A project with no `android/` yet has nothing to remove.
+    config = withGradleProperties(config, (c) => {
+      if (c.modRequest.introspect) return c
+      c.modResults = c.modResults.filter((item) => !(item.type === 'property' && item.key === 'torqNotifications'))
+      return c
+    })
+  }
 
   config = withAndroidManifest(config, (c) => {
     if (c.modRequest.introspect) return c
     const result = check()
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(c.modResults)
-    const own = (item: { $: { 'android:name': string } }) => item.$['android:name'].startsWith('dev.torq.')
+    // Firebase's default channel is Torq's to remove only when Torq wrote it, which its own channel list shows.
+    const wroteChannels = (app['meta-data'] ?? []).some((item) => item.$['android:name'] === CHANNELS_META)
+    const own = (item: { $: { 'android:name': string } }) =>
+      item.$['android:name'].startsWith('dev.torq.') ||
+      (item.$['android:name'] === DEFAULT_CHANNEL_META && (notifications !== null || wroteChannels))
+    const channels: Array<[string, string]> =
+      result.refusal || notifications === null
+        ? []
+        : [
+            [CHANNELS_META, notifications.channels.join(',')],
+            [DEFAULT_CHANNEL_META, notifications.channels[0] as string],
+          ]
     app['meta-data'] = [
       ...(app['meta-data'] ?? []).filter((item) => !own(item)),
-      ...(result.refusal ? [] : result.blocks.meta).map(([name, value]) => ({
+      ...[...(result.refusal ? [] : result.blocks.meta), ...channels].map(([name, value]) => ({
         $: { 'android:name': name, 'android:value': value },
       })),
     ]
@@ -322,6 +441,25 @@ const withTorq: ConfigPlugin = (config) => {
       offset: 1,
       comment: '//',
     })
+    if (notifications !== null) {
+      contents = merge(contents, path, {
+        tag: 'react-native-torq-notifications-launch',
+        newSrc: NOTIFICATIONS_LAUNCH_SOURCE,
+        anchor: DELEGATE_LAUNCH_ANCHOR,
+        offset: 0,
+        comment: '//',
+      })
+      contents = merge(contents, path, {
+        tag: 'react-native-torq-notifications-delegate',
+        newSrc: NOTIFICATIONS_DELEGATE_SOURCE,
+        anchor: DELEGATE_CLASS_ANCHOR,
+        offset: 1,
+        comment: '//',
+      })
+    } else {
+      contents = unmerge(contents, 'react-native-torq-notifications-launch')
+      contents = unmerge(contents, 'react-native-torq-notifications-delegate')
+    }
     c.modResults.contents = contents
     return c
   })
