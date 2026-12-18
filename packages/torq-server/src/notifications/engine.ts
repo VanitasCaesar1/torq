@@ -11,10 +11,25 @@
 // commit sends the delivery again, with the same collapse id, so the repeat replaces the first notification.
 import type { Database } from 'bun:sqlite'
 import { AUDIENCE_CHUNK, resolveAudiences } from './audience'
+import {
+  activityOf,
+  addActivity,
+  batchRow,
+  closeBatch,
+  firstScope,
+  openBatch,
+  releaseOwned,
+  scopeOf,
+  takeBatch,
+  type BatchRow,
+  type JoinedState,
+  type OwnerState,
+} from './batch'
 import { binaryKey } from './installs'
 import { ulid } from './ids'
 import { silentSkipReason, ttlOf, type PushContent, type PushOptions } from './payload'
 import { blocked, readPreferences, type Channel, type Preferences } from './preferences'
+import { expandDueSchedules, nextScheduleAt } from './schedules'
 import { HOLD_RECHECK_MS, refreshMessage, writeAnswer, type DeliveryJob } from './senders'
 import type { NotifyState } from './routes'
 import {
@@ -94,8 +109,10 @@ interface RunRow {
   version: number
   recipient: string
   installs: string | null
+  state: string
   step: number
   extra: string | null
+  wake_at: string | null
   log: string | null
 }
 
@@ -232,6 +249,8 @@ export function createEngine(deps: EngineDeps): Engine {
   let chain: Promise<unknown> = Promise.resolve()
   let busy = false
   let wakeAsked = false
+  /** Runs a batch changed during the slice, which the slice reads again before it advances them. */
+  const touched = new Set<string>()
 
   // ---- Steps ---------------------------------------------------------------------------------------------------
 
@@ -390,7 +409,7 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   /** Everything one advance of a run reads about its recipient, read once and only when a step asks. */
-  function context(run: RunRow, refs: Record<string, RefState>) {
+  function context(run: RunRow, refs: Record<string, RefState>, batchOf: () => OwnerState | undefined) {
     let installs: InstallRow[] | null = null
     let user: { timezone: string | null; locale: string | null; properties: string | null } | null | undefined
     const installsNow = () => (installs ??= installsOf(run))
@@ -431,7 +450,11 @@ export function createEngine(deps: EngineDeps): Engine {
               } | null)
         statuses[name] = { status: message?.status ?? ref.status ?? 'unknown' }
       }
+      // After a batch step the templates also read its activities, actors and totals.
+      const batch = batchOf()
+      const digest = batch !== undefined && batch.phase !== 'final' ? batch.scope : undefined
       return {
+        ...digest,
         data: dataOf(run.trigger_id),
         recipient,
         ...(only === undefined
@@ -575,12 +598,28 @@ export function createEngine(deps: EngineDeps): Engine {
       return
     }
     const { program, meta } = compiled
-    const extra = JSON.parse(run.extra ?? '{}') as { refs?: Record<string, RefState> }
+    const extra = JSON.parse(run.extra ?? '{}') as {
+      refs?: Record<string, RefState>
+      batch?: OwnerState
+      joined?: JoinedState
+    }
     const refs = extra.refs ?? {}
-    const here = context(run, refs)
+    const here = context(run, refs, () => extra.batch)
+    // A run that owns a batch and ends in its first pass hands the batch to a joined run.
+    const abandon = () => {
+      if (extra.batch?.phase === 'first') releaseOwned(db, run.id, false, now.getTime(), touched)
+    }
+    // After the first pass of a `sendFirst` owner, it goes back to its batch step to wait for the window.
+    const reopen = (): boolean => {
+      const state = extra.batch
+      if (state?.phase !== 'first') return false
+      state.phase = 'final'
+      pc = state.step
+      return true
+    }
     let preferences: Preferences | null = null
     try {
-      while (pc < program.length) {
+      while (pc < program.length || reopen()) {
         const op: Op = program[pc] as Op
         if (op.kind === 'jump') {
           pc = op.to
@@ -608,6 +647,7 @@ export function createEngine(deps: EngineDeps): Engine {
               if (op.ref !== undefined) refs[op.ref] = { status: 'throttled' }
               log({ outcome: 'exited', reason: 'throttled' })
               pc = step
+              abandon()
               save('exited', null, JSON.stringify({ ...extra, refs }))
               return
             }
@@ -615,6 +655,68 @@ export function createEngine(deps: EngineDeps): Engine {
             if (op.ref !== undefined) refs[op.ref] = { status: 'done' }
             pc++
             break
+          }
+          case 'batch': {
+            const nowMs = now.getTime()
+            const state = extra.batch
+            if (state !== undefined && state.step === step && state.phase === 'final') {
+              // The owner is back at its batch step: wait for the window, or take what the batch holds.
+              let handed = state.handed
+              if (handed === undefined) {
+                const row = batchRow(db, run.app_id, run.workflow_key, run.recipient, state.key)
+                if (row !== null && row.run_id === run.id) {
+                  if (Date.parse(row.closes_at) > nowMs) {
+                    log({ outcome: 'waiting', reason: row.closes_at }, step)
+                    pc = step
+                    save('waiting', row.closes_at, JSON.stringify({ ...extra, refs }))
+                    return
+                  }
+                  handed = takeBatch(db, row)
+                } else handed = { activities: [], total: 0, actors: [] }
+              }
+              if (handed.total === 0) {
+                if (op.ref !== undefined) refs[op.ref] = { status: 'empty' }
+                log({ outcome: 'exited', reason: 'empty_batch' })
+                pc = step
+                save('exited', null, JSON.stringify({ ...extra, refs }))
+                return
+              }
+              state.scope = scopeOf(handed, op.render)
+              delete state.handed
+              state.phase = 'digest'
+              if (op.ref !== undefined) refs[op.ref] = { status: 'done' }
+              log({ outcome: 'passed', reason: 'digest' })
+              pc++
+              break
+            }
+            const key = render(run, step, 'key', op.key, here.scope) ?? ''
+            if (key.length > MAX_KEY_CHARS) throw new RunFailure('key_too_long')
+            let row: BatchRow | null = batchRow(db, run.app_id, run.workflow_key, run.recipient, key)
+            // A window that has ended but whose owner has not run yet is closed here, and this run opens the next one.
+            if (row !== null && Date.parse(row.closes_at) <= nowMs) {
+              closeBatch(db, row, nowMs, touched)
+              row = null
+            }
+            const activity = activityOf(db, run.id, run.trigger_id, dataOf(run.trigger_id))
+            if (row === null) {
+              openBatch(db, run, key, nowMs + op.seconds * 1000, nowMs, op.sendFirst ? null : activity)
+              extra.batch = op.sendFirst
+                ? { step, key, phase: 'first', own: false, scope: firstScope(activity) }
+                : { step, key, phase: 'final', own: true }
+              log({ outcome: 'batch', reason: 'opened' })
+              if (op.sendFirst) pc++
+              break
+            }
+            const total = addActivity(db, row, activity)
+            extra.joined = { key, opened: row.opened_at }
+            if (op.ref !== undefined) refs[op.ref] = { status: 'batched' }
+            log({ outcome: 'exited', reason: 'batched' })
+            pc = step
+            save('exited', null, JSON.stringify({ ...extra, refs }))
+            if (total >= op.maxItems) {
+              closeBatch(db, batchRow(db, run.app_id, run.workflow_key, run.recipient, key) as BatchRow, nowMs, touched)
+            }
+            return
           }
           case 'delay': {
             let wakeMs = now.getTime()
@@ -676,6 +778,7 @@ export function createEngine(deps: EngineDeps): Engine {
     } catch (error) {
       if (!(error instanceof RunFailure)) throw error
       log({ outcome: 'failed', reason: error.reason })
+      abandon()
       save('failed', null, JSON.stringify({ ...extra, refs }))
     }
   }
@@ -814,6 +917,7 @@ export function createEngine(deps: EngineDeps): Engine {
   function runSlice(now: Date): Slice {
     const started = monotonic()
     const at = now.toISOString()
+    touched.clear()
     let result: Slice = { jobs: [], more: false, answered: 0 }
     db.transaction(() => {
       // The answers are taken out of the queue only after the commit: a rollback keeps them for the next slice.
@@ -827,14 +931,23 @@ export function createEngine(deps: EngineDeps): Engine {
         hooks?.audienceChunk ?? AUDIENCE_CHUNK,
         () => monotonic() - started >= budgetMs,
       )
+      // Schedules expand before the runs too: a recipient whose local time has come starts in this slice.
+      const scheduling = expandDueSchedules(db, now, () => monotonic() - started >= budgetMs)
       const due = db
         .query("SELECT * FROM notify_runs WHERE state = 'waiting' AND wake_at <= ? ORDER BY wake_at LIMIT ?")
         .all(at, MAX_DUE_RUNS) as RunRow[]
-      let more = resolving || due.length === MAX_DUE_RUNS
-      for (const run of due) {
+      let more = resolving || scheduling || due.length === MAX_DUE_RUNS
+      for (const listed of due) {
         if (monotonic() - started >= budgetMs) {
           more = true
           break
+        }
+        let run = listed
+        if (touched.has(run.id)) {
+          // A batch handed this run something after it was listed.
+          const fresh = db.query('SELECT * FROM notify_runs WHERE id = ?').get(run.id) as RunRow | null
+          if (fresh === null || fresh.state !== 'waiting' || (fresh.wake_at ?? at) > at) continue
+          run = fresh
         }
         try {
           // A run that throws fails alone. Its writes roll back to this savepoint; the slice goes on.
@@ -845,6 +958,11 @@ export function createEngine(deps: EngineDeps): Engine {
             at,
             run.id,
           )
+          try {
+            releaseOwned(db, run.id, null, now.getTime(), touched)
+          } catch {
+            // The batch stays for the next owner check; the run is already failed.
+          }
         }
       }
       const picked = pickDeliveries(now)
@@ -868,6 +986,8 @@ export function createEngine(deps: EngineDeps): Engine {
     let earliest = MAX_SLEEP_MS
     for (const at of [run.at, delivery.at])
       if (at !== null) earliest = Math.min(earliest, Date.parse(at) - now.getTime())
+    const schedule = nextScheduleAt(db)
+    if (schedule !== null) earliest = Math.min(earliest, schedule - now.getTime())
     return Math.max(0, earliest)
   }
 

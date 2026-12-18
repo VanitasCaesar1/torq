@@ -59,6 +59,7 @@ export function checkWorkflow(definition: unknown): CheckReport {
   if (compiled.errors.length > 0) return { errors: compiled.errors, payloads: [] }
 
   const scope = sampleScope(workflow, refsOf(workflow.steps))
+  const sample = workflow.sample?.data ?? {}
   const payloads: PayloadSize[] = []
   const problems: WorkflowError[] = []
 
@@ -75,7 +76,15 @@ export function checkWorkflow(definition: unknown): CheckReport {
   const walk = (steps: WorkflowStep[], prefix: string): void => {
     steps.forEach((step, index) => {
       const path = `${prefix}[${index}]`
-      if (step.type === 'delay') render(step.until, `${path}.until`)
+      if (step.type === 'batch') {
+        render(step.key, `${path}.key`)
+        // The steps after it see a digest of two sample activities.
+        const activity = { actor: 'Sample actor', ...sample }
+        scope.activities = [activity, activity]
+        scope.total_activities = 2
+        scope.actors = ['Sample actor']
+        scope.total_actors = 1
+      } else if (step.type === 'delay') render(step.until, `${path}.until`)
       else if (step.type === 'throttle') render(step.key, `${path}.key`)
       else if (step.type === 'push' || step.type === 'inbox') {
         const title = render(step.title, `${path}.title`)

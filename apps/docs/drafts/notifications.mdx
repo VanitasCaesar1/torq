@@ -5,7 +5,7 @@ description: "Send push notifications to your app's users from your own Torq ser
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
 
-Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, triggers, audiences and preferences. Digests, schedules, the notification inbox and webhooks come in later changes.
+Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences and preferences. The notification inbox and webhooks come in later changes.
 
 ## What you need
 
@@ -133,6 +133,7 @@ A workflow is a list of steps. Each runs for one recipient, in order.
 | `inbox` | Writes a message for the recipient's notification inbox. |
 | `delay` | Waits: `for` a time, `until` a time from the trigger's data, or for a weekly `window` in the recipient's time zone. |
 | `throttle` | Lets a recipient through only so many times in a window. The run over the limit ends `exited` with the reason `throttled`. |
+| `batch` | Collects activities for a recipient into one digest. See [Digests](#digests). |
 | `branch` | Picks the first branch whose conditions hold, or the default, and runs its steps. |
 
 Any step can carry `conditions`. All must hold, or the step is skipped. A condition is a `variable`, an `operator` and an `argument`. The variables are `data.*` (what the trigger sent), `recipient.*` (`kind`, `id`, `locale`, `timezone` and the user's properties), `install.*` (`platform`, `channel`, `binaryVersion`, `framework`) and `refs.<ref>.status`. `install.*` exists only when the run's install set has exactly one install. A condition on it is false otherwise. `version_at_least` compares versions as numbers, so `1.10.0` is at least `1.4.0`.
@@ -140,6 +141,27 @@ Any step can carry `conditions`. All must hold, or the step is skipped. A condit
 A step with a `ref` can be read by later steps: `refs.push.status` is what became of it (`queued`, `sent`, `skipped`, `undelivered` and so on), so a workflow can send an inbox message when the push was skipped.
 
 A `window` delay waits for the next time inside the window in the recipient's time zone: the user's own `timezone` first, then the time zone of the user's most recently registered install, then UTC. A time that does not exist that day, because the clocks skip it, runs at the next minute that does.
+
+### Digests
+
+A `batch` step turns many triggers for one recipient into one message. The first run to reach it for a workflow, recipient and key opens a batch and owns it. Each later run for the same batch adds its activity, which is its trigger's data, and ends `exited` with the reason `batched`. When the `window` ends, or `maxItems` activities have joined, the owner runs the steps after the batch with what was collected.
+
+```json
+{ "type": "batch", "window": "10m", "key": "{{ data.post_id }}", "maxItems": 50, "sendFirst": true, "render": "last" }
+```
+
+The steps after the batch can read:
+
+| Variable | Meaning |
+| --- | --- |
+| `activities` | Ten activities: the first ten, or the last ten with `"render": "last"`. Each is the data its trigger sent, with strings cut to 256 characters, plus `actor` when the trigger named one and the data has no `actor` of its own. |
+| `total_activities` | How many activities the batch holds. |
+| `actors` | The distinct `actor` values, at most ten, in the order they arrived. |
+| `total_actors` | How many distinct actors the batch holds. |
+
+With `sendFirst`, the owner runs the steps after the batch at once, for its own trigger alone (`total_activities` is 1), and then waits. The digest that goes out when the window ends holds only the activities that joined later. If none did, or all were cancelled, the owner ends `exited` with the reason `empty_batch` and sends nothing more. Without `sendFirst`, the owner's own activity is in the digest.
+
+A workflow has at most one `batch` step. A batch is kept in the database, so it survives a restart. If the owner fails or is cancelled, the oldest run that joined takes the batch over and sends the digest.
 
 ### Templates
 
@@ -169,6 +191,38 @@ A trigger names `recipients` (up to 1,000) or an `audience`, and the `data` the 
 A trigger row keeps counts and the data, never a list of recipients. `GET /v1/notify/apps/<app>/triggers/<id>` shows its status.
 
 You can set a user's time zone, locale and properties ahead of a trigger with `PUT /v1/notify/apps/<app>/users/<user id>`, which takes `{ timezone?, locale?, properties? }`.
+
+## Cancelling
+
+Give a trigger a `cancellationKey` and you can cancel its runs while they wait, for example an order that is cancelled before its reminder goes out:
+
+```sh
+torq notify cancel order-reminder --cancellation-key order-1042
+```
+
+The same call over HTTP is `POST /v1/notify/apps/<app>/workflows/<key>/cancel` with `{ "cancellationKey": "order-1042", "recipients": ["user-42"] }`, and it answers `{ "cancelled": 1 }`. Without `recipients`, every run with the key is cancelled. Runs that are waiting, for example in a `delay`, end `cancelled`. A run that joined a digest that has not closed leaves it: its activity is removed and the digest goes out without it. A push that is already sending is not stopped. A trigger for an audience that Torq is still resolving is not stopped either: cancel it again once its runs exist.
+
+## Schedules
+
+A schedule runs a workflow at a time, once or on a repeat, for a list of up to 100 recipients:
+
+```sh
+torq notify schedules create daily-summary --to user-42,user-43 --at 2027-03-01T09:00:00Z --daily 09:00 --data '{"city":"Berlin"}'
+torq notify schedules create weekly-tips --to user-42 --at 2027-03-01T00:00:00Z --weekly mon,thu@18:30 --until 2027-12-31T00:00:00Z
+torq notify schedules list
+torq notify schedules delete <id>
+```
+
+Over HTTP, `POST /v1/notify/apps/<app>/schedules` takes `{ workflow, recipients, data?, scheduledAt, repeats?, endingAt? }`. `repeats` is a list of up to 5 rules, each `{ frequency: hourly | daily | weekly | monthly, interval?, days?, dayOfMonth?, hours?, minutes? }`:
+
+- `interval` defaults to 1 and counts from `scheduledAt`.
+- `days` (`mon` … `sun`) is for weekly rules. Without it the rule uses the weekday of `scheduledAt`.
+- `dayOfMonth` is for monthly rules. Without it the rule runs on the 1st, and a month without that day uses its last day.
+- `hours` (0 to 23, default 0) and `minutes` (0 to 55 in steps of 5, default 0) are the time of day. An hourly rule takes only `minutes`.
+
+The time of day is in each recipient's own time zone, taken as for a `window` delay: the user's `timezone`, then the zone of their most recently registered install, then UTC. So a daily 09:00 schedule reaches a recipient in Berlin at 09:00 Berlin time and one in New York at 09:00 New York time, before and after each zone changes its clocks. A time the clocks skip runs at the next minute that exists; a time they repeat runs at the later one. `scheduledAt` is the earliest instant a run may start. Without `repeats` the schedule runs once, at `scheduledAt`, for everyone. `endingAt` is the latest.
+
+The server writes the runs for an occurrence up to 14 hours before its earliest local time, and deleting a schedule cancels the runs it wrote that have not started. The `nextAt` in the answers is the next occurrence's time of day written as a UTC time: each recipient gets it at their own local time. A run the server missed by more than an hour, because it was stopped, is not made late. A schedule whose workflow is switched off writes no runs, and goes on.
 
 ## Audiences
 
@@ -273,5 +327,9 @@ If `TORQ_SECRETS_KEY` changed, every stored credential is `unreadable` and its p
 | `torq notify workflows deactivate <key>` | Switch a workflow off. |
 | `torq notify workflows activate <key>` | Switch a workflow back on. |
 | `torq notify send <workflow>` | Trigger a workflow for users, installs or an audience. |
+| `torq notify cancel <workflow> --cancellation-key <k>` | Cancel the waiting runs with that key. `--to <ids>` limits it to those users. |
+| `torq notify schedules create <workflow>` | Schedule a workflow with `--to`, `--at`, and `--daily HH:MM` or `--weekly mon,tue@HH:MM`. |
+| `torq notify schedules list` | List the schedules and their next time. |
+| `torq notify schedules delete <id>` | Delete a schedule and cancel the runs it wrote that have not started. |
 
 Every command takes `--app <id>`. The default is the app in `torq.json`.

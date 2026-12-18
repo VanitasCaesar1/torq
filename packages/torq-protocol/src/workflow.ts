@@ -76,6 +76,20 @@ export interface ThrottleWorkflowStep extends StepBase {
   limit?: number
 }
 
+export interface BatchWorkflowStep extends StepBase {
+  type: 'batch'
+  /** How long the batch stays open, at most 90 days. */
+  window: string
+  /** What groups activities: one batch per recipient and key. At most 64 characters once rendered. */
+  key?: string
+  /** The batch closes early once this many activities have joined (2 to 1,000, default 1,000). */
+  maxItems?: number
+  /** Send the following steps at once for the first activity, then a digest of the later ones. */
+  sendFirst?: boolean
+  /** Which 10 activities templates see: the first or the last. */
+  render?: 'first' | 'last'
+}
+
 export interface BranchWorkflowStep extends StepBase {
   type: 'branch'
   branches: { conditions?: WorkflowCondition[]; steps: WorkflowStep[] }[]
@@ -83,7 +97,12 @@ export interface BranchWorkflowStep extends StepBase {
 }
 
 export type WorkflowStep =
-  PushWorkflowStep | InboxWorkflowStep | DelayWorkflowStep | ThrottleWorkflowStep | BranchWorkflowStep
+  | PushWorkflowStep
+  | InboxWorkflowStep
+  | DelayWorkflowStep
+  | ThrottleWorkflowStep
+  | BatchWorkflowStep
+  | BranchWorkflowStep
 
 export interface Workflow {
   $schema?: string
@@ -112,6 +131,8 @@ export const MAX_DATA_KEYS = 50
 export const MAX_DELAY_SECONDS = 365 * 86_400
 export const MAX_THROTTLE_SECONDS = 31 * 86_400
 export const MAX_TTL_SECONDS = 28 * 86_400
+export const MAX_BATCH_SECONDS = 90 * 86_400
+export const MAX_BATCH_ITEMS = 1000
 
 const REF = /^[a-z][a-z0-9_-]{0,31}$/
 const DURATION = /^([1-9]\d{0,6})([smhdw])$/
@@ -148,9 +169,10 @@ const PUSH_KEYS = [
 const INBOX_KEYS = ['type', 'ref', 'conditions', 'title', 'body', 'url', 'data']
 const DELAY_KEYS = ['type', 'ref', 'conditions', 'for', 'until', 'window']
 const THROTTLE_KEYS = ['type', 'ref', 'conditions', 'window', 'key', 'limit']
+const BATCH_KEYS = ['type', 'ref', 'conditions', 'window', 'key', 'maxItems', 'sendFirst', 'render']
 const BRANCH_KEYS = ['type', 'ref', 'conditions', 'branches', 'default']
 
-export const STEP_TYPES = ['push', 'inbox', 'delay', 'throttle', 'branch'] as const
+export const STEP_TYPES = ['push', 'inbox', 'delay', 'throttle', 'batch', 'branch'] as const
 
 /** Every problem in a workflow definition; an empty list means it is valid. */
 export function validateWorkflow(value: unknown): WorkflowError[] {
@@ -227,6 +249,7 @@ export function validateWorkflow(value: unknown): WorkflowError[] {
 
   const refs = new Set<string>()
   let total = 0
+  let batches = 0
 
   const steps = (list: unknown, path: string, depth: number) => {
     if (!Array.isArray(list)) return add(path, 'steps must be a list')
@@ -319,6 +342,24 @@ export function validateWorkflow(value: unknown): WorkflowError[] {
         if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= 1000)) {
           add(`${where}.limit`, 'limit must be a whole number from 1 to 1000')
         }
+      } else if (type === 'batch') {
+        only(item, BATCH_KEYS, where)
+        if (item.window === undefined) add(`${where}.window`, 'a batch needs a window')
+        else duration(item.window, `${where}.window`, 'window', MAX_BATCH_SECONDS)
+        text(item, 'key', where)
+        const maxItems = item.maxItems
+        if (
+          maxItems !== undefined &&
+          !(Number.isInteger(maxItems) && (maxItems as number) >= 2 && (maxItems as number) <= MAX_BATCH_ITEMS)
+        ) {
+          add(`${where}.maxItems`, `maxItems must be a whole number from 2 to ${MAX_BATCH_ITEMS}`)
+        }
+        flag(item, 'sendFirst', where)
+        if (item.render !== undefined && item.render !== 'first' && item.render !== 'last') {
+          add(`${where}.render`, 'render must be "first" or "last"')
+        }
+        // The engine keeps one batch's state in a run, so a workflow has one batch step.
+        if (++batches > 1) add(where, 'a workflow has at most one batch step')
       } else {
         only(item, BRANCH_KEYS, where)
         if (depth >= MAX_BRANCH_DEPTH) add(where, `branches nest at most ${MAX_BRANCH_DEPTH} deep`)
