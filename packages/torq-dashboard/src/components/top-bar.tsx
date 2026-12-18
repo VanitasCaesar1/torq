@@ -18,6 +18,7 @@ const LABELS: Record<NavId, string> = {
   inbox: copy.nav.inbox,
   feedback: copy.nav.feedback,
   announcements: copy.nav.announcements,
+  notifications: copy.nav.notifications,
   settings: copy.nav.settings,
 }
 

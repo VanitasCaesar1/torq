@@ -42,6 +42,9 @@ export const SCREENS: Record<string, string[]> = {
   '/r/:releaseId': ['index.html', 'src/routes/release.tsx'],
   '/inbox': ['index.html', 'src/routes/inbox.tsx'],
   '/announcements': ['index.html', 'src/routes/announcements.tsx'],
+  '/notifications': ['index.html', 'src/routes/notifications.tsx'],
+  '/notifications/send': ['index.html', 'src/routes/notifications-send.tsx'],
+  '/notifications/settings': ['index.html', 'src/routes/notifications-settings.tsx'],
   '/settings/deployment': ['index.html', 'src/routes/settings.tsx'],
 }
 
