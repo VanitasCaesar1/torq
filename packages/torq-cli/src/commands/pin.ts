@@ -7,6 +7,7 @@ import { detectFramework, readAppJson, findAppRoot } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { findPackageDir, resolveNitroUI } from '../bundle/resolve'
+import { childEnv } from '../ship/env'
 
 /** The packages NitroUI's static-framework split treats as framework (`frameworkPackages` in its staticFramework.ts). */
 export const FRAMEWORK_PACKAGES = [
@@ -55,7 +56,7 @@ export async function readExportNames(root: string, entry: string, packages: Pin
         pinChildPath(),
         JSON.stringify({ bundlerDir: nitro.bundlerDir, root, entry: join(root, entry), specifiers, outFile }),
       ],
-      { cwd: root, stdout: 'pipe', stderr: 'pipe' },
+      { cwd: root, env: childEnv(process.env), stdout: 'pipe', stderr: 'pipe' },
     )
     const [stdout, stderr, exit] = await Promise.all([
       new Response(child.stdout).text(),

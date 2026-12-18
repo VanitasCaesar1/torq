@@ -5,6 +5,7 @@ import { findAppRoot, readAdminTokenOnly, readTorqConfig, torqJsonPath } from '.
 import type { Context } from '../context'
 import { CliError, HttpError } from '../errors'
 import type { WranglerRunner } from './deploy'
+import { childEnv } from '../ship/env'
 
 export interface ConsoleDeps {
   /** Opens a URL in the default browser. */
@@ -22,7 +23,7 @@ export async function openInBrowser(url: string): Promise<void> {
         ? ['cmd', '/c', 'start', '', url]
         : ['xdg-open', url]
   try {
-    const child = Bun.spawn(command, { stdout: 'ignore', stderr: 'ignore' })
+    const child = Bun.spawn(command, { env: childEnv(process.env), stdout: 'ignore', stderr: 'ignore' })
     if ((await child.exited) !== 0) throw new Error(`${command[0]} exited with ${child.exitCode}`)
   } catch (error) {
     throw new CliError(

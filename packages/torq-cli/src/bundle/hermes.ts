@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Platform } from 'torq-protocol'
 import { CliError } from '../errors'
 import { findPackageDir } from './resolve'
+import { childEnv } from '../ship/env'
 
 /** NitroUI's own flags (packages/bundler/src/release.ts). */
 export const HERMESC_FLAGS = ['-O', '-g0', '-Xes6-block-scoping', '-Xasync-generators', '-emit-binary'] as const
@@ -46,7 +47,7 @@ export function findRnHermesc(root: string, platform: Platform): string {
 
 /** The Hermes bytecode version `hermesc` writes: `HBC bytecode version: N` in the output of `hermesc -version`. */
 export async function hermescBytecodeVersion(hermesc: string): Promise<number> {
-  const child = Bun.spawn([hermesc, '-version'], { stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawn([hermesc, '-version'], { env: childEnv(process.env), stdout: 'pipe', stderr: 'pipe' })
   const [stdout, stderr, exit] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -84,6 +85,7 @@ export async function compileBytecode(
     const flags = options.sourceMap && !base.includes('-output-source-map') ? [...base, '-output-source-map'] : base
     const child = Bun.spawn([hermescPath, ...flags, '-out', 'main.hbc', 'main.js'], {
       cwd: dir,
+      env: childEnv(process.env),
       stdout: 'pipe',
       stderr: 'pipe',
     })

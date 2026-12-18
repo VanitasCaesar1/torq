@@ -7,6 +7,7 @@ import type { Platform } from 'torq-protocol'
 import type { BundleSettings } from '../../config'
 import { CliError } from '../../errors'
 import { findPackageDir } from '../resolve'
+import { childEnv } from '../../ship/env'
 
 /** The oldest Node that runs React Native 0.88 and 0.89's Metro (their own `engines`). */
 export const MIN_NODE = '22.11.0'
@@ -75,7 +76,7 @@ export async function resolveExpoEntry(
   const script = `require(${JSON.stringify(join(expoDir, 'scripts/resolveAppEntry'))})`
   const child = Bun.spawn([nodeBinary(env), '-e', script, root, platform, 'absolute'], {
     cwd: root,
-    env,
+    env: childEnv(env),
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -157,7 +158,7 @@ export function assertNodeVersion(version: string): void {
 /** Runs `node --version` for the command's Node. */
 async function nodeVersion(command: RnBundleCommand): Promise<string> {
   try {
-    const child = Bun.spawn([command.node, '--version'], { env: command.env, stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([command.node, '--version'], { env: childEnv(command.env), stdout: 'pipe', stderr: 'pipe' })
     const [stdout, exit] = await Promise.all([new Response(child.stdout).text(), child.exited])
     if (exit === 0 && stdout.trim() !== '') return stdout
   } catch {
@@ -173,7 +174,7 @@ export async function runRnBundle(command: RnBundleCommand): Promise<RnBundleRes
   await mkdir(assetsDir, { recursive: true })
   const child = Bun.spawn([command.node, ...command.args], {
     cwd: command.cwd,
-    env: command.env,
+    env: childEnv(command.env),
     stdout: 'pipe',
     stderr: 'pipe',
   })
