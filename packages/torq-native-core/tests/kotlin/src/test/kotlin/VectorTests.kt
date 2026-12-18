@@ -324,6 +324,7 @@ class VectorTests {
     when (val op = step.getString("op")) {
       "beginLaunch" -> return store.beginLaunch(step.optBoolean("counted", true))
       "countLaunch" -> return store.countLaunch()
+      "loadFailed" -> return store.loadFailed(step.getString("id"))
       "markHealthy" ->
         return store.markHealthy(if (step.isNull("ranUpdateId")) null else step.getString("ranUpdateId"), step.getString("frameworkId"))
       "reportFailure" -> return store.reportFailure(step.getString("reason"))

@@ -99,8 +99,8 @@ instead, see [Self-hosting on Docker](https://vanitascaesar1.github.io/torq/docs
 3. `bunx torq deploy` creates the database, bucket and two Workers (device and console) and the server's signing key,
    then prints a config block for `Info.plist` and one for `AndroidManifest.xml`. `bunx torq console claim` makes you
    the console's owner.
-4. Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change `MainActivity` to extend
-   `TorqActivity`, and wrap the root component in `<TorqProvider>`.
+4. Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, and wrap the root component in
+   `<TorqProvider>`.
 5. Ship a store build and launch it once, so the server knows its framework id.
 
 To ship a fix, run `bunx torq publish`. Use `--rollout 10` for a staged rollout, `torq insights` for per-release counts

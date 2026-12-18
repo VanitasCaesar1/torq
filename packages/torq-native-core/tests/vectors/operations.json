@@ -506,7 +506,7 @@
       }
     },
     {
-      "name": "iOS fallback after a load error leaves loaded at the previous bundle",
+      "name": "A fallback after a load error leaves loaded at the previous bundle",
       "stateFile": {
         "json": {
           "v": 1,
@@ -572,11 +572,10 @@
         },
         "loaded": "0193a5c0-0000-7000-8000-000000000001",
         "launchRan": true
-      },
-      "only": "ios"
+      }
     },
     {
-      "name": "iOS fallback after a load error with no previous loads the embedded bundle",
+      "name": "A fallback after a load error with no previous loads the embedded bundle",
       "stateFile": {
         "json": {
           "v": 1,
@@ -632,11 +631,10 @@
         },
         "loaded": null,
         "launchRan": true
-      },
-      "only": "ios"
+      }
     },
     {
-      "name": "iOS loadFailed during an uncounted load fails nothing and runs the embedded bundle (R9)",
+      "name": "loadFailed during an uncounted load fails nothing and runs the embedded bundle (R9)",
       "stateFile": {
         "json": {
           "v": 1,
@@ -688,11 +686,10 @@
         },
         "loaded": null,
         "launchRan": true
-      },
-      "only": "ios"
+      }
     },
     {
-      "name": "iOS loadFailed during an uncounted load, then countLaunch: no attempt for a bundle that did not run",
+      "name": "loadFailed during an uncounted load, then countLaunch: no attempt for a bundle that did not run",
       "stateFile": {
         "json": {
           "v": 1,
@@ -748,8 +745,7 @@
         },
         "loaded": null,
         "launchRan": true
-      },
-      "only": "ios"
+      }
     },
     {
       "name": "reportEvent queues active once per day and fills id and day",
