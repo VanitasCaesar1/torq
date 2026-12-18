@@ -31,6 +31,9 @@ if (!result.success) {
 
 await buildExpoConfigLoader('dist')
 
+// `torq notify workflows check` prints the path of this schema for editors.
+await cp('../torq-protocol/src/workflow.schema.json', 'dist/workflow.schema.json')
+
 await mkdir('dist/server', { recursive: true })
 await cp('../torq-server/dist/worker.js', 'dist/server/worker.js')
 await cp('../torq-server/dist/console.js', 'dist/server/console.js')

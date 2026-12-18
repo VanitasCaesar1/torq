@@ -1,0 +1,113 @@
+{
+  "$schema": "../../src/workflow.schema.json",
+  "key": "comment-added",
+  "app": "shop",
+  "category": "social",
+  "required": false,
+  "sample": {
+    "data": {
+      "post_id": "p1",
+      "author": "Ana"
+    },
+    "recipient": {
+      "locale": "en"
+    }
+  },
+  "steps": [
+    {
+      "ref": "gate",
+      "type": "throttle",
+      "window": "1h",
+      "key": "{{ data.post_id }}",
+      "limit": 3
+    },
+    {
+      "type": "delay",
+      "window": {
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+        "from": "09:00",
+        "to": "18:00"
+      }
+    },
+    {
+      "type": "delay",
+      "for": "10m"
+    },
+    {
+      "type": "delay",
+      "until": "{{ data.due_at }}",
+      "conditions": [
+        {
+          "variable": "data.due_at",
+          "operator": "exists"
+        }
+      ]
+    },
+    {
+      "ref": "inbox",
+      "type": "inbox",
+      "title": "New comment",
+      "body": "{{ data.author }} commented",
+      "url": "shop://posts/{{ data.post_id }}",
+      "data": {
+        "post": "{{ data.post_id }}"
+      }
+    },
+    {
+      "type": "branch",
+      "branches": [
+        {
+          "conditions": [
+            {
+              "variable": "install.platform",
+              "operator": "equal_to",
+              "argument": "ios"
+            },
+            {
+              "variable": "install.binaryVersion",
+              "operator": "version_at_least",
+              "argument": "1.4.0"
+            }
+          ],
+          "steps": [
+            {
+              "type": "push",
+              "title": "iOS",
+              "badge": "inbox_unread",
+              "sound": "default",
+              "ttl": "1d",
+              "collapseId": "c1",
+              "urgent": false,
+              "data": {
+                "post": "{{ data.post_id }}"
+              }
+            }
+          ]
+        }
+      ],
+      "default": {
+        "steps": [
+          {
+            "type": "push",
+            "body": "Hello",
+            "channelId": "social",
+            "conditions": [
+              {
+                "variable": "refs.inbox.status",
+                "operator": "not_equal_to",
+                "argument": "skipped"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "push",
+      "silent": true,
+      "data": {
+        "refresh": "1"
+      }
+    }
+  ]
+}

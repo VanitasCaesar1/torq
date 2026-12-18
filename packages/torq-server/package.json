@@ -17,6 +17,7 @@
     "wrangler": "4.170.0"
   },
   "dependencies": {
-    "@simplewebauthn/server": "13.3.2"
+    "@simplewebauthn/server": "13.3.2",
+    "liquidjs": "10.31.0"
   }
 }

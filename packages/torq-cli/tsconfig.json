@@ -12,6 +12,9 @@
     },
     {
       "path": "../torq-rn-fingerprint"
+    },
+    {
+      "path": "../torq-server/tsconfig.bun.json"
     }
   ]
 }

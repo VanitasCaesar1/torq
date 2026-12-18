@@ -1,0 +1,10 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "email",
+      "body": "x"
+    }
+  ]
+}

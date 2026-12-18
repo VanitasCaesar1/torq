@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://torq.dev/workflow.schema.json",
+  "title": "Torq notification workflow",
+  "description": "A notification workflow file, notifications/<key>.json. The server and `torq notify workflows check` also run the checks a schema cannot express: each ref is used once, `from` is earlier than `to`, branches nest at most 3 deep, a workflow has at most 100 steps in all, a duration is within its limit, and every template parses and renders against `sample`.",
+  "type": "object",
+  "required": ["key", "app", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "key": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "app": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "category": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "required": { "type": "boolean" },
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": { "type": "object" },
+        "recipient": { "type": "object" },
+        "install": { "type": "object" }
+      }
+    },
+    "steps": { "$ref": "#/$defs/steps" }
+  },
+  "$defs": {
+    "template": { "type": "string", "maxLength": 4096 },
+    "ref": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+    "duration": { "type": "string", "pattern": "^[1-9][0-9]{0,6}[smhdw]$" },
+    "time": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+    "dataMap": {
+      "type": "object",
+      "maxProperties": 50,
+      "additionalProperties": { "$ref": "#/$defs/template" }
+    },
+    "condition": {
+      "type": "object",
+      "required": ["variable", "operator"],
+      "additionalProperties": false,
+      "properties": {
+        "variable": { "type": "string", "pattern": "^(data|recipient|install|refs)(\\.[A-Za-z0-9_-]{1,64}){1,8}$" },
+        "operator": {
+          "enum": [
+            "equal_to",
+            "not_equal_to",
+            "greater_than",
+            "less_than",
+            "contains",
+            "not_contains",
+            "exists",
+            "not_exists",
+            "version_at_least"
+          ]
+        },
+        "argument": { "type": ["string", "number", "boolean"] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "operator": { "enum": ["exists", "not_exists"] } } },
+          "then": { "not": { "required": ["argument"] } },
+          "else": { "required": ["argument"] }
+        },
+        {
+          "if": { "properties": { "operator": { "const": "version_at_least" } } },
+          "then": { "properties": { "argument": { "type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){0,3}$" } } }
+        }
+      ]
+    },
+    "conditions": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/condition" } },
+    "steps": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "$ref": "#/$defs/step" } },
+    "step": {
+      "oneOf": [
+        { "$ref": "#/$defs/pushStep" },
+        { "$ref": "#/$defs/inboxStep" },
+        { "$ref": "#/$defs/delayStep" },
+        { "$ref": "#/$defs/throttleStep" },
+        { "$ref": "#/$defs/branchStep" }
+      ]
+    },
+    "pushStep": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "push" },
+        "ref": { "$ref": "#/$defs/ref" },
+        "conditions": { "$ref": "#/$defs/conditions" },
+        "title": { "$ref": "#/$defs/template" },
+        "body": { "$ref": "#/$defs/template" },
+        "url": { "$ref": "#/$defs/template" },
+        "sound": { "type": "string", "maxLength": 64 },
+        "badge": {
+          "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 99999 }, { "const": "inbox_unread" }]
+        },
+        "silent": { "type": "boolean" },
+        "collapseId": { "type": "string", "maxLength": 64 },
+        "ttl": { "$ref": "#/$defs/duration" },
+        "urgent": { "type": "boolean" },
+        "channelId": { "type": "string", "maxLength": 64 },
+        "data": {
+          "$ref": "#/$defs/dataMap",
+          "propertyNames": { "not": { "pattern": "^(from|message_type|google\\..*|gcm\\..*)$" } }
+        }
+      },
+      "if": { "required": ["silent"], "properties": { "silent": { "const": true } } },
+      "then": {
+        "not": {
+          "anyOf": [
+            { "required": ["title"] },
+            { "required": ["body"] },
+            { "required": ["sound"] },
+            { "required": ["badge"] }
+          ]
+        }
+      }
+    },
+    "inboxStep": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "inbox" },
+        "ref": { "$ref": "#/$defs/ref" },
+        "conditions": { "$ref": "#/$defs/conditions" },
+        "title": { "$ref": "#/$defs/template" },
+        "body": { "$ref": "#/$defs/template" },
+        "url": { "$ref": "#/$defs/template" },
+        "data": { "$ref": "#/$defs/dataMap" }
+      }
+    },
+    "delayStep": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "delay" },
+        "ref": { "$ref": "#/$defs/ref" },
+        "conditions": { "$ref": "#/$defs/conditions" },
+        "for": { "$ref": "#/$defs/duration" },
+        "until": { "$ref": "#/$defs/template" },
+        "window": {
+          "type": "object",
+          "required": ["days", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "days": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 7,
+              "items": { "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }
+            },
+            "from": { "$ref": "#/$defs/time" },
+            "to": { "$ref": "#/$defs/time" }
+          }
+        }
+      },
+      "oneOf": [{ "required": ["for"] }, { "required": ["until"] }, { "required": ["window"] }]
+    },
+    "throttleStep": {
+      "type": "object",
+      "required": ["type", "window"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "throttle" },
+        "ref": { "$ref": "#/$defs/ref" },
+        "conditions": { "$ref": "#/$defs/conditions" },
+        "window": { "$ref": "#/$defs/duration" },
+        "key": { "$ref": "#/$defs/template" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+      }
+    },
+    "branchStep": {
+      "type": "object",
+      "required": ["type", "branches"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "branch" },
+        "ref": { "$ref": "#/$defs/ref" },
+        "conditions": { "$ref": "#/$defs/conditions" },
+        "branches": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": ["steps"],
+            "additionalProperties": false,
+            "properties": {
+              "conditions": { "$ref": "#/$defs/conditions" },
+              "steps": { "$ref": "#/$defs/steps" }
+            }
+          }
+        },
+        "default": {
+          "type": "object",
+          "required": ["steps"],
+          "additionalProperties": false,
+          "properties": { "steps": { "$ref": "#/$defs/steps" } }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "push",
+      "silent": true,
+      "title": "Hi"
+    }
+  ]
+}

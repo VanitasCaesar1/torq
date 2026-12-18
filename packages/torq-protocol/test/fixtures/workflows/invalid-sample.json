@@ -1,0 +1,14 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "push",
+      "title": "Shipped",
+      "body": "Order {{ data.id }} is on its way"
+    }
+  ],
+  "sample": {
+    "data": [1]
+  }
+}

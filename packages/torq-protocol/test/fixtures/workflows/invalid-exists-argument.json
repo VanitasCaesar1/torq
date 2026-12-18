@@ -1,0 +1,16 @@
+{
+  "key": "order-shipped",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "push",
+      "conditions": [
+        {
+          "variable": "data.x",
+          "operator": "exists",
+          "argument": "1"
+        }
+      ]
+    }
+  ]
+}
