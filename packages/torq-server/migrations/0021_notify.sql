@@ -135,8 +135,13 @@ CREATE TABLE notify_triggers (
   counts TEXT,
   cancellation_key TEXT,
   actor TEXT NOT NULL,
+  -- The `actor` the request named, which batches list as an activity's actor. NULL when the request named none.
+  activity_actor TEXT,
+  -- The schedule that wrote this trigger, so deleting the schedule can cancel the runs it already expanded.
+  schedule_id TEXT,
   created_at TEXT NOT NULL
 );
+CREATE INDEX notify_triggers_schedule ON notify_triggers (schedule_id) WHERE schedule_id IS NOT NULL;
 CREATE UNIQUE INDEX notify_triggers_idempotency ON notify_triggers (app_id, workflow_key, idempotency_key);
 CREATE INDEX notify_triggers_created ON notify_triggers (created_at);
 -- The triggers still choosing recipients, so the engine's slice reads only those.
@@ -163,6 +168,7 @@ CREATE TABLE notify_runs (
 CREATE INDEX notify_runs_wake ON notify_runs (state, wake_at);
 CREATE INDEX notify_runs_cancellation ON notify_runs (app_id, workflow_key, cancellation_key);
 CREATE INDEX notify_runs_created ON notify_runs (created_at);
+CREATE INDEX notify_runs_trigger ON notify_runs (trigger_id);
 
 CREATE TABLE notify_batches (
   app_id TEXT NOT NULL,
@@ -173,10 +179,13 @@ CREATE TABLE notify_batches (
   opened_at TEXT NOT NULL,
   closes_at TEXT NOT NULL,
   total INTEGER NOT NULL DEFAULT 0,
+  -- JSON list of at most 20 activities: the first 10 and the last 10 that joined.
   activities TEXT,
+  -- JSON list of `[actor, count]`, every distinct actor in the batch (at most `maxItems`); templates see the first 10.
   actors TEXT,
   PRIMARY KEY (app_id, workflow_key, recipient, batch_key)
 );
+CREATE INDEX notify_batches_run ON notify_batches (run_id);
 
 CREATE TABLE notify_throttles (
   app_id TEXT NOT NULL,
@@ -252,6 +261,8 @@ CREATE TABLE notify_schedules (
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE INDEX notify_schedules_next ON notify_schedules (next_at) WHERE next_at IS NOT NULL;
+CREATE INDEX notify_schedules_app ON notify_schedules (app_id, workflow_key);
 
 CREATE TABLE notify_webhooks (
   id TEXT PRIMARY KEY,

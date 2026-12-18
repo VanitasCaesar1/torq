@@ -30,6 +30,10 @@ import type {
   NotifyAddKeyResponse,
   NotifyAudience,
   NotifyAudienceCountResponse,
+  NotifyCancelRequest,
+  NotifyCancelResponse,
+  NotifyCreateScheduleRequest,
+  NotifyCreateScheduleResponse,
   NotifyCredentialsResponse,
   NotifyInstallsResponse,
   NotifyKeysResponse,
@@ -38,6 +42,7 @@ import type {
   NotifyPutCredentialResponse,
   NotifyPutFcmCredentialRequest,
   NotifyPutWorkflowResponse,
+  NotifySchedulesResponse,
   NotifyTestRequest,
   NotifyTestResponse,
   NotifyTriggerRequest,
@@ -478,6 +483,32 @@ export class NotifyApi {
       this.path(`/workflows/${encodeURIComponent(key)}/trigger`),
       init,
     )
+  }
+
+  /** `POST …/workflows/:key/cancel`. */
+  cancel(key: string, request: NotifyCancelRequest): Promise<NotifyCancelResponse> {
+    return callServer(
+      this.console,
+      this.token,
+      this.doFetch,
+      this.path(`/workflows/${encodeURIComponent(key)}/cancel`),
+      this.json('POST', request),
+    )
+  }
+
+  /** `POST …/schedules`. */
+  createSchedule(request: NotifyCreateScheduleRequest): Promise<NotifyCreateScheduleResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/schedules'), this.json('POST', request))
+  }
+
+  /** `GET …/schedules`. */
+  listSchedules(): Promise<NotifySchedulesResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/schedules'))
+  }
+
+  /** `DELETE …/schedules/:id`. */
+  deleteSchedule(id: string): Promise<void> {
+    return this.none(this.path(`/schedules/${encodeURIComponent(id)}`), { method: 'DELETE' })
   }
 
   triggerStatus(id: string): Promise<NotifyTriggerStatusResponse> {

@@ -592,6 +592,142 @@ describe('torq notify', () => {
     expect(calls).toHaveLength(1)
   })
 
+  test('parses cancel and schedules', () => {
+    expect(
+      parseCommand(['notify', 'cancel', 'comment-added', '--cancellation-key', 'k', '--to', 'a,b', '--install', 'i']),
+    ).toMatchObject({
+      subcommand: 'cancel',
+      positionals: ['comment-added'],
+      values: { 'cancellation-key': 'k', to: 'a,b', install: ['i'] },
+    })
+    expect(() => parseCommand(['notify', 'cancel'])).toThrow(/Usage: torq notify cancel/)
+    expect(parseCommand(['notify', 'schedules', 'create', 'morning', '--to', 'a', '--at', 'x'])).toMatchObject({
+      subcommand: 'schedules',
+      positionals: ['create', 'morning'],
+    })
+    expect(parseCommand(['notify', 'schedules', 'delete', 'S1'])).toMatchObject({ positionals: ['delete', 'S1'] })
+    expect(commandHelp('notify', 'schedules')).toContain('--daily')
+  })
+
+  test('cancel sends the key and the recipients, and prints how many runs were cancelled', async () => {
+    calls = []
+    answer = () => Response.json({ cancelled: 3 })
+    const result = await run([
+      'notify',
+      'cancel',
+      'comment-added',
+      '--cancellation-key',
+      'order-9',
+      '--to',
+      'ana,bo',
+      '--install',
+      'i1',
+    ])
+    expect(result.code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/v1/notify/apps/myapp/workflows/comment-added/cancel' })
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({
+      cancellationKey: 'order-9',
+      recipients: ['ana', 'bo', { install: 'i1' }],
+    })
+    expect(result.out).toContain('Cancelled 3 run(s)')
+    // With no recipients named every run with the key is cancelled, and the key is required.
+    calls = []
+    await run(['notify', 'cancel', 'comment-added', '--cancellation-key', 'order-9', '--json'])
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ cancellationKey: 'order-9' })
+    expect((await run(['notify', 'cancel', 'comment-added'])).err).toContain('--cancellation-key')
+    answer = () => Response.json({ error: 'workflow', message: 'no such workflow' }, { status: 404 })
+    const missing = await run(['notify', 'cancel', 'nope', '--cancellation-key', 'k'])
+    expect(missing.code).toBe(1)
+    expect(missing.err).toContain('workflow')
+  })
+
+  test('schedules create builds the repeats from --daily and --weekly', async () => {
+    calls = []
+    answer = () => Response.json({ id: 'S1', nextAt: '2027-03-01T09:00:00.000Z' })
+    const result = await run([
+      'notify',
+      'schedules',
+      'create',
+      'morning',
+      '--to',
+      'ana,bo',
+      '--at',
+      '2027-03-01T00:00:00Z',
+      '--daily',
+      '09:05',
+      '--weekly',
+      'mon,Wed@08:30',
+      '--until',
+      '2027-06-01T00:00:00Z',
+      '--data',
+      '{"a":1}',
+    ])
+    expect(result.code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/v1/notify/apps/myapp/schedules' })
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({
+      workflow: 'morning',
+      recipients: ['ana', 'bo'],
+      data: { a: 1 },
+      scheduledAt: '2027-03-01T00:00:00Z',
+      repeats: [
+        { frequency: 'daily', hours: 9, minutes: 5 },
+        { frequency: 'weekly', days: ['mon', 'wed'], hours: 8, minutes: 30 },
+      ],
+      endingAt: '2027-06-01T00:00:00Z',
+    })
+    expect(result.out).toContain('Created schedule S1')
+    expect(result.out).toContain('2027-03-01T09:00:00.000Z')
+    // Without --daily or --weekly there are no repeats.
+    calls = []
+    await run(['notify', 'schedules', 'create', 'morning', '--to', 'ana', '--at', '2027-03-01T00:00:00Z'])
+    expect(JSON.parse(calls[0]?.body ?? '')).not.toHaveProperty('repeats')
+  })
+
+  test('schedules create refuses bad times and missing options before calling the server', async () => {
+    calls = []
+    const base = ['notify', 'schedules', 'create', 'morning', '--to', 'ana', '--at', '2027-03-01T00:00:00Z']
+    expect((await run([...base, '--daily', '9am'])).err).toContain('--daily needs a time such as 09:00')
+    expect((await run([...base, '--weekly', 'mon'])).err).toContain('--weekly needs days and a time')
+    expect((await run([...base, '--weekly', 'funday@09:00'])).err).toContain('--weekly days must be from')
+    expect((await run(['notify', 'schedules', 'create', 'morning', '--at', 'x'])).err).toContain('name who gets it')
+    expect((await run(['notify', 'schedules', 'create', 'morning', '--to', 'ana'])).err).toContain('--at')
+    expect((await run(['notify', 'schedules', 'create', '--to', 'ana', '--at', 'x'])).err).toContain('workflow')
+    expect((await run(['notify', 'schedules', 'frob'])).err).toContain('expected create, list or delete')
+    expect(calls).toHaveLength(0)
+  })
+
+  test('schedules list shows a table and delete removes by id', async () => {
+    calls = []
+    answer = (_url, method) =>
+      method === 'DELETE'
+        ? new Response(null, { status: 204 })
+        : Response.json({
+            items: [
+              {
+                id: 'S1',
+                workflow: 'morning',
+                recipients: ['a', 'b'],
+                scheduledAt: '2027-03-01T00:00:00.000Z',
+                repeats: [{ frequency: 'weekly', days: ['mon', 'tue'] }],
+                endingAt: null,
+                nextAt: '2027-03-08T09:00:00.000Z',
+                lastAt: '2027-03-01T09:00:00.000Z',
+              },
+            ],
+          })
+    const listed = await run(['notify', 'schedules', 'list'])
+    expect(listed.code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'GET', url: '/v1/notify/apps/myapp/schedules' })
+    expect(listed.out).toContain('S1')
+    expect(listed.out).toContain('weekly mon,tue')
+    expect(listed.out).toContain('2027-03-08T09:00:00.000Z')
+    calls = []
+    const removed = await run(['notify', 'schedules', 'delete', 'S1'])
+    expect(removed.code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/notify/apps/myapp/schedules/S1' })
+    expect((await run(['notify', 'schedules', 'delete'])).err).toContain('missing the schedule id')
+  })
+
   test('shows the server’s error code for a refusal', async () => {
     answer = () =>
       Response.json({ error: 'notifications_off', message: 'this server runs without notifications' }, { status: 503 })

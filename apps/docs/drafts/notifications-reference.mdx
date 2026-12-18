@@ -68,6 +68,18 @@ Exactly one of:
 
 The run over the limit ends `exited` with the reason `throttled`.
 
+### `batch`
+
+| Field | Meaning |
+| --- | --- |
+| `window` | Required. How long the batch stays open, at most 90 days. |
+| `key` | A template. Runs with different keys are batched apart. At most 64 characters once rendered. Default: one batch per recipient. |
+| `maxItems` | The batch closes early when this many activities have joined, 2 to 1,000. Default 1,000. |
+| `sendFirst` | `true` runs the steps after the batch at once for the first trigger, then sends a digest of the later ones. Default `false`. |
+| `render` | `first` or `last`: which ten activities templates see. Default `first`. |
+
+A workflow has at most one `batch` step. The steps after it read `activities`, `total_activities`, `actors` and `total_actors`. A run that joins an open batch ends `exited` with the reason `batched`. An owner with nothing left to send ends `exited` with the reason `empty_batch`.
+
 ### `branch`
 
 | Field | Meaning |
@@ -100,6 +112,6 @@ The steps after the `branch` run once the chosen branch is done. Branches nest a
 
 ## Template variables
 
-A template reads `data`, `recipient`, `install` and `refs`, and nothing else. `check` refuses any other name. Templates are Liquid with strict variables and strict filters, so a missing value is an error. See [Notifications](/docs/notifications) for the limits.
+A template reads `data`, `recipient`, `install` and `refs`, and, in the steps after a `batch` step, `activities`, `total_activities`, `actors` and `total_actors`. `check` refuses any other name, and refuses a batch variable in a step before the batch. It renders those variables with two sample activities made from `sample.data`. Templates are Liquid with strict variables and strict filters, so a missing value is an error. See [Notifications](/docs/notifications) for the limits.
 
 A field that reads no `recipient.*`, `install.*` or `refs.*` is rendered once for a trigger and shared by all its recipients.

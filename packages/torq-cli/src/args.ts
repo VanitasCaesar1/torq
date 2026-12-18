@@ -542,8 +542,9 @@ export const COMMANDS = {
     },
   },
   notify: {
-    usage: 'torq notify <credentials|keys|installs|test|workflows|send>',
-    summary: 'Notifications: credentials, user keys, installs, workflows and sends (Docker servers; not released yet)',
+    usage: 'torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules>',
+    summary:
+      'Notifications: credentials, user keys, installs, workflows, sends and schedules (Docker servers; not released yet)',
     options: {},
     positionals: 0,
     notes: [
@@ -643,6 +644,52 @@ export const COMMANDS = {
           json: { type: 'boolean' },
         },
         positionals: 1,
+      },
+      cancel: {
+        usage:
+          'torq notify cancel <workflow> --cancellation-key <k> [--to <ids> | --user <id>… | --install <id>…] [--app <id>] [--json]',
+        summary: 'Cancel the runs of a workflow that were sent with a cancellation key',
+        notes: [
+          'Runs still waiting are cancelled. A run that joined a digest that has not closed leaves it, and the digest goes out without it. A push already sending is not stopped.',
+          '--to takes user ids separated by commas. Without --to, --user or --install, every run with the key is cancelled. The command prints how many runs it cancelled.',
+        ],
+        options: {
+          'cancellation-key': { type: 'string' },
+          to: { type: 'string' },
+          user: { type: 'string', multiple: true },
+          install: { type: 'string', multiple: true },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 1,
+      },
+      schedules: {
+        usage:
+          'torq notify schedules create <workflow> (--to <ids> | --user <id>… | --install <id>…) --at <ISO time> [--daily HH:MM] [--weekly mon,tue@HH:MM] [--until <ISO time>] [--data <json> | --data-file <file>] | list | delete <id> [--app <id>] [--json]',
+        summary: 'Run a workflow at a time, or every day or week at the same local time for each recipient',
+        notes: [
+          '--at       when the schedule starts, such as 2027-03-01T09:00:00Z. Without --daily or --weekly it runs once, at that instant, for everyone',
+          "--daily    every day at HH:MM in each recipient's own time zone (minutes in steps of 5)",
+          "--weekly   on the named days, such as mon,wed@08:30, in each recipient's own time zone",
+          '--until    no runs after this time',
+          "A recipient's zone is the one set on their user, then their newest install's, then UTC. A time that does not exist that day because the clocks skip it runs at the next valid minute.",
+          "The server's `nextAt` is the next occurrence written as a UTC time of day: each recipient gets it at their own local time.",
+        ],
+        options: {
+          to: { type: 'string' },
+          user: { type: 'string', multiple: true },
+          install: { type: 'string', multiple: true },
+          at: { type: 'string' },
+          daily: { type: 'string' },
+          weekly: { type: 'string' },
+          until: { type: 'string' },
+          data: { type: 'string' },
+          'data-file': { type: 'string' },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 1,
+        optionalPositionals: 1,
       },
       test: {
         usage: 'torq notify test --install <id> [--title <text>] [--body <text>] [--app <id>] [--json]',

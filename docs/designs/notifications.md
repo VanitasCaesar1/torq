@@ -485,9 +485,11 @@ A workflow file, `notifications/<key>.json`:
         `"first"`, as Knock). Templates after a batch see `activities` (those 10), `total_activities`, `actors` (the
         distinct `actor` values, at most 10) and `total_actors`. With `sendFirst`, the owner run goes on at once with
         `total_activities: 1`, and the digest that follows when the window closes holds only the later activities.
+        `key` is optional (one batch per recipient) and `maxItems` defaults to 1,000. A workflow has at most one `batch`
+        step. An activity is its trigger's data with `actor` added when the request named one. Strings in it are cut
+        to 256 characters, as Knock does, because every join rewrites the batch row (section 1).
     *   `throttle`: `window` (up to 31 days, starting at the first run counted), `key` (under 64 characters after
-        rendering, as Knock measures it after JSON and URL encoding), `limit` (default 1). Knock cuts `data` strings to
-        256 characters in batches; Torq does not, because the 32 KB trigger limit already bounds them.
+        rendering, as Knock measures it after JSON and URL encoding), `limit` (default 1).
     *   `branch`: up to 10 branches of `conditions` and `steps`, one default, depth at most 3.
 *   **Conditions.** `{ variable, operator, argument }`, all must hold. Variables: `data.*`, `recipient.*` (`kind`, `id`,
     `locale`, `timezone`, user properties), `install.*` (`platform`, `channel`, `binaryVersion`, `framework`; defined
@@ -538,9 +540,13 @@ for an unknown app answer `404 app`.
 *   **Schedules.** `POST …/schedules` (`notify.send`) `{ workflow, recipients, data, scheduledAt, repeats?: [{ frequency:
     hourly|daily|weekly|monthly, interval?, days?, dayOfMonth?, hours?, minutes? }], endingAt? }`, shaped like
     Knock's: `repeats` is a list, `interval` defaults to 1, `days` is for weekly rules, `hours` defaults to 0 and
-    `minutes` to 0 in steps of 5. Torq's own choices: at most 5 rules, and a monthly rule without `dayOfMonth` runs on
-    the 1st (a month without the given day uses its last day). `hours` and `minutes` are in each recipient's time
-    zone; the engine expands a schedule into one run per recipient at that recipient's next local time.
+    `minutes` to 0 in steps of 5 (`hours` and `minutes` are single numbers; an hourly rule takes only `minutes`).
+    Torq's own choices: at most 5 rules, and a monthly rule without `dayOfMonth` runs on the 1st (a month without the
+    given day uses its last day). `hours` and `minutes` are in each recipient's time zone; the engine expands a
+    schedule into one run per recipient at that recipient's next local time. Without `repeats` a schedule runs once
+    at `scheduledAt`, for everyone. The engine writes an occurrence's runs up to 14 hours before its earliest local
+    time, so deleting a schedule also cancels the runs it wrote that have not started. A run missed by more than an
+    hour is not made. `nextAt` is the next occurrence as a UTC time of day.
 
 ### 5. The engine
 

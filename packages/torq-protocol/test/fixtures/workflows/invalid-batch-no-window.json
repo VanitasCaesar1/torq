@@ -1,10 +1,9 @@
 {
-  "key": "order-shipped",
+  "key": "digest",
   "app": "shop",
   "steps": [
     {
       "type": "batch",
-      "window": "10m",
       "key": "k"
     }
   ]

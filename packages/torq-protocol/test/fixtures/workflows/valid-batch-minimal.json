@@ -1,0 +1,14 @@
+{
+  "key": "digest",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "batch",
+      "window": "90d"
+    },
+    {
+      "type": "push",
+      "title": "Digest"
+    }
+  ]
+}

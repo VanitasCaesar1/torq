@@ -1,0 +1,11 @@
+{
+  "key": "digest",
+  "app": "shop",
+  "steps": [
+    {
+      "type": "batch",
+      "window": "10m",
+      "maxItems": 1
+    }
+  ]
+}
