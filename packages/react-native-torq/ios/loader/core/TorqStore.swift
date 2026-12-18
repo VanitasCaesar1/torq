@@ -416,7 +416,8 @@ final class TorqStore {
     return true
   }
 
-  /// The iOS fallback: the update that was just loaded threw. Returns the file to load next, or nil for the embedded bundle.
+  /// The load-error fallback: the update that was just loaded threw, before or while its screen mounted. Returns the
+  /// file to load next, or nil for the embedded bundle.
   /// During an uncounted load (R9) it fails nothing: the update stays as it is and this load runs the embedded bundle,
   /// so `loaded` becomes nil and a later `countLaunch()` counts no attempt for a bundle that did not run.
   func loadFailed(_ id: String) -> String? {

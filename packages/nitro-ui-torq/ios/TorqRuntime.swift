@@ -1,6 +1,5 @@
 import Foundation
 import NitroModules
-import NitroUIRuntime
 import UIKit
 
 /// The store for this process, built from `Info.plist` and the app's own files. Nil when `Info.plist` has no `Torq` block.
@@ -38,57 +37,4 @@ enum TorqRuntime {
     // `state.json` exists and cannot be read (a launch before the first unlock): Torq is off for this process.
     return built.unavailable ? nil : built
   }()
-}
-
-/// Loads the bundle Torq picked, in place of NitroUI's own Release path. Cold launch and every `reloadRuntime()` come here.
-@MainActor
-public final class TorqLoader: DevLoader {
-  public static let shared = TorqLoader()
-
-  private var runtime: JSRuntime?
-  private var lastError: Error?
-
-  public func showLauncher(onAppLoaded: @escaping () -> Void) {
-    // A Static Hermes compiled unit can belong to one runtime at a time: release the old one first.
-    runtime = nil
-    var file = TorqRuntime.store?.beginLaunch()
-    while let relative = file, let store = TorqRuntime.store, let id = store.loaded {
-      if load(store.fileURL(forRelative: relative)) { break }
-      runtime = nil
-      file = store.loadFailed(id)
-    }
-    if runtime == nil {
-      let embedded = Bundle.main.bundleURL.appendingPathComponent("main.hbc")
-      guard load(embedded) else { fatalError("Could not start NitroUI: \(String(describing: lastError))") }
-    }
-    onAppLoaded()
-  }
-
-  private func load(_ file: URL) -> Bool {
-    let next = JSRuntime()
-    do {
-      _ = try next.runJavaScript(fromFileURL: file, sourceURL: file)
-      runtime = next
-      return true
-    } catch {
-      lastError = error
-      return false
-    }
-  }
-
-  public func handleMemoryPressure() {
-    runtime?.handleMemoryPressure()
-  }
-
-  public func bind(to scene: UIWindowScene) {}
-
-  public func unbind(from scene: UIWindowScene) {}
-}
-
-/// Call from `AppDelegate` before `super.application(_:didFinishLaunchingWithOptions:)`. Release builds only.
-@MainActor
-public func registerTorqLoader() {
-  #if !DEBUG
-  if NitroUIAppDelegate.devLoader == nil { NitroUIAppDelegate.devLoader = TorqLoader.shared }
-  #endif
 }

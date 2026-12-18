@@ -177,7 +177,7 @@ A launch counts as healthy when the root component has committed and no uncaught
 | `js_error` | An uncaught error arrived in the first 5 seconds. |
 | `assets:resolver` | The app's image resolver did not answer from the update after it loaded: another source transformer replaced or outranked Torq's. It is sent once, after the launch is healthy, and appears in the reasons column of the `js_error` count. `torq doctor` warns about transformers in the bundle. |
 | `incompatible` | The update needs a framework id, native class, image or font the binary does not have. |
-| `hook_miss` | Torq's Android hook ran at the wrong moment, so the running bundle was not the one Torq loaded. |
+| `hook_miss` | The running bundle was not the one Torq loaded. With `nitro-ui-torq` 0.5 and earlier on Android, Torq's call-order hook had run at the wrong moment. |
 | `hash` | The downloaded bytes did not match the manifest, almost always a bad transfer. This covers the bundle and every file the release ships (an image or a font), each tried twice. The device skips the release for 24 hours, then can try again. |
 | `signature`, `bytecode`, `invalid`, `failed_before` | The update did not pass native verification. These are permanent for that device. |
 
@@ -185,7 +185,7 @@ The server counts any other reason as `other`, and drops an event whose day is m
 
 A burst of `signature` failures usually means the signing key is not in the binary's key list. Run [`torq doctor`](/docs/cli-reference#torq-doctor) and compare the signing keyId with the ones in your config blocks.
 
-The `hook_not_run` event is counted for the embedded bundle when the Android hook did not fire. It means a NitroUI change broke Torq's call-order assumption.
+The `hook_not_run` event is counted for the embedded bundle when Torq's loader did not run. It means NitroUI did not call Torq's `OTABundleProvider` (with `nitro-ui-torq` 0.5 and earlier on Android: a NitroUI change broke the call-order assumption).
 
 ## Rejected answers
 
