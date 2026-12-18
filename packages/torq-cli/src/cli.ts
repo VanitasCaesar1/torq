@@ -3,6 +3,7 @@ import { realBuildDeps, type BuildDeps } from './bundle/build'
 import { realRnBuildDeps, type RnBuildDeps } from './bundle/rn/build'
 import { runAnnounce } from './commands/announce'
 import { runBinaries } from './commands/binaries'
+import { realShipBuildDeps, runBuild, type ShipBuildDeps } from './commands/build'
 import { runChecks } from './commands/checks'
 import { runCredentials } from './commands/credentials'
 import { runExperiment } from './commands/experiment'
@@ -54,6 +55,8 @@ export interface CliDeps {
   numbers: NumberDeps
   /** Waits between retries of a store's 429 and 5xx answers. */
   sleep: (ms: number) => Promise<void>
+  /** What `torq build` starts: Gradle, Expo, `keytool` and the setup checks. */
+  ship: ShipBuildDeps
 }
 
 export const realCliDeps: CliDeps = {
@@ -65,6 +68,7 @@ export const realCliDeps: CliDeps = {
   wrangler: runWrangler,
   numbers: realNumberDeps,
   sleep: realSleep,
+  ship: realShipBuildDeps,
 }
 
 /** Runs one command. Returns the process exit code. */
@@ -152,6 +156,14 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         break
       case 'binaries':
         return await runBinaries(ctx, parsed, deps.build, deps.rnBuild, deps.numbers, deps.sleep)
+      case 'build':
+        return await runBuild(ctx, parsed, {
+          build: deps.build,
+          rnBuild: deps.rnBuild,
+          numbers: deps.numbers,
+          sleep: deps.sleep,
+          ship: deps.ship,
+        })
       case 'credentials':
         return await runCredentials(ctx, parsed)
       case 'submit':

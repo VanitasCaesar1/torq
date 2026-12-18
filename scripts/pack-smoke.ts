@@ -51,6 +51,10 @@
  * `--expo-notifications` (Expo only) the app also installs `expo-notifications`, so Torq is in `external` mode: its
  * messaging service must be in neither the manifest nor the APK, and the app delegate has no Torq push call.
  *
+ * With `TORQ_EXPERIMENTAL_SHIP=1` and `--native android` (NitroUI, React Native and Expo), it also runs `torq build --platform
+ * android` on the app, in addition to the Gradle calls above (ship.md, "PR 8"): a keystore made here with `keytool` is
+ * imported with `torq credentials import-android`, and the build must be signed with it and registered on the local server.
+ *
  * Without --no-pack it first runs scripts/pack.ts into --packs (default dist/packs).
  * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
  */
@@ -115,6 +119,8 @@ const APP = join(WORK, 'pack-app')
 const DERIVED = join(WORK, 'DerivedData')
 /** `TORQ_SMOKE_KEEP=1` keeps each iOS product under `<work>/kept/` and the app's `node_modules` and `Pods`, to inspect the build. */
 const KEEP = process.env.TORQ_SMOKE_KEEP === '1'
+/** `TORQ_EXPERIMENTAL_SHIP=1`: the Android legs also run `torq build --platform android`. */
+const SHIP = process.env.TORQ_EXPERIMENTAL_SHIP === '1'
 let step = 0
 
 async function sh(
@@ -592,7 +598,10 @@ async function reactNativeApp(
     )
   }
 
-  if (native === 'android') await reactNativeAndroidBuild(expo !== undefined)
+  if (native === 'android') {
+    await reactNativeAndroidBuild(expo !== undefined)
+    if (SHIP) await shipAndroidBuild(local.url, local.token)
+  }
   if (native === 'ios') await reactNativeIosBuilds(expo !== undefined, local.token)
 }
 
@@ -750,6 +759,21 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
     )
     assert(applied !== gradle, 'android/app/build.gradle applies torq-assets.gradle')
     await writeFile(gradlePath, applied)
+
+    // The config block `torq deploy` prints, as the client setup adds it. `torq build` registers the build, which
+    // needs it; nothing here contacts the server, so the key is a placeholder, and the app id is the one `torq init` wrote.
+    const { androidManifestBlock } = await import('../packages/torq-cli/src/native-blocks')
+    const { appId } = JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as { appId: string }
+    const block = androidManifestBlock(
+      { appId, channel: 'production' } as Parameters<typeof androidManifestBlock>[0],
+      'https://torq.example.com',
+      ['00000000:AAAA'],
+    )
+    const manifestPath = join(APP, 'android/app/src/main/AndroidManifest.xml')
+    const manifestText = await readFile(manifestPath, 'utf8')
+    const end = manifestText.lastIndexOf('</application>')
+    assert(end > 0, 'AndroidManifest.xml has an application element')
+    await writeFile(manifestPath, `${manifestText.slice(0, end)}${block}\n${manifestText.slice(end)}`)
   }
 
   // Push (notifications.md, section 7): a bare app makes the edits `torq notify setup` prints; an Expo app has them from prebuild.
@@ -1100,7 +1124,115 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     await stopGradle(join(APP, 'android'))
     assert(existsSync(aab), 'the release AAB exists')
     await registerDryRun('.aab', aab, 'android', doctorId)
+    assert(server, 'the local server is running')
+    if (SHIP) await shipAndroidBuild(server.consoleUrl, server.token)
   }
+}
+
+/**
+ * `torq build --platform android` (ship.md, "PR 8") on the smoke app, against the local server: a keystore made here is
+ * imported, the build must be signed with it (never the debug key) and registered, and its versionCode must be the number
+ * the server handed out. One ABI keeps the native build short, as in the other Android steps.
+ */
+async function shipAndroidBuild(consoleAddress: string, token: string): Promise<void> {
+  const torq = join(APP, 'node_modules/.bin/torq')
+  const keystore = join(WORK, 'upload.jks')
+  // Made for this run only; the password reaches keytool and torq through a variable, as in a real setup.
+  const env = {
+    TORQ_EXPERIMENTAL_SHIP: '1',
+    TORQ_ADMIN_TOKEN: token,
+    SMOKE_KEYSTORE_PASSWORD: 'torq-smoke-keystore',
+    ORG_GRADLE_PROJECT_reactNativeArchitectures: 'arm64-v8a',
+  }
+  // `torq build` registers on the console, which a NitroUI app's torq.json names only when a step needs it.
+  const configPath = join(APP, 'torq.json')
+  const config = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>
+  await writeFile(configPath, `${JSON.stringify({ ...config, console: config.console ?? consoleAddress }, null, 2)}\n`)
+  await sh(
+    'keytool -genkeypair',
+    [
+      'keytool',
+      '-genkeypair',
+      '-keystore',
+      keystore,
+      '-storetype',
+      'PKCS12',
+      '-alias',
+      'upload',
+      '-keyalg',
+      'RSA',
+      '-keysize',
+      '2048',
+      '-validity',
+      '10000',
+      '-dname',
+      'CN=Torq Smoke',
+      '-storepass:env',
+      'SMOKE_KEYSTORE_PASSWORD',
+    ],
+    { env },
+  )
+  await sh(
+    'torq credentials import-android',
+    [
+      torq,
+      'credentials',
+      'import-android',
+      '--keystore',
+      keystore,
+      '--alias',
+      'upload',
+      '--store-password-env',
+      'SMOKE_KEYSTORE_PASSWORD',
+    ],
+    { cwd: APP, env },
+  )
+  const out = await sh('torq build --platform android', [torq, 'build', '--platform', 'android', '--json'], {
+    cwd: APP,
+    env,
+  })
+  const line = out.split('\n').find((text) => text.startsWith('{"platform"'))
+  assert(line, `torq build printed its JSON report\n${out.slice(-1500)}`)
+  const report = JSON.parse(line) as {
+    artifact: string
+    buildNumber: number
+    version: string
+    frameworkId: string
+    registered: boolean
+    upload: unknown
+  }
+  assert(existsSync(report.artifact) && report.artifact.endsWith('.aab'), 'torq build made the .aab')
+  assert(report.registered === true && report.upload === null, 'torq build registered the build and uploaded nothing')
+  assert(Number.isInteger(report.buildNumber) && report.buildNumber >= 1, 'torq build took a build number')
+
+  // The signer is the imported key, and its SHA-256 is the one `import-android` recorded.
+  const stored = JSON.parse(await readFile(join(APP, '.torq/store/android/upload.json'), 'utf8')) as { sha256: string }
+  const cert = await sh('keytool -printcert', ['keytool', '-printcert', '-jarfile', report.artifact])
+  const signers = [...cert.matchAll(/SHA-?256:\s*([0-9A-F:]{95})/gi)].map((match) =>
+    (match[1] as string).replaceAll(':', '').toLowerCase(),
+  )
+  assert(signers.includes(stored.sha256), 'the .aab is signed with the imported upload key')
+  assert(!cert.includes('CN=Android Debug'), 'the .aab is not signed with the debug key')
+
+  // The server has it: registering the same file again finds the row, with the framework id torq build reported.
+  const again = await sh(
+    'torq binaries register (the build)',
+    [torq, 'binaries', 'register', report.artifact, '--json'],
+    {
+      cwd: APP,
+      env,
+    },
+  )
+  const answer = JSON.parse(again.split('\n').find((text) => text.startsWith('{"result"')) ?? '{}') as {
+    result?: string
+    binary?: { frameworkId: string; binaryVersion: string }
+  }
+  assert(answer.result === 'already_registered', `torq build registered the build (${answer.result})`)
+  assert(
+    answer.binary?.frameworkId === report.frameworkId &&
+      answer.binary.binaryVersion === `${report.version}/${report.buildNumber}`,
+    'the registered row is the one torq build reported',
+  )
 }
 
 /**

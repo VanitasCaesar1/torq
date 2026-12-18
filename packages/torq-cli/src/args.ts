@@ -907,6 +907,19 @@ export const COMMANDS = {
       },
     },
   },
+  build: {
+    usage: 'torq build --platform android [--submit] [--json]',
+    summary: 'Build and sign a store build, register it, and with --submit upload it to the store',
+    hidden: true,
+    options: { platform: { type: 'string', short: 'p' }, submit: { type: 'boolean' }, json: { type: 'boolean' } },
+    positionals: 0,
+    notes: [
+      '-p, --platform  android (iOS builds are not available yet)',
+      '--submit        upload the build to the internal track of Google Play, as `torq submit upload` does',
+      'It prepares the native project (Expo prebuild, `nitro-ui prepare`), takes a build number from the server, runs Gradle with the upload key from `torq credentials import-android`, checks the bundle, and registers it. The key never leaves this machine.',
+      'The bundle is `.torq/builds/android-<version>-<build>.aab`. With --json it prints { platform, artifact, sha256, size, version, buildNumber, frameworkId, registered, upload }.',
+    ],
+  },
   credentials: {
     usage: 'torq credentials <import-asc-key|import-play-key|import-ios|import-android|import-eas|list|export|remove>',
     summary: 'Store the keys and signing credentials for store builds, on this machine',

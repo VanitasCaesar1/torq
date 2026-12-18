@@ -151,9 +151,10 @@ async function expoPlugins(root: string): Promise<string[] | null> {
 
 /**
  * The setup checks. Bare: `Torq.bundleURL()` in a Swift file under `ios/` and `Torq.jsBundleFile(` in
- * `MainApplication.kt`. Expo: `react-native-torq` among the resolved plugins.
+ * `MainApplication.kt`. Expo: `react-native-torq` among the resolved plugins. With `platform`, a bare app is checked
+ * for that platform only, as a build for one platform needs.
  */
-export async function setupWarnings(root: string, expo: boolean): Promise<string[]> {
+export async function setupWarnings(root: string, expo: boolean, platform?: 'ios' | 'android'): Promise<string[]> {
   if (expo) {
     const plugins = await expoPlugins(root)
     if (plugins === null)
@@ -171,12 +172,13 @@ export async function setupWarnings(root: string, expo: boolean): Promise<string
     }
     return false
   }
-  if (existsSync(join(root, 'ios')) && !(await found('ios/**/*.swift', 'Torq.bundleURL()'))) {
+  if (platform !== 'android' && existsSync(join(root, 'ios')) && !(await found('ios/**/*.swift', 'Torq.bundleURL()'))) {
     warnings.push(
       'warning: no Swift file under ios/ calls Torq.bundleURL(), so iOS builds never run an update. `torq init` prints the edit.',
     )
   }
   if (
+    platform !== 'ios' &&
     existsSync(join(root, 'android')) &&
     !(await found('android/app/src/**/MainApplication.kt', 'Torq.jsBundleFile('))
   ) {

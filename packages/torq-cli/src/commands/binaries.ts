@@ -249,6 +249,25 @@ export interface BinaryReport {
   signedAnswers: boolean
 }
 
+/** The `binary` of a proved build, as `register` sends it. `minSeq` is filled in once the server answers. */
+export function binaryReport(proof: Proof, commit: string | null): BinaryReport {
+  const { info } = proof
+  return {
+    platform: info.platform,
+    binaryVersion: info.binaryVersion,
+    appId: info.config.appId,
+    channel: info.config.channel,
+    commit,
+    minSeq: null,
+    frameworkId: proof.frameworkId,
+    framework: proof.framework,
+    engine: proof.engine,
+    bytecodeVersion: info.bytecodeVersion,
+    bundleSha256: info.bundleSha256,
+    signedAnswers: info.config.signedAnswers,
+  }
+}
+
 interface RegisterReport {
   result: 'registered' | 'already_registered' | 'checked' | 'error'
   binary: BinaryReport | null
@@ -358,20 +377,7 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
       )
     }
     const git = await headCommit(root)
-    binary = {
-      platform: info.platform,
-      binaryVersion: info.binaryVersion,
-      appId: info.config.appId,
-      channel: info.config.channel,
-      commit: git?.commit ?? null,
-      minSeq: null,
-      frameworkId: proof.frameworkId,
-      framework: proof.framework,
-      engine: proof.engine,
-      bytecodeVersion: info.bytecodeVersion,
-      bundleSha256: info.bundleSha256,
-      signedAnswers: info.config.signedAnswers,
-    }
+    binary = binaryReport(proof, git?.commit ?? null)
     if (!json) for (const line of describeBinary(info, binary, proof.proved, git?.dirty === true)) ctx.out(line)
     if (git === null) warn(OUTSIDE_GIT)
     else if (git.dirty) warn('the working tree has uncommitted changes; the recorded commit does not hold them')
