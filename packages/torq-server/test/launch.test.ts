@@ -313,7 +313,12 @@ describe('events', () => {
     const release = await publish({ appId: app })
     const types = ['downloaded', 'applied', 'active', 'failed', 'js_error', 'hook_not_run'] as const
     const events = Array.from({ length: 40 }, (_, i) =>
-      event(release.id, types[i % types.length] ?? 'active', daysAgo(i % 3), i % 4 === 0 ? `r${i % 2}` : undefined),
+      event(
+        release.id,
+        types[i % types.length] ?? 'active',
+        daysAgo(i % 3),
+        i % 4 === 0 ? ['hash', 'signature'][i % 2] : undefined,
+      ),
     )
     const { body } = await launch({ appId: app }, { events })
     expect(body.eventsAccepted).toBe(true)
@@ -369,6 +374,44 @@ describe('events', () => {
     const rows = await insightRows({ appId: app })
     expect(rows).toHaveLength(1)
     expect(rows[0]?.releaseId).toBe(own.id)
+  })
+
+  it('drops events whose day is far in the future or the past, and keeps the days around today', async () => {
+    const app = freshApp()
+    const events = [
+      { ...event('embedded', 'active'), day: '9999-12-31' },
+      { ...event('embedded', 'active'), day: '1000-01-01' },
+      { ...event('embedded', 'active'), day: daysAgo(-2) },
+      { ...event('embedded', 'active'), day: daysAgo(91) },
+      { ...event('embedded', 'active'), day: daysAgo(-1) },
+      { ...event('embedded', 'active'), day: daysAgo(90) },
+      event('embedded', 'active'),
+    ]
+    const { body } = await launch({ appId: app }, { events })
+    expect(body).toMatchObject({ eventsAccepted: true, eventsDropped: 4 })
+    const { results } = await env.DB.prepare('SELECT day FROM stats WHERE release_id = ? ORDER BY day')
+      .bind(`embedded:${app}:ios:production`)
+      .all<{ day: string }>()
+    expect(results.map((row) => row.day)).toEqual([daysAgo(90), daysAgo(0), daysAgo(-1)])
+  })
+
+  it('counts a reason no device sends as other, and keeps the reasons devices send', async () => {
+    const app = freshApp()
+    const release = await publish({ appId: app })
+    const reasons = ['hash', 'assets:resolver', 'unsigned', 'made-up-1', 'made-up-2', 'js_error@1.2']
+    const events = [
+      ...reasons.map((reason, i) => event(release.id, i === 2 ? 'answer_rejected' : 'failed', daysAgo(0), reason)),
+      event(release.id, 'failed', daysAgo(0), 'made-up-3'),
+    ]
+    await launch({ appId: app }, { events })
+    const rows = await insightRows({ appId: app })
+    expect(rows.map((row) => [row.event, row.reason, row.count]).sort()).toEqual([
+      ['answer_rejected', 'unsigned', 1],
+      ['failed', 'assets:resolver', 1],
+      ['failed', 'hash', 1],
+      ['failed', 'js_error', 1],
+      ['failed', 'other', 3],
+    ])
   })
 
   it('stores embedded events under a synthetic id per app, platform and channel', async () => {
