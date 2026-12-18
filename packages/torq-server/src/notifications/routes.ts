@@ -36,11 +36,13 @@ import {
   verifyInstall,
   type LaunchMap,
 } from './installs'
+import { changeStatus, listInbox, parseInboxQuery, parseStatusChange } from './inbox'
 import { addKey, listKeys, retireKey } from './keys'
 import { parsePreferences, putPreferences, readPreferences } from './preferences'
 import type { Secrets } from './secrets'
 import { createSenders, type Answer, type SenderOrigins, type Senders } from './senders'
 import { createSchedule, deleteSchedule, listSchedules } from './schedules'
+import { SOCKET_PATH, RETRY_AFTER_SECONDS, createSockets, type SocketOptions, type Sockets } from './sockets'
 import {
   cancelWorkflowRuns,
   createTrigger,
@@ -68,6 +70,10 @@ export interface NotifyState {
   registerIpLimit: RateLimit
   /** 5 registrations a minute per install. */
   registerInstallLimit: RateLimit
+  /** 30 tickets a minute per install: a client that reconnects with backoff stays far below it. */
+  ticketLimit: RateLimit
+  /** The inbox's tickets, sockets and frames. The engine and the routes publish through it. */
+  sockets: Sockets
   log: (line: string) => void
   senders: Senders
   /** Provider answers, written by the engine's next slice. */
@@ -83,13 +89,16 @@ export function createNotifyState(options: {
   secrets: Secrets
   origins: NotifyOrigins
   log: (line: string) => void
+  sockets?: SocketOptions
 }): NotifyState {
-  const { db, ...rest } = options
+  const { db, sockets, ...rest } = options
   const state: NotifyState = {
     ...rest,
     launches: createLaunchMap(),
     registerIpLimit: createRateLimit(60, 60),
     registerInstallLimit: createRateLimit(5, 60),
+    ticketLimit: createRateLimit(30, 60),
+    sockets: createSockets(db, sockets),
     answers: [],
     wake: () => {},
     clock: { override: null },
@@ -527,10 +536,14 @@ async function handleDevice(
         throw new NotifyHttpError('user_token_invalid', 'send the user token as Authorization: Bearer <token>')
       }
       await identify(db, ids, secret, header.slice('Bearer '.length), now)
+      // The install may now belong to another user: sockets opened for the first one end.
+      state.sockets.revalidate(ids.appId, ids.installId)
       return noContent()
     }
     if (request.method === 'DELETE') {
-      await signOut(db, readInstallIds(await deviceBody(request)), secret, now)
+      const ids = readInstallIds(await deviceBody(request))
+      await signOut(db, ids, secret, now)
+      state.sockets.revalidate(ids.appId, ids.installId)
       return noContent()
     }
     return notifyError('method_not_allowed', 'method not allowed for this path')
@@ -561,7 +574,48 @@ async function handleDevice(
     }
     return notifyError('method_not_allowed', 'method not allowed for this path')
   }
-  // The inbox arrives with a later pull request.
+  if (path === '/v1/notify/inbox') {
+    if (request.method !== 'GET') return notifyError('method_not_allowed', 'method not allowed for this path')
+    const params = new URL(request.url).searchParams
+    const ids = readInstallIds(Object.fromEntries(params))
+    const query = parseInboxQuery(params)
+    const recipient = await recipientOf(db, ids, secret, request, now)
+    return ok(listInbox(db, ids.appId, recipient, query))
+  }
+  if (path === '/v1/notify/inbox/status') {
+    if (request.method !== 'POST') return notifyError('method_not_allowed', 'method not allowed for this path')
+    const body = (await deviceBody(request)) as Record<string, unknown>
+    const ids = readInstallIds(body)
+    const change = parseStatusChange(body)
+    const recipient = await recipientOf(db, ids, secret, request, now)
+    const { changed, unread } = changeStatus(db, ids.appId, recipient, change, now)
+    // The recipient's other open apps follow: a read on one phone clears the badge on the other.
+    if (changed.length > 0) {
+      state.sockets.publish(ids.appId, recipient, {
+        type: 'status',
+        ids: change.ids === null ? null : changed,
+        set: change.set,
+        unread,
+      })
+    }
+    return ok({ unread })
+  }
+  if (path === '/v1/notify/inbox/ticket') {
+    if (request.method !== 'POST') return notifyError('method_not_allowed', 'method not allowed for this path')
+    const ids = readInstallIds(await deviceBody(request))
+    const recipient = await recipientOf(db, ids, secret, request, now)
+    if (!(await state.ticketLimit.limit({ key: ids.installId })).success) {
+      throw new NotifyHttpError(
+        'rate_limited',
+        'too many tickets; wait a minute',
+        {},
+        { 'retry-after': String(RETRY_AFTER_SECONDS) },
+      )
+    }
+    return ok(state.sockets.issueTicket(ids, recipient))
+  }
+  // The upgrade is answered in `bun.ts`'s fetch handler, before a request is rebuilt; a plain request lands here.
+  if (path === SOCKET_PATH) return notifyError('invalid_request', 'this route opens a WebSocket')
   return notifyError('not_found', 'no such route')
 }
 

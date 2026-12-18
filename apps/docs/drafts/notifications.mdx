@@ -5,7 +5,7 @@ description: "Send push notifications to your app's users from your own Torq ser
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
 
-Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences and preferences. The notification inbox and webhooks come in later changes.
+Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences, preferences, the notification inbox and its live updates. Webhooks come in a later change.
 
 ## What you need
 
@@ -265,6 +265,34 @@ A name that is not set is on. Any `false` that applies to a message turns it off
 
 The app reads and changes them with `GET` and `PUT /v1/notify/preferences`, using the install secret, and the user token for an install that is signed in. A change is merged into what is stored, and `null` removes a name. An anonymous install has preferences of its own. They are dropped when it signs in.
 
+## The notification inbox
+
+An `inbox` step writes a message into the recipient's inbox. A signed-in install reads its user's inbox, so all of one user's phones show the same messages. An install with no user has an inbox of its own. Moving an install to another user, or signing it out, takes the first user's messages away from it. A message that a preference turned off is never in the inbox.
+
+The app calls these with the install secret, and with the user token when the install is signed in:
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/notify/inbox?appId&installId&status&before&limit` | One page of messages, newest first: `{ items, unread, unseen, next }`. `status` is `unread` (the default), `all` (not archived) or `archived`. `limit` is 1 to 100, 50 by default. Pass `next` as `before` for the following page. |
+| `POST /v1/notify/inbox/status` | `{ appId, installId, ids, set }` or `{ appId, installId, all: true, set }`, with up to 100 ids. `set` is `seen`, `read`, `unread`, `archived`, `unarchived` or `interacted`. Answers `{ unread }`. An id that is not in this inbox changes nothing. |
+| `POST /v1/notify/inbox/ticket` | `{ appId, installId }`. Answers `{ ticket, expiresAt }`. |
+
+A message is unread until it is read or archived, and unseen until it is seen or archived. `read` also marks it seen, and `interacted` marks it seen and read, as the person opened it. `all: true` leaves archived messages alone, except for `unarchived`, which takes only them. A push step with `"badge": "inbox_unread"` sets the iOS badge to the unread count, including a message an earlier step of the same run wrote.
+
+### Live updates
+
+An app that is open can hear about changes at once. It asks for a ticket, then opens `GET /v1/notify/inbox/socket?ticket=…` as a WebSocket. A ticket works once and expires after 60 seconds, so no user token is ever in a URL. The server sends JSON frames:
+
+| Frame | When |
+| --- | --- |
+| `{ "type": "message", "item": … }` | A new message reached the inbox. It arrives within about 2 seconds. |
+| `{ "type": "status", "ids": […], "set": "read", "unread": 3 }` | Another phone of the same recipient changed messages. `ids` is `null` when the change was for every message. |
+| `{ "type": "ping" }` | Every 30 seconds, so a quiet socket stays open through proxies. |
+
+A recipient can have 5 open sockets, and the server 2,000. Past a cap the ticket call answers `429` with `Retry-After`, and the app polls the inbox every 60 seconds until it can ask again. A socket also closes when its install signs in as another user or signs out. A closed app gets its badge from its next push.
+
+Sockets need HTTP/1.1. Behind a reverse proxy, let it pass WebSocket upgrades on `/v1/notify/inbox/socket`; Caddy does by default. Stopping the server closes every socket.
+
 ## Sending a test push
 
 Once an app has a credential and an install that registered a token, send one push to it:
@@ -291,7 +319,7 @@ A push that is too big is cut to fit in 4 KB. The body is shortened and ends wit
 
 Torq sends at least once. After a crash a phone can get the same push twice. The repeat has the same collapse id (iOS) or tag (Android), so it replaces the first notification if that is still on screen.
 
-Pushes use the server's own address to reach Apple and Google. A Docker host must reach `api.push.apple.com` and `api.sandbox.push.apple.com` on port 443, and `fcm.googleapis.com` and `oauth2.googleapis.com`. The server refuses to start notifications under a Bun older than 1.4.3. The image uses 1.4.5.
+Pushes use the server's own address to reach Apple and Google. A Docker host must reach `api.push.apple.com` and `api.sandbox.push.apple.com` on port 443, and `fcm.googleapis.com` and `oauth2.googleapis.com`. The server refuses to start notifications under a Bun older than 1.4.4. The image uses 1.4.5.
 
 ## Broken credentials
 

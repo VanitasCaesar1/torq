@@ -26,7 +26,9 @@ import {
   type OwnerState,
 } from './batch'
 import { binaryKey } from './installs'
+import { unreadCount, writeInboxMessage } from './inbox'
 import { ulid } from './ids'
+import type { Frame } from './sockets'
 import { silentSkipReason, ttlOf, type PushContent, type PushOptions } from './payload'
 import { blocked, readPreferences, type Channel, type Preferences } from './preferences'
 import { expandDueSchedules, nextScheduleAt } from './schedules'
@@ -251,6 +253,8 @@ export function createEngine(deps: EngineDeps): Engine {
   let wakeAsked = false
   /** Runs a batch changed during the slice, which the slice reads again before it advances them. */
   const touched = new Set<string>()
+  /** Frames for open sockets, held until the slice that wrote their messages commits. */
+  const frames: { appId: string; recipient: string; frame: Frame }[] = []
 
   // ---- Steps ---------------------------------------------------------------------------------------------------
 
@@ -318,13 +322,7 @@ export function createEngine(deps: EngineDeps): Engine {
     if (installs.length === 0) skipped.push('no_install')
     // `inbox_unread` is the recipient's unread inbox count now, which includes an inbox message an earlier step wrote.
     if (options.badge === 'inbox_unread') {
-      const unread = db
-        .query(
-          `SELECT COUNT(*) AS n FROM notify_messages WHERE app_id = ? AND recipient = ? AND channel = 'inbox'
-             AND read_at IS NULL AND archived_at IS NULL`,
-        )
-        .get(run.app_id, run.recipient) as { n: number }
-      options.badge = unread.n
+      options.badge = unreadCount(db, run.app_id, run.recipient)
     }
     const id = step.messageId ?? ulid(now.getTime())
     const reason = targets.length === 0 ? (skipped[0] ?? 'no_install') : null
@@ -355,29 +353,6 @@ export function createEngine(deps: EngineDeps): Engine {
     return targets.length === 0
       ? { outcome: 'skipped', reason: reason ?? undefined, messageId: id }
       : { outcome: 'queued', messageId: id }
-  }
-
-  /** The inbox step: one message, readable from the recipient's inbox as soon as it is written. */
-  function inbox(run: RunRow, step: PushStep, now: Date): { outcome: string; messageId: string } {
-    const at = now.toISOString()
-    const id = ulid(now.getTime())
-    db.query(
-      `INSERT INTO notify_messages (id, run_id, app_id, workflow_key, channel, recipient, status, title, body, url, data,
-         created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, 'inbox', ?5, 'sent', ?6, ?7, ?8, ?9, ?10, ?10)`,
-    ).run(
-      id,
-      run.id,
-      run.app_id,
-      run.workflow_key,
-      run.recipient,
-      step.title ?? null,
-      step.body ?? null,
-      step.url ?? null,
-      step.data === undefined ? null : JSON.stringify(step.data),
-      at,
-    )
-    return { outcome: 'sent', messageId: id }
   }
 
   /** A message a preference turned off: written so the log shows it, with no content and no delivery. */
@@ -753,8 +728,12 @@ export function createEngine(deps: EngineDeps): Engine {
               result = { outcome: 'skipped', reason: 'preference', messageId: skipForPreference(run, channel, now) }
             } else {
               const text = renderStep(run, step, op, here.scope)
-              if (op.kind === 'inbox') result = inbox(run, text, now)
-              else {
+              if (op.kind === 'inbox') {
+                const item = writeInboxMessage(db, run, text, now)
+                // Sent to the recipient's open sockets once the slice commits.
+                frames.push({ appId: run.app_id, recipient: run.recipient, frame: { type: 'message', item } })
+                result = { outcome: 'sent', messageId: item.id }
+              } else {
                 const options: PushOptions = {}
                 if (op.silent) options.silent = true
                 if (op.sound !== undefined) options.sound = op.sound
@@ -918,6 +897,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const started = monotonic()
     const at = now.toISOString()
     touched.clear()
+    frames.length = 0
     let result: Slice = { jobs: [], more: false, answered: 0 }
     db.transaction(() => {
       // The answers are taken out of the queue only after the commit: a rollback keeps them for the next slice.
@@ -949,10 +929,12 @@ export function createEngine(deps: EngineDeps): Engine {
           if (fresh === null || fresh.state !== 'waiting' || (fresh.wake_at ?? at) > at) continue
           run = fresh
         }
+        const framesBefore = frames.length
         try {
           // A run that throws fails alone. Its writes roll back to this savepoint; the slice goes on.
           db.transaction(() => advance(run, now))()
         } catch (error) {
+          frames.length = framesBefore
           log(`notifications: a run failed (${error instanceof Error ? error.name : 'error'})`)
           db.query("UPDATE notify_runs SET state = 'failed', attempts = attempts + 1, updated_at = ? WHERE id = ?").run(
             at,
@@ -970,6 +952,8 @@ export function createEngine(deps: EngineDeps): Engine {
       result = { jobs: picked.jobs, more: more || picked.more, answered: answers.length }
     }).immediate()
     state.answers.splice(0, result.answered)
+    // The messages are committed, so a socket never shows one that a rollback took back.
+    for (const { appId, recipient, frame } of frames.splice(0)) state.sockets.publish(appId, recipient, frame)
     return result
   }
 
