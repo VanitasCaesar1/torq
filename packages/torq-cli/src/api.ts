@@ -34,10 +34,13 @@ import type {
   NotifyCancelResponse,
   NotifyCreateScheduleRequest,
   NotifyCreateScheduleResponse,
+  NotifyCreateWebhookRequest,
+  NotifyCreateWebhookResponse,
   NotifyCredentialsResponse,
   NotifyInstallsResponse,
   NotifyKeysResponse,
   NotifyMessageResponse,
+  NotifyMessagesResponse,
   NotifyPutApnsCredentialRequest,
   NotifyPutCredentialResponse,
   NotifyPutFcmCredentialRequest,
@@ -45,9 +48,11 @@ import type {
   NotifySchedulesResponse,
   NotifyTestRequest,
   NotifyTestResponse,
+  NotifyTestWebhookResponse,
   NotifyTriggerRequest,
   NotifyTriggerResponse,
   NotifyTriggerStatusResponse,
+  NotifyWebhooksResponse,
   NotifyWorkflowResponse,
   NotifyWorkflowsResponse,
   PatchReleaseRequest,
@@ -509,6 +514,46 @@ export class NotifyApi {
   /** `DELETE …/schedules/:id`. */
   deleteSchedule(id: string): Promise<void> {
     return this.none(this.path(`/schedules/${encodeURIComponent(id)}`), { method: 'DELETE' })
+  }
+
+  /** `GET …/messages`: one page of the log, newest first. */
+  messages(filter: {
+    workflow?: string
+    recipient?: string
+    status?: string
+    cursor?: string
+  }): Promise<NotifyMessagesResponse> {
+    const query = new URLSearchParams()
+    for (const [name, value] of Object.entries(filter)) if (value !== undefined) query.set(name, value)
+    const suffix = query.size === 0 ? '' : `?${query}`
+    return callServer(this.console, this.token, this.doFetch, this.path(`/messages${suffix}`))
+  }
+
+  /** `DELETE …/users/:userId` or `…/installs/:installId`: erases everything Torq holds about them. */
+  erase(kind: 'user' | 'install', id: string): Promise<void> {
+    return this.none(this.path(`/${kind}s/${encodeURIComponent(id)}`), { method: 'DELETE' })
+  }
+
+  /** `GET …/webhooks`. */
+  listWebhooks(): Promise<NotifyWebhooksResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/webhooks'))
+  }
+
+  /** `POST …/webhooks`: the answer holds the secret, which the server shows only this once. */
+  createWebhook(request: NotifyCreateWebhookRequest): Promise<NotifyCreateWebhookResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/webhooks'), this.json('POST', request))
+  }
+
+  /** `DELETE …/webhooks/:id`. */
+  removeWebhook(id: string): Promise<void> {
+    return this.none(this.path(`/webhooks/${encodeURIComponent(id)}`), { method: 'DELETE' })
+  }
+
+  /** `POST …/webhooks/:id/test`: one signed test event, sent now. */
+  testWebhook(id: string): Promise<NotifyTestWebhookResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path(`/webhooks/${encodeURIComponent(id)}/test`), {
+      method: 'POST',
+    })
   }
 
   triggerStatus(id: string): Promise<NotifyTriggerStatusResponse> {

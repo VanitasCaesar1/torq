@@ -9,6 +9,7 @@ import { openBreakerItem } from './credentials'
 import { createFcmSender, type FcmAccount, type FcmSender } from './fcm'
 import { buildApns, buildFcm, type PushContent } from './payload'
 import { MINUTE, type Outcome } from './provider'
+import { STATUS_EVENTS, recordEvent } from './events'
 import { credentialAad, type Secrets } from './secrets'
 
 /** Deliveries an open breaker or a paused sender holds are looked at again this often. */
@@ -309,13 +310,51 @@ export function createSenders(deps: SendersDeps): Senders {
 const STATUS_ORDER = `CASE status WHEN 'sent' THEN 0 WHEN 'sending' THEN 1 WHEN 'delivery_attempted' THEN 2
   WHEN 'queued' THEN 3 WHEN 'bounced' THEN 4 ELSE 5 END`
 
-/** Sets a message's status from its deliveries: the first of `sent`, `sending`, `delivery_attempted`, `queued`, `bounced`, `undelivered`. */
+/**
+ * Sets a message's status from its deliveries: the first of `sent`, `sending`, `delivery_attempted`, `queued`, `bounced`,
+ * `undelivered`. When the message newly reaches `sent`, `undelivered` or `bounced`, the webhooks that want that event get
+ * one, in the same transaction.
+ */
 export function refreshMessage(db: Database, messageId: string, at: string): void {
-  db.query(
-    `UPDATE notify_messages SET updated_at = ?2,
-       status = COALESCE((SELECT status FROM notify_deliveries WHERE message_id = ?1 ORDER BY ${STATUS_ORDER} LIMIT 1), 'skipped')
-     WHERE id = ?1`,
-  ).run(messageId, at)
+  const before = db.query('SELECT status FROM notify_messages WHERE id = ?').get(messageId) as { status: string } | null
+  if (!before) return
+  const after = db
+    .query(
+      `UPDATE notify_messages SET updated_at = ?2,
+         status = COALESCE((SELECT status FROM notify_deliveries WHERE message_id = ?1 ORDER BY ${STATUS_ORDER} LIMIT 1), 'skipped')
+       WHERE id = ?1 RETURNING app_id, run_id, workflow_key, channel, recipient, status`,
+    )
+    .get(messageId, at) as {
+    app_id: string
+    run_id: string | null
+    workflow_key: string | null
+    channel: string
+    recipient: string
+    status: string
+  } | null
+  const type = after && after.status !== before.status ? STATUS_EVENTS[after.status] : undefined
+  if (!after || type === undefined) return
+  recordEvent(
+    db,
+    type,
+    after.app_id,
+    () => ({
+      kind: 'message',
+      id: messageId,
+      runId: after.run_id,
+      workflow: after.workflow_key,
+      channel: after.channel,
+      recipient: after.recipient,
+      status: after.status,
+      reason:
+        (
+          db
+            .query('SELECT reason FROM notify_deliveries WHERE message_id = ? AND status = ? LIMIT 1')
+            .get(messageId, after.status) as { reason: string | null } | null
+        )?.reason ?? null,
+    }),
+    at,
+  )
 }
 
 /**

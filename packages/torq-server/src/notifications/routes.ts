@@ -23,7 +23,9 @@ import { createRateLimit } from '../adapters/rate-limit-memory'
 import { countAudience, parseAudience } from './audience'
 import { listCredentials, putApns, putFcm, removeCredential } from './credentials'
 import { enqueueTestPush } from './engine'
+import { eraseInstall, eraseUser, type Erased } from './erase'
 import { NotifyHttpError, notifyError } from './errors'
+import { recordEvent } from './events'
 import {
   SECRET_HEADER,
   createLaunchMap,
@@ -38,6 +40,7 @@ import {
 } from './installs'
 import { changeStatus, listInbox, parseInboxQuery, parseStatusChange } from './inbox'
 import { addKey, listKeys, retireKey } from './keys'
+import { listMessages, parseLogQuery, readRun } from './log'
 import { parsePreferences, putPreferences, readPreferences } from './preferences'
 import type { Secrets } from './secrets'
 import { createSenders, type Answer, type SenderOrigins, type Senders } from './senders'
@@ -53,6 +56,16 @@ import {
   MAX_IDEMPOTENCY_KEY,
 } from './trigger'
 import { verifyUserToken } from './user-token'
+import {
+  createWebhook,
+  createWebhookSender,
+  listWebhooks,
+  parseWebhook,
+  removeWebhook,
+  testWebhook,
+  type EventAnswer,
+  type WebhookSender,
+} from './webhooks'
 import { headOf, listWorkflows, MAX_WORKFLOW_BYTES, putWorkflow, readWorkflow, setActive } from './workflows'
 
 /**
@@ -78,6 +91,9 @@ export interface NotifyState {
   senders: Senders
   /** Provider answers, written by the engine's next slice. */
   answers: Answer[]
+  /** Webhook events being sent, and the answers the engine's next slice writes. */
+  webhooks: WebhookSender
+  eventAnswers: EventAnswer[]
   /** The engine sets this when it starts, so a route or an answer can ask for a slice. */
   wake: () => void
   /** A test moves the senders' clock while it runs a slice at a time of its own. */
@@ -100,6 +116,8 @@ export function createNotifyState(options: {
     ticketLimit: createRateLimit(30, 60),
     sockets: createSockets(db, sockets),
     answers: [],
+    eventAnswers: [],
+    webhooks: null as unknown as WebhookSender,
     wake: () => {},
     clock: { override: null },
     senders: null as unknown as Senders,
@@ -112,6 +130,14 @@ export function createNotifyState(options: {
     log: options.log,
     onAnswer: (answer) => {
       state.answers.push(answer)
+      state.wake()
+    },
+  })
+  state.webhooks = createWebhookSender({
+    fetch: options.origins.fetch,
+    now: () => state.clock.override ?? Date.now(),
+    onAnswer: (answer) => {
+      state.eventAnswers.push(answer)
       state.wake()
     },
   })
@@ -150,6 +176,21 @@ const decode = (text: string | undefined): string => {
   } catch {
     throw new NotifyHttpError('invalid_request', 'the path is not valid')
   }
+}
+
+/** A user or install id in a path: 1 to 255 characters, no control characters. */
+function idOf(text: string | undefined, name: string): string {
+  const id = decode(text)
+  if (id === '' || id.length > 255 || /[\u0000-\u001f\u007f]/.test(id)) {
+    throw new NotifyHttpError('invalid_request', `the ${name} must be 1 to 255 characters`)
+  }
+  return id
+}
+
+/** After an erasure the installs it signed out or deleted lose their sockets; the answer is `204`. */
+function erasedAnswer(c: Call, erased: Erased): Response {
+  for (const installId of erased.installs) c.state.sockets.revalidate(c.appId, installId)
+  return noContent()
 }
 
 const APP_ROUTES: AppRoute[] = [
@@ -294,6 +335,65 @@ const APP_ROUTES: AppRoute[] = [
       }
       return ok({ user: putUser(c.db, c.appId, userId, await readObject(c.request), c.now) })
     },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/users\/([^/]+)$/,
+    action: 'notify.users',
+    handler: (c) => {
+      const erased = eraseUser(c.db, c.appId, idOf(c.params[0], 'user id'), actorOf(c.principal), c.now)
+      return erasedAnswer(c, erased)
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/installs\/([^/]+)$/,
+    action: 'notify.users',
+    handler: (c) => {
+      const erased = eraseInstall(c.db, c.appId, idOf(c.params[0], 'install id'), actorOf(c.principal), c.now)
+      return erasedAnswer(c, erased)
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/messages$/,
+    action: 'notify.read',
+    handler: (c) => ok(listMessages(c.db, c.appId, parseLogQuery(c.url.searchParams))),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/runs\/([^/]+)$/,
+    action: 'notify.read',
+    handler: (c) => {
+      const run = readRun(c.db, c.appId, decode(c.params[0]))
+      if (!run) throw new NotifyHttpError('run', 'no such run')
+      return ok(run)
+    },
+  },
+  { method: 'GET', pattern: /^\/webhooks$/, action: 'notify.admin', handler: (c) => ok(listWebhooks(c.db, c.appId)) },
+  {
+    method: 'POST',
+    pattern: /^\/webhooks$/,
+    action: 'notify.admin',
+    handler: async (c) => {
+      const request = parseWebhook(await readObject(c.request))
+      return ok(createWebhook(c.db, c.appId, request, actorOf(c.principal), c.now))
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/webhooks\/([^/]+)$/,
+    action: 'notify.admin',
+    handler: (c) => {
+      removeWebhook(c.db, c.appId, decode(c.params[0]), actorOf(c.principal), c.now)
+      return noContent()
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/webhooks\/([^/]+)\/test$/,
+    action: 'notify.admin',
+    handler: async (c) => ok(await testWebhook(c.db, c.state.origins.fetch, c.appId, decode(c.params[0]), c.now)),
   },
   {
     method: 'GET',
@@ -657,14 +757,42 @@ function markOpened(
   const recipients = [`i:${ids.installId}`, ...(userId === null ? [] : [`u:${userId}`])]
   const message = db
     .query(
-      `SELECT 1 AS found FROM notify_messages WHERE id = ? AND app_id = ? AND recipient IN (SELECT value FROM json_each(?))`,
+      `SELECT id, run_id, workflow_key, channel, recipient, status FROM notify_messages
+       WHERE id = ? AND app_id = ? AND recipient IN (SELECT value FROM json_each(?))`,
     )
-    .get(messageId, ids.appId, JSON.stringify(recipients))
+    .get(messageId, ids.appId, JSON.stringify(recipients)) as {
+    id: string
+    run_id: string | null
+    workflow_key: string | null
+    channel: string
+    recipient: string
+    status: string
+  } | null
   if (!message) throw new NotifyHttpError('message', 'no such message')
   const at = now.toISOString()
-  db.query(
-    'UPDATE notify_messages SET interacted_at = ?2, updated_at = ?2 WHERE id = ?1 AND interacted_at IS NULL',
-  ).run(messageId, at)
+  db.transaction(() => {
+    const first = db
+      .query('UPDATE notify_messages SET interacted_at = ?2, updated_at = ?2 WHERE id = ?1 AND interacted_at IS NULL')
+      .run(messageId, at)
+    // A second tap changes nothing, so it reports nothing.
+    if (first.changes === 0) return
+    recordEvent(
+      db,
+      'message.interacted',
+      ids.appId,
+      () => ({
+        kind: 'message',
+        id: message.id,
+        runId: message.run_id,
+        workflow: message.workflow_key,
+        channel: message.channel,
+        recipient: message.recipient,
+        status: message.status,
+        reason: null,
+      }),
+      at,
+    )
+  })()
 }
 
 const APP_PATH = /^\/v1\/notify\/apps\/([^/]+)(\/.*)?$/
