@@ -145,18 +145,37 @@ function whereLine(notice: Notice, escape: (text: string) => string): string {
   return where.join(' · ')
 }
 
+const ZERO_WIDTH_SPACE = '\u200b'
+
+/**
+ * Text that a device or an end user wrote (a title that quotes a report or an error) can't make a link in a message.
+ * Slack, Discord and most mail clients turn `https://x`, `www.x` and a bare `x.com` into links, so a stranger could put
+ * a link next to Torq's own. A zero-width space after each dot between two letters or digits stops a bare domain from
+ * matching, and shows the same text. Torq's own links are never passed through here.
+ */
+export function breakDots(text: string): string {
+  return text.replace(/(?<=[\p{L}\p{N}])\.(?=[\p{L}\p{N}])/gu, `.${ZERO_WIDTH_SPACE}`)
+}
+
+/** `breakDots`, and the same space after the `:` of `://`, for the places that have no backslash escape for it. */
+export function breakLinks(text: string): string {
+  return breakDots(text.replace(/:\/\//g, `:${ZERO_WIDTH_SPACE}//`))
+}
+
 /** What a chat message is made of: the title, where, the numbers, and the links. The two chats write them differently. */
 interface Style {
   escape: (text: string) => string
+  /** For text a device or an end user wrote: `escape`, and no link can form. */
+  deviceText: (text: string) => string
   bold: (text: string) => string
   link: (url: string, label: string) => string
 }
 
 function lines(notice: Notice, style: Style): string[] {
   if (notice.type === 'torq.test') {
-    return [style.bold(`[Torq] ${style.escape(notice.title)}`), 'This is a test. Nothing is wrong.']
+    return [style.bold(`[Torq] ${style.deviceText(notice.title)}`), 'This is a test. Nothing is wrong.']
   }
-  const out = [style.bold(`[Torq] ${style.escape(notice.title)}`), whereLine(notice, style.escape)]
+  const out = [style.bold(`[Torq] ${style.deviceText(notice.title)}`), whereLine(notice, style.escape)]
   const numbers = numbersLine(notice)
   if (numbers !== null) out.push(style.escape(numbers))
   const url = itemUrl(notice)
@@ -177,6 +196,7 @@ export function escapeSlack(text: string): string {
 export function slackBody(notice: Notice): { text: string } {
   const text = lines(notice, {
     escape: escapeSlack,
+    deviceText: (text) => escapeSlack(breakLinks(text)),
     bold: (text) => `*${text}*`,
     link: (url, label) => `<${url}|${label}>`,
   }).join('\n')
@@ -202,6 +222,7 @@ export function escapeDiscord(text: string): string {
 export function discordBody(notice: Notice): { content: string; allowed_mentions: { parse: never[] } } {
   const content = lines(notice, {
     escape: escapeDiscord,
+    deviceText: (text) => escapeDiscord(breakDots(text)),
     bold: (text) => `**${text}**`,
     link: (url, label) => `[${label}](${url})`,
   }).join('\n')
@@ -217,16 +238,18 @@ const SUBJECT_LIMIT = 200
 
 /**
  * The email: `[Torq] <title>` as the subject, and the same lines as the chats as plain text, with each link written out
- * in full after its label. There is no HTML part, so nothing in a title or an app id can act as markup. A control
- * character (a line break in a title) would break a line or a header, so it becomes a space.
+ * in full after its label. There is no HTML part, so nothing in a title or an app id can act as markup, and a title
+ * can't make a link (`breakLinks`). A control character (a line break in a title) would break a line or a header, so
+ * it becomes a space.
  */
 export function emailMessage(notice: Notice): { subject: string; text: string } {
   const text = lines(notice, {
     escape: plain,
+    deviceText: (text) => plain(breakLinks(text)),
     bold: (text) => text,
     link: (url, label) => `${label}: ${url}`,
   }).join('\n')
-  const subject = Array.from(`[Torq] ${plain(notice.title)}`)
+  const subject = Array.from(`[Torq] ${plain(breakLinks(notice.title))}`)
     .slice(0, SUBJECT_LIMIT)
     .join('')
   return { subject, text }

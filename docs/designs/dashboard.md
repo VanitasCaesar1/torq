@@ -1361,12 +1361,12 @@ Amended by [labels-check-reports.md](labels-check-reports.md): alert and notific
 *   **Signing:** webhooks carry `X-Torq-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">` under the
     target's secret. The server generates the secret and shows it once.
 *   **Slack:** text `*[Torq] <title>*`, then a line with app, platform and channel (and ` · v13` when the item names a release), then a line of numbers, then
-    `<url|Open alert>`, and `<pauseUrl|Pause rollout>` when there is one. Device-supplied text is escaped: `&` → `&amp;`, `<` → `&lt;`, `>` → `&gt;`.
-*   **Discord:** the same lines, sent with `allowed_mentions: { parse: [] }`. Device-supplied text has a backslash in front of each markdown character (`\ * _ ~ | ` [ ] ( ) < > # -`) and of the `:` in `://`, so it can't format, mask a link or make a bare link.
+    `<url|Open alert>`, and `<pauseUrl|Pause rollout>` when there is one. Device-supplied text is escaped: `&` → `&amp;`, `<` → `&lt;`, `>` → `&gt;`. A device-written title also has a zero-width space after the `:` of `://` and after each dot between two letters or digits, so it can't make a link.
+*   **Discord:** the same lines, sent with `allowed_mentions: { parse: [] }`. Device-supplied text has a backslash in front of each markdown character (`\ * _ ~ | ` [ ] ( ) < > # -`) and of the `:` in `://`, so it can't format, mask a link or make a bare link. A device-written title also has a zero-width space after each dot between two letters or digits, so a bare domain doesn't link.
 *   **Email:**
     *   plain text through Resend, using `RESEND_API_KEY` and `settings.email_from`;
     *   sent to up to 5 addresses on the target;
-    *   the subject is `[Torq] <title>`.
+    *   the subject is `[Torq] <title>`, and a device-written title has its links broken as in Slack.
 
 ### The console
 

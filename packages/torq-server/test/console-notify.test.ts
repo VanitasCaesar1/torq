@@ -1,7 +1,7 @@
 import { env } from './target'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DUE_SQL, SEND_LIMIT } from '../src/checks/notify'
-import { escapeDiscord, slackBody, testNotice, webhookBody } from '../src/notify/message'
+import { discordBody, emailMessage, escapeDiscord, slackBody, testNotice, webhookBody } from '../src/notify/message'
 import { dryRunResponse, runChecks } from '../src/checks/run'
 import { browserCall, seedMember } from './console-helpers'
 import {
@@ -332,6 +332,49 @@ describe('what a run sends', () => {
   })
 })
 
+describe('links in device text', () => {
+  const title = 'Torq: pause now at https://evil.example/torq, evil.example.com or www.evil.example'
+  /** What a client would auto-link: a scheme (Discord's backslash before `://` stops it), or a word, a dot and a word. */
+  const linkable = /(?<!\\):\/\/|[\p{L}\p{N}]\.[\p{L}\p{N}]/u
+  const notice = {
+    ...testNotice('d', CONSOLE, new Date()),
+    type: 'torq.item' as const,
+    appId: 'my-app',
+    number: 7,
+    kind: 'feedback',
+    severity: 'report',
+    title,
+  }
+
+  it('breaks every link in a title for Slack, Discord and email, and keeps the console link', () => {
+    const slack = slackBody(notice).text.split('\n')
+    const discord = discordBody(notice).content.split('\n')
+    const email = emailMessage(notice)
+    for (const line of [slack[0], discord[0], email.subject, email.text.split('\n')[0]]) {
+      expect(line).not.toMatch(linkable)
+      // The text still reads the same once the zero-width spaces are gone.
+      expect(line).toContain('evil')
+    }
+    expect(slack[0]?.replaceAll('\u200b', '')).toBe(`*[Torq] ${title}*`)
+    expect(email.subject.replaceAll('\u200b', '')).toBe(`[Torq] ${title}`)
+    expect(slack[2]).toBe(`<${CONSOLE}/inbox/my-app/7|Open report>`)
+    expect(discord[2]).toBe(`[Open report](${CONSOLE}/inbox/my-app/7)`)
+    expect(email.text).toContain(`Open report: ${CONSOLE}/inbox/my-app/7`)
+  })
+
+  it("leaves the numbers and Torq's own text alone", () => {
+    const alert = {
+      ...notice,
+      kind: 'failure_rate',
+      severity: 'alert',
+      title: 'Failure rate is above 5%',
+      detail: { failed: 1, n: 8, rate: 0.125 },
+    }
+    expect(slackBody(alert).text).toContain('1 of 8 (12.5%) launches failed')
+    expect(slackBody(alert).text).not.toContain('\u200b')
+  })
+})
+
 describe('escaping', () => {
   const nasty = 'Hi <!channel> & <http://x|y> @everyone `code` <@U123>'
 
@@ -343,7 +386,8 @@ describe('escaping', () => {
     const [request] = await sunk()
     const lines = (JSON.parse(request?.body as string) as { text: string }).text.split('\n')
     const escaped = 'Hi &lt;!channel&gt; &amp; &lt;http://x|y&gt; @everyone `code` &lt;@U123&gt;'
-    expect(lines[0]).toBe(`*[Torq] ${escaped}*`)
+    // The title also has its `://` broken, so it can't link; the app id and the rest of the where line are not device text.
+    expect(lines[0]).toBe(`*[Torq] ${escaped.replace('://', ':\u200b//')}*`)
     expect(lines[1]).toBe(`${escaped} · &lt;!here&gt; · &lt;http://evil|click&gt;`)
     // The only angle brackets left are the message's own links.
     expect(lines.slice(0, 2).join('\n')).not.toMatch(/[<>]/)
@@ -372,7 +416,9 @@ describe('escaping', () => {
     const [request] = await sunk()
     const content = (JSON.parse(request?.body as string) as { content: string }).content
     const title = content.split('\n')[0]
-    expect(title).toBe('**[Torq] \\[Open report\\]\\(https\\://evil.example/x\\) https\\://evil.example/y**')
+    expect(title).toBe(
+      '**[Torq] \\[Open report\\]\\(https\\://evil.\u200bexample/x\\) https\\://evil.\u200bexample/y**',
+    )
     // Without its backslashes the title has no `[text](url)` pair and no `://`.
     expect(title).not.toMatch(/(?<!\\)\[[^\]]*\]\(/)
     expect(title).not.toMatch(/(?<!\\):\/\//)
