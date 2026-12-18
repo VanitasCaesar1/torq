@@ -20,7 +20,7 @@
     "smoke:pack": "bun scripts/pack-smoke.ts"
   },
   "devDependencies": {
-    "bun-types": "1.4.0",
+    "bun-types": "1.4.5",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "prettier": "3.10.2",

@@ -297,10 +297,12 @@ export function startFakeConsole(): FakeConsole {
           )
         }
         state.events.push(`release ${(JSON.parse(form.get('manifest') as string) as { id: string }).id}`)
+        const bundle = form.get('bundle')
+        if (bundle === null || typeof bundle === 'string') throw new Error('the bundle part is not a file')
         state.posted.push({
           manifest: form.get('manifest') as string,
           signature: form.get('signature') as string,
-          bundle: new Uint8Array(await (form.get('bundle') as File).arrayBuffer()),
+          bundle: new Uint8Array(await bundle.arrayBuffer()),
           rolloutPercent: form.get('rolloutPercent') as string,
         })
         return Response.json({ release: { label: state.posted.length } })

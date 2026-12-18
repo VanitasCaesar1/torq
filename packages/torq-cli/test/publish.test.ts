@@ -130,7 +130,8 @@ beforeAll(async () => {
             { status: 400 },
           )
         }
-        const bundle = form.get('bundle') as File
+        const bundle = form.get('bundle')
+        if (bundle === null || typeof bundle === 'string') throw new Error('the bundle part is not a file')
         events.push(`release ${(JSON.parse(form.get('manifest') as string) as { id: string }).id}`)
         posted.push({
           stopped: form.get('stopped') as string | null,

@@ -20,7 +20,7 @@ if (Bun.spawnSync(['docker', 'version', '--format', '{{.Server.Version}}']).exit
 
 const image = `mcr.microsoft.com/playwright:v${version}-noble`
 const script = [
-  'curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.0"',
+  'curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"',
   'export PATH="$HOME/.bun/bin:$PATH"',
   'bun install --frozen-lockfile',
   'cd packages/torq-dashboard',
