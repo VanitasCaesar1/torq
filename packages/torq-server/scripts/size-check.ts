@@ -97,3 +97,14 @@ for (const name of ['worker.js', 'console.js']) {
   }
 }
 console.log('worker.js and console.js do not mention notifications.')
+
+// Ship's build numbers and store uploads belong to the console Worker (docs/designs/ship.md, D8). Devices never use them.
+for (const marker of ['build_numbers', 'store_uploads', '/v1/dash/build-numbers', '/v1/dash/store-uploads']) {
+  if (device.includes(marker)) {
+    console.error(
+      `worker.js contains "${marker}". Build numbers and store uploads are the console Worker's: do not import them here.`,
+    )
+    process.exit(1)
+  }
+}
+console.log('worker.js does not mention build numbers or store uploads.')

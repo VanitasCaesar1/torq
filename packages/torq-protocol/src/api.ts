@@ -1,5 +1,13 @@
 import { HEX64, SLUG, isRecord } from './guards'
-import type { Experiment, RegisterBinaryRequest } from './console'
+import {
+  MAX_BUILD_NUMBER_FLOOR,
+  type BuildNumberRequest,
+  type CreateStoreUploadRequest,
+  type Experiment,
+  type RegisterBinaryRequest,
+  type StoreUploadState,
+  type UpdateStoreUploadRequest,
+} from './console'
 import type { Platform } from './manifest'
 
 export const EVENT_TYPES = [
@@ -631,4 +639,86 @@ export function parseFeedbackReport(body: unknown): FeedbackReport {
     os: optional('os'),
     model: optional('model'),
   }
+}
+
+/** `POST /v1/dash/build-numbers`: validates the body. Throws `ValidationError` naming the first bad field. */
+export function parseBuildNumberRequest(body: unknown): BuildNumberRequest {
+  if (!isRecord(body)) throw new ValidationError('body must be an object')
+  const appId = matching(body, 'appId', SLUG, '')
+  const platform = body.platform
+  if (platform !== 'ios' && platform !== 'android') {
+    throw new ValidationError('platform must be "ios" or "android"')
+  }
+  const floor = body.floor
+  if (typeof floor !== 'number' || !Number.isInteger(floor) || floor < 0 || floor > MAX_BUILD_NUMBER_FLOOR) {
+    throw new ValidationError(`floor must be an integer from 0 to ${MAX_BUILD_NUMBER_FLOOR}`)
+  }
+  if (body.raise !== undefined && typeof body.raise !== 'boolean')
+    throw new ValidationError('raise must be true or false')
+  return body.raise === undefined ? { appId, platform, floor } : { appId, platform, floor, raise: body.raise }
+}
+
+const STORE_UPLOAD_STATES: readonly StoreUploadState[] = ['uploading', 'processing', 'ready', 'failed']
+/** The longest store reference the server keeps. */
+const MAX_STORE_REF = 256
+
+/** `POST /v1/dash/store-uploads`: validates the body. Throws `ValidationError` naming the first bad field. */
+export function parseCreateStoreUpload(body: unknown): CreateStoreUploadRequest {
+  if (!isRecord(body)) throw new ValidationError('body must be an object')
+  const appId = matching(body, 'appId', SLUG, '')
+  const platform = body.platform
+  if (platform !== 'ios' && platform !== 'android') {
+    throw new ValidationError('platform must be "ios" or "android"')
+  }
+  const binaryVersion = str(body, 'binaryVersion', LIMITS.maxBinaryVersion, '')
+  const buildNumber = body.buildNumber
+  if (
+    typeof buildNumber !== 'number' ||
+    !Number.isInteger(buildNumber) ||
+    buildNumber < 1 ||
+    buildNumber > MAX_BUILD_NUMBER_FLOOR
+  ) {
+    throw new ValidationError(`buildNumber must be an integer from 1 to ${MAX_BUILD_NUMBER_FLOOR}`)
+  }
+  const channel = matching(body, 'channel', SLUG, '')
+  const store = body.store
+  if (store !== 'app_store' && store !== 'play') throw new ValidationError('store must be "app_store" or "play"')
+  const artifactSha256 = matching(body, 'artifactSha256', HEX64, '')
+  const artifactSize = body.artifactSize
+  if (typeof artifactSize !== 'number' || !Number.isSafeInteger(artifactSize) || artifactSize < 0) {
+    throw new ValidationError('artifactSize must be a whole number of bytes')
+  }
+  const commit = body.commit
+  if (commit !== null && (typeof commit !== 'string' || !(HEX40.test(commit) || HEX64.test(commit)))) {
+    throw new ValidationError('commit must be 40 or 64 lowercase hex characters, or null')
+  }
+  if (typeof body.forced !== 'boolean') throw new ValidationError('forced must be true or false')
+  return {
+    appId,
+    platform,
+    binaryVersion,
+    buildNumber,
+    channel,
+    store,
+    artifactSha256,
+    artifactSize,
+    commit,
+    forced: body.forced,
+  }
+}
+
+/** `PATCH /v1/dash/store-uploads/<id>`: validates the body. Throws `ValidationError` naming the first bad field. */
+export function parseUpdateStoreUpload(body: unknown): UpdateStoreUploadRequest {
+  if (!isRecord(body)) throw new ValidationError('body must be an object')
+  const state = body.state
+  if (typeof state !== 'string' || !STORE_UPLOAD_STATES.includes(state as StoreUploadState)) {
+    throw new ValidationError(`state must be one of ${STORE_UPLOAD_STATES.join(', ')}`)
+  }
+  const out: UpdateStoreUploadRequest = { state: state as StoreUploadState }
+  if (body.storeRef !== undefined) out.storeRef = str(body, 'storeRef', MAX_STORE_REF, '')
+  if (body.detail !== undefined) {
+    if (typeof body.detail !== 'string') throw new ValidationError('detail must be text')
+    out.detail = body.detail
+  }
+  return out
 }

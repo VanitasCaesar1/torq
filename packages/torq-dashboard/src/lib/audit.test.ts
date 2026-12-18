@@ -76,6 +76,21 @@ describe('chart events', () => {
     expect(sentence(entry('binary.unregistered'))).toBe('Unregistered a store build')
   })
 
+  test('ship sentences name the number, version and state, and read plainly without them', () => {
+    expect(sentence(entry('build_number.taken', { buildNumber: 42 }))).toBe('Took build number 42')
+    expect(sentence(entry('build_number.taken'))).toBe('Took a build number')
+    expect(sentence(entry('build_number.raised', { buildNumber: 5000 }))).toBe('Raised the build number to 5000')
+    expect(sentence(entry('build_number.raised'))).toBe('Raised a build number')
+    expect(sentence(entry('store_upload.started', { binaryVersion: '2.4.0/45' }))).toBe(
+      'Started uploading build 2.4.0/45 to a store',
+    )
+    expect(sentence(entry('store_upload.started'))).toBe('Started a store upload')
+    expect(sentence(entry('store_upload.changed', { from: 'uploading', to: 'ready' }))).toBe(
+      'A store upload is now ready',
+    )
+    expect(sentence(entry('store_upload.changed'))).toBe('Changed a store upload')
+  })
+
   test('the team sentences name the role and the removed member', () => {
     expect(sentence(entry('member.invited', { role: 'releaser' }))).toBe('Invited a releaser')
     expect(sentence(entry('member.invited', { role: 'owner' }))).toBe('Invited an owner')

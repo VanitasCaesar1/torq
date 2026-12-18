@@ -368,6 +368,8 @@ describe('the permission table', () => {
     },
     'release.act': { session: ['releaser', 'owner'], admin: true, service: ['releaser'], sessionOnly: false },
     'release.upload': { session: ['releaser', 'owner'], admin: true, service: ['releaser'], sessionOnly: false },
+    // Ship's build numbers (ship.md, D7): the owner and the admin token, by token or session, never a service token.
+    'build_number.raise': { session: ['owner'], admin: true, service: [], sessionOnly: false },
     'item.update': { session: ['releaser', 'owner'], admin: true, service: ['releaser'], sessionOnly: false },
     'announcement.publish': { session: ['releaser', 'owner'], admin: true, service: ['releaser'], sessionOnly: false },
     'feedback.admin': { session: ['owner'], admin: true, service: [], sessionOnly: false },

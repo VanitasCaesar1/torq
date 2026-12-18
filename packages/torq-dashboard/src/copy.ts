@@ -403,6 +403,14 @@ export const copy = {
       version ? `Registered store build ${version}` : 'Registered a store build',
     binaryUnregistered: (version: string | null) =>
       version ? `Unregistered store build ${version}` : 'Unregistered a store build',
+    /** Ship (docs/designs/ship.md): build numbers and store uploads. */
+    buildNumberTaken: (number: number | null) =>
+      number === null ? 'Took a build number' : `Took build number ${number}`,
+    buildNumberRaised: (number: number | null) =>
+      number === null ? 'Raised a build number' : `Raised the build number to ${number}`,
+    storeUploadStarted: (version: string | null) =>
+      version ? `Started uploading build ${version} to a store` : 'Started a store upload',
+    storeUploadChanged: (state: string | null) => (state ? `A store upload is now ${state}` : 'Changed a store upload'),
     /** Ramps (docs/designs/guarded-rollouts.md, section 9): the `ramp.*` rows, and the ramp check's raise. */
     rampStarted: (steps: number[] | null, hours: string | null) =>
       steps === null
@@ -503,6 +511,10 @@ export const copy = {
       'assets.uploaded': 'Uploaded update assets',
       'binary.registered': 'Registered a store build',
       'binary.unregistered': 'Unregistered a store build',
+      'build_number.taken': 'Took a build number',
+      'build_number.raised': 'Raised a build number',
+      'store_upload.started': 'Started a store upload',
+      'store_upload.changed': 'Changed a store upload',
       'announcement.created': 'Published an announcement',
       'announcement.ended': 'Ended an announcement',
       'member.invited': 'Invited a member',

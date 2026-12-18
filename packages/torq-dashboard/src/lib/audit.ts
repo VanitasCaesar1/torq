@@ -148,6 +148,14 @@ export function sentence(entry: AuditEntry): string {
       return copy.audit.binaryRegistered(kept(d.binaryVersion))
     case 'binary.unregistered':
       return copy.audit.binaryUnregistered(kept(d.binaryVersion))
+    case 'build_number.taken':
+      return copy.audit.buildNumberTaken(num(d.buildNumber))
+    case 'build_number.raised':
+      return copy.audit.buildNumberRaised(num(d.buildNumber))
+    case 'store_upload.started':
+      return copy.audit.storeUploadStarted(kept(d.binaryVersion))
+    case 'store_upload.changed':
+      return copy.audit.storeUploadChanged(kept(d.to))
     case 'item.updated':
       return itemSentence(d)
     case 'alert_target.changed': {
