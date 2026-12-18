@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util'
+import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
 import { CliError } from './errors'
 
 type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean }
@@ -542,9 +543,9 @@ export const COMMANDS = {
     },
   },
   notify: {
-    usage: 'torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules>',
+    usage: 'torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules|log|erase|webhooks>',
     summary:
-      'Notifications: credentials, user keys, installs, workflows, sends and schedules (Docker servers; not released yet)',
+      'Notifications: credentials, user keys, installs, workflows, sends, schedules, the log, erasure and webhooks (Docker servers; not released yet)',
     options: {},
     positionals: 0,
     notes: [
@@ -688,6 +689,57 @@ export const COMMANDS = {
           app: { type: 'string' },
           json: { type: 'boolean' },
         },
+        positionals: 1,
+        optionalPositionals: 1,
+      },
+      log: {
+        usage:
+          'torq notify log [--user <id> | --install <id>] [--workflow <key>] [--status <status>] [--limit <n>] [--app <id>] [--json]',
+        summary: 'List the messages the app sent, newest first, with what became of each',
+        notes: [
+          '--status    queued, sending, delivery_attempted, sent, bounced, undelivered or skipped',
+          '--limit     how many messages to show, 50 by default, at most 1,000',
+          'Messages are kept 30 days (push) or 90 days (inbox).',
+        ],
+        options: {
+          user: { type: 'string' },
+          install: { type: 'string' },
+          workflow: { type: 'string' },
+          status: { type: 'string' },
+          limit: { type: 'string' },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 0,
+      },
+      erase: {
+        usage: 'torq notify erase (--user <id> | --install <id>) [--yes] [--app <id>]',
+        summary: 'Delete everything Torq holds about a user or an install',
+        notes: [
+          'For a user: their messages, runs, preferences, properties and webhook events, their activities in other recipients’ digests and their place in schedules. Their installs stay, signed out.',
+          'For an install: its registration, its inbox, its deliveries and its place in schedules.',
+          'Torq writes one audit row with a hash of the id. It cannot reach copies of the database made before a migration, or backups you made. The command asks first; --yes answers for a script.',
+          'The command needs an owner or the admin token, or a `notifier` service token.',
+        ],
+        options: {
+          user: { type: 'string' },
+          install: { type: 'string' },
+          yes: { type: 'boolean' },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 0,
+      },
+      webhooks: {
+        usage: 'torq notify webhooks add <url> --events <a,b> | list | remove <id> | test <id> [--app <id>] [--json]',
+        summary: 'Have Torq tell your backend when a message is sent, read, bounced and more',
+        notes: [
+          `add      --events takes ${WEBHOOK_EVENTS.join(', ')}. The answer shows the signing secret once: keep it, Torq never shows it again`,
+          'list     the webhooks, with the host of each (the path is never shown) and the last error',
+          'test     sends one signed `webhook.test` event now and prints the status your server answered',
+          'Each request is signed in X-Torq-Signature, the same way as an alert webhook. The URL must be https and public. Webhooks need an owner or the admin token.',
+        ],
+        options: { events: { type: 'string' }, app: { type: 'string' }, json: { type: 'boolean' } },
         positionals: 1,
         optionalPositionals: 1,
       },

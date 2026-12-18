@@ -7,6 +7,9 @@
 // `NOTIFY_LAUNCH` collected, advance due runs, then pick due deliveries and mark them `sending`. After the COMMIT the
 // picked deliveries are handed to the senders. Their answers go to an in-memory queue for the next slice.
 //
+// The same slice writes the webhook events that waited (`webhooks.ts`) and picks the due ones, which go out after the
+// COMMIT like deliveries, and once the UTC day changes it deletes expired rows, at most 500 per slice (`retention.ts`).
+//
 // A step's effects and the run's next step commit together. Sending is at least once: a crash after the `sending`
 // commit sends the delivery again, with the same collapse id, so the repeat replaces the first notification.
 import type { Database } from 'bun:sqlite'
@@ -25,6 +28,7 @@ import {
   type JoinedState,
   type OwnerState,
 } from './batch'
+import { recordEvent } from './events'
 import { binaryKey } from './installs'
 import { unreadCount, writeInboxMessage } from './inbox'
 import { ulid } from './ids'
@@ -44,7 +48,9 @@ import {
   type PushOp,
   type Scope,
 } from './steps'
+import { retentionStep } from './retention'
 import { renderTemplate, TemplateError } from './templates'
+import { pickEvents, writeEventAnswer, EVENT_BATCH, type EventJob } from './webhooks'
 import { compiledVersion, type Compiled } from './workflows'
 
 /** A slice takes no new run once this long has passed. Starting value (N9) until the spike measures launch p95. */
@@ -251,6 +257,8 @@ export function createEngine(deps: EngineDeps): Engine {
   let chain: Promise<unknown> = Promise.resolve()
   let busy = false
   let wakeAsked = false
+  /** The UTC day whose retention pass has finished. A new day, or a restart, starts a pass. */
+  let retentionDay: string | null = null
   /** Runs a batch changed during the slice, which the slice reads again before it advances them. */
   const touched = new Set<string>()
   /** Frames for open sockets, held until the slice that wrote their messages commits. */
@@ -350,9 +358,26 @@ export function createEngine(deps: EngineDeps): Engine {
         `INSERT INTO notify_deliveries (message_id, install_id, provider, status, attempts) VALUES (?, ?, ?, 'queued', 0)`,
       ).run(id, install.install_id, install.provider)
     }
-    return targets.length === 0
-      ? { outcome: 'skipped', reason: reason ?? undefined, messageId: id }
-      : { outcome: 'queued', messageId: id }
+    if (targets.length === 0) {
+      recordEvent(
+        db,
+        'message.skipped',
+        run.app_id,
+        () => ({
+          kind: 'message',
+          id,
+          runId: run.id,
+          workflow: run.workflow_key === TEST_WORKFLOW ? null : run.workflow_key,
+          channel: 'push',
+          recipient: run.recipient,
+          status: 'skipped',
+          reason,
+        }),
+        at,
+      )
+      return { outcome: 'skipped', reason: reason ?? undefined, messageId: id }
+    }
+    return { outcome: 'queued', messageId: id }
   }
 
   /** A message a preference turned off: written so the log shows it, with no content and no delivery. */
@@ -363,6 +388,22 @@ export function createEngine(deps: EngineDeps): Engine {
       `INSERT INTO notify_messages (id, run_id, app_id, workflow_key, channel, recipient, status, reason, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'skipped', 'preference', ?7, ?7)`,
     ).run(id, run.id, run.app_id, run.workflow_key, channel, run.recipient, at)
+    recordEvent(
+      db,
+      'message.skipped',
+      run.app_id,
+      () => ({
+        kind: 'message',
+        id,
+        runId: run.id,
+        workflow: run.workflow_key,
+        channel,
+        recipient: run.recipient,
+        status: 'skipped',
+        reason: 'preference',
+      }),
+      at,
+    )
     return id
   }
 
@@ -543,12 +584,27 @@ export function createEngine(deps: EngineDeps): Engine {
     const log = (entry: Omit<LogEntry, 'at' | 'step'>, step = pc) => {
       logText = appendLog({ ...run, log: logText }, { step, ...entry, at })
     }
-    const save = (state: string, wakeAt: string | null, extra: string | null) =>
-      db
-        .query(
-          'UPDATE notify_runs SET state = ?, step = ?, wake_at = ?, extra = ?, log = ?, updated_at = ? WHERE id = ?',
+    const save = (state: string, wakeAt: string | null, extra: string | null, reason: string | null = null) => {
+      db.query(
+        'UPDATE notify_runs SET state = ?, step = ?, wake_at = ?, extra = ?, log = ?, updated_at = ? WHERE id = ?',
+      ).run(state, pc, wakeAt, extra, logText, at, run.id)
+      if ((state === 'done' || state === 'failed') && run.workflow_key !== TEST_WORKFLOW) {
+        recordEvent(
+          db,
+          state === 'done' ? 'run.completed' : 'run.failed',
+          run.app_id,
+          () => ({
+            kind: 'run',
+            id: run.id,
+            workflow: run.workflow_key,
+            recipient: run.recipient,
+            state,
+            reason,
+          }),
+          at,
         )
-        .run(state, pc, wakeAt, extra, logText, at, run.id)
+      }
+    }
 
     if (run.workflow_key === TEST_WORKFLOW) {
       // A test push has one step, built from its trigger, and no templates or preferences.
@@ -569,7 +625,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const compiled: Compiled | null = compiledVersion(db, run.app_id, run.workflow_key, run.version)
     if (compiled === null) {
       log({ outcome: 'failed', reason: 'no_workflow' })
-      save('failed', null, run.extra)
+      save('failed', null, run.extra, 'no_workflow')
       return
     }
     const { program, meta } = compiled
@@ -758,7 +814,7 @@ export function createEngine(deps: EngineDeps): Engine {
       if (!(error instanceof RunFailure)) throw error
       log({ outcome: 'failed', reason: error.reason })
       abandon()
-      save('failed', null, JSON.stringify({ ...extra, refs }))
+      save('failed', null, JSON.stringify({ ...extra, refs }), error.reason)
     }
   }
 
@@ -889,8 +945,12 @@ export function createEngine(deps: EngineDeps): Engine {
 
   interface Slice {
     jobs: DeliveryJob[]
+    events: EventJob[]
     more: boolean
     answered: number
+    eventsAnswered: number
+    /** The UTC day whose retention pass finished in this slice. */
+    retained: string | null
   }
 
   function runSlice(now: Date): Slice {
@@ -898,11 +958,13 @@ export function createEngine(deps: EngineDeps): Engine {
     const at = now.toISOString()
     touched.clear()
     frames.length = 0
-    let result: Slice = { jobs: [], more: false, answered: 0 }
+    let result: Slice = { jobs: [], events: [], more: false, answered: 0, eventsAnswered: 0, retained: null }
     db.transaction(() => {
       // The answers are taken out of the queue only after the commit: a rollback keeps them for the next slice.
       const answers = state.answers.slice()
       for (const answer of answers) writeAnswer(db, answer, now)
+      const eventAnswers = state.eventAnswers.slice()
+      for (const answer of eventAnswers) writeEventAnswer(db, answer, now)
       writeLaunches(now)
       // Audiences resolve before the runs, so a recipient written here can start in this same slice.
       const resolving = resolveAudiences(
@@ -948,10 +1010,29 @@ export function createEngine(deps: EngineDeps): Engine {
         }
       }
       const picked = pickDeliveries(now)
+      const room = EVENT_BATCH - state.webhooks.pending
+      const events = pickEvents(db, now, room, (id) => state.webhooks.has(id), state.webhooks.pending)
+      // Once the UTC day changes, expired rows are deleted, 500 at a time, one step in each slice that has time left.
+      let retained: string | null = null
+      const day = at.slice(0, 10)
+      if (retentionDay !== day) {
+        if (monotonic() - started >= budgetMs) more = true
+        else if (retentionStep(db, now).more) more = true
+        else retained = day
+      }
       hooks?.beforeCommit?.()
-      result = { jobs: picked.jobs, more: more || picked.more, answered: answers.length }
+      result = {
+        jobs: picked.jobs,
+        events,
+        more: more || picked.more || (room > 0 && events.length === room),
+        answered: answers.length,
+        eventsAnswered: eventAnswers.length,
+        retained,
+      }
     }).immediate()
     state.answers.splice(0, result.answered)
+    state.eventAnswers.splice(0, result.eventsAnswered)
+    if (result.retained !== null) retentionDay = result.retained
     // The messages are committed, so a socket never shows one that a rollback took back.
     for (const { appId, recipient, frame } of frames.splice(0)) state.sockets.publish(appId, recipient, frame)
     return result
@@ -959,7 +1040,7 @@ export function createEngine(deps: EngineDeps): Engine {
 
   /** Milliseconds until something is due, at most `MAX_SLEEP_MS`; 0 when work is waiting now. */
   function sleepFor(now: Date, more: boolean): number {
-    if (more || state.answers.length > 0) return 0
+    if (more || state.answers.length > 0 || state.eventAnswers.length > 0) return 0
     const run = db.query("SELECT MIN(wake_at) AS at FROM notify_runs WHERE state = 'waiting'").get() as {
       at: string | null
     }
@@ -970,6 +1051,10 @@ export function createEngine(deps: EngineDeps): Engine {
     let earliest = MAX_SLEEP_MS
     for (const at of [run.at, delivery.at])
       if (at !== null) earliest = Math.min(earliest, Date.parse(at) - now.getTime())
+    const event = db.query('SELECT MIN(next_at) AS at FROM notify_events WHERE sent_at IS NULL').get() as {
+      at: string | null
+    }
+    if (event.at !== null) earliest = Math.min(earliest, Date.parse(event.at) - now.getTime())
     const schedule = nextScheduleAt(db)
     if (schedule !== null) earliest = Math.min(earliest, schedule - now.getTime())
     return Math.max(0, earliest)
@@ -979,8 +1064,14 @@ export function createEngine(deps: EngineDeps): Engine {
     state.clock.override = wait ? now.getTime() : null
     try {
       const slice = runSlice(now)
-      if (hooks?.afterCommit?.() !== true) for (const job of slice.jobs) state.senders.dispatch(job)
-      if (wait) await state.senders.idle()
+      if (hooks?.afterCommit?.() !== true) {
+        for (const job of slice.jobs) state.senders.dispatch(job)
+        for (const job of slice.events) state.webhooks.dispatch(job)
+      }
+      if (wait) {
+        await state.senders.idle()
+        await state.webhooks.idle()
+      }
       return sleepFor(now, slice.more)
     } finally {
       if (wait) state.clock.override = null
@@ -1055,12 +1146,18 @@ export function createEngine(deps: EngineDeps): Engine {
       if (timer) clearTimeout(timer)
       await chain
       // Sends in flight get a few seconds; what is still out then is sent again after the next start.
-      await Promise.race([state.senders.idle(), new Promise((resolve) => setTimeout(resolve, 5000).unref())])
+      await Promise.race([
+        Promise.all([state.senders.idle(), state.webhooks.idle()]),
+        new Promise((resolve) => setTimeout(resolve, 5000).unref()),
+      ])
       try {
         db.transaction(() => {
           const answers = state.answers.slice()
           for (const answer of answers) writeAnswer(db, answer, new Date())
           state.answers.splice(0, answers.length)
+          const eventAnswers = state.eventAnswers.slice()
+          for (const answer of eventAnswers) writeEventAnswer(db, answer, new Date())
+          state.eventAnswers.splice(0, eventAnswers.length)
         })()
       } catch (error) {
         log(`notifications: the last answers were not written (${error instanceof Error ? error.name : 'error'})`)

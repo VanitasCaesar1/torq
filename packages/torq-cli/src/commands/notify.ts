@@ -5,12 +5,14 @@ import type {
   NotifyCreateScheduleRequest,
   NotifyEnvironment,
   NotifyInstall,
+  NotifyMessage,
   NotifyRecipient,
   NotifyScheduleRepeat,
   NotifyTriggerRequest,
 } from 'torq-protocol'
 import { generateKeyPair } from 'torq-protocol'
 import { checkWorkflow } from 'torq-server/src/notifications/check'
+import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
 import { NotifyApi } from '../api'
 import { stringsOption, type ParsedCommand } from '../args'
 import { ensureGitignored, findAppRoot, readCredential } from '../config'
@@ -616,11 +618,136 @@ async function schedules(ctx: Context, parsed: ParsedCommand, api: NotifyApi): P
   }
 }
 
-/** `torq notify credentials | keys | installs | test | workflows | send | cancel | schedules`: the routes under `/v1/notify/apps/<app>/`. */
+// ---- Log, erasure and webhooks -----------------------------------------------------------------------------------
+
+const DEFAULT_LOG_LIMIT = 50
+const MAX_LOG_LIMIT = 1000
+
+/** `torq notify log`: the newest messages, with what became of each. */
+async function log(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise<void> {
+  const user = text(parsed, 'user')
+  const install = text(parsed, 'install')
+  if (user !== undefined && install !== undefined) throw new CliError('use --user or --install, not both')
+  const limitText = text(parsed, 'limit')
+  let limit = DEFAULT_LOG_LIMIT
+  if (limitText !== undefined) {
+    limit = /^\d{1,5}$/.test(limitText) ? Number(limitText) : 0
+    if (limit < 1 || limit > MAX_LOG_LIMIT) throw new CliError(`--limit must be 1 to ${MAX_LOG_LIMIT}`)
+  }
+  const filter = {
+    workflow: text(parsed, 'workflow'),
+    status: text(parsed, 'status'),
+    recipient: user !== undefined ? `u:${user}` : install !== undefined ? `i:${install}` : undefined,
+  }
+  const items: NotifyMessage[] = []
+  let cursor: string | undefined
+  while (items.length < limit) {
+    const page = await api.messages({ ...filter, cursor })
+    items.push(...page.items)
+    if (page.next === null) break
+    cursor = page.next
+  }
+  items.length = Math.min(items.length, limit)
+  if (parsed.values.json === true) return ctx.out(JSON.stringify({ items }, null, 2))
+  if (items.length === 0) return ctx.out('No messages match.')
+  ctx.out(
+    formatTable(
+      ['TIME', 'MESSAGE', 'WORKFLOW', 'CHANNEL', 'RECIPIENT', 'STATUS', 'REASON'],
+      items.map((item) => [
+        item.createdAt,
+        item.id,
+        item.workflow ?? '',
+        item.channel,
+        item.recipient,
+        item.status,
+        item.reason ?? '',
+      ]),
+    ),
+  )
+}
+
+/** `torq notify erase --user <id> | --install <id> [--yes]`. */
+async function erase(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise<void> {
+  const usage = 'torq notify erase (--user <id> | --install <id>) [--yes]'
+  const user = text(parsed, 'user')
+  const install = text(parsed, 'install')
+  if ((user === undefined) === (install === undefined))
+    throw new CliError(`name one of --user or --install. Usage: ${usage}`)
+  const kind = user === undefined ? 'install' : 'user'
+  const id = (user ?? install) as string
+  if (parsed.values.yes !== true) {
+    if (!ctx.confirm) throw new CliError(`this deletes what Torq holds about the ${kind}. Pass --yes to go on`)
+    if (!(await ctx.confirm(`Erase everything Torq holds about ${kind} ${id}? This cannot be undone.`))) {
+      throw new CliError('cancelled: nothing was erased')
+    }
+  }
+  await api.erase(kind, id)
+  if (parsed.values.json === true) return ctx.out('{}')
+  ctx.out(`Erased ${kind} ${id}.`)
+}
+
+/** `torq notify webhooks add|list|remove|test`. The secret is printed once, when the webhook is made. */
+async function webhooks(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise<void> {
+  const [action, argument] = parsed.positionals
+  switch (action) {
+    case 'add': {
+      const usage = `torq notify webhooks add <url> --events <${WEBHOOK_EVENTS.join(',')}>`
+      if (argument === undefined) throw new CliError(`missing the URL. Usage: ${usage}`)
+      const events = required(parsed, 'events', usage)
+        .split(',')
+        .map((name) => name.trim())
+      const answer = await api.createWebhook({ url: argument, events })
+      if (parsed.values.json === true) return ctx.out(JSON.stringify(answer, null, 2))
+      ctx.out(`Added webhook ${answer.id}`)
+      ctx.out(`Secret: ${answer.secret}`)
+      ctx.out('Keep the secret now: Torq never shows it again. Verify X-Torq-Signature with it on every request.')
+      return
+    }
+    case 'list': {
+      const { items } = await api.listWebhooks()
+      if (parsed.values.json === true) return ctx.out(JSON.stringify({ items }, null, 2))
+      if (items.length === 0) return ctx.out('No webhooks yet.')
+      ctx.out(
+        formatTable(
+          ['ID', 'HOST', 'EVENTS', 'LAST ERROR'],
+          items.map((item) => [
+            item.id,
+            item.url,
+            item.events.join(','),
+            item.lastError === null ? '' : `${item.lastError} (${item.lastErrorAt ?? ''})`,
+          ]),
+        ),
+      )
+      return
+    }
+    case 'remove': {
+      if (argument === undefined) throw new CliError('missing the webhook id. Usage: torq notify webhooks remove <id>')
+      await api.removeWebhook(argument)
+      if (parsed.values.json === true) return ctx.out('{}')
+      ctx.out(`Removed webhook ${argument}.`)
+      return
+    }
+    case 'test': {
+      if (argument === undefined) throw new CliError('missing the webhook id. Usage: torq notify webhooks test <id>')
+      const { status } = await api.testWebhook(argument)
+      if (parsed.values.json === true) return ctx.out(JSON.stringify({ status }, null, 2))
+      ctx.out(
+        status === 0
+          ? 'The target did not answer (no connection, a refused address, or no answer within 5 seconds).'
+          : `The target answered ${status}${status >= 200 && status < 300 ? '' : ': it should answer 2xx'}.`,
+      )
+      return
+    }
+    default:
+      throw new CliError('expected add, list, remove or test. Usage: torq notify webhooks <add|list|remove|test>')
+  }
+}
+
+/** `torq notify credentials | keys | installs | test | workflows | send | cancel | schedules | log | erase | webhooks`: the routes under `/v1/notify/apps/<app>/`. */
 export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<void> {
   if (parsed.subcommand === null)
     throw new CliError(
-      'expected a subcommand. Usage: torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules>',
+      'expected a subcommand. Usage: torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules|log|erase|webhooks>',
     )
   if (parsed.subcommand === 'workflows' && parsed.positionals[0] === 'check') {
     // `check` reads files and needs no server or token.
@@ -652,5 +779,11 @@ export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<vo
       return cancelRuns(ctx, parsed, api)
     case 'schedules':
       return schedules(ctx, parsed, api)
+    case 'log':
+      return log(ctx, parsed, api)
+    case 'erase':
+      return erase(ctx, parsed, api)
+    case 'webhooks':
+      return webhooks(ctx, parsed, api)
   }
 }

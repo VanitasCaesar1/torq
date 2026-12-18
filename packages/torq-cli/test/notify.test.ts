@@ -728,6 +728,186 @@ describe('torq notify', () => {
     expect((await run(['notify', 'schedules', 'delete'])).err).toContain('missing the schedule id')
   })
 
+  test('parses log, erase and webhooks', () => {
+    expect(
+      parseCommand(['notify', 'log', '--user', 'ana', '--workflow', 'w', '--status', 'sent', '--limit', '5']),
+    ).toMatchObject({ subcommand: 'log', values: { user: 'ana', workflow: 'w', status: 'sent', limit: '5' } })
+    expect(parseCommand(['notify', 'erase', '--install', 'i1', '--yes'])).toMatchObject({
+      subcommand: 'erase',
+      values: { install: 'i1', yes: true },
+    })
+    expect(
+      parseCommand(['notify', 'webhooks', 'add', 'https://x.example.com/h', '--events', 'message.sent']),
+    ).toMatchObject({
+      subcommand: 'webhooks',
+      positionals: ['add', 'https://x.example.com/h'],
+      values: { events: 'message.sent' },
+    })
+    expect(parseCommand(['notify', 'webhooks', 'remove', 'W1'])).toMatchObject({ positionals: ['remove', 'W1'] })
+    expect(() => parseCommand(['notify', 'webhooks'])).toThrow(/Usage: torq notify webhooks/)
+    expect(commandHelp('notify', 'webhooks')).toContain('message.bounced')
+    expect(commandHelp('notify', 'log')).toContain('--status')
+  })
+
+  const message = (n: number, extra: Record<string, unknown> = {}) => ({
+    id: `M${n}`,
+    runId: 'R1',
+    workflow: 'order-shipped',
+    channel: 'push',
+    recipient: 'u:ana',
+    status: 'sent',
+    reason: null,
+    title: `Hi ${n}`,
+    createdAt: `2027-03-01T10:00:0${n}.000Z`,
+    ...extra,
+  })
+
+  test('log asks for the recipient, workflow and status, and prints a table', async () => {
+    calls = []
+    answer = () =>
+      Response.json({ items: [message(2, { status: 'skipped', reason: 'preference' }), message(1)], next: null })
+    const result = await run(['notify', 'log', '--user', 'ana', '--workflow', 'order-shipped', '--status', 'sent'])
+    expect(result.code).toBe(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ method: 'GET' })
+    const url = new URL(`http://x${calls[0]?.url}`)
+    expect(url.pathname).toBe('/v1/notify/apps/myapp/messages')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      recipient: 'u:ana',
+      workflow: 'order-shipped',
+      status: 'sent',
+    })
+    expect(result.out).toContain('M2')
+    expect(result.out).toContain('preference')
+    expect(result.out).toContain('order-shipped')
+
+    calls = []
+    await run(['notify', 'log', '--install', 'i1'])
+    expect(new URL(`http://x${calls[0]?.url}`).searchParams.get('recipient')).toBe('i:i1')
+    answer = () => Response.json({ items: [], next: null })
+    expect((await run(['notify', 'log'])).out).toContain('No messages match.')
+  })
+
+  test('log follows the cursor up to --limit and trims to it', async () => {
+    calls = []
+    answer = (url) =>
+      url.searchParams.get('cursor') === null
+        ? Response.json({ items: [message(3), message(2)], next: 'C1' })
+        : Response.json({ items: [message(1)], next: 'C2' })
+    const result = await run(['notify', 'log', '--limit', '3', '--json'])
+    expect(result.code).toBe(0)
+    expect(JSON.parse(result.out).items.map((item: { id: string }) => item.id)).toEqual(['M3', 'M2', 'M1'])
+    expect(calls).toHaveLength(2)
+    expect(new URL(`http://x${calls[1]?.url}`).searchParams.get('cursor')).toBe('C1')
+    calls = []
+    answer = () => Response.json({ items: [message(3), message(2)], next: 'C1' })
+    expect(JSON.parse((await run(['notify', 'log', '--limit', '1', '--json'])).out).items).toHaveLength(1)
+    expect(calls).toHaveLength(1)
+    expect((await run(['notify', 'log', '--limit', '0'])).err).toContain('--limit must be 1 to 1000')
+    expect((await run(['notify', 'log', '--limit', 'many'])).err).toContain('--limit must be 1 to 1000')
+    expect((await run(['notify', 'log', '--user', 'a', '--install', 'b'])).err).toContain('not both')
+  })
+
+  test('erase asks first, and --yes answers for a script', async () => {
+    calls = []
+    questions = []
+    answer = () => new Response(null, { status: 204 })
+    const asked = await run(['notify', 'erase', '--user', 'ana'], true)
+    expect(asked.code).toBe(0)
+    expect(questions[0]).toContain('user ana')
+    expect(calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/notify/apps/myapp/users/ana' })
+    expect(asked.out).toContain('Erased user ana.')
+
+    calls = []
+    questions = []
+    const forced = await run(['notify', 'erase', '--install', 'i/1', '--yes'])
+    expect(forced.code).toBe(0)
+    expect(questions).toEqual([])
+    expect(calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/notify/apps/myapp/installs/i%2F1' })
+
+    calls = []
+    const declined = await run(['notify', 'erase', '--user', 'ana'], false)
+    expect(declined.code).toBe(1)
+    expect(declined.err).toContain('cancelled: nothing was erased')
+    expect(calls).toEqual([])
+    expect((await run(['notify', 'erase'])).err).toContain('name one of --user or --install')
+    expect((await run(['notify', 'erase', '--user', 'a', '--install', 'b', '--yes'])).err).toContain('name one of')
+    expect(calls).toEqual([])
+  })
+
+  test('webhooks add prints the secret once, and list, remove and test use the routes', async () => {
+    calls = []
+    answer = () => Response.json({ id: 'W1', secret: 'whsec_abc' })
+    const added = await run([
+      'notify',
+      'webhooks',
+      'add',
+      'https://hooks.example.com/torq',
+      '--events',
+      'message.sent, message.bounced',
+    ])
+    expect(added.code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/v1/notify/apps/myapp/webhooks' })
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({
+      url: 'https://hooks.example.com/torq',
+      events: ['message.sent', 'message.bounced'],
+    })
+    expect(added.out).toContain('Added webhook W1')
+    expect(added.out).toContain('Secret: whsec_abc')
+    expect(added.out).toContain('never shows it again')
+    expect((await run(['notify', 'webhooks', 'add', 'https://x.example.com/'])).err).toContain('--events')
+    expect((await run(['notify', 'webhooks', 'add', '--events', 'message.sent'])).err).toContain('missing the URL')
+
+    calls = []
+    answer = () =>
+      Response.json({
+        items: [
+          {
+            id: 'W1',
+            url: 'https://hooks.example.com/…',
+            events: ['message.sent'],
+            enabled: true,
+            lastError: 'answered 500',
+            lastErrorAt: '2027-03-01T10:00:00.000Z',
+            createdAt: '2027-03-01T09:00:00.000Z',
+          },
+        ],
+      })
+    const listed = await run(['notify', 'webhooks', 'list'])
+    expect(calls[0]).toMatchObject({ method: 'GET', url: '/v1/notify/apps/myapp/webhooks' })
+    expect(listed.out).toContain('https://hooks.example.com/…')
+    expect(listed.out).toContain('answered 500')
+    expect(listed.out).not.toContain('whsec_')
+
+    calls = []
+    answer = () => new Response(null, { status: 204 })
+    expect((await run(['notify', 'webhooks', 'remove', 'W1'])).code).toBe(0)
+    expect(calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/notify/apps/myapp/webhooks/W1' })
+    expect((await run(['notify', 'webhooks', 'remove'])).err).toContain('missing the webhook id')
+
+    calls = []
+    answer = () => Response.json({ status: 200 })
+    const tested = await run(['notify', 'webhooks', 'test', 'W1'])
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/v1/notify/apps/myapp/webhooks/W1/test' })
+    expect(tested.out).toContain('answered 200')
+    answer = () => Response.json({ status: 503 })
+    expect((await run(['notify', 'webhooks', 'test', 'W1'])).out).toContain('should answer 2xx')
+    answer = () => Response.json({ status: 0 })
+    expect((await run(['notify', 'webhooks', 'test', 'W1'])).out).toContain('did not answer')
+    answer = () => Response.json({ error: 'webhook', message: 'no such webhook' }, { status: 404 })
+    const missing = await run(['notify', 'webhooks', 'test', 'nope'])
+    expect(missing.code).toBe(1)
+    expect(missing.err).toContain('webhook')
+    answer = () =>
+      Response.json(
+        { error: 'invalid_request', message: 'url must be an https: link to a public host' },
+        { status: 400 },
+      )
+    expect((await run(['notify', 'webhooks', 'add', 'http://x', '--events', 'message.sent'])).err).toContain(
+      'invalid_request',
+    )
+  })
+
   test('shows the server’s error code for a refusal', async () => {
     answer = () =>
       Response.json({ error: 'notifications_off', message: 'this server runs without notifications' }, { status: 503 })
