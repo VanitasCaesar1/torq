@@ -1,5 +1,6 @@
 // What the CLI asks git. Every command runs without a prompt and with a time limit, so a CI job never hangs on
 // credentials or a stuck repository.
+import { childEnv } from './ship/env'
 
 const GIT_TIMEOUT_MS = 10_000
 
@@ -19,7 +20,7 @@ export type GitRunner = (root: string, args: string[], timeoutMs: number) => Pro
 const runGit: GitRunner = async (root, args, timeoutMs) => {
   const child = Bun.spawn(['git', ...args], {
     cwd: root,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...childEnv(process.env), GIT_TERMINAL_PROMPT: '0' },
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',

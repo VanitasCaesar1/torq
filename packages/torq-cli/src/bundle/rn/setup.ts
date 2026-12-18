@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { TorqConfig } from '../../config'
 import { expoCliPath, nodeBinary } from './bundle'
+import { childEnv } from '../../ship/env'
 
 /** The words in the build files that mean the app bundles its JavaScript another way. */
 export const BUNDLE_SETTING_WORDS = [
@@ -76,7 +77,7 @@ export async function bundleSettingsWarnings(root: string, config: TorqConfig | 
 async function tracked(root: string, file: string): Promise<boolean> {
   try {
     const git = Bun.spawn(['git', '-C', root, 'ls-files', '--', file], {
-      env: { ...process.env },
+      env: childEnv(process.env),
       stdout: 'pipe',
       stderr: 'pipe',
     })
@@ -127,7 +128,7 @@ export async function readExpoConfig(root: string): Promise<Record<string, unkno
   }
   const child = Bun.spawn([nodeBinary(), cli, 'config', '--json', '--type', 'public'], {
     cwd: root,
-    env: { ...process.env, CI: '1' },
+    env: { ...childEnv(process.env), CI: '1' },
     stdout: 'pipe',
     stderr: 'pipe',
   })

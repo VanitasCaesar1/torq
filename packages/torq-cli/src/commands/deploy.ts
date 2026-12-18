@@ -20,6 +20,7 @@ import { consoleConfig, consoleDomain, deviceConfig, parseDomain } from '../wran
 import { androidManifestBlock, infoPlistBlock } from '../native-blocks'
 import { runDockerDeploy } from './deploy-docker'
 import { certifyApp, currentServerKey, printNativeConfig, slotSecret } from './keys'
+import { childEnv } from '../ship/env'
 
 export { androidManifestBlock, infoPlistBlock }
 
@@ -37,6 +38,7 @@ export type WranglerRunner = (args: string[], options: { cwd: string; stdin?: st
 export const runWrangler: WranglerRunner = async (args, { cwd, stdin }) => {
   const child = Bun.spawn(['bunx', WRANGLER, ...args], {
     cwd,
+    env: childEnv(process.env),
     stdin: stdin === undefined ? 'ignore' : new TextEncoder().encode(stdin),
     stdout: 'pipe',
     stderr: 'pipe',

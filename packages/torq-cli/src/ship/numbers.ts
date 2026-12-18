@@ -6,6 +6,7 @@ import type { ShipApi } from '../api'
 import { readExpoConfig } from '../bundle/rn/setup'
 import { detectFramework } from '../config'
 import { CliError } from '../errors'
+import { childEnv } from './env'
 
 /** The CLI refuses a number this far above the store's highest build (ship.md, D7). */
 const MAX_JUMP = 1000
@@ -21,6 +22,7 @@ export interface NumberDeps {
 async function runXcodeSettings(project: string): Promise<string | null> {
   try {
     const child = Bun.spawn(['xcodebuild', '-showBuildSettings', '-project', project, '-configuration', 'Release'], {
+      env: childEnv(process.env),
       stdout: 'pipe',
       stderr: 'ignore',
     })

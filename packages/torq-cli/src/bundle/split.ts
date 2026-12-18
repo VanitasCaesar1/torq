@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { CliError } from '../errors'
 import type { IndexMap } from './maps'
 import { scanRequirements } from './scan'
+import { childEnv } from '../ship/env'
 
 export interface SplitRequest {
   bundlerDir: string
@@ -105,6 +106,7 @@ export const splitInChild: SplitFunction = async (request) => {
     }
     const child = Bun.spawn([process.execPath, splitChildPath(), JSON.stringify(input)], {
       cwd: request.cwd,
+      env: childEnv(process.env),
       stdout: 'pipe',
       stderr: 'pipe',
     })
