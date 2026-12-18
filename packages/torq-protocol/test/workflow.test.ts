@@ -130,11 +130,23 @@ describe('workflow validator and JSON Schema', () => {
     ).not.toEqual([])
   })
 
+  test('a workflow has at most one batch step', () => {
+    const batch = { type: 'batch', window: '10m' }
+    expect(validateWorkflow({ key: 'a', app: 'b', steps: [batch] })).toEqual([])
+    expect(validateWorkflow({ key: 'a', app: 'b', steps: [batch, batch] }).map((error) => error.path)).toEqual([
+      'steps[1]',
+    ])
+    const inBranch = { type: 'branch', branches: [{ steps: [batch] }], default: { steps: [batch] } }
+    expect(validateWorkflow({ key: 'a', app: 'b', steps: [inBranch] }).length).toBe(1)
+  })
+
   test('limits on durations', () => {
     expect(validateWorkflow({ key: 'a', app: 'b', steps: [{ type: 'delay', for: '366d' }] })).not.toEqual([])
     expect(validateWorkflow({ key: 'a', app: 'b', steps: [{ type: 'delay', for: '365d' }] })).toEqual([])
     expect(validateWorkflow({ key: 'a', app: 'b', steps: [{ type: 'throttle', window: '32d' }] })).not.toEqual([])
     expect(validateWorkflow({ key: 'a', app: 'b', steps: [{ type: 'push', ttl: '29d' }] })).not.toEqual([])
+    expect(validateWorkflow({ key: 'a', app: 'b', steps: [{ type: 'batch', window: '91d' }] })).not.toEqual([])
+    expect(validateWorkflow({ key: 'a', app: 'b', steps: [{ type: 'batch', window: '90d' }] })).toEqual([])
   })
 
   test('parseDuration', () => {

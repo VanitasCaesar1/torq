@@ -40,7 +40,16 @@ import { addKey, listKeys, retireKey } from './keys'
 import { parsePreferences, putPreferences, readPreferences } from './preferences'
 import type { Secrets } from './secrets'
 import { createSenders, type Answer, type SenderOrigins, type Senders } from './senders'
-import { createTrigger, parseTriggerBody, putUser, triggerStatus, MAX_IDEMPOTENCY_KEY } from './trigger'
+import { createSchedule, deleteSchedule, listSchedules } from './schedules'
+import {
+  cancelWorkflowRuns,
+  createTrigger,
+  parseCancelBody,
+  parseTriggerBody,
+  putUser,
+  triggerStatus,
+  MAX_IDEMPOTENCY_KEY,
+} from './trigger'
 import { verifyUserToken } from './user-token'
 import { headOf, listWorkflows, MAX_WORKFLOW_BYTES, putWorkflow, readWorkflow, setActive } from './workflows'
 
@@ -207,6 +216,43 @@ const APP_ROUTES: AppRoute[] = [
         'cache-control': 'no-store',
         ...(replayed ? { 'idempotent-replayed': 'true' } : {}),
       })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/workflows\/([^/]+)\/cancel$/,
+    action: 'notify.send',
+    handler: async (c) => {
+      const key = decode(c.params[0])
+      if (!SLUG.test(key) || !headOf(c.db, c.appId, key)) throw new NotifyHttpError('workflow', 'no such workflow')
+      const body = parseCancelBody(await readJsonObject(c.request, TRIGGER_BODY_BYTES))
+      return ok({ cancelled: cancelWorkflowRuns(c.db, c.appId, key, body, actorOf(c.principal), c.now) })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/schedules$/,
+    action: 'notify.send',
+    handler: async (c) => {
+      const answer = createSchedule(
+        c.db,
+        c.appId,
+        await readJsonObject(c.request, TRIGGER_BODY_BYTES),
+        actorOf(c.principal),
+        c.now,
+      )
+      c.state.wake()
+      return ok(answer)
+    },
+  },
+  { method: 'GET', pattern: /^\/schedules$/, action: 'notify.read', handler: (c) => ok(listSchedules(c.db, c.appId)) },
+  {
+    method: 'DELETE',
+    pattern: /^\/schedules\/([^/]+)$/,
+    action: 'notify.send',
+    handler: (c) => {
+      deleteSchedule(c.db, c.appId, decode(c.params[0]), actorOf(c.principal), c.now)
+      return noContent()
     },
   },
   {

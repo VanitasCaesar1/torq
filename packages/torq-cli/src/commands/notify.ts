@@ -1,6 +1,14 @@
 import { chmod, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import type { NotifyAudience, NotifyEnvironment, NotifyInstall, NotifyTriggerRequest } from 'torq-protocol'
+import type {
+  NotifyAudience,
+  NotifyCreateScheduleRequest,
+  NotifyEnvironment,
+  NotifyInstall,
+  NotifyRecipient,
+  NotifyScheduleRepeat,
+  NotifyTriggerRequest,
+} from 'torq-protocol'
 import { generateKeyPair } from 'torq-protocol'
 import { checkWorkflow } from 'torq-server/src/notifications/check'
 import { NotifyApi } from '../api'
@@ -500,10 +508,120 @@ async function sendWorkflow(ctx: Context, parsed: ParsedCommand, api: NotifyApi)
   ctx.out(`Triggered ${key}: ${status.counts?.recipients ?? 0} recipient(s), trigger ${answer.triggerId}`)
 }
 
-/** `torq notify credentials | keys | installs | test | workflows | send`: the routes under `/v1/notify/apps/<app>/`. */
+/** The recipients named by `--to` (user ids separated by commas), `--user` and `--install`. */
+function recipientsOf(parsed: ParsedCommand): NotifyRecipient[] {
+  const to = text(parsed, 'to')
+  const users = [
+    ...(to === undefined ? [] : to.split(',').map((id) => id.trim())),
+    ...stringsOption(parsed.values.user),
+  ]
+  if (users.some((id) => id === '')) throw new CliError('--to takes user ids separated by commas')
+  return [...users, ...stringsOption(parsed.values.install).map((install) => ({ install }))]
+}
+
+/** `torq notify cancel <workflow> --cancellation-key <k> [--to <ids>]`. */
+async function cancelRuns(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise<void> {
+  const key = parsed.positionals[0] as string
+  const cancellationKey = required(parsed, 'cancellation-key', `torq notify cancel ${key} --cancellation-key <k>`)
+  const recipients = recipientsOf(parsed)
+  const answer = await api.cancel(key, { cancellationKey, ...(recipients.length > 0 ? { recipients } : {}) })
+  if (parsed.values.json === true) return ctx.out(JSON.stringify(answer, null, 2))
+  ctx.out(`Cancelled ${answer.cancelled} run(s) of ${key}`)
+}
+
+const DAY_NAMES = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+
+/** `HH:MM` as hours and minutes. */
+function timeOf(value: string, flag: string): { hours: number; minutes: number } {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value)
+  if (!match) throw new CliError(`--${flag} needs a time such as 09:00`)
+  return { hours: Number(match[1]), minutes: Number(match[2]) }
+}
+
+/** `--weekly mon,tue@09:00`. */
+function weeklyOf(value: string): NotifyScheduleRepeat {
+  const [days, time, ...rest] = value.split('@')
+  if (days === undefined || time === undefined || rest.length > 0) {
+    throw new CliError('--weekly needs days and a time, such as mon,wed@08:30')
+  }
+  const names = days.split(',').map((day) => day.trim().toLowerCase())
+  if (names.some((day) => !DAY_NAMES.includes(day)) || new Set(names).size !== names.length) {
+    throw new CliError(`--weekly days must be from ${DAY_NAMES.join(', ')}, each once`)
+  }
+  return { frequency: 'weekly', days: names, ...timeOf(time, 'weekly') }
+}
+
+async function schedules(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise<void> {
+  const [action, name] = parsed.positionals
+  switch (action) {
+    case 'create': {
+      if (name === undefined)
+        throw new CliError('missing the workflow. Usage: torq notify schedules create <workflow> …')
+      const recipients = recipientsOf(parsed)
+      if (recipients.length === 0) throw new CliError('name who gets it: --to, --user or --install')
+      const request: NotifyCreateScheduleRequest = {
+        workflow: name,
+        recipients,
+        data: await dataOf(ctx, parsed),
+        scheduledAt: required(parsed, 'at', `torq notify schedules create ${name} --to <ids> --at <ISO time>`),
+      }
+      const repeats: NotifyScheduleRepeat[] = []
+      const daily = text(parsed, 'daily')
+      if (daily !== undefined) repeats.push({ frequency: 'daily', ...timeOf(daily, 'daily') })
+      const weekly = text(parsed, 'weekly')
+      if (weekly !== undefined) repeats.push(weeklyOf(weekly))
+      if (repeats.length > 0) request.repeats = repeats
+      const until = text(parsed, 'until')
+      if (until !== undefined) request.endingAt = until
+      const answer = await api.createSchedule(request)
+      if (parsed.values.json === true) return ctx.out(JSON.stringify(answer, null, 2))
+      ctx.out(`Created schedule ${answer.id}`)
+      ctx.out(answer.nextAt === null ? 'It has no next time.' : `Next time (as a UTC time of day): ${answer.nextAt}`)
+      return
+    }
+    case 'list': {
+      const { items } = await api.listSchedules()
+      if (parsed.values.json === true) return ctx.out(JSON.stringify({ items }, null, 2))
+      if (items.length === 0) return ctx.out('No schedules.')
+      ctx.out(
+        formatTable(
+          ['ID', 'WORKFLOW', 'RECIPIENTS', 'REPEATS', 'NEXT', 'LAST'],
+          items.map((item) => [
+            item.id,
+            item.workflow,
+            String(item.recipients.length),
+            item.repeats.length === 0
+              ? 'once'
+              : item.repeats
+                  .map((rule) => `${rule.frequency}${rule.days === undefined ? '' : ` ${rule.days.join(',')}`}`)
+                  .join('; '),
+            item.nextAt ?? '',
+            item.lastAt ?? '',
+          ]),
+        ),
+      )
+      return
+    }
+    case 'delete': {
+      if (name === undefined) throw new CliError('missing the schedule id. Usage: torq notify schedules delete <id>')
+      await api.deleteSchedule(name)
+      if (parsed.values.json === true) return ctx.out('{}')
+      ctx.out(`Deleted schedule ${name}`)
+      return
+    }
+    default:
+      throw new CliError(
+        'expected create, list or delete. Usage: torq notify schedules create <workflow> … | list | delete <id>',
+      )
+  }
+}
+
+/** `torq notify credentials | keys | installs | test | workflows | send | cancel | schedules`: the routes under `/v1/notify/apps/<app>/`. */
 export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<void> {
   if (parsed.subcommand === null)
-    throw new CliError('expected a subcommand. Usage: torq notify <credentials|keys|installs|test|workflows|send>')
+    throw new CliError(
+      'expected a subcommand. Usage: torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules>',
+    )
   if (parsed.subcommand === 'workflows' && parsed.positionals[0] === 'check') {
     // `check` reads files and needs no server or token.
     let root = ctx.cwd
@@ -530,5 +648,9 @@ export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<vo
       return workflows(ctx, parsed, root, () => Promise.resolve(api), appId)
     case 'send':
       return sendWorkflow(ctx, parsed, api)
+    case 'cancel':
+      return cancelRuns(ctx, parsed, api)
+    case 'schedules':
+      return schedules(ctx, parsed, api)
   }
 }

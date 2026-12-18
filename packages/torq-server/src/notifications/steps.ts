@@ -6,6 +6,7 @@
 // jump past the last branch, so a run's `step` column is a plain position in that list and a run can wait in the middle
 // of a branch and come back to the same place.
 import {
+  MAX_BATCH_ITEMS,
   WORKFLOW_DAYS,
   parseDuration,
   type Workflow,
@@ -68,6 +69,16 @@ export interface ThrottleOp {
   limit: number
 }
 
+export interface BatchOp {
+  kind: 'batch'
+  /** Seconds the batch stays open. */
+  seconds: number
+  key?: Field
+  maxItems: number
+  sendFirst: boolean
+  render: 'first' | 'last'
+}
+
 export interface BranchOp {
   kind: 'branch'
   cases: { conditions: Condition[]; to: number }[]
@@ -82,13 +93,16 @@ export interface JumpOp {
   to: number
 }
 
-export type Op = (PushOp | InboxOp | DelayOp | ThrottleOp | BranchOp | JumpOp) & {
+export type Op = (PushOp | InboxOp | DelayOp | ThrottleOp | BatchOp | BranchOp | JumpOp) & {
   ref?: string
   conditions: Condition[]
 }
 
+/** What a batch step adds to the scope of the steps after it. */
+export const BATCH_ROOTS = ['activities', 'total_activities', 'actors', 'total_actors'] as const
+
 /** The variables a template may read. Anything else is a mistake that `check` reports. */
-export const TEMPLATE_ROOTS: ReadonlySet<string> = new Set(['data', 'recipient', 'install', 'refs'])
+export const TEMPLATE_ROOTS: ReadonlySet<string> = new Set(['data', 'recipient', 'install', 'refs', ...BATCH_ROOTS])
 
 const minutesOf = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
 
@@ -115,6 +129,8 @@ export function compileProgram(workflow: Workflow): { program: Op[]; errors: Wor
       for (const root of parsed.roots) {
         if (!TEMPLATE_ROOTS.has(root)) {
           errors.push({ path, message: `the template reads "${root}", which is not data, recipient, install or refs` })
+        } else if ((BATCH_ROOTS as readonly string[]).includes(root) && !program.some((op) => op.kind === 'batch')) {
+          errors.push({ path, message: `the template reads "${root}", which only the steps after a batch step have` })
         }
       }
       return { parsed }
@@ -193,6 +209,17 @@ export function compileProgram(workflow: Workflow): { program: Op[]; errors: Wor
             limit: step.limit ?? 1,
           })
           break
+        case 'batch':
+          program.push({
+            ...base,
+            kind: 'batch',
+            seconds: parseDuration(step.window) ?? 0,
+            key: field(step.key, `${where}.key`),
+            maxItems: step.maxItems ?? MAX_BATCH_ITEMS,
+            sendFirst: step.sendFirst === true,
+            render: step.render ?? 'first',
+          })
+          break
         case 'branch': {
           const branch: BranchOp = { kind: 'branch', cases: [], otherwise: 0, end: 0 }
           program.push({ ...base, ...branch })
@@ -228,6 +255,11 @@ export interface Scope {
   recipient: Record<string, unknown>
   install?: Record<string, unknown>
   refs: Record<string, { status: string }>
+  /** Set for the steps after a batch step. */
+  activities?: Record<string, unknown>[]
+  total_activities?: number
+  actors?: string[]
+  total_actors?: number
 }
 
 function lookup(scope: Scope, path: string[]): unknown {
