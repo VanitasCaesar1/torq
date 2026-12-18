@@ -1195,3 +1195,67 @@ final class ReportedBytecodeTests: XCTestCase {
     XCTAssertEqual(reads, 1)
   }
 }
+
+
+/// `loadIgnored`: a load error from a scene that connects later fails nothing (nitro-ui-torq's launch chain).
+final class LoadIgnoredTests: XCTestCase {
+  private let updateId = "0193a5c0-0000-7000-8000-000000000001"
+
+  private func makeStore(_ directory: URL, confirmed: Bool) throws -> TorqStore {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let state: [String: Any] = [
+      "v": 1, "installId": "install-1", "binaryKey": "1.0.0/1/100", "binaryFrameworkId": NSNull(),
+      "current": ["id": updateId, "frameworkId": String(repeating: "a", count: 64), "confirmed": confirmed, "attempts": 0],
+      "previous": NSNull(), "pending": NSNull(), "failed": [], "rejected": [], "events": [], "lastActiveDay": NSNull(),
+    ]
+    try JSONSerialization.data(withJSONObject: state).write(to: directory.appendingPathComponent("state.json"))
+    let update = directory.appendingPathComponent("updates/\(updateId)/main.hbc")
+    try FileManager.default.createDirectory(at: update.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: update)
+    let environment = TorqEnvironment(
+      directory: directory,
+      config: TorqConfig(
+        server: "https://torq.example.workers.dev", appId: "my-app", channel: "production", platform: "ios",
+        binaryVersion: "1.0.0", publicKeys: []),
+      binaryKey: "1.0.0/1/100", embeddedBytecodeVersion: { 96 }, hasFont: { _ in false }, today: { "2026-12-03" },
+      newUUID: { UUID().uuidString.lowercased() }, nowMs: { 1_796_292_000_000 }, framework: "nitroui")
+    let store = TorqStore(environment: environment)
+    _ = store.beginLaunch()
+    return store
+  }
+
+  func testAConfirmedUpdateIsNotFailedAndTheErrorIsReported() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try makeStore(directory, confirmed: true)
+    XCTAssertEqual(store.loaded, updateId)
+    store.loadIgnored(updateId)
+    XCTAssertNil(store.loaded)
+    XCTAssertEqual(store.state.current?.id, updateId)
+    XCTAssertEqual(store.state.current?.confirmed, true)
+    XCTAssertEqual(store.state.failed, [])
+    XCTAssertEqual(store.state.events.map(\.type), ["js_error"])
+    // The embedded bundle that runs now cannot confirm or fail the update.
+    XCTAssertFalse(store.markHealthy(ranUpdateId: nil, frameworkId: String(repeating: "a", count: 64)))
+    XCTAssertEqual(store.state.failed, [])
+    // A reload counts again.
+    XCTAssertEqual(store.beginLaunch(), "updates/\(updateId)/main.hbc")
+    XCTAssertEqual(store.loaded, updateId)
+  }
+
+  func testAnUnconfirmedUpdateIsNeitherFailedNorConfirmed() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try makeStore(directory, confirmed: false)
+    store.loadIgnored(updateId)
+    _ = store.markHealthy(ranUpdateId: nil, frameworkId: String(repeating: "a", count: 64))
+    XCTAssertEqual(store.state.current?.confirmed, false)
+    XCTAssertEqual(store.state.failed, [])
+    // It never finished its health window, so the next launch fails it as not_marked.
+    let next = TorqStore(environment: store.env)
+    XCTAssertNil(next.beginLaunch())
+    XCTAssertEqual(next.state.failed, [updateId])
+    XCTAssertEqual(next.state.events.last?.type, "failed")
+    XCTAssertEqual(next.state.events.last?.reason, "not_marked")
+  }
+}

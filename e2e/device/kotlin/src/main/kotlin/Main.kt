@@ -121,6 +121,7 @@ private fun handle(request: JSONObject): Any? {
   return when (val op = request.getString("op")) {
     "beginLaunch" -> s.beginLaunch(request.optBoolean("counted", true))
     "countLaunch" -> s.countLaunch()
+    "loadFailed" -> s.loadFailed(request.getString("id"))
     // The answer is whether the state was saved: false during a load that shows no screen (R9).
     "markHealthy" -> s.markHealthy(request.text("ranUpdateId"), request.getString("frameworkId"))
     "reportFailure" -> s.reportFailure(request.getString("reason"))

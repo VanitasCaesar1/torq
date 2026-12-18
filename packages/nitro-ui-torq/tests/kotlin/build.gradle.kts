@@ -2,7 +2,7 @@ plugins {
   kotlin("jvm") version "2.2.0"
 }
 
-// Compiles the Android-free load hook on the JVM. The store and its vectors are tested in packages/torq-native-core/tests/kotlin.
+// Compiles the Android-free launch chain on the JVM. The store and its vectors are tested in packages/torq-native-core/tests/kotlin.
 // A plain JVM has no org.json, so the tests bring it.
 val androidSources = layout.projectDirectory.dir("../../android/src/main/java/com/margelo/nitro/torq")
 
@@ -19,7 +19,7 @@ sourceSets {
   main {
     kotlin {
       srcDir(androidSources)
-      include("TorqLoadHook.kt")
+      include("TorqLaunchChain.kt")
     }
   }
 }

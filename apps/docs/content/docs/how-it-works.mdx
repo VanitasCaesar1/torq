@@ -19,7 +19,7 @@ developer machine or CI                       Cloudflare (your account)
 device                                               │ POST launch   │ GET bundle
 ┌────────────────────────────────────────────────────┴───────────────┴───────┐
 │ NitroUI app                                                                 │
-│  native  TorqLoader (iOS) / TorqActivity (Android): pick the bundle         │
+│  native  TorqBundleProvider (both): pick the bundle                         │
 │          TorqStore: state file, staged updates, attempt counter             │
 │          TorqVerify: signature, hash, bytecode header, compatibility        │
 │  JS      TorqProvider: launch request, download, stage, health, errors      │
@@ -117,14 +117,16 @@ An update on its first run sends its [launch check](#at-launch) only after this 
 
 - If an update is running and an error arrives first, Torq reports `js_error` and reloads, which loads the previous good bundle.
 - If the embedded bundle is running, Torq only counts the error. It never reloads, because that would run the same bundle again.
-- If an update throws while loading, iOS marks it failed with `load_error` and loads the previous bundle in the same launch. On Android the process ends, and the attempt counter rolls the update back on the next launch.
+- If an update throws while loading or while its first screen mounts, Torq marks it failed with `load_error` and loads the previous bundle in the same launch, on iOS and on Android. (`nitro-ui-torq` 0.6 and earlier did this on iOS only; on Android the process ended, and the attempt counter rolled the update back on the next launch.)
 
-The attempt limit is 1. In a React Native app a launch that shows no screen is not an attempt, so it neither counts toward the limit nor fails the update; a launch that does show one decides. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`. On iOS this includes an app that was started in the background (silent push, background task) and killed before any scene connected; see [iOS background launches](/docs/client-setup#ios-background-launches). On Android, `beginLaunch()` runs only where `TorqActivity` starts a `JSRuntime`, so background processes without an Activity count no attempt.
+The attempt limit is 1. In a React Native app a launch that shows no screen is not an attempt, so it neither counts toward the limit nor fails the update; a launch that does show one decides. If the OS kills the app in the first seconds for an unrelated reason, a good update is rolled back with reason `not_marked`. On iOS this includes an app that was started in the background (silent push, background task) and killed before any scene connected; see [iOS background launches](/docs/client-setup#ios-background-launches). On Android, `beginLaunch()` runs only where a `NitroActivity` starts a `JSRuntime`, so background processes without an Activity count no attempt.
 
 ## Loaders
 
-**iOS.** `registerTorqLoader()` sets NitroUI's public `devLoader`. NitroUI then sends cold launch and `reloadRuntime()` through Torq, which releases the old runtime, calls `beginLaunch()` and runs the chosen file.
+Both platforms give NitroUI the same `TorqBundleProvider`. NitroUI asks it which bundle to run at each cold launch and each reload; it calls `beginLaunch()` and answers the chosen file, or nothing for the embedded bundle. If that file throws while it runs or while the first screen mounts, NitroUI tells the provider, which marks the update failed with `load_error` and answers the previous bundle; if that fails too, the embedded bundle runs.
 
-**Android.** `NitroActivity.startBundled()` is private. It reads `bundleAsset`, copies the asset `main.js`, creates a `JSRuntime` and evaluates the copy. `TorqActivity` arms a hook when `bundleAsset` is read, and when `JSRuntime`'s constructor calls `getApplicationContext()` it writes the update over the copy. If NitroUI changes this order, the hook does not fire and the embedded bundle loads.
+**iOS.** `registerTorqLoader()` sets `NitroUIAppDelegate.otaBundleProvider`.
 
-The proposal to NitroUI for hooks that remove these workarounds is in the repository under `docs/upstream/nitro-ui-bundle-hooks.md`.
+**Android.** NitroUI's CLI calls `TorqInitializer` from `NitroActivity.onCreate`, and it sets `NitroActivity.otaBundleProvider`. `MainActivity` needs no Torq class.
+
+`nitro-ui-torq` 0.6 and earlier used `DevLoader` on iOS and a call-order hook in `TorqActivity` on Android. The proposal to NitroUI that led to the provider is in the repository under `docs/upstream/nitro-ui-bundle-hooks.md`.

@@ -346,7 +346,7 @@ jobs:
   native:
     # A Release build of a fresh create-nitro-ui@0.3.0 app with the packed nitro-ui-torq, after the client-setup changes.
     # React Native has its own jobs below (`rn-smoke`, `rn-ios`, `rn-expo-builds`); this one is NitroUI only.
-    # The Swift and Kotlin tests compile only the store and verification files; HybridTorq, TorqLoader, TorqActivity and
+    # The Swift and Kotlin tests compile only the store and verification files; HybridTorq, TorqBundleProvider, TorqInitializer and
     # TorqScreenshot are compiled only inside an app. 0.2.0 shipped an iOS module that did not compile, and nothing here
     # noticed. NitroUI builds Hermes from source, so this takes a while; it runs only when the native module, its
     # packing or this file changes.
@@ -586,6 +586,7 @@ jobs:
           java-version: "17"
           cache: gradle
       - run: swift test --package-path packages/torq-native-core/tests/swift
+      - run: swift test --package-path packages/nitro-ui-torq/tests/swift
       - run: ./gradlew test
         working-directory: packages/torq-native-core/tests/kotlin
       - run: ./gradlew test

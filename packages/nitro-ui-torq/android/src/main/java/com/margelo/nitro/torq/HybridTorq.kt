@@ -13,7 +13,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
-/** The store for this process. Nil until `TorqActivity` creates it, or when the manifest has no Torq config. */
+/** The store for this process. Null until `TorqInitializer` creates it, or when the manifest has no Torq config. */
 internal object TorqRuntime {
   var store: TorqStore? = null
     private set

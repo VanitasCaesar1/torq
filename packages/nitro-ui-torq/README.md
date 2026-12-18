@@ -11,12 +11,13 @@ bun add nitro-ui-torq
 bun run nitro-ui prepare   # also runs on `bun install`; links the native code into the Xcode and Gradle projects
 ```
 
-A NitroUI 0.3 app builds for iOS with Xcode 27 (the Swift package NitroUI generates uses Swift tools 6.4).
+A NitroUI app builds for iOS with Xcode 27 (the Swift package NitroUI generates uses Swift tools 6.4). This package
+needs NitroUI 0.7.x (`nitro-ui-runtime >=0.7.0 <0.8.0`); `nitro-ui-torq` 0.6.x stays for NitroUI 0.3.x apps.
 
 The package ships `src/`, `ios/`, `android/src/`, `nitrogen/generated/`, `nitro.json` and `Package.swift`, the same
 layout as NitroUI's own modules. It has no `pod install` or Gradle step. `nitro-core` is a peer dependency pinned to
-the nitro-core version NitroUI 0.3.x uses; NitroUI refuses a module that resolves another version. See the Torq docs for the
-`Info.plist` and `AndroidManifest.xml` blocks.
+the nitro-core version NitroUI 0.7.x uses; NitroUI refuses a module that resolves another version. See the Torq
+docs for the `Info.plist` and `AndroidManifest.xml` blocks.
 
 ## Development
 

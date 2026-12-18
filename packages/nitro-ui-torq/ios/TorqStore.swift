@@ -427,7 +427,8 @@ final class TorqStore {
     return true
   }
 
-  /// The iOS fallback: the update that was just loaded threw. Returns the file to load next, or nil for the embedded bundle.
+  /// The load-error fallback: the update that was just loaded threw, before or while its screen mounted. Returns the
+  /// file to load next, or nil for the embedded bundle.
   /// During an uncounted load (R9) it fails nothing: the update stays as it is and this load runs the embedded bundle,
   /// so `loaded` becomes nil and a later `countLaunch()` counts no attempt for a bundle that did not run.
   func loadFailed(_ id: String) -> String? {
@@ -439,6 +440,18 @@ final class TorqStore {
     loaded = state.current?.id
     save()
     return state.current.map { Self.relativeFile(for: $0.id) }
+  }
+
+  /// A load error that is not the update's launch: NitroUI mounts a scene that connects later (a second iPad window, a
+  /// scene the system discarded and brought back) and the update's code threw there, outside its health window or after
+  /// it was confirmed. The update stays as it is, and a `js_error` event reports the error. NitroUI runs the embedded
+  /// bundle for the rest of this process, so `loaded` becomes nil and the load is uncounted: the embedded bundle's
+  /// `markHealthy` neither confirms nor fails an update that did not run. The next `beginLaunch()` counts again.
+  func loadIgnored(_ id: String) {
+    counted = false
+    loaded = nil
+    queueEvent("js_error", updateId: id)
+    save()
   }
 
   private func queueEvent(_ type: String, updateId: String, reason: String? = nil) {

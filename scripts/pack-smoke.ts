@@ -37,9 +37,9 @@
  * prints the steps to install the build on an iOS Simulator, relaunch it and take a screenshot, and keeps the server
  * running until Ctrl-C. It boots no simulator.
  *
- * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
+ * With --native it then makes the client-setup changes (the config blocks, the iOS provider registration, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
- * store and verification files; the rest of the native module (HybridTorq, TorqLoader, TorqActivity, TorqScreenshot)
+ * store and verification files; the rest of the native module (HybridTorq, TorqBundleProvider, TorqInitializer, TorqScreenshot)
  * is compiled only inside an app, so this is the check that it still builds against NitroUI. iOS needs macOS and
  * Xcode; Android needs JDK 17 and the Android SDK.
  *
@@ -297,7 +297,7 @@ try {
     'Package.swift',
     'ios/HybridTorq.swift',
     'nitrogen/generated/hybrid-classes.json',
-    'android/src/main/java/com/margelo/nitro/torq/TorqActivity.kt',
+    'android/src/main/java/com/margelo/nitro/torq/TorqInitializer.kt',
   ]) {
     assert(existsSync(join(APP, 'node_modules/nitro-ui-torq', path)), `installed nitro-ui-torq has ${path}`)
   }
@@ -1113,13 +1113,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     await edit(join(APP, 'android/app/src/main/AndroidManifest.xml'), (text) =>
       text.replace(/(<application[^>]*>)/, `$1\n${lines.map((line) => `        ${line}`).join('\n')}`),
     )
-    const activity = (await Array.fromAsync(new Bun.Glob('android/app/src/main/java/**/MainActivity.kt').scan(APP)))[0]
-    assert(activity, 'the app has a MainActivity.kt')
-    await edit(join(APP, activity), (text) =>
-      text
-        .replace('import com.margelo.nitroui.runtime.NitroActivity', 'import com.margelo.nitro.torq.TorqActivity')
-        .replace(': NitroActivity()', ': TorqActivity()'),
-    )
+    // The app keeps NitroActivity: TorqInitializer, named in the package's package.json, installs Torq.
     const out = await sh(
       'nitro-ui android --build-only --release',
       ['bun', 'run', 'nitro-ui', 'android', '--build-only', '--release', '--abi', 'arm64-v8a'],

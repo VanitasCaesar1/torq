@@ -19,8 +19,8 @@
     (#246), PR 5 (#248), PR 6 (#249), PR 7 (#250), PR 8 (#251), PR 9 for React Native (#289), PR 10 (#254, the console;
     #290, the release for React Native apps on a Docker server). The move: O3, its design review (#252), M1
     (#253), the spike (#279), M2 (#278) and M3 (#281).
-*   **Waiting for NitroUI's release with `OTABundleProvider`** (`nitro-ui-runtime` is 0.6.1, without it): P4 (draft
-    #237), P1 (draft #276), PR 2 for NitroUI (draft #274) and PR 9 for NitroUI (draft #277). The server sends no
+*   **NitroUI 0.7.0 shipped `OTABundleProvider` on 2026-12-20** (0.6.1 lacks it): P4 (draft #237), P1 (draft #276), PR 2
+    for NitroUI (draft #274) and PR 9 for NitroUI (draft #277) target it. The server sends no
     silent push to a NitroUI iOS install below 0.7.0 (#305), so PR 2's NitroUI part must ship in nitro-ui-torq 0.7.0 or
     later.
 *   **Not run:** the server spike (APNs and FCM rates, the stream cap, launch p95 during a send; `notifications.md`
@@ -97,9 +97,9 @@ APNs sender does for `authorization`; 1.4.4 fixed WebSocket bugs the inbox relie
 (SQLite 3.54.1, BoringSSL, llhttp). Bun issue #47959 (stream limits) is not fixed in any release, so the sender's own
 cap stays.
 
-### P4. NitroUI's `OTABundleProvider` (both NitroUI loaders, after NitroUI's next release)
+### P4. NitroUI's `OTABundleProvider` (both NitroUI loaders)
 
-NitroUI's `main` (commit `5f7ab2b`, 2026-12-17; not in 0.6.1, the newest release) adds what Torq's
+NitroUI's `main` (commit `5f7ab2b`, 2026-12-17; not in 0.6.1) adds what Torq's
 `docs/upstream/nitro-ui-bundle-hooks.md` asked for, and torq.md's Alternative C said "can replace the workaround
 later":
 
@@ -145,7 +145,8 @@ The change (branch `nitro-ui/ota-provider`, one PR, amending torq.md's "iOS load
     (`pin.ts`) and the bundle build (`build.ts`) are checked against that release's bundler, which `main` changed for
     its own OTA (#1487: Static Hermes compiles the full public surface of React and NitroUI when OTA is on; #1538;
     #961). A short spike before P4 answers whether Torq's framework id and bytecode build still hold.
-*   Can be written against NitroUI's `main` now, and merged when NitroUI publishes the release. NitroUI images through
+*   NitroUI 0.7.0 shipped the provider on 2026-12-20, and this change targets that release (peer range
+    `>=0.7.0 <0.8.0`). NitroUI images through
     `OTAAssetRegistry` are a separate change to update-assets.md, not part of P4.
 
 ## 4. Spikes (not merged)

@@ -10,6 +10,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 - CLI: `torq publish`, `publish --check` and `torq doctor` warn when devices on a build of the update's framework id reported another Hermes bytecode version at launch, since those devices will refuse the update. It is a warning, never a refusal: a launch is not signed. `--check --json` lists them per platform in `bytecodeWarnings`, a NitroUI build registered with another version warns the same way, and a registered React Native build still refuses. The console's Binaries table shows the reported version of a build nobody registered. A console older than 0.6.1 gets one note that the versions were not checked (docs/designs/reported-bytecode.md) (#321)
 
+### Changed
+
+- `nitro-ui-torq`: loads updates through NitroUI's `OTABundleProvider` on iOS and Android, so `MainActivity` extends `NitroActivity` again (`TorqActivity` stays for one release, empty) and an Android update that throws while it loads or mounts is rolled back in the same launch with `load_error`, as on iOS. Needs NitroUI 0.7.x, which has the provider, and adds a `nitro-ui-runtime` peer dependency (`>=0.7.0 <0.8.0`). `torq publish` still refuses NitroUI 0.7 until the CLI change that accepts it (#237)
+
 ## 0.6.1 - 2026-12-20
 
 When each notification was opened, a second iOS certificate from `ios-setup`, and reported bytecode versions. `torq notify log` and the console's Messages page show when each message was opened, `torq credentials ios-setup --new-certificate` works for a team whose certificate lives in Xcode's cloud signing, and both SDKs send the Hermes bytecode version of the store build's embedded bundle at launch, which the server keeps per build. The server needs `torq deploy`, which applies migration `0025`.

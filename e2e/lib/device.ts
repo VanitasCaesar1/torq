@@ -35,7 +35,10 @@ import { utcToday } from './util'
 export type Behavior =
   /** Loads and runs fine (the default). */
   | 'ok'
-  /** The update throws while it loads: iOS falls back in process, Android loses the process. */
+  /**
+   * The update throws while it loads. A NitroUI app falls back in process on both platforms (`TorqLaunchChain`: at most
+   * one fallback, then the embedded bundle); a React Native Android app loses the process.
+   */
   | 'startup_throw'
   /** The update loads, then an uncaught JavaScript error arrives inside the health window. */
   | 'js_error'
@@ -465,9 +468,14 @@ export class Device {
     return actions
   }
 
-  /** Mirrors TorqLoader (iOS) and TorqActivity (Android): beginLaunch, and the iOS load-error fallback. */
+  /**
+   * Mirrors TorqBundleProvider's chain on both NitroUI platforms (`TorqLaunchChain`): beginLaunch, then at most one
+   * loadFailed fallback, then the embedded bundle. A React Native Android app has no such fallback: its startup throw
+   * ends the process.
+   */
   private load(counted = true): 'ok' | 'crashed' {
     let file: string | null = this.bridge.beginLaunch(counted)
+    let fallbacks = 0
     while (file) {
       const id = file.split('/')[1] as string
       const behavior = this.behaviors.get(id) ?? 'ok'
@@ -477,8 +485,10 @@ export class Device {
         this.running = behavior === 'hook_miss' ? undefined : id
         return 'ok'
       }
-      if (this.options.platform === 'android') return 'crashed'
-      file = this.bridge.call('loadFailed', { id })
+      if (this.options.platform === 'android' && this.isReactNative) return 'crashed'
+      const next = this.bridge.call('loadFailed', { id }) as string | null
+      fallbacks += 1
+      file = fallbacks > 1 ? null : next
     }
     this.lastLoaded = undefined
     this.running = undefined

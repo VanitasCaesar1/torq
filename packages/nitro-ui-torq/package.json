@@ -48,12 +48,18 @@
   "torq": {
     "protocol": 2
   },
+  "nitroUI": {
+    "android": {
+      "activityInitializer": "com.margelo.nitro.torq.TorqInitializer"
+    }
+  },
   "publishConfig": {
     "access": "public",
     "tag": "latest"
   },
   "peerDependencies": {
     "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "nitro-ui-runtime": ">=0.7.0 <0.8.0",
     "react": ">=19"
   },
   "devDependencies": {
