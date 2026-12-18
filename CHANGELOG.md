@@ -8,6 +8,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Added
 
+- CLI: `torq credentials` stores the upload-only App Store Connect key and the Google Play service account key in `.torq/store/` (files readable only by you), lists them without their secrets, and `torq credentials export --ci` writes them as one value for a CI secret, to a pipe or a file and never to a terminal. Anything Torq prints hides the secrets it read, and in GitHub Actions it masks them. It is hidden, and works only with `TORQ_EXPERIMENTAL_SHIP=1`, until Ship is released (#260)
 - CLI: `torq binaries next-number --platform ios|android` takes the next store build number from the server and prints it, for fastlane, Gradle or Xcode. It is hidden, and works only with `TORQ_EXPERIMENTAL_SHIP=1`, until Ship is released. It needs `torq deploy`, which applies migration `0022` (#258)
 - Docker: `torq deploy` writes `TORQ_SECRETS_KEY` to `.torq/docker/.env` once and keeps it on later deploys, and the token API accepts the service role `notifier`. Both are reserved for notifications, which are not released yet, and do nothing today. The server needs `torq deploy`, which applies migration `0021` (#238)
 - Docker: the server has the notification engine and the APNs and FCM senders, and `torq notify test --install <id>` sends a test push. A refused push credential holds its pushes and opens an Inbox alert until it is uploaded again. Notifications are not released yet, so nothing changes for apps today (#246)

@@ -63,6 +63,7 @@ const MUST_HAVE: Record<string, string[]> = {
   'torq-cli': [
     'package/package.json',
     'package/LICENSE',
+    'package/THIRD_PARTY_NOTICES.md',
     'package/README.md',
     'package/dist/bin.js',
     'package/dist/split-child.js',

@@ -258,4 +258,22 @@ describe('hidden commands', () => {
       values: { platform: 'android' },
     })
   })
+
+  test('credentials is hidden, and its subcommands parse with it', () => {
+    const credentials = ['credentials', 'import-asc-key', '--key-id', 'ABCDE12345', '--issuer-id', 'i', '--p8', 'k.p8']
+    expect(topLevelHelp()).not.toMatch(/^ {2}credentials /m)
+    expect(() => parseCommand(credentials)).toThrow('unknown command "credentials"')
+    expect(() => parseCommand(['credentials', 'list'], { TORQ_EXPERIMENTAL_SHIP: '0' })).toThrow('unknown command')
+    const env = { TORQ_EXPERIMENTAL_SHIP: '1' }
+    expect(parseCommand(credentials, env)).toMatchObject({
+      subcommand: 'import-asc-key',
+      values: { 'key-id': 'ABCDE12345', 'issuer-id': 'i', p8: 'k.p8' },
+    })
+    expect(parseCommand(['credentials', 'export', '--ci', 'ios'], env)).toMatchObject({ values: { ci: 'ios' } })
+    expect(parseCommand(['credentials', 'remove', 'asc-key'], env)).toMatchObject({ positionals: ['asc-key'] })
+    expect(parseCommand(['credentials', 'list', '--json'], env)).toMatchObject({ values: { json: true } })
+    expect(parseCommand(['credentials', 'import-play-key', '--json-key', 'a.json'], env)).toMatchObject({
+      values: { 'json-key': 'a.json' },
+    })
+  })
 })

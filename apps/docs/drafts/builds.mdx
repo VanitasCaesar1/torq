@@ -96,3 +96,34 @@ A row in `uploading` or `processing` with no change for 2 hours is shown as stal
 ## Updating the server
 
 The tables come from migration `0022`. Run `torq deploy` to apply it. An older server answers `404` on these routes.
+
+## Store credentials
+
+Uploads to the stores need credentials, and they stay on the machine that builds. No Torq command sends one to your Torq server, prints it or puts it in `--json` output. The commands are hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use them.
+
+Torq keeps them in `.torq/store/` in your project, and adds `.torq/` to `.gitignore` before it writes there. Its folders are readable by you only (mode 0700) and its files too (0600). Torq refuses to read a file that other users can read, and tells you to run `chmod 600` on it.
+
+Import the two upload keys once:
+
+```sh
+torq credentials import-asc-key --key-id ABCDE12345 --issuer-id 11111111-2222-3333-4444-555555555555 --p8 AuthKey_ABCDE12345.p8
+torq credentials import-play-key --json-key play-service-account.json
+```
+
+Use an App Store Connect key with the lowest role that can upload builds, not an Admin key. Torq checks that the `.p8` file is a P-256 private key and that the Play file is a service account key with a `client_email` and an RSA `private_key`.
+
+`torq credentials list` shows what is stored: key ids, the service account's email, and a fingerprint of each key. It never shows a secret, and `--json` is the same. It warns when the project is inside iCloud Drive or Dropbox, which would copy `.torq/store/` to the cloud. `torq credentials remove asc-key` or `play-key` deletes one.
+
+### In CI
+
+A CI job has no `.torq/` folder. Export each platform's files as one value and keep it as a secret:
+
+```sh
+torq credentials export --ci ios | gh secret set TORQ_STORE_IOS
+torq credentials export --ci android | gh secret set TORQ_STORE_ANDROID
+```
+
+`export` writes only to a pipe or a file, never to a terminal, and refuses a value over 48 KB, GitHub's limit for a secret. When `TORQ_STORE_IOS` or `TORQ_STORE_ANDROID` is set, Torq reads it instead of the folder. The value is gzipped JSON in base64: anyone who can read the secret can use the keys, so treat it like the keys.
+
+Everything Torq prints hides the secret values it read, with `***`. In GitHub Actions it also asks the runner to mask each value, so the job log hides them even in output from other tools.
+

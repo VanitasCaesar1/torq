@@ -33,7 +33,8 @@
     "dist/split-child.js",
     "dist/pin-child.js",
     "dist/server",
-    "dist/ExpoConfigLoader.js"
+    "dist/ExpoConfigLoader.js",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "bun": ">=1.4.0"

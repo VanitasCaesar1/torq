@@ -8,6 +8,10 @@ export interface Context {
   /** One line for standard error: errors, warnings and progress that must stay out of piped output. */
   err: (line: string) => void
   fetch: typeof fetch
+  /** True when standard output is a terminal. `torq credentials export` refuses to print there. */
+  stdoutIsTerminal?: boolean
+  /** Tells the output masker about a secret value this run read, so nothing Torq prints repeats it. */
+  registerSecret?: (value: string) => void
   /** Everything piped to the command's standard input. Refuses when standard input is a terminal. */
   readStdin: () => Promise<string>
   /** Asks a person at the keyboard for a secret, without showing what they type. Refuses when standard input is a pipe. */
@@ -91,6 +95,7 @@ export function defaultContext(): Context {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
     fetch: globalThis.fetch,
+    stdoutIsTerminal: process.stdout.isTTY === true,
     readStdin: readPipedStdin,
     readSecret: promptHidden,
     confirm: askYesNo,
