@@ -74,6 +74,25 @@ export function rampBlock(
 }
 
 /**
+ * What the detail pane says for a `push_credential` item: the provider that refused the credential and the way to close
+ * the alert, which is to upload the credential again. Null for any other kind.
+ */
+export function credentialBlock(
+  item: Pick<Item, 'kind' | 'detail'>,
+): { heading: string; sentence: string | null; note: string | null } | null {
+  if (item.kind !== 'push_credential') return null
+  const words = copy.inbox.credential
+  const provider = item.detail?.provider
+  const reason = item.detail?.reason
+  const name = typeof provider === 'string' ? (words.providers[provider] ?? provider) : null
+  return {
+    heading: words.heading,
+    sentence: name === null ? null : words.sentence(name, typeof reason === 'string' ? reason : null),
+    note: words.close,
+  }
+}
+
+/**
  * Newest first. An item has no id to sort by, so the order is the time it opened: a check that reopens an item sets
  * `firstAt` to now, so a reopened item counts as new. Ties go to the higher number.
  */

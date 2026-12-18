@@ -16,6 +16,8 @@ CREATE TABLE notify_installs (
   sdk_version TEXT NOT NULL,
   provider TEXT NOT NULL,
   device_token TEXT,
+  -- When the install last registered this token. A 410 from APNs older than this does not delete a newer token.
+  token_at TEXT,
   token_kind TEXT NOT NULL DEFAULT 'token',
   apns_environment TEXT,
   -- The SHA-256 of the install secret. The secret itself is never stored.
@@ -196,6 +198,8 @@ CREATE TABLE notify_messages (
   body TEXT,
   url TEXT,
   data TEXT,
+  -- JSON: how a push is sent (`silent`, `sound`, `badge`, `urgent`, `collapseId`, `ttl`, `channelId`). Null for inbox.
+  options TEXT,
   seen_at TEXT,
   read_at TEXT,
   archived_at TEXT,
@@ -218,6 +222,9 @@ CREATE TABLE notify_deliveries (
   sent_at TEXT,
   PRIMARY KEY (message_id, install_id)
 );
+
+-- The deliveries the engine may send now: a partial index, so the table's settled rows are never read.
+CREATE INDEX notify_deliveries_due ON notify_deliveries (next_at) WHERE status IN ('queued', 'delivery_attempted');
 
 CREATE TABLE notify_preferences (
   app_id TEXT NOT NULL,

@@ -31,9 +31,12 @@ import type {
   NotifyCredentialsResponse,
   NotifyInstallsResponse,
   NotifyKeysResponse,
+  NotifyMessageResponse,
   NotifyPutApnsCredentialRequest,
   NotifyPutCredentialResponse,
   NotifyPutFcmCredentialRequest,
+  NotifyTestRequest,
+  NotifyTestResponse,
   PatchReleaseRequest,
   Platform,
   PutRampRequest,
@@ -399,6 +402,16 @@ export class NotifyApi {
 
   retireKey(kid: string): Promise<void> {
     return this.none(this.path(`/keys/${encodeURIComponent(kid)}/retire`), { method: 'POST' })
+  }
+
+  /** `POST …/test`: queues a push to one install and returns the id of its message. */
+  test(request: NotifyTestRequest): Promise<NotifyTestResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path('/test'), this.json('POST', request))
+  }
+
+  /** One message and what became of each of its pushes. */
+  message(id: string): Promise<NotifyMessageResponse> {
+    return callServer(this.console, this.token, this.doFetch, this.path(`/messages/${encodeURIComponent(id)}`))
   }
 
   /** One page of installs. `next` is the cursor of the following page, or null. */

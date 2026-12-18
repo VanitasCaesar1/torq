@@ -542,7 +542,7 @@ export const COMMANDS = {
     },
   },
   notify: {
-    usage: 'torq notify <credentials|keys|installs>',
+    usage: 'torq notify <credentials|keys|installs|test>',
     summary: 'Notifications: provider credentials, user keys and installs (Docker servers; not released yet)',
     options: {},
     positionals: 0,
@@ -595,6 +595,22 @@ export const COMMANDS = {
         options: {
           user: { type: 'string' },
           install: { type: 'string' },
+          app: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+        positionals: 0,
+      },
+      test: {
+        usage: 'torq notify test --install <id> [--title <text>] [--body <text>] [--app <id>] [--json]',
+        summary: 'Send a test push to one install and show what became of it',
+        notes: [
+          'Find the install id with `torq notify installs`. The command waits up to 10 seconds for the push to leave.',
+          'A push to an install with no token, or with notifications denied, is skipped, and the answer says why.',
+        ],
+        options: {
+          install: { type: 'string' },
+          title: { type: 'string' },
+          body: { type: 'string' },
           app: { type: 'string' },
           json: { type: 'boolean' },
         },

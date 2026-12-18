@@ -1,11 +1,16 @@
 // Shared by the notification tests: a server with a secrets key, the helpers that sign user tokens, and the calls the
-// devices and backends make. The certificate in `fixtures/` is self-signed and used only by these tests (the senders'
-// fakes serve it from PR 4 on); the server trusts it as `ca`.
+// devices and backends make. The certificate in `fixtures/` is self-signed and used only by these tests (the fake APNs
+// and FCM servers serve it); the server trusts it as `ca`.
+import { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { generateKeyPair, signManifest } from 'torq-protocol'
 import { start, type RunningServer, type ServerConfig } from '../../src/bun'
 import { sha256Url, toBase64Url } from '../../src/encoding'
+import type { EngineHooks } from '../../src/notifications/engine'
 import { ASSETS, MIGRATIONS, cleanup, tempDir } from '../helpers'
+import { createFakeApns, type FakeApns } from './fake-apns'
+import { createFakeFcm, type FakeFcm } from './fake-fcm'
 
 export const ADMIN = 'admin-token-for-tests'
 export const adminHeaders = { authorization: `Bearer ${ADMIN}` }
@@ -285,4 +290,115 @@ export async function seedSession(server: RunningServer, role: 'viewer' | 'relea
     ),
   ])
   return `__Host-torq_session=${raw}`
+}
+
+export interface Pushing extends Started {
+  apns: FakeApns
+  fcm: FakeFcm
+  /** The engine, which is always there: the server has a secrets key. */
+  engine: { slice(now?: Date): Promise<void> }
+}
+
+/** A server wired to a fake APNs and a fake FCM, for the tests that send. The engine runs only when a test calls `slice`. */
+export async function startPush(
+  options: {
+    engine?: EngineHooks
+    dataDir?: string
+    secretsKey?: string
+    timer?: boolean
+    apns?: Parameters<typeof createFakeApns>[0]
+  } = {},
+): Promise<Pushing> {
+  const apns = await createFakeApns(options.apns)
+  const fcm = createFakeFcm()
+  cleanup(() => apns.close())
+  cleanup(() => fcm.close())
+  const started = await startNotify({
+    ...(options.dataDir === undefined ? {} : { dataDir: options.dataDir }),
+    ...(options.secretsKey === undefined ? {} : { secretsKey: options.secretsKey }),
+    ...(options.timer === undefined ? {} : { timer: options.timer }),
+    notify: {
+      apnsOrigin: apns.origin,
+      fcmOrigin: fcm.origin,
+      oauthUrl: fcm.oauthUrl,
+      ca: FIXTURE_CERT,
+      fetch,
+      engine: options.engine,
+    },
+  })
+  await seedApp(started.server)
+  const { engine } = started.server
+  if (!engine) throw new Error('the server has no engine')
+  return { ...started, apns, fcm, engine }
+}
+
+export async function uploadApns(server: RunningServer, overrides: Record<string, unknown> = {}): Promise<void> {
+  const { body } = await apnsBody(overrides)
+  const answer = await backend(server, '/credentials/apns', { method: 'PUT', body })
+  if (answer.status !== 200) throw new Error(`the APNs upload answered ${answer.status}`)
+}
+
+export async function uploadFcm(server: RunningServer): Promise<void> {
+  const answer = await backend(server, '/credentials/fcm', {
+    method: 'PUT',
+    body: { serviceAccount: await serviceAccount() },
+  })
+  if (answer.status !== 200) throw new Error(`the FCM upload answered ${answer.status}`)
+}
+
+/** Registers an install that can be pushed to, and returns its id. */
+export async function pushableInstall(
+  server: RunningServer,
+  overrides: Record<string, unknown> = {},
+): Promise<{ installId: string; secret: string; token: string }> {
+  const installId = newInstallId()
+  const token = `token-${installId}`
+  const answer = (await (await register(server, installId, { deviceToken: token, ...overrides })).json()) as {
+    installSecret: string
+  }
+  return { installId, secret: answer.installSecret, token }
+}
+
+/**
+ * `POST …/test` for an install; returns the message id. The run it writes is due from the server's clock when it
+ * answers, so a test takes the `now` it passes to a slice after this returns, never before.
+ */
+export async function testPush(
+  server: RunningServer,
+  installId: string,
+  body: Record<string, unknown> = {},
+): Promise<string> {
+  const answer = await backend(server, '/test', { method: 'POST', body: { installId, ...body } })
+  if (answer.status !== 200) throw new Error(`the test push answered ${answer.status}`)
+  return ((await answer.json()) as { messageId: string }).messageId
+}
+
+export interface DeliveryRow {
+  status: string
+  reason: string | null
+  provider_id: string | null
+  attempts: number
+  next_at: string | null
+}
+
+export const deliveryOf = (server: RunningServer, messageId: string, installId: string) =>
+  row<DeliveryRow>(
+    server,
+    'SELECT status, reason, provider_id, attempts, next_at FROM notify_deliveries WHERE message_id = ? AND install_id = ?',
+    messageId,
+    installId,
+  )
+
+/** A slice that sends, then one that writes the answers. */
+export async function sendAndSettle(engine: Pushing['engine'], now: Date = new Date()): Promise<void> {
+  await engine.slice(now)
+  await engine.slice(now)
+}
+
+/** A second connection to the server's database, for what a test writes or reads behind the routes' backs. */
+export function rawDb(config: ServerConfig): Database {
+  const db = new Database(join(config.dataDir, 'torq.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  cleanup(() => db.close())
+  return db
 }

@@ -207,10 +207,46 @@ async function installs(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Pr
   )
 }
 
-/** `torq notify credentials | keys | installs`: the notification routes under `/v1/notify/apps/<app>/`. */
+/** How long `torq notify test` waits for the push to leave, and how often it asks. */
+const TEST_WAIT_MS = 10_000
+const TEST_POLL_MS = 500
+const SETTLED = new Set(['sent', 'bounced', 'undelivered', 'skipped'])
+
+/** `torq notify test --install <id> [--title] [--body]`: queues a push and shows its status after up to 10 seconds. */
+async function test(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise<void> {
+  const usage = 'torq notify test --install <id> [--title <text>] [--body <text>]'
+  const installId = required(parsed, 'install', usage)
+  const title = text(parsed, 'title')
+  const body = text(parsed, 'body')
+  const { messageId } = await api.test({
+    installId,
+    ...(title === undefined ? {} : { title }),
+    ...(body === undefined ? {} : { body }),
+  })
+  const waitUntil = Date.now() + TEST_WAIT_MS
+  let message = await api.message(messageId)
+  while (!SETTLED.has(message.status) && Date.now() < waitUntil) {
+    await new Promise((resolve) => setTimeout(resolve, TEST_POLL_MS))
+    message = await api.message(messageId)
+  }
+  if (parsed.values.json === true) return ctx.out(JSON.stringify(message, null, 2))
+  ctx.out(`Message ${message.id}: ${message.status}${message.reason ? ` (${message.reason})` : ''}`)
+  for (const delivery of message.deliveries) {
+    ctx.out(
+      `  ${delivery.provider} ${delivery.installId}: ${delivery.status}${delivery.reason ? ` (${delivery.reason})` : ''}`,
+    )
+  }
+  if (message.status === 'queued' || message.status === 'sending' || message.status === 'delivery_attempted') {
+    ctx.out(
+      'Not sent yet. Run `torq notify credentials list`: a refused credential holds pushes until you upload it again.',
+    )
+  }
+}
+
+/** `torq notify credentials | keys | installs | test`: the notification routes under `/v1/notify/apps/<app>/`. */
 export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<void> {
   if (parsed.subcommand === null)
-    throw new CliError('expected a subcommand. Usage: torq notify <credentials|keys|installs>')
+    throw new CliError('expected a subcommand. Usage: torq notify <credentials|keys|installs|test>')
   const { root, url } = await consoleUrl(ctx)
   const appId = await appOf(ctx, parsed, root)
   const api = new NotifyApi(url, await readCredential(root, ctx), ctx.fetch, appId)
@@ -221,5 +257,7 @@ export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<vo
       return keys(ctx, parsed, api, root, appId)
     case 'installs':
       return installs(ctx, parsed, api)
+    case 'test':
+      return test(ctx, parsed, api)
   }
 }

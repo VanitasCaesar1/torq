@@ -5,7 +5,7 @@ description: "Send push notifications to your app's users from your own Torq ser
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
 
-Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys and the `notifier` role. Sending comes in later changes.
+Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role and a test push. Workflows and sending to users come in later changes.
 
 ## What you need
 
@@ -87,6 +87,48 @@ torq notify installs --install <install id>
 
 The list never shows device tokens or install secrets.
 
+## Sending a test push
+
+Once an app has a credential and an install that registered a token, send one push to it:
+
+```sh
+torq notify test --install <install id>
+torq notify test --install <install id> --title "Hello" --body "From my own server"
+```
+
+The command queues the push and waits up to 10 seconds for it to leave. It prints the message id and its status: `sent` means APNs or FCM accepted it, which is not the same as the phone showing it. Find the install id with `torq notify installs`.
+
+What a status means:
+
+| Status | What happened |
+| --- | --- |
+| `sent` | The provider accepted the push. |
+| `queued` | Waiting to go out, or held because the credential is refused (see below). |
+| `delivery_attempted` | The provider or the network failed. Torq tries again later: APNs after 15, 30 and 60 minutes for a server error, FCM on a shorter schedule. |
+| `bounced` | The device token is dead. Torq deleted it. The app registers a new one the next time it runs. |
+| `undelivered` | The provider refused this push for good, or it waited past its time to live. The reason says which. |
+| `skipped` | There was nothing to send to: no token (`no_token`), or notifications are denied on the device (`permission_denied`). |
+
+A push that is too big is cut to fit in 4 KB. The body is shortened and ends with `…`, and the delivery's reason is `truncated`.
+
+Torq sends at least once. After a crash a phone can get the same push twice. The repeat has the same collapse id (iOS) or tag (Android), so it replaces the first notification if that is still on screen.
+
+Pushes use the server's own address to reach Apple and Google. A Docker host must reach `api.push.apple.com` and `api.sandbox.push.apple.com` on port 443, and `fcm.googleapis.com` and `oauth2.googleapis.com`. The server refuses to start notifications under a Bun older than 1.4.3. The image uses 1.4.5.
+
+## Broken credentials
+
+If Apple or Google refuses a credential (a revoked key, a wrong key id, a wrong team or bundle id, a service account without permission), Torq stops sending with it. Its pushes stay `queued` and the server logs one line. `torq notify credentials list` shows the credential as `paused`.
+
+The console's Inbox gets an alert, "The APNs credential for <app> is refused" (or FCM), and your alert targets get it on the next check run, which is within 15 minutes. Unlike other alerts it does not close itself when the checks run again. Upload the credential again and it closes, the pushes that waited go out, and `credentials list` shows `ok`:
+
+```sh
+torq notify credentials apns --key AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG --team-id TEAM123456 --bundle-id com.example.shop
+```
+
+A push that waits longer than its time to live (one day unless a workflow says otherwise) ends `undelivered` with the reason `credential_broken`.
+
+If `TORQ_SECRETS_KEY` changed, every stored credential is `unreadable` and its pushes wait the same way until you upload it again.
+
 ## Commands
 
 | Command | What it does |
@@ -100,5 +142,6 @@ The list never shows device tokens or install secrets.
 | `torq notify keys list` | List the user keys. |
 | `torq notify keys retire <kid>` | Retire a user key. |
 | `torq notify installs` | List the installs of the app, by user or by id. |
+| `torq notify test --install <id>` | Send a test push to one install and show its status. |
 
 Every command takes `--app <id>`. The default is the app in `torq.json`.

@@ -130,15 +130,19 @@ const columns = (prefix = '') => ITEM_COLUMNS.map((column) => `${prefix}${column
 
 /**
  * The unresolved check items, and the resolved ones that a finding is about (a resolved item whose condition is true
- * again reopens). Three index reads: `items_state_kind` for the first two, and the unique `fingerprint` index for the
- * third, driven from the finding fingerprints so that the resolved items of the past are never read. The first two
- * are the kinds before and after `feedback`, so a feedback report is never read (a `<>` would read it, then drop it)
- * and a new check kind is still found. The unary `+` keeps the planner from choosing `items_state` for the `state`
- * test, which would read every resolved item there is.
+ * again reopens). Four index reads: `items_state_kind` for the first three, and the unique `fingerprint` index for the
+ * fourth, driven from the finding fingerprints so that the resolved items of the past are never read. The first three
+ * are the kinds before `feedback`, between `feedback` and `push_credential`, and after `push_credential`: a feedback
+ * report and a push credential alert (notifications.md; the engine writes it, and a check run must neither count it
+ * clean nor resolve it) are never read (a `<>` would read them, then drop them) and a new check kind is still found. The
+ * unary `+` keeps the planner from choosing `items_state` for the `state` test, which would read every resolved item
+ * there is.
  */
 export const ITEMS_SQL = `SELECT ${columns()} FROM items WHERE state IN ('open', 'acknowledged') AND kind < 'feedback'
   UNION ALL
-  SELECT ${columns()} FROM items WHERE state IN ('open', 'acknowledged') AND kind > 'feedback'
+  SELECT ${columns()} FROM items WHERE state IN ('open', 'acknowledged') AND kind > 'feedback' AND kind < 'push_credential'
+  UNION ALL
+  SELECT ${columns()} FROM items WHERE state IN ('open', 'acknowledged') AND kind > 'push_credential'
   UNION ALL
   SELECT ${columns('i.')} FROM json_each(?) j JOIN items i ON i.fingerprint = j.value
   WHERE +i.state = 'resolved'`

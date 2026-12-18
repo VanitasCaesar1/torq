@@ -92,6 +92,34 @@ export interface NotifyPutPreferencesRequest {
   preferences: NotifyPreferences
 }
 
+/** `GET …/messages/:id`: one message and what became of each push. */
+export interface NotifyMessageResponse {
+  id: string
+  status: string
+  reason: string | null
+  title: string | null
+  body: string | null
+  createdAt: string
+  deliveries: {
+    installId: string
+    provider: NotifyProvider
+    status: string
+    reason: string | null
+    attempts: number
+    sentAt: string | null
+  }[]
+}
+
+/** `POST …/test`. */
+export interface NotifyTestRequest {
+  installId: string
+  title?: string
+  body?: string
+}
+export interface NotifyTestResponse {
+  messageId: string
+}
+
 /** `POST /v1/notify/opened`. */
 export interface NotifyOpenedRequest {
   appId: string
