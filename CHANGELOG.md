@@ -18,6 +18,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 - Console, CLI help and docs: Settings → Notifications is now Settings → Alerts, and the docs page Checks and notifications is now Checks and alerts. The old addresses lead to the new ones. The API, the database and devices do not change (#236)
 
+### Internal
+
+- Server: a moving mode for the move to Docker in `docs/designs/move-to-docker.md`. With `TORQ_MOVING=1` each Worker serves only `GET /v1/health` (the device Worker also `GET /v1/bundles/<sha>`), answers every other request `503` with the new error code `moving`, and the console's cron does nothing. `GET /v1/health` reports `target` and `moving`. The Docker entry reads `TORQ_MOVING`, turns its check timer off with `TORQ_CHECKS=0`, and serves the console routes at the origin `TORQ_CONSOLE_URL` names (the `Host` header is still ignored). No command sets any of them yet (#253)
+
 ## 0.5.1 - 2026-12-18
 
 Fixes from an audit of 0.5.0. `torq publish` refuses to store again the bytes of a stopped release that devices failed. `torq keys certify` and `torq deploy` keep signing server statements with the key store builds trust. `torq rollback`, `torq inbox` and `torq feedback list` no longer stop at 100 entries. The checks, the console and launches read fewer database rows or make fewer round trips, and the Docker image runs Bun 1.4.5. The server needs `torq deploy`, which applies migration `0020`.

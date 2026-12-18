@@ -4,6 +4,7 @@ import { handleDash } from './dash'
 import type { ConsoleEnv } from './env'
 import { healthBody } from './health'
 import { HttpError, errorResponse, json, methodNotAllowed } from './http'
+import { isMoving, movingResponse } from './moving'
 
 /** The headers every response from this Worker's code carries. Static files get theirs from `_headers`. */
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -25,6 +26,8 @@ function withSecurityHeaders(response: Response): Response {
 
 async function route(request: Request, env: ConsoleEnv): Promise<Response> {
   const path = new URL(request.url).pathname
+  // Moving mode is an allow-list: health only (`moving.ts`). The console has no bundles route.
+  if (isMoving(env) && !(request.method === 'GET' && path === '/v1/health')) return movingResponse()
   if (path === '/v1/health') {
     if (request.method !== 'GET') return methodNotAllowed()
     // `checks.lastOk` is how an outside monitor sees that the job still runs. A database that can't answer must not
@@ -44,6 +47,8 @@ async function route(request: Request, env: ConsoleEnv): Promise<Response> {
 export default {
   /** The cron trigger, every 15 minutes: one pass of the checks. A failed pass is recorded in `check_runs`. */
   async scheduled(controller: ScheduledController, env: ConsoleEnv): Promise<void> {
+    // A moving server runs no pass: a check would act on data that is about to be copied (`moving.ts`).
+    if (isMoving(env)) return
     await runChecks(env, new Date(controller.scheduledTime))
   },
   async fetch(request: Request, env: ConsoleEnv): Promise<Response> {

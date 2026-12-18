@@ -11,6 +11,10 @@ export interface Env {
  * key secrets (`TORQ_SERVER_KEY_A`, `_B` and `_CURRENT`) that only it holds on Cloudflare.
  */
 export interface DeviceEnv extends Env, KeyEnv {
+  /** "docker" only under the Docker entry (`bun.ts`), which sets it. Absent on Cloudflare. `GET /v1/health` reports it as `target`. */
+  TORQ_TARGET?: 'docker'
+  /** "1" while the server is moving to Docker (`moving.ts`): it serves only health and bundles. Set as a Worker variable. */
+  TORQ_MOVING?: '1'
   /** 5 requests per 60 seconds per install id on `POST /v1/feedback`. Namespace 1002 in `wrangler-config.ts`. */
   FEEDBACK_INSTALL_LIMIT: RateLimit
   /** 10 requests per 60 seconds per IP on `POST /v1/feedback`. Namespace 1003. */
@@ -32,6 +36,8 @@ export interface ConsoleEnv extends Env, KeyEnv {
   DEVICE?: Fetcher
   /** "docker" only under the Docker entry (`bun.ts`), which sets it. Absent on Cloudflare. `GET /v1/dash/me` reports it as `deployment.target`. */
   TORQ_TARGET?: 'docker'
+  /** "1" while the server is moving to Docker (`moving.ts`): the Worker serves only health, and its cron does nothing. */
+  TORQ_MOVING?: '1'
   /** The console's static files (the `assets` folder). */
   ASSETS: Fetcher
   /** 30 requests per 60 seconds per IP and route on `/v1/auth/*`. Namespace 1001 in `wrangler-config.ts`. */

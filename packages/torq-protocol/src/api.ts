@@ -151,6 +151,7 @@ export const ERROR_CODES = {
   rate_limited: 429,
   internal: 500,
   bad_gateway: 502,
+  moving: 503,
 } as const
 export type ErrorCode = keyof typeof ERROR_CODES
 
@@ -299,6 +300,10 @@ export interface HealthResponse {
   previousServerKeySlot?: 'A' | 'B' | null
   /** A short text when a key slot does not parse. */
   serverKeyError?: string
+  /** Where the server runs. A server older than the move support leaves it out. */
+  target?: 'cloudflare' | 'docker'
+  /** True while the server is in moving mode (`TORQ_MOVING=1`): it serves only health and bundles. Left out by an older server. */
+  moving?: boolean
 }
 
 export const LIMITS = {

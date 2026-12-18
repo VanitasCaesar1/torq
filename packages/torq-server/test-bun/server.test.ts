@@ -1,9 +1,13 @@
 import { existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { generateKeyPair, pemToDer } from 'torq-protocol'
 import { ConfigError, readConfig, start, type RunningServer, type ServerConfig } from '../src/bun'
-import { ASSETS, MIGRATIONS, cleanup, tempDir } from './helpers'
+import consoleWorker from '../src/console'
+import deviceWorker from '../src/device'
+import { randomToken, sha256Url } from '../src/encoding'
+import { SoftwareAuthenticator } from '../test/webauthn'
+import { ASSETS, MIGRATIONS, cleanup, tempDir, withEnv } from './helpers'
 
 const ADMIN = 'admin-token-for-tests'
 
@@ -222,6 +226,127 @@ describe('the server over HTTP', () => {
   })
 })
 
+describe('moving mode and the console origin', () => {
+  const PUBLIC = 'https://torq.test'
+  const CONSOLE = 'https://console.torq.test'
+
+  async function seedOwner(server: RunningServer): Promise<string> {
+    const userId = randomToken(16)
+    const token = randomToken(32)
+    const now = new Date().toISOString()
+    await server.env.DB.batch([
+      server.env.DB.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').bind(userId, 'Sam', now),
+      server.env.DB.prepare('INSERT INTO members (user_id, role, created_at) VALUES (?, ?, ?)').bind(
+        userId,
+        'owner',
+        now,
+      ),
+      server.env.DB.prepare(
+        'INSERT INTO sessions (id_hash, user_id, expires_at, refreshed_at, reauth_at) VALUES (?, ?, ?, ?, ?)',
+      ).bind(await sha256Url(token), userId, new Date(Date.now() + 86_400_000).toISOString(), now, now),
+    ])
+    return `__Host-torq_session=${token}`
+  }
+
+  const browser = (server: RunningServer, path: string, cookie: string, origin: string, body: unknown = {}) =>
+    at(server, path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-torq': '1', origin, cookie },
+      body: JSON.stringify(body),
+    })
+
+  const checkRuns = (server: RunningServer) => server.env.DB.prepare('SELECT COUNT(*) AS n FROM check_runs').first('n')
+
+  test('a server started with moving: true ticks without writing a check_runs row', async () => {
+    const moving = await run({ moving: true })
+    await moving.tick(new Date())
+    expect(await checkRuns(moving)).toBe(0)
+    expect(await moving.env.DB.prepare("SELECT COUNT(*) AS n FROM lease WHERE name = 'checks'").first('n')).toBe(0)
+    // The same call on a server that is not moving does run a pass.
+    const running = await run()
+    await running.tick(new Date())
+    expect(await checkRuns(running)).toBe(1)
+  })
+
+  test('a moving server serves health and bundles and refuses the rest', async () => {
+    const server = await run({ moving: true })
+    expect(await (await at(server, '/v1/health')).json()).toMatchObject({ ok: true, moving: true, target: 'docker' })
+    const launch = await at(server, '/v1/launch', { method: 'POST', body: '{}' })
+    expect(launch.status).toBe(503)
+    expect(await launch.json()).toMatchObject({ error: 'moving' })
+    expect((await at(server, '/v1/dash/me')).status).toBe(503)
+    expect((await at(server, '/v1/admin/releases')).status).toBe(503)
+    // The device handler's own answer for a bundle nobody has stored: not the moving refusal.
+    expect((await at(server, `/v1/bundles/${'0'.repeat(64)}`)).status).toBe(404)
+    // The console's files still load.
+    expect((await at(server, '/')).status).toBe(200)
+  })
+
+  test('a server that is not moving reports moving: false and target docker', async () => {
+    const server = await run()
+    expect(await (await at(server, '/v1/health')).json()).toMatchObject({ moving: false, target: 'docker' })
+  })
+
+  test('a passkey ceremony on the console origin succeeds', async () => {
+    const server = await run({ consoleUrl: CONSOLE })
+    const cookie = await seedOwner(server)
+    const options = await browser(server, '/v1/dash/passkeys/options', cookie, CONSOLE)
+    expect(options.status).toBe(200)
+    const challenge = (await options.json()) as Parameters<SoftwareAuthenticator['register']>[0]
+    // The relying party is the console origin's host, so a passkey made at the old console host stays valid.
+    expect(challenge.rp.id).toBe('console.torq.test')
+    const credential = await new SoftwareAuthenticator(CONSOLE, 'console.torq.test').register(challenge)
+    // The ceremony's challenge travels in a cookie the options answer sets, as it does in a browser.
+    const challengeCookie = options.headers.getSetCookie().map((header) => header.split(';')[0])
+    const finish = await browser(server, '/v1/dash/passkeys/finish', [cookie, ...challengeCookie].join('; '), CONSOLE, {
+      credential,
+    })
+    expect(finish.status).toBe(200)
+  })
+
+  test('a console POST at the server address fails the Origin rule, and a GET still works', async () => {
+    const server = await run({ consoleUrl: CONSOLE })
+    const cookie = await seedOwner(server)
+    const refused = await browser(server, '/v1/dash/passkeys/options', cookie, PUBLIC)
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toMatchObject({ error: 'forbidden' })
+    // Reads and bearer requests work at either: the Origin rule is for requests that write.
+    expect((await at(server, '/v1/dash/me', { headers: { cookie, origin: PUBLIC } })).status).toBe(200)
+  })
+
+  test('without TORQ_CONSOLE_URL the console origin is the public URL, as before', async () => {
+    const server = await run()
+    const cookie = await seedOwner(server)
+    expect((await browser(server, '/v1/dash/passkeys/options', cookie, PUBLIC)).status).toBe(200)
+    expect((await browser(server, '/v1/dash/passkeys/options', cookie, CONSOLE)).status).toBe(403)
+  })
+
+  test('a device route is answered as publicUrl and a console route as consoleUrl, whatever Host it came with', async () => {
+    const server = await run({ consoleUrl: CONSOLE })
+    const device = spyOn(deviceWorker, 'fetch')
+    const consoleSide = spyOn(consoleWorker, 'fetch')
+    cleanup(() => {
+      device.mockRestore()
+      consoleSide.mockRestore()
+    })
+    const host = { host: 'console.torq.test' }
+    await at(server, '/v1/launch', {
+      method: 'POST',
+      body: '{}',
+      headers: { ...host, 'content-type': 'application/json' },
+    })
+    await at(server, '/v1/bundles/abc', { headers: host })
+    await at(server, '/v1/admin/releases', { headers: host })
+    await at(server, '/v1/health', { headers: host })
+    await at(server, '/v1/dash/me', { headers: host })
+    await at(server, '/members', { headers: host })
+    const origins = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.map(([request]) => new URL((request as Request).url).origin)
+    expect(origins(device)).toEqual([PUBLIC, PUBLIC, PUBLIC])
+    expect(origins(consoleSide)).toEqual([CONSOLE, CONSOLE, CONSOLE])
+  })
+})
+
 describe('readConfig', () => {
   const base = { TORQ_ADMIN_TOKEN: 'a', TORQ_AUTH_SECRET: 'b', TORQ_PUBLIC_URL: 'https://torq.example.com/' }
   /** `dist/` of a package that was never built: its `migrations`, and the fixed test page standing in for `assets/`. */
@@ -283,6 +408,62 @@ describe('readConfig', () => {
       resendKey: 're_x',
       launchLimit: 30,
     })
+  })
+
+  test('reads TORQ_MOVING, TORQ_CHECKS and TORQ_CONSOLE_URL', () => {
+    const bundleDir = unbuiltDist()
+    // Unset: not moving, the timer on, no separate console origin.
+    expect(readConfig(base, bundleDir)).toMatchObject({ moving: false, timer: true, consoleUrl: undefined })
+    // Only `TORQ_MOVING=1` is moving; only `TORQ_CHECKS=0` turns the timer off.
+    expect(readConfig({ ...base, TORQ_MOVING: '1' }, bundleDir).moving).toBe(true)
+    expect(readConfig({ ...base, TORQ_MOVING: '0' }, bundleDir).moving).toBe(false)
+    expect(readConfig({ ...base, TORQ_MOVING: 'true' }, bundleDir).moving).toBe(false)
+    expect(readConfig({ ...base, TORQ_CHECKS: '0' }, bundleDir).timer).toBe(false)
+    expect(readConfig({ ...base, TORQ_CHECKS: ' 0 ' }, bundleDir).timer).toBe(false)
+    expect(readConfig({ ...base, TORQ_CHECKS: '1' }, bundleDir).timer).toBe(true)
+    expect(readConfig({ ...base, TORQ_CHECKS: '' }, bundleDir).timer).toBe(true)
+    expect(readConfig({ ...base, TORQ_CONSOLE_URL: ' https://console.example.com/ ' }, bundleDir).consoleUrl).toBe(
+      'https://console.example.com',
+    )
+    expect(readConfig({ ...base, TORQ_CONSOLE_URL: '' }, bundleDir).consoleUrl).toBeUndefined()
+  })
+
+  test('validates TORQ_CONSOLE_URL like TORQ_PUBLIC_URL', () => {
+    const bundleDir = unbuiltDist()
+    for (const bad of [
+      'console.example.com',
+      'ftp://console.example.com',
+      'https://console.example.com/path',
+      'https://a@b.example',
+      'https://c.example.com/?q=1',
+    ]) {
+      expect(() => readConfig({ ...base, TORQ_CONSOLE_URL: bad }, bundleDir)).toThrow(
+        'TORQ_CONSOLE_URL must be an address such as https://torq.example.com, with no path',
+      )
+    }
+    // Both problems come in one error.
+    const error = (() => {
+      try {
+        readConfig({ ...base, TORQ_PUBLIC_URL: 'nope', TORQ_CONSOLE_URL: 'nope' }, bundleDir)
+      } catch (caught) {
+        return caught as Error
+      }
+    })()
+    expect(error).toBeInstanceOf(ConfigError)
+    expect(error?.message).toContain('TORQ_PUBLIC_URL must be an address')
+    expect(error?.message).toContain('TORQ_CONSOLE_URL must be an address')
+  })
+
+  test('reads the process environment through withEnv, and puts it back', () => {
+    const bundleDir = unbuiltDist()
+    process.env.TORQ_MOVING = 'kept'
+    delete process.env.TORQ_CHECKS
+    withEnv({ ...base, TORQ_MOVING: '1', TORQ_CHECKS: '0' }, () => {
+      expect(readConfig(process.env, bundleDir)).toMatchObject({ moving: true, timer: false })
+    })
+    expect(process.env.TORQ_MOVING).toBe('kept')
+    expect('TORQ_CHECKS' in process.env).toBe(false)
+    delete process.env.TORQ_MOVING
   })
 
   test('lists every problem at once', () => {

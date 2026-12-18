@@ -19,13 +19,19 @@ import { HttpError, errorResponse, json, methodNotAllowed } from './http'
 import { handleFeedback, handleReplies } from './feedback'
 import { healthBody } from './health'
 import { handleLaunch } from './launch'
+import { isMoving, movingResponse } from './moving'
 import { actorOf, allows, TOKEN_ROWS, type TokenAction } from './permissions'
 import { authenticateBearer } from './tokens'
+
+const BUNDLE_PATH = /^\/v1\/bundles\/([^/]+)$/
 
 async function route(request: Request, env: DeviceEnv, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname
   const method = request.method
+
+  // Moving mode is an allow-list: health and a bundle's bytes, and nothing else (`moving.ts`).
+  if (isMoving(env) && !(method === 'GET' && (path === '/v1/health' || BUNDLE_PATH.test(path)))) return movingResponse()
 
   if (path === '/v1/health') {
     return method === 'GET' ? json(await healthBody(env, { keys: true })) : methodNotAllowed()
@@ -33,7 +39,7 @@ async function route(request: Request, env: DeviceEnv, ctx?: ExecutionContext): 
   if (path === '/v1/launch') return method === 'POST' ? handleLaunch(env, request, ctx) : methodNotAllowed()
   if (path === '/v1/feedback') return method === 'POST' ? handleFeedback(env, request) : methodNotAllowed()
   if (path === '/v1/feedback/replies') return method === 'GET' ? handleReplies(env, request) : methodNotAllowed()
-  const bundle = /^\/v1\/bundles\/([^/]+)$/.exec(path)
+  const bundle = BUNDLE_PATH.exec(path)
   if (bundle) return method === 'GET' ? handleBundle(env, bundle[1] ?? '') : methodNotAllowed()
 
   if (path.startsWith('/v1/admin/')) {

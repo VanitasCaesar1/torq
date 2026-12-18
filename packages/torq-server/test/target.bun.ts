@@ -25,9 +25,9 @@ import { readMigrations } from '../src/adapters/migrate'
 import { start } from '../src/bun'
 import consoleWorker from '../src/console'
 import deviceWorker from '../src/index'
-import type { TestEnv, TestMigration } from './target-types'
+import type { CallOverrides, TestEnv, TestMigration } from './target-types'
 
-export type { TestEnv, TestMigration } from './target-types'
+export type { CallOverrides, TestEnv, TestMigration } from './target-types'
 
 /** Where the suite runs, as `GET /v1/dash/me` reports it in `deployment.target`. */
 export const TARGET: 'cloudflare' | 'docker' = 'docker'
@@ -128,14 +128,14 @@ afterEach(async () => {
   }
 })
 
-export function call(path: string, init: RequestInit = {}): Promise<Response> {
-  return track(deviceWorker.fetch(new Request(`${DEVICE_ORIGIN}${path}`, init), env as never))
+export function call(path: string, init: RequestInit = {}, overrides: CallOverrides = {}): Promise<Response> {
+  return track(deviceWorker.fetch(new Request(`${DEVICE_ORIGIN}${path}`, init), { ...env, ...overrides } as never))
 }
 
 export function consoleCall(
   path: string,
   init: RequestInit = {},
-  overrides: Partial<TestEnv> = {},
+  overrides: CallOverrides = {},
   base = 'https://console.test',
 ): Promise<Response> {
   return track(consoleWorker.fetch(new Request(`${base}${path}`, init), { ...env, ...overrides } as never))
