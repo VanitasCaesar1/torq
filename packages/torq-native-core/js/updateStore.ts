@@ -82,6 +82,12 @@ const UNAVAILABLE: CheckResult = { status: 'error', reason: 'unavailable' }
 export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
   const listeners = new Set<() => void>()
   let gate: HealthGate | null = null
+  /**
+   * The running bundle was an update on its first run when the provider started. It is read then, not at the check: a
+   * render error before the check rolls `current` back, and the runtime that failed would then send the queued events
+   * at once, just before its restart sends them again.
+   */
+  let firstRun = false
   let running = false
   let inflight: Promise<CheckResult> | null = null
   // The update this runtime last staged, if native still has it as `pending`.
@@ -201,7 +207,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
       // A first run sends nothing until its health window has ended: a memory kill inside the window would fail a
       // good update. If the gate's reload replaces this runtime, the wait never ends and the new runtime checks.
       const started = gate
-      if (started !== null && onFirstRun()) await new Promise<void>((resolve) => started.whenWindowEnds(resolve))
+      if (started !== null && firstRun) await new Promise<void>((resolve) => started.whenWindowEnds(resolve))
       outcome = await deps.runLaunchCheck()
     } catch {
       outcome = { kind: 'failed', detail: 'unexpected' }
@@ -258,6 +264,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     },
     setStarted(next) {
       gate = next
+      firstRun = onFirstRun()
     },
     isStarted: () => gate !== null,
     getGate: () => gate,

@@ -1539,7 +1539,11 @@ startup check and `Torq.checkForUpdate()` alike, which resolves only then (the
 store's status is `checking` meanwhile, and a second call joins the first). The
 window ends when the gate marks the bundle healthy, when native does not mark it
 (NitroUI only, see below), or when a failure was reported and no reload starts. If the gate's reload replaces
-the runtime, the check never sends, and the next runtime checks at once. On
+the runtime, the check never sends, and the next runtime checks at once. Whether
+the bundle is on its first run is read once, when the provider starts: an update
+that throws on its first render is rolled back before the startup check runs, and
+if that check then sent the queued events, the next runtime would send them again
+and the server would count them twice. On
 React Native a load can be counted late, which starts a new window, so a
 `markHealthy` or `reportFailure` that native refused does not end the window
 there. A first run whose load is never counted (no screen), or whose counted save

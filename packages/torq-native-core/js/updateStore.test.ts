@@ -710,9 +710,42 @@ describe('a first run', () => {
   test('a state that cannot be read is not a first run', async () => {
     const g = heldGate()
     const native = statefulNative(makeState())
-    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held, native })
     native.getState = () => 'not json'
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held, native })
     await t.store.check()
+    expect(g.waiting()).toBe(0)
+  })
+
+  test('is read when the store starts: a failure that rolled `current` back before the check still waits', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held })
+    // The update threw on its first render: native moved `current` back before the provider's check ran.
+    t.native.state.current = { ...ref(ID_B), confirmed: true, attempts: 0 }
+    void t.store.check()
+    await tick()
+    await tick()
+    // The restart that follows sends the queued events; this runtime sending them too would count them twice.
+    expect(requests(t)).toBe(0)
+    expect(g.waiting()).toBe(1)
+  })
+
+  test('a rolled-back first run whose restart did not start checks when its window ends', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held })
+    t.native.state.current = null
+    const pending = t.store.check()
+    await tick()
+    expect(requests(t)).toBe(0)
+    g.end()
+    expect(await pending).toEqual({ status: 'none' })
+    expect(requests(t)).toBe(1)
+  })
+
+  test('a store started on a confirmed update checks at once, whatever `current` says later', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, answers: [none], gate: g.held })
+    t.native.state.current = null
+    expect(await t.store.check()).toEqual({ status: 'none' })
     expect(g.waiting()).toBe(0)
   })
 })
