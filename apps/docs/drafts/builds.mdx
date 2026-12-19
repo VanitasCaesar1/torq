@@ -5,7 +5,7 @@ description: "How your Torq server hands out build numbers and records uploads t
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there with `torq build` and `torq submit` (docs/designs/ship.md). */}
 
-`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. Two hidden commands work today: `torq binaries next-number` takes a build number, and `torq submit` uploads an Android build to Google Play and keeps the upload records.
+`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. Two hidden commands work today: `torq binaries next-number` takes a build number, and `torq submit` uploads an iOS build to TestFlight or an Android build to Google Play and keeps the upload records.
 
 ## Build numbers
 
@@ -164,3 +164,60 @@ What Play can answer:
 If another change commits to the app while Torq uploads, Torq opens one new edit and tries again. `torq binaries next-number --platform android` also reads Play's highest version code when a Play key is stored, so a new number is always above what Play holds.
 
 `torq submit status` asks Play whether it holds the version code and moves an `uploading` record to `ready` when it does, which recovers a record left behind by a machine that died. `torq submit list` shows every record, newest first, or `--json`. For an Expo app `status` and `next-number` find the package name in the Expo config; for another app, in `applicationId` of `android/app/build.gradle`.
+
+## Uploading to TestFlight
+
+`torq submit upload` sends an `.ipa` to TestFlight with App Store Connect's build upload API (`/v1/buildUploads`). It is plain HTTPS, so it needs no Xcode and runs on a Mac or on a Linux runner. It uses the key from `torq credentials import-asc-key`, and the key never goes to your Torq server.
+
+### Set up App Store Connect
+
+1. **Create the app** in App Store Connect (My Apps), with the same bundle id as the build.
+2. **Create an upload key.** In Users and Access, open Integrations and make a team key. Give it the lowest role that can upload builds. Apple's role table lists **Developer** for uploading builds, and **App Manager** is the next role up; the spike (Q7 in `docs/designs/ship.md`) confirms which one the build upload API accepts, and this page names it then. Do not use an Admin key: Torq's setup command is the only one that needs it.
+3. **Import the key:** `torq credentials import-asc-key --key-id ABCDE12345 --issuer-id 11111111-2222-3333-4444-555555555555 --p8 AuthKey_ABCDE12345.p8`.
+4. **Add `ITSAppUsesNonExemptEncryption`** to the app's Info.plist: `<false/>` when the app uses only the encryption the system provides, which is the usual case, and `<true/>` otherwise. For an Expo app, set `ios.infoPlist.ITSAppUsesNonExemptEncryption` to `false` in `app.json`. Without it App Store Connect holds every build at "Missing Compliance" until someone answers by hand, so Torq refuses the upload before it makes a record.
+
+### The commands
+
+```sh
+export TORQ_EXPERIMENTAL_SHIP=1
+torq binaries register Example.ipa          # once per build, in the checkout that made it
+torq submit upload Example.ipa              # uploads, then waits for Apple to process it
+torq submit upload Example.ipa --no-wait    # returns once Apple has the file
+torq submit status --platform ios --build 45
+```
+
+Before it uploads, Torq reads the `.ipa`, checks that its Torq config block names this app, that the server has a registration for the same version, channel and embedded bundle (`--force` skips this and is recorded), that the Info.plist has `ITSAppUsesNonExemptEncryption`, and that the key can see an app with the build's bundle id. A refusal says what to change.
+
+The record goes `uploading` while the file is sent, `processing` once Apple has accepted it, then `ready` or `failed`. Torq asks Apple about the build every 30 seconds, for 30 minutes by default (`--wait-minutes <n>` changes it). `ready` is Apple's `VALID`, and `failed` is `FAILED` or `INVALID`, which exits 1 with the build's state. A wait that runs out is not a failure: the command exits 0, the record stays `processing`, and it prints the `torq submit status` command to run later. `--no-wait` does the same at once.
+
+`torq submit status --platform ios --build 45` asks Apple about the build and moves an open record forward, which also recovers a record left behind by a machine that died. `torq binaries next-number --platform ios` also reads the highest build Apple holds for the app's current version when a key is stored, so a new number is always above it. For an Expo app Torq reads the bundle id and version from the Expo config; for another app, from the Xcode project's settings.
+
+Apple refuses a build number lower than one it already holds for the same version. Run iOS uploads of one version one after another.
+
+### Send builds to testers
+
+TestFlight can hand a processed build to a group of testers without anyone opening App Store Connect. In the app's TestFlight tab, make an internal group and turn on **Automatic distribution** for it. Every build that finishes processing then goes to the group. Torq does not change groups: it only uploads.
+
+### In GitHub Actions
+
+An upload needs no Mac. This job uploads a build made elsewhere and waits for Apple. Keep the keys in `TORQ_STORE_IOS` (see "In CI" above):
+
+```yaml
+jobs:
+  testflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-build
+      - name: Upload to TestFlight
+        env:
+          TORQ_EXPERIMENTAL_SHIP: "1"
+          TORQ_STORE_IOS: ${{ secrets.TORQ_STORE_IOS }}
+          TORQ_TOKEN: ${{ secrets.TORQ_TOKEN }}
+        run: bunx torq submit upload Example.ipa --wait-minutes 30
+```
+
+The job fails when Apple refuses the build, and passes when the wait runs out with the build still processing; the log then holds the `torq submit status` command to run.

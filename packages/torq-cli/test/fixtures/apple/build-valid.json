@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "type": "builds",
+      "id": "build-0045",
+      "attributes": {
+        "version": "45",
+        "uploadedDate": "2026-12-19T09:00:00-08:00",
+        "processingState": "VALID",
+        "expired": false
+      }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/builds" },
+  "meta": { "paging": { "total": 1, "limit": 200 } }
+}

@@ -1,0 +1,8 @@
+{
+  "data": [{ "type": "builds", "id": "build-0009", "attributes": { "version": "9", "processingState": "VALID" } }],
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/builds",
+    "next": "https://api.appstoreconnect.apple.com/v1/builds?cursor=AQ"
+  },
+  "meta": { "paging": { "total": 2, "limit": 1 } }
+}

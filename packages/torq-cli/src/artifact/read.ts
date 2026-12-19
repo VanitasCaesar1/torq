@@ -76,6 +76,17 @@ export async function readArtifact(
   }
 }
 
+/** The `Info.plist` of an `.ipa`, for the facts a store upload needs that `ArtifactInfo` does not keep. */
+export async function readIpaInfoPlist(path: string, limits: ZipLimits = DEFAULT_ZIP_LIMITS): Promise<PlistDict> {
+  const files = await zipFiles(path, 'ipa', limits)
+  try {
+    if (!files.info) throw new CliError(`${path} has no Info.plist, so it is not a build Torq can read`)
+    return parsePlist(files.info)
+  } finally {
+    await files.close()
+  }
+}
+
 function kindOf(path: string): ArtifactKind {
   const extension = /\.(ipa|app|apk|aab)\/*$/i.exec(path)?.[1]?.toLowerCase()
   if (!extension) {

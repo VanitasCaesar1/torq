@@ -1,0 +1,14 @@
+{
+  "data": {
+    "type": "buildUploadFiles",
+    "id": "buf-0001",
+    "attributes": {
+      "fileName": "Example.ipa",
+      "fileSize": 0,
+      "uti": "com.apple.ipa",
+      "assetType": "ASSET",
+      "uploaded": false,
+      "uploadOperations": []
+    }
+  }
+}
