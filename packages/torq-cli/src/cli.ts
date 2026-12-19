@@ -29,9 +29,11 @@ import { runReleases } from './commands/releases'
 import { runRollback } from './commands/rollback'
 import { runRollout } from './commands/rollout'
 import { runSourceMap } from './commands/source-map'
+import { runSubmit } from './commands/submit'
 import { runSymbolicate } from './commands/symbolicate'
 import type { Context } from './context'
 import { realNumberDeps, type NumberDeps } from './ship/numbers'
+import { realSleep } from './ship/stores/play'
 import { printable } from './printable'
 import { createMasker } from './ship/redact'
 import { CliError } from './errors'
@@ -50,6 +52,8 @@ export interface CliDeps {
   wrangler: WranglerRunner
   /** What reads a project's build numbers: Expo's config and `xcodebuild`. */
   numbers: NumberDeps
+  /** Waits between retries of a store's 429 and 5xx answers. */
+  sleep: (ms: number) => Promise<void>
 }
 
 export const realCliDeps: CliDeps = {
@@ -60,6 +64,7 @@ export const realCliDeps: CliDeps = {
   open: openInBrowser,
   wrangler: runWrangler,
   numbers: realNumberDeps,
+  sleep: realSleep,
 }
 
 /** Runs one command. Returns the process exit code. */
@@ -73,6 +78,7 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
     out: (line) => context.out(printable(masker.mask(line), true)),
     err: (line) => context.err(printable(masker.mask(line), true)),
     registerSecret: masker.add,
+    mask: masker.mask,
   }
   try {
     if (argv[0] === '--version' || argv[0] === '-v') {
@@ -145,9 +151,11 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         await runInbox(ctx, parsed)
         break
       case 'binaries':
-        return await runBinaries(ctx, parsed, deps.build, deps.rnBuild, deps.numbers)
+        return await runBinaries(ctx, parsed, deps.build, deps.rnBuild, deps.numbers, deps.sleep)
       case 'credentials':
         return await runCredentials(ctx, parsed)
+      case 'submit':
+        return await runSubmit(ctx, parsed, deps.numbers, deps.sleep)
       case 'announce':
         await runAnnounce(ctx, parsed)
         break

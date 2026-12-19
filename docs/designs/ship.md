@@ -754,7 +754,7 @@ useful without Torq's builders. "Proven" means checked with the owner's real acc
 
 #### PR 4: `torq submit` for Play
 
-1.  **`packages/torq-cli/src/ship/stores/play.ts`** (Create; adapted from eas-cli's Play submit code).
+1.  **`packages/torq-cli/src/ship/stores/play.ts`** (Create; adapted from ShipDeck's `src/core/submit/play.ts` and Google's API docs; eas-cli's Play code is BUSL and is not used).
     *   `highestVersionCode(token, packageName)`: an edit, `bundles.list`, then delete the edit.
     *   `uploadToInternal(token, packageName, aab, release)`: insert an edit, upload the bundle, read the internal
         track, set the release (`completed`, or `draft` after Play's "app not published" refusal) unless the track

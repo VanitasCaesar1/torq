@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": 404,
+    "message": "Package not found: com.example.missing",
+    "errors": [{ "message": "Package not found: com.example.missing", "domain": "global", "reason": "notFound" }],
+    "status": "NOT_FOUND"
+  }
+}

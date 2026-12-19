@@ -959,6 +959,42 @@ export const COMMANDS = {
       },
     },
   },
+  submit: {
+    usage: 'torq submit <upload|status|list>',
+    summary: 'Upload a store build to Google Play and keep a record of it on the server',
+    hidden: true,
+    options: {},
+    positionals: 0,
+    notes: [
+      'The store key stays on this machine (see `torq credentials`). The server records only the state of each upload.',
+    ],
+    subcommands: {
+      upload: {
+        usage: 'torq submit upload <file.aab> [--track internal] [--force] [--json]',
+        summary: 'Upload an Android App Bundle to the internal track of Google Play',
+        notes: [
+          '--track  only internal is allowed: Torq makes no production releases',
+          "--force  upload a build the server has no registration for; the upload's record says so",
+          "Without --force, the server must have a registration for this build's version, channel and embedded bundle (`torq binaries register`).",
+        ],
+        options: { track: { type: 'string' }, force: { type: 'boolean' }, json: { type: 'boolean' } },
+        positionals: 1,
+      },
+      status: {
+        usage: 'torq submit status --platform android --build <n> [--json]',
+        summary: 'Ask the store for a build and update its upload record',
+        notes: ['-p, --platform  android (iOS comes with TestFlight uploads)', '--build          the versionCode'],
+        options: { platform: { type: 'string', short: 'p' }, build: { type: 'string' }, json: { type: 'boolean' } },
+        positionals: 0,
+      },
+      list: {
+        usage: 'torq submit list [--platform ios|android] [--json]',
+        summary: 'List the upload records of this app, newest first',
+        options: { platform: { type: 'string', short: 'p' }, json: { type: 'boolean' } },
+        positionals: 0,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>
 
 export type CommandName = keyof typeof COMMANDS

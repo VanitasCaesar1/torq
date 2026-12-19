@@ -297,6 +297,23 @@ describe('hidden commands', () => {
     })
   })
 
+  test('submit is hidden, and its subcommands parse with it', () => {
+    expect(topLevelHelp()).not.toMatch(/^ {2}submit /m)
+    expect(() => parseCommand(['submit', 'list'])).toThrow('unknown command "submit"')
+    const env = { TORQ_EXPERIMENTAL_SHIP: '1' }
+    expect(parseCommand(['submit', 'upload', 'a.aab', '--track', 'internal', '--force', '--json'], env)).toMatchObject({
+      subcommand: 'upload',
+      positionals: ['a.aab'],
+      values: { track: 'internal', force: true, json: true },
+    })
+    expect(parseCommand(['submit', 'status', '-p', 'android', '--build', '45'], env)).toMatchObject({
+      values: { platform: 'android', build: '45' },
+    })
+    expect(parseCommand(['submit', 'list', '--platform', 'android', '--json'], env)).toMatchObject({
+      values: { platform: 'android', json: true },
+    })
+  })
+
   test('credentials is hidden, and its subcommands parse with it', () => {
     const credentials = ['credentials', 'import-asc-key', '--key-id', 'ABCDE12345', '--issuer-id', 'i', '--p8', 'k.p8']
     expect(topLevelHelp()).not.toMatch(/^ {2}credentials /m)

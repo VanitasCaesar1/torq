@@ -12,6 +12,8 @@ export interface Context {
   stdoutIsTerminal?: boolean
   /** Tells the output masker about a secret value this run read, so nothing Torq prints repeats it. */
   registerSecret?: (value: string) => void
+  /** Replaces every secret this run read in `text` with `***`. For text that goes somewhere other than `out` and `err`. */
+  mask?: (text: string) => string
   /** Everything piped to the command's standard input. Refuses when standard input is a terminal. */
   readStdin: () => Promise<string>
   /** Asks a person at the keyboard for a secret, without showing what they type. Refuses when standard input is a pipe. */

@@ -22,7 +22,8 @@ import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
 import { requireRegisterServer, requireShipServer } from '../health'
-import { projectBuildNumber, realNumberDeps, takeBuildNumber, type NumberDeps } from '../ship/numbers'
+import { playStoreHighest, projectBuildNumber, realNumberDeps, takeBuildNumber, type NumberDeps } from '../ship/numbers'
+import { realSleep } from '../ship/stores/play'
 import { consoleUrl } from './console'
 
 /** With `banner: false` the release id is not in the output, so any value does. */
@@ -466,7 +467,12 @@ async function unregister(ctx: Context, parsed: ParsedCommand): Promise<number> 
 }
 
 /** `torq binaries next-number --platform ios|android [--floor <n>] [--json]`: prints the number it took. */
-async function nextNumber(ctx: Context, parsed: ParsedCommand, numberDeps: NumberDeps): Promise<number> {
+async function nextNumber(
+  ctx: Context,
+  parsed: ParsedCommand,
+  numberDeps: NumberDeps,
+  sleep: (ms: number) => Promise<void>,
+): Promise<number> {
   const platform = platformOption(parsed.values.platform, 'all')
   if (platform !== 'ios' && platform !== 'android') throw new CliError('--platform must be ios or android')
   const given = intOption(parsed.values.floor, 'floor', 0, MAX_BUILD_NUMBER_FLOOR)
@@ -476,8 +482,15 @@ async function nextNumber(ctx: Context, parsed: ParsedCommand, numberDeps: Numbe
   const token = await readCredential(root, ctx)
   await requireShipServer(ctx, url)
   const { framework } = detectFramework(root)
-  const floor = Math.max(given ?? 0, await projectBuildNumber(root, framework, platform, numberDeps))
-  const buildNumber = await takeBuildNumber(new ShipApi(url, token, ctx.fetch), config.appId, platform, floor)
+  const storeHighest = await playStoreHighest(ctx, root, framework, platform, numberDeps, sleep)
+  const floor = Math.max(given ?? 0, await projectBuildNumber(root, framework, platform, numberDeps), storeHighest ?? 0)
+  const buildNumber = await takeBuildNumber(
+    new ShipApi(url, token, ctx.fetch),
+    config.appId,
+    platform,
+    floor,
+    storeHighest,
+  )
   ctx.out(parsed.values.json === true ? JSON.stringify({ buildNumber, floor }) : String(buildNumber))
   return 0
 }
@@ -489,6 +502,7 @@ export async function runBinaries(
   deps: BuildDeps,
   rnDeps: RnBuildDeps = realRnBuildDeps,
   numberDeps: NumberDeps = realNumberDeps,
+  sleep: (ms: number) => Promise<void> = realSleep,
 ): Promise<number> {
   switch (parsed.subcommand) {
     case 'register':
@@ -496,7 +510,7 @@ export async function runBinaries(
     case 'unregister':
       return unregister(ctx, parsed)
     case 'next-number':
-      return nextNumber(ctx, parsed, numberDeps)
+      return nextNumber(ctx, parsed, numberDeps, sleep)
     default:
       throw new CliError('expected a subcommand. Usage: torq binaries <register|unregister>')
   }

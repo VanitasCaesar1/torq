@@ -5,7 +5,7 @@ description: "How your Torq server hands out build numbers and records uploads t
 
 {/* A draft. It is not in content/docs, so the site does not publish it. It moves there with `torq build` and `torq submit` (docs/designs/ship.md). */}
 
-`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. One hidden command, `torq binaries next-number`, takes a build number; nothing uses the upload records yet.
+`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. Two hidden commands work today: `torq binaries next-number` takes a build number, and `torq submit` uploads an Android build to Google Play and keeps the upload records.
 
 ## Build numbers
 
@@ -127,3 +127,40 @@ torq credentials export --ci android | gh secret set TORQ_STORE_ANDROID
 
 Everything Torq prints hides the secret values it read, with `***`. In GitHub Actions it also asks the runner to mask each value, so the job log hides them even in output from other tools.
 
+## Uploading to Play
+
+`torq submit upload` puts an Android App Bundle on the **internal testing** track of Google Play. It is the only track Torq uploads to: it makes no production releases. It uses the Android Publisher API with the service account key from `torq credentials import-play-key`, so it runs on your machine or in CI, and the key never goes to your Torq server.
+
+### Set up the Play Console
+
+1. **Create the app** in the Play Console, with the same package name as the build.
+2. **Make the first upload by hand.** In the Console, open Testing, then Internal testing, and upload one bundle yourself. Play does not accept an upload through its API for an app that has none. Until the app is published, Torq's uploads are drafts: they are on the track, but testers cannot install them.
+3. **Create a service account** in a Google Cloud project, make a JSON key for it, and enable the Google Play Android Developer API in that project.
+4. **Grant it access.** In the Play Console open Users and permissions, invite the service account's email, and give it access to this app with the **Release to testing tracks** permission. Nothing else is needed. Permissions can take a few minutes to apply.
+5. **Import the key:** `torq credentials import-play-key --json-key play-service-account.json`.
+
+### The commands
+
+```sh
+export TORQ_EXPERIMENTAL_SHIP=1
+torq binaries register app-release.aab      # once per build, in the checkout that made it
+torq submit upload app-release.aab
+torq submit list
+torq submit status --platform android --build 45
+```
+
+Before it uploads, Torq reads the bundle, checks that its Torq config block names this app, and checks that the server has a registration for the same version, channel and embedded bundle. `--force` skips that check, says so, and marks the upload record as forced. Then it checks that the key can open an edit for the app. A refusal names the permission to grant.
+
+It then records the upload (`uploading`), uploads the bundle, and records `ready`, or `failed` with Play's message. The message passes through the same masking as everything Torq prints, so it never holds the key or the access token.
+
+What Play can answer:
+
+| Result | Meaning |
+| --- | --- |
+| released | The bundle is on the internal track and testers can install it. |
+| uploaded, not installable until the app is published | Play refused a completed release because the app is not published yet, so Torq set a draft. |
+| uploaded but not released | The internal track already holds a higher version code. Torq never moves the track to a lower one, so it kept the bundle and left the track as it was. |
+
+If another change commits to the app while Torq uploads, Torq opens one new edit and tries again. `torq binaries next-number --platform android` also reads Play's highest version code when a Play key is stored, so a new number is always above what Play holds.
+
+`torq submit status` asks Play whether it holds the version code and moves an `uploading` record to `ready` when it does, which recovers a record left behind by a machine that died. `torq submit list` shows every record, newest first, or `--json`. For an Expo app `status` and `next-number` find the package name in the Expo config; for another app, in `applicationId` of `android/app/build.gradle`.

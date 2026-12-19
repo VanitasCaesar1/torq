@@ -1,0 +1,15 @@
+{
+  "kind": "androidpublisher#bundlesListResponse",
+  "bundles": [
+    {
+      "versionCode": 44,
+      "sha1": "1111111111111111111111111111111111111111",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "versionCode": 40,
+      "sha1": "2222222222222222222222222222222222222222",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}

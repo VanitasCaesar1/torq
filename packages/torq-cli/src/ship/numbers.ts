@@ -5,8 +5,10 @@ import { MAX_BUILD_NUMBER_FLOOR, type Framework, type Platform } from 'torq-prot
 import type { ShipApi } from '../api'
 import { readExpoConfig } from '../bundle/rn/setup'
 import { detectFramework } from '../config'
+import type { Context } from '../context'
 import { CliError } from '../errors'
 import { childEnv } from './env'
+import { connectPlay } from './stores/play'
 
 /** The CLI refuses a number this far above the store's highest build (ship.md, D7). */
 const MAX_JUMP = 1000
@@ -87,20 +89,40 @@ async function nativeAndroid(root: string): Promise<number> {
   return maxOf(found)
 }
 
+/** The Expo config as `expo config` resolves it, else `app.json`'s when Expo cannot be run. Null when neither reads. */
+async function expoConfigOf(root: string, deps: NumberDeps): Promise<Record<string, unknown> | null> {
+  const config = await deps.expoConfig(root)
+  if (config !== null) return config
+  try {
+    const app = JSON.parse((await readIfExists(join(root, 'app.json'))) ?? '{}') as Record<string, unknown>
+    return (app.expo ?? app) as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
 /** `ios.buildNumber` or `android.versionCode`, from `expo config`, else from `app.json` when Expo cannot be run. */
 async function expoNumber(root: string, platform: Platform, deps: NumberDeps): Promise<number> {
-  let config = await deps.expoConfig(root)
-  if (config === null) {
-    try {
-      const app = JSON.parse((await readIfExists(join(root, 'app.json'))) ?? '{}') as Record<string, unknown>
-      config = (app.expo ?? app) as Record<string, unknown>
-    } catch {
-      return 0
-    }
-  }
+  const config = await expoConfigOf(root, deps)
+  if (config === null) return 0
   const section = config[platform]
   if (typeof section !== 'object' || section === null) return 0
   return integer((section as Record<string, unknown>)[platform === 'ios' ? 'buildNumber' : 'versionCode'])
+}
+
+/** The Android package of the project: Expo's `android.package`, else `applicationId` in `android/app/build.gradle`. */
+export async function androidPackage(root: string, framework: Framework, deps: NumberDeps): Promise<string | null> {
+  if (framework === 'react-native' && detectFramework(root).expo) {
+    const section = (await expoConfigOf(root, deps))?.android
+    const name = typeof section === 'object' && section !== null ? (section as Record<string, unknown>).package : null
+    if (typeof name === 'string' && name !== '') return name
+  }
+  for (const file of ['build.gradle', 'build.gradle.kts']) {
+    const text = await readIfExists(join(root, 'android', 'app', file))
+    const match = /\bapplicationId\s*=?\s*["']([^"']+)["']/.exec(text ?? '')
+    if (match?.[1] !== undefined) return match[1]
+  }
+  return null
 }
 
 /**
@@ -144,4 +166,33 @@ export async function takeBuildNumber(
     )
   }
   return buildNumber
+}
+
+/**
+ * The highest `versionCode` Play holds for the project's app, when an Android build is asked for and a Play key is in
+ * the store. Null otherwise, and null with a note on standard error when Play cannot be asked: the floor then rests on
+ * the project and the server, as it does without a key.
+ */
+export async function playStoreHighest(
+  ctx: Pick<Context, 'env' | 'fetch' | 'err' | 'registerSecret'>,
+  root: string,
+  framework: Framework,
+  platform: Platform,
+  deps: NumberDeps,
+  sleep: (ms: number) => Promise<void>,
+): Promise<number | null> {
+  if (platform !== 'android') return null
+  try {
+    const play = await connectPlay({ root, env: ctx.env, fetch: ctx.fetch, registerSecret: ctx.registerSecret }, sleep)
+    if (play === null) return null
+    const packageName = await androidPackage(root, framework, deps)
+    if (packageName === null) {
+      ctx.err("note: Play's highest build was not read: the project's Android package could not be found")
+      return null
+    }
+    return await play.client.highestVersionCode(play.token, packageName)
+  } catch (error) {
+    ctx.err(`note: Play's highest build was not read (${error instanceof Error ? error.message : String(error)})`)
+    return null
+  }
 }
