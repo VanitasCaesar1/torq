@@ -6,6 +6,7 @@ A headless, repeatable end-to-end test of Torq. It needs no phone and no Cloudfl
 bun run --cwd e2e test          # or: bun e2e/run.ts, or: bun run e2e (from the repo root)
 bun e2e/run.ts --only=stability # only the framework-id measurement
 bun e2e/run.ts --only=assets    # only the updates-with-assets scenario
+bun e2e/run.ts --only=move      # only the move-to-Docker scenario
 bun e2e/run.ts --update-results # also rewrite the tracked RESULTS.md
 bun e2e/run.ts --target docker  # against `bun dist/bun.js` instead of the Workers
 ```
@@ -13,6 +14,14 @@ bun e2e/run.ts --target docker  # against `bun dist/bun.js` instead of the Worke
 ## Targets
 
 `--target cloudflare` is the default and is what the rest of this page describes. `--target docker` runs the same checks against the Docker entry, started directly with bun and not in a container: `dist/bun.js` on a free port, with a SQLite file and an objects folder under `docker/` in the work directory, a generated admin token and auth secret, and `TORQ_PUBLIC_URL` set to its own address. The real migrations apply when it starts. One process serves the device and console routes, so the check that compares the two Workers is replaced by one that reads the console's health from `/v1/health` and a device route from the same address. It is stopped with SIGTERM, as `docker stop` does, and killed only if it has not exited after 10 seconds. The Docker entry keeps its rate limits in memory, and every device here reaches it from 127.0.0.1, so each platform's feedback section restarts it (same port and data folder) to start with a clean count. `wrangler dev` enforces the limits as well, in 60-second windows aligned to the wall clock, so on the Workers a feedback section that follows another one in the same minute waits for the next minute. The ramp scenario skips there with a line, because that entry's timer runs on the real clock, which the harness can't move; on the Workers it runs the cron trigger at set times through the router Worker (`/cdn-cgi/local/scheduled`). `--update-results` is refused with `--target docker`: `RESULTS.md` records the Workers' run.
+
+## The move to Docker
+
+`bun e2e/run.ts --only=move` replays `torq move` (`docs/designs/move-to-docker.md`): a live Cloudflare server moves to the Docker entry at the same address. It is not part of the default run, because it starts its own Workers and Docker servers (so it takes no `--target`) and its checks are not in `RESULTS.md`. It needs no NitroUI app: its two apps are folders made by `torq init`, and their releases are synthetic, signed with each folder's release key.
+
+The CLI's own functions run in this process: `runMove` for `prepare`, `sign` and `export`, and `certifyApp` for the first statements. They run against the Workers under `wrangler dev`, with stand-ins for what only Cloudflare does: a wrangler runner that redeploys by restarting `wrangler dev` with `TORQ_MOVING=1` (`restartWithVars` in `lib/server.ts`) and runs `wrangler d1 execute` and `wrangler d1 export` with `--local`, and a bucket read from the local one. `parseServerUrl` accepts only https, and a statement names the address a build was made for, so the CLI and the phones use `https://move.e2e.test`, and `mapFetch` sends it to the Workers, then to the Docker entry once the harness moves it (the DNS change). The Cloudflare API and DNS steps of `cutover`, and `abort`, are covered by the CLI's unit tests with fakes; the harness plays the operator's copy to the host: it copies `torq.db` and the new objects, and starts the Docker entry (`startServer({ target: 'docker', dataDir, token, serverKeySecret, env })`) on them with the `.env` that `prepare` wrote.
+
+What it shows: two signed-answer apps (the second signed by `sign`), a paused ramp and queued events on the Workers; moving mode refuses a launch with 503 (events, bundles and `answer_rejected` untouched), a publish with `moving`, and serves a bundle; the exported data carries every release, the ramp and the `releases` counter (a deleted release leaves it ahead of the largest `seq`); phones get signed answers from Docker with no `answer_rejected`, store K2's statement, and deliver their events; a build made after the move accepts Docker's answers; and the next release on Docker takes the next `seq`. A second case runs a `workers.dev` address and expects the refusal before anything is read or changed.
 
 ## What runs
 
