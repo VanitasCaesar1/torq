@@ -44,7 +44,7 @@
  * Xcode; Android needs JDK 17 and the Android SDK.
  *
  * Without --no-pack it first runs scripts/pack.ts into --packs (default dist/packs).
- * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
+ * Needs bun 1.4 and network access to the npm registry (create-nitro-ui at NITRO_UI_TEMPLATE and its dependencies).
  */
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -55,6 +55,11 @@ import { parseArgs } from 'node:util'
 const REPO = resolve(import.meta.dir, '..')
 /** The Expo bare template of each SDK the plugin supports (react-native.md, "PR 6"). */
 const EXPO_TEMPLATES = { '58': '58.0.38', '59': '59.0.3' } as const
+/**
+ * The create-nitro-ui release the NitroUI app is made from. nitro-ui-torq loads updates through NitroUI's
+ * `OTABundleProvider`, which 0.7.0 is the first release to have, so an older template cannot build it.
+ */
+const NITRO_UI_TEMPLATE = '0.7.0'
 const { values } = parseArgs({
   options: {
     packs: { type: 'string' },
@@ -160,7 +165,9 @@ let server: { url: string; consoleUrl: string; token: string; serverKey: string;
 try {
   // A fresh app. create-nitro-ui wants an alphanumeric name, so scaffold "app" and move it.
   await mkdir(join(WORK, 'scaffold'), { recursive: true })
-  await sh('scaffold create-nitro-ui@0.3.0', ['bunx', 'create-nitro-ui@0.3.0', 'app'], { cwd: join(WORK, 'scaffold') })
+  await sh(`scaffold create-nitro-ui@${NITRO_UI_TEMPLATE}`, ['bunx', `create-nitro-ui@${NITRO_UI_TEMPLATE}`, 'app'], {
+    cwd: join(WORK, 'scaffold'),
+  })
   await rename(join(WORK, 'scaffold/app'), APP)
 
   // Install the tarballs like a user would, `bun add ./file.tgz`.

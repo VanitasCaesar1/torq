@@ -314,7 +314,7 @@ jobs:
         working-directory: ${{ runner.temp }}/app/.torq/docker
         run: docker compose -f compose.yaml -f compose.ci.yaml logs --no-color
   pack-smoke:
-    # Packs torq-cli and nitro-ui-torq, installs the tarballs into a fresh create-nitro-ui@0.3.0 app and runs
+    # Packs torq-cli and nitro-ui-torq, installs the tarballs into a fresh create-nitro-ui@0.7.0 app and runs
     # typecheck, `torq init|doctor|publish --dry-run` against a local wrangler dev server and `nitro-ui prepare`.
     # Nothing is published.
     runs-on: ubuntu-latest
@@ -336,7 +336,7 @@ jobs:
             dist/packs/*.tgz
             ${{ runner.temp }}/torq-pack-smoke/logs
   native:
-    # A Release build of a fresh create-nitro-ui@0.3.0 app with the packed nitro-ui-torq, after the client-setup changes.
+    # A Release build of a fresh create-nitro-ui@0.7.0 app with the packed nitro-ui-torq, after the client-setup changes.
     # React Native has its own jobs below (`rn-smoke`, `rn-ios`, `rn-expo-builds`); this one is NitroUI only.
     # The Swift and Kotlin tests compile only the store and verification files; HybridTorq, TorqBundleProvider, TorqInitializer and
     # TorqScreenshot are compiled only inside an app. 0.2.0 shipped an iOS module that did not compile, and nothing here
