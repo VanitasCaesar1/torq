@@ -144,7 +144,7 @@ export const COMMANDS = {
         usage: 'torq move cutover (--ip <v4> | --ipv6 <v6>) --host-checked [--account-id <id>]',
         summary: 'Point the address at the Docker host, delete the Workers and switch this checkout to Docker',
         notes: [
-          'The point of no return is the detach of the Custom Domains. It asks for a Cloudflare API token with Account, Workers Scripts, Edit, Zone, Zone, Read, and Zone, DNS, Edit.',
+          'The point of no return is the detach of the Custom Domains. It asks for a Cloudflare API token with Account, Workers Scripts, Edit, Zone, Workers Routes, Edit, Zone, Zone, Read, and Zone, DNS, Edit.',
           '--host-checked says `docker compose ps torq` shows healthy on the host.',
         ],
         options: {

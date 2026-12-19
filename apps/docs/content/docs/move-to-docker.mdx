@@ -22,7 +22,7 @@ It works only for a server on your own domain (`torq deploy --domain torq.exampl
 - A host with Docker and the Compose plugin, ports 80 and 443 open, and room for the database and the objects twice over.
 - The checkout that ran `torq deploy`: `.torq/server/`, `.torq/server-key.pub` and the admin token must be there, and the checkout must be on the same version of `torq-cli` as the Workers. Run `torq deploy` first if it is not.
 - An R2 API token with Object Read on the bucket (`torq-bundles` or `<workerName>-bundles`), for its access key id and secret.
-- A Cloudflare API token for cut-over, with Account, Workers Scripts, Edit, Zone, Zone, Read and Zone, DNS, Edit. The DNS permission is needed: the token that `wrangler login` makes cannot read or write DNS records.
+- A Cloudflare API token for cut-over, with Account, Workers Scripts, Edit, Zone, Workers Routes, Edit, Zone, Zone, Read and Zone, DNS, Edit. The DNS permission is needed: the token that `wrangler login` makes cannot read or write DNS records.
 - `wrangler login` on this machine.
 
 Both tokens are typed at a prompt, held in memory and never written to disk or printed. The state is in `.torq/move/`, which holds a copy of your database and K2, and git ignores it. Keep it private.

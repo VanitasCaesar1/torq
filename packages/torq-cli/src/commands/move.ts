@@ -700,7 +700,10 @@ async function runCutover(ctx: Context, parsed: ParsedCommand, deps: MoveDeps): 
 
   if (!resuming) {
     const accountId = await accountIdFor(ctx, parsed, state)
-    const token = await ask(ctx, 'Cloudflare API token (Account Workers Scripts Edit, Zone Read, DNS Edit): ')
+    const token = await ask(
+      ctx,
+      'Cloudflare API token (Account Workers Scripts Edit, Zone Workers Routes Edit, Zone Read, DNS Edit): ',
+    )
     const cloudflare = new CloudflareApi(ctx, token, accountId)
     const hosts = [
       { name: 'server', host: hostOf(state.server) },
@@ -874,7 +877,10 @@ async function runAbort(ctx: Context, parsed: ParsedCommand, deps: MoveDeps): Pr
   }
   if (afterDetach) {
     const accountId = await accountIdFor(ctx, parsed, state)
-    const token = await ask(ctx, 'Cloudflare API token (Account Workers Scripts Edit, Zone Read, DNS Edit): ')
+    const token = await ask(
+      ctx,
+      'Cloudflare API token (Account Workers Scripts Edit, Zone Workers Routes Edit, Zone Read, DNS Edit): ',
+    )
     const cloudflare = new CloudflareApi(ctx, token, accountId)
     const zoneId = state.zoneId ?? (await cloudflare.findZone(hostOf(state.server))).id
     // (1) The DNS records cutover made, by their ids.
