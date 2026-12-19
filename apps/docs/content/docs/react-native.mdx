@@ -235,3 +235,7 @@ iOS counts a launch as an attempt when one of the app's scenes is in the foregro
 Android counts a launch as an attempt when a `ReactActivity` was created before React Native asked for the bundle path, or when one is created later in the same process. A `HeadlessJsTaskService` started by a push has no activity, so its launch never fails or confirms an update, and a call or payment screen that is not a `ReactActivity` does not count either.
 
 `TorqInitProvider`, a content provider in the library's manifest, sees every activity of the process because Android creates providers before `Application.onCreate`. Do not remove it from your merged manifest: without it Torq counts every launch, as NitroUI does, and a push that starts the app can roll back a healthy update.
+
+## Push notifications
+
+Push setup for React Native and Expo apps, with the `notifications` plugin option and `torq notify setup`, is coming. It is not released yet.
