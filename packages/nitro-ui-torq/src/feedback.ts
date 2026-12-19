@@ -67,6 +67,11 @@ export interface FeedbackDeps {
   runningUpdateId?: string | undefined
   /** A multipart boundary, for the tests. */
   boundary?: () => string
+  /**
+   * Resolves when a request may go out: on an update's first run, once its health window has ended, because a memory
+   * kill inside the window, caused by what the server sent, would fail a good update. Defaults to at once.
+   */
+  afterFirstRunWindow?: () => Promise<void>
 }
 
 interface StateRead {
@@ -312,7 +317,10 @@ async function flushOnce(deps: FeedbackDeps): Promise<Map<string, number>> {
     const state = readState(deps.native)
     if (state === null) return sent
     const server = state.config.server.replace(/\/+$/, '')
-    for (const item of readQueue(deps.native)) {
+    const queue = readQueue(deps.native)
+    if (queue.length === 0) return sent
+    await deps.afterFirstRunWindow?.()
+    for (const item of queue) {
       const outcome = await post(deps, server, item)
       if (outcome.kind === 'retry') break
       if (outcome.kind === 'sent') {

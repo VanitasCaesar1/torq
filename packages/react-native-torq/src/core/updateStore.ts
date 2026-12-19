@@ -56,6 +56,12 @@ export interface UpdateStore {
   isStarted(): boolean
   /** The gate `setStarted` was given, or null. */
   getGate(): HealthGate | null
+  /**
+   * Resolves once requests to the server are safe for the health window: at once, unless the provider started on an
+   * update's first run; then when its window ends. If the gate's reload replaces the runtime, it never resolves. Never
+   * rejects.
+   */
+  afterFirstRunWindow(): Promise<void>
 }
 
 export interface UpdateStoreDeps {
@@ -200,6 +206,12 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     }
   }
 
+  function afterFirstRunWindow(): Promise<void> {
+    const started = gate
+    if (started === null || !firstRun) return Promise.resolve()
+    return new Promise<void>((resolve) => started.whenWindowEnds(resolve))
+  }
+
   async function run(): Promise<CheckResult> {
     running = true
     publish()
@@ -207,8 +219,7 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     try {
       // A first run sends nothing until its health window has ended: a memory kill inside the window would fail a
       // good update. If the gate's reload replaces this runtime, the wait never ends and the new runtime checks.
-      const started = gate
-      if (started !== null && firstRun) await new Promise<void>((resolve) => started.whenWindowEnds(resolve))
+      if (gate !== null && firstRun) await afterFirstRunWindow()
       outcome = await deps.runLaunchCheck()
     } catch {
       outcome = { kind: 'failed', detail: 'unexpected' }
@@ -269,5 +280,6 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     },
     isStarted: () => gate !== null,
     getGate: () => gate,
+    afterFirstRunWindow,
   }
 }

@@ -233,6 +233,32 @@ describe('flushFeedback', () => {
     ])
   })
 
+  test('waits for a first run health window before it sends', async () => {
+    const native = feedbackNative()
+    queueTwo(native)
+    const { fetch, calls } = scriptedFetch([OK, { number: 8, replyToken: 'reply-token-8' }])
+    let end = () => {}
+    const window = new Promise<void>((resolve) => (end = resolve))
+    const flushed = flushFeedback(deps(native, fetch, { afterFirstRunWindow: () => window }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(calls.length).toBe(0)
+    end()
+    expect((await flushed).size).toBe(2)
+    expect(calls.length).toBe(2)
+  })
+
+  test('an empty queue does not wait for the window', async () => {
+    const native = feedbackNative()
+    const { fetch, calls } = scriptedFetch([])
+    let asked = 0
+    const sent = await flushFeedback(
+      deps(native, fetch, { afterFirstRunWindow: () => ((asked += 1), new Promise<void>(() => {})) }),
+    )
+    expect(sent.size).toBe(0)
+    expect(asked).toBe(0)
+    expect(calls.length).toBe(0)
+  })
+
   test.each([404, 429, 500, 503])('a %d keeps the report and stops, so the next one is not tried', async (status) => {
     const native = feedbackNative()
     queueTwo(native)
