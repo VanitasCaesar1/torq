@@ -267,7 +267,7 @@ export function openBreakerItem(
   db.query(
     `INSERT INTO items (app_id, number, kind, severity, fingerprint, state, title, detail, first_at, last_at,
        clean_runs, acted_by, acted_at)
-     VALUES (?1, (SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?1), 'push_credential', 'alert', ?2,
+     VALUES (?1, (SELECT COALESCE((SELECT last FROM item_counters WHERE app_id = ?1), 0) + 1), 'push_credential', 'alert', ?2,
        'open', ?3, ?4, ?5, ?5, 0, ?6, ?5)`,
   ).run(appId, fingerprint, title, detail, at, actor)
   const { number } = db.query('SELECT number FROM items WHERE fingerprint = ?').get(fingerprint) as { number: number }

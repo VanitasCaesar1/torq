@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { FEEDBACK_LIMITS } from 'torq-protocol'
 import { sha256Url } from '../src/encoding'
 import { call, freshApp } from './helpers'
+import { ADMIN_TOKEN, consoleCall } from './console-helpers'
 import {
   clearFeedback,
   count,
@@ -155,6 +156,38 @@ describe('POST /v1/feedback', () => {
       .bind(appId, `failure_rate:${appId}`)
       .run()
     expect((await stored(await send(appId))).number).toBe(8)
+  })
+
+  it('never gives a number again after its item is deleted, and a reply to the old number is a 404', async () => {
+    const appId = await app()
+    const first = await stored(await send(appId))
+    const second = await stored(await send(appId))
+    expect(second.number).toBe(2)
+    // What the 180-day prune and "erase this install" do: remove the item holding the highest number.
+    await env.DB.batch([
+      env.DB.prepare(
+        'DELETE FROM feedback_messages WHERE item_id IN (SELECT id FROM items WHERE app_id = ? AND number = 2)',
+      ).bind(appId),
+      env.DB.prepare(
+        'DELETE FROM feedback WHERE item_id IN (SELECT id FROM items WHERE app_id = ? AND number = 2)',
+      ).bind(appId),
+      env.DB.prepare('DELETE FROM items WHERE app_id = ? AND number = 2').bind(appId),
+    ])
+    const third = await stored(await send(appId))
+    expect(third.number).toBe(3)
+    expect(first.number).toBe(1)
+    // The old number reaches no one.
+    const old = await consoleCall(`/v1/dash/items/${appId}/2`, {
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
+    })
+    expect(old.status).toBe(404)
+    const reply = await consoleCall(`/v1/dash/items/${appId}/2/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ body: 'meant for the first reporter' }),
+    })
+    expect(reply.status).toBe(404)
+    expect(await count('SELECT COUNT(*) AS n FROM feedback_messages WHERE author != ?', 'app-user')).toBe(0)
   })
 
   it('cuts the title at the first line and 80 characters', async () => {

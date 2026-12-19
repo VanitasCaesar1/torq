@@ -787,6 +787,8 @@ CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, app_id TEXT NOT NULL, 
 CREATE INDEX items_state ON items (state, last_at);
 CREATE INDEX releases_enabled ON releases (enabled, seq);   -- the checks' live-set read
 CREATE TABLE item_tags (item_id INTEGER NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (item_id, tag));
+-- 0023: the highest number each app has used. Raised by the `items_counter` trigger; never lowered.
+CREATE TABLE item_counters (app_id TEXT PRIMARY KEY, last INTEGER NOT NULL) WITHOUT ROWID;
 
 -- 0006_notifications.sql (PR 16)
 CREATE TABLE alert_targets (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('slack','discord','webhook','email')),
@@ -829,9 +831,13 @@ CREATE INDEX announcements_live ON announcements (app_id, ends_at);
 *   **Projects** are `SELECT DISTINCT app_id FROM releases`. The `releases_target` index starts with `app_id`, so this
     reads one index entry per release. `project_settings` holds a display name and the feedback switch. A missing row
     means no name and feedback off.
-*   **Item numbers** come from `(SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?)` inside the
-    inserting statement. SQLite runs one writer at a time, so two inserts shouldn't get the same number. The `UNIQUE`
-    constraint rejects a duplicate if one occurs, and the insert is retried once.
+*   **Item numbers** come from `item_counters (app_id PRIMARY KEY, last)`: the inserting statement takes
+    `(SELECT COALESCE((SELECT last FROM item_counters WHERE app_id = ?), 0) + 1)`, and the `items_counter` trigger raises
+    `last` to the number of every inserted item. A number is never reused, even after the item holding the highest one
+    is deleted (the retention prune, "erase this install"), so an old `/inbox/<app>/<N>` link or `torq feedback reply N`
+    can't reach someone else's report. SQLite runs one writer at a time, so two inserts shouldn't get the same number.
+    The `UNIQUE` constraint rejects a duplicate if one occurs, and the insert is retried once. Migration `0023` seeds
+    the table from `MAX(number)` per app. The cost is one more row written per item insert.
 *   **Audit rows** are written in the same `batch` as the change they record.
 *   **Audit targets.** A release's audit rows have the release id as `target`. So do the rows about an item that
     belongs to a release. `audit_target` serves both.

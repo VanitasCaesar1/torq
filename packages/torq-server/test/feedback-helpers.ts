@@ -120,6 +120,7 @@ export async function clearFeedback(): Promise<void> {
     env.DB.prepare('DELETE FROM feedback'),
     env.DB.prepare('DELETE FROM feedback_messages'),
     env.DB.prepare("DELETE FROM items WHERE kind = 'feedback'"),
+    env.DB.prepare('DELETE FROM item_counters'),
     env.DB.prepare('DELETE FROM usage'),
     env.DB.prepare(
       "DELETE FROM settings WHERE key IN ('feedback_daily_reports', 'feedback_daily_bytes', 'retention_days', 'last_prune_day')",

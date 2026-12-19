@@ -98,7 +98,7 @@ export async function handleFeedback(env: DeviceEnv, request: Request): Promise<
   const statements = [
     db
       .prepare(
-        `INSERT INTO items (app_id, number, kind, severity, platform, channel, title, first_at, last_at) SELECT ?, (SELECT IFNULL(MAX(number), 0) + 1 FROM items WHERE app_id = ?), 'feedback', 'report', ?, ?, ?, ?, ? WHERE ${ROOM} RETURNING number`,
+        `INSERT INTO items (app_id, number, kind, severity, platform, channel, title, first_at, last_at) SELECT ?, (SELECT IFNULL((SELECT last FROM item_counters WHERE app_id = ?), 0) + 1), 'feedback', 'report', ?, ?, ?, ?, ? WHERE ${ROOM} RETURNING number`,
       )
       .bind(
         report.appId,
@@ -142,7 +142,7 @@ export async function handleFeedback(env: DeviceEnv, request: Request): Promise<
       )
       .bind(day, JSON.stringify({ reports: 1, bytes: size }), hash),
   ]
-  // The number comes from the insert's own subquery, and D1 runs one write at a time, so two reports can't share one.
+  // The number comes from the insert's own subquery, and D1 runs one write at a time, so two reports can't share one. The `item_counters` row only grows, so a number is never reused after its item is deleted.
   const results = await db.batch<{ number: number }>(statements).catch(fail)
   // No row back means a cap is full.
   const number = results[0]?.results[0]?.number
