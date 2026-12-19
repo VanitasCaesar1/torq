@@ -490,7 +490,8 @@ function stagingCommands(): string[] {
   return [
     copy as string,
     "rsync -a .torq/move/data/objects/ user@host:torq/data/objects/ # make the folder first: ssh user@host 'mkdir -p torq/data'",
-    // Provisional: awaits the spike (Open Question 3): whether `docker compose cp` writes into a created, never started container.
+    // `docker compose cp` into a created, never started container writes into its volume: the Engine mounts a stopped
+    // container's volumes for the copy (Open Question 3; from reading Docker's source, not yet run on a Docker host).
     "ssh user@host 'cd torq && docker compose create torq && docker compose cp data/. torq:/data/'",
   ]
 }
@@ -655,8 +656,9 @@ function exportCommands(): string[] {
     "ssh user@host 'cd torq && docker compose stop torq'",
     `ssh user@host 'cd torq && docker compose run --rm --no-deps --entrypoint sh torq -c "rm -f /data/torq.db-wal /data/torq.db-shm"'`,
     'rsync -a --files-from=.torq/move/new-objects.txt .torq/move/data/objects/ user@host:torq/data/objects/ && scp .torq/move/data/torq.db .torq/move/new-objects.txt user@host:torq/data/',
-    // Provisional: awaits the spike (Open Question 3): whether `docker compose cp` writes into a created, never started
-    // container, and takes a tar stream on `-`. Only torq.db and the new objects are copied, not the whole folder again.
+    // `docker compose cp -` reads a tar stream from stdin and writes into the stopped container's volume (Open Question 3;
+    // from reading Docker's source, not yet run on a Docker host). Only torq.db and the new objects are copied, not the
+    // whole folder again.
     `ssh user@host 'cd torq && { echo torq.db; sed "s|^|objects/|" data/new-objects.txt; } | tar -C data -cf - -T - | docker compose cp - torq:/data/ && docker compose start torq'`,
     "ssh user@host 'cd torq && docker compose ps torq'   # must show healthy",
   ]
