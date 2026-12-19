@@ -13,6 +13,7 @@ import com.facebook.proguard.annotations.DoNotStrip
 import dalvik.annotation.optimization.FastNative
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.core.Callback
 import com.margelo.nitro.torq.HybridTorq
 import com.margelo.nitro.core.HybridObject
 
@@ -65,9 +66,11 @@ abstract class HybridTorqSpec: HybridObject() {
     // Static Methods
     fun getState(): String
 
-    fun markHealthy(ranUpdateId: String?, frameworkId: String): Unit
+    fun markHealthy(ranUpdateId: String?, frameworkId: String): Boolean
 
-    fun reportFailure(reason: String): Unit
+    fun reportFailure(reason: String): Boolean
+
+    fun onCounted(callback: Callback<() -> Unit>): Unit
 
     fun rejectUpdate(manifest: String, reason: String): Unit
 
@@ -135,15 +138,22 @@ abstract class HybridTorqSpec: HybridObject() {
     @JvmStatic
     @DoNotStrip
     @Keep
-    private fun markHealthy_cxx(ranUpdateId: String?, frameworkId: String): Unit {
-      HybridTorq.markHealthy(ranUpdateId, frameworkId)
+    private fun markHealthy_cxx(ranUpdateId: String?, frameworkId: String): Boolean {
+      return HybridTorq.markHealthy(ranUpdateId, frameworkId)
     }
 
     @JvmStatic
     @DoNotStrip
     @Keep
-    private fun reportFailure_cxx(reason: String): Unit {
-      HybridTorq.reportFailure(reason)
+    private fun reportFailure_cxx(reason: String): Boolean {
+      return HybridTorq.reportFailure(reason)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun onCounted_cxx(callback: Callback<() -> Unit>): Unit {
+      HybridTorq.onCounted(callback)
     }
 
     @JvmStatic

@@ -144,18 +144,27 @@ public final class HybridTorqSpec_cxx {
     }
   }
 
-  public class func markHealthy(ranUpdateId: String?, frameworkId: String) -> bridge.Result_void {
+  public class func markHealthy(ranUpdateId: String?, frameworkId: String) -> bridge.Result_bool {
     do {
-      try HybridTorq.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId)
-      return bridge.Result_void.withValue()
+      let value = try HybridTorq.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId)
+      return bridge.Result_bool.withValue(value)
     } catch {
-      return bridge.Result_void.withError(error.toCpp())
+      return bridge.Result_bool.withError(error.toCpp())
     }
   }
 
-  public class func reportFailure(reason: String) -> bridge.Result_void {
+  public class func reportFailure(reason: String) -> bridge.Result_bool {
     do {
-      try HybridTorq.reportFailure(reason: reason)
+      let value = try HybridTorq.reportFailure(reason: reason)
+      return bridge.Result_bool.withValue(value)
+    } catch {
+      return bridge.Result_bool.withError(error.toCpp())
+    }
+  }
+
+  public class func onCounted(callback: UnsafeRawPointer) -> bridge.Result_void {
+    do {
+      try HybridTorq.onCounted(callback: callback.load(as: margelo.nitro.torq.swift_bridge.Callback_void.self))
       return bridge.Result_void.withValue()
     } catch {
       return bridge.Result_void.withError(error.toCpp())

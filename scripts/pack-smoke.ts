@@ -6,6 +6,7 @@
  *
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
  *                             [--framework nitro-ui|react-native] [--expo 58|59] [--rn 0.88] [--assets]
+ *                             [--background-push]
  *
  * With `--framework react-native` it installs `react-native-torq` and `torq-cli` into a fresh React Native 0.89 app (the
  * community template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve.
@@ -36,6 +37,13 @@
  * the binary lacks) and a text set in it to the app code, runs `torq publish --platform ios` against the local server,
  * prints the steps to install the build on an iOS Simulator, relaunch it and take a screenshot, and keeps the server
  * running until Ctrl-C. It boots no simulator.
+ *
+ * With `--background-push` (NitroUI, with `--native ios`) the app can be started by a silent push: its `Info.plist` gets
+ * `UIBackgroundModes: [remote-notification]`, and its `AppDelegate` registers with APNs and logs the device token. After
+ * the Release build it registers the build, publishes an update, prints the steps for the device check of the launch rule
+ * (notifications.md, section 8: a push that starts the app without a screen is not an attempt) and keeps the server
+ * running until Ctrl-C. The push itself is `scripts/send-apns.ts`; it needs an APNs key, which the script never reads.
+ * It boots no simulator.
  *
  * With --native it then makes the client-setup changes (the config blocks, the iOS loader or the Android activity, and
  * TorqProvider) and compiles a Release build of the app for that platform. The Swift and Kotlin tests compile only the
@@ -70,6 +78,7 @@ const { values } = parseArgs({
     expo: { type: 'string' },
     rn: { type: 'string' },
     assets: { type: 'boolean' },
+    'background-push': { type: 'boolean' },
   },
 })
 const FRAMEWORK = values.framework
@@ -87,6 +96,10 @@ if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new 
 const ASSETS = values.assets === true
 if (ASSETS && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
   throw new Error('--assets needs --native ios, for a NitroUI app')
+const BACKGROUND_PUSH = values['background-push'] === true
+if (BACKGROUND_PUSH && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
+  throw new Error('--background-push needs --native ios, for a NitroUI app')
+if (BACKGROUND_PUSH && ASSETS) throw new Error('--background-push and --assets cannot be used together')
 /** A font the binary lacks, set in `Display.otf`: a system font with a face nobody mistakes for the system one. */
 const DISPLAY_FONT_SOURCE = '/System/Library/Fonts/Supplemental/Chalkduster.ttf'
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
@@ -825,13 +838,15 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     assert(block, 'torq keys certify printed the Info.plist block')
     await edit(join(APP, 'ios/NitroUI/Info.plist'), (text) => {
       const end = text.lastIndexOf('</dict>')
-      return `${text.slice(0, end)}${block}\n${text.slice(end)}`
+      const withBlock = `${text.slice(0, end)}${block}\n${text.slice(end)}`
+      return BACKGROUND_PUSH ? withBackgroundPush(withBlock) : withBlock
     })
-    await edit(join(APP, 'ios/NitroUI/AppDelegate.swift'), (text) =>
-      text
+    await edit(join(APP, 'ios/NitroUI/AppDelegate.swift'), (text) => {
+      const loader = text
         .replace('import UIKit\n', 'import Torq\nimport UIKit\n')
-        .replace(/( *)registerDevLoader\(\)\n/, '$1registerDevLoader()\n$1registerTorqLoader()\n'),
-    )
+        .replace(/( *)registerDevLoader\(\)\n/, '$1registerDevLoader()\n$1registerTorqLoader()\n')
+      return BACKGROUND_PUSH ? withPushToken(loader) : loader
+    })
     const out = await sh(
       'nitro-ui ios --build-only --release',
       ['bun', 'run', 'nitro-ui', 'ios', '--build-only', '--release'],
@@ -879,6 +894,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     await sh('zip the .ipa', ['zip', '-qry', join(WORK, 'NitroUI.ipa'), 'Payload'], { cwd: ipaDir })
     await registerDryRun('.ipa', join(WORK, 'NitroUI.ipa'), 'ios', doctorId)
     if (ASSETS) await assetsProof(simulator)
+    if (BACKGROUND_PUSH) await backgroundPushProof(simulator)
   } else {
     const lines = certifyOutput.match(/^<meta-data android:name="dev\.torq\.[^\n]*\/>$/gm) ?? []
     assert(lines.length >= 5, 'torq keys certify printed the AndroidManifest.xml entries')
@@ -912,6 +928,88 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     assert(existsSync(aab), 'the release AAB exists')
     await registerDryRun('.aab', aab, 'android', doctorId)
   }
+}
+
+/** The plist with `remote-notification` among its background modes, so a silent push can start the app. */
+function withBackgroundPush(plist: string): string {
+  if (plist.includes('<string>remote-notification</string>')) return plist
+  const modes = /<key>UIBackgroundModes<\/key>\s*<array>/.exec(plist)
+  if (modes) return plist.replace(modes[0], `${modes[0]}\n<string>remote-notification</string>`)
+  const end = plist.lastIndexOf('</dict>')
+  const entry = '<key>UIBackgroundModes</key>\n<array>\n<string>remote-notification</string>\n</array>\n'
+  return `${plist.slice(0, end)}${entry}${plist.slice(end)}`
+}
+
+/** The app delegate asks APNs for a device token at launch and logs it, so the device check has one to send to. */
+function withPushToken(source: string): string {
+  const registered = source.replace(
+    /( *)return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\)/,
+    '$1application.registerForRemoteNotifications()\n$&',
+  )
+  assert(registered !== source, 'the app delegate calls super at launch')
+  const end = registered.lastIndexOf('}')
+  const method = `
+  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    NSLog("torq-smoke: apns token %@", deviceToken.map { String(format: "%02x", $0) }.joined())
+  }
+`
+  return `${registered.slice(0, end)}${method}${registered.slice(end)}`
+}
+
+/**
+ * `--background-push` (notifications.md, section 8, "PR 2"): registers the build, publishes an update that changes the
+ * app's text, prints the steps of the device check and waits for Ctrl-C. The check needs a real push through the APNs
+ * sandbox: `simctl push` alone may never start a terminated app, so it is only a quick smoke. The server stops in
+ * `finally`, as in any run.
+ */
+async function backgroundPushProof(simulator: string): Promise<void> {
+  assert(server, 'the local server is running')
+  const torq = join(APP, 'node_modules/.bin/torq')
+  const env = { TORQ_ADMIN_TOKEN: server.token }
+  // The server learns the build before any device launches it, so the release below is offered to its first launch.
+  await sh('torq binaries register (simulator .app)', [torq, 'binaries', 'register', simulator], { cwd: APP, env })
+  const appFile = join(APP, 'src/App.tsx')
+  const before = await readFile(appFile, 'utf8')
+  const after = before.replace('Edit src/App.tsx to get started.', 'Updated by Torq.')
+  assert(after !== before, 'App.tsx has the starter text')
+  await writeFile(appFile, after)
+  const out = await sh('torq publish --platform ios (background push)', [torq, 'publish', '--platform', 'ios'], {
+    cwd: APP,
+    env,
+  })
+  const release = /Published \w+ release (?:v\d+ \()?([0-9a-f-]{36})/.exec(out)?.[1]
+  assert(release, `publish printed the release id\n${out}`)
+  const bundleId = (
+    await sh('read the bundle id', [
+      '/usr/libexec/PlistBuddy',
+      '-c',
+      'Print :CFBundleIdentifier',
+      join(simulator, 'Info.plist'),
+    ])
+  ).trim()
+  const data = `$(xcrun simctl get_app_container <udid> ${bundleId} data)`
+  console.log(`\nThe local server is ${server.url} (wrangler dev --local). The Release build is ${simulator}.`)
+  console.log(`The update ${release} changes the app's text. Steps, on one iOS Simulator you own (or a phone):`)
+  console.log(`  1. xcrun simctl install <udid> ${simulator}`)
+  console.log(`  2. xcrun simctl launch <udid> ${bundleId}      # embedded bundle; this launch stages the update`)
+  console.log(
+    `     xcrun simctl spawn <udid> log show --last 1m --predicate 'eventMessage CONTAINS "torq-smoke: apns token"'`,
+  )
+  console.log(`     The line has the device token. Then terminate the app: xcrun simctl terminate <udid> ${bundleId}`)
+  console.log(
+    `  3. bun scripts/send-apns.ts --token <the token> --bundle-id ${bundleId} --key <AuthKey.p8> --key-id <id> --team-id <id>`,
+  )
+  console.log('     A real silent push through the APNs sandbox. `xcrun simctl push` alone is a smoke, not the proof.')
+  console.log(`  4. xcrun simctl spawn <udid> log show --last 1m --predicate 'subsystem == "dev.torq"'`)
+  console.log('     Pass: "torq: load counted=false" within 30 s of the push, and no "counted=true".')
+  console.log(`     attempts in ${data}/Library/Application Support/torq/state.json is unchanged.`)
+  console.log(`  5. xcrun simctl launch <udid> ${bundleId}      # a normal launch: "counted=true reason=foreground"`)
+  console.log('     Without the "counted=false" line the check has not run.')
+  console.log('\nServer running. Ctrl-C to stop it.')
+  await new Promise<void>((done) => {
+    process.once('SIGINT', done)
+    process.once('SIGTERM', done)
+  })
 }
 
 /**

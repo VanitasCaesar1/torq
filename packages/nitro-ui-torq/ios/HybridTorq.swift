@@ -7,12 +7,22 @@ final class HybridTorq: HybridTorqSpec {
     MainActor.assumeIsolated { TorqRuntime.store?.stateJson() ?? "{}" }
   }
 
-  static func markHealthy(ranUpdateId: String?, frameworkId: String) throws {
-    MainActor.assumeIsolated { _ = TorqRuntime.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId) }
+  // False in a load that shows no screen, and without a store: JavaScript then leaves the update unconfirmed.
+  static func markHealthy(ranUpdateId: String?, frameworkId: String) throws -> Bool {
+    MainActor.assumeIsolated {
+      TorqRuntime.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId) ?? false
+    }
   }
 
-  static func reportFailure(reason: String) throws {
-    MainActor.assumeIsolated { _ = TorqRuntime.store?.reportFailure(reason: reason) }
+  static func reportFailure(reason: String) throws -> Bool {
+    MainActor.assumeIsolated { TorqRuntime.store?.reportFailure(reason: reason) ?? false }
+  }
+
+  static func onCounted(callback: any Callback<(), Void>) throws {
+    MainActor.assumeIsolated {
+      // The runtime's dispatcher runs it, so this works from any thread.
+      TorqRuntime.counting?.setCallback { callback.callAndForget() }
+    }
   }
 
   static func rejectUpdate(manifest: String, reason: String) throws {

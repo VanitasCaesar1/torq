@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.Promise
+import com.margelo.nitro.core.callSync
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -83,12 +85,16 @@ class HybridTorq : HybridTorqSpec() {
   companion object : HybridTorqSpec.Companion {
     override fun getState(): String = TorqRuntime.store?.stateJson() ?: "{}"
 
-    override fun markHealthy(ranUpdateId: String?, frameworkId: String) {
-      TorqRuntime.store?.markHealthy(ranUpdateId, frameworkId)
-    }
+    // False without a store: JavaScript then leaves the update unconfirmed.
+    override fun markHealthy(ranUpdateId: String?, frameworkId: String): Boolean =
+      TorqRuntime.store?.markHealthy(ranUpdateId, frameworkId) ?: false
 
-    override fun reportFailure(reason: String) {
-      TorqRuntime.store?.reportFailure(reason)
+    override fun reportFailure(reason: String): Boolean = TorqRuntime.store?.reportFailure(reason) ?: false
+
+    // Every Android load is counted (`beginLaunch()` runs only when an Activity starts the runtime), so there is
+    // nothing to wait for. JavaScript calls this on its own thread, so the callback runs here.
+    override fun onCounted(callback: Callback<() -> Unit>) {
+      callback.callSync()
     }
 
     override fun rejectUpdate(manifest: String, reason: String) {

@@ -9,6 +9,8 @@ private final class FakeStore {
   var beginCalls = 0
   var failedIds: [String] = []
   var loaded: String?
+  /// As the real store: an uncounted load (R9) fails nothing and runs the embedded bundle.
+  var counted = true
 
   init(_ updates: [String]) { queue = updates }
 
@@ -21,6 +23,10 @@ private final class FakeStore {
   }
 
   func loadFailed(_ id: String) -> String? {
+    guard counted else {
+      loaded = nil
+      return nil
+    }
     failedIds.append(id)
     queue.removeAll { $0 == id }
     loaded = queue.first
@@ -107,5 +113,30 @@ final class TorqChainTests: XCTestCase {
     let chain = TorqLaunchChain(begin: { "updates/x/main.hbc" }, loaded: { nil }, failed: { _ in XCTFail("unexpected"); return nil })
     _ = chain.resolve()
     XCTAssertNil(chain.failure())
+  }
+
+  func testAFailureInAnUncountedLoadFailsNothingAndRunsTheEmbeddedBundle() {
+    let store = FakeStore(["b", "a"])
+    store.counted = false
+    let chain = store.chain()
+    XCTAssertEqual(chain.resolve(), "updates/b/main.hbc")
+    // The store answers nil, so the launch does not fall back to "a": it runs the embedded bundle.
+    XCTAssertNil(chain.failure())
+    XCTAssertNil(chain.running)
+    XCTAssertNil(store.loaded)
+    XCTAssertEqual(store.failedIds, [])
+    // An error in the embedded bundle never fails an update either.
+    XCTAssertNil(chain.failure())
+    XCTAssertEqual(store.failedIds, [])
+  }
+
+  func testAnUpdateThatFailedUncountedIsStillThereForTheNextLaunch() {
+    let store = FakeStore(["b", "a"])
+    store.counted = false
+    let chain = store.chain()
+    _ = chain.resolve()
+    _ = chain.failure()
+    XCTAssertEqual(chain.resolve(), "updates/b/main.hbc")
+    XCTAssertEqual(store.beginCalls, 2)
   }
 }

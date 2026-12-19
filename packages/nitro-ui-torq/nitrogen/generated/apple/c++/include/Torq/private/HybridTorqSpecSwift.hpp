@@ -59,8 +59,9 @@ namespace margelo::nitro::torq {
     // Methods
     // Static methods
     static swift::String getState();
-    static void markHealthy(const swift::Optional<swift::String>& ranUpdateId, const swift::String& frameworkId);
-    static void reportFailure(const swift::String& reason);
+    static bool markHealthy(const swift::Optional<swift::String>& ranUpdateId, const swift::String& frameworkId);
+    static bool reportFailure(const swift::String& reason);
+    static void onCounted(const Callback<void()>& callback);
     static void rejectUpdate(const swift::String& manifest, const swift::String& reason);
     static void reportEvent(const swift::String& eventJson);
     static void dropEvents(const swift::String& idsJson);

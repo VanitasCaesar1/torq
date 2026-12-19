@@ -257,6 +257,9 @@ final class TorqStore {
   private(set) var failureSaved: String?
   /// Whether this load counts as an attempt (R9). A load that shows no screen is not counted until `countLaunch()`.
   private(set) var counted = true
+  /// An update that threw while it loaded in an uncounted load. It is failed if a screen then shows (`countLaunch()`),
+  /// and forgotten if none does. In memory only.
+  private(set) var uncountedLoadFailure: String?
   private var sweptTemporaryAssets = false
   /// The asset store names a download in this process holds on to: the list's and the shipped files'. In memory only.
   private(set) var fetching: Set<String> = []
@@ -326,6 +329,7 @@ final class TorqStore {
   /// A load that shows no screen passes `counted: false`: it is not an attempt until `countLaunch()`.
   func beginLaunch(counted: Bool = true) -> String? {
     self.counted = counted
+    uncountedLoadFailure = nil
     if unavailable { return nil }
     if state.binaryKey != env.binaryKey {
       try? FileManager.default.removeItem(at: updatesDirectory)
@@ -398,15 +402,27 @@ final class TorqStore {
       state.current = current
       save()
     }
+    // The update threw while it loaded, before this load was counted, and the embedded bundle ran instead. A screen now
+    // shows, so the launch counts and the update fails, as it would have in a counted load. Without this a NitroUI iOS
+    // update that throws at startup would load again at every launch: NitroUI loads before any scene exists.
+    if let id = uncountedLoadFailure {
+      uncountedLoadFailure = nil
+      if let current = state.current, current.id == id, !current.confirmed {
+        markFailed(id, reason: "load_error")
+        save()
+      }
+    }
     return true
   }
 
   /// The load-error fallback: the update that was just loaded threw, before or while its screen mounted. Returns the
   /// file to load next, or nil for the embedded bundle.
-  /// During an uncounted load (R9) it fails nothing: the update stays as it is and this load runs the embedded bundle,
-  /// so `loaded` becomes nil and a later `countLaunch()` counts no attempt for a bundle that did not run.
+  /// During an uncounted load (R9) it fails nothing yet: this load runs the embedded bundle, so `loaded` becomes nil and
+  /// a later `countLaunch()` counts no attempt for a bundle that did not run, but fails the update then (a screen shows).
+  /// A load that never shows a screen fails nothing.
   func loadFailed(_ id: String) -> String? {
     guard counted else {
+      uncountedLoadFailure = id
       loaded = nil
       return nil
     }
