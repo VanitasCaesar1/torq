@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { makeServerKey } from '../../packages/torq-cli/src/keys'
+import { makeServerKey, serverKeyPubOfSecret } from '../../packages/torq-cli/src/keys'
 import {
   COMPATIBILITY_DATE,
   consoleConfig,
@@ -65,6 +65,42 @@ export interface LocalServer {
    * 60-second windows aligned to the wall clock, and has no restart: a section there waits for the next window instead.
    */
   restart?(): Promise<void>
+  /**
+   * Workers only: where the local Workers keep their files. `persist` is the state directory (the local D1 and R2),
+   * `deviceConfig` is `device.jsonc`, and `dir` and `env` are what a wrangler command against the local database runs in
+   * (`wrangler d1 export --local` reads the state from `dir/.wrangler/state`, which is a link to `persist`).
+   */
+  workers?: { dir: string; persist: string; deviceConfig: string; env: Record<string, string> }
+  /**
+   * Workers only: what a redeploy with other variables does locally. It sets (a string) or removes (`null`) variables of
+   * the device Worker, the console Worker or both, and restarts `wrangler dev` on the same port and data.
+   * `rotateServerKey` and `TORQ_MOVING` both go through it.
+   */
+  restartWithVars?(vars: {
+    device?: Record<string, string | null>
+    console?: Record<string, string | null>
+  }): Promise<void>
+}
+
+/**
+ * A `fetch` for a harness that gives the CLI and the phones an `https://` address (`parseServerUrl` accepts only https,
+ * and a statement names the address a build was made for) while the server listens on plain http: a request to one of
+ * `origins` goes to `local()` with the same path and query. `local` is read for each request, so the harness can move the
+ * address from one server to another, as a DNS change does. Anything else goes to `base` unchanged.
+ */
+export function mapFetch(origins: string[], local: () => string, base: typeof fetch = fetch): typeof fetch {
+  const mapped = (input: string | URL | Request): string | null => {
+    const text = input instanceof Request ? input.url : String(input)
+    const origin = origins.find(
+      (entry) => text === entry || text.startsWith(`${entry}/`) || text.startsWith(`${entry}?`),
+    )
+    return origin === undefined ? null : `${local()}${text.slice(origin.length)}`
+  }
+  return ((input: string | URL | Request, init?: RequestInit) => {
+    const to = mapped(input)
+    if (to === null) return base(input as never, init)
+    return base(input instanceof Request ? new Request(to, input) : to, init)
+  }) as typeof fetch
 }
 
 /** Builds torq-server and torq-cli, so the test runs the artifacts that ship. */
@@ -85,6 +121,17 @@ export interface StartOptions {
   port?: number
   /** A SQL file applied to the database after the migrations and before the Workers start. Workers only. */
   seedSql?: string
+  /**
+   * Docker only: the data folder to start on, which already holds `torq.db` and `objects/` (what a move copies to the
+   * host). It is left as it is; without it the server starts on an empty `data/` under the work directory.
+   */
+  dataDir?: string
+  /** Docker only: the admin token to start with, instead of a generated one. A moved server keeps the Workers' token. */
+  token?: string
+  /** Docker only: the server key (slot A) to start with, instead of a generated one: K2, for a moved server. */
+  serverKeySecret?: string
+  /** Docker only: more variables for the process, as a `.env` on the host would give it. `PORT` and `TORQ_DATA` stay the harness's. */
+  env?: Record<string, string>
 }
 
 /** Starts the server of the given target. Nothing is deployed and no container is used. */
@@ -102,21 +149,29 @@ async function startDocker(options: StartOptions): Promise<LocalServer> {
   const dir = join(WORK, 'docker')
   await rm(dir, { recursive: true, force: true })
   await mkdir(dir, { recursive: true })
-  const token = randomBytes(24).toString('hex')
-  const key = await makeServerKey()
+  const token = options.token ?? randomBytes(24).toString('hex')
+  let key: { secret: string; line: string }
+  if (options.serverKeySecret) {
+    const pub = await serverKeyPubOfSecret(options.serverKeySecret)
+    if (!pub) throw new Error('serverKeySecret is not a server key')
+    key = { secret: options.serverKeySecret, line: pub.line }
+  } else {
+    key = await makeServerKey()
+  }
   const port = options.port ?? (await freePort())
   const url = `http://${options.dev ? 'localhost' : '127.0.0.1'}:${port}`
   const logFile = join(LOGS, 'docker-server.log')
   await Bun.write(logFile, '')
   const env = {
     ...process.env,
-    PORT: String(port),
-    TORQ_DATA: join(dir, 'data'),
-    TORQ_ADMIN_TOKEN: token,
     TORQ_AUTH_SECRET: randomBytes(32).toString('base64url'),
+    TORQ_PUBLIC_URL: url,
+    ...options.env,
+    PORT: String(port),
+    TORQ_DATA: options.dataDir ?? join(dir, 'data'),
+    TORQ_ADMIN_TOKEN: token,
     TORQ_SERVER_KEY_A: key.secret,
     TORQ_SERVER_KEY_CURRENT: 'A',
-    TORQ_PUBLIC_URL: url,
     ...(options.dev ? { TORQ_DEV: '1' } : {}),
   } as Record<string, string>
   const spawn = () =>
@@ -306,7 +361,28 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
     token,
     serverKey: key.line,
     serverKeySecret: key.secret,
+    workers: { dir, persist, deviceConfig: join(dir, 'device.jsonc'), env },
     stop: async () => killTree(child.pid),
+    restartWithVars: async (vars) => {
+      for (const [name, config] of [
+        ['device.jsonc', configs['device.jsonc']],
+        ['console.jsonc', configs['console.jsonc']],
+      ] as const) {
+        const changes = vars[name === 'device.jsonc' ? 'device' : 'console']
+        if (changes === undefined) continue
+        const next: Record<string, string> = { ...(config.vars as Record<string, string>) }
+        for (const [key, value] of Object.entries(changes)) {
+          if (value === null) delete next[key]
+          else next[key] = value
+        }
+        ;(config as { vars: Record<string, string> }).vars = next
+        await Bun.write(join(dir, name), JSON.stringify(config))
+      }
+      killTree(child.pid)
+      await sleep(1000)
+      child = spawn()
+      await ready()
+    },
     runCron: async (at) => {
       // The first config's own handler (the router's), with the cron expression the console Worker's trigger has.
       const response = await fetch(`${url}/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*&time=${at.getTime()}`)
@@ -335,18 +411,8 @@ async function startWorkers(options: StartOptions): Promise<LocalServer> {
     },
     rotateServerKey: async () => {
       const next = await makeServerKey()
-      const device = configs['device.jsonc']
-      device.vars = {
-        ...device.vars,
-        TORQ_SERVER_KEY_B: next.secret,
-        TORQ_SERVER_KEY_CURRENT: 'B',
-      } as typeof device.vars
-      await Bun.write(join(dir, 'device.jsonc'), JSON.stringify(device))
-      killTree(child.pid)
-      await sleep(1000)
-      child = spawn()
+      await server.restartWithVars!({ device: { TORQ_SERVER_KEY_B: next.secret, TORQ_SERVER_KEY_CURRENT: 'B' } })
       server.serverKey = next.line
-      await ready()
     },
   }
   try {

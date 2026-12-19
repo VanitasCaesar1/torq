@@ -5,15 +5,17 @@
  *   bun run --cwd e2e test            everything
  *   bun e2e/run.ts --only=stability   only the framework-id measurement
  *   bun e2e/run.ts --only=assets      only the updates-with-assets scenario
+ *   bun e2e/run.ts --only=move        only the move-to-Docker scenario (starts its own Workers and Docker servers)
  *   --update-results                  also rewrite the tracked e2e/RESULTS.md
  *   --target docker                   run against `bun dist/bun.js` (the Docker entry, no container) instead of the Workers
  *
  * Environment: TORQ_E2E_APP (NitroUI app to copy), TORQ_E2E_WORK (scratch directory), CI.
  */
+import { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import {
   experimentDraw,
   generateKeyPair,
@@ -30,14 +32,24 @@ import {
 import { symbolicate, type ComposedMap } from 'torq-protocol/symbolicate'
 import type { Announcement } from '../packages/nitro-ui-torq/src/types'
 import type { CheckResult } from '../packages/nitro-ui-torq/src/updateStore'
-import { readAppJson } from '../packages/torq-cli/src/config'
+import { parseCommand, type ParsedCommand } from '../packages/torq-cli/src/args'
+import { readAppJson, readPublicKeys, readTorqConfig } from '../packages/torq-cli/src/config'
+import type { Context } from '../packages/torq-cli/src/context'
+import { parseEnvFile } from '../packages/torq-cli/src/docker'
+import { deviceConfig } from '../packages/torq-cli/src/wrangler-config'
+import { findServerFiles, type WranglerRunner } from '../packages/torq-cli/src/commands/deploy'
+import { certifyApp } from '../packages/torq-cli/src/commands/keys'
+import { runMove, type MoveDeps } from '../packages/torq-cli/src/commands/move'
+import { movePaths, readState } from '../packages/torq-cli/src/commands/move-files'
+import type { ObjectStore } from '../packages/torq-cli/src/commands/move-objects'
+import { realStartServer } from '../packages/torq-cli/src/commands/move-server'
 import { buildDevices, NativeBridge, type DeviceKind } from './lib/bridge'
 import { CountingProxy } from './lib/counting-proxy'
 import { Device, type Behavior, type DeviceOptions, type Proxy } from './lib/device'
 import { syntheticMapText, type MapPoint } from './lib/maps'
-import { CLI_BIN, LOGS, WORK } from './lib/paths'
+import { CLI_BIN, LOGS, WORK, WRANGLER } from './lib/paths'
 import { initTorq, prepareApp } from './lib/scaffold'
-import { buildPackages, parseTarget, startServer, type LocalServer } from './lib/server'
+import { buildPackages, mapFetch, parseTarget, startServer, type LocalServer } from './lib/server'
 import { measureFrameworkStability } from './lib/stability'
 import {
   allResults,
@@ -3298,6 +3310,717 @@ async function cliExtras(cli: CliWorld, source: string): Promise<void> {
   })
 }
 
+// ---- The move to Docker (move-to-docker.md, PR M3) ------------------------------------------------------------------
+
+/**
+ * The address the apps were built for. `parseServerUrl` accepts only https and a statement names the address, so the CLI
+ * and the phones use this one and `mapFetch` sends it to whichever local server holds the address now: the Workers
+ * first, then the Docker entry after the move, as a DNS change does.
+ */
+const MOVE_ADDRESS = 'https://move.e2e.test'
+const MOVE_CONSOLE = 'https://console.move.e2e.test'
+const MOVE_ACCOUNT = 'a'.repeat(32)
+
+interface MoveApp {
+  appId: string
+  root: string
+  world: SyntheticWorld
+  /** The `minStatementSeq` of its `torq.json`: what a build made before the move has in its native config. */
+  minSeq: number
+}
+
+/**
+ * A live Cloudflare server moves to Docker at the same address. The CLI's own functions (`runMove`: `prepare`, `sign`,
+ * `export`) run in this process against the Workers under `wrangler dev`, with these stand-ins for what only Cloudflare
+ * does: a wrangler runner that redeploys by restarting `wrangler dev` with `TORQ_MOVING` and runs `d1 execute` and
+ * `d1 export` with `--local`, and an R2 bucket read from the local one. The Cloudflare API and DNS steps of `cutover`
+ * are covered by the CLI's unit tests with fakes; here the operator's copy to the host and the DNS change are played by
+ * the harness (copy `torq.db` and the new objects, start the Docker entry on them with the `.env` `prepare` wrote, then
+ * point the address at it). Phones of two apps, one signed through `sign`, must keep getting signed answers.
+ */
+async function moveScenario(): Promise<void> {
+  if (TARGET !== 'cloudflare')
+    throw new Error('--only=move starts its own Workers and Docker servers; run it without --target')
+  const base = join(WORK, 'move')
+  await rm(base, { recursive: true, force: true })
+  await mkdir(base, { recursive: true })
+
+  const workers = await startServer({ target: 'cloudflare' })
+  /** The server the address points at. The harness moves it, as the DNS change does. */
+  const route = { current: workers }
+  const started: LocalServer[] = [workers]
+  const realFetch = globalThis.fetch
+  const routed = mapFetch([MOVE_ADDRESS, MOVE_CONSOLE], () => route.current.url, realFetch)
+  globalThis.fetch = routed
+  try {
+    await moveRefusal(base)
+    await movePath(base, workers, routed, route, started)
+  } finally {
+    globalThis.fetch = realFetch
+    for (const server of started.reverse()) await server.stop()
+  }
+}
+
+/** The second case: a `workers.dev` address is refused before anything is read or changed. */
+async function moveRefusal(base: string): Promise<void> {
+  setCheckPrefix('')
+  section('move to Docker: a workers.dev server is refused')
+  await check('prepare on a workers.dev address stops with the route to Docker, and touches nothing', async () => {
+    const root = join(base, 'workers-dev')
+    await mkdir(root, { recursive: true })
+    await writeFile(join(root, 'app.json'), JSON.stringify({ name: 'move-dev' }))
+    await must(['bun', CLI_BIN, 'init', '--no-pin'], { cwd: root })
+    const path = join(root, 'torq.json')
+    const config = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+    await writeFile(path, JSON.stringify({ ...config, server: 'https://torq.acme-co.workers.dev' }))
+    const calls: string[] = []
+    const ctx: Context = {
+      cwd: root,
+      env: { TORQ_ADMIN_TOKEN: 'unused', CLOUDFLARE_ACCOUNT_ID: MOVE_ACCOUNT },
+      out: () => undefined,
+      err: () => undefined,
+      fetch: (async (input: string | URL | Request) => {
+        calls.push(`fetch ${String(input)}`)
+        throw new Error('no request expected')
+      }) as unknown as typeof fetch,
+      readStdin: async () => '',
+      readSecret: async (prompt) => {
+        calls.push(`prompt ${prompt}`)
+        throw new Error('no prompt expected')
+      },
+    }
+    const refuse: WranglerRunner = async (args) => {
+      calls.push(`wrangler ${args.join(' ')}`)
+      return { code: 1, stdout: '', stderr: 'no wrangler expected' }
+    }
+    const deps: MoveDeps = {
+      run: refuse,
+      server: findServerFiles(),
+      r2: () => {
+        throw new Error('no bucket expected')
+      },
+      startServer: realStartServer,
+      now: () => new Date(),
+      sleep: async () => undefined,
+      resolve: async () => [],
+    }
+    const message = await runMove(ctx, parseCommand(['move', 'prepare'], ctx.env) as ParsedCommand, deps).then(
+      () => '',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    assert(message.includes('workers.dev address'), `the refusal says why: ${message}`)
+    assert(
+      message.includes('fresh Docker deployment') && message.includes('new store builds'),
+      `and the route: ${message}`,
+    )
+    assertEqual(calls, [], 'no request, prompt or wrangler call')
+    assert(!existsSync(join(root, '.torq/move')), 'nothing was written to .torq/move')
+  })
+}
+
+async function movePath(
+  base: string,
+  workers: LocalServer,
+  routed: typeof fetch,
+  route: { current: LocalServer },
+  started: LocalServer[],
+): Promise<void> {
+  setCheckPrefix('')
+  section('move to Docker: two apps, a paused ramp and queued events on the Workers, then the Docker entry')
+  const w = workers.workers
+  if (!w || !workers.sql || !workers.restartWithVars) throw new Error('the Workers target must expose its state')
+  // `wrangler d1 export --local` reads `.wrangler/state` beside its config, and takes no `--persist-to`.
+  await mkdir(join(w.dir, '.wrangler'), { recursive: true })
+  await symlink(w.persist, join(w.dir, '.wrangler/state'))
+
+  const r2 = { id: `AKID${randomBytes(8).toString('hex')}`, secret: randomBytes(24).toString('hex') }
+  const prompts: string[] = []
+  const printed: string[] = []
+
+  // ---- The stand-ins for Cloudflare -------------------------------------------------------------------------------
+  const probes: { beforeExport: () => Promise<void> } = { beforeExport: async () => undefined }
+  const staged = new Map<string, boolean>()
+  const local = (args: string[]) => run([WRANGLER, ...args, '-c', w.deviceConfig], { cwd: w.dir, env: w.env })
+  const runner: WranglerRunner = async (args, { cwd }) => {
+    if (args[0] === 'whoami') return { code: 0, stdout: 'logged in', stderr: '' }
+    if (args[0] === 'deploy') {
+      // `wrangler deploy` of a Worker is a restart of `wrangler dev` with that config's variables, once both are staged.
+      const config = JSON.parse(await readFile(join(cwd, 'wrangler.jsonc'), 'utf8')) as {
+        vars?: { TORQ_MOVING?: string }
+      }
+      staged.set(basename(cwd), config.vars?.TORQ_MOVING === '1')
+      if (staged.has('server') && staged.has('console')) {
+        const vars = (moving: boolean | undefined) => ({ TORQ_MOVING: moving ? '1' : null })
+        await workers.restartWithVars!({ device: vars(staged.get('server')), console: vars(staged.get('console')) })
+        staged.clear()
+      }
+      return { code: 0, stdout: 'Deployed', stderr: '' }
+    }
+    if (args[0] === 'd1' && args[1] === 'execute') {
+      return local(args.flatMap((arg) => (arg === '--remote' ? ['--local', '--persist-to', w.persist] : [arg])))
+    }
+    if (args[0] === 'd1' && args[1] === 'export') {
+      await probes.beforeExport()
+      return local(args.map((arg) => (arg === '--remote' ? '--local' : arg)))
+    }
+    return { code: 1, stdout: '', stderr: `no stand-in for: ${args.join(' ')}` }
+  }
+  // The local bucket has no S3 API: its keys are the bundles the releases name, read through the bundles route, which
+  // moving mode still serves. `stageObjects` then hashes each one against its name, as it does for R2.
+  const store: ObjectStore = {
+    list: async (prefix) =>
+      (await workers.sql!('SELECT DISTINCT bundle_sha256 AS sha FROM releases'))
+        .map((row) => row.sha as string)
+        .filter((key) => key.startsWith(prefix)),
+    get: async (key) => {
+      const response = await fetch(`${workers.url}/v1/bundles/${key}`)
+      return response.ok ? { bytes: new Uint8Array(await response.arrayBuffer()), contentType: null } : null
+    },
+  }
+  const deps: MoveDeps = {
+    run: runner,
+    server: findServerFiles(),
+    r2: () => store,
+    startServer: realStartServer,
+    now: () => new Date(),
+    // The waits are for Cloudflare's propagation; here a restart has finished when the runner returns.
+    sleep: async () => undefined,
+    resolve: async () => [],
+  }
+  const contextFor = (root: string, lines: string[]): Context => ({
+    cwd: root,
+    env: { TORQ_ADMIN_TOKEN: workers.token, CLOUDFLARE_ACCOUNT_ID: MOVE_ACCOUNT },
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+    fetch: routed,
+    readStdin: async () => {
+      throw new Error('no standard input expected')
+    },
+    readSecret: async (prompt) => {
+      prompts.push(prompt)
+      return /secret access key/i.test(prompt) ? r2.secret : r2.id
+    },
+  })
+  /** `torq move <argv>` in a checkout, in this process. Returns what it printed. */
+  const cli = async (root: string, argv: string[]): Promise<string> => {
+    const lines: string[] = []
+    const ctx = contextFor(root, lines)
+    try {
+      await runMove(ctx, parseCommand(['move', ...argv], ctx.env) as ParsedCommand, deps)
+    } finally {
+      printed.push(...lines)
+    }
+    return lines.join('\n')
+  }
+
+  // ---- Two checkouts, each with its own release key, certified for the Workers' key ----------------------------------
+  const makeApp = async (dir: string, name: string): Promise<MoveApp> => {
+    const root = join(base, dir)
+    await mkdir(root, { recursive: true })
+    await writeFile(join(root, 'app.json'), JSON.stringify({ name }))
+    await must(['bun', CLI_BIN, 'init', '--no-pin'], { cwd: root })
+    const path = join(root, 'torq.json')
+    const config = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+    await writeFile(
+      path,
+      `${JSON.stringify({ ...config, server: MOVE_ADDRESS, console: MOVE_CONSOLE, workerName: 'torq-e2e' }, null, 2)}\n`,
+    )
+    await writeFile(join(root, '.torq/server-key.pub'), `${workers.serverKey}\n`)
+    await certifyApp(
+      contextFor(root, []),
+      {
+        wrangler: async () => {
+          throw new Error('no wrangler expected')
+        },
+      },
+      root,
+      await readTorqConfig(root),
+    )
+    const publicKeys = await readPublicKeys(root)
+    // The world publishes to whichever server the address points at, as the CLI would.
+    const live = {
+      get url() {
+        return route.current.url
+      },
+      get consoleUrl() {
+        return route.current.consoleUrl
+      },
+      get token() {
+        return route.current.token
+      },
+      get target() {
+        return route.current.target
+      },
+    } as unknown as LocalServer
+    const world = await SyntheticWorld.create(live, {
+      appId: name,
+      keys: {
+        keyId: (publicKeys[0] as string).split(':')[0] as string,
+        privatePem: await readFile(join(root, '.torq/private-key.pem'), 'utf8'),
+        publicKeys,
+      },
+    })
+    return { appId: name, root, world, minSeq: (await readTorqConfig(root)).minStatementSeq ?? 0 }
+  }
+  const x = await makeApp('x', 'move-x')
+  const y = await makeApp('y', 'move-y')
+  const apps = [x, y]
+  // `torq deploy` wrote the device Worker's config here, and `prepare` and `export` read the database id from it.
+  await mkdir(join(x.root, '.torq/server'), { recursive: true })
+  await writeFile(
+    join(x.root, '.torq/server/wrangler.jsonc'),
+    JSON.stringify(
+      deviceConfig({
+        workerName: 'torq-e2e',
+        databaseName: 'torq-e2e',
+        databaseId: '00000000-0000-0000-0000-000000000000',
+        bucketName: 'torq-e2e-bundles',
+        domain: 'move.e2e.test',
+      }),
+    ),
+  )
+  const paths = movePaths(x.root)
+
+  // ---- Before the move ---------------------------------------------------------------------------------------------
+  const phones = new Map<string, Device>()
+  const keyOf = (app: MoveApp, platform: Platform) => `${app.appId}:${platform}`
+  const phone = (app: MoveApp, platform: Platform, name: string, patch: Partial<DeviceOptions> = {}): Device => {
+    const device = new Device({
+      kind: KIND[platform],
+      platform,
+      server: MOVE_ADDRESS,
+      appId: app.appId,
+      channel: 'production',
+      publicKeys: app.world.publicKeys,
+      frameworkId: app.world.frameworkId(platform),
+      hermesVersion: null,
+      classes: app.world.classes(),
+      images: app.world.images(),
+      name: `move-${app.appId}-${name}-${platform}`,
+      signedAnswers: true,
+      minStatementSeq: app.minSeq,
+      ...patch,
+    })
+    devices.push(device)
+    return device
+  }
+  const stored = (device: Device) =>
+    JSON.parse(readFileSync(join(device.dir, 'state.json'), 'utf8')).statementSeq as number
+  const rejections = (device: Device) => device.state().events.filter((event) => event.type === 'answer_rejected')
+  const hermes = new Map<string, number>()
+
+  await check(
+    'two signed-answer apps run their first release from the Workers, each with an event queued',
+    async () => {
+      for (const platform of PLATFORMS) {
+        for (const app of apps) {
+          const device = phone(app, platform, 'main')
+          // The first launch makes the server record the signed-answer binary; it never offers a release older than that.
+          assertEqual((await device.coldLaunch()).actions, ['none'], `${keyOf(app, platform)} first launch`)
+          const id = await app.world.publish(platform, { message: 'e2e move first' })
+          const release = (await app.world.releases(platform)).find((r) => r.id === id) as Release
+          hermes.set(keyOf(app, platform), hermesVersion(await bundleOf(workers, release)) as number)
+          device.options.hermesVersion = hermes.get(keyOf(app, platform)) as number
+          await device.coldLaunch({ check: false })
+          assertEqual(await device.foreground(), ['update'], `${keyOf(app, platform)} update`)
+          assertEqual((await device.coldLaunch()).ran, id, `${keyOf(app, platform)} runs it`)
+          phones.set(keyOf(app, platform), device)
+          assertEqual(rejections(device).length, 0, `${keyOf(app, platform)} rejected nothing`)
+        }
+      }
+      for (const device of phones.values()) {
+        device.bridge.call('reportEvent', { json: JSON.stringify({ event: 'js_error' }) })
+        assert(
+          device.state().events.some((event) => event.type === 'js_error'),
+          'an event is queued',
+        )
+      }
+    },
+  )
+
+  const ramps = new Map<Platform, { id: string; before: string }>()
+  await check('app X has a ramp on a paused release', async () => {
+    for (const platform of PLATFORMS) {
+      const id = await x.world.publishWithRamp(platform, [10, 50, 100], {
+        dwellMinutes: 60,
+        minSample: 100,
+        message: 'e2e move ramp',
+      })
+      // `prepare` refuses a running ramp (nothing steps it while moving), so its release is paused first.
+      await x.world.rollout(id, 'pause')
+      ramps.set(platform, { id, before: JSON.stringify(await x.world.ramp(platform, id)) })
+    }
+  })
+
+  // ---- prepare and sign --------------------------------------------------------------------------------------------
+  let k2Line = ''
+  await check(
+    'prepare: makes K2, signs app X, names app Y, stages the bundles, changes nothing on the Workers',
+    async () => {
+      const out = await cli(x.root, ['prepare'])
+      assertEqual(prompts, ['R2 access key id (read-only token): ', 'R2 secret access key: '], 'the prompts, in order')
+      const state = await readState(x.root)
+      assertEqual([state?.server, state?.console, state?.movingSince], [MOVE_ADDRESS, MOVE_CONSOLE, null], 'state.json')
+      k2Line = (await readFile(paths.k2Pub, 'utf8')).trim()
+      const env = parseEnvFile(await readFile(paths.dockerEnv, 'utf8'))
+      assertEqual(
+        [
+          env.get('TORQ_CHECKS'),
+          env.get('TORQ_SERVER_KEY_CURRENT'),
+          env.get('TORQ_CONSOLE_URL'),
+          env.get('TORQ_ADMIN_TOKEN'),
+        ],
+        ['0', 'A', MOVE_CONSOLE, workers.token],
+        'the host .env: checks off, K2 in slot A, the console host, the same admin token',
+      )
+      assert(k2Line !== workers.serverKey, 'K2 is not the Workers key')
+      assert(existsSync(paths.statements(x.appId)), 'app X has its statements')
+      assert(!existsSync(paths.statements(y.appId)), 'app Y is signed in its own checkout')
+      assert(out.includes('torq move sign') && out.includes(y.appId), 'prepare tells the operator to sign app Y')
+      const sha = (await workers.sql!('SELECT DISTINCT bundle_sha256 AS sha FROM releases')).map(
+        (row) => row.sha as string,
+      )
+      assertEqual((await readdir(paths.objects)).sort(), sha.sort(), 'every bundle is staged under its hash')
+      const health = (await (await fetch(`${MOVE_ADDRESS}/v1/health`)).json()) as Record<string, unknown>
+      assertEqual(
+        [health.moving, health.target, health.serverKey],
+        [false, 'cloudflare', workers.serverKey],
+        'the Workers',
+      )
+    },
+  )
+
+  await check(
+    'sign: app Y signs offline in its own checkout, for the same K2, and its torq.json is unchanged',
+    async () => {
+      const before = await readFile(join(y.root, 'torq.json'), 'utf8')
+      const out = await cli(y.root, ['sign', paths.signInput, '--out', 'y.statements.json'])
+      assert(out.includes(k2Line.split(':')[0] as string), 'sign prints the key id of K2')
+      assertEqual(await readFile(join(y.root, 'torq.json'), 'utf8'), before, 'torq.json')
+      const file = JSON.parse(await readFile(join(y.root, 'y.statements.json'), 'utf8')) as {
+        appId: string
+        k2: { seq: number }
+        abort: { seq: number }
+      }
+      assertEqual([file.appId, file.abort.seq], [y.appId, file.k2.seq + 1], 'the K2 and abort statements')
+      await mkdir(paths.statementsDir, { recursive: true })
+      await cp(join(y.root, 'y.statements.json'), paths.statements(y.appId))
+    },
+  )
+
+  /** A database file opened on a copy: a WAL file cannot be opened read-only once its `-shm` file is gone. */
+  let copies = 0
+  const inspect = async (path: string): Promise<Database> => {
+    const copy = join(base, `inspect-${(copies += 1)}.db`)
+    await cp(path, copy)
+    return new Database(copy)
+  }
+
+  // What `rsync` and `docker compose cp` do for the staged folder: the host holds the objects before moving mode starts.
+  const hostData = join(base, 'host/data')
+  await mkdir(hostData, { recursive: true })
+  await cp(paths.objects, join(hostData, 'objects'), { recursive: true })
+  const late = new Map<Platform, string>()
+  await check('a release is published after prepare (its bundle is new), and one is made and deleted', async () => {
+    for (const platform of PLATFORMS) late.set(platform, await x.world.publish(platform, { message: 'e2e move late' }))
+    // A release no route can delete: gone, its number stays used, and Docker must not give it out again. It is the
+    // newest, so the counter ends ahead of the largest `seq` that is left.
+    const gone = await y.world.publish(PLATFORMS[0] as Platform, { message: 'e2e move deleted' })
+    await workers.sql!(`DELETE FROM releases WHERE id = '${gone}'`)
+  })
+
+  // ---- export, and what moving mode does to the phones ---------------------------------------------------------------
+  const during: {
+    health?: Record<string, unknown>
+    consoleHealth?: Record<string, unknown>
+    bundle?: number
+    publish?: string
+    launches: { key: string; statuses: number[]; kept: boolean; queued: string[]; eventsKept: boolean }[]
+  } = { launches: [] }
+  probes.beforeExport = async () => {
+    // Moving mode is on and settled: the Workers serve health and bundles, and nothing else.
+    during.health = (await (await fetch(`${workers.url}/v1/health`)).json()) as Record<string, unknown>
+    during.consoleHealth = (await (
+      await fetch(`${workers.url}/v1/health`, { headers: { 'x-torq-worker': 'console' } })
+    ).json()) as Record<string, unknown>
+    const sha = (await workers.sql!('SELECT bundle_sha256 AS sha FROM releases LIMIT 1'))[0]?.sha as string
+    during.bundle = (await fetch(`${workers.url}/v1/bundles/${sha}`)).status
+    during.publish = await x.world.publish(PLATFORMS[0] as Platform, { message: 'e2e move refused' }).then(
+      () => 'published',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    for (const [key, device] of phones) {
+      const before = device.state()
+      const statuses: number[] = []
+      device.proxy = async (url, init, forward) => {
+        const response = await forward(url, init)
+        statuses.push(response.status)
+        return response
+      }
+      await device.foreground()
+      device.proxy = null
+      const after = device.state()
+      during.launches.push({
+        key,
+        statuses,
+        kept:
+          JSON.stringify([after.current, after.previous, after.pending]) ===
+          JSON.stringify([before.current, before.previous, before.pending]),
+        queued: before.events.map((event) => event.id),
+        eventsKept: before.events.every((old) => after.events.some((event) => event.id === old.id)),
+      })
+    }
+  }
+  let exportOut = ''
+  let counter = 0
+  await check(
+    'export: moving mode, D1 exported with wrangler --local, torq.db built, statements imported, verified',
+    async () => {
+      exportOut = await cli(x.root, ['export'])
+      assertEqual(prompts.length, 4, 'export asks for the R2 token again')
+      const state = await readState(x.root)
+      assert(state?.exportedAt && state.movingSince, 'state.json records the export and moving mode')
+      assertEqual(
+        (await readdir(paths.data)).sort(),
+        ['objects', 'torq.db'],
+        'only torq.db and objects/ are left to copy',
+      )
+      const signed = /(\d+) signed launches/.exec(exportOut)?.[1]
+      assertEqual(
+        Number(signed),
+        apps.length * PLATFORMS.length,
+        'one signed launch for each app and platform, verified',
+      )
+      assert(existsSync(paths.dump) && (await readFile(paths.dump, 'utf8')).includes('sqlite_sequence'), 'the dump')
+      const exported = await inspect(paths.db)
+      try {
+        const max = (exported.query('SELECT MAX(seq) AS seq FROM releases').get() as { seq: number }).seq
+        counter = (exported.query("SELECT seq FROM sqlite_sequence WHERE name = 'releases'").get() as { seq: number })
+          .seq
+        assert(counter > max, `torq.db keeps the releases counter (${counter}) ahead of its largest seq (${max})`)
+      } finally {
+        exported.close()
+      }
+    },
+  )
+
+  await check('moving mode: both Workers report it, serve a bundle, and refuse a publish with `moving`', async () => {
+    assertEqual([during.health?.moving, during.health?.target], [true, 'cloudflare'], 'the device Worker')
+    assertEqual(during.consoleHealth?.moving, true, 'the console Worker')
+    assertEqual(during.bundle, 200, 'a bundle download')
+    assert(during.publish?.includes('503') && during.publish.includes('moving'), `a publish: ${during.publish}`)
+  })
+
+  await check(
+    'moving mode: a launch fails safely, so each phone keeps its events and its bundle and rejects nothing',
+    async () => {
+      assertEqual(during.launches.length, phones.size, 'every phone launched')
+      for (const launch of during.launches) {
+        assertEqual(launch.statuses, [503], `${launch.key} the launch is refused`)
+        assert(launch.kept, `${launch.key} keeps its bundles`)
+        assert(launch.queued.length > 0 && launch.eventsKept, `${launch.key} keeps its queued events`)
+      }
+      for (const device of phones.values()) assertEqual(rejections(device).length, 0, 'no answer_rejected is queued')
+    },
+  )
+
+  await check('export: only the object that arrived after prepare is listed for the host', async () => {
+    const fresh = (await readFile(paths.newObjects, 'utf8')).split('\n').filter(Boolean).sort()
+    // Read from the local database: the Workers refuse the admin API while they are moving.
+    const rows = await workers.sql!(
+      `SELECT bundle_sha256 AS sha FROM releases WHERE id IN (${[...late.values()].map((id) => `'${id}'`).join(',')})`,
+    )
+    assertEqual(fresh, rows.map((row) => row.sha as string).sort(), 'new-objects.txt')
+  })
+
+  // ---- The operator copies torq.db and the new objects to the host, and Docker starts on them ----------------------
+  let onDocker: LocalServer | null = null
+  const releaseSeq = async (platform: Platform, id: string) =>
+    ((await x.world.releases(platform)).find((r) => r.id === id) as Release).seq
+  await check(
+    'the Docker entry starts on the exported data with K2 and the same admin token, as the host .env says',
+    async () => {
+      await cp(paths.db, join(hostData, 'torq.db'))
+      for (const name of (await readFile(paths.newObjects, 'utf8')).split('\n').filter(Boolean)) {
+        await mkdir(join(hostData, 'objects'), { recursive: true })
+        await cp(join(paths.objects, name), join(hostData, 'objects', name))
+      }
+      const env = parseEnvFile(await readFile(paths.dockerEnv, 'utf8'))
+      onDocker = await startServer({
+        target: 'docker',
+        dataDir: hostData,
+        token: env.get('TORQ_ADMIN_TOKEN'),
+        serverKeySecret: env.get('TORQ_SERVER_KEY_A'),
+        env: Object.fromEntries(env),
+      })
+      started.push(onDocker)
+      // The DNS change, then `cutover` deletes the Workers: nothing may answer from them from here on.
+      route.current = onDocker
+      await workers.stop()
+      const health = (await (await fetch(`${MOVE_ADDRESS}/v1/health`)).json()) as Record<string, unknown>
+      assertEqual(
+        [health.target, health.moving, health.serverKey],
+        ['docker', false, k2Line],
+        'the address now answers as Docker, with K2',
+      )
+    },
+  )
+  if (onDocker === null) throw new Error('the Docker entry did not start; the rest of the scenario needs it')
+  const moved: LocalServer = onDocker
+
+  const k2Seq = new Map<string, number>()
+  await check("Docker holds each app's K2 statement at the number export imported", async () => {
+    const rows = (
+      await adminJson<{ statements: { appId: string; seq: number; keyId: string }[] }>(
+        moved,
+        '/v1/admin/server-statements',
+      )
+    ).statements
+    for (const app of apps) {
+      const file = JSON.parse(await readFile(paths.statements(app.appId), 'utf8')) as { k2: { seq: number } }
+      const row = rows.find((entry) => entry.appId === app.appId)
+      assertEqual([row?.seq, row?.keyId], [file.k2.seq, k2Line.split(':')[0]], `${app.appId} statement`)
+      k2Seq.set(app.appId, file.k2.seq)
+    }
+  })
+
+  await check(
+    "every phone gets a signed answer from Docker: no answer_rejected, K2's statement stored, queued events accepted",
+    async () => {
+      for (const platform of PLATFORMS) {
+        for (const app of apps) {
+          const device = phones.get(keyOf(app, platform)) as Device
+          const actions = await device.foreground()
+          const expected = app === x ? ['update'] : ['none']
+          assertEqual(actions, expected, `${keyOf(app, platform)} answer`)
+          assertEqual(
+            stored(device),
+            k2Seq.get(app.appId) as number,
+            `${keyOf(app, platform)} stores K2's statement seq`,
+          )
+          assertEqual(rejections(device).length, 0, `${keyOf(app, platform)} queued no answer_rejected`)
+          const queued = during.launches.find((launch) => launch.key === keyOf(app, platform))?.queued ?? []
+          assert(queued.length > 0, `${keyOf(app, platform)} had events queued while moving`)
+          assert(
+            queued.every((id) => !device.state().events.some((event) => event.id === id)),
+            `${keyOf(app, platform)} sent its queued events`,
+          )
+          assert(
+            [...device.accepted.keys()].some((entry) => entry.endsWith('|js_error|')),
+            `${keyOf(app, platform)} had its event accepted`,
+          )
+          if (app === x)
+            assertEqual(
+              device.state().pending?.id,
+              late.get(platform),
+              `${keyOf(app, platform)} stages the late release`,
+            )
+        }
+      }
+    },
+  )
+
+  await check('the server counted the events, and counted no answer_rejected for either app', async () => {
+    for (const platform of PLATFORMS) {
+      for (const app of apps) {
+        const rows = await app.world.insights(platform)
+        assertEqual(
+          rows.filter((row) => row.event === 'answer_rejected').length,
+          0,
+          `${keyOf(app, platform)} answer_rejected rows`,
+        )
+        const events = rows.filter((row) => row.event === 'js_error').reduce((sum, row) => sum + row.count, 0)
+        assertEqual(events, 1, `${keyOf(app, platform)} counted its one queued event`)
+      }
+    }
+  })
+
+  await check('a new release published on Docker has the next seq, and phones update to it', async () => {
+    for (const platform of PLATFORMS) {
+      const id = await x.world.publish(platform, { message: 'e2e move after' })
+      assertEqual(await releaseSeq(platform, id), ++counter, `${platform} release seq continues the counter`)
+      const device = phones.get(keyOf(x, platform)) as Device
+      assertEqual(await device.foreground(), ['update'], `${platform} update`)
+      assertEqual(device.state().pending?.id, id, `${platform} stages it`)
+      assertEqual(rejections(device).length, 0, `${platform} rejects nothing`)
+    }
+  })
+
+  await check("a build made after the move, with K2's seq as its minimum, accepts Docker's answers", async () => {
+    for (const platform of PLATFORMS) {
+      const fresh = phone(x, platform, 'after', {
+        hermesVersion: hermes.get(keyOf(x, platform)) as number,
+        minStatementSeq: k2Seq.get(x.appId) as number,
+      })
+      await fresh.coldLaunch({ check: false })
+      assertEqual(await fresh.foreground(), ['update'], `${platform} update`)
+      assertEqual(rejections(fresh).length, 0, `${platform} rejects nothing`)
+    }
+  })
+
+  await check('the paused ramp arrived as it was, and the owner can resume it', async () => {
+    for (const platform of PLATFORMS) {
+      const { id, before } = ramps.get(platform) as { id: string; before: string }
+      assertEqual(JSON.stringify(await x.world.ramp(platform, id)), before, `${platform} ramp`)
+      assertEqual(
+        ((await x.world.releases(platform)).find((r) => r.id === id) as Release).paused,
+        true,
+        `${platform} paused`,
+      )
+      // Its ramp is active and only its release is paused: unpausing the release is how the owner resumes it.
+      await x.world.rollout(id, 'unpause')
+      assertEqual((await x.world.ramp(platform, id)).state, 'active', `${platform} ramp is still active`)
+      assertEqual(
+        ((await x.world.releases(platform)).find((r) => r.id === id) as Release).paused,
+        false,
+        `${platform} resumed`,
+      )
+    }
+  })
+
+  await check(
+    'no secret was printed or written: the R2 token is nowhere, the admin token is only in the host .env',
+    async () => {
+      const text = printed.join('\n')
+      for (const secret of [r2.id, r2.secret, workers.token]) assert(!text.includes(secret), 'a secret was printed')
+      const files: string[] = []
+      for (const name of await readdir(paths.dir, { recursive: true })) {
+        const path = join(paths.dir, name)
+        if ((await stat(path)).isFile()) files.push(path)
+      }
+      for (const path of files) {
+        const body = Buffer.from(await Bun.file(path).arrayBuffer()).toString('latin1')
+        assert(!body.includes(r2.id) && !body.includes(r2.secret), `the R2 token is in ${path}`)
+        if (path !== paths.dockerEnv) assert(!body.includes(workers.token), `the admin token is in ${path}`)
+      }
+    },
+  )
+
+  await moved.stop()
+  await check(
+    "Docker, started with TORQ_CHECKS=0, wrote no check_runs row, and the releases counter went on from D1's",
+    async () => {
+      const exported = await inspect(paths.db)
+      const after = await inspect(join(hostData, 'torq.db'))
+      try {
+        const checks = (db: Database) => (db.query('SELECT count(*) AS n FROM check_runs').get() as { n: number }).n
+        assertEqual(checks(after), checks(exported), 'check_runs rows')
+        const sequence = (db: Database) =>
+          Object.fromEntries(
+            (db.query('SELECT name, seq FROM sqlite_sequence').all() as { name: string; seq: number }[]).map((r) => [
+              r.name,
+              r.seq,
+            ]),
+          )
+        assertEqual(sequence(after).releases, counter, 'releases counter')
+      } finally {
+        exported.close()
+        after.close()
+      }
+    },
+  )
+}
+
 async function writeResults(stability: string, app: string): Promise<void> {
   const results = allResults()
   const lines = [
@@ -3337,7 +4060,9 @@ async function main(): Promise<void> {
   await mkdir(LOGS, { recursive: true })
   const started = Date.now()
   console.log(`torq e2e. work dir ${WORK}`)
-  const source = await prepareApp()
+  // The move scenario makes its own apps, from `torq init`.
+  const source: Awaited<ReturnType<typeof prepareApp>> =
+    only === 'move' ? { kind: 'none', reason: 'the move scenario makes its own apps' } : await prepareApp()
 
   if (only === 'stability') {
     if (source.kind === 'none') throw new Error(source.reason)
@@ -3351,17 +4076,22 @@ async function main(): Promise<void> {
   await buildPackages()
   await buildDevices(PLATFORMS.map((p) => KIND[p]))
   Device.observer = countFrameLaunch
-  server = await startServer({ target: TARGET })
-  console.log(
-    TARGET === 'docker'
-      ? `local server ${server.url} (bun dist/bun.js, SQLite file and folder)`
-      : `local server ${server.url} (wrangler dev --local, local D1 + R2)`,
-  )
+  // The move scenario starts its own Workers and Docker servers.
+  if (only !== 'move') {
+    server = await startServer({ target: TARGET })
+    console.log(
+      TARGET === 'docker'
+        ? `local server ${server.url} (bun dist/bun.js, SQLite file and folder)`
+        : `local server ${server.url} (wrangler dev --local, local D1 + R2)`,
+    )
+  }
 
   let stability = ''
   try {
     setCheckPrefix('')
-    if (only === 'assets') {
+    if (only === 'move') {
+      await moveScenario()
+    } else if (only === 'assets') {
       for (const platform of PLATFORMS) await assetsScenario(platform)
     } else {
       await serverBasics()
@@ -3392,7 +4122,7 @@ async function main(): Promise<void> {
     for (const device of devices) device.stop()
     for (const bridge of bridges) bridge.stop()
     for (const proxy of proxies) proxy.stop()
-    await server.stop()
+    await server?.stop()
     await sleep(300)
   }
 

@@ -402,6 +402,11 @@ export class CliWorld extends HttpWorld implements World {
 export interface SyntheticOptions {
   framework?: 'react-native'
   appId?: string
+  /**
+   * The release keys of a checkout made by `torq init`: releases are signed with `privatePem`, and a phone trusts
+   * `publicKeys` (`<keyId>:<base64 SPKI>` lines, as `.torq/public-key.txt` holds them). Default: a generated key.
+   */
+  keys?: { keyId: string; privatePem: string; publicKeys: string[] }
 }
 
 /**
@@ -433,6 +438,7 @@ export class SyntheticWorld extends HttpWorld implements World {
   }
 
   static async create(server: LocalServer, options: SyntheticOptions = {}): Promise<SyntheticWorld> {
+    if (options.keys) return new SyntheticWorld(server, options.keys, options.keys.publicKeys, options)
     const keys = await generateKeyPair()
     return new SyntheticWorld(server, keys, [`${keys.keyId}:${keys.publicSpkiBase64}`], options)
   }
