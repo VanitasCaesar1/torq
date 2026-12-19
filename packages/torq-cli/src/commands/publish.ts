@@ -25,6 +25,7 @@ import {
 } from '../assets/collect'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
+import { nitroEnvFile, nitroOtaWarning } from '../bundle/nitro-config'
 import {
   buildRnBundle,
   realRnBuildDeps,
@@ -666,7 +667,15 @@ async function collectFindings(
     } else {
       const { app, nitro: resolved, deps } = nitro as NitroSetup
       result = await buildBundle(
-        { root, app, platform, nitro: resolved, releaseId, sourceMap: options.sourceMap },
+        {
+          root,
+          app,
+          platform,
+          nitro: resolved,
+          releaseId,
+          sourceMap: options.sourceMap,
+          envFile: nitroEnvFile(root, ctx.env),
+        },
         deps,
       )
     }
@@ -1815,6 +1824,8 @@ async function publishRun(
       for (const line of await rnSetupLines(root, rn.expo, built, config, rn.deps)) ctx.out(line)
     } else {
       for (const line of await describePin(root)) ctx.out(line)
+      const otaWarning = nitroOtaWarning(root)
+      if (otaWarning !== null) ctx.out(otaWarning)
     }
     if (rn === null || hasConfig) for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     if (config.signedAnswers === true && !api) {
