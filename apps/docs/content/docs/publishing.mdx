@@ -12,13 +12,23 @@ bunx torq publish
 ## What publish does
 
 1. Reads `torq.json`, `app.json` and your private key (`TORQ_PRIVATE_KEY` or `.torq/private-key.pem`), and refuses a `--channel` that is not lowercase letters, digits and `-` (1 to 64), or a key that is not a PKCS#8 P-256 key, before building anything.
-2. Finds NitroUI from your app and refuses unless `nitro-ui-cli` satisfies `>=0.3.0 <0.4.0`.
+2. Finds NitroUI from your app and refuses unless `nitro-ui-cli` satisfies `>=0.3.0 <0.4.0` or `>=0.7.0`. The second range is for NitroUI 0.7.0, its first release with `OTABundleProvider`, and later ones. See [NitroUI's next release](#nitrouis-next-release).
 3. Runs NitroUI's own `splitStaticFramework` in a child `bun` process, in the directory the native build uses, so the output matches what the native build compiles.
 4. Reads the framework id from the app code and scans for the native classes and bundled images and fonts the app needs.
 5. Compiles the app code to Hermes bytecode with NitroUI's own `hermesc` and flags. The bytecode is the same as without a source map.
 6. Asks the server whether devices have reported that framework id for this app and platform, or a build [registered](#register-a-store-build) for the channel carries it. If neither is true, it stops and names the id. If a registered build that no device has launched yet is on this channel, it also checks that your checkout contains the commit that build was registered from, and refuses an older checkout (see [Old code and a registered build](#old-code-and-a-registered-build)).
 7. Builds a source map for each platform, keeps it in `.torq/maps/` and stores it on your console before the release exists (see [Errors and source maps](/docs/errors)). A map that cannot be stored does not stop the publish unless you pass `--require-source-map`.
 8. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. The server gives the release its label (`v13`, counted per platform and channel, see [Release labels](/docs/how-it-works#release-labels)), and the CLI prints one line per platform: `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`. The id in parentheses is the whole id, for scripts. Against a server older than 0.4 there is no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
+
+## NitroUI's next release
+
+NitroUI's first release with `OTABundleProvider` (the one `nitro-ui-torq` after 0.5 needs) changes its bundler too. On that release `torq publish`, `torq doctor` and `torq binaries register` do three things that 0.3.x does not need:
+
+- **They refuse an app built with NitroUI's own OTA.** When `app.json` has `"ota": { "enabled": true }`, NitroUI compiles the full public surface of React and NitroUI into the framework, and its framework id is not the one Torq's split produces, so an update from Torq could not run on that build. The message says to set `ota.enabled` to false and build the store app again. NitroUI also turns the same build on for `nitro-ui bundle --ota-artifacts-dir`, which Torq cannot see: do not pass it for a build that Torq updates. 0.3.x ignores `ota`, so nothing is refused there.
+- **They bundle with the app's own bundler settings.** The split gets the plugins in `app.json`'s `bundler.plugins` and, when `NITRO_ENV_FILE` is set, that env file, as NitroUI's own build does. Without `NITRO_ENV_FILE` NitroUI reads the `.env` files in the app root by itself. When the store build used `--env-file`, set `NITRO_ENV_FILE` to the same file (relative to the app root, or absolute) when you run Torq, as NitroUI's Xcode build phase does. An app that uses a bundler plugin or an env file would otherwise publish code that differs from its binary's. 0.3.x reads neither, so nothing is passed to it.
+- **`torq doctor` warns about `nitro-ota`.** The package sets NitroUI's provider when the runtime starts, which replaces Torq's, and only one of them can load updates. Remove it to use Torq.
+
+The framework id scan, the Hermes flags and the [framework pin](/docs/framework-pin) are the same as for 0.3.x: they matched NitroUI's source at commit `5f7ab2b`.
 
 ## React Native
 

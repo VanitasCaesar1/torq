@@ -19,7 +19,7 @@ async function pkg(dir: string, name: string, version: string): Promise<string> 
 
 test('version range', () => {
   for (const v of ['0.3.0', '0.3.9']) expect(isSupportedNitroUIVersion(v)).toBe(true)
-  for (const v of ['0.2.1', '0.3.0-beta.1', '0.4.0', '1.3.0', '', 'x']) expect(isSupportedNitroUIVersion(v)).toBe(false)
+  for (const v of ['0.2.1', '0.3.0-beta.1', '0.4.0', '0.6.1', '', 'x']) expect(isSupportedNitroUIVersion(v)).toBe(false)
 })
 
 test('NitroUI resolves cliDir from the app, bundlerDir from cliDir, hermesDir from bundlerDir', async () => {

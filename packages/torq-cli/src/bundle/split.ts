@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CliError } from '../errors'
 import type { IndexMap } from './maps'
+import type { AppPlugins } from './nitro-config'
 import { scanRequirements } from './scan'
 import { childEnv } from '../ship/env'
 
@@ -22,6 +23,10 @@ export interface SplitRequest {
   appRoot: string
   /** `app.json`'s `entry`, relative to the app root. */
   appEntry: string
+  /** The app's bundler plugins, for a NitroUI release whose bundler reads them. Left out for 0.3.x. */
+  appPlugins?: AppPlugins
+  /** The env file the store build used, for a NitroUI release whose bundler reads one. Left out for 0.3.x. */
+  envFile?: string
 }
 
 /** A font the app code imports, as the split wrote it. */
@@ -103,6 +108,8 @@ export const splitInChild: SplitFunction = async (request) => {
       captureMaps: request.captureMaps,
       appRoot: request.appRoot,
       appEntry: request.appEntry,
+      appPlugins: request.appPlugins,
+      envFile: request.envFile,
     }
     const child = Bun.spawn([process.execPath, splitChildPath(), JSON.stringify(input)], {
       cwd: request.cwd,
