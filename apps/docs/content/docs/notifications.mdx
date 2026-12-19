@@ -424,9 +424,7 @@ Per registered install: a device token, a hash of the install secret, the SDK ve
 
 ## In your app
 
-`react-native-torq` carries the app's half. Run `torq notify setup` in your project and it prints the edits your project needs without changing a file.
-
-Notifications in NitroUI apps come with the `nitro-ui-torq` release built on NitroUI 0.7.0. Until then, `torq notify setup` in a NitroUI project says so and stops.
+The device SDKs (`nitro-ui-torq` and `react-native-torq`) carry the app's half. Run `torq notify setup` in your project and it prints the edits your project needs, for its framework, without changing a file.
 
 ### Setting up
 
@@ -438,7 +436,9 @@ Notifications in NitroUI apps come with the `nitro-ui-torq` release built on Nit
 
 `notifications: true` is the same with the defaults. The plugin adds the `aps-environment` entitlement, the AppDelegate forwarding, `torqNotifications=true` in `gradle.properties`, the Android channels (the first is the default), and an `onNewIntent` override in `MainActivity.kt` that calls `setIntent`, so a tap that arrives while React Native starts is not lost. `silent` adds the `remote-notification` background mode, which a silent push needs on iOS. For Android, set `android.googleServicesFile` to your `google-services.json`. Turn the option off, or add `expo-notifications` or `@react-native-firebase/messaging`, and the next `npx expo prebuild` takes these edits out again: the AppDelegate blocks, `torqNotifications=true`, the Android channels and the `MainActivity` override. (It leaves the `aps-environment` entitlement and the background mode, which another library may use.)
 
-**Bare React Native.** Make the edits `torq notify setup` prints: three forwarding calls and one registration call in `AppDelegate.swift`, the Push Notifications capability, `torqNotifications=true` in `android/gradle.properties`, the `onNewIntent` override with `setIntent(intent)` in `MainActivity.kt` (without it, a tap that arrives while React Native starts after Android stopped the app is lost), and the Google services plugin with your `google-services.json`. The library's manifest carries the messaging service. They are in the binary, so a release that adds them goes through the stores, not through `torq publish`. The printed `application(...)` methods are plain methods: React Native's template `AppDelegate` declares none of them, so they take no `override` and no `super` call. If your delegate subclasses one that has them, add both. React Native's template `application(_:didFinishLaunchingWithOptions:)` body is the single expression `true`: once `Torq.registerNotifications()` goes above it, write `return true`, or Swift reports a missing return.
+**NitroUI and bare React Native.** Make the edits `torq notify setup` prints: three forwarding calls and one registration call in `AppDelegate.swift`, the Push Notifications capability, `torqNotifications=true` in `android/gradle.properties`, the Google services plugin with your `google-services.json`, and, in NitroUI, the messaging service entry in the app's manifest (React Native's library manifest carries it). In React Native, also the `onNewIntent` override with `setIntent(intent)` in `MainActivity.kt`: without it, a tap that arrives while React Native starts after Android stopped the app is lost. (NitroUI needs no `MainActivity` edit: Torq's activity initializer takes the tap.) They are in the binary, so a release that adds them goes through the stores, not through `torq publish`. The printed `application(...)` methods are plain methods: `NitroUIAppDelegate` and React Native's template `AppDelegate` declare none of them, so they take no `override` and no `super` call. If your delegate subclasses one that has them, add both. React Native's template `application(_:didFinishLaunchingWithOptions:)` body is the single expression `true`: once `Torq.registerNotifications()` goes above it, write `return true`, or Swift reports a missing return.
+
+**Silent pushes on NitroUI iOS** do not work yet. NitroUI iOS apps get push and the inbox, but a silent (background) push can start the app with no screen, and NitroUI iOS still counts that launch as an attempt, which could fail a healthy update. Torq skips silent pushes to `nitro-ui-torq` below 0.8.0 (`sdk_too_old`), and `nitro-ui-torq` 0.7.0 is below it. Do not turn on the Remote notifications background mode in a NitroUI app for now: `torq notify setup` does not suggest it.
 
 Without `torqNotifications=true`, the Android build has no Firebase code at all, and the dex files hold nothing of it.
 
@@ -461,7 +461,7 @@ The option must match the build. If it does not, Torq reports `push_conflict` in
 ### What the app calls
 
 ```ts
-import { Torq, TorqInbox, useTorqInbox } from 'react-native-torq'
+import { Torq, TorqInbox, useTorqInbox } from 'nitro-ui-torq' // or 'react-native-torq'
 
 await Torq.notifications.requestPermission()   // asks the person, registers, and keeps registering on every launch
 await Torq.notifications.identify(user.id, { getUserToken: () => api.torqToken() })

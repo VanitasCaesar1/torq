@@ -84,4 +84,32 @@ export declare class Torq extends HybridObject {
   static getSentFeedback(): string
   /** Stores what the app learned about a sent report: its state, how many team replies the user has seen, and when. */
   static recordFeedbackReplies(replyToken: string, state: string, seen: number, checkedAt: number): void
+  /** `granted`, `denied`, `provisional` or `undetermined`. Android has no provisional state. */
+  static notificationPermission(): string
+  /**
+   * Asks the system once (iOS `requestAuthorization`, Android 13 `POST_NOTIFICATIONS`), remembers that the app opted in
+   * and registers for remote notifications, then resolves the permission as `notificationPermission` answers it.
+   * `provisional` asks for quiet delivery with no prompt (iOS).
+   */
+  static requestNotificationPermission(provisional: boolean): Promise<string>
+  /**
+   * Registers for push and resolves a `PushToken` as JSON, `{ provider, kind, token, apnsEnvironment? }` (`kind` is `token`
+   * or `fid`), or `''` when Firebase is not in the build (Android). Remembers that the app opted in. Rejects when the
+   * system refuses.
+   */
+  static registerForPush(): Promise<string>
+  /** Called with a new `PushToken` as JSON when the provider hands out a different one. Returns the remover. */
+  static addOnPushTokenListener(callback: (json: string) => void): () => void
+  /** Stores the notification server's install secret in `state.json`. `getState()` returns it as `installSecret`. */
+  static setInstallSecret(secret: string): void
+  /** A new install id with no secret, for the recovery of `401 install_secret`. Returns the new id. */
+  static resetInstallId(): string
+  /**
+   * Called with a `PushMessage` as JSON, `{ messageId, title, body, url, data, silent }`, while the app is open. Events
+   * that arrive before a listener is added wait for the next one. The listener is dropped when the JavaScript runtime
+   * reloads.
+   */
+  static addOnPushReceivedListener(callback: (json: string) => void): () => void
+  /** The same shape for a tap on a Torq push. Taps before a listener is added are queued and delivered to it. */
+  static addOnPushOpenedListener(callback: (json: string) => void): () => void
 }

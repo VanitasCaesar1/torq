@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { MIN_SILENT_NITRO_IOS } from 'torq-server/src/notifications/payload'
 import { commandHelp, parseCommand } from '../src/args'
 import { realCliDeps, runCli } from '../src/cli'
 import { writeTorqConfig } from '../src/config'
@@ -75,25 +76,34 @@ describe('torq notify', () => {
       return { code, out: lines.join('\n') }
     }
 
-    test('a NitroUI app is told notifications come with the nitro-ui-torq release for NitroUI 0.7.0', async () => {
-      const dir = await app({ dependencies: { 'nitro-ui-torq': '*' } })
-      const { ctx, lines } = makeContext(dir)
-      const errors: string[] = []
-      const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => void errors.push(args.join(' ')))
-      try {
-        expect(await runCli(['notify', 'setup'], ctx, realCliDeps)).not.toBe(0)
-      } finally {
-        spy.mockRestore()
-      }
-      expect(lines.join('\n')).not.toContain('AppDelegate')
-      expect(errors.join('\n')).toContain('NitroUI 0.7.0')
+    test('a NitroUI app gets the app delegate, the service, the channels and the Firebase plugin', async () => {
+      const result = await setup(await app({ dependencies: { 'nitro-ui-torq': '*' } }))
+      expect(result.code).toBe(0)
+      expect(result.out).toContain('NitroUI app')
+      expect(result.out).toContain('registerTorqNotifications()')
+      expect(result.out).toContain('torqNotifications=true')
+      expect(result.out).toContain('com.margelo.nitro.torq.TorqMessagingService')
+      expect(result.out).toContain('dev.torq.notify.channels')
+      // NitroUI's Gradle files are Kotlin scripts, and its activity initializer takes the tap: no MainActivity edit.
+      expect(result.out).toContain('android/build.gradle.kts')
+      expect(result.out).toContain('id("com.google.gms.google-services")')
+      expect(result.out).not.toContain('MainActivity')
+      expect(result.out).not.toContain('apply plugin')
     })
 
-    test('says the edits need a new binary', async () => {
+    test('says the edits need a new binary, and that NitroUI iOS gets no silent pushes yet', async () => {
+      const nitro = await setup(await app({ dependencies: { 'nitro-ui-torq': '*' } }))
+      expect(nitro.out).toContain('ship a new binary (a store build)')
+      expect(nitro.out).toContain('`torq publish` does not carry them')
+      expect(nitro.out).not.toContain('then run `torq publish` as usual')
+      expect(nitro.out).toContain(`Do not turn on Background Modes > Remote notifications for a NitroUI app yet`)
+      expect(nitro.out).toContain(`nitro-ui-torq below ${MIN_SILENT_NITRO_IOS}`)
+      expect(nitro.out).not.toContain('To send silent pushes also turn on')
       const bare = await setup(await app({ dependencies: { 'react-native': '0.89.0' } }))
       expect(bare.out).toContain('ship a new binary (a store build)')
       expect(bare.out).toContain('`torq publish` does not carry them')
       expect(bare.out).not.toContain('nitro-ui-torq')
+      expect(bare.out).toContain('To send silent pushes also turn on Background Modes')
     })
 
     test('a bare React Native app gets the loader calls and no service entry (its library manifest has it)', async () => {
@@ -112,7 +122,7 @@ describe('torq notify', () => {
     })
 
     test('needs no server and no token', async () => {
-      const dir = await app({ dependencies: { 'react-native': '0.89.0' } })
+      const dir = await app({ dependencies: { 'nitro-ui-torq': '*' } })
       const { ctx } = makeContext(dir)
       ctx.fetch = (() => Promise.reject(new Error('no request expected'))) as unknown as typeof fetch
       expect(await runCli(['notify', 'setup'], ctx, realCliDeps)).toBe(0)

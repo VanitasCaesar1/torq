@@ -731,7 +731,7 @@ for an unknown app answer `404 app`.
 *   **Android delivery.** Visible pushes are notification messages, which the Firebase SDK in the app's process (or
     Google Play services) shows while the app is in the background or was swiped away; an app the user force-stopped
     receives nothing until it is opened again. A tap opens the launcher activity with `torq_m` and `torq_u` in the
-    intent extras. NitroUI reads them in `TorqActivity.onCreate` and `onNewIntent`; React Native reads the current
+    intent extras. NitroUI reads them in `TorqInitializer.onCreate` (NitroUI's activity initializer) and an `onNewIntent` listener; React Native reads the current
     activity's intent, listens to `onNewIntent` and reads the intent again when the host resumes. When Android restarts
     a stopped process, React Native drops the new tap while its context starts, so the app's `MainActivity` overrides
     `onNewIntent` to call `setIntent` (the Expo plugin writes it, `torq notify setup` prints it for a bare app). A tap
@@ -740,7 +740,7 @@ for an unknown app answer `404 app`.
     reach `onMessageReceived`, which records them and never shows anything. While the app is in the foreground, a
     visible push also reaches `onMessageReceived` and goes to `onMessage` in JavaScript, deduplicated by the ring.
 *   **Android permission and channels.** Android 13 and later need `POST_NOTIFICATIONS` (firebase-messaging already
-    declares it). NitroUI asks through a launcher that `TorqActivity.onCreate` registers; React Native through
+    declares it). NitroUI asks through a launcher that `TorqInitializer.onCreate` registers; React Native through
     `PermissionAwareActivity`. The configured channels (`dev.torq.notify.channels`, default `default`) are created at
     process start, and in `torq` mode the manifest sets
     `com.google.firebase.messaging.default_notification_channel_id` to the first one.
@@ -1212,7 +1212,7 @@ NitroUI's OTA provider release (0.7.0), which NitroUI's maintainers have not pub
 the shared core and `react-native-torq` release first: `torq notify setup` in a NitroUI project says notifications come
 with the `nitro-ui-torq` release built on NitroUI 0.7.0, and the docs say the same. The shared core's notification files
 are still copied into `nitro-ui-torq` (`bun run sync-core`), unused. `nitro-ui-torq`'s wiring, its `torq notify setup`
-edits and the NitroUI push smoke build follow on top of PR 2 once NitroUI 0.7.0 is on npm.
+edits and the NitroUI push smoke build follow on top of PR 2 once NitroUI 0.7.0 is on npm (#277).
 
 ### PR 0: The design (`docs/notifications`)
 
@@ -1645,15 +1645,19 @@ In React Native's `external` mode the JavaScript does not call `registerForPush`
 Native hooks this PR adds, as section 7 describes: iOS `TorqNotifications.install()` (delegate chaining, foreign
 pushes forwarded, the token and background-fetch callbacks, registration on every launch, `apnsEnvironment` from the
 provisioning profile); Android `TorqNotifications.handle` and `newToken` for apps with their own messaging service, the
-`push_conflict` check, channels at process start, the permission launcher in `TorqActivity` and through
+`push_conflict` check, channels at process start, the permission launcher in `TorqInitializer` (NitroUI) and through
 `PermissionAwareActivity`, and taps read from intent extras.
 
 *   `packages/torq-native-core` (Create, then copied by `sync-core`):
-    *   `ios/TorqNotifications.swift`, `ios/TorqPushPayload.swift` → `packages/react-native-torq/ios/loader/core/`.
-        Not yet into `packages/nitro-ui-torq/ios/`: NitroUI compiles Swift with C++ interop, which imports
-        `UNNotificationPresentationOptions` and `PropertyListSerialization.ReadOptions` as `Int`, so the file does not
-        compile there and its `willPresent` would not match the delegate requirement. NitroUI's notifications PR adds the
-        copy back with code that compiles in both modes.
+    *   `ios/TorqNotifications.swift`, `ios/TorqPushPayload.swift` → `packages/nitro-ui-torq/ios/` and
+        `packages/react-native-torq/ios/loader/core/`. NitroUI compiles Swift with C++ interop, where the SDK imports
+        `UNNotificationPresentationOptions` and `PropertyListSerialization.ReadOptions` as `Int` (#308 took the files out
+        of nitro-ui-torq for that), so the file compiles in both modes: it reads the provisioning profile with
+        `PropertyListDecoder`, and its `willPresent` is an `@objc(userNotificationCenter:willPresentNotification:withCompletionHandler:)`
+        method that takes the options as a `UInt`. It lives in a base class (`TorqNotificationsBase`) that does not
+        declare the protocol, because Swift refuses such a method in the class that does. The system finds it by
+        selector at run time, and the delegate chained before Torq's is called by the same selector. The selector is the SDK's (`willPresentNotification`, not the Swift
+        label `willPresent`), and a test compares it with the protocol's.
     *   `android/TorqNotifications.kt` (permission, taps, the `PushToken` registry), `android/TorqPushPayload.kt` (pure
         parsing and the ring of the last 200 message ids) → each SDK's `src/main` Kotlin folder. Neither references a
         Firebase class.
@@ -1675,7 +1679,7 @@ provisioning profile); Android `TorqNotifications.handle` and `newToken` for app
 *   NitroUI, in `packages/nitro-ui-torq/` (Modify): `src/Torq.nitro.ts` (the methods above; `bun run specs`),
     `ios/HybridTorq.swift`, `android/src/main/java/com/margelo/nitro/torq/HybridTorq.kt`, `src/index.ts`
     (`Torq.notifications`, hooks), `android/nitro-ui.gradle` (adds the source folder, the `-keep` rule and
-    `firebase-messaging` when `torqNotifications=true`), `android/.../TorqActivity.kt` (permission launcher, tap
+    `firebase-messaging` when `torqNotifications=true`), `android/.../TorqInitializer.kt` (permission launcher, tap
     extras). (Create): `src/TorqInbox.tsx`, `src/socket.ts` (the `nitro-networking` adapter),
     `android/src/notifications/proguard-rules.pro`.
 *   React Native, in `packages/react-native-torq/` (Modify): `src/specs/Torq.nitro.ts`, `ios/HybridTorq.swift`,

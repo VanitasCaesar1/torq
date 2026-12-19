@@ -62,6 +62,7 @@ test('the notification blocks name what the SDKs ship', async () => {
   const {
     NOTIFICATIONS_GRADLE_PROPERTY,
     googleServicesGradle,
+    googleServicesKotlin,
     messagingServiceBlock,
     nitroNotificationsAppDelegate,
     notificationChannelBlock,
@@ -77,6 +78,9 @@ test('the notification blocks name what the SDKs ship', async () => {
   expect(notificationChannelBlock()).toContain('android:value="default"')
   expect(googleServicesGradle().app).toBe('apply plugin: "com.google.gms.google-services"')
   expect(googleServicesGradle().root).toContain('com.google.gms:google-services:4.6.0')
+  // NitroUI's Gradle files are Kotlin scripts: one line for the root `plugins { }` and one for the app's.
+  expect(googleServicesKotlin().root).toBe('id("com.google.gms.google-services") version "4.6.0" apply false')
+  expect(googleServicesKotlin().app).toBe('id("com.google.gms.google-services")')
   // NitroUI's calls are free functions of the `Torq` module; React Native's are on its loader's `Torq` type.
   const nitro = nitroNotificationsAppDelegate()
   expect(nitro).toContain('import Torq\n')

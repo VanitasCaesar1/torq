@@ -273,6 +273,89 @@ namespace margelo::nitro::torq {
     }
   }
 
+  swift::String HybridTorqSpecSwift::notificationPermission() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::notificationPermission(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  Promise<swift::String> HybridTorqSpecSwift::requestNotificationPermission(bool provisional) {
+    auto __result = withCxxResult<Promise<swift::String>>([&](void* __outResult) {
+      return ::Torq::HybridTorqSpec_cxx::requestNotificationPermission(provisional, __outResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  Promise<swift::String> HybridTorqSpecSwift::registerForPush() {
+    auto __result = withCxxResult<Promise<swift::String>>([&](void* __outResult) {
+      return ::Torq::HybridTorqSpec_cxx::registerForPush(__outResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  Callback<void()> HybridTorqSpecSwift::addOnPushTokenListener(const Callback<void(const swift::String&)>& callback) {
+    auto __result = ([&](const void* callback) {
+      return withCxxResult<Callback<void()>>([&](void* __outResult) {
+        return ::Torq::HybridTorqSpec_cxx::addOnPushTokenListener(callback, __outResult);
+      });
+    })(std::addressof(callback));
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  void HybridTorqSpecSwift::setInstallSecret(const swift::String& secret) {
+    auto __result = ::Torq::HybridTorqSpec_cxx::setInstallSecret(secret);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+  }
+
+  swift::String HybridTorqSpecSwift::resetInstallId() {
+    auto __result = receiveSwiftResult<swift::String>([&](const void* __onResult) {
+      return ::Torq::HybridTorqSpec_cxx::resetInstallId(__onResult);
+    });
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  Callback<void()> HybridTorqSpecSwift::addOnPushReceivedListener(const Callback<void(const swift::String&)>& callback) {
+    auto __result = ([&](const void* callback) {
+      return withCxxResult<Callback<void()>>([&](void* __outResult) {
+        return ::Torq::HybridTorqSpec_cxx::addOnPushReceivedListener(callback, __outResult);
+      });
+    })(std::addressof(callback));
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  Callback<void()> HybridTorqSpecSwift::addOnPushOpenedListener(const Callback<void(const swift::String&)>& callback) {
+    auto __result = ([&](const void* callback) {
+      return withCxxResult<Callback<void()>>([&](void* __outResult) {
+        return ::Torq::HybridTorqSpec_cxx::addOnPushOpenedListener(callback, __outResult);
+      });
+    })(std::addressof(callback));
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
   const std::shared_ptr<const HybridClass>& HybridTorqSpecSwift::Class::get() {
     static const auto hybridClass = HybridClass::create<Class>([](HybridClass& clazz) {
       clazz.registerStaticHybridMethod("getState", &HybridTorqSpecSwift::getState);
@@ -304,6 +387,14 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("readQueuedScreenshot", &HybridTorqSpecSwift::readQueuedScreenshot);
       clazz.registerStaticHybridMethod("getSentFeedback", &HybridTorqSpecSwift::getSentFeedback);
       clazz.registerStaticHybridMethod("recordFeedbackReplies", &HybridTorqSpecSwift::recordFeedbackReplies);
+      clazz.registerStaticHybridMethod("notificationPermission", &HybridTorqSpecSwift::notificationPermission);
+      clazz.registerStaticHybridMethod("requestNotificationPermission", &HybridTorqSpecSwift::requestNotificationPermission);
+      clazz.registerStaticHybridMethod("registerForPush", &HybridTorqSpecSwift::registerForPush);
+      clazz.registerStaticHybridMethod("addOnPushTokenListener", &HybridTorqSpecSwift::addOnPushTokenListener);
+      clazz.registerStaticHybridMethod("setInstallSecret", &HybridTorqSpecSwift::setInstallSecret);
+      clazz.registerStaticHybridMethod("resetInstallId", &HybridTorqSpecSwift::resetInstallId);
+      clazz.registerStaticHybridMethod("addOnPushReceivedListener", &HybridTorqSpecSwift::addOnPushReceivedListener);
+      clazz.registerStaticHybridMethod("addOnPushOpenedListener", &HybridTorqSpecSwift::addOnPushOpenedListener);
     });
     return hybridClass;
   }

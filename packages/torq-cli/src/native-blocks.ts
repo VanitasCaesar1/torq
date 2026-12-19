@@ -148,6 +148,17 @@ export function googleServicesGradle(): { root: string; app: string } {
 }
 
 /**
+ * The same plugin for a NitroUI app, whose Gradle files are Kotlin scripts (`android/build.gradle.kts`, where plugin
+ * versions are declared, and `android/app/build.gradle.kts`, where it is applied): a line for each `plugins { }` block.
+ */
+export function googleServicesKotlin(): { root: string; app: string } {
+  return {
+    root: `id("com.google.gms.google-services") version "${GOOGLE_SERVICES_VERSION}" apply false`,
+    app: 'id("com.google.gms.google-services")',
+  }
+}
+
+/**
  * The calls a NitroUI app's `AppDelegate.swift` makes (`import Torq`). Not limited to Release builds. NitroUIAppDelegate
  * and React Native's template `AppDelegate` are plain `UIResponder, UIApplicationDelegate` classes: they declare none of
  * these methods, so they are written without `override` and without `super`.
