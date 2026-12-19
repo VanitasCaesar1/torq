@@ -18,10 +18,15 @@ internal object TorqRuntime {
   var store: TorqStore? = null
     private set
 
+  /** The application context, kept for the notification calls (permission, push registration). */
+  @Volatile var appContext: Context? = null
+    private set
+
   fun ensure(activity: Context) {
-    if (store != null) return
     // The store lives for the whole process, so it must not hold the Activity.
     val context = activity.applicationContext
+    appContext = context
+    if (store != null) return
     val config = TorqConfigLoader.load(context) ?: return
     val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
     // NitroUI stores fonts as Android font resources.
@@ -220,6 +225,56 @@ class HybridTorq : HybridTorqSpec() {
     override fun recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double) {
       if (!seen.isFinite() || !checkedAt.isFinite()) return
       TorqRuntime.store?.recordFeedbackReplies(replyToken, state, seen.toInt(), checkedAt.toLong())
+    }
+
+    // Notifications
+
+    private fun context(): Context = TorqRuntime.appContext ?: throw IllegalStateException("Torq: the app has not started")
+
+    override fun notificationPermission(): String = TorqNotifications.permission(context())
+
+    override fun requestNotificationPermission(provisional: Boolean): Promise<String> {
+      val promise = Promise<String>()
+      try {
+        // Android has no provisional state, so `provisional` changes nothing here.
+        TorqNotifications.requestPermission(context()) { promise.resolve(it) }
+      } catch (error: Throwable) {
+        promise.reject(error)
+      }
+      return promise
+    }
+
+    override fun registerForPush(): Promise<String> {
+      val promise = Promise<String>()
+      try {
+        TorqNotifications.registerForPush(context()) { promise.resolve(it) }
+      } catch (error: Throwable) {
+        promise.reject(error)
+      }
+      return promise
+    }
+
+    override fun addOnPushTokenListener(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit> =
+      listen(TorqNotifications.tokenEvents, callback)
+
+    override fun addOnPushReceivedListener(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit> =
+      listen(TorqNotifications.receivedEvents, callback)
+
+    override fun addOnPushOpenedListener(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit> =
+      listen(TorqNotifications.openedEvents, callback)
+
+    override fun setInstallSecret(secret: String) {
+      TorqRuntime.store?.setInstallSecret(secret)
+    }
+
+    override fun resetInstallId(): String = TorqRuntime.store?.resetInstallId() ?: ""
+
+    /** Adds a native listener that calls the JavaScript function, and returns the function that removes it. */
+    @Suppress("UNCHECKED_CAST")
+    private fun listen(hub: TorqEventHub, callback: Callback<(json: String) -> Unit>): Callback<() -> Unit> {
+      val call = callback as Callback.Arity1<String, Unit>
+      val remove = hub.add { json -> call.callAndForget(json) }
+      return Callback.native { remove() }
     }
   }
 }

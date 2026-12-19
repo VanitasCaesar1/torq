@@ -37,6 +37,7 @@
   "files": [
     "src",
     "ios",
+    "android/nitro-ui.gradle",
     "android/src",
     "nitrogen/generated",
     "nitro.json",

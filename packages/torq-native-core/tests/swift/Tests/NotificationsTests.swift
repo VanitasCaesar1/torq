@@ -285,6 +285,33 @@ final class DelegateTests: XCTestCase {
   ]
   private let foreignPush: [AnyHashable: Any] = ["aps": ["alert": ["title": "Other"]], "other": ["id": 1]]
 
+  /// `willPresent` is written without the SDK's option type (it differs under C++ interop), so the compiler does not
+  /// check it against the protocol. The system calls the delegate by the protocol's selector, so compare against the
+  /// SDK's own, not a hand-typed string: a wrong `@objc` name would silently stop foreground pushes.
+  func testTheSystemFindsWillPresentBySelector() {
+    let sdk = #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))
+    XCTAssertEqual(NSStringFromSelector(sdk), "userNotificationCenter:willPresentNotification:withCompletionHandler:")
+    XCTAssertTrue(TorqNotifications().responds(to: sdk))
+    XCTAssertEqual(TorqNotifications.willPresentSelector, sdk)
+  }
+
+  func testTheSystemFindsDidReceiveBySelector() {
+    let sdk = #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:didReceive:withCompletionHandler:))
+    XCTAssertTrue(TorqNotifications().responds(to: sdk))
+  }
+
+  /// A delegate chained before Torq's implements the protocol's own method; Torq looks it up by the selector it
+  /// forwards with, so that one must find it.
+  func testAChainedDelegateIsFoundByTheForwardingSelector() {
+    final class Chained: NSObject, UNUserNotificationCenterDelegate {
+      func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+      ) { completionHandler([.badge]) }
+    }
+    XCTAssertTrue(Chained().responds(to: TorqNotifications.willPresentSelector))
+  }
+
   func testAPushWithoutTorqMGoesToTheChainedDelegate() {
     let center = TorqNotifications()
     var forwarded = 0
@@ -451,6 +478,14 @@ final class ApnsEnvironmentTests: XCTestCase {
     XCTAssertEqual(TorqApnsEnvironment.environment(profile: profile(environment: nil), isSimulator: false), "production")
     XCTAssertEqual(
       TorqApnsEnvironment.environment(profile: profile(environment: "elsewhere"), isSimulator: false), "production")
+  }
+
+  func testAnEnvironmentThatIsNotAStringFallsBackToProduction() {
+    let plist = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <plist version="1.0"><dict><key>Entitlements</key><dict><key>aps-environment</key><true/></dict></dict></plist>
+      """
+    XCTAssertEqual(TorqApnsEnvironment.environment(profile: Data(plist.utf8), isSimulator: false), "production")
   }
 
   func testASimulatorIsDevelopment() {

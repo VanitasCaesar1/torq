@@ -1,0 +1,27 @@
+// NitroUI applies this file to its runtime library, where the module's Kotlin compiles (it takes precedence over a
+// build.gradle). Notifications are opt-in: without `torqNotifications=true` in gradle.properties nothing below runs, no
+// Firebase class is compiled in, and the app's APK has none (notifications.md, section 7).
+def torqNotifications = project.findProperty('torqNotifications')?.toString() == 'true'
+
+if (torqNotifications) {
+  def torqHere = buildscript.sourceFile.parentFile
+  def firebaseVersion = project.findProperty('torqFirebaseMessagingVersion')?.toString() ?: '26.0.3'
+
+  android {
+    sourceSets {
+      main {
+        java.srcDir new File(torqHere, 'src/notifications/java')
+      }
+    }
+    defaultConfig {
+      // Keeps `TorqFirebaseBridge`, which `TorqNotifications` finds by name.
+      consumerProguardFiles new File(torqHere, 'src/notifications/proguard-rules.pro')
+    }
+  }
+
+  dependencies {
+    implementation "com.google.firebase:firebase-messaging:${firebaseVersion}"
+    // firebase-messaging's API returns a `Task`, but its pom lists play-services-tasks for run time only.
+    implementation 'com.google.android.gms:play-services-tasks:18.4.1'
+  }
+}
