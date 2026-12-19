@@ -377,6 +377,13 @@ class TorqStore(internal val env: TorqEnvironment) {
   var counted = true
     private set
 
+  /**
+   * An update that threw while it loaded in an uncounted load. It is failed if a screen then shows (`countLaunch()`),
+   * and forgotten if none does. Never written to disk.
+   */
+  var uncountedLoadFailure: String? = null
+    private set
+
   private var sweptTemporaryAssets = false
 
   init {
@@ -421,6 +428,7 @@ class TorqStore(internal val env: TorqEnvironment) {
   /** Once per load, before any JavaScript. Returns the update file to load, relative to the directory, or null for the embedded bundle. */
   fun beginLaunch(counted: Boolean = true): String? {
     this.counted = counted
+    uncountedLoadFailure = null
     if (state.binaryKey != env.binaryKey) {
       updatesDirectory.deleteRecursively()
       // The files were verified against an older binary's contents.
@@ -484,6 +492,16 @@ class TorqStore(internal val env: TorqEnvironment) {
       current.attempts += 1
       save()
     }
+    // The update threw while it loaded, before this load was counted, and the embedded bundle ran instead. A screen now
+    // shows, so the launch counts and the update fails, as it would have in a counted load.
+    uncountedLoadFailure?.let { id ->
+      uncountedLoadFailure = null
+      val now = state.current
+      if (now != null && now.id == id && !now.confirmed) {
+        markFailed(id, "load_error")
+        save()
+      }
+    }
     return true
   }
 
@@ -491,12 +509,13 @@ class TorqStore(internal val env: TorqEnvironment) {
 
   /**
    * The load-error fallback: the update that was just loaded threw, before or while its screen mounted. Returns the file
-   * to load next, or null for the embedded bundle. During an uncounted load (R9) it fails nothing: the update stays as
-   * it is and this load runs the embedded bundle, so `loaded` becomes null and a later `countLaunch()` counts no
-   * attempt for a bundle that did not run.
+   * to load next, or null for the embedded bundle. During an uncounted load (R9) it fails nothing yet: this load runs
+   * the embedded bundle, so `loaded` becomes null and a later `countLaunch()` counts no attempt for a bundle that did
+   * not run, but fails the update then (a screen shows). A load that never shows a screen fails nothing.
    */
   fun loadFailed(id: String): String? {
     if (!counted) {
+      uncountedLoadFailure = id
       loaded = null
       return null
     }

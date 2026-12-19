@@ -1,6 +1,7 @@
 import Foundation
 import NitroModules
 import UIKit
+import os
 
 /// The store for this process, built from `Info.plist` and the app's own files. Nil when `Info.plist` has no `Torq` block.
 @MainActor
@@ -37,4 +38,17 @@ enum TorqRuntime {
     // `state.json` exists and cannot be read (a launch before the first unlock): Torq is off for this process.
     return built.unavailable ? nil : built
   }()
+}
+
+extension TorqRuntime {
+  private static let log = OSLog(subsystem: "dev.torq", category: "launch")
+
+  /// Counts this load when NitroUI reports a screen, and holds the callback JavaScript registered with `onCounted`.
+  /// Nil when Torq is off. The log lines show that a load began uncounted (a check proves a background launch by them).
+  static let counting: TorqCountedLaunch? = store.map { store in
+    TorqCountedLaunch(
+      countLaunch: { store.countLaunch() },
+      isCounted: { store.launchRan && store.counted },
+      log: { os_log("%{public}@", log: log, type: .default, $0) })
+  }
 }

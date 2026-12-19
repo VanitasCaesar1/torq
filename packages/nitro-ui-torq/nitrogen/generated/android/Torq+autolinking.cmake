@@ -13,6 +13,7 @@ target_include_directories(Torq PRIVATE
 )
 target_sources(Torq PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/TorqOnLoad.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../android/c++/JCallback_void.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../android/c++/JHybridTorqSpec.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../shared/c++/TorqCxxModule.cpp"
 )

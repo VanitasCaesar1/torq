@@ -35,6 +35,8 @@ final class TorqLaunchChain {
 
   /// The running update failed to load. Records it and answers the file to try next, or nil for the embedded bundle.
   /// Nil without recording anything when no update is running, so an error in the embedded bundle never fails an update.
+  /// In an uncounted load the store records nothing and answers nil (R9), so the chain ends here and the launch runs the
+  /// embedded bundle. The chain asks the store either way: only the store knows whether the load is counted.
   func failure() -> String? {
     guard let id = runningId else { return nil }
     let next = failed(id)

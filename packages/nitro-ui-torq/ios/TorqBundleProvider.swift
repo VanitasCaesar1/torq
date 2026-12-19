@@ -8,12 +8,20 @@ public final class TorqBundleProvider: OTABundleProvider {
   public static let shared = TorqBundleProvider()
 
   private lazy var chain: TorqLaunchChain? = TorqRuntime.store.map { store in
-    TorqLaunchChain(begin: { store.beginLaunch() }, loaded: { store.loaded }, failed: { store.loadFailed($0) })
+    // Every load starts uncounted: NitroUI loads in `didFinishLaunching`, before any scene exists.
+    TorqLaunchChain(begin: { store.beginLaunch(counted: false) }, loaded: { store.loaded }, failed: { store.loadFailed($0) })
   }
 
   public func resolveBundle(embeddedFileURL: URL) -> OTABundleDescriptor? {
+    TorqRuntime.counting?.began()
     guard let store = TorqRuntime.store, let file = chain?.resolve() else { return nil }
     return descriptor(file, in: store)
+  }
+
+  /// NitroUI calls it once per runtime boot, only when a window scene is `foregroundActive` and never while prewarming.
+  /// A launch that no screen shows (a silent push) never gets here, so it counts no attempt.
+  public func notifyForegroundLaunch() {
+    TorqRuntime.counting?.foreground()
   }
 
   public func handleLaunchFailure(bundle: OTABundleDescriptor, error: any Error) -> OTABundleDescriptor? {
@@ -27,9 +35,11 @@ public final class TorqBundleProvider: OTABundleProvider {
   // `willBootEmbedded` keeps NitroUI's default (nothing). Every path to the embedded bundle has already left `loaded` nil:
   // `beginLaunch()` answered nil, or `loadFailed` returned nil. A staged update is not cleared: it is for the next
   // launch, and a good one must not be lost because the one before it failed.
-
-  // `notifyForegroundLaunch` keeps NitroUI's default (nothing). Torq counts an attempt when `beginLaunch()` runs, as
-  // before. A later change can count it here instead, with `beginLaunch(counted: false)` and `countLaunch()`.
+  //
+  // `handleLaunchFailure` asks the store's `loadFailed`, which fails nothing yet in an uncounted load (the headless rule):
+  // it answers nil, so the chain ends and this launch runs the embedded bundle. The store remembers the update, and
+  // `countLaunch()` fails it with `load_error` when a scene reaches the foreground. Every NitroUI load begins uncounted,
+  // so an update that throws while it loads fails then, and a launch that never shows a screen fails nothing.
 
   // `reportUncaughtError` keeps NitroUI's default (nothing). `TorqProvider` already captures these errors in
   // JavaScript (timers, microtasks, rejections) and reports them through `reportFailure` and `reportEvent`.

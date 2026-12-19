@@ -12,8 +12,8 @@ import java.io.File
  * null: `beginLaunch()` answered null, or `loadFailed` returned null. A staged update is not cleared: it is for the next
  * launch, and a good one must not be lost because the one before it failed.
  *
- * `notifyForegroundLaunch` keeps the default too. Torq counts an attempt when `beginLaunch()` runs, as before. A later
- * change can count it there instead, with `beginLaunch(counted = false)` and `countLaunch()`.
+ * `notifyForegroundLaunch` keeps the default too. Every Android load is counted: `beginLaunch()` runs only when an
+ * Activity starts the runtime, so a service started by an FCM message loads no JavaScript and counts nothing.
  *
  * `reportUncaughtError` keeps the default. `TorqProvider` already captures these errors in JavaScript (timers,
  * microtasks, rejections) and reports them through `reportFailure` and `reportEvent`.

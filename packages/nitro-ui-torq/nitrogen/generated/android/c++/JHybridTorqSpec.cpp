@@ -8,15 +8,17 @@
 #include <Torq/private/JHybridTorqSpec.hpp>
 #include <NitroModules/JNIConverter+String.hpp>
 #include <NitroModules/JSIConverter+JString.hpp>
+#include <NitroModules/JNIConverter+Primitives.hpp>
+#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
 #include <NitroModules/JNIConverter+Promise.hpp>
 #include <NitroModules/JSIConverter+JTypedPromise.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
-#include <NitroModules/JNIConverter+Primitives.hpp>
-#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
 #include <NitroModules/JNIConverter+Optional.hpp>
 #include <NitroModules/JSIConverter+JOptional.hpp>
+#include <Torq/private/JCallback_void.hpp>
+#include <NitroModules/JNIConverter+Callback.hpp>
 
 namespace margelo::nitro::torq {
 
@@ -28,14 +30,21 @@ namespace margelo::nitro::torq {
     return __result;
   }
 
-  void JHybridTorqSpec::markHealthy(const jni::local_ref<JOptional<jni::JString>>& ranUpdateId, const jni::local_ref<jni::JString>& frameworkId) {
-    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<JOptional<jni::JString>> /* ranUpdateId */, jni::alias_ref<jni::JString> /* frameworkId */)>("markHealthy_cxx");
-    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), ranUpdateId, frameworkId);
+  jboolean JHybridTorqSpec::markHealthy(const jni::local_ref<JOptional<jni::JString>>& ranUpdateId, const jni::local_ref<jni::JString>& frameworkId) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jboolean(jni::alias_ref<JOptional<jni::JString>> /* ranUpdateId */, jni::alias_ref<jni::JString> /* frameworkId */)>("markHealthy_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), ranUpdateId, frameworkId);
+    return __result;
   }
 
-  void JHybridTorqSpec::reportFailure(const jni::local_ref<jni::JString>& reason) {
-    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<jni::JString> /* reason */)>("reportFailure_cxx");
-    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), reason);
+  jboolean JHybridTorqSpec::reportFailure(const jni::local_ref<jni::JString>& reason) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jboolean(jni::alias_ref<jni::JString> /* reason */)>("reportFailure_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), reason);
+    return __result;
+  }
+
+  void JHybridTorqSpec::onCounted(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>>& callback) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>> /* callback */)>("onCounted_cxx");
+    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), callback);
   }
 
   void JHybridTorqSpec::rejectUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& reason) {
@@ -178,6 +187,7 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("getState", &JHybridTorqSpec::getState);
       clazz.registerStaticHybridMethod("markHealthy", &JHybridTorqSpec::markHealthy);
       clazz.registerStaticHybridMethod("reportFailure", &JHybridTorqSpec::reportFailure);
+      clazz.registerStaticHybridMethod("onCounted", &JHybridTorqSpec::onCounted);
       clazz.registerStaticHybridMethod("rejectUpdate", &JHybridTorqSpec::rejectUpdate);
       clazz.registerStaticHybridMethod("reportEvent", &JHybridTorqSpec::reportEvent);
       clazz.registerStaticHybridMethod("dropEvents", &JHybridTorqSpec::dropEvents);

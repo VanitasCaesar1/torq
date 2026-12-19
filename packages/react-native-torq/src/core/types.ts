@@ -3,8 +3,8 @@
 export interface TorqLaunchNative {
   getState(): string
   /**
-   * React Native returns whether the state was saved (false during a load that shows no screen, too). NitroUI returns
-   * nothing, which reads as saved.
+   * Returns whether the state was saved (false during a load that shows no screen, too). A binary built before the launch
+   * rule returns nothing, which reads as saved.
    */
   markHealthy(ranUpdateId: string | undefined, frameworkId: string): boolean | void
   /** As `markHealthy`: `false` means the update was not failed, so there is nothing to reload for. */

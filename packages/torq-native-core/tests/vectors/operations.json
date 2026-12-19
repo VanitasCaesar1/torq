@@ -689,7 +689,7 @@
       }
     },
     {
-      "name": "loadFailed during an uncounted load, then countLaunch: no attempt for a bundle that did not run",
+      "name": "loadFailed during an uncounted load, then countLaunch: the update fails once a screen shows, with no attempt counted",
       "stateFile": {
         "json": {
           "v": 1,
@@ -730,11 +730,80 @@
           "installId": "install-1",
           "binaryKey": "1.0.0/1/100",
           "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": null,
+          "failed": [
+            "0193a5c0-0000-7000-8000-000000000002"
+          ],
+          "rejected": [],
+          "events": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "type": "failed",
+              "updateId": "0193a5c0-0000-7000-8000-000000000002",
+              "reason": "load_error",
+              "day": "2026-12-03"
+            }
+          ],
+          "lastActiveDay": null
+        },
+        "loaded": null,
+        "launchRan": true
+      }
+    },
+    {
+      "name": "loadFailed during an uncounted load, then a new load: nothing fails when no screen showed",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": null,
+          "previous": null,
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "counted": false,
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        },
+        {
+          "op": "loadFailed",
+          "id": "0193a5c0-0000-7000-8000-000000000002",
+          "returns": null
+        },
+        {
+          "op": "beginLaunch",
+          "counted": false,
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000002/main.hbc"
+        },
+        {
+          "op": "countLaunch",
+          "returns": true
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
           "current": {
             "id": "0193a5c0-0000-7000-8000-000000000002",
             "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "confirmed": false,
-            "attempts": 0
+            "attempts": 1
           },
           "previous": null,
           "pending": null,
@@ -743,7 +812,7 @@
           "events": [],
           "lastActiveDay": null
         },
-        "loaded": null,
+        "loaded": "0193a5c0-0000-7000-8000-000000000002",
         "launchRan": true
       }
     },

@@ -14,15 +14,17 @@
 #include <Torq/private/JHybridTorqSpecJavaPart.hpp>
 #include <NitroModules/JNIConverter+String.hpp>
 #include <NitroModules/JSIConverter+JString.hpp>
+#include <NitroModules/JNIConverter+Primitives.hpp>
+#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
 #include <NitroModules/JNIConverter+Promise.hpp>
 #include <NitroModules/JSIConverter+JTypedPromise.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
-#include <NitroModules/JNIConverter+Primitives.hpp>
-#include <NitroModules/JSIConverter+JNIPrimitives.hpp>
 #include <NitroModules/JNIConverter+Optional.hpp>
 #include <NitroModules/JSIConverter+JOptional.hpp>
+#include <Torq/private/JCallback_void.hpp>
+#include <NitroModules/JNIConverter+Callback.hpp>
 #include <Torq/private/JHybridTorqSpec.hpp>
 
 namespace margelo::nitro::torq {
@@ -78,8 +80,9 @@ namespace margelo::nitro::torq {
   public:
     // Constructor and static members
     static jni::local_ref<jni::JString> getState();
-    static void markHealthy(const jni::local_ref<JOptional<jni::JString>>& ranUpdateId, const jni::local_ref<jni::JString>& frameworkId);
-    static void reportFailure(const jni::local_ref<jni::JString>& reason);
+    static jboolean markHealthy(const jni::local_ref<JOptional<jni::JString>>& ranUpdateId, const jni::local_ref<jni::JString>& frameworkId);
+    static jboolean reportFailure(const jni::local_ref<jni::JString>& reason);
+    static void onCounted(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>>& callback);
     static void rejectUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& reason);
     static void reportEvent(const jni::local_ref<jni::JString>& eventJson);
     static void dropEvents(const jni::local_ref<jni::JString>& idsJson);

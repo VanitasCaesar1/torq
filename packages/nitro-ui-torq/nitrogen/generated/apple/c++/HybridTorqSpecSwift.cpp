@@ -32,15 +32,26 @@ namespace margelo::nitro::torq {
     return std::move(__result.value());
   }
 
-  void HybridTorqSpecSwift::markHealthy(const swift::Optional<swift::String>& ranUpdateId, const swift::String& frameworkId) {
+  bool HybridTorqSpecSwift::markHealthy(const swift::Optional<swift::String>& ranUpdateId, const swift::String& frameworkId) {
     auto __result = ::Torq::HybridTorqSpec_cxx::markHealthy(ranUpdateId, frameworkId);
     if (__result.hasError()) [[unlikely]] {
       std::rethrow_exception(__result.error());
     }
+    return std::move(__result.value());
   }
 
-  void HybridTorqSpecSwift::reportFailure(const swift::String& reason) {
+  bool HybridTorqSpecSwift::reportFailure(const swift::String& reason) {
     auto __result = ::Torq::HybridTorqSpec_cxx::reportFailure(reason);
+    if (__result.hasError()) [[unlikely]] {
+      std::rethrow_exception(__result.error());
+    }
+    return std::move(__result.value());
+  }
+
+  void HybridTorqSpecSwift::onCounted(const Callback<void()>& callback) {
+    auto __result = ([&](const void* callback) {
+      return ::Torq::HybridTorqSpec_cxx::onCounted(callback);
+    })(std::addressof(callback));
     if (__result.hasError()) [[unlikely]] {
       std::rethrow_exception(__result.error());
     }
@@ -258,6 +269,7 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("getState", &HybridTorqSpecSwift::getState);
       clazz.registerStaticHybridMethod("markHealthy", &HybridTorqSpecSwift::markHealthy);
       clazz.registerStaticHybridMethod("reportFailure", &HybridTorqSpecSwift::reportFailure);
+      clazz.registerStaticHybridMethod("onCounted", &HybridTorqSpecSwift::onCounted);
       clazz.registerStaticHybridMethod("rejectUpdate", &HybridTorqSpecSwift::rejectUpdate);
       clazz.registerStaticHybridMethod("reportEvent", &HybridTorqSpecSwift::reportEvent);
       clazz.registerStaticHybridMethod("dropEvents", &HybridTorqSpecSwift::dropEvents);

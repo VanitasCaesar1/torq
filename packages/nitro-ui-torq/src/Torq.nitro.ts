@@ -8,8 +8,18 @@ export * from '#nitro/Torq'
 export declare class Torq extends HybridObject {
   /** state.json plus the native config (with `signedAnswers` and `statementSeq`), as JSON. */
   static getState(): string
-  static markHealthy(ranUpdateId: string | undefined, frameworkId: string): void
-  static reportFailure(reason: string): void
+  /**
+   * Returns whether the state was saved. False during a load that shows no screen (iOS), and without a store: the
+   * update stays unconfirmed, and the counted window confirms it.
+   */
+  static markHealthy(ranUpdateId: string | undefined, frameworkId: string): boolean
+  /** As `markHealthy`: false means the update was not failed, so there is nothing to reload for. */
+  static reportFailure(reason: string): boolean
+  /**
+   * Keeps one callback. It is called each time a load that began without a screen becomes counted (iOS: a window scene
+   * is in the foreground), and at once if this load is already counted. Android calls it at once: every load counts.
+   */
+  static onCounted(callback: () => void): void
   static rejectUpdate(manifest: string, reason: string): void
   /** `{ event, updateId?, reason? }` as JSON. */
   static reportEvent(eventJson: string): void
