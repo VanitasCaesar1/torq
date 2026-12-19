@@ -77,7 +77,7 @@ For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`
 
 ## Notifications and the NitroUI release
 
-`MIN_SILENT_NITRO_IOS` in `packages/torq-server/src/notifications/payload.ts` (now `0.6.0`) is the first `nitro-ui-torq`
+`MIN_SILENT_NITRO_IOS` in `packages/torq-server/src/notifications/payload.ts` (now `0.7.0`) is the first `nitro-ui-torq`
 release whose iOS code counts only a launch that shows a screen, which is the NitroUI part of notifications' PR 2. The
 release that carries that part must be at least this version, or the constant moves with it in the same change. Until
 then the server skips every silent push to a NitroUI iOS install below it, because a background launch could fail a
