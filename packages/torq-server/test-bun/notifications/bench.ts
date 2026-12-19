@@ -76,7 +76,7 @@ try {
       db.query(
         `INSERT INTO notify_installs (install_id, app_id, platform, framework, sdk_version, provider, device_token,
            token_kind, apns_environment, secret_hash, permission, created_at, updated_at, token_at)
-         VALUES (?1, 'bench', 'ios', 'nitro-ui', '0.6.0', 'apns', ?2, 'token', 'sandbox', 'x', 'granted', ?3, ?3, ?3)`,
+         VALUES (?1, 'bench', 'ios', 'nitro-ui', '0.7.0', 'apns', ?2, 'token', 'sandbox', 'x', 'granted', ?3, ?3, ?3)`,
       ).run(id, `token-${n}`, at)
       db.query(
         `INSERT INTO notify_runs (id, trigger_id, app_id, workflow_key, version, recipient, installs, state, step, wake_at,

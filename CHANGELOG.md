@@ -62,6 +62,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 ### Internal
 
 - Server: a moving mode for the move to Docker in `docs/designs/move-to-docker.md`. With `TORQ_MOVING=1` each Worker serves only `GET /v1/health` (the device Worker also `GET /v1/bundles/<sha>`), answers every other request `503` with the new error code `moving`, and the console's cron does nothing. `GET /v1/health` reports `target` and `moving`. The Docker entry reads `TORQ_MOVING`, turns its check timer off with `TORQ_CHECKS=0`, and serves the console routes at the origin `TORQ_CONSOLE_URL` names (the `Host` header is still ignored). No command sets any of them yet (#253)
+- Server: silent pushes to NitroUI iOS installs stay off below `nitro-ui-torq` 0.7.0 (was 0.6.0). 0.6.0 ships without the NitroUI change that counts only a launch that shows a screen, so a background launch on it could still fail a healthy update (#305)
 
 ## 0.5.1 - 2026-12-18
 

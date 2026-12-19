@@ -113,7 +113,7 @@ export function registration(installId: string, overrides: Record<string, unknow
     installId,
     platform: 'ios',
     framework: 'nitro-ui',
-    sdkVersion: '0.6.0',
+    sdkVersion: '0.7.0',
     provider: 'apns',
     deviceToken: `token-${installId}`,
     apnsEnvironment: 'sandbox',

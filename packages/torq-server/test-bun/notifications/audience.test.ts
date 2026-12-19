@@ -126,7 +126,7 @@ describe('audiences', () => {
     const at = new Date().toISOString()
     const insert = db.query(
       `INSERT INTO notify_installs (install_id, app_id, platform, framework, sdk_version, provider, device_token, secret_hash,
-         permission, created_at, updated_at) VALUES (?, 'shop', 'ios', 'nitro-ui', '0.6.0', 'apns', ?, 'h', 'granted', ?, ?)`,
+         permission, created_at, updated_at) VALUES (?, 'shop', 'ios', 'nitro-ui', '0.7.0', 'apns', ?, 'h', 'granted', ?, ?)`,
     )
     db.transaction(() => {
       for (let n = 0; n < 1200; n++) insert.run(`bulk-${String(n).padStart(5, '0')}`, `tok-${n}`, at, at)
