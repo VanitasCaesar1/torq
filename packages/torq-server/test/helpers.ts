@@ -157,6 +157,16 @@ export function freshIp6(prefix: string): string {
   return `${prefix}::${ips.toString(16)}`
 }
 
+/**
+ * Waits for the next minute when this one has under 10 seconds left. The Workers runtime's rate-limit binding counts
+ * in 60-second windows aligned to the clock, so a test that fills a limit near a window's end would see the count reset
+ * part way. The Bun target's limiter starts its window at the first request and never needs the wait.
+ */
+export async function startInFreshLimitWindow(): Promise<void> {
+  const into = Date.now() % 60_000
+  if (into > 50_000) await new Promise((resolve) => setTimeout(resolve, 60_000 - into + 100))
+}
+
 /** A launch from a fresh address, so tests never share the per-IP limit. */
 export async function launch(
   target: Target,
