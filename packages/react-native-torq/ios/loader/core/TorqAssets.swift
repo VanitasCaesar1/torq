@@ -6,12 +6,29 @@ import Foundation
 // The one-file download, with a temporary file, a running hash and a rename into the asset store, follows the shape of
 // expo-updates' FileDownloader.swift (MIT, https://github.com/expo/expo). No code is copied from it.
 
-/// One GET, as `TorqEnvironment.fetchObject` gives it.
+/// One GET, as `TorqEnvironment.fetchObject` gives it, or one request, as `TorqEnvironment.fetchRequest` gives it.
 struct TorqFetched {
   let status: Int
-  /// The next piece of the body, or nil at its end. Throws on a connection failure. Read only when status is 200.
+  /// The next piece of the body, or nil at its end. Throws on a connection failure, and `TorqFetchError.timeout` when a
+  /// request's deadline passed. A `fetchObject` body is read only when status is 200; a `fetchRequest` body is readable
+  /// for every status.
   let next: () throws -> Data?
   let close: () -> Void
+}
+
+/// A request for `TorqEnvironment.fetchRequest`.
+struct TorqRequest {
+  var url: URL
+  var method: String = "GET"
+  var body: Data? = nil
+  var contentType: String? = nil
+  /// Milliseconds from the start of the request to the end of its body. Native code cancels the request at the deadline.
+  var deadlineMs: Int
+}
+
+enum TorqFetchError: Error, Equatable {
+  /// The deadline of a `TorqRequest` passed.
+  case timeout
 }
 
 /// One entry of an asset list.
@@ -172,11 +189,35 @@ enum TorqAssets {
     defer { fetched.close() }
     if fetched.status == 404 { return .missing }
     guard fetched.status == 200 else { return .server }
+    let temporary: URL
+    switch downloadToTemporary(fetched, size: size, sha256: sha256, folder: folder) {
+    case .failure(let reason): return reason
+    case .file(let file): temporary = file
+    }
+    guard rename(temporary.path, destination.path) == 0 else {
+      try? FileManager.default.removeItem(at: temporary)
+      return .storage
+    }
+    setModificationTime(destination, env.nowMs())
+    return .stored
+  }
 
+  enum Temporary: Equatable {
+    /// A file in the folder whose size and SHA-256 match.
+    case file(URL)
+    /// `hash`, `network` or `storage`. No file is left.
+    case failure(Downloaded)
+  }
+
+  /// Streams `fetched`'s body into `.tmp-<uuid>` in `folder`, hashing as it goes. It stops reading at the first byte past
+  /// `size`, so at most `size` bytes are ever written (counted after gzip is undone, which is what `next` hands out).
+  /// A mismatch is `hash`, a read error (a timeout too) `network`, a write error `storage`; the file is deleted on every
+  /// failure, and the caller owns it on success.
+  static func downloadToTemporary(_ fetched: TorqFetched, size: Int64, sha256: String, folder: URL) -> Temporary {
     let temporary = folder.appendingPathComponent(".tmp-\(UUID().uuidString.lowercased())")
     guard FileManager.default.createFile(atPath: temporary.path, contents: nil),
       let handle = try? FileHandle(forWritingTo: temporary)
-    else { return .storage }
+    else { return .failure(.storage) }
     var finished = false
     defer {
       try? handle.close()
@@ -186,20 +227,34 @@ enum TorqAssets {
     var total: Int64 = 0
     while true {
       let piece: Data?
-      do { piece = try fetched.next() } catch { return .network }
+      do { piece = try fetched.next() } catch { return .failure(.network) }
       guard let piece else { break }
       total += Int64(piece.count)
-      // More bytes than the list says is a mismatch; stop reading.
-      if total > size { return .hash }
+      // More bytes than the signed size is a mismatch; stop reading.
+      if total > size { return .failure(.hash) }
       hasher.update(data: piece)
-      do { try handle.write(contentsOf: piece) } catch { return .storage }
+      do { try handle.write(contentsOf: piece) } catch { return .failure(.storage) }
     }
-    guard total == size, hex(hasher.finalize()) == sha256 else { return .hash }
-    do { try handle.synchronize() } catch { return .storage }
-    guard rename(temporary.path, destination.path) == 0 else { return .storage }
+    guard total == size, hex(hasher.finalize()) == sha256 else { return .failure(.hash) }
+    do { try handle.synchronize() } catch { return .failure(.storage) }
     finished = true
-    setModificationTime(destination, env.nowMs())
-    return .stored
+    return .file(temporary)
+  }
+
+  enum Capped: Equatable {
+    case body(Data)
+    /// The body has more than `maxBytes` bytes after decoding. Reading stopped at the first byte past the cap.
+    case tooLarge
+  }
+
+  /// Reads `fetched` to its end, or stops with `tooLarge` once the total passes `maxBytes`. Throws what `next` throws.
+  static func readCapped(_ fetched: TorqFetched, maxBytes: Int) throws -> Capped {
+    var body = Data()
+    while let piece = try fetched.next() {
+      if body.count + piece.count > maxBytes { return .tooLarge }
+      body.append(piece)
+    }
+    return .body(body)
   }
 
   static func setModificationTime(_ url: URL, _ nowMs: Int64) {
@@ -380,6 +435,90 @@ enum TorqAssets {
     return true
   }
 
+  // MARK: The launch request and the bundle, in native code
+
+  /// The most of a launch answer the device holds: 1 MiB.
+  static let maxLaunchBytes = 1_048_576
+
+  /// A deadline from JavaScript's number as whole milliseconds: 10 seconds for a value that is not a number, and never
+  /// below 0 or above 10 minutes.
+  static func deadline(fromJavaScript value: Double) -> Int {
+    Int(min(max(value.isFinite ? value : 10_000, 0), 600_000))
+  }
+
+  /// `fetchLaunch`: one POST of `body` to `url` with a deadline, and the answer read up to 1 MiB. Answers
+  /// `{"status":n,"body":"…"}` for any status when the body fits, `{"error":"too_large"}` past the cap,
+  /// `{"error":"timeout"}` when the deadline passed, and `{"error":"network"}` for any other failure. It blocks its
+  /// caller; it never touches the store.
+  static func fetchLaunch(_ env: TorqEnvironment, url: String, body: String, deadlineMs: Int) -> String {
+    func error(_ name: String) -> String { jsonText(["error": name]) }
+    guard let target = URL(string: url) else { return error("network") }
+    let request = TorqRequest(
+      url: target, method: "POST", body: Data(body.utf8), contentType: "application/json", deadlineMs: deadlineMs)
+    do {
+      let fetched = try env.fetchRequest(request)
+      defer { fetched.close() }
+      switch try readCapped(fetched, maxBytes: maxLaunchBytes) {
+      case .tooLarge: return error("too_large")
+      case .body(let data): return jsonText(["status": fetched.status, "body": String(decoding: data, as: UTF8.self)])
+      }
+    } catch TorqFetchError.timeout {
+      return error("timeout")
+    } catch {
+      return "{\"error\":\"network\"}"
+    }
+  }
+
+  private static func jsonText(_ object: [String: Any]) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: object), let text = String(data: data, encoding: .utf8)
+    else { return "{\"error\":\"network\"}" }
+    return text
+  }
+
+  /// `downloadUpdate`: checks the offer, downloads the bundle to a temporary file in `updates/` and stages it, all with
+  /// the deadline `deadlineMs`. Answers `''`, `same`, `missing`, `server:<status>`, `network`, `storage`, `hash`, or a
+  /// reason of `stageUpdate` (`invalid`, `signature`, `incompatible`, `failed_before`, `bytecode`, `write_failed`). It
+  /// blocks its caller, and one call runs at a time. The steps that touch the store run inside `env.onStoreThread`.
+  /// `fetching` is empty after, whatever the answer.
+  static func downloadUpdate(
+    store: TorqStore, manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Int
+  ) -> String {
+    lock.lock()
+    defer { lock.unlock() }
+    let env = store.env
+    let start = onStore(store) {
+      store.beginBundleDownload(manifest: manifest, signature: signature, frameworkId: frameworkId)
+    }
+    let parsed: ParsedManifest
+    switch start {
+    case .answer(let reason): return reason
+    case .download(let offer): parsed = offer
+    }
+    // From here `fetching` is held, and every answer but `stageFile`'s empties it.
+    func ended(_ answer: String) -> String {
+      onStore(store) { store.endFetching() }
+      return answer
+    }
+    guard let target = URL(string: url) else { return ended("network") }
+    let fetched: TorqFetched
+    do { fetched = try env.fetchRequest(TorqRequest(url: target, deadlineMs: deadlineMs)) } catch {
+      return ended("network")
+    }
+    defer { fetched.close() }
+    if fetched.status == 404 { return ended("missing") }
+    guard fetched.status == 200 else { return ended("server:\(fetched.status)") }
+    let folder = store.updatesDirectory
+    do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) } catch {
+      return ended("storage")
+    }
+    switch downloadToTemporary(fetched, size: Int64(parsed.size), sha256: parsed.sha256, folder: folder) {
+    case .failure(.hash): return ended(onStore(store) { store.rejectHash(parsed.id) })
+    case .failure(.storage): return ended("storage")
+    case .failure: return ended("network")
+    case .file(let file): return onStore(store) { store.stageFile(manifest: manifest, parsed: parsed, file: file) }
+    }
+  }
+
   // MARK: The network
 
   /// One shared session: 30 seconds without data, 600 seconds for the whole object, four connections to a host.
@@ -406,6 +545,31 @@ enum TorqAssets {
   }
 }
 
+extension TorqAssets {
+  /// `TorqEnvironment.fetchRequest`'s default. Like `httpFetch`, with a method and a body, the body readable for every
+  /// status, and a deadline: a timer started with the request cancels the task when it passes, whether the response
+  /// head has arrived or not. `URLSession` undoes gzip itself, so the pieces `next` hands out are already decoded.
+  static func httpRequest(_ request: TorqRequest) throws -> TorqFetched {
+    var urlRequest = URLRequest(url: request.url)
+    urlRequest.httpMethod = request.method
+    urlRequest.httpBody = request.body
+    if let contentType = request.contentType { urlRequest.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+    let stream = TorqBodyStream()
+    let task = session.dataTask(with: urlRequest)
+    task.delegate = stream
+    stream.task = task
+    stream.arm(deadlineMs: request.deadlineMs)
+    task.resume()
+    do {
+      let status = try stream.waitForStatus()
+      return TorqFetched(status: status, next: { try stream.next() }, close: { stream.cancel() })
+    } catch {
+      stream.cancel()
+      throw error
+    }
+  }
+}
+
 /// Feeds a data task's body to a blocking reader.
 private final class TorqBodyStream: NSObject, URLSessionDataDelegate {
   /// Suspend the transfer past this many unread bytes, and resume below half of it.
@@ -419,6 +583,31 @@ private final class TorqBodyStream: NSObject, URLSessionDataDelegate {
   private var suspended = false
   private var done = false
   private var failure: Error?
+  private var timedOut = false
+  private var timer: DispatchWorkItem?
+
+  /// Starts the request's clock. At the deadline the task is cancelled, whether or not the head has arrived; an error
+  /// that follows is the timeout. The timer stops when the transfer ends or the reader closes.
+  func arm(deadlineMs: Int) {
+    let item = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.condition.lock()
+      let running = !self.done
+      if running { self.timedOut = true }
+      self.condition.unlock()
+      if running { self.task?.cancel() }
+    }
+    condition.lock()
+    timer = item
+    condition.unlock()
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(max(0, deadlineMs)), execute: item)
+  }
+
+  /// A failure as the reader sees it: `timeout` when the deadline cancelled the task.
+  private func readerError(_ error: Error?) -> Error {
+    if timedOut { return TorqFetchError.timeout }
+    return error ?? URLError(.badServerResponse)
+  }
 
   func urlSession(
     _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
@@ -447,6 +636,7 @@ private final class TorqBodyStream: NSObject, URLSessionDataDelegate {
     condition.lock()
     done = true
     failure = error
+    timer?.cancel()
     condition.broadcast()
     condition.unlock()
   }
@@ -456,7 +646,7 @@ private final class TorqBodyStream: NSObject, URLSessionDataDelegate {
     defer { condition.unlock() }
     while status == nil && !done { condition.wait() }
     if let status { return status }
-    throw failure ?? URLError(.badServerResponse)
+    throw readerError(failure)
   }
 
   func next() throws -> Data? {
@@ -472,9 +662,14 @@ private final class TorqBodyStream: NSObject, URLSessionDataDelegate {
       }
       return piece
     }
-    if let failure { throw failure }
+    if let failure { throw readerError(failure) }
     return nil
   }
 
-  func cancel() { task?.cancel() }
+  func cancel() {
+    condition.lock()
+    timer?.cancel()
+    condition.unlock()
+    task?.cancel()
+  }
 }

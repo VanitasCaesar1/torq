@@ -138,6 +138,39 @@ class HybridTorq : HybridTorqSpec() {
       return promise
     }
 
+    override fun fetchLaunch(url: String, body: String, deadlineMs: Double): Promise<String> {
+      val promise = Promise<String>()
+      val store = TorqRuntime.store
+      assetsExecutor.execute {
+        try {
+          promise.resolve(
+            if (store == null) """{"error":"network"}""" else TorqAssets.fetchLaunch(store.env, url, body, TorqAssets.deadline(deadlineMs))
+          )
+        } catch (error: Throwable) {
+          promise.reject(error)
+        }
+      }
+      return promise
+    }
+
+    override fun downloadUpdate(
+      manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double,
+    ): Promise<String> {
+      val promise = Promise<String>()
+      val store = TorqRuntime.store
+      assetsExecutor.execute {
+        try {
+          promise.resolve(
+            if (store == null) "invalid"
+            else TorqAssets.downloadUpdate(store, manifest, signature, url, frameworkId, TorqAssets.deadline(deadlineMs))
+          )
+        } catch (error: Throwable) {
+          promise.reject(error)
+        }
+      }
+      return promise
+    }
+
     override fun getLoadedAssets(): String = TorqRuntime.store?.loadedAssets() ?: ""
 
     // A key that is not placed throws, so a font that should be there stops the bundle instead of going missing.

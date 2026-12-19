@@ -19,8 +19,25 @@ import org.json.JSONObject
 // The one-file download, with a temporary file, a running hash and a rename into the asset store, follows the shape of
 // expo-updates' FileDownloader.swift (MIT, https://github.com/expo/expo). No code is copied from it.
 
-/** One GET, as `TorqEnvironment.fetchObject` gives it. `next` returns null at the end of the body. */
+/**
+ * One GET, as `TorqEnvironment.fetchObject` gives it, or one request, as `TorqEnvironment.fetchRequest` gives it. `next`
+ * returns null at the end of the body, throws [TorqTimeoutException] when a request's deadline passed, and any other
+ * `IOException` on a connection failure. A `fetchObject` body is read only when the status is 200; a `fetchRequest` body
+ * is readable for every status.
+ */
 class TorqFetched(val status: Int, val next: () -> ByteArray?, val close: () -> Unit)
+
+/** A request for `TorqEnvironment.fetchRequest`. [deadlineMs] runs from the start of the request to the end of its body. */
+class TorqRequest(
+  val url: String,
+  val method: String = "GET",
+  val body: ByteArray? = null,
+  val contentType: String? = null,
+  val deadlineMs: Int,
+)
+
+/** The deadline of a [TorqRequest] passed. */
+class TorqTimeoutException : IOException("The request's deadline passed")
 
 /** One entry of an asset list. */
 internal class TorqAssetEntry(val key: String, val sha256: String, val size: Long, val from: String) {
@@ -144,44 +161,162 @@ object TorqAssets {
     try {
       if (fetched.status == 404) return Downloaded.MISSING
       if (fetched.status != 200) return Downloaded.SERVER
-      val temporary = File(folder, ".tmp-${UUID.randomUUID()}")
-      var finished = false
+      val temporary =
+        when (val result = downloadToTemporary(fetched, size, sha256, folder)) {
+          is Temporary.Failure -> return result.reason
+          is Temporary.Stored -> result.file
+        }
       try {
-        val digest = MessageDigest.getInstance("SHA-256")
-        var total = 0L
-        val out = try { java.io.FileOutputStream(temporary) } catch (_: IOException) { return Downloaded.STORAGE }
-        try {
-          while (true) {
-            val piece = try { fetched.next() } catch (_: Exception) { return Downloaded.NETWORK }
-            if (piece == null) break
-            total += piece.size
-            // More bytes than the list says is a mismatch; stop reading.
-            if (total > size) return Downloaded.HASH
-            digest.update(piece)
-            out.write(piece)
-          }
-          out.flush()
-          out.fd.sync()
-        } catch (_: IOException) {
-          return Downloaded.STORAGE
-        } finally {
-          try { out.close() } catch (_: IOException) {}
-        }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        if (total != size || actual != sha256) return Downloaded.HASH
-        try {
-          moveReplacing(temporary, destination)
-        } catch (_: IOException) {
-          return Downloaded.STORAGE
-        }
-        finished = true
-        destination.setLastModified(env.nowMs())
-        return Downloaded.STORED
-      } finally {
-        if (!finished) temporary.delete()
+        moveReplacing(temporary, destination)
+      } catch (_: IOException) {
+        temporary.delete()
+        return Downloaded.STORAGE
       }
+      destination.setLastModified(env.nowMs())
+      return Downloaded.STORED
     } finally {
       fetched.close()
+    }
+  }
+
+  internal sealed class Temporary {
+    /** A file in the folder whose size and SHA-256 match. */
+    class Stored(val file: File) : Temporary()
+
+    /** `HASH`, `NETWORK` or `STORAGE`. No file is left. */
+    class Failure(val reason: Downloaded) : Temporary()
+  }
+
+  /**
+   * Streams [fetched]'s body into `.tmp-<uuid>` in [folder], hashing as it goes. It stops reading at the first byte past
+   * [size], so at most [size] bytes are ever written (counted after gzip is undone, which is what `next` hands out). A
+   * mismatch is `HASH`, a read error (a timeout too) `NETWORK`, a write error `STORAGE`; the file is deleted on every
+   * failure, and the caller owns it on success.
+   */
+  internal fun downloadToTemporary(fetched: TorqFetched, size: Long, sha256: String, folder: File): Temporary {
+    val temporary = File(folder, ".tmp-${UUID.randomUUID()}")
+    var finished = false
+    try {
+      val digest = MessageDigest.getInstance("SHA-256")
+      var total = 0L
+      val out = try { java.io.FileOutputStream(temporary) } catch (_: IOException) { return Temporary.Failure(Downloaded.STORAGE) }
+      try {
+        while (true) {
+          val piece = try { fetched.next() } catch (_: Exception) { return Temporary.Failure(Downloaded.NETWORK) }
+          if (piece == null) break
+          total += piece.size
+          // More bytes than the signed size is a mismatch; stop reading.
+          if (total > size) return Temporary.Failure(Downloaded.HASH)
+          digest.update(piece)
+          out.write(piece)
+        }
+        out.flush()
+        out.fd.sync()
+      } catch (_: IOException) {
+        return Temporary.Failure(Downloaded.STORAGE)
+      } finally {
+        try { out.close() } catch (_: IOException) {}
+      }
+      val actual = digest.digest().joinToString("") { "%02x".format(it) }
+      if (total != size || actual != sha256) return Temporary.Failure(Downloaded.HASH)
+      finished = true
+      return Temporary.Stored(temporary)
+    } finally {
+      if (!finished) temporary.delete()
+    }
+  }
+
+  /** The result of [readCapped]: the whole body, or null when it has more than the cap. */
+  internal class Capped(val body: ByteArray?)
+
+  /** Reads [fetched] to its end, or answers `Capped(null)` once the total passes [maxBytes]. Throws what `next` throws. */
+  internal fun readCapped(fetched: TorqFetched, maxBytes: Int): Capped {
+    val out = java.io.ByteArrayOutputStream()
+    while (true) {
+      val piece = fetched.next() ?: break
+      if (out.size().toLong() + piece.size > maxBytes) return Capped(null)
+      out.write(piece)
+    }
+    return Capped(out.toByteArray())
+  }
+
+  // The launch request and the bundle, in native code
+
+  /** The most of a launch answer the device holds: 1 MiB. */
+  internal const val MAX_LAUNCH_BYTES = 1_048_576
+
+  /** A deadline from JavaScript's number as whole milliseconds: 10 seconds for a value that is not a number, and never below 0 or above 10 minutes. */
+  fun deadline(fromJavaScript: Double): Int = (if (fromJavaScript.isFinite()) fromJavaScript else 10_000.0).coerceIn(0.0, 600_000.0).toInt()
+
+  /**
+   * `fetchLaunch`: one POST of [body] to [url] with a deadline, and the answer read up to 1 MiB. Answers
+   * `{"status":n,"body":"…"}` for any status when the body fits, `{"error":"too_large"}` past the cap,
+   * `{"error":"timeout"}` when the deadline passed, and `{"error":"network"}` for any other failure. It blocks its
+   * caller; it never touches the store.
+   */
+  fun fetchLaunch(env: TorqEnvironment, url: String, body: String, deadlineMs: Int): String {
+    fun error(name: String) = JSONObject().put("error", name).toString()
+    return try {
+      val fetched =
+        env.fetchRequest(TorqRequest(url, "POST", body.toByteArray(Charsets.UTF_8), "application/json", deadlineMs))
+      try {
+        val read = readCapped(fetched, MAX_LAUNCH_BYTES).body ?: return error("too_large")
+        JSONObject().put("status", fetched.status).put("body", String(read, Charsets.UTF_8)).toString()
+      } finally {
+        fetched.close()
+      }
+    } catch (_: TorqTimeoutException) {
+      error("timeout")
+    } catch (_: Exception) {
+      error("network")
+    }
+  }
+
+  /**
+   * `downloadUpdate`: checks the offer, downloads the bundle to a temporary file in `updates/` and stages it, all with
+   * the deadline [deadlineMs]. Answers `""`, `same`, `missing`, `server:<status>`, `network`, `storage`, `hash`, or a
+   * reason of `stageUpdate` (`invalid`, `signature`, `incompatible`, `failed_before`, `bytecode`, `write_failed`). It
+   * blocks its caller, and one call runs at a time. The steps that touch the store run inside `env.onStoreThread`.
+   * `fetching` is empty after, whatever the answer.
+   */
+  fun downloadUpdate(
+    store: TorqStore, manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Int,
+  ): String {
+    lock.lock()
+    try {
+      val env = store.env
+      val parsed =
+        when (val start = onStore(store) { store.beginBundleDownload(manifest, signature, frameworkId) }) {
+          is TorqStore.BundleStart.Answer -> return start.reason
+          is TorqStore.BundleStart.Download -> start.manifest
+        }
+      // From here `fetching` is held, and every answer but `stageFile`'s empties it.
+      fun ended(answer: String): String {
+        onStore(store) { store.endFetching() }
+        return answer
+      }
+      val fetched = try { env.fetchRequest(TorqRequest(url, deadlineMs = deadlineMs)) } catch (_: Exception) {
+        return ended("network")
+      }
+      try {
+        if (fetched.status == 404) return ended("missing")
+        if (fetched.status != 200) return ended("server:${fetched.status}")
+        val folder = store.updatesDirectory
+        if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) return ended("storage")
+        return when (val result = downloadToTemporary(fetched, parsed.size.toLong(), parsed.sha256, folder)) {
+          is Temporary.Failure ->
+            when (result.reason) {
+              Downloaded.HASH -> ended(onStore(store) { store.rejectHash(parsed.id) })
+              Downloaded.STORAGE -> ended("storage")
+              else -> ended("network")
+            }
+          is Temporary.Stored -> onStore(store) { store.stageFile(manifest, parsed, result.file) }
+        }
+      } finally {
+        fetched.close()
+      }
+    } finally {
+      lock.unlock()
     }
   }
 
@@ -369,6 +504,80 @@ object TorqAssets {
         },
       )
     } catch (error: IOException) {
+      connection.disconnect()
+      throw error
+    }
+  }
+
+  /** One daemon thread that runs the deadlines of `httpRequest`: each is a `disconnect()` at its time. */
+  private val deadlines =
+    java.util.concurrent.ScheduledThreadPoolExecutor(1) { task -> Thread(task, "torq-deadlines").apply { isDaemon = true } }
+      .apply { removeOnCancelPolicy = true }
+
+  /**
+   * `TorqEnvironment.fetchRequest`'s default: `HttpURLConnection` with a method and a body, the body readable for every
+   * status (`errorStream` from 400), and a deadline. A scheduled task calls `disconnect()` at the deadline, whether the
+   * response head has arrived or not; an error that follows is [TorqTimeoutException]. The connect and read timeouts
+   * are the deadline too: on the JVM, `disconnect()` waits for a read that is blocked, so a stalled body ends only when
+   * a read times out. A read that waits that long is already past the deadline. It sends `Accept-Encoding: gzip` itself, because a connection that was not
+   * given the header decodes only on a device, and wraps the stream in `GZIPInputStream` when the answer says
+   * `Content-Encoding: gzip`: the pieces `next` hands out are decoded, on a device and on the JVM the tests run on.
+   */
+  fun httpRequest(request: TorqRequest): TorqFetched {
+    val connection = URL(request.url).openConnection() as HttpURLConnection
+    val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+    val timer =
+      deadlines.schedule(
+        {
+          timedOut.set(true)
+          connection.disconnect()
+        },
+        request.deadlineMs.toLong().coerceAtLeast(0),
+        TimeUnit.MILLISECONDS,
+      )
+    // Any failure after the deadline fired is the timeout, whatever the closed socket reports.
+    fun <T> guarded(block: () -> T): T =
+      try {
+        block()
+      } catch (error: IOException) {
+        throw if (timedOut.get() || error is java.net.SocketTimeoutException) TorqTimeoutException() else error
+      }
+    try {
+      return guarded {
+        connection.connectTimeout = request.deadlineMs.coerceAtLeast(1)
+        connection.readTimeout = request.deadlineMs.coerceAtLeast(1)
+        connection.useCaches = false
+        connection.requestMethod = request.method
+        connection.setRequestProperty("Accept-Encoding", "gzip")
+        request.contentType?.let { connection.setRequestProperty("Content-Type", it) }
+        request.body?.let { body ->
+          connection.doOutput = true
+          connection.setFixedLengthStreamingMode(body.size)
+          connection.outputStream.use { it.write(body) }
+        }
+        val status = connection.responseCode
+        var stream: InputStream? = if (status >= 400) connection.errorStream else connection.inputStream
+        val gzip = connection.getHeaderField("Content-Encoding")?.trim()?.equals("gzip", ignoreCase = true) == true
+        if (stream != null && gzip) stream = java.util.zip.GZIPInputStream(stream)
+        val body = stream
+        val buffer = ByteArray(64 * 1024)
+        TorqFetched(
+          status,
+          next = {
+            guarded {
+              val read = body?.read(buffer) ?: -1
+              if (read < 0) null else buffer.copyOf(read)
+            }
+          },
+          close = {
+            timer.cancel(false)
+            try { body?.close() } catch (_: IOException) {}
+            connection.disconnect()
+          },
+        )
+      }
+    } catch (error: IOException) {
+      timer.cancel(false)
       connection.disconnect()
       throw error
     }

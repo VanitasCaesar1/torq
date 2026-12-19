@@ -65,6 +65,14 @@ abstract class HybridTorqSpec: HybridObject() {
   
   @DoNotStrip
   @Keep
+  abstract fun fetchLaunch(url: String, body: String, deadlineMs: Double): Promise<String>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun downloadUpdate(manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double): Promise<String>
+  
+  @DoNotStrip
+  @Keep
   abstract fun getLoadedAssets(): String
   
   @DoNotStrip

@@ -130,6 +130,22 @@ namespace margelo::nitro::torq::reactnative {
       auto __value = std::move(__result.value());
       return __value;
     }
+    inline std::shared_ptr<Promise<std::string>> fetchLaunch(const std::string& url, const std::string& body, double deadlineMs) override {
+      auto __result = _swiftPart.fetchLaunch(url, body, std::forward<decltype(deadlineMs)>(deadlineMs));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<std::string>> downloadUpdate(const std::string& manifest, const std::string& signature, const std::string& url, const std::string& frameworkId, double deadlineMs) override {
+      auto __result = _swiftPart.downloadUpdate(manifest, signature, url, frameworkId, std::forward<decltype(deadlineMs)>(deadlineMs));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
     inline std::string getLoadedAssets() override {
       auto __result = _swiftPart.getLoadedAssets();
       if (__result.hasError()) [[unlikely]] {

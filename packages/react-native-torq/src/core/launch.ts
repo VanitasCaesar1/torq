@@ -358,6 +358,58 @@ function hasFetchAssets(native: TorqLaunchNative): boolean {
   }
 }
 
+/** Whether the native half can make the launch request itself (1 MiB cap, native deadline). Property access may throw. */
+function hasFetchLaunch(native: TorqLaunchNative): boolean {
+  try {
+    return typeof native.fetchLaunch === 'function'
+  } catch {
+    return false
+  }
+}
+
+/** Whether the native half can download the bundle to disk, capped at its signed size. Property access may throw. */
+function hasDownloadUpdate(native: TorqLaunchNative): boolean {
+  try {
+    return typeof native.downloadUpdate === 'function'
+  } catch {
+    return false
+  }
+}
+
+/** What the launch request gave: the status, whether it was a success, and the body when the device reads it. */
+interface LaunchReply {
+  status: number
+  ok: boolean
+  text: string
+}
+
+/** The launch answer was longer than 1 MiB: the check ends as it does for an answer that is not JSON. */
+class AnswerTooLarge extends Error {}
+
+/**
+ * `native.fetchLaunch`: one POST, read in native code with a deadline and a cap. It answers `{"status","body"}`, or
+ * `{"error":"timeout"|"network"|"too_large"}`. A timeout, a network error, a throw and a result nobody knows are all
+ * `NetworkFailure`, as with `fetch`.
+ */
+async function launchNatively(native: TorqLaunchNative, url: string, body: string, v2: boolean): Promise<LaunchReply> {
+  let result: any
+  try {
+    result = JSON.parse(await native.fetchLaunch!(url, body, LAUNCH_TIMEOUT_MS))
+  } catch {
+    throw new NetworkFailure('network')
+  }
+  if (typeof result !== 'object' || result === null) throw new NetworkFailure('network')
+  if (result.error === 'too_large') throw new AnswerTooLarge('too_large')
+  const { status, body: text } = result
+  if (typeof status !== 'number' || !Number.isInteger(status) || typeof text !== 'string') {
+    throw new NetworkFailure('network')
+  }
+  const ok = status >= 200 && status < 300
+  // Only an answer the device will read is read: v2 reads 200 and 400, v1 any success.
+  const readable = v2 ? status === 200 || status === 400 : ok
+  return { status, ok, text: readable ? text : '' }
+}
+
 /** Whether the manifest names an asset list. Native checks the field itself: this only decides whether to ask. */
 function namesAssets(manifest: string): boolean {
   try {
@@ -444,18 +496,29 @@ export async function runLaunchCheck(options: LaunchCheckOptions): Promise<Launc
     // The exact bytes sent: the native check hashes them.
     const requestBody = JSON.stringify(fields)
 
-    const response = await fetchWithTimeout(
-      options,
-      `${server}/v1/launch`,
-      { method: 'POST', headers: { 'content-type': 'application/json' }, body: requestBody },
-      async (reply) => {
-        const status: number = reply.status
-        // Only an answer the device will read is read: v2 reads 200 and 400, v1 any success.
-        const ok = reply.ok === true
-        const readable = v2 ? status === 200 || status === 400 : ok
-        return { status, ok, text: readable ? ((await reply.text()) as string) : '' }
-      },
-    )
+    let response: LaunchReply
+    if (hasFetchLaunch(native)) {
+      try {
+        response = await launchNatively(native, `${server}/v1/launch`, requestBody, v2)
+      } catch (error) {
+        // An answer over the cap is read like one that is not JSON: nothing is dropped, nothing is installed.
+        if (error instanceof AnswerTooLarge) return failed('answer')
+        throw error
+      }
+    } else {
+      response = await fetchWithTimeout(
+        options,
+        `${server}/v1/launch`,
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: requestBody },
+        async (reply) => {
+          const status: number = reply.status
+          // Only an answer the device will read is read: v2 reads 200 and 400, v1 any success.
+          const ok = reply.ok === true
+          const readable = v2 ? status === 200 || status === 400 : ok
+          return { status, ok, text: readable ? ((await reply.text()) as string) : '' }
+        },
+      )
+    }
     const dropSent = () => {
       if (sent.length > 0) native.dropEvents(JSON.stringify(sent.map((event) => event.id)))
     }
@@ -608,6 +671,10 @@ async function stageOffered(
   progress.releaseId = manifest.id
   if (manifest.id === state.current?.id) {
     progress.step = 'stage'
+    if (hasDownloadUpdate(native)) {
+      // Native answers `same` for the running release before any request.
+      return downloadedNatively(await downloadNatively(options, server, answer), manifest, label)
+    }
     const reason = stage(options, answer, new ArrayBuffer(0))
     if (reason === '') return { outcome: { kind: 'sameAsRunning' }, install: null }
     return { outcome: { ...failed(`staging:${reason}`), label }, install: installForStageReason(reason) }
@@ -627,6 +694,8 @@ async function stageOffered(
     if (ended !== null) return ended
   }
   progress.step = 'download'
+  if (hasDownloadUpdate(native))
+    return downloadedNatively(await downloadNatively(options, server, answer), manifest, label)
   const download = await fetchWithTimeout(
     options,
     `${server}${answer.bundleUrl}`,
@@ -647,6 +716,64 @@ async function stageOffered(
   if (reason === '') return { outcome: { kind: 'staged', manifest, label }, install: { outcome: 'staged' } }
   return { outcome: { ...failed(`staging:${reason}`), label }, install: installForStageReason(reason) }
 }
+
+/**
+ * Native `downloadUpdate`: checks the manifest, writes the bundle to disk up to its signed size and stages it. Answers
+ * `''` (staged), `same`, `missing`, `server:<status>`, `network`, `storage`, or a staging reason. A throw is `threw`.
+ */
+async function downloadNatively(
+  options: LaunchCheckOptions,
+  server: string,
+  answer: Extract<LaunchResponse, { action: 'update' }>,
+): Promise<unknown> {
+  try {
+    return await options.native.downloadUpdate!(
+      answer.manifest,
+      answer.signature,
+      `${server}${answer.bundleUrl}`,
+      options.frameworkId,
+      LAUNCH_TIMEOUT_MS,
+    )
+  } catch {
+    return 'threw'
+  }
+}
+
+/** How a check ends for what `downloadNatively` answered. The table is in torq.md's device section. */
+function downloadedNatively(reason: unknown, manifest: ParsedManifest, label: number | null): Offered {
+  if (reason === '') return { outcome: { kind: 'staged', manifest, label }, install: { outcome: 'staged' } }
+  if (reason === 'same') return { outcome: { kind: 'sameAsRunning' }, install: null }
+  if (reason === 'missing') {
+    // As an error status on the bundle: the report tells it apart.
+    return { outcome: { kind: 'network', label, status: 404 }, install: failedInstall('download', 'server') }
+  }
+  if (typeof reason === 'string' && /^server:[0-9]{1,3}$/.test(reason)) {
+    return {
+      outcome: { kind: 'network', label, status: Number(reason.slice('server:'.length)) },
+      install: failedInstall('download', 'server'),
+    }
+  }
+  if (reason === 'network')
+    return { outcome: { kind: 'network', label }, install: failedInstall('download', 'network') }
+  if (reason === 'storage') {
+    return { outcome: { ...failed('staging:storage'), label }, install: failedInstall('stage', 'storage') }
+  }
+  if (typeof reason === 'string' && STAGING_REASONS.includes(reason)) {
+    return { outcome: { ...failed(`staging:${reason}`), label }, install: installForStageReason(reason) }
+  }
+  return { outcome: { ...failed('staging:threw'), label }, install: installForStageReason('threw') }
+}
+
+/** The reasons native staging gives, and the only ones `downloadUpdate` may answer besides the ones above. */
+const STAGING_REASONS: readonly string[] = [
+  'hash',
+  'bytecode',
+  'invalid',
+  'signature',
+  'incompatible',
+  'failed_before',
+  'write_failed',
+]
 
 /**
  * Asks native to download the release's asset list and check every entry, before the bundle is downloaded. Returns null

@@ -168,6 +168,37 @@ export function statefulNative(state: TorqState = makeState()): StatefulNative {
   return native
 }
 
+/** What native `fetchLaunch` resolves for a reply: the status and the whole body. */
+export const launchReply = (status: number, body: string) => JSON.stringify({ status, body })
+
+/**
+ * Gives `native` a `fetchLaunch`, as a binary of this SDK has. `answer` returns the JSON text native would resolve (see
+ * `launchReply`), or throws. Each call is recorded.
+ */
+export function withFetchLaunch<T extends FakeNative>(
+  native: T,
+  answer: (url: string, body: string, deadlineMs: number) => string | Promise<string>,
+): T {
+  native.fetchLaunch = async (...args: [string, string, number]) => {
+    native.calls.push({ name: 'fetchLaunch', args })
+    return answer(...args)
+  }
+  return native
+}
+
+/**
+ * Gives `native` a `downloadUpdate`, as a binary of this SDK has. `answer` is the text native resolves, or an error to
+ * reject with. Each call is recorded.
+ */
+export function withDownloadUpdate<T extends FakeNative>(native: T, answer: string | Error): T {
+  native.downloadUpdate = async (...args: [string, string, string, string, number]) => {
+    native.calls.push({ name: 'downloadUpdate', args })
+    if (answer instanceof Error) throw answer
+    return answer
+  }
+  return native
+}
+
 export interface Sent {
   url: string
   init: any

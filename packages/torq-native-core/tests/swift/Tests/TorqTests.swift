@@ -26,6 +26,8 @@ private final class RequestLog {
   private let lock = NSLock()
   private var served: [String: Any]
   private var recorded: [String] = []
+  private var bodies: [String] = []
+  private var contentTypes: [String] = []
   private var open = 0
   private var most = 0
 
@@ -41,6 +43,26 @@ private final class RequestLog {
     lock.lock()
     defer { lock.unlock() }
     return recorded
+  }
+
+  /// The body and content type of each request that went through `fetchRequest`, "" when it had none.
+  var requestBodies: [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return bodies
+  }
+
+  var requestContentTypes: [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return contentTypes
+  }
+
+  func note(body: String, contentType: String) {
+    lock.lock()
+    bodies.append(body)
+    contentTypes.append(contentType)
+    lock.unlock()
   }
 
   /// Records a request, and answers the response to give: the next one of a list, or the one.
@@ -75,6 +97,7 @@ final class VectorTests: XCTestCase {
   func testOperationVectors() throws { try run("operations") }
   func testStageUpdateVectors() throws { try run("stage-update") }
   func testAssetFetchVectors() throws { try run("asset-fetch") }
+  func testDownloadVectors() throws { try run("download") }
   func testCleanupVectors() throws { try run("cleanup") }
   func testAnnouncementVectors() throws { try run("announcements") }
   func testFeedbackVectors() throws { try run("feedback") }
@@ -271,6 +294,41 @@ final class VectorTests: XCTestCase {
         },
         close: { requests.end() })
     }
+    environment.fetchRequest = { request in
+      let key = "\(request.method) \(request.url.path)"
+      let response = requests.begin(key)
+      requests.note(
+        body: request.body.map { String(decoding: $0, as: UTF8.self) } ?? "", contentType: request.contentType ?? "")
+      guard let response = response as? [String: Any] else {
+        requests.end()
+        return TorqFetched(status: 404, next: { nil }, close: {})
+      }
+      if response["network"] as? Bool == true {
+        requests.end()
+        throw URLError(.notConnectedToInternet)
+      }
+      if response["timeout"] as? Bool == true {
+        requests.end()
+        throw TorqFetchError.timeout
+      }
+      var data =
+        (response["bodyLength"] as? NSNumber).map { Data(repeating: 0x78, count: $0.intValue) }
+        ?? Data(base64Encoded: response["bodyBase64"] as? String ?? "") ?? Data()
+      let stalls = response["timeoutInBody"] as? Bool == true
+      var served = false
+      // The body arrives in two pieces, as a real one does; a stall serves the first and then runs out of time.
+      return TorqFetched(
+        status: (response["status"] as! NSNumber).intValue,
+        next: {
+          if stalls && served { throw TorqFetchError.timeout }
+          if data.isEmpty { return nil }
+          served = true
+          let piece = data.prefix(max(1, data.count / 2))
+          data = data.dropFirst(piece.count)
+          return Data(piece)
+        },
+        close: { requests.end() })
+    }
     var store = TorqStore(environment: environment)
 
     for step in vector["steps"] as! [[String: Any]] {
@@ -286,6 +344,12 @@ final class VectorTests: XCTestCase {
         let text = try XCTUnwrap(result as? String, "\(name): \(step["op"]!) should return text")
         let actual = try JSONSerialization.jsonObject(with: Data(text.utf8))
         XCTAssertEqual(actual as? NSObject, expected as? NSObject, "\(name): \(step["op"]!) return value")
+      }
+      if let length = step["returnsBodyLength"] as? NSNumber {
+        let text = try XCTUnwrap(result as? String, "\(name): \(step["op"]!) should return text")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        XCTAssertEqual((object["status"] as? NSNumber)?.intValue, (step["returnsStatus"] as? NSNumber)?.intValue, "\(name): status")
+        XCTAssertEqual((object["body"] as? String)?.utf8.count, length.intValue, "\(name): body length")
       }
       if let expected = step["returns"] {
         if expected is NSNull {
@@ -332,6 +396,16 @@ final class VectorTests: XCTestCase {
     }
     if let paths = expected["requestsAnyOrder"] as? [String] {
       XCTAssertEqual(requests.paths.sorted(), paths.sorted(), "\(name): requests, in any order")
+    }
+    if let bodies = expected["requestBodies"] as? [String] {
+      XCTAssertEqual(requests.requestBodies, bodies, "\(name): request bodies")
+    }
+    if let types = expected["requestContentTypes"] as? [String] {
+      XCTAssertEqual(requests.requestContentTypes, types, "\(name): request content types")
+    }
+    if let names = expected["updatesDir"] as? [String] {
+      let listing = (try? FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("updates").path)) ?? []
+      XCTAssertEqual(listing.sorted(), names.sorted(), "\(name): updates folder")
     }
     if let most = expected["maxInFlight"] as? NSNumber {
       XCTAssertEqual(requests.mostOpen, most.intValue, "\(name): most requests open at once")
@@ -441,6 +515,19 @@ final class VectorTests: XCTestCase {
       return TorqAssets.fetch(
         store: store, manifest: step["manifest"] as! String, signature: step["signature"] as! String,
         frameworkId: step["frameworkId"] as! String)
+    case "downloadUpdate":
+      return TorqAssets.downloadUpdate(
+        store: store, manifest: step["manifest"] as! String, signature: step["signature"] as! String,
+        url: store.env.config.server + (step["path"] as! String), frameworkId: step["frameworkId"] as! String,
+        deadlineMs: (step["deadlineMs"] as! NSNumber).intValue)
+    case "fetchLaunch":
+      return TorqAssets.fetchLaunch(
+        store.env, url: store.env.config.server + (step["path"] as! String), body: step["body"] as! String,
+        deadlineMs: (step["deadlineMs"] as! NSNumber).intValue)
+    case "writeFile":
+      let url = store.env.directory.appendingPathComponent(step["path"] as! String)
+      try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try! Data((step["text"] as! String).utf8).write(to: url)
     case "removeAsset":
       try? FileManager.default.removeItem(at: store.assetsDirectory.appendingPathComponent(step["name"] as! String))
     case "ageAsset":

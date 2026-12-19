@@ -2,6 +2,7 @@ import com.margelo.nitro.torq.TorqAssets
 import com.margelo.nitro.torq.TorqConfig
 import com.margelo.nitro.torq.TorqEnvironment
 import com.margelo.nitro.torq.TorqFetched
+import com.margelo.nitro.torq.TorqRequest
 import com.margelo.nitro.torq.TorqStore
 import com.margelo.nitro.torq.TorqVerify
 import java.io.File
@@ -55,6 +56,28 @@ private fun fetchObject(url: String): TorqFetched {
   )
 }
 
+/** The production request (launch answers and bundles), with the same two hooks for a bundle's GET. */
+private fun fetchRequest(request: TorqRequest): TorqFetched {
+  if (request.method != "GET") return TorqAssets.httpRequest(request)
+  val hash = request.url.substringAfterLast('/')
+  if (hash in notFound) return TorqFetched(404, { null }, {})
+  val fetched = TorqAssets.httpRequest(request)
+  if (hash !in tamper || fetched.status != 200) return fetched
+  var flipped = false
+  return TorqFetched(
+    fetched.status,
+    {
+      fetched.next()?.also { piece ->
+        if (!flipped && piece.isNotEmpty()) {
+          piece[0] = (piece[0].toInt() xor 0xff).toByte()
+          flipped = true
+        }
+      }
+    },
+    fetched.close,
+  )
+}
+
 private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
 
 private fun handle(request: JSONObject): Any? {
@@ -81,6 +104,7 @@ private fun handle(request: JSONObject): Any? {
             framework = if (request.has("framework")) request.getString("framework") else "nitro-ui",
             // `onStoreThread` keeps its default: this program calls the store synchronously from one thread.
             fetchObject = ::fetchObject,
+            fetchRequest = ::fetchRequest,
           ),
         )
       return true
@@ -108,6 +132,13 @@ private fun handle(request: JSONObject): Any? {
       s.stageUpdate(request.getString("manifest"), request.getString("signature"), Base64.getDecoder().decode(request.getString("bundleBase64")), request.getString("frameworkId"))
     // Blocks until the download answers, as the SDKs' `fetchAssets` does on its background thread.
     "fetchAssets" -> TorqAssets.fetch(s, request.getString("manifest"), request.getString("signature"), request.getString("frameworkId"))
+    // Block until the answer is read, as the SDKs' `fetchLaunch` and `downloadUpdate` do on their background thread.
+    "fetchLaunch" -> TorqAssets.fetchLaunch(s.env, request.getString("url"), request.getString("body"), request.getInt("deadlineMs"))
+    "downloadUpdate" ->
+      TorqAssets.downloadUpdate(
+        s, request.getString("manifest"), request.getString("signature"), request.getString("url"),
+        request.getString("frameworkId"), request.getInt("deadlineMs"),
+      )
     "getAnnouncements" -> s.announcementsJson()
     "setAnnouncements" -> s.setAnnouncements(request.getString("json"))
     "dismissAnnouncement" -> s.dismissAnnouncement(request.getString("id"))

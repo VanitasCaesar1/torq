@@ -75,6 +75,42 @@ class HybridTorq : HybridTorqSpec() {
     return promise
   }
 
+  /** The launch request, on the same background thread as the downloads. It never touches the store. */
+  override fun fetchLaunch(url: String, body: String, deadlineMs: Double): Promise<String> {
+    val promise = Promise<String>()
+    assetsExecutor.execute {
+      try {
+        val torq = runtime()
+        promise.resolve(
+          if (torq == null) """{"error":"network"}"""
+          else TorqAssets.fetchLaunch(torq.store.env, url, body, TorqAssets.deadline(deadlineMs))
+        )
+      } catch (error: Throwable) {
+        promise.reject(error)
+      }
+    }
+    return promise
+  }
+
+  override fun downloadUpdate(
+    manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double,
+  ): Promise<String> {
+    val promise = Promise<String>()
+    assetsExecutor.execute {
+      try {
+        val torq = runtime()
+        // The framework id is the binary's own, never the one JavaScript passes (design, section 2).
+        promise.resolve(
+          if (torq == null) "invalid"
+          else TorqAssets.downloadUpdate(torq.store, manifest, signature, url, torq.binary.frameworkId, TorqAssets.deadline(deadlineMs))
+        )
+      } catch (error: Throwable) {
+        promise.reject(error)
+      }
+    }
+    return promise
+  }
+
   override fun getLoadedAssets(): String = withStore("") { store, _ -> store.loadedAssets() }
 
   override fun resetToEmbedded() {

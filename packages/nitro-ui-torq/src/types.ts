@@ -19,6 +19,24 @@ export interface TorqLaunchNative {
    * update assets has none: the download step is skipped.
    */
   fetchAssets?(manifest: string, signature: string, frameworkId: string): Promise<string>
+  /**
+   * Makes the launch request in native code: one POST with a deadline, the body read up to 1 MiB (counted after gzip is
+   * undone). Resolves `{"status":n,"body":"…"}` for any status, or `{"error":"timeout"|"network"|"too_large"}`. A binary
+   * built with an older SDK has none: the request goes through `fetch`.
+   */
+  fetchLaunch?(url: string, body: string, deadlineMs: number): Promise<string>
+  /**
+   * Checks the manifest, downloads the bundle to a file in native code, stops past the size the manifest states, and
+   * stages it. Resolves `''` (staged), `same`, `missing`, `server:<status>`, `network`, `storage`, or the reasons
+   * `stageUpdate` gives. A binary built with an older SDK has none: the bundle goes through `fetch` and `stageUpdate`.
+   */
+  downloadUpdate?(
+    manifest: string,
+    signature: string,
+    url: string,
+    frameworkId: string,
+    deadlineMs: number,
+  ): Promise<string>
   resetToEmbedded(): void
   /** NitroUI only: React Native v1 has no announcements. */
   setAnnouncements?(json: string): void

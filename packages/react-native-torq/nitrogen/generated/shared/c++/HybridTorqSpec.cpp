@@ -22,6 +22,8 @@ namespace margelo::nitro::torq::reactnative {
       prototype.registerHybridMethod("dropEvents", &HybridTorqSpec::dropEvents);
       prototype.registerHybridMethod("stageUpdate", &HybridTorqSpec::stageUpdate);
       prototype.registerHybridMethod("fetchAssets", &HybridTorqSpec::fetchAssets);
+      prototype.registerHybridMethod("fetchLaunch", &HybridTorqSpec::fetchLaunch);
+      prototype.registerHybridMethod("downloadUpdate", &HybridTorqSpec::downloadUpdate);
       prototype.registerHybridMethod("getLoadedAssets", &HybridTorqSpec::getLoadedAssets);
       prototype.registerHybridMethod("resetToEmbedded", &HybridTorqSpec::resetToEmbedded);
       prototype.registerHybridMethod("newLaunchNonce", &HybridTorqSpec::newLaunchNonce);

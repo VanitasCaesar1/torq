@@ -7,7 +7,7 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "64879cf1:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEk4h6O/blPuhz7r1+jmYvrAqG1rWoPxL2QN6VaKsG1hl5Y84BTAxOWD1yjz99prFyK6FM72cTSToMUPhlbjj0ww=="
+        "999e1aa3:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+k1Z2rTBQKn53VOZvktS1+hcPwXT4khdPq/G554nFzXwS1drvJ1ns/xynBEtiux31D1i3q7t+WbnGXIFXwERrw=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
@@ -466,15 +466,15 @@
         },
         {
           "op": "fetchAssets",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"64879cf1\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "iW1dazlsGJIrzmQGO0yrctO0MHo0K4xWBwz93DuGhRKzT2qP4ytvOXc8LNhQF6o8mRZ186f8oVJMH-IglFwndQ",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"999e1aa3\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "QDtN8I1Cybn-fz675Wx8FwpU-74n_xu-e4hMaTUk7gst1dVAAlBpkkfkJ5K3UgNjEuXH19qlTHKDAhgzwiGUVw",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
         },
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"64879cf1\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "iW1dazlsGJIrzmQGO0yrctO0MHo0K4xWBwz93DuGhRKzT2qP4ytvOXc8LNhQF6o8mRZ186f8oVJMH-IglFwndQ",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"999e1aa3\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "QDtN8I1Cybn-fz675Wx8FwpU-74n_xu-e4hMaTUk7gst1dVAAlBpkkfkJ5K3UgNjEuXH19qlTHKDAhgzwiGUVw",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
@@ -679,8 +679,8 @@
         },
         {
           "op": "fetchAssets",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"64879cf1\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "iW1dazlsGJIrzmQGO0yrctO0MHo0K4xWBwz93DuGhRKzT2qP4ytvOXc8LNhQF6o8mRZ186f8oVJMH-IglFwndQ",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"999e1aa3\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "QDtN8I1Cybn-fz675Wx8FwpU-74n_xu-e4hMaTUk7gst1dVAAlBpkkfkJ5K3UgNjEuXH19qlTHKDAhgzwiGUVw",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
         },
@@ -1189,6 +1189,83 @@
         "2b1fd7091e6e7a93691f19acf327af3187541f7232ed0e05323ce97bf8161d5c.json": 3600000,
         "2055995063da7e06627cbba2fcc20448e2e45d2b1943fbcfb2b2d414702949b1.png": 3600000
       }
+    },
+    {
+      "name": "cleanup leaves a temporary bundle in updates/ alone, and deletes an unkept release folder",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        },
+        {
+          "op": "writeFile",
+          "path": "updates/.tmp-bundle-in-progress",
+          "text": "x"
+        },
+        {
+          "op": "markHealthy",
+          "ranUpdateId": "0193a5c0-0000-7000-8000-000000000001",
+          "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "returns": true
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000001"
+        ],
+        "missingFiles": [
+          "0193a5c0-0000-7000-8000-000000000009"
+        ],
+        "updatesDir": [
+          ".tmp-bundle-in-progress",
+          "0193a5c0-0000-7000-8000-000000000001"
+        ]
+      },
+      "framework": "react-native",
+      "files": [
+        "0193a5c0-0000-7000-8000-000000000001",
+        "0193a5c0-0000-7000-8000-000000000009"
+      ]
     },
     {
       "name": "beginLaunch deletes the temporary files a dead process left",

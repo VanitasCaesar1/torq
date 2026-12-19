@@ -84,6 +84,12 @@ export interface DeviceOptions {
    * files, which is a binary whose app JavaScript predates update assets. Signed answers and install reports stay.
    */
   noFetchAssets?: boolean
+  /**
+   * A binary whose native module has neither `fetchLaunch` nor `downloadUpdate` (built before native downloads): the
+   * launch request and the bundle go through the JavaScript `fetch`, and the bundle is staged with `stageUpdate`.
+   * `v1Native` implies it.
+   */
+  noNativeDownloads?: boolean
   name: string
 }
 
@@ -273,7 +279,8 @@ export class Device {
     return this.options.framework ?? 'nitro-ui'
   }
 
-  private native(): TorqNative {
+  /** `actions` collects the launch answers a native `fetchLaunch` sees, as the JavaScript `fetch` wrapper does. */
+  private native(actions: string[] = []): TorqNative {
     const call = (op: string, args: Record<string, unknown>) => this.bridge.call(op, args)
     const fonts = new Set(this.options.fonts ?? [])
     // A binary built before install reports has neither method (`v1Native` stands for any such binary).
@@ -321,6 +328,20 @@ export class Device {
         : {
             fetchAssets: async (manifest: string, signature: string, frameworkId: string) =>
               call('fetchAssets', { manifest, signature, frameworkId }) as string,
+          }),
+      // A binary built before native downloads has neither method, and the launch code uses `fetch` and `stageUpdate`.
+      ...(this.options.v1Native || this.options.noNativeDownloads
+        ? {}
+        : {
+            fetchLaunch: (url: string, body: string, deadlineMs: number) =>
+              this.launchNatively(url, body, deadlineMs, actions),
+            downloadUpdate: async (
+              manifest: string,
+              signature: string,
+              url: string,
+              frameworkId: string,
+              deadlineMs: number,
+            ) => call('downloadUpdate', { manifest, signature, url, frameworkId, deadlineMs }) as string,
           }),
       stageUpdate: (manifest, signature, bundle, frameworkId) =>
         call('stageUpdate', {
@@ -563,9 +584,59 @@ export class Device {
     await runLaunchCheck(this.launchOptions(actions))
   }
 
+  /**
+   * `fetchLaunch`: the real native request, to the real server. A man in the middle (`proxy`) lives in this process, which
+   * native code cannot reach, so a proxied request is answered here and counts for nothing, as with `fetch`.
+   */
+  private async launchNatively(url: string, body: string, deadlineMs: number, actions: string[]): Promise<string> {
+    Device.observer?.(body)
+    this.onRequest?.(body)
+    if (this.proxy) {
+      const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body }
+      const response = await this.proxy(url, init, (u, i) => fetch(u, i))
+      return JSON.stringify({ status: response.status, body: await response.text() })
+    }
+    const answer = this.bridge.call('fetchLaunch', { url, body, deadlineMs }) as string
+    const { status, body: text } = JSON.parse(answer) as { status?: number; body?: string }
+    if (typeof status === 'number' && typeof text === 'string') {
+      try {
+        this.countAnswer(body, text, actions)
+      } catch {
+        // An answer that is not JSON counts for nothing, and the launch code rejects it itself.
+      }
+    }
+    return answer
+  }
+
+  /** What the server counted from a launch request, as the answer says: see `accepted` and `responses`. */
+  private countAnswer(requestBody: string, responseText: string, actions: string[]): void {
+    // A v2 request gets the envelope: the answer is its `answer` string.
+    const parsed = JSON.parse(responseText) as { answer?: unknown }
+    const answer = (typeof parsed.answer === 'string' ? JSON.parse(parsed.answer) : parsed) as {
+      action: string
+      eventsAccepted: boolean
+    }
+    actions.push(answer.action)
+    this.responses.push({ action: answer.action, eventsAccepted: answer.eventsAccepted })
+    if (!answer.eventsAccepted) return
+    const sent = JSON.parse(requestBody).events as Array<{
+      updateId: string
+      day: string
+      type: string
+      reason?: string
+    }>
+    for (const event of sent) {
+      // The server counts `js_error@<frames>` as a plain `js_error` failure, or as a `js_error` with no reason.
+      const encoded = event.reason?.startsWith('js_error@') === true
+      const reason = encoded ? (event.type === 'failed' ? 'js_error' : '') : (event.reason ?? '')
+      const key = `${event.updateId}|${event.day}|${event.type}|${reason}`
+      this.accepted.set(key, (this.accepted.get(key) ?? 0) + 1)
+    }
+  }
+
   private launchOptions(actions: string[]): LaunchCheckOptions {
     return {
-      native: this.native(),
+      native: this.native(actions),
       now: () => this.nowMs,
       frameworkId: this.options.frameworkId,
       framework: this.framework,
@@ -582,31 +653,7 @@ export class Device {
           const bytes = this.tamperBundle(new Uint8Array(await response.arrayBuffer()))
           return new Response(bytes, { status: response.status })
         }
-        if (init?.method === 'POST') {
-          // A v2 request gets the envelope: the answer is its `answer` string.
-          const body = (await response.clone().json()) as { answer?: unknown }
-          const answer = (typeof body.answer === 'string' ? JSON.parse(body.answer) : body) as {
-            action: string
-            eventsAccepted: boolean
-          }
-          actions.push(answer.action)
-          this.responses.push({ action: answer.action, eventsAccepted: answer.eventsAccepted })
-          if (answer.eventsAccepted) {
-            const sent = JSON.parse(init.body as string).events as Array<{
-              updateId: string
-              day: string
-              type: string
-              reason?: string
-            }>
-            for (const event of sent) {
-              // The server counts `js_error@<frames>` as a plain `js_error` failure, or as a `js_error` with no reason.
-              const encoded = event.reason?.startsWith('js_error@') === true
-              const reason = encoded ? (event.type === 'failed' ? 'js_error' : '') : (event.reason ?? '')
-              const key = `${event.updateId}|${event.day}|${event.type}|${reason}`
-              this.accepted.set(key, (this.accepted.get(key) ?? 0) + 1)
-            }
-          }
-        }
+        if (init?.method === 'POST') this.countAnswer(init.body as string, await response.clone().text(), actions)
         return response
       },
     }

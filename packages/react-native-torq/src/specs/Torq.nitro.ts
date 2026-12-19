@@ -14,6 +14,23 @@ export interface Torq extends HybridObject<{ ios: 'swift'; android: 'kotlin' }> 
    * the bundle is downloaded (update-assets.md, section 4). Answers '' or a reason; see `launch.ts`.
    */
   fetchAssets(manifest: string, signature: string, frameworkId: string): Promise<string>
+  /**
+   * The launch request, made in native code: one POST with a deadline, the answer read up to 1 MiB (counted after gzip is
+   * undone). Resolves `{"status":n,"body":"…"}` for any status, or `{"error":"timeout"|"network"|"too_large"}`.
+   */
+  fetchLaunch(url: string, body: string, deadlineMs: number): Promise<string>
+  /**
+   * Checks the manifest, downloads the bundle to a file in native code, stops past the size the manifest states, and
+   * stages it. Resolves `''`, `same`, `missing`, `server:<status>`, `network`, `storage`, or a reason of `stageUpdate`.
+   * The framework id is the binary's own, whatever JavaScript passes.
+   */
+  downloadUpdate(
+    manifest: string,
+    signature: string,
+    url: string,
+    frameworkId: string,
+    deadlineMs: number,
+  ): Promise<string>
   /** The loaded release's placement as JSON, or "" for the embedded bundle and for a release with no asset list. */
   getLoadedAssets(): string
   resetToEmbedded(): void

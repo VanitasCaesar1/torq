@@ -85,6 +85,8 @@ namespace margelo::nitro::torq {
     static void dropEvents(const jni::local_ref<jni::JString>& idsJson);
     static jni::local_ref<jni::JString> stageUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<JArrayBuffer::JavaPart>& bundle, const jni::local_ref<jni::JString>& frameworkId);
     static jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> fetchAssets(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<jni::JString>& frameworkId);
+    static jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> fetchLaunch(const jni::local_ref<jni::JString>& url, const jni::local_ref<jni::JString>& body, jdouble deadlineMs);
+    static jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> downloadUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<jni::JString>& url, const jni::local_ref<jni::JString>& frameworkId, jdouble deadlineMs);
     static jni::local_ref<jni::JString> getLoadedAssets();
     static jni::local_ref<JArrayBuffer::JavaPart> readAssetFile(const jni::local_ref<jni::JString>& key);
     static void resetToEmbedded();

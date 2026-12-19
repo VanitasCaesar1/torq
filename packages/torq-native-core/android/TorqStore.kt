@@ -4,6 +4,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -46,6 +47,13 @@ class TorqEnvironment(
   val binaryHas: (key: String, sha256: String) -> Boolean = { _, _ -> false },
   /** One GET. Throws on a connection failure. Called off the native store's thread. */
   val fetchObject: (url: String) -> TorqFetched = TorqAssets::httpFetch,
+  /**
+   * One request with a method, a body and a deadline, whose body is readable for every status. Throws
+   * [TorqTimeoutException] when the deadline passes before the answer arrives, and again from `TorqFetched.next` when it
+   * passes while the body is read; any other failure throws an `IOException`. Called off the native store's thread, by
+   * the launch request and the bundle download.
+   */
+  val fetchRequest: (request: TorqRequest) -> TorqFetched = TorqAssets::httpRequest,
   /** Bytes free on the volume that holds `directory`. `File.usableSpace` also runs on the JVM test builds. */
   val freeBytes: () -> Long = { directory.usableSpace },
 )
@@ -390,7 +398,7 @@ class TorqStore(internal val env: TorqEnvironment) {
   }
 
   private val stateFile get() = File(env.directory, "state.json")
-  private val updatesDirectory get() = File(env.directory, "updates")
+  internal val updatesDirectory get() = File(env.directory, "updates")
 
   /** `torq/assets/`: asset lists and files, each named by its hash. */
   internal val assetsDirectory get() = File(env.directory, "assets")
@@ -896,24 +904,88 @@ class TorqStore(internal val env: TorqEnvironment) {
     class Refused(val reason: String) : OfferCheck()
   }
 
-  /** Returns an empty string on success, or the first failing reason. Whatever it answers, `fetching` is empty after. */
+  /**
+   * Returns an empty string on success, or the first failing reason. Whatever it answers, `fetching` is empty after. The
+   * bytes are checked as `downloadUpdate` checks a file: `beginBundleDownload` first, then size and SHA-256, then
+   * `stageFile`.
+   */
   fun stageUpdate(manifest: String, signature: String, bundle: ByteArray, frameworkId: String): String {
-    val held = fetching
-    fetching = mutableSetOf()
+    val parsed =
+      when (val start = beginBundleDownload(manifest, signature, frameworkId)) {
+        is BundleStart.Answer -> return if (start.reason == "same") "" else start.reason
+        is BundleStart.Download -> start.manifest
+      }
+    if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) {
+      fetching = mutableSetOf()
+      return rejectHash(parsed.id)
+    }
+    val temporary = File(updatesDirectory, ".tmp-${UUID.randomUUID()}")
+    try {
+      updatesDirectory.mkdirs()
+      FileOutputStream(temporary).use { out ->
+        out.write(bundle)
+        out.flush()
+        out.fd.sync()
+      }
+    } catch (_: Exception) {
+      temporary.delete()
+      fetching = mutableSetOf()
+      return "write_failed"
+    }
+    return stageFile(manifest, parsed, temporary)
+  }
+
+  internal sealed class BundleStart {
+    /** The download is over: this is its answer. `same` is the release that is running. */
+    class Answer(val reason: String) : BundleStart()
+
+    /** The offer passed every check that needs no bytes. */
+    class Download(val manifest: ParsedManifest) : BundleStart()
+  }
+
+  /**
+   * The checks `downloadUpdate` runs before it asks for a byte. The running release: `fetching` is emptied, `pending`
+   * cleared and the answer is `same`. Then the offer checks and the `failed` check; a refusal empties `fetching` and
+   * answers the reason. Otherwise `fetching` stays as it is, so the asset files stay safe from `cleanUp` while the
+   * bundle downloads.
+   */
+  internal fun beginBundleDownload(manifest: String, signature: String, frameworkId: String): BundleStart {
     val knownId = manifestId(manifest)
     if (knownId != null && knownId == state.current?.id) {
+      fetching = mutableSetOf()
       state.pending = null
       save()
-      return ""
+      return BundleStart.Answer("same")
     }
     val parsed =
       when (val offer = checkOffer(manifest, signature, frameworkId)) {
-        is OfferCheck.Refused -> return offer.reason
+        is OfferCheck.Refused -> {
+          fetching = mutableSetOf()
+          return BundleStart.Answer(offer.reason)
+        }
         is OfferCheck.Ok -> offer.manifest
       }
-    if (parsed.size != bundle.size || parsed.sha256 != TorqVerify.sha256Hex(bundle)) return rejectHash(parsed.id)
-    val version = TorqVerify.hermesVersion(bundle)
-    if (version == null || version != env.embeddedBytecodeVersion()) return fail(manifest, "bytecode")
+    if (state.failed.contains(parsed.id)) {
+      fetching = mutableSetOf()
+      return BundleStart.Answer(fail(manifest, "failed_before"))
+    }
+    return BundleStart.Download(parsed)
+  }
+
+  /**
+   * What `stageUpdate` does after the size and SHA-256 check: the checks that read the file or the store, then the
+   * placement. [file] is a verified temporary file in `updates/`; a file that fails a check is deleted, and one that is
+   * placed is renamed into its release folder. Takes `fetching` and empties it, whatever it answers.
+   */
+  internal fun stageFile(manifest: String, parsed: ParsedManifest, file: File): String {
+    val held = fetching
+    fetching = mutableSetOf()
+    fun discard(reason: String): String {
+      file.delete()
+      return reason
+    }
+    val version = TorqVerify.hermesVersion(file)
+    if (version == null || version != env.embeddedBytecodeVersion()) return discard(fail(manifest, "bytecode"))
     var placed: Map<String, String>? = null
     var shippedFonts: Set<String> = emptySet()
     parsed.assets?.let { assets ->
@@ -923,15 +995,16 @@ class TorqStore(internal val env: TorqEnvironment) {
       if (found == null) {
         // A download for this list ran in this process, so the file vanished after it was checked. Otherwise no
         // download ran (an older caller): nothing here can supply the file.
-        return if ("${assets.sha256}.json" in held) "write_failed" else fail(manifest, "incompatible")
+        return discard(if ("${assets.sha256}.json" in held) "write_failed" else fail(manifest, "incompatible"))
       }
     }
     // A font is held by the binary, or shipped as a `fonts/<name>.<ext>` entry of the list.
-    if (!parsed.fonts.all { env.hasFont(it) || it in shippedFonts }) return fail(manifest, "incompatible")
-    if (state.failed.contains(parsed.id)) return fail(manifest, "failed_before")
+    if (!parsed.fonts.all { env.hasFont(it) || it in shippedFonts }) return discard(fail(manifest, "incompatible"))
 
     try {
-      writeAtomically(fileFor(relativeFile(parsed.id)), bundle)
+      val target = fileFor(relativeFile(parsed.id))
+      target.parentFile?.mkdirs()
+      moveReplacing(file, target)
       val assets = parsed.assets
       val map = placed
       if (assets != null && map != null) {
@@ -939,10 +1012,10 @@ class TorqStore(internal val env: TorqEnvironment) {
         writeAtomically(placementFile(parsed.id), record.toString().toByteArray())
       }
     } catch (_: Exception) {
-      return "write_failed"
+      return discard("write_failed")
     }
-    state.pending = BundleRef(parsed.id, frameworkId)
-    state.binaryFrameworkId = frameworkId
+    state.pending = BundleRef(parsed.id, parsed.frameworkId)
+    state.binaryFrameworkId = parsed.frameworkId
     queueEvent("downloaded", parsed.id)
     save()
     return ""
@@ -1125,7 +1198,8 @@ class TorqStore(internal val env: TorqEnvironment) {
   private fun cleanUp() {
     val keep = setOfNotNull(state.current?.id, state.previous?.id, state.pending?.id, loaded)
     for (directory in updatesDirectory.listFiles().orEmpty()) {
-      if (directory.name !in keep) directory.deleteRecursively()
+      // `.tmp-` names are a bundle that is downloading; `beginLaunch` removes what a dead process left.
+      if (directory.name !in keep && !directory.name.startsWith(".tmp-")) directory.deleteRecursively()
     }
 
     val kept = mutableSetOf<String>()
@@ -1160,10 +1234,15 @@ class TorqStore(internal val env: TorqEnvironment) {
     }
   }
 
-  /** `beginLaunch`: a download that was running when the last process ended left a temporary file. */
+  /**
+   * `beginLaunch`: a download that was running when the last process ended left a temporary file, in the asset store or
+   * in `updates/` (a bundle).
+   */
   private fun removeTemporaryAssets() {
-    for (file in assetsDirectory.listFiles().orEmpty()) {
-      if (file.name.startsWith(".tmp-")) file.delete()
+    for (directory in listOf(assetsDirectory, updatesDirectory)) {
+      for (file in directory.listFiles().orEmpty()) {
+        if (file.name.startsWith(".tmp-")) file.delete()
+      }
     }
   }
 

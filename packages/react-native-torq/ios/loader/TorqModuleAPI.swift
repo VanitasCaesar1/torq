@@ -6,7 +6,7 @@ public enum TorqModuleAPI {
   public static func state() -> String { Torq.onStore { Torq.store?.stateJson() ?? "{}" } }
 
   /// The framework id is the binary's own, never the one JavaScript passes (design, section 2); so are the ones of
-  /// `stageUpdate` and `fetchAssets`.
+  /// `stageUpdate`, `fetchAssets` and `downloadUpdate`.
   public static func markHealthy(ranUpdateId: String?, frameworkId _: String) -> Bool {
     guard let own = Torq.binaryFrameworkId() else { return false }
     return Torq.onStore { Torq.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: own) ?? false }
@@ -36,6 +36,25 @@ public enum TorqModuleAPI {
   public static func fetchAssets(manifest: String, signature: String, frameworkId _: String) -> String {
     guard let own = Torq.binaryFrameworkId(), let store = Torq.onStore({ Torq.store }) else { return "invalid" }
     return TorqAssets.fetch(store: store, manifest: manifest, signature: signature, frameworkId: own)
+  }
+
+  /// `fetchLaunch`: the launch request, with a deadline and a 1 MiB cap. It blocks the calling thread and never touches the
+  /// store, so the caller must not be the main thread.
+  public static func fetchLaunch(url: String, body: String, deadlineMs: Double) -> String {
+    guard let store = Torq.onStore({ Torq.store }) else { return "{\"error\":\"network\"}" }
+    return TorqAssets.fetchLaunch(
+      store.env, url: url, body: body, deadlineMs: TorqAssets.deadline(fromJavaScript: deadlineMs))
+  }
+
+  /// `downloadUpdate`: checks the offer, downloads the bundle to a file and stages it. As `fetchAssets` it blocks the
+  /// calling thread, which must not be the store queue or the main thread, and uses the binary's own framework id.
+  public static func downloadUpdate(
+    manifest: String, signature: String, url: String, frameworkId _: String, deadlineMs: Double
+  ) -> String {
+    guard let own = Torq.binaryFrameworkId(), let store = Torq.onStore({ Torq.store }) else { return "invalid" }
+    return TorqAssets.downloadUpdate(
+      store: store, manifest: manifest, signature: signature, url: url, frameworkId: own,
+      deadlineMs: TorqAssets.deadline(fromJavaScript: deadlineMs))
   }
 
   /// `getLoadedAssets`: the loaded release's placement as JSON, or "".

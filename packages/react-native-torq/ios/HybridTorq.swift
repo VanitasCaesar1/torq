@@ -36,6 +36,26 @@ final class HybridTorq: HybridTorqSpec {
     return promise
   }
 
+  func fetchLaunch(url: String, body: String, deadlineMs: Double) throws -> Promise<String> {
+    let promise = Promise<String>()
+    DispatchQueue.global(qos: .utility).async {
+      promise.resolve(withResult: TorqModuleAPI.fetchLaunch(url: url, body: body, deadlineMs: deadlineMs))
+    }
+    return promise
+  }
+
+  func downloadUpdate(manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double) throws
+    -> Promise<String>
+  {
+    let promise = Promise<String>()
+    DispatchQueue.global(qos: .utility).async {
+      promise.resolve(
+        withResult: TorqModuleAPI.downloadUpdate(
+          manifest: manifest, signature: signature, url: url, frameworkId: frameworkId, deadlineMs: deadlineMs))
+    }
+    return promise
+  }
+
   func getLoadedAssets() throws -> String { TorqModuleAPI.loadedAssets() }
 
   func resetToEmbedded() throws { TorqModuleAPI.resetToEmbedded() }

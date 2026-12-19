@@ -757,10 +757,24 @@ with `failedInstall` and `installForStageReason` from `installReport.ts`, to an 
 and calls nothing else. `fetching` keeps its names until the next `fetchAssets` replaces it, `stageUpdate` answers, or
 the process ends. After that the 48-hour keep rule keeps the downloaded files for the next try.
 
+**The bundle uses the same download** (hardening-0.5.md, change 1b). A native module with `downloadUpdate` downloads the
+bundle itself, after `fetchAssets`: `TorqAssets.downloadUpdate` takes the same process-wide lock, runs off the store's
+thread and calls the store through `onStoreThread`. It runs `beginBundleDownload` (the offer checks and `failed_before`,
+with `fetching` kept), then streams the bundle through the same `downloadToTemporary` as an asset file: a temporary file
+`updates/.tmp-<uuid>`, a running SHA-256, a stop at the first byte past the signed size, a rename only when size and hash
+match. The differences are that the bundle has no retry (a mismatch is `hash` at once, recorded with `rejectHash`),
+the request goes through `env.fetchRequest`, which carries a deadline, and a 404 for the bundle is `missing` without an
+entry in `rejected`: a bundle 404 is a network outcome, as it is today. `stageFile` then runs `stageUpdate`'s remaining
+checks and renames the file into the release folder. `cleanUp` skips `.tmp-` names in `updates/`, and the
+once-per-process sweep in `beginLaunch` removes the ones a dead process left. Where `fetchAssets` is followed by
+`downloadUpdate`, the answer table above is unchanged, and the bundle's own answers are in torq.md.
+
 #### Staging, with the same arguments and answers
 
 `stageUpdate(manifest, signature, bundle, frameworkId)` keeps its arguments and its answers: `''` or one of today's
-reasons. It calls `checkOffer`, then runs today's remaining checks in today's order, with two changes:
+reasons. It calls `checkOffer`, then runs today's remaining checks in today's order, with two changes (and a third
+since `downloadUpdate`: item 6, the `failed` check, moves to right after `checkOffer`, before any byte is read, in both
+methods):
 
 1.  `checkOffer` (`invalid`, `signature`, `incompatible`).
 2.  The bundle's size and SHA-256 (`hash`), as today.

@@ -21,6 +21,8 @@ public protocol HybridTorqSpec_protocol: HybridObject {
   func dropEvents(idsJson: String) throws -> Void
   func stageUpdate(manifest: String, signature: String, bundle: ArrayBuffer, frameworkId: String) throws -> String
   func fetchAssets(manifest: String, signature: String, frameworkId: String) throws -> Promise<String>
+  func fetchLaunch(url: String, body: String, deadlineMs: Double) throws -> Promise<String>
+  func downloadUpdate(manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double) throws -> Promise<String>
   func getLoadedAssets() throws -> String
   func resetToEmbedded() throws -> Void
   func newLaunchNonce() throws -> String

@@ -60,6 +60,8 @@ namespace margelo::nitro::torq::reactnative {
       virtual void dropEvents(const std::string& idsJson) = 0;
       virtual std::string stageUpdate(const std::string& manifest, const std::string& signature, const std::shared_ptr<ArrayBuffer>& bundle, const std::string& frameworkId) = 0;
       virtual std::shared_ptr<Promise<std::string>> fetchAssets(const std::string& manifest, const std::string& signature, const std::string& frameworkId) = 0;
+      virtual std::shared_ptr<Promise<std::string>> fetchLaunch(const std::string& url, const std::string& body, double deadlineMs) = 0;
+      virtual std::shared_ptr<Promise<std::string>> downloadUpdate(const std::string& manifest, const std::string& signature, const std::string& url, const std::string& frameworkId, double deadlineMs) = 0;
       virtual std::string getLoadedAssets() = 0;
       virtual void resetToEmbedded() = 0;
       virtual std::string newLaunchNonce() = 0;

@@ -5,7 +5,9 @@ import com.margelo.nitro.torq.TorqConfig
 import com.margelo.nitro.torq.TorqEnvironment
 import com.margelo.nitro.torq.TorqFetched
 import com.margelo.nitro.torq.TorqLaunchRule
+import com.margelo.nitro.torq.TorqRequest
 import com.margelo.nitro.torq.TorqStore
+import com.margelo.nitro.torq.TorqTimeoutException
 import com.margelo.nitro.torq.TorqVerify
 import com.margelo.nitro.torq.writeAtomicallyDefault
 import java.io.File
@@ -39,6 +41,8 @@ class VectorTests {
   @Test fun stageUpdateVectors() = run("stage-update")
 
   @Test fun assetFetchVectors() = run("asset-fetch")
+
+  @Test fun downloadVectors() = run("download")
 
   @Test fun cleanupVectors() = run("cleanup")
 
@@ -214,6 +218,59 @@ class VectorTests {
           )
         }
       }
+      // `fetchRequest`'s fake: the key is "<METHOD> <path>", and the body and content type of each request are noted.
+      val bodies = ArrayList<String>()
+      val contentTypes = ArrayList<String>()
+      val fetchRequest = { request: TorqRequest ->
+        val key = "${request.method} ${java.net.URI(request.url).path}"
+        var response: Any?
+        synchronized(requests) {
+          requests.add(key)
+          open += 1
+          mostOpen = maxOf(mostOpen, open)
+          bodies.add(request.body?.let { String(it) } ?: "")
+          contentTypes.add(request.contentType ?: "")
+          response = served[key]
+          val turns = response
+          if (turns is JSONArray) {
+            response = if (turns.length() > 0) turns.get(0) else null
+            served[key] = JSONArray((1 until turns.length()).map { turns.get(it) })
+          }
+        }
+        val end = { synchronized(requests) { open -= 1 } }
+        val answer = response
+        if (answer !is JSONObject) {
+          end()
+          TorqFetched(404, { null }, {})
+        } else {
+          if (answer.optBoolean("network", false)) {
+            end()
+            throw IOException("offline")
+          }
+          if (answer.optBoolean("timeout", false)) {
+            end()
+            throw TorqTimeoutException()
+          }
+          var data = if (answer.has("bodyLength")) ByteArray(answer.getInt("bodyLength")) { 0x78 } else Base64.getDecoder().decode(answer.optString("bodyBase64", ""))
+          val stalls = answer.optBoolean("timeoutInBody", false)
+          var served = false
+          // The body arrives in two pieces, as a real one does; a stall serves the first and then runs out of time.
+          TorqFetched(
+            answer.getInt("status"),
+            {
+              if (stalls && served) throw TorqTimeoutException()
+              if (data.isEmpty()) null
+              else {
+                served = true
+                val piece = data.copyOfRange(0, maxOf(1, data.size / 2))
+                data = data.copyOfRange(piece.size, data.size)
+                piece
+              }
+            },
+            { end() },
+          )
+        }
+      }
       val newStore = {
         TorqStore(
           TorqEnvironment(
@@ -235,6 +292,7 @@ class VectorTests {
             },
             binaryHas = { key, sha256 -> held.optString(key, "") == sha256 },
             fetchObject = fetchObject,
+            fetchRequest = fetchRequest,
             freeBytes = { freeBytes },
           ),
         )
@@ -256,6 +314,11 @@ class VectorTests {
           val expectedJson = step.get("returnsJson")
           val actualJson = if (expectedJson is JSONArray) JSONArray(result as String) else JSONObject(result as String)
           assertEquals("$name: ${step.getString("op")} return value", plain(expectedJson), plain(actualJson))
+        }
+        if (step.has("returnsBodyLength")) {
+          val answer = JSONObject(result as String)
+          assertEquals("$name: status", step.getInt("returnsStatus"), answer.getInt("status"))
+          assertEquals("$name: body length", step.getInt("returnsBodyLength"), answer.getString("body").toByteArray().size)
         }
         if (step.has("returns")) {
           val expected = if (step.isNull("returns")) null else step.get("returns")
@@ -297,6 +360,16 @@ class VectorTests {
       }
       expected.optJSONArray("requestsAnyOrder")?.let { paths ->
         assertEquals("$name: requests, in any order", (0 until paths.length()).map { paths.getString(it) }.sorted(), requests.sorted())
+      }
+      expected.optJSONArray("requestBodies")?.let { list ->
+        assertEquals("$name: request bodies", (0 until list.length()).map { list.getString(it) }, bodies.toList())
+      }
+      expected.optJSONArray("requestContentTypes")?.let { list ->
+        assertEquals("$name: request content types", (0 until list.length()).map { list.getString(it) }, contentTypes.toList())
+      }
+      expected.optJSONArray("updatesDir")?.let { names ->
+        val wanted = (0 until names.length()).map { names.getString(it) }.sorted()
+        assertEquals("$name: updates folder", wanted, File(directory, "updates").list().orEmpty().sorted())
       }
       if (expected.has("maxInFlight")) assertEquals("$name: most requests open at once", expected.getInt("maxInFlight"), mostOpen)
       expected.optJSONObject("assetMtimes")?.let { times ->
@@ -366,6 +439,20 @@ class VectorTests {
         )
       "fetchAssets" ->
         return TorqAssets.fetch(store, step.getString("manifest"), step.getString("signature"), step.getString("frameworkId"))
+      "downloadUpdate" ->
+        return TorqAssets.downloadUpdate(
+          store, step.getString("manifest"), step.getString("signature"), store.env.config.server + step.getString("path"),
+          step.getString("frameworkId"), step.getInt("deadlineMs"),
+        )
+      "fetchLaunch" ->
+        return TorqAssets.fetchLaunch(
+          store.env, store.env.config.server + step.getString("path"), step.getString("body"), step.getInt("deadlineMs"),
+        )
+      "writeFile" -> {
+        val file = File(directory, step.getString("path"))
+        file.parentFile.mkdirs()
+        file.writeText(step.getString("text"))
+      }
       "removeAsset" -> File(store.assetsDirectory, step.getString("name")).delete()
       // Sets the file's time to `ageMs` before now (the case's `nowMs`).
       "ageAsset" -> File(store.assetsDirectory, step.getString("name")).setLastModified(store.env.nowMs() - step.getLong("ageMs"))

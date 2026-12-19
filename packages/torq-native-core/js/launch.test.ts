@@ -18,6 +18,7 @@ import {
   fakeV2Native,
   json,
   launchHarness,
+  launchReply,
   makeEvents,
   makeState,
   manifestText,
@@ -25,6 +26,8 @@ import {
   reply,
   statefulNative,
   update,
+  withDownloadUpdate,
+  withFetchLaunch,
   withInstallReport,
   type FakeNative,
 } from './fakes'
@@ -2029,5 +2032,230 @@ describe('the asset self-check reason', () => {
     gate.onCommit()
     gate.reportWhenHealthy('assets:resolver')
     expect(() => timers[0]?.callback()).not.toThrow()
+  })
+})
+
+describe('the launch request in native code', () => {
+  const none = JSON.stringify({ action: 'none', eventsAccepted: true })
+
+  test('fetchLaunch replaces fetch: one POST with the 10-second deadline, and its body is the answer', async () => {
+    const native = withFetchLaunch(fakeNative(), () => launchReply(200, none))
+    const { options, sent } = launchHarness(native, [])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'none' })
+    expect(sent).toHaveLength(0)
+    const call = native.calls.find((c) => c.name === 'fetchLaunch')
+    expect(call?.args[0]).toBe('https://torq.example.workers.dev/v1/launch')
+    expect(JSON.parse(call?.args[1] as string)).toMatchObject({ appId: 'my-app', platform: 'ios' })
+    expect(call?.args[2]).toBe(LAUNCH_TIMEOUT_MS)
+  })
+
+  test('without fetchLaunch the request goes through fetch, as before', async () => {
+    const native = fakeNative()
+    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'none' })
+    expect(sent).toHaveLength(1)
+  })
+
+  test('a native module whose fetchLaunch access throws falls back to fetch', async () => {
+    const native = fakeNative()
+    Object.defineProperty(native, 'fetchLaunch', {
+      get() {
+        throw new Error('no such method')
+      },
+    })
+    const { options, sent } = launchHarness(native, [json({ action: 'none', eventsAccepted: true })])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'none' })
+    expect(sent).toHaveLength(1)
+  })
+
+  test('the answer drops the sent events and applies, v1: any success is read', async () => {
+    const events = makeEvents(2)
+    const native = withFetchLaunch(fakeNative(makeState({ events })), () => launchReply(200, none))
+    await runLaunchCheck(launchHarness(native, []).options)
+    expect(names(native)).toContain('dropEvents')
+  })
+
+  test('v2 reads a 200 and a 400, and a signed 400 drops the events', async () => {
+    const events = makeEvents(2)
+    const native = withFetchLaunch(fakeV2Native(makeState({ events })), () =>
+      launchReply(400, envelope({ error: 'invalid_request', message: 'x' })),
+    )
+    expect(await runLaunchCheck(launchHarness(native, []).options)).toMatchObject({ kind: 'failed', detail: 'server' })
+    expect(native.calls.find((c) => c.name === 'verifyLaunchAnswer')?.args[1]).toBe(400)
+    expect(names(native)).toContain('dropEvents')
+  })
+
+  test('v1: a 400 drops the events and is a server failure; a 500 keeps them', async () => {
+    const dropped = withFetchLaunch(fakeNative(makeState({ events: makeEvents(1) })), () => launchReply(400, 'no'))
+    expect(await runLaunchCheck(launchHarness(dropped, []).options)).toMatchObject({ kind: 'failed', detail: 'server' })
+    expect(names(dropped)).toContain('dropEvents')
+    const kept = withFetchLaunch(fakeNative(makeState({ events: makeEvents(1) })), () => launchReply(500, 'no'))
+    expect(await runLaunchCheck(launchHarness(kept, []).options)).toMatchObject({ kind: 'failed', detail: 'server' })
+    expect(names(kept)).not.toContain('dropEvents')
+  })
+
+  test('v2: a status that is not 200 or 400 is a server failure and its body is not read', async () => {
+    const native = withFetchLaunch(fakeV2Native(), () => launchReply(502, 'x'.repeat(100)))
+    expect(await runLaunchCheck(launchHarness(native, []).options)).toMatchObject({ kind: 'failed', detail: 'server' })
+    expect(names(native)).not.toContain('verifyLaunchAnswer')
+  })
+
+  for (const error of ['timeout', 'network']) {
+    test(`${error} is a network outcome and keeps the events`, async () => {
+      const native = withFetchLaunch(fakeNative(makeState({ events: makeEvents(1) })), () => JSON.stringify({ error }))
+      expect(await runLaunchCheck(launchHarness(native, []).options)).toEqual({ kind: 'network' })
+      expect(names(native)).not.toContain('dropEvents')
+    })
+  }
+
+  test('a rejected promise and a result nobody knows are network outcomes', async () => {
+    const rejecting = withFetchLaunch(fakeNative(), () => Promise.reject(new Error('native')))
+    expect(await runLaunchCheck(launchHarness(rejecting, []).options)).toEqual({ kind: 'network' })
+    for (const text of ['not json', 'null', '{}', JSON.stringify({ status: '200', body: 'x' })]) {
+      const native = withFetchLaunch(fakeNative(), () => text)
+      expect(await runLaunchCheck(launchHarness(native, []).options)).toEqual({ kind: 'network' })
+    }
+  })
+
+  test('too_large is failed(answer): the events stay and no install report is written', async () => {
+    const native = withInstallReport(
+      withFetchLaunch(fakeNative(makeState({ events: makeEvents(2) })), () => JSON.stringify({ error: 'too_large' })),
+    )
+    expect(await runLaunchCheck(launchHarness(native, []).options)).toMatchObject({ kind: 'failed', detail: 'answer' })
+    expect(names(native)).not.toContain('dropEvents')
+    expect(names(native)).not.toContain('setInstallReport')
+  })
+})
+
+describe('the bundle download in native code', () => {
+  const ID = '22222222-2222-4222-8222-222222222222'
+  const stagingRow: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ['hash', { kind: 'failed', detail: 'staging:hash' }, { outcome: 'failed', step: 'verify', code: 'hash' }],
+    [
+      'bytecode',
+      { kind: 'failed', detail: 'staging:bytecode' },
+      { outcome: 'failed', step: 'verify', code: 'bytecode' },
+    ],
+    ['invalid', { kind: 'failed', detail: 'staging:invalid' }, { outcome: 'failed', step: 'verify', code: 'invalid' }],
+    [
+      'signature',
+      { kind: 'failed', detail: 'staging:signature' },
+      { outcome: 'failed', step: 'verify', code: 'signature' },
+    ],
+    [
+      'incompatible',
+      { kind: 'failed', detail: 'staging:incompatible' },
+      { outcome: 'failed', step: 'verify', code: 'incompatible' },
+    ],
+    [
+      'failed_before',
+      { kind: 'failed', detail: 'staging:failed_before' },
+      { outcome: 'failed', step: 'verify', code: 'failed_before' },
+    ],
+    [
+      'write_failed',
+      { kind: 'failed', detail: 'staging:write_failed' },
+      { outcome: 'failed', step: 'stage', code: 'storage' },
+    ],
+    ['storage', { kind: 'failed', detail: 'staging:storage' }, { outcome: 'failed', step: 'stage', code: 'storage' }],
+    ['missing', { kind: 'network', status: 404 }, { outcome: 'failed', step: 'download', code: 'server' }],
+    ['server:503', { kind: 'network', status: 503 }, { outcome: 'failed', step: 'download', code: 'server' }],
+    ['network', { kind: 'network' }, { outcome: 'failed', step: 'download', code: 'network' }],
+    ['throws', { kind: 'failed', detail: 'staging:threw' }, { outcome: 'failed', step: 'stage', code: 'unknown' }],
+    [
+      'something_new',
+      { kind: 'failed', detail: 'staging:threw' },
+      { outcome: 'failed', step: 'stage', code: 'unknown' },
+    ],
+    ['server:x', { kind: 'failed', detail: 'staging:threw' }, { outcome: 'failed', step: 'stage', code: 'unknown' }],
+  ]
+
+  const reportOf = (native: ReturnType<typeof withInstallReport>) => JSON.parse(native.storedReport).install
+
+  test("'' is staged: downloadUpdate gets the manifest, signature, the bundle's URL, the framework id and the deadline", async () => {
+    const native = withDownloadUpdate(withInstallReport(fakeNative()), '')
+    const manifest = manifestText()
+    const { options, sent } = launchHarness(native, [json(update(manifest))])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged' })
+    expect(sent).toHaveLength(1)
+    expect(names(native)).not.toContain('stageUpdate')
+    expect(native.calls.find((c) => c.name === 'downloadUpdate')?.args).toEqual([
+      manifest,
+      'sig',
+      'https://torq.example.workers.dev/v1/bundles/abc',
+      FRAMEWORK_ID,
+      LAUNCH_TIMEOUT_MS,
+    ])
+    expect(reportOf(native)).toEqual({ outcome: 'staged' })
+  })
+
+  for (const [answer, outcome, report] of stagingRow) {
+    test(`${answer} ends the check as ${JSON.stringify(outcome)}`, async () => {
+      const native = withDownloadUpdate(withInstallReport(fakeNative()), answer === 'throws' ? new Error('x') : answer)
+      const { options, sent } = launchHarness(native, [json(update(manifestText()))])
+      expect(await runLaunchCheck(options)).toMatchObject(outcome)
+      expect(sent).toHaveLength(1)
+      expect(names(native)).not.toContain('stageUpdate')
+      expect(reportOf(native)).toEqual(report)
+    })
+  }
+
+  test('same is sameAsRunning with no report, also when native finds the release is running', async () => {
+    const native = withDownloadUpdate(withInstallReport(fakeNative()), 'same')
+    const { options } = launchHarness(native, [json(update(manifestText()))])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'sameAsRunning' })
+    expect(native.storedReport).toBe('')
+  })
+
+  test('the running release offered again goes to downloadUpdate, not to stageUpdate or fetch', async () => {
+    const native = withDownloadUpdate(withInstallReport(fakeNative()), 'same')
+    native.state.current = { id: ID, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 }
+    const { options, sent } = launchHarness(native, [json(update(manifestText({ id: ID })))])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'sameAsRunning' })
+    expect(names(native)).toContain('downloadUpdate')
+    expect(names(native)).not.toContain('stageUpdate')
+    expect(sent).toHaveLength(1)
+  })
+
+  test('without downloadUpdate the bundle goes through fetch and stageUpdate, as before', async () => {
+    const native = fakeNative()
+    const { options, sent } = launchHarness(native, [json(update(manifestText())), bundle()])
+    expect(await runLaunchCheck(options)).toMatchObject({ kind: 'staged' })
+    expect(sent).toHaveLength(2)
+    expect(names(native)).toContain('stageUpdate')
+  })
+
+  test('each method falls back on its own', async () => {
+    const onlyDownload = withDownloadUpdate(fakeNative(), '')
+    const a = launchHarness(onlyDownload, [json(update(manifestText()))])
+    expect(await runLaunchCheck(a.options)).toMatchObject({ kind: 'staged' })
+    expect(a.sent).toHaveLength(1)
+    const onlyLaunch = withFetchLaunch(fakeNative(), () => launchReply(200, JSON.stringify(update(manifestText()))))
+    const b = launchHarness(onlyLaunch, [bundle()])
+    expect(await runLaunchCheck(b.options)).toMatchObject({ kind: 'staged' })
+    expect(b.sent).toHaveLength(1)
+    expect(b.sent[0]?.url).toContain('/v1/bundles/')
+    expect(names(onlyLaunch)).toContain('stageUpdate')
+  })
+
+  test('an incompatible release is refused in JavaScript: no download request', async () => {
+    const native = withDownloadUpdate(fakeNative(), '')
+    const manifest = manifestText({ frameworkId: 'b'.repeat(64) })
+    await runLaunchCheck(launchHarness(native, [json(update(manifest))]).options)
+    expect(names(native)).not.toContain('downloadUpdate')
+  })
+
+  test('assets come first: fetchAssets, then downloadUpdate', async () => {
+    const native = withDownloadUpdate(withInstallReport(fakeNative()), '')
+    native.fetchAssets = async (...args: [string, string, string]) => {
+      native.calls.push({ name: 'fetchAssets', args })
+      return ''
+    }
+    const manifest = manifestText({ assets: { sha256: 'c'.repeat(64), size: 120 } })
+    await runLaunchCheck(launchHarness(native, [json(update(manifest))]).options)
+    expect(names(native).filter((n) => ['fetchAssets', 'downloadUpdate'].includes(n))).toEqual([
+      'fetchAssets',
+      'downloadUpdate',
+    ])
   })
 })
