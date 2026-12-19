@@ -7,7 +7,14 @@ import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 import { canonicalManifest, generateKeyPair } from 'torq-protocol'
 import { ENGINE } from 'torq-rn-fingerprint'
 import { compileBytecode, findRnHermesc, hermescBytecodeVersion } from '../src/bundle/hermes'
-import { bareEntry, buildRnBundle, realRnBuildDeps, rnHermescFlags, rnPublishFlags } from '../src/bundle/rn/build'
+import {
+  bareEntry,
+  buildRnBundle,
+  realRnBuildDeps,
+  RENDERS_PROVIDER,
+  rnHermescFlags,
+  rnPublishFlags,
+} from '../src/bundle/rn/build'
 import { assertNodeVersion, rnBundleCommand, runRnBundle } from '../src/bundle/rn/bundle'
 import { realCliDeps, runCli } from '../src/cli'
 import type { TorqConfig } from '../src/config'
@@ -127,6 +134,42 @@ describe('the source map', () => {
     const built = await build(deps, { sourceMap: false })
     expect(built.sourceMap).toBeUndefined()
     expect(calls.compile[0]?.options.sourceMap).toBe(false)
+  })
+})
+
+describe('TorqProvider in the bundle', () => {
+  test("the app's <TorqProvider> matches, as Babel compiles it, minified or not", () => {
+    for (const line of [
+      // Liken's root layout (Expo 58, React Compiler), from `expo export:embed --minify false`.
+      't1 = /*#__PURE__*/(0, _reactJsxRuntime.jsx)(_reactNativeTorq.TorqProvider, {',
+      '(0,r.jsx)(n.TorqProvider,{children:(0,r.jsx)(a,{})})',
+      // The React Native 0.89 template's index.js wrapped in it: Metro inlines the require in a Release bundle.
+      'var App = () => /*#__PURE__*/(0, _jsxRuntime.jsx)(require(_dependencyMap[4]).TorqProvider, {',
+      '(0, _jsxRuntime.jsx)(_$$_REQUIRE(_dependencyMap[4], "react-native-torq").TorqProvider, {',
+      '(0, _jsxRuntime.jsxs)(_reactNativeTorq.TorqProvider, { children: [a, b] })',
+      'React.createElement(_reactNativeTorq.TorqProvider, null, app)',
+      'React.createElement(_reactNativeTorq.TorqProvider)',
+      'jsxDEV(TorqProvider, { children: app }, void 0, false)',
+    ])
+      expect(RENDERS_PROVIDER.test(line)).toBe(true)
+  })
+
+  test("react-native-torq's own code does not match: it defines and exports the provider but renders none", () => {
+    for (const line of [
+      'Object.defineProperty(exports, "TorqProvider", {',
+      'var TorqProvider = core.TorqProvider;',
+      'TorqProvider: (0, _provider.createTorqProvider)(runtime, {',
+      'TorqProvider: (0, require(_dependencyMap[4]).createTorqProvider)(runtime, {',
+      'return function TorqProvider({',
+      '/** `TorqProvider` installs this once capture is running in a Release build. */',
+      ' * Builds the `<TorqProvider>` of one core.',
+    ])
+      expect(RENDERS_PROVIDER.test(line)).toBe(false)
+  })
+
+  test('the build reports it', async () => {
+    expect((await build(fakeRnDeps().deps)).rendersProvider).toBe(true)
+    expect((await build(fakeRnDeps({ bundleCode: 'globalThis.__torqClient = {}' }).deps)).rendersProvider).toBe(false)
   })
 })
 

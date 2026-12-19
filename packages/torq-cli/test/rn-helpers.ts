@@ -33,7 +33,9 @@ export const HERMES_MAP = JSON.stringify({
   x_hermes_function_offsets: { '0': [0] },
 })
 
-export const BUNDLE_WITH_CLIENT = "globalThis.__torqClient = {}\nconsole.log('app')\n"
+/** The app's `<TorqProvider>` as Babel compiles it, which `doctor` looks for. */
+export const RENDERS_PROVIDER_CODE = '(0, _reactJsxRuntime.jsx)(_reactNativeTorq.TorqProvider, { children: app })\n'
+export const BUNDLE_WITH_CLIENT = `globalThis.__torqClient = {}\n${RENDERS_PROVIDER_CODE}console.log('app')\n`
 
 export interface RnCalls {
   fingerprint: { root: string; platform: string; salt?: string }[]

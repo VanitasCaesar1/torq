@@ -173,6 +173,8 @@ export interface RnBuild {
   assetsDir: string
   /** The bundle holds `__torqClient`. Always true unless `requireClient` is false. */
   hasClient: boolean
+  /** The app's code renders `TorqProvider` (see `RENDERS_PROVIDER`). */
+  rendersProvider: boolean
   /**
    * Calls to React Native's source transformer functions in the bundle: `set` calls replace the chain Torq's resolver
    * sits in, and every `add` call beyond Torq's own is another transformer that may answer first.
@@ -187,6 +189,15 @@ export interface RnBuild {
   /** The folder holding `assetsDir`; the caller removes it when it is done with the assets. */
   tmp: string
 }
+
+/**
+ * A JSX element whose type is `TorqProvider`, as Babel compiles the app's `<TorqProvider>`: `jsx(x.TorqProvider, …)`,
+ * `jsxs`, `jsxDEV` or `createElement`, minified or not. Its module is a variable or, with Metro's inline requires in
+ * a React Native Release bundle, `require(_dependencyMap[n])`. The package's own code defines and exports the
+ * component but never creates one, so a bundle that only imports `react-native-torq` does not match.
+ */
+export const RENDERS_PROVIDER =
+  /(?:\bjsxs?|\bjsxDEV|\bcreateElement)\)?\s*\(\s*(?:[\w$]+(?:\([^()]*\))?\.)?TorqProvider\s*[,)]/
 
 const NO_CLIENT =
   "The bundle has no __torqClient: import 'react-native-torq' in the app's entry file (torq doctor checks this)."
@@ -283,6 +294,7 @@ export async function buildRnBundle(
       bytecodeVersion: produced,
       assetsDir: bundle.assetsDir,
       hasClient,
+      rendersProvider: RENDERS_PROVIDER.test(bundle.code),
       transformers: {
         set: (bundle.code.match(/\.setCustomSourceTransformer\(/g) ?? []).length,
         add: (bundle.code.match(/\.addCustomSourceTransformer\(/g) ?? []).length,

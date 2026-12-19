@@ -20,6 +20,7 @@ import {
   installTorqPackage,
   makeRnApp,
   resetFakeConsole,
+  RENDERS_PROVIDER_CODE,
   RN_ID,
   startFakeConsole,
   type FakeConsole,
@@ -213,6 +214,14 @@ describe('publish', () => {
     expect(fake.posted).toHaveLength(0)
   })
 
+  test('publishes a bundle that does not render <TorqProvider>: only doctor reports it', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { deps } = fakeRnDeps({ bundleCode: "globalThis.__torqClient = {}\nconsole.log('app')\n" })
+    const { code } = await run(await deployedApp(), ['publish', '--platform', 'ios'], deps)
+    expect(code).toBe(0)
+    expect(fake.posted).toHaveLength(1)
+  })
+
   test('removes what the bundle command wrote when it is done', async () => {
     fake.frameworks.push(frameworkEntry(RN_ID))
     const { deps, calls } = fakeRnDeps()
@@ -236,6 +245,7 @@ describe('doctor', () => {
     expect(text).toMatch(/ios: bundle command: node .*react-native\/scripts\/bundle\.js --platform ios --dev false/)
     expect(text).toContain('<tmp>/main.js')
     expect(out).toContain('ios: __torqClient: found')
+    expect(out).toContain('ios: TorqProvider: rendered')
     expect(out).toContain(`ios: engine check: ok (react-native-torq names ${ENGINE})`)
     expect(fake.posted).toHaveLength(0)
   })
@@ -258,6 +268,18 @@ describe('doctor', () => {
     expect(second.out.join('\n')).toContain(
       "ios: __torqClient: NOT FOUND. Import 'react-native-torq' in the app's entry file.",
     )
+  })
+
+  test('an app that imports react-native-torq but never renders <TorqProvider> fails it', async () => {
+    const { deps } = fakeRnDeps({ bundleCode: "globalThis.__torqClient = {}\nconsole.log('app')\n" })
+    const { code, out, error } = await run(await deployedApp(), ['doctor', '--platform', 'ios'], deps)
+    expect(code).toBe(1)
+    const text = out.join('\n')
+    expect(text).toContain('ios: __torqClient: found')
+    expect(text).toContain(
+      "ios: TorqProvider: NOT FOUND. Wrap the app's root component in <TorqProvider>; without it a Release build never checks for updates.",
+    )
+    expect(error).toContain('1 problem(s) with this React Native setup; see above')
   })
 
   test('refuses a project with another update system, word for word', async () => {
@@ -573,7 +595,9 @@ function bundleWith(files: Record<string, string>, code?: string) {
         await writeFile(join(assetsDir, path), text)
       }
       return {
-        code: code ?? "globalThis.__torqClient = {}\nglobalThis.__torqAssets = 1\nconsole.log('app')\n",
+        code:
+          code ??
+          `globalThis.__torqClient = {}\nglobalThis.__torqAssets = 1\n${RENDERS_PROVIDER_CODE}console.log('app')\n`,
         map: '{"version":3,"sources":[],"names":[],"mappings":""}',
         assetsDir,
       }

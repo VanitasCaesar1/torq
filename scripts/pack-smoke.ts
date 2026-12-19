@@ -396,7 +396,8 @@ export const Wrapped = TorqProvider;
 
 /**
  * A fresh React Native app from the community template, or with `expo` the Expo bare template, with the packed
- * `react-native-torq` installed and imported first in `index.js`, bundled by Metro the way a Release build does.
+ * `react-native-torq` installed and imported first in `index.js` (with the root in `<TorqProvider>`), bundled by Metro
+ * the way a Release build does.
  * Nothing here needs Xcode or the Android SDK. With `expo` the plugin's `expo prebuild` run comes first (below).
  */
 async function reactNativeSmoke(
@@ -456,8 +457,18 @@ async function reactNativeSmoke(
   }
 
   // First in `index.js`, so Torq's error capture is in place before the app's own code runs.
+  // The template's root component wrapped in TorqProvider, which a Release build needs to check for updates.
   const entry = join(APP, 'index.js')
-  await writeFile(entry, `import 'react-native-torq';\n${await readFile(entry, 'utf8')}`)
+  const template = await readFile(entry, 'utf8')
+  const appImport = /^import App from '\.\/App';?$/m
+  assert(appImport.test(template), `the template's index.js imports App\n${template}`)
+  await writeFile(
+    entry,
+    `import 'react-native-torq';\n${template.replace(
+      appImport,
+      "import { TorqProvider } from 'react-native-torq';\nimport Root from './App';\n\nconst App = () => (\n  <TorqProvider>\n    <Root />\n  </TorqProvider>\n);",
+    )}`,
+  )
   // One image, so the Android release build's asset index (torq-assets.gradle) hashes a file: the templates have none.
   await writeFile(join(APP, 'torq-smoke.png'), Buffer.from(SMOKE_PNG, 'base64'))
   await writeFile(entry, `${await readFile(entry, 'utf8')}\nrequire('./torq-smoke.png');\n`)
@@ -567,6 +578,7 @@ async function reactNativeApp(
       `doctor ${platform} prints hermesc and its version`,
     )
     assert(doctor.includes(`${platform}: __torqClient: found`), `doctor ${platform} found __torqClient\n${doctor}`)
+    assert(doctor.includes(`${platform}: TorqProvider: rendered`), `doctor ${platform} found TorqProvider\n${doctor}`)
     assert(doctor.includes(`${platform}: engine check: ok`), `doctor ${platform}'s engine check passes\n${doctor}`)
     const dryRun = await sh(
       `torq publish --dry-run ${platform}`,

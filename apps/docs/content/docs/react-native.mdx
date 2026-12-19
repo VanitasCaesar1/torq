@@ -198,6 +198,24 @@ Without it, the device holds no listed file but `.xml`, so it downloads every ot
 
 `import 'react-native-torq'` must be the first import in the entry file. It installs the image resolver when it loads, and an image resolved before that comes from the store build. A source transformer added elsewhere (`Image.resolveAssetSource.setCustomSourceTransformer`) can hide the files an update ships; Torq notices and reports `assets:resolver` in [Insights](/docs/insights#failure-reasons).
 
+## TorqProvider
+
+Wrap the app's root component in `TorqProvider`. In a Release build it checks for updates, downloads and stages them, reports events, and marks a launch that runs an update healthy. Importing `react-native-torq` alone captures errors but does none of that: a store build without the provider never asks for an update, and an update it runs is never confirmed, so the device rolls it back.
+
+```tsx
+import { TorqProvider } from 'react-native-torq'
+
+export default function App() {
+  return (
+    <TorqProvider>
+      <Root />
+    </TorqProvider>
+  )
+}
+```
+
+With Expo Router, put it in the root layout, `app/_layout.tsx`, outside everything else it returns. `torq doctor` prints `TorqProvider: rendered`, or fails when the bundle never creates a `TorqProvider` element. It looks for the call Babel makes for `<TorqProvider>` (`jsx(…TorqProvider, …)` or `createElement(…TorqProvider, …)`), so a provider renamed through another variable is not found.
+
 ## Error reporting
 
 Torq reports JavaScript errors from the first import of the entry file, and that includes launches with no screen. It does this in two ways:
