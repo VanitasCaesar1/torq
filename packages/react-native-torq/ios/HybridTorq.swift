@@ -63,4 +63,43 @@ final class HybridTorq: HybridTorqSpec {
   func reload() throws -> Bool { TorqModuleAPI.reload() }
 
   func onCounted(callback: @escaping () -> Void) throws { TorqModuleAPI.onCounted(callback) }
+
+  func notificationPermission() throws -> String { TorqModuleAPI.notificationPermission() }
+
+  func requestNotificationPermission(provisional: Bool) throws -> Promise<String> {
+    let promise = Promise<String>()
+    TorqModuleAPI.requestNotificationPermission(provisional: provisional) { promise.resolve(withResult: $0) }
+    return promise
+  }
+
+  func registerForPush() throws -> Promise<String> {
+    let promise = Promise<String>()
+    TorqModuleAPI.registerForPush { result in
+      switch result {
+      case .success(let json): promise.resolve(withResult: json)
+      case .failure(let error): promise.reject(withError: error)
+      }
+    }
+    return promise
+  }
+
+  func addOnPushTokenListener(callback: @escaping (_ json: String) -> Void) throws -> () -> Void {
+    TorqModuleAPI.addTokenListener(callback)
+  }
+
+  func addOnPushReceivedListener(callback: @escaping (_ json: String) -> Void) throws -> () -> Void {
+    TorqModuleAPI.addReceivedListener(callback)
+  }
+
+  func addOnPushOpenedListener(callback: @escaping (_ json: String) -> Void) throws -> () -> Void {
+    TorqModuleAPI.addOpenedListener(callback)
+  }
+
+  func setInstallSecret(secret: String) throws { TorqModuleAPI.setInstallSecret(secret) }
+
+  func resetInstallId() throws -> String { TorqModuleAPI.resetInstallId() }
+
+  /// iOS has one native side: Torq's own, unless an app that uses `expo-notifications` or React Native Firebase
+  /// calls `Torq.notifications.configure({ native: 'external' })`, which turns Torq's listeners off in JavaScript.
+  func notificationsMode() throws -> String { "torq" }
 }

@@ -139,6 +139,91 @@ describe('createTorqCore', () => {
     expect(sent()).toEqual([JSON.stringify({ event: 'js_error', reason: 'assets:resolver' })])
   })
 
+  describe('notifications on reload', () => {
+    function withNotifications(reloadNow: TorqRuntime['reloadNow']) {
+      let listeners = 0
+      const fail = { remove: false, add: false }
+      const base = fakeRuntime({ reloadNow })
+      const native = {
+        ...base.native,
+        getState: () =>
+          JSON.stringify({
+            v: 1,
+            installId: 'i',
+            config: { server: 'https://t.example/', appId: 'a', channel: 'c', platform: 'ios' },
+          }),
+        notificationPermission: () => 'granted',
+        requestNotificationPermission: async () => 'granted',
+        registerForPush: async () => '',
+        setInstallSecret: () => {},
+        resetInstallId: () => 'j',
+        addOnPushReceivedListener: () => {
+          listeners++
+          return () => void listeners--
+        },
+        addOnPushTokenListener: () => {
+          if (fail.add) throw new Error('cannot listen')
+          listeners++
+          return () => {
+            if (fail.remove) throw new Error('cannot remove')
+            listeners--
+          }
+        },
+        addOnPushOpenedListener: () => {
+          listeners++
+          return () => void listeners--
+        },
+      }
+      const runtime: TorqRuntime = {
+        ...base.runtime,
+        notifications: () => ({ native: native as any, sdkVersion: '1.0.0', framework: 'nitro-ui', openUrl: () => {} }),
+      }
+      const core = createTorqCore(runtime)
+      core.notifications().start()
+      return { core, count: () => listeners, fail }
+    }
+
+    test('a reload that starts removes the native listeners first', () => {
+      const { core, count } = withNotifications(() => {})
+      expect(count()).toBe(2)
+      core.reload()
+      expect(count()).toBe(0)
+    })
+
+    test('a reload that did not start leaves the listeners as they were', () => {
+      const { core, count } = withNotifications(() => false)
+      core.reload()
+      expect(count()).toBe(2)
+    })
+
+    test('a listener that cannot be removed does not stop the reload', () => {
+      let reloads = 0
+      const { core, fail } = withNotifications(() => {
+        reloads++
+      })
+      fail.remove = true
+      expect(() => core.reload()).not.toThrow()
+      expect(reloads).toBe(1)
+    })
+
+    test('listening again can fail without leaving the reload scheduled', () => {
+      // A restart that waits first (React Native's `beforeReload`) says later that it did not start.
+      let notStarted: (() => void) | undefined
+      let reloads = 0
+      const { core, fail } = withNotifications((onNotStarted) => {
+        reloads++
+        notStarted = onNotStarted
+      })
+      core.reload()
+      expect(reloads).toBe(1)
+      fail.add = true
+      expect(() => notStarted!()).not.toThrow()
+      // Not scheduled any more: the app can ask again.
+      core.reload()
+      expect(reloads).toBe(2)
+    })
+  })
+
   test('useTorq reads the core store, and reports an idle app outside Release', () => {
     const release = createTorqCore(fakeRuntime().runtime)
     const idle = createTorqCore(fakeRuntime({ isRelease: () => false }).runtime)

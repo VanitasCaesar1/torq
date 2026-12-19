@@ -57,3 +57,48 @@ test('the bare-app edits hold the lines the Expo plugin writes', async () => {
   expect(application).toContain('exceptionHandler = Torq::handleInstanceException,')
   expect(plugin).toContain('Torq.jsBundleFile(applicationContext),')
 })
+
+test('the notification blocks name what the SDKs ship', async () => {
+  const {
+    NOTIFICATIONS_GRADLE_PROPERTY,
+    googleServicesGradle,
+    messagingServiceBlock,
+    nitroNotificationsAppDelegate,
+    notificationChannelBlock,
+    rnNotificationsAppDelegate,
+  } = await import('../src/native-blocks')
+  expect(NOTIFICATIONS_GRADLE_PROPERTY).toBe('torqNotifications=true')
+  expect(messagingServiceBlock()).toContain('android:name="com.margelo.nitro.torq.TorqMessagingService"')
+  expect(messagingServiceBlock()).toContain('com.google.firebase.MESSAGING_EVENT')
+  expect(notificationChannelBlock(['alerts', 'news'])).toContain('android:value="alerts,news"')
+  expect(notificationChannelBlock(['alerts', 'news'])).toContain(
+    'default_notification_channel_id" android:value="alerts"',
+  )
+  expect(notificationChannelBlock()).toContain('android:value="default"')
+  expect(googleServicesGradle().app).toBe('apply plugin: "com.google.gms.google-services"')
+  expect(googleServicesGradle().root).toContain('com.google.gms:google-services:4.6.0')
+  // NitroUI's calls are free functions of the `Torq` module; React Native's are on its loader's `Torq` type.
+  const nitro = nitroNotificationsAppDelegate()
+  expect(nitro).toContain('import Torq\n')
+  expect(nitro).toContain('registerTorqNotifications()')
+  expect(nitro).toContain('torqDidReceiveRemoteNotification(userInfo, fetchCompletionHandler: completionHandler)')
+  const rn = rnNotificationsAppDelegate()
+  expect(rn).toContain('import ReactNativeTorqLoader')
+  expect(rn).toContain('Torq.registerNotifications()')
+  expect(rn).toContain('Torq.didRegisterForRemoteNotifications(deviceToken: deviceToken)')
+  expect(rn).toContain('Torq.didFailToRegisterForRemoteNotifications(error: error)')
+  expect(rn).toContain('if Torq.didReceiveRemoteNotification(')
+  expect(rn).not.toContain('torqDid')
+})
+
+test('the printed app delegate methods fit a delegate that declares none of them', async () => {
+  const { nitroNotificationsAppDelegate, rnNotificationsAppDelegate } = await import('../src/native-blocks')
+  // NitroUIAppDelegate and React Native's template are `UIResponder, UIApplicationDelegate`: `override` or `super`
+  // there is a compile error, and a push that is not Torq's still needs its completion handler called.
+  for (const text of [nitroNotificationsAppDelegate(), rnNotificationsAppDelegate()]) {
+    expect(text).not.toMatch(/override func/)
+    expect(text).not.toContain('super.application')
+    expect(text.split('\nfunc application(').length - 1).toBe(3)
+    expect(text).toMatch(/\{ return \}\n\s+completionHandler\(\.noData\)/)
+  }
+})

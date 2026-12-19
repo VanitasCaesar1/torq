@@ -43,6 +43,14 @@
  * is compiled only inside an app, so this is the check that it still builds against NitroUI. iOS needs macOS and
  * Xcode; Android needs JDK 17 and the Android SDK.
  *
+ * With `--notifications` (needs `--native`) the app also receives push (notifications.md, section 7): the Android build
+ * sets `torqNotifications=true`, adds the Google services plugin and a stub `google-services.json` whose package name is
+ * the app id, and the APK's dex files must hold Firebase Messaging and Torq's messaging service; without the flag they
+ * must hold no `com.google.firebase.messaging` class. React Native only for now: NitroUI's push wiring comes with
+ * NitroUI's OTA provider release. An Expo app gets the plugin option `notifications`. With
+ * `--expo-notifications` (Expo only) the app also installs `expo-notifications`, so Torq is in `external` mode: its
+ * messaging service must be in neither the manifest nor the APK, and the app delegate has no Torq push call.
+ *
  * Without --no-pack it first runs scripts/pack.ts into --packs (default dist/packs).
  * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
  */
@@ -67,6 +75,8 @@ const { values } = parseArgs({
     expo: { type: 'string' },
     rn: { type: 'string' },
     assets: { type: 'boolean' },
+    notifications: { type: 'boolean' },
+    'expo-notifications': { type: 'boolean' },
   },
 })
 const FRAMEWORK = values.framework
@@ -84,6 +94,14 @@ if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new 
 const ASSETS = values.assets === true
 if (ASSETS && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
   throw new Error('--assets needs --native ios, for a NitroUI app')
+const NOTIFICATIONS = values.notifications === true
+const EXPO_NOTIFICATIONS = values['expo-notifications'] === true
+if (NOTIFICATIONS && NATIVE === undefined) throw new Error('--notifications needs --native')
+// NitroUI's push wiring needs the OTA provider release of NitroUI (0.7.0); it comes with that change.
+if (NOTIFICATIONS && FRAMEWORK !== 'react-native') throw new Error('--notifications needs --framework react-native')
+if (EXPO_NOTIFICATIONS && EXPO === undefined) throw new Error('--expo-notifications needs --expo')
+if (NOTIFICATIONS && EXPO_NOTIFICATIONS)
+  throw new Error('--notifications and --expo-notifications cannot be used together')
 /** A font the binary lacks, set in `Display.otf`: a system font with a face nobody mistakes for the system one. */
 const DISPLAY_FONT_SOURCE = '/System/Library/Fonts/Supplemental/Chalkduster.ttf'
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
@@ -125,6 +143,98 @@ async function sh(
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`assertion failed: ${message}`)
+}
+
+/** The text of every `classes*.dex` of an APK. Class descriptors are in each file's string table, as plain ASCII. */
+async function dexText(apk: string): Promise<string> {
+  return sh('read the dex files', ['unzip', '-p', apk, 'classes*.dex'])
+}
+
+/**
+ * What the APK holds of push (notifications.md, section 7). `none`: no Firebase Messaging class at all. `torq`: Firebase
+ * Messaging, Torq's service and its bridge. `external`: Firebase Messaging (from the other library) and no Torq service.
+ */
+async function checkPushClasses(apk: string, expected: 'none' | 'torq' | 'external'): Promise<void> {
+  const dex = await dexText(apk)
+  const firebase = dex.includes('Lcom/google/firebase/messaging/FirebaseMessagingService;')
+  const service = dex.includes('Lcom/margelo/nitro/torq/TorqMessagingService;')
+  const bridge = dex.includes('Lcom/margelo/nitro/torq/TorqFirebaseBridge;')
+  if (expected === 'none') {
+    assert(!dex.includes('Lcom/google/firebase/messaging/'), 'the APK holds no Firebase Messaging class')
+    assert(!service && !bridge, 'the APK holds no Torq messaging class')
+  } else if (expected === 'torq') {
+    assert(
+      firebase && service && bridge,
+      'the APK holds Firebase Messaging, TorqMessagingService and TorqFirebaseBridge',
+    )
+  } else {
+    assert(firebase, 'the APK holds Firebase Messaging (from the other push library)')
+    assert(!service && !bridge, "the APK holds none of Torq's own messaging classes (external mode)")
+  }
+}
+
+/** A `google-services.json` for the Google services plugin, with no real project behind it. */
+function stubGoogleServices(packageName: string): string {
+  return `${JSON.stringify(
+    {
+      project_info: {
+        project_number: '1234567890',
+        project_id: 'torq-smoke',
+        storage_bucket: 'torq-smoke.appspot.com',
+      },
+      client: [
+        {
+          client_info: {
+            mobilesdk_app_id: '1:1234567890:android:0123456789abcdef',
+            android_client_info: { package_name: packageName },
+          },
+          oauth_client: [],
+          api_key: [{ current_key: 'AIzaSyStubStubStubStubStubStubStubStub00' }],
+          services: { appinvite_service: { other_platform_oauth_client: [] } },
+        },
+      ],
+      configuration_version: '1',
+    },
+    null,
+    2,
+  )}\n`
+}
+
+/** The app's `applicationId`, from its `android/app/build.gradle`. */
+async function applicationIdOf(): Promise<string> {
+  const text = await readFile(join(APP, 'android/app/build.gradle'), 'utf8')
+  const id = /applicationId\s*=?\s*["']([^"']+)["']/.exec(text)?.[1]
+  assert(id, 'android/app/build.gradle has an applicationId')
+  return id
+}
+
+/**
+ * What an app does to receive push on Android, after `torq notify setup` (Groovy build files): the Gradle property, the
+ * Google services plugin and a stub `google-services.json`. `plugin` is false for an Expo app, where prebuild adds it.
+ */
+async function androidPushSetup(options: { plugin: boolean; property: boolean }): Promise<void> {
+  const { NOTIFICATIONS_GRADLE_PROPERTY, googleServicesGradle } = await import('../packages/torq-cli/src/native-blocks')
+  if (options.property) {
+    const properties = join(APP, 'android/gradle.properties')
+    const before = existsSync(properties) ? await readFile(properties, 'utf8') : ''
+    await writeFile(
+      properties,
+      `${before.endsWith('\n') || before === '' ? before : `${before}\n`}${NOTIFICATIONS_GRADLE_PROPERTY}\n`,
+    )
+  }
+  await writeFile(join(APP, 'android/app/google-services.json'), stubGoogleServices(await applicationIdOf()))
+  if (!options.plugin) return
+  const google = googleServicesGradle()
+  const root = join(APP, 'android/build.gradle')
+  const rootText = await readFile(root, 'utf8')
+  const withClasspath = rootText.replace(/^( *)(classpath[ (]["'][^\n]*)$/m, `$1$2\n$1${google.root}`)
+  assert(
+    withClasspath !== rootText,
+    'android/build.gradle has a classpath line to put the Google services plugin after',
+  )
+  await writeFile(root, withClasspath)
+  const app = join(APP, 'android/app/build.gradle')
+  await writeFile(app, `${(await readFile(app, 'utf8')).trimEnd()}\n\n${google.app}\n`)
 }
 
 // --work is wiped before each run, so refuse a folder that is not empty and does not hold this script's marker file.
@@ -320,6 +430,13 @@ async function reactNativeSmoke(
     ['npm', 'install', '--no-audit', '--no-fund', torqTarball, 'react-native-nitro-modules@0.37.2'],
     { cwd: APP },
   )
+  if (EXPO_NOTIFICATIONS) {
+    // Another push library owns the native side: Torq is in `external` mode.
+    await sh('expo install expo-notifications', ['npx', 'expo', 'install', 'expo-notifications'], {
+      cwd: APP,
+      env: { CI: '1' },
+    })
+  }
   await sh('npm install torq-cli tarball', ['npm', 'install', '--no-audit', '--no-fund', '--save-dev', cliTarball], {
     cwd: APP,
   })
@@ -332,6 +449,8 @@ async function reactNativeSmoke(
     'src/core/launch.ts',
     'scripts/torq-binary.mjs',
     'nitrogen/generated/shared/c++/HybridTorqSpec.hpp',
+    'android/src/notifications/AndroidManifest.xml',
+    'android/src/notifications/java/com/margelo/nitro/torq/reactnative/TorqMessagingService.kt',
   ]) {
     assert(existsSync(join(APP, 'node_modules/react-native-torq', path)), `installed react-native-torq has ${path}`)
   }
@@ -482,9 +601,15 @@ async function commitAll(message: string): Promise<void> {
 async function expoPrebuilds(expo: '58' | '59', serverUrl: string): Promise<void> {
   const appJsonPath = join(APP, 'app.json')
   const appJson = JSON.parse(await readFile(appJsonPath, 'utf8')) as { expo: Record<string, unknown> }
-  appJson.expo.plugins = ['react-native-torq']
+  const pushOn = NOTIFICATIONS || EXPO_NOTIFICATIONS
+  appJson.expo.plugins = [pushOn ? ['react-native-torq', { notifications: true }] : 'react-native-torq']
   appJson.expo.ios = { bundleIdentifier: 'dev.torq.smoke' }
-  appJson.expo.android = { package: 'dev.torq.smoke' }
+  appJson.expo.android = {
+    package: 'dev.torq.smoke',
+    ...(pushOn ? { googleServicesFile: './google-services.json' } : {}),
+  }
+  // The Google services plugin that prebuild adds reads this file. No project is behind it.
+  if (pushOn) await writeFile(join(APP, 'google-services.json'), stubGoogleServices('dev.torq.smoke'))
   await writeFile(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`)
   // `--no-install` skips `pod install`: CocoaPods gives some of the project's objects new ids on every run, which is
   // not the plugin's doing. `--native ios` runs `pod install` after the comparison.
@@ -537,6 +662,33 @@ async function checkExpoFiles(expo: '58' | '59', serverUrl: string): Promise<voi
     manifest.includes('dev.torq.SERVER') && manifest.includes('dev.torq.PUBLIC_KEYS'),
     `Expo ${expo}: AndroidManifest.xml has the dev.torq meta-data`,
   )
+  const torqPush = NOTIFICATIONS
+  assert(
+    delegate.includes('Torq.registerNotifications()') === torqPush &&
+      delegate.includes('Torq.didReceiveRemoteNotification(') === torqPush,
+    `Expo ${expo}: AppDelegate.swift calls Torq for push only without another push library`,
+  )
+  assert(
+    manifest.includes('dev.torq.notify.channels') === torqPush,
+    `Expo ${expo}: AndroidManifest.xml has the notification channels only in torq mode`,
+  )
+  assert(
+    (await read('android/gradle.properties')).includes('torqNotifications=true') === torqPush,
+    `Expo ${expo}: gradle.properties has torqNotifications only in torq mode`,
+  )
+  // Torq's plugin adds `aps-environment` only in torq mode. expo-notifications' own plugin adds it too, so an app
+  // that keeps expo-notifications has it from that plugin; a plain app has none.
+  assert(
+    (await read('ios/HelloWorld/HelloWorld.entitlements').catch(() => '')).includes('aps-environment') ===
+      (torqPush || EXPO_NOTIFICATIONS),
+    `Expo ${expo}: the entitlements have aps-environment only with a push library (Torq's or expo-notifications)`,
+  )
+  if (NOTIFICATIONS || EXPO_NOTIFICATIONS) {
+    assert(
+      (await read('android/app/build.gradle')).includes('com.google.gms.google-services'),
+      `Expo ${expo}: prebuild added the Google services plugin`,
+    )
+  }
 }
 
 /**
@@ -588,6 +740,8 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
     await writeFile(gradlePath, applied)
   }
 
+  // Push (notifications.md, section 7): a bare app makes the edits `torq notify setup` prints; an Expo app has them from prebuild.
+  if (NOTIFICATIONS && !expo) await androidPushSetup({ plugin: true, property: true })
   // One ABI keeps the native build short; the generated binding compiles the same for each.
   const out = await sh(
     'gradlew assembleRelease',
@@ -621,6 +775,7 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
     ),
     'torq-assets.json lists the app image with its SHA-256',
   )
+  await checkPushClasses(apk, NOTIFICATIONS ? 'torq' : EXPO_NOTIFICATIONS ? 'external' : 'none')
   const binary = JSON.parse(await sh('read torq-binary.json', ['unzip', '-p', apk, 'assets/torq-binary.json'])) as {
     framework: string
     platform: string
@@ -641,6 +796,10 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
   assert(
     merged.includes('TorqInitProvider') && merged.includes(':torq_restart'),
     'the merged manifest has the provider and the restart process',
+  )
+  assert(
+    merged.includes('com.margelo.nitro.torq.TorqMessagingService') === NOTIFICATIONS,
+    "the merged manifest has Torq's messaging service only with --notifications",
   )
 }
 
@@ -917,6 +1076,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
     const apk = join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
     assert(existsSync(apk), 'the release APK exists')
+    await checkPushClasses(apk, 'none')
 
     // Parity (binary-registration.md, item 8): `register` proves the .apk and the .aab against this checkout's build.
     const doctorId = await frameworkIdOf('android')

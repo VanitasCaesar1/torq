@@ -12,6 +12,15 @@ apply plugin: "com.android.library"
 apply plugin: "org.jetbrains.kotlin.android"
 apply from: "../nitrogen/generated/android/ReactNativeTorq+autolinking.gradle"
 
+// Notifications (notifications.md, section 7). `torqNotifications=true` in the app's gradle.properties compiles Torq's
+// messaging service and `firebase-messaging` in. When `expo-notifications` or React Native Firebase is in the build, that
+// library owns the native push code: the mode is `external`, and Torq adds neither.
+def torqNotifications = (rootProject.findProperty("torqNotifications") ?: project.findProperty("torqNotifications"))?.toString() == "true"
+def torqExternalPush = rootProject.findProject(":expo-notifications") != null || rootProject.findProject(":react-native-firebase_messaging") != null
+def torqPushMode = torqExternalPush ? "external" : "torq"
+def torqOwnPush = torqNotifications && !torqExternalPush
+def torqFirebaseVersion = (rootProject.findProperty("torqFirebaseMessagingVersion") ?: "26.0.3").toString()
+
 def rootInt(name, fallback) {
   return rootProject.ext.has(name) ? rootProject.ext.get(name).toString().toInteger() : fallback
 }
@@ -24,6 +33,8 @@ android {
 
   defaultConfig {
     minSdk rootInt("minSdkVersion", 24)
+    buildConfigField "String", "TORQ_NOTIFICATIONS_MODE", "\"${torqPushMode}\""
+    if (torqOwnPush) consumerProguardFiles "src/notifications/proguard-rules.pro"
 
     externalNativeBuild {
       cmake {
@@ -73,6 +84,16 @@ android {
     }
   }
 
+  if (torqOwnPush) {
+    sourceSets {
+      main {
+        java.srcDir "src/notifications/java"
+        // The main manifest and Torq's messaging service. The two differ in that entry only (a test keeps them so).
+        manifest.srcFile "src/notifications/AndroidManifest.xml"
+      }
+    }
+  }
+
   // The library runs on API 24, and the shared Kotlin must call nothing newer (`java.nio.file` and `java.util.Base64`
   // are API 26). Gradle does not lint a library when an app builds, so the smoke run calls `:react-native-torq:lintRelease`.
   lint {
@@ -102,6 +123,11 @@ dependencies {
   // The React Native Gradle plugin of the app gives this the app's React Native version.
   implementation "com.facebook.react:react-android"
   implementation project(":react-native-nitro-modules")
+  if (torqOwnPush) {
+    implementation "com.google.firebase:firebase-messaging:${torqFirebaseVersion}"
+    // firebase-messaging's API returns a `Task`, but its pom lists play-services-tasks for run time only.
+    implementation "com.google.android.gms:play-services-tasks:18.4.1"
+  }
 }
 
 // Writes torq-binary.json (design, section 2) for a variant: `node scripts/torq-binary.mjs` fingerprints the app and

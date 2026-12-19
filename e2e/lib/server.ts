@@ -166,6 +166,8 @@ async function startDocker(options: StartOptions): Promise<LocalServer> {
     ...process.env,
     TORQ_AUTH_SECRET: randomBytes(32).toString('base64url'),
     TORQ_PUBLIC_URL: url,
+    // Notifications run when the Bun is 1.4.4 or later; with an older one the server says they are off.
+    TORQ_SECRETS_KEY: randomBytes(32).toString('base64url'),
     ...options.env,
     PORT: String(port),
     TORQ_DATA: options.dataDir ?? join(dir, 'data'),

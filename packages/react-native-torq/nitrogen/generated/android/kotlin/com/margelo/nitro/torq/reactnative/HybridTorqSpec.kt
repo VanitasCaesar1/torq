@@ -103,6 +103,57 @@ abstract class HybridTorqSpec: HybridObject() {
     val __result = onCounted(callback)
     return __result
   }
+  
+  @DoNotStrip
+  @Keep
+  abstract fun notificationPermission(): String
+  
+  @DoNotStrip
+  @Keep
+  abstract fun requestNotificationPermission(provisional: Boolean): Promise<String>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun registerForPush(): Promise<String>
+  
+  abstract fun addOnPushTokenListener(callback: (json: String) -> Unit): () -> Unit
+  
+  @DoNotStrip
+  @Keep
+  private fun addOnPushTokenListener_cxx(callback: Func_void_std__string): Func_void {
+    val __result = addOnPushTokenListener(callback)
+    return Func_void_java(__result)
+  }
+  
+  @DoNotStrip
+  @Keep
+  abstract fun setInstallSecret(secret: String): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun resetInstallId(): String
+  
+  abstract fun addOnPushReceivedListener(callback: (json: String) -> Unit): () -> Unit
+  
+  @DoNotStrip
+  @Keep
+  private fun addOnPushReceivedListener_cxx(callback: Func_void_std__string): Func_void {
+    val __result = addOnPushReceivedListener(callback)
+    return Func_void_java(__result)
+  }
+  
+  abstract fun addOnPushOpenedListener(callback: (json: String) -> Unit): () -> Unit
+  
+  @DoNotStrip
+  @Keep
+  private fun addOnPushOpenedListener_cxx(callback: Func_void_std__string): Func_void {
+    val __result = addOnPushOpenedListener(callback)
+    return Func_void_java(__result)
+  }
+  
+  @DoNotStrip
+  @Keep
+  abstract fun notificationsMode(): String
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

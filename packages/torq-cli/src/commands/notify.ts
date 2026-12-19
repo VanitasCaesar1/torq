@@ -15,11 +15,18 @@ import { checkWorkflow } from 'torq-server/src/notifications/check'
 import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
 import { NotifyApi } from '../api'
 import { stringsOption, type ParsedCommand } from '../args'
-import { ensureGitignored, findAppRoot, readCredential } from '../config'
+import { detectFramework, ensureGitignored, findAppRoot, readCredential } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { formatTable } from '../table'
 import { consoleUrl } from './console'
+import {
+  GOOGLE_SERVICES_VERSION,
+  NOTIFICATIONS_GRADLE_PROPERTY,
+  googleServicesGradle,
+  notificationChannelBlock,
+  rnNotificationsAppDelegate,
+} from '../native-blocks'
 import { appOf } from './feedback'
 
 /** An option's text, or undefined when it was not given. An empty value is refused. */
@@ -743,11 +750,65 @@ async function webhooks(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Pr
   }
 }
 
+/**
+ * `torq notify setup`: prints the edits an app makes by hand to receive push. It reads the project only and needs no
+ * server. An Expo app sets the plugin option instead; an app with `expo-notifications` or React Native Firebase keeps
+ * their native side.
+ */
+export async function notifySetup(ctx: Context): Promise<void> {
+  const root = findAppRoot(ctx.cwd)
+  const { framework, expo } = detectFramework(root)
+  const google = googleServicesGradle()
+  const out = (text: string) => ctx.out(text)
+  if (framework === 'react-native' && expo) {
+    out('Expo app. In app.json (or app.config.js) turn the plugin option on:')
+    out('  "plugins": [["react-native-torq", { "notifications": true }]]')
+    out(
+      'Options: { "silent": true } adds the remote-notification background mode, { "channels": ["alerts", "news"] } sets',
+    )
+    out('the Android channels (the first is the default).')
+    out('For Android also set "android.googleServicesFile" to your google-services.json: prebuild then adds the Google')
+    out('services plugin. Then run `npx expo prebuild`.')
+    out('An app that already uses expo-notifications or @react-native-firebase/messaging needs none of this: Torq then')
+    out(
+      'leaves the native side to that library, and the app hands over the token with Torq.notifications.setDeviceToken.',
+    )
+    return
+  }
+  if (framework !== 'react-native') {
+    // nitro-ui-torq's push code needs NitroUI's OTA provider release; it ships in the nitro-ui-torq release built on it.
+    throw new CliError(
+      'notifications in a NitroUI app come with the nitro-ui-torq release for NitroUI 0.7.0. This release has them for React Native apps.',
+    )
+  }
+  out(
+    'React Native app. Make these edits and ship a new binary (a store build): they are in the app, not in an update, so `torq publish` does not carry them.',
+  )
+  out('\nIn AppDelegate.swift:\n')
+  out(rnNotificationsAppDelegate())
+  out('\nIn Xcode, add the Push Notifications capability to the app target (it adds the aps-environment entitlement).')
+  out('To send silent pushes also turn on Background Modes > Remote notifications.')
+  out('\nIn android/gradle.properties:\n')
+  out(NOTIFICATIONS_GRADLE_PROPERTY)
+  out('\nIn android/app/src/main/AndroidManifest.xml, inside <application>:\n')
+  out(notificationChannelBlock())
+  out(`\nAdd google-services.json to android/app/. In android/build.gradle (dependencies of the buildscript):\n`)
+  out(google.root)
+  out(`\nand in android/app/build.gradle:\n`)
+  out(google.app)
+  out(`\n(Google services plugin ${GOOGLE_SERVICES_VERSION}; firebase-messaging 26 needs minSdk 24.)`)
+  out(
+    '\nFirebase gives each message to one messaging service. An app that has another one (a push library, its own) keeps',
+  )
+  out('it and forwards to Torq with TorqNotifications.handle(message) and TorqNotifications.newToken(token) instead of')
+  out("adding Torq's service. Torq reports push_conflict when it finds two.")
+}
+
 /** `torq notify credentials | keys | installs | test | workflows | send | cancel | schedules | log | erase | webhooks`: the routes under `/v1/notify/apps/<app>/`. */
 export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<void> {
   if (parsed.subcommand === null)
     throw new CliError(
-      'expected a subcommand. Usage: torq notify <credentials|keys|installs|test|workflows|send|cancel|schedules|log|erase|webhooks>',
+      'expected a subcommand. Usage: torq notify <setup|credentials|keys|installs|test|workflows|send|cancel|schedules|log|erase|webhooks>',
     )
   if (parsed.subcommand === 'workflows' && parsed.positionals[0] === 'check') {
     // `check` reads files and needs no server or token.
@@ -759,10 +820,13 @@ export async function runNotify(ctx: Context, parsed: ParsedCommand): Promise<vo
     }
     return workflows(ctx, parsed, root, null, null)
   }
+  if (parsed.subcommand === 'setup') return notifySetup(ctx)
   const { root, url } = await consoleUrl(ctx)
   const appId = await appOf(ctx, parsed, root)
   const api = new NotifyApi(url, await readCredential(root, ctx), ctx.fetch, appId)
   switch (parsed.subcommand) {
+    case 'setup':
+      return notifySetup(ctx)
     case 'credentials':
       return credentials(ctx, parsed, api)
     case 'keys':

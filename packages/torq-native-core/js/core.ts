@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { runLaunchCheck } from './launch'
+import { createNotificationHooks, createTorqNotifications, type TorqNotifications } from './notifications'
 import { createReload } from './reload'
 import { reportError } from './report'
 import { createTorqProvider, type TorqProviderProps } from './provider'
@@ -24,6 +25,10 @@ export interface TorqCore {
   reportError(error: unknown): void
   TorqProvider: ComponentType<TorqProviderProps>
   useTorq(): TorqInfo
+  /** `Torq.notifications`: the one notifications core of this JavaScript runtime. Created on first use. */
+  notifications(): TorqNotifications
+  /** `useTorqInbox`, `useTorqPreferences` and `useTorqNotificationPermission`. */
+  notificationHooks: ReturnType<typeof createNotificationHooks>
 }
 
 /**
@@ -39,7 +44,40 @@ export function createTorqCore(runtime: TorqRuntime): TorqCore {
       getState: () => runtime.native.getState(),
       runningUpdateId: globalThis.__torqUpdateId,
       getGate: () => updateStore().getGate(),
-      reloadNow: (onNotStarted) => runtime.reloadNow(onNotStarted),
+      reloadNow: (onNotStarted) => {
+        // The native listeners hold this JavaScript runtime's callbacks, so they go before it does. When no reload
+        // starts, the runtime stays and listens again.
+        const live = notificationsCore
+        // Neither call may throw out of here: a throwing `dispose` would skip the reload, and a throwing `start` would
+        // leave `createReload` believing a reload is scheduled when none is coming.
+        try {
+          live?.dispose()
+        } catch {
+          // The runtime goes on to reload anyway.
+        }
+        let resumed = false
+        const resume = () => {
+          if (resumed) return
+          resumed = true
+          try {
+            live?.start()
+          } catch {
+            // Notifications stay off until the app uses them again; the update logic goes on.
+          }
+        }
+        let started: boolean | void
+        try {
+          started = runtime.reloadNow(() => {
+            resume()
+            onNotStarted?.()
+          })
+        } catch (error) {
+          resume()
+          throw error
+        }
+        if (started === false) resume()
+        return started
+      },
     })
     return restart()
   }
@@ -60,14 +98,24 @@ export function createTorqCore(runtime: TorqRuntime): TorqCore {
     }))
   }
 
+  let notificationsCore: TorqNotifications | undefined
+  function notifications(): TorqNotifications {
+    if (notificationsCore) return notificationsCore
+    if (runtime.notifications === undefined) throw new Error('Torq: this build has no notifications')
+    notificationsCore = createTorqNotifications({ ...runtime.notifications(), fetch: runtime.launchOptions().fetch })
+    return notificationsCore
+  }
+
   return {
     updateStore,
+    notifications,
+    notificationHooks: createNotificationHooks(notifications),
     checkForUpdate: () =>
       runtime.isRelease() ? updateStore().check() : Promise.resolve({ status: 'error', reason: 'unavailable' }),
     applyUpdate: () => runtime.isRelease() && updateStore().applyUpdate(),
     reload,
     reportError,
-    TorqProvider: createTorqProvider(runtime, { updateStore }),
+    TorqProvider: createTorqProvider(runtime, { updateStore, notifications }),
     useTorq: createUseTorq({ updateStore }, runtime),
   }
 }

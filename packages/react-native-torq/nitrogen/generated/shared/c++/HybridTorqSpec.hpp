@@ -69,6 +69,15 @@ namespace margelo::nitro::torq::reactnative {
       virtual std::string getBinary() = 0;
       virtual bool reload() = 0;
       virtual void onCounted(const std::function<void()>& callback) = 0;
+      virtual std::string notificationPermission() = 0;
+      virtual std::shared_ptr<Promise<std::string>> requestNotificationPermission(bool provisional) = 0;
+      virtual std::shared_ptr<Promise<std::string>> registerForPush() = 0;
+      virtual std::function<void()> addOnPushTokenListener(const std::function<void(const std::string& /* json */)>& callback) = 0;
+      virtual void setInstallSecret(const std::string& secret) = 0;
+      virtual std::string resetInstallId() = 0;
+      virtual std::function<void()> addOnPushReceivedListener(const std::function<void(const std::string& /* json */)>& callback) = 0;
+      virtual std::function<void()> addOnPushOpenedListener(const std::function<void(const std::string& /* json */)>& callback) = 0;
+      virtual std::string notificationsMode() = 0;
 
     protected:
       // Hybrid Setup

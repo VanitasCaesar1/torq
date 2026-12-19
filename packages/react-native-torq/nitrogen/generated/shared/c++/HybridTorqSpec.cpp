@@ -31,6 +31,15 @@ namespace margelo::nitro::torq::reactnative {
       prototype.registerHybridMethod("getBinary", &HybridTorqSpec::getBinary);
       prototype.registerHybridMethod("reload", &HybridTorqSpec::reload);
       prototype.registerHybridMethod("onCounted", &HybridTorqSpec::onCounted);
+      prototype.registerHybridMethod("notificationPermission", &HybridTorqSpec::notificationPermission);
+      prototype.registerHybridMethod("requestNotificationPermission", &HybridTorqSpec::requestNotificationPermission);
+      prototype.registerHybridMethod("registerForPush", &HybridTorqSpec::registerForPush);
+      prototype.registerHybridMethod("addOnPushTokenListener", &HybridTorqSpec::addOnPushTokenListener);
+      prototype.registerHybridMethod("setInstallSecret", &HybridTorqSpec::setInstallSecret);
+      prototype.registerHybridMethod("resetInstallId", &HybridTorqSpec::resetInstallId);
+      prototype.registerHybridMethod("addOnPushReceivedListener", &HybridTorqSpec::addOnPushReceivedListener);
+      prototype.registerHybridMethod("addOnPushOpenedListener", &HybridTorqSpec::addOnPushOpenedListener);
+      prototype.registerHybridMethod("notificationsMode", &HybridTorqSpec::notificationsMode);
     });
   }
 

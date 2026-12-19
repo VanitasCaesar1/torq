@@ -62,6 +62,63 @@ describe('torq notify', () => {
     }
   }
 
+  describe('setup', () => {
+    async function app(packageJson: object): Promise<string> {
+      const dir = await makeApp({ name: 'MyApp' })
+      await writeFile(join(dir, 'package.json'), JSON.stringify(packageJson))
+      return dir
+    }
+
+    async function setup(dir: string) {
+      const { ctx, lines } = makeContext(dir)
+      const code = await runCli(['notify', 'setup'], ctx, realCliDeps)
+      return { code, out: lines.join('\n') }
+    }
+
+    test('a NitroUI app is told notifications come with the nitro-ui-torq release for NitroUI 0.7.0', async () => {
+      const dir = await app({ dependencies: { 'nitro-ui-torq': '*' } })
+      const { ctx, lines } = makeContext(dir)
+      const errors: string[] = []
+      const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => void errors.push(args.join(' ')))
+      try {
+        expect(await runCli(['notify', 'setup'], ctx, realCliDeps)).not.toBe(0)
+      } finally {
+        spy.mockRestore()
+      }
+      expect(lines.join('\n')).not.toContain('AppDelegate')
+      expect(errors.join('\n')).toContain('NitroUI 0.7.0')
+    })
+
+    test('says the edits need a new binary', async () => {
+      const bare = await setup(await app({ dependencies: { 'react-native': '0.89.0' } }))
+      expect(bare.out).toContain('ship a new binary (a store build)')
+      expect(bare.out).toContain('`torq publish` does not carry them')
+      expect(bare.out).not.toContain('nitro-ui-torq')
+    })
+
+    test('a bare React Native app gets the loader calls and no service entry (its library manifest has it)', async () => {
+      const result = await setup(await app({ dependencies: { 'react-native': '0.89.0' } }))
+      expect(result.out).toContain('React Native app')
+      expect(result.out).toContain('Torq.registerNotifications()')
+      expect(result.out).not.toContain('TorqMessagingService')
+      expect(result.out).toContain('torqNotifications=true')
+    })
+
+    test('an Expo app is pointed at the plugin option', async () => {
+      const result = await setup(await app({ dependencies: { 'react-native': '0.89.0', expo: '59.0.0' } }))
+      expect(result.out).toContain('"notifications": true')
+      expect(result.out).toContain('googleServicesFile')
+      expect(result.out).not.toContain('registerTorqNotifications')
+    })
+
+    test('needs no server and no token', async () => {
+      const dir = await app({ dependencies: { 'react-native': '0.89.0' } })
+      const { ctx } = makeContext(dir)
+      ctx.fetch = (() => Promise.reject(new Error('no request expected'))) as unknown as typeof fetch
+      expect(await runCli(['notify', 'setup'], ctx, realCliDeps)).toBe(0)
+    })
+  })
+
   test('parses each subcommand', () => {
     expect(
       parseCommand([

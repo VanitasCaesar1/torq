@@ -98,6 +98,10 @@ export interface TorqState {
   rejected: Array<{ id: string; at: number }>
   events: TorqEvent[]
   lastActiveDay: string | null
+  /** The notification server's secret for this install. Left out until the first registration. */
+  installSecret?: string
+  /** True once the app asked for permission or a push token. Left out until then. */
+  pushOptIn?: boolean
   config: TorqConfig
 }
 

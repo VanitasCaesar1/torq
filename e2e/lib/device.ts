@@ -28,6 +28,7 @@ import {
   type UpdateStore,
 } from '../../packages/nitro-ui-torq/src/updateStore'
 import { NativeBridge, type DeviceKind } from './bridge'
+import { phoneNotifications, type PhoneNotifications, type PhoneScript } from './notifications'
 import { WORK } from './paths'
 import { utcToday } from './util'
 
@@ -248,6 +249,20 @@ export class Device {
 
   sentFeedback(): Array<{ number: number; replyToken: string; state: string; seen: number; checkedAt: number }> {
     return JSON.parse(this.bridge.call('getSentFeedback') as string)
+  }
+
+  /**
+   * The phone's notification code: the real JavaScript both SDKs ship, over this phone's real store (which keeps the
+   * install id and the install secret), with the operating system's side scripted. A new call is a new runtime: it
+   * knows nothing the last one knew, and reads the store again.
+   */
+  notifications(script: Partial<PhoneScript> = {}): PhoneNotifications {
+    return phoneNotifications(this.bridge, { framework: this.framework, script })
+  }
+
+  /** The app process restarts: the store reads state.json from disk again. */
+  restartStore(): void {
+    this.initStore()
   }
 
   private get isReactNative(): boolean {
