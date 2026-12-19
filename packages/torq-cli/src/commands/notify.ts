@@ -17,7 +17,7 @@ import { NotifyApi } from '../api'
 import { stringsOption, type ParsedCommand } from '../args'
 import { detectFramework, ensureGitignored, findAppRoot, readCredential } from '../config'
 import type { Context } from '../context'
-import { CliError } from '../errors'
+import { CliError, HttpError } from '../errors'
 import { formatTable } from '../table'
 import { consoleUrl } from './console'
 import {
@@ -242,11 +242,23 @@ async function test(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promis
     ...(body === undefined ? {} : { body }),
   })
   const waitUntil = Date.now() + TEST_WAIT_MS
-  let message = await api.message(messageId)
-  while (!SETTLED.has(message.status) && Date.now() < waitUntil) {
-    await new Promise((resolve) => setTimeout(resolve, TEST_POLL_MS))
-    message = await api.message(messageId)
+  // The test route answers with the id of the message its run is about to write, so the first reads can find no
+  // message yet (404 `message`). Until the wait is over that means "not written yet", not an error.
+  const read = async () => {
+    try {
+      return await api.message(messageId)
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404 && error.code === 'message' && Date.now() < waitUntil)
+        return null
+      throw error
+    }
   }
+  let found = await read()
+  while ((found === null || !SETTLED.has(found.status)) && Date.now() < waitUntil) {
+    await new Promise((resolve) => setTimeout(resolve, TEST_POLL_MS))
+    found = await read()
+  }
+  const message = found ?? (await api.message(messageId))
   if (parsed.values.json === true) return ctx.out(JSON.stringify(message, null, 2))
   ctx.out(`Message ${message.id}: ${message.status}${message.reason ? ` (${message.reason})` : ''}`)
   for (const delivery of message.deliveries) {
