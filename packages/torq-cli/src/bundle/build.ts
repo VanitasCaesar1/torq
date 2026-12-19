@@ -3,6 +3,7 @@ import { sha256Hex } from 'torq-protocol'
 import type { AppJson } from '../config'
 import { compileBytecode, findHermesc, type Compiled } from './hermes'
 import { composeMap, MapError } from './maps'
+import { appBundlerOptions, requireNoNitroOtaBuild } from './nitro-config'
 import { resolveNitroUI, type NitroUI } from './resolve'
 import { extractFrameworkId, scanRequirements, type Requirements } from './scan'
 import { splitInChild, type SplitFont, type SplitFunction } from './split'
@@ -45,6 +46,8 @@ export function buildCwd(root: string, app: AppJson, platform: 'ios' | 'android'
  * `globalThis.__torqUpdateId` line) is skipped; the byte-parity test uses that to compare with NitroUI.
  * With `sourceMap`, the result also has the composed source map, or `mapError` when one could not be made; the
  * bytecode is the same either way.
+ * The split gets the app's bundler plugins and env file as NitroUI's own build does (`nitro-config.ts`), and an app
+ * that uses NitroUI's `ota.enabled` is refused first.
  */
 export async function buildBundle(
   input: {
@@ -55,10 +58,13 @@ export async function buildBundle(
     releaseId: string
     sourceMap: boolean
     banner?: boolean
+    /** The env file the store build used (`NITRO_ENV_FILE`), absolute. Read only by a NitroUI release that has one. */
+    envFile?: string
   },
   deps: Pick<BuildDeps, 'split' | 'compile'>,
 ): Promise<BuildResult> {
   const { root, app, platform, nitro, releaseId, sourceMap, banner = true } = input
+  requireNoNitroOtaBuild(app, nitro)
   const split = await deps.split({
     bundlerDir: nitro.bundlerDir,
     entry: join(root, app.entry),
@@ -68,6 +74,7 @@ export async function buildBundle(
     captureMaps: sourceMap,
     appRoot: root,
     appEntry: app.entry,
+    ...appBundlerOptions({ root, app, nitro, envFile: input.envFile }),
   })
   const appCode = split.app
   const frameworkId = extractFrameworkId(appCode)

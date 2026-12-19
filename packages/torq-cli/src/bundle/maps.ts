@@ -28,6 +28,13 @@ export interface RecordedChunk {
   map: { version: 3; sources: string[]; names?: string[]; mappings: string; sourcesContent?: unknown } | null
 }
 
+/** What NitroUI's own split returns for a map when it is asked for one: the chunk's map and its first line. */
+export interface SplitAppMap {
+  /** Zero-based line of the app string where the chunk's code starts. */
+  line: number
+  map: { version: 3; sources: string[]; names?: string[]; mappings: string }
+}
+
 /** Why no map was made. `reason` is a sentence for the publish output. */
 export class MapError extends Error {
   constructor(readonly reason: string) {
@@ -83,11 +90,34 @@ export function locateChunks(app: string, chunks: RecordedChunk[], layout: Layou
       map: { version: 3, sources: sources.map((source) => appRelative(source, layout)), names: names ?? [], mappings },
     })
   }
-  if (sections.length === 0) throw new MapError('no app chunk was found in the app string')
+  return indexMap(sections, layout, 'no app chunk was found in the app string')
+}
+
+/** The sections as an index map, once the entry file is among their sources. */
+function indexMap(sections: IndexMap['sections'], layout: Layout, empty: string): IndexMap {
+  if (sections.length === 0) throw new MapError(empty)
   const entry = posix.normalize(layout.appEntry)
   if (!sections.some((section) => section.map.sources.includes(entry)))
     throw new MapError(`the entry file ${entry} is not among the map's sources`)
   return { version: 3, sections }
+}
+
+/**
+ * The index map from the maps NitroUI's split returns itself (a release that takes a `sourceMaps` argument): it already
+ * lists the app's chunks and where each one starts, so nothing is searched for. The sources are made relative to the
+ * app root the same way.
+ */
+export function indexMapFromSplit(appMaps: SplitAppMap[], layout: Layout): IndexMap {
+  const sections = appMaps.map(({ line, map }) => ({
+    offset: { line, column: 0 },
+    map: {
+      version: 3 as const,
+      sources: map.sources.map((source) => appRelative(source, layout)),
+      names: map.names ?? [],
+      mappings: map.mappings,
+    },
+  }))
+  return indexMap(sections, layout, 'the split gave no app chunk map')
 }
 
 /** What `composeMap` writes into `x_torq`. */

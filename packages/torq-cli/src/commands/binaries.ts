@@ -15,6 +15,7 @@ import { readArtifact, type ArtifactInfo } from '../artifact/read'
 import { diffSources, type Source } from 'torq-rn-fingerprint'
 import { buildBundle, type BuildDeps } from '../bundle/build'
 import { firstDifference } from '../bundle/compare'
+import { nitroEnvFile } from '../bundle/nitro-config'
 import { buildRnBundle, realRnBuildDeps, rnIdentity, type RnBuildDeps } from '../bundle/rn/build'
 import type { NitroUI } from '../bundle/resolve'
 import { detectFramework, findAppRoot, readAppJson, readCredential, readTorqConfig, type TorqConfig } from '../config'
@@ -73,6 +74,8 @@ export async function proveArtifact(
     appId: string
     /** The NitroUI of a NitroUI checkout. */
     nitro?: NitroUI
+    /** The env file the build used (`NITRO_ENV_FILE`), absolute, for a NitroUI checkout. */
+    envFile?: string
     /** Set for a React Native checkout. */
     rn?: RnProofInput
     progress?: (line: string) => void
@@ -99,7 +102,16 @@ export async function proveArtifact(
   const app = await readAppJson(root)
   input.progress?.(`Building ${info.platform}`)
   const bare = await buildBundle(
-    { root, app, platform: info.platform, nitro, releaseId: PLACEHOLDER_RELEASE_ID, sourceMap: false, banner: false },
+    {
+      root,
+      app,
+      platform: info.platform,
+      nitro,
+      releaseId: PLACEHOLDER_RELEASE_ID,
+      sourceMap: false,
+      banner: false,
+      envFile: input.envFile,
+    },
     deps,
   )
   const offset = firstDifference(bare.bytecode, info.bundle)
@@ -338,6 +350,7 @@ async function register(ctx: Context, parsed: ParsedCommand, deps: BuildDeps, rn
               artifact,
               appId: config.appId,
               nitro: await deps.resolve(root),
+              envFile: nitroEnvFile(root, ctx.env),
               progress,
             },
             deps,
