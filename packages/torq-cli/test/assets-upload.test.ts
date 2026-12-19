@@ -19,6 +19,7 @@ import {
   installTorqPackage,
   makeRnApp,
   resetFakeConsole,
+  RENDERS_PROVIDER_CODE,
   RN_ID,
   startFakeConsole,
   type FakeConsole,
@@ -78,7 +79,7 @@ async function rnApp(torq: Record<string, unknown> = {}): Promise<string> {
   return root
 }
 
-const MARKED = "globalThis.__torqClient = {}\nglobalThis.__torqAssets = 1\nconsole.log('app')\n"
+const MARKED = `globalThis.__torqClient = {}\nglobalThis.__torqAssets = 1\n${RENDERS_PROVIDER_CODE}console.log('app')\n`
 
 /** A bundle step that writes `files` (path to bytes) where the bundle command is told to, as Metro does. */
 function bundleWith(files: Record<string, string | Uint8Array>, code = MARKED) {

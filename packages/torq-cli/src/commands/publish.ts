@@ -547,6 +547,10 @@ const NO_REQUIREMENTS = { classes: [], images: [], fonts: [], reportsFrames: fal
 const NO_CLIENT_PROBLEM =
   "The bundle has no __torqClient: import 'react-native-torq' in the app's entry file (torq doctor checks this)."
 
+/** `doctor`'s problem for a bundle whose code never renders `TorqProvider`. */
+const NO_PROVIDER_PROBLEM =
+  'The app never renders <TorqProvider>: wrap the root component in it. Without it a Release build never checks for updates, and an update it runs is never confirmed.'
+
 /**
  * What only a React Native project asks of the console (section 8, step 1). The grouped read names no framework and no
  * bytecode version, so the rows of the plain read do: the reach report drops the ids whose builds are another framework's,
@@ -777,6 +781,7 @@ async function collectFindings(
         ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
       })
       if (!build.hasClient) item.rn.problems.push(NO_CLIENT_PROBLEM)
+      if (rn.lenient && !build.rendersProvider) item.rn.problems.push(NO_PROVIDER_PROBLEM)
       item.assets = await collectRnAssets(build.assetsDir, platform)
     } else if (nitro !== null && !options.noAssets) {
       item.assets = await collectNitroAssets(result.fonts)
@@ -1311,6 +1316,11 @@ function rnDoctorLines(root: string, item: Built, rn: RnPart, config: TorqConfig
       build.hasClient
         ? `${p}: __torqClient: found`
         : `${p}: __torqClient: NOT FOUND. Import 'react-native-torq' in the app's entry file.`,
+    )
+    lines.push(
+      build.rendersProvider
+        ? `${p}: TorqProvider: rendered`
+        : `${p}: TorqProvider: NOT FOUND. Wrap the app's root component in <TorqProvider>; without it a Release build never checks for updates.`,
     )
   }
   if (identity.installedEngine === null) lines.push(`${p}: engine check: react-native-torq is not installed here`)

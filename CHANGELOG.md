@@ -22,6 +22,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Fixed
 
+- CLI: `torq doctor` fails when a React Native app imports `react-native-torq` but never renders `<TorqProvider>`, which a Release build needs to check for updates and to confirm an update it runs. It prints `TorqProvider: rendered` or `NOT FOUND`. The React Native docs now say to render it (#295)
 - React Native: an Android release build of an app whose JavaScript bundle has an image no longer fails in `torqAssetIndexRelease` with "Could not find method sha256Of()" (#284)
 - Server: an inbox item's number is never reused, so after the newest report is erased or pruned, an old `/inbox/<app>/<N>` link or `torq feedback reply N` no longer reaches the next reporter. It needs `torq deploy`, which applies migration `0023` (#268)
 - Server: forged launch events no longer stop the checks. The stats read ends today and folds every failure reason but `incompatible` into one bucket, so a release costs at most 4 rows whatever devices send, and future-dated or many-reason rows can no longer end every run in `stats_truncated` (#241)
