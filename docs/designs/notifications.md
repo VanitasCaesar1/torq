@@ -1648,8 +1648,11 @@ provisioning profile); Android `TorqNotifications.handle` and `newToken` for app
 `PermissionAwareActivity`, and taps read from intent extras.
 
 *   `packages/torq-native-core` (Create, then copied by `sync-core`):
-    *   `ios/TorqNotifications.swift`, `ios/TorqPushPayload.swift` → `packages/nitro-ui-torq/ios/` and
-        `packages/react-native-torq/ios/loader/core/`.
+    *   `ios/TorqNotifications.swift`, `ios/TorqPushPayload.swift` → `packages/react-native-torq/ios/loader/core/`.
+        Not yet into `packages/nitro-ui-torq/ios/`: NitroUI compiles Swift with C++ interop, which imports
+        `UNNotificationPresentationOptions` and `PropertyListSerialization.ReadOptions` as `Int`, so the file does not
+        compile there and its `willPresent` would not match the delegate requirement. NitroUI's notifications PR adds the
+        copy back with code that compiles in both modes.
     *   `android/TorqNotifications.kt` (permission, taps, the `PushToken` registry), `android/TorqPushPayload.kt` (pure
         parsing and the ring of the last 200 message ids) → each SDK's `src/main` Kotlin folder. Neither references a
         Firebase class.
