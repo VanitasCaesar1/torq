@@ -103,6 +103,7 @@ export async function clearChecks(): Promise<void> {
   await env.DB.batch(
     [
       'items',
+      'item_counters',
       'item_tags',
       'check_runs',
       'check_settings',

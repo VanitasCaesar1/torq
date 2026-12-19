@@ -1378,3 +1378,27 @@ describe('0022_ship over the earlier migrations', () => {
     expect((await db.prepare('SELECT COUNT(*) AS n FROM store_uploads').first<{ n: number }>())?.n).toBe(2)
   })
 })
+
+describe('0023_item_counters over existing items', () => {
+  it('seeds each app with its highest number, then follows every insert, and never goes down', async () => {
+    await migrateBefore('0023')
+    const item = (app: string, number: number, fingerprint: string) =>
+      db
+        .prepare(
+          `INSERT INTO items (app_id, number, kind, severity, fingerprint, title, first_at, last_at)
+           VALUES (?, ?, 'failure_rate', 'alert', ?, 'x', 'now', 'now')`,
+        )
+        .bind(app, number, fingerprint)
+    await db.batch([item('counted', 1, 'f1'), item('counted', 4, 'f4'), item('other', 2, 'f2')])
+    await migrateBefore()
+    const last = async (app: string) =>
+      (await db.prepare('SELECT last FROM item_counters WHERE app_id = ?').bind(app).first<{ last: number }>())?.last
+    expect([await last('counted'), await last('other')]).toEqual([4, 2])
+    await item('counted', 5, 'f5').run()
+    expect(await last('counted')).toBe(5)
+    await db.prepare("DELETE FROM items WHERE app_id = 'counted'").run()
+    expect(await last('counted')).toBe(5)
+    await item('new-app', 1, 'f6').run()
+    expect(await last('new-app')).toBe(1)
+  })
+})

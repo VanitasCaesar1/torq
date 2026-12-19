@@ -52,6 +52,24 @@ describe('failure_rate', () => {
     expect(detail.lower).toBeGreaterThan(0.05)
   })
 
+  it('never reuses an item number after the item with the highest one is deleted', async () => {
+    const app = freshApp()
+    const first = await release({ appId: app, channel: 'one' })
+    await counts(first, BAD)
+    await run()
+    expect((await itemsOf(app)).map((item) => item.number)).toEqual([1])
+    await env.DB.prepare('DELETE FROM items WHERE app_id = ?').bind(app).run()
+    await env.DB.prepare('DELETE FROM releases WHERE id = ?').bind(first).run()
+    const second = await release({ appId: app, channel: 'two' })
+    await counts(second, BAD)
+    await run()
+    const items = await itemsOf(app)
+    expect(items.map((item) => [item.number, item.release_id])).toEqual([[2, second]])
+    // The old number reaches nothing.
+    const old = await consoleCall(`/v1/dash/items/${app}/1`, { headers: { authorization: `Bearer ${ADMIN_TOKEN}` } })
+    expect(old.status).toBe(404)
+  })
+
   it('judges by the lower bound: 8 failures in 100 is a rate above 5% and still no alert', async () => {
     const app = freshApp()
     const id = await release({ appId: app })

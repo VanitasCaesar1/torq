@@ -200,7 +200,7 @@ export function changeStatements(db: D1Database, changes: readonly Change[], now
         const actor = actorFor(finding.kind)
         const columns = `app_id, number, kind, severity, fingerprint, platform, channel, release_id, state, title,
                  detail, first_at, last_at, clean_runs, auto_paused_at, acted_by, acted_at`
-        const number = '(SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE app_id = ?)'
+        const number = '(SELECT COALESCE((SELECT last FROM item_counters WHERE app_id = ?), 0) + 1)'
         const binds = [
           finding.appId,
           finding.appId,
