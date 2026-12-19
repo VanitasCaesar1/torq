@@ -400,9 +400,11 @@ describe('torq notify', () => {
     answer = (url, method) => {
       if (method === 'POST') return Response.json({ messageId: 'M1' })
       reads++
+      // The run writes the message just after the test route answers: the first read finds none yet.
+      if (reads === 1) return Response.json({ error: 'message', message: 'no such message' }, { status: 404 })
       return Response.json({
         id: 'M1',
-        status: reads < 2 ? 'queued' : 'sent',
+        status: reads < 3 ? 'queued' : 'sent',
         reason: null,
         title: 'Torq test',
         body: 'b',
@@ -411,7 +413,7 @@ describe('torq notify', () => {
           {
             installId: 'i-1',
             provider: 'apns',
-            status: reads < 2 ? 'queued' : 'sent',
+            status: reads < 3 ? 'queued' : 'sent',
             reason: null,
             attempts: 1,
             sentAt: null,
@@ -427,7 +429,7 @@ describe('torq notify', () => {
       authorization: `Bearer ${ADMIN}`,
     })
     expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ installId: 'i-1', title: 'Hi' })
-    expect(calls.slice(1).map((call) => call.url)).toEqual(Array(2).fill('/v1/notify/apps/myapp/messages/M1'))
+    expect(calls.slice(1).map((call) => call.url)).toEqual(Array(3).fill('/v1/notify/apps/myapp/messages/M1'))
     expect(result.out).toContain('Message M1: sent')
     expect(result.out).toContain('apns i-1: sent')
     expect((await run(['notify', 'test'])).err).toContain('missing --install')
