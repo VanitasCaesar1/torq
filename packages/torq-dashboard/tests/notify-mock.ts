@@ -1,8 +1,8 @@
 /**
  * A stand-in for the notification routes the console calls (`/v1/dash/notify/apps/:appId/…`) and for the one thing
- * that turns the pages on: `GET /v1/dash/me` answering `deployment.features.notifications`. The real server keeps
- * that flag false until notifications are released, so these tests turn it on here, and a test that wants the
- * released-off state leaves the mock out. The mock answers the way the notification server does: a page of messages
+ * that turns the pages on: `GET /v1/dash/me` answering `deployment.features.notifications`. A Docker server with a
+ * valid `TORQ_SECRETS_KEY` reports it true and a Cloudflare server reports it false. These tests do not depend on the
+ * server under them: `mockNotify` turns it on here, and `mockNotifyOff` turns it off. The mock answers the way the notification server does: a page of messages
  * with a `next` cursor, a credential's fingerprint and breaker, a webhook's secret once and its host only, a trigger
  * for an audience answered `202` with no runs and resolved by `GET …/triggers/:id`, and one over 1,000 recipients
  * refused unless the sender confirmed a count close to it. Every request it sees is kept in `calls`. All the values
@@ -219,6 +219,16 @@ const none = () => ({ status: 204, body: '' })
 
 /** Messages per page: two, so a short list still has a second page. */
 const PAGE = 3
+
+/** Reports notifications off in `/me`, as a Cloudflare server or a Docker server with no valid key answers. */
+export async function mockNotifyOff(page: Page): Promise<void> {
+  await page.route('**/v1/dash/me', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as MeResponse
+    body.deployment.features = { notifications: false }
+    await route.fulfill({ response, json: body })
+  })
+}
 
 /**
  * Turns notifications on for the console (`/me`'s feature flag, and the role if it is changed) and answers the

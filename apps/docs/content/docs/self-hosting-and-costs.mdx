@@ -36,7 +36,7 @@ Settings come from the environment, and the process lists every problem it finds
 | `TORQ_PUBLIC_URL` | Required. The console's address as people type it, such as `https://torq.example.com`, with no path. Passkeys and the `Origin` check use it. |
 | `TORQ_SERVER_KEY_A`, `TORQ_SERVER_KEY_B` | Optional. A server key slot: the base64 of a PKCS #8 DER P-256 key. An empty value counts as unset. See [The server key](#the-server-key). |
 | `TORQ_SERVER_KEY_CURRENT` | `A` or `B`: the slot that signs launch answers. |
-| `TORQ_SECRETS_KEY` | Optional. 32 bytes in base64url. `torq deploy` writes it on Docker. It is reserved for notifications, a feature that is not released yet: without a valid key those routes answer `503 notifications_off`. |
+| `TORQ_SECRETS_KEY` | Optional. 32 bytes in base64url. `torq deploy` writes it on Docker. It seals the notification credentials, and without a valid key the notification routes answer `503 notifications_off`. See [Notifications](/docs/notifications). |
 | `TORQ_DATA` | Where `torq.db`, `objects/` and `backups/` live. Default `/data`. |
 | `PORT` | Default `8787`. |
 | `TORQ_TRUST_PROXY` | `1` when a proxy in front sets `X-Forwarded-For`. |

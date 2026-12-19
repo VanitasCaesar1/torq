@@ -107,7 +107,9 @@ export async function runDockerDeploy(
 
   const publicKeys = await readPublicKeys(root)
   if (!heldSecretsKey) {
-    ctx.out('Created TORQ_SECRETS_KEY in .torq/docker/.env. It is reserved for a feature that is not released yet.')
+    ctx.out(
+      'Created TORQ_SECRETS_KEY in .torq/docker/.env. It seals the notification credentials: keep a copy of .env.',
+    )
   }
   ctx.out(`Wrote ${DOCKER_DIR}/compose.yaml, Caddyfile and .env (server image version ${version}).`)
   await refreshPublicKeys(ctx, root, updated, publicKeys)

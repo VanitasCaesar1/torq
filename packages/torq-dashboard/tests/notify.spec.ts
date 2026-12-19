@@ -1,8 +1,8 @@
 /**
  * The notification pages (docs/designs/notifications.md, section 9). Most tests read the API from
- * tests/notify-mock.ts, which also turns the feature on: the real server keeps `features.notifications` false until
- * notifications are released, so the last tests use the real server for what it still decides itself, which is that
- * a deployment without the feature has no link, no `notifier` role and no page. Every key, secret and host in the
+ * tests/notify-mock.ts, which also turns the feature on, so they run the same against any server. The last tests have
+ * the mock report it off, which is that a deployment without the feature has no link, no `notifier` role and no page.
+ * Every key, secret and host in the
  * tests is made up, and the tests look for each secret where it must not be.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -12,6 +12,7 @@ import {
   FAKE_WEBHOOK_SECRET,
   FINGERPRINT,
   mockNotify,
+  mockNotifyOff,
   type MockOptions,
   type NotifyMock,
 } from './notify-mock'
@@ -518,8 +519,9 @@ test.describe('with notifications on', () => {
   })
 })
 
-test.describe('without the feature, as the real server answers today', () => {
+test.describe('without the feature, as a Cloudflare server answers', () => {
   test('there is no link, no page and no notifier role', async ({ page }) => {
+    await mockNotifyOff(page)
     await fixClock(page.context())
     await signIn(page.context(), 'owner')
     await page.goto(`${ORIGIN}/`)

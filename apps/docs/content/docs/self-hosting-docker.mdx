@@ -49,7 +49,7 @@ Then `https://torq.example.com/v1/health` answers, and the console is at the sam
 | `TORQ_PUBLIC_URL` | `server`. The console's address, which passkeys and the `Origin` check use. |
 | `TORQ_ADMIN_TOKEN` | The same token as `.torq/admin-token`. See [The admin token](#the-admin-token). |
 | `TORQ_AUTH_SECRET` | Made once. A later deploy keeps it, because a new one would end every member's session. |
-| `TORQ_SECRETS_KEY` | Made once, as 32 random bytes in base64url. A later deploy keeps it. It is reserved for notifications, a feature that is not released yet, and nothing reads it today. Keep a copy of `.env`: once credentials are stored under this key, a lost key makes them unreadable. |
+| `TORQ_SECRETS_KEY` | Made once, as 32 random bytes in base64url. A later deploy keeps it. It seals the notification credentials. Keep a copy of `.env`: once credentials are stored under this key, a lost key makes them unreadable. |
 | `TORQ_TRUST_PROXY` | `1`. See below. |
 | `TORQ_SERVER_KEY_A`, `TORQ_SERVER_KEY_B` | The server key slots. Each is the base64 of a PKCS #8 DER key, or empty. Deploy makes a key in `A` once. They are private keys: keep the file mode `0600`. |
 | `TORQ_SERVER_KEY_CURRENT` | `A` or `B`, the slot that signs launch answers. |

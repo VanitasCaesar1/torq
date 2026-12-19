@@ -151,7 +151,7 @@ describe('GET /v1/dash/me', () => {
       version: 'test',
       schema: expect.any(Number),
       target: TARGET,
-      // Notifications are not released, so no server reports them.
+      // The shared test env does not set `NOTIFY_ENABLED`, so this server reports notifications off.
       features: { notifications: false },
     })
     expect(body.checks).toEqual({ lastOk: null, skipped: 0 })
@@ -182,6 +182,16 @@ describe('GET /v1/dash/me', () => {
     const cloudflare = await ask({ TORQ_TARGET: undefined, DEVICE: down })
     expect(cloudflare.deployment.target).toBe('cloudflare')
     expect(cloudflare.deviceWorker).toBeNull()
+  })
+
+  it("reports notifications from the Docker entry's `NOTIFY_ENABLED`, and off on Cloudflare", async () => {
+    const member = await seedMember('viewer')
+    const features = async (overrides: Partial<TestEnv>) => {
+      const response = await consoleCall('/v1/dash/me', { headers: { cookie: member.cookie } }, overrides)
+      return ((await response.json()) as { deployment: { features: { notifications: boolean } } }).deployment.features
+    }
+    expect(await features({ NOTIFY_ENABLED: true })).toEqual({ notifications: true })
+    expect(await features({ NOTIFY_ENABLED: undefined })).toEqual({ notifications: false })
   })
 
   it('names the deployment from its setting', async () => {
