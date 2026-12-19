@@ -323,7 +323,7 @@ describe('parsePlist', () => {
     expect(() => parsePlist(new TextEncoder().encode('<html></html>'))).toThrow('not a property list')
     expect(() => parsePlist(new TextEncoder().encode('<plist><dict><key>a</key>'))).toThrow('ends early')
     const binary = new Uint8Array(await readFile(join(fixtures, 'Info.binary.plist')))
-    expect(() => parsePlist(binary.subarray(0, binary.length - 40))).toThrow('Info.plist cannot be read')
+    expect(() => parsePlist(binary.subarray(0, binary.length - 40))).toThrow('the property list cannot be read')
   })
 })
 

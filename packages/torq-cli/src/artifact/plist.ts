@@ -18,7 +18,7 @@ const MAX_VALUES = 1_000_000
 const MAGIC = 'bplist00'
 
 function bad(why: string): CliError {
-  return new CliError(`Info.plist cannot be read (${why}); build the app again`)
+  return new CliError(`the property list cannot be read (${why})`)
 }
 
 /** Reads a property list in either format and returns its top-level dictionary. */

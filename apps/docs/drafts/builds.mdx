@@ -114,6 +114,23 @@ Use an App Store Connect key with the lowest role that can upload builds, not an
 
 `torq credentials list` shows what is stored: key ids, the service account's email, and a fingerprint of each key. It never shows a secret, and `--json` is the same. It warns when the project is inside iCloud Drive or Dropbox, which would copy `.torq/store/` to the cloud. `torq credentials remove asc-key` or `play-key` deletes one.
 
+### Signing credentials
+
+Building and signing a store app needs more than the upload keys. Import them with the passwords in environment variables, never as flag values:
+
+```sh
+export P12_PASSWORD=... STORE_PASSWORD=...
+torq credentials import-ios --p12 dist.p12 --password-env P12_PASSWORD --profile App.mobileprovision --profile Share.mobileprovision
+torq credentials import-android --keystore upload.jks --alias upload --store-password-env STORE_PASSWORD [--key-password-env KEY_PASSWORD]
+torq credentials import-eas credentials.json
+```
+
+`import-eas` reads EAS's local `credentials.json`, with one `ios` target or a map keyed by Xcode target name, and an `android` keystore; paths are relative to the file. Its targets must share one certificate.
+
+Torq reads the files with `openssl` and `keytool`, so they must be installed. With OpenSSL 3, an older `.p12` (RC2 or 3DES) is read by retrying with `-legacy`. The import refuses an expired certificate or profile, a profile that does not trust the `.p12`'s certificate or belongs to another team, a wrong password, and an alias or key password that does not open the keystore. Each tool gets a minimal environment and one password variable, never a command-line argument.
+
+The files go to `.torq/store/ios/` (`distribution.p12`, `distribution.json`, `profiles/<bundle id>.mobileprovision`) and `.torq/store/android/` (`upload.jks`, `upload.json`). `list` shows subjects, teams, serials, expiry dates, fingerprints, profile bundle ids and the keystore alias, never a password, and warns when anything expires within 30 days. `remove` takes `ios-distribution`, `ios-profile <bundle id>` or `android-keystore`.
+
 ### In CI
 
 A CI job has no `.torq/` folder. Export each platform's files as one value and keep it as a secret:

@@ -1,11 +1,12 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
-import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test'
+import { X509Certificate, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { runCli } from '../src/cli'
 import type { Context } from '../src/context'
 import { closeSession, openSession, recoverSessions, sessionsDir } from '../src/ship/session'
+import { readKeystore, readP12, type Runner } from '../src/ship/certs'
 import { materialise, readStore, writeStore } from '../src/ship/store'
 
 const work = mkdtempSync(join(tmpdir(), 'torq-credentials-'))
@@ -58,7 +59,16 @@ async function torq(args: string[], options: { env?: Record<string, string>; ter
   const err: string[] = []
   const ctx: Context = {
     cwd: root,
-    env: { TORQ_EXPERIMENTAL_SHIP: '1', HOME: home, TMPDIR: tmp, XDG_CACHE_HOME: join(home, '.cache'), ...options.env },
+    env: {
+      TORQ_EXPERIMENTAL_SHIP: '1',
+      HOME: home,
+      TMPDIR: tmp,
+      XDG_CACHE_HOME: join(home, '.cache'),
+      // The signing tools are found through these.
+      PATH: process.env.PATH ?? '',
+      ...(process.env.JAVA_HOME === undefined ? {} : { JAVA_HOME: process.env.JAVA_HOME }),
+      ...options.env,
+    },
     out: (line) => out.push(line),
     err: (line) => err.push(line),
     fetch: globalThis.fetch,
@@ -360,3 +370,511 @@ describe('sessions', () => {
     expect(await materialise(folder, await openSession(env()))).toBe(join(root, '.torq/store/ios'))
   })
 })
+
+// Signing credentials. The fixtures are made with the real tools, and the tests skip when a tool is missing.
+
+const works = (argv: string[]): boolean => {
+  try {
+    return Bun.spawnSync(argv, { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0
+  } catch {
+    return false
+  }
+}
+const haveOpenssl = works(['openssl', 'version'])
+const haveKeytool = works(['keytool', '-help'])
+if (!haveOpenssl) console.warn('SKIPPED the .p12 and profile tests: openssl is not installed')
+if (!haveKeytool) console.warn('SKIPPED the keystore tests: keytool is not installed (no JDK)')
+
+const TEAM = 'ABCDE12345'
+const P12_PASSWORD = 'p12-secret-pw'
+const STORE_PASSWORD = 'store-secret-pw'
+const KEY_PASSWORD = 'key-secret-pw-2'
+const PASSWORDS = [P12_PASSWORD, STORE_PASSWORD, KEY_PASSWORD]
+
+function expectNoPassword(text: string) {
+  for (const password of PASSWORDS) expect(text).not.toContain(password)
+}
+
+function run(argv: string[], env: Record<string, string> = {}) {
+  const result = Bun.spawnSync(argv, { env: { PATH: process.env.PATH ?? '', ...env }, stdout: 'pipe', stderr: 'pipe' })
+  if (result.exitCode !== 0) throw new Error(`${argv[0]} failed: ${result.stderr.toString()}`)
+}
+
+/** A self-signed distribution identity, exported to a .p12, in `dir`. */
+function makeIdentity(dir: string, name: string, options: { team?: string; days?: number; password?: string } = {}) {
+  const team = options.team ?? TEAM
+  const key = join(dir, `${name}.key.pem`)
+  const pem = join(dir, `${name}.cert.pem`)
+  const p12 = join(dir, `${name}.p12`)
+  run([
+    'openssl',
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-keyout',
+    key,
+    '-out',
+    pem,
+    '-days',
+    String(options.days ?? 365),
+    '-subj',
+    `/CN=Apple Distribution: Test Ltd (${team})/OU=${team}/O=Test Ltd`,
+  ])
+  run(['openssl', 'pkcs12', '-export', '-inkey', key, '-in', pem, '-out', p12, '-passout', 'env:PW'], {
+    PW: options.password ?? P12_PASSWORD,
+  })
+  return { p12, der: new X509Certificate(readFileSync(pem)).raw }
+}
+
+/** A profile as Apple ships it, cut down: bytes around the property list, which is all the reader looks for. */
+function makeProfile(
+  dir: string,
+  bundleId: string,
+  der: Buffer,
+  options: { team?: string; expires?: Date; devices?: boolean } = {},
+) {
+  const team = options.team ?? TEAM
+  const expires = options.expires ?? new Date(Date.now() + 200 * 86_400_000)
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Name</key><string>Torq ${bundleId}</string>
+<key>UUID</key><string>0F0F0F0F-1111-2222-3333-444444444444</string>
+<key>TeamIdentifier</key><array><string>${team}</string></array>
+<key>ExpirationDate</key><date>${expires.toISOString().replace(/\.\d+Z$/, 'Z')}</date>
+<key>DeveloperCertificates</key><array><data>${der.toString('base64')}</data></array>
+${options.devices === true ? '<key>ProvisionedDevices</key><array><string>00008030-0000</string></array>' : ''}
+<key>Entitlements</key><dict>
+<key>application-identifier</key><string>${team}.${bundleId}</string>
+<key>get-task-allow</key><false/>
+</dict></dict></plist>`
+  const path = join(dir, `${bundleId}.mobileprovision`)
+  writeFileSync(
+    path,
+    Buffer.concat([
+      Buffer.from([0x30, 0x82, 0x0a, 0x00, 0x06, 0x09]),
+      Buffer.from(xml),
+      Buffer.from([0xa0, 0x82, 0x01]),
+    ]),
+  )
+  return path
+}
+
+function makeKeystore(path: string, options: { type?: 'JKS' | 'PKCS12'; keyPassword?: string; days?: number } = {}) {
+  const type = options.type ?? 'JKS'
+  run(
+    [
+      'keytool',
+      '-genkeypair',
+      '-keystore',
+      path,
+      '-storetype',
+      type,
+      '-alias',
+      'upload',
+      '-keyalg',
+      'RSA',
+      '-keysize',
+      '2048',
+      '-validity',
+      String(options.days ?? 9000),
+      '-dname',
+      'CN=Upload, O=Test',
+      '-storepass:env',
+      'SP',
+      '-keypass:env',
+      'KP',
+    ],
+    { SP: STORE_PASSWORD, KP: type === 'PKCS12' ? STORE_PASSWORD : (options.keyPassword ?? KEY_PASSWORD) },
+  )
+  return path
+}
+
+const items = (run: Run) => JSON.parse(run.out[0] as string) as { items: Record<string, unknown>[]; warnings: string[] }
+
+describe.skipIf(!haveOpenssl)('import-ios', () => {
+  const importIos = (p12: string, profiles: string[], env: Record<string, string> = { P12PW: P12_PASSWORD }) =>
+    torq(['import-ios', '--p12', p12, '--password-env', 'P12PW', ...profiles.flatMap((file) => ['--profile', file])], {
+      env,
+    })
+
+  test('stores the .p12, its facts and each profile, and prints no password', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    const app = makeProfile(dirname(root), 'com.example.app', id.der)
+    const ext = makeProfile(dirname(root), 'com.example.app.share', id.der)
+    const result = await importIos(id.p12, [app, ext])
+    expect(result.code).toBe(0)
+    const dir = join(root, '.torq/store/ios')
+    expect(readFileSync(join(dir, 'distribution.p12')).equals(readFileSync(id.p12))).toBe(true)
+    const facts = JSON.parse(readFileSync(join(dir, 'distribution.json'), 'utf8'))
+    expect(facts).toMatchObject({ password: P12_PASSWORD, team: TEAM })
+    expect(facts.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(facts.serial).toMatch(/^[0-9A-F]+$/)
+    for (const file of [
+      'distribution.p12',
+      'distribution.json',
+      'profiles/com.example.app.mobileprovision',
+      'profiles/com.example.app.share.mobileprovision',
+    ])
+      expect(mode(join(dir, file))).toBe(0o600)
+    expect(result.all).toContain('com.example.app.share')
+    expectNoPassword(result.all)
+  })
+
+  test('list and --json show the facts and no password', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    await importIos(id.p12, [makeProfile(dirname(root), 'com.example.app', id.der)])
+    const text = await torq(['list'])
+    expect(text.all).toContain(`team ${TEAM}`)
+    expect(text.all).toContain('com.example.app')
+    expect(text.all).toContain('app-store')
+    expectNoPassword(text.all)
+    const json = await torq(['list', '--json'])
+    const [dist, profile] = items(json).items
+    expect(dist).toMatchObject({ kind: 'ios-distribution', team: TEAM })
+    expect(dist?.subject).toContain('Apple Distribution: Test Ltd')
+    expect(dist?.fingerprint).toMatch(/^[0-9a-f]{64}$/)
+    expect(profile).toMatchObject({
+      kind: 'ios-profile',
+      bundleId: 'com.example.app',
+      team: TEAM,
+      profileType: 'app-store',
+    })
+    expect(items(json).warnings).toEqual([])
+    expectNoPassword(json.all)
+  })
+
+  test('refuses a profile that does not trust the certificate, or belongs to another team, and stores nothing', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    const other = makeIdentity(dirname(root), 'other')
+    const stranger = makeIdentity(dirname(root), 'stranger', { team: 'ZZZZZ99999' })
+    const untrusted = await importIos(id.p12, [makeProfile(dirname(root), 'com.example.app', other.der)])
+    expect(untrusted.code).toBe(1)
+    expect(untrusted.err.join('\n')).toContain('does not trust the certificate')
+    const team = await importIos(id.p12, [
+      makeProfile(dirname(root), 'com.example.two', stranger.der, { team: 'ZZZZZ99999' }),
+    ])
+    expect(team.err.join('\n')).toContain('belongs to team ZZZZZ99999')
+    expect(existsSync(join(root, '.torq/store/ios'))).toBe(false)
+    expectNoPassword(untrusted.all + team.all)
+  })
+
+  test('refuses an expired profile and an expired certificate', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    const old = makeProfile(dirname(root), 'com.example.app', id.der, { expires: new Date(Date.now() - 86_400_000) })
+    expect((await importIos(id.p12, [old])).err.join('\n')).toContain('expired on')
+    const fine = makeProfile(dirname(root), 'com.example.fine', id.der)
+    setSystemTime(new Date(Date.now() + 3 * 365 * 86_400_000))
+    try {
+      expect((await importIos(id.p12, [fine])).err.join('\n')).toContain('the certificate in the .p12 file expired on')
+    } finally {
+      setSystemTime()
+    }
+    expect(existsSync(join(root, '.torq/store/ios'))).toBe(false)
+  })
+
+  test('refuses a wrong password, a missing variable and a password given as the value', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    const profile = makeProfile(dirname(root), 'com.example.app', id.der)
+    const wrong = await importIos(id.p12, [profile], { P12PW: 'not-the-password' })
+    expect(wrong.err.join('\n')).toContain('password does not open the .p12')
+    expect((await importIos(id.p12, [profile], {})).err.join('\n')).toContain('is not set')
+    const value = await torq(['import-ios', '--p12', id.p12, '--password-env', 'my pass!', '--profile', profile])
+    expect(value.err.join('\n')).toContain('not a password')
+    expect(value.all).not.toContain('my pass!')
+    const none = await torq(['import-ios', '--p12', id.p12, '--password-env', 'P12PW'], {
+      env: { P12PW: P12_PASSWORD },
+    })
+    expect(none.err.join('\n')).toContain('--profile is required')
+  })
+
+  test('list warns about a certificate that expires within 30 days', async () => {
+    const id = makeIdentity(dirname(root), 'id', { days: 10 })
+    await importIos(id.p12, [makeProfile(dirname(root), 'com.example.app', id.der)])
+    const json = await torq(['list', '--json'])
+    expect(items(json).warnings.join('\n')).toMatch(/ios-distribution .* expires on .* day\(s\)/)
+    expect((await torq(['list'])).err.join('\n')).toContain('torq: warning: the ios-distribution')
+  })
+
+  test('remove deletes the profile, then the distribution certificate', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    await importIos(id.p12, [makeProfile(dirname(root), 'com.example.app', id.der)])
+    expect((await torq(['remove', 'ios-profile', 'com.example.app'])).code).toBe(0)
+    expect(existsSync(join(root, '.torq/store/ios/profiles/com.example.app.mobileprovision'))).toBe(false)
+    expect((await torq(['remove', 'ios-profile', 'com.example.app'])).code).toBe(1)
+    expect((await torq(['remove', 'ios-distribution'])).code).toBe(0)
+    expect(existsSync(join(root, '.torq/store/ios/distribution.p12'))).toBe(false)
+    expect(existsSync(join(root, '.torq/store/ios/distribution.json'))).toBe(false)
+  })
+
+  test('export and read-back from TORQ_STORE_IOS gives the same .p12 bytes', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    await importIos(id.p12, [makeProfile(dirname(root), 'com.example.app', id.der)])
+    const exported = await torq(['export', '--ci', 'ios'])
+    expectNoPassword(exported.err.join('\n'))
+    const value = exported.out[0] as string
+    const store = await readStore(join(work, 'nowhere'), 'ios', { TORQ_STORE_IOS: value })
+    expect(store.files.get('distribution.p12')?.equals(readFileSync(id.p12))).toBe(true)
+    expect([...store.files.keys()]).toContain('profiles/com.example.app.mobileprovision')
+    const listed = await torq(['list', '--json'], { env: { TORQ_STORE_IOS: value } })
+    expect(items(listed).items.map((item) => item.kind)).toEqual(['ios-distribution', 'ios-profile'])
+  })
+})
+
+describe.skipIf(!haveKeytool)('import-android', () => {
+  const args = (file: string, extra: string[] = []) => [
+    'import-android',
+    '--keystore',
+    file,
+    '--alias',
+    'upload',
+    '--store-password-env',
+    'SP',
+    ...extra,
+  ]
+  const env = { SP: STORE_PASSWORD, KP: KEY_PASSWORD }
+
+  test('stores the keystore with its alias, passwords and SHA-256, and prints no password', async () => {
+    const file = makeKeystore(join(dirname(root), 'upload.jks'))
+    const result = await torq(args(file, ['--key-password-env', 'KP']), { env })
+    expect(result.code).toBe(0)
+    const dir = join(root, '.torq/store/android')
+    expect(readFileSync(join(dir, 'upload.jks')).equals(readFileSync(file))).toBe(true)
+    const upload = JSON.parse(readFileSync(join(dir, 'upload.json'), 'utf8'))
+    expect(upload).toMatchObject({ alias: 'upload', storePassword: STORE_PASSWORD, keyPassword: KEY_PASSWORD })
+    expect(upload.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(mode(join(dir, 'upload.jks'))).toBe(0o600)
+    expect(mode(join(dir, 'upload.json'))).toBe(0o600)
+    expectNoPassword(result.all)
+
+    const text = await torq(['list'])
+    expect(text.all).toContain('alias upload')
+    expectNoPassword(text.all)
+    const json = await torq(['list', '--json'])
+    expect(items(json).items[0]).toMatchObject({
+      kind: 'android-keystore',
+      alias: 'upload',
+      fingerprint: upload.sha256,
+    })
+    expectNoPassword(json.all)
+    expect((await torq(['remove', 'android-keystore'])).code).toBe(0)
+    expect(existsSync(join(dir, 'upload.jks'))).toBe(false)
+  })
+
+  test('a PKCS12 keystore needs only the store password', async () => {
+    const file = makeKeystore(join(dirname(root), 'upload.p12.jks'), { type: 'PKCS12' })
+    const result = await torq(args(file), { env })
+    expect(result.code).toBe(0)
+    expect(JSON.parse(readFileSync(join(root, '.torq/store/android/upload.json'), 'utf8')).keyPassword).toBe(
+      STORE_PASSWORD,
+    )
+  })
+
+  test('refuses a wrong store password, a wrong key password and an unknown alias', async () => {
+    const file = makeKeystore(join(dirname(root), 'upload.jks'))
+    const store = await torq(args(file, ['--key-password-env', 'KP']), {
+      env: { SP: 'wrong-store-pw', KP: KEY_PASSWORD },
+    })
+    expect(store.err.join('\n')).toContain('keytool could not open the keystore')
+    const key = await torq(args(file, ['--key-password-env', 'KP']), {
+      env: { SP: STORE_PASSWORD, KP: 'wrong-key-pw' },
+    })
+    expect(key.err.join('\n')).toContain('key password does not open the key')
+    const alias = await torq(
+      [
+        'import-android',
+        '--keystore',
+        file,
+        '--alias',
+        'nope',
+        '--store-password-env',
+        'SP',
+        '--key-password-env',
+        'KP',
+      ],
+      { env },
+    )
+    expect(alias.err.join('\n')).toContain('has no alias "nope"')
+    expect(existsSync(join(root, '.torq/store/android'))).toBe(false)
+    expectNoPassword(store.all + key.all + alias.all)
+  })
+})
+
+describe.skipIf(!haveOpenssl || !haveKeytool)('import-eas', () => {
+  const eas = (value: unknown) => {
+    writeFileSync(join(dirname(root), 'credentials.json'), JSON.stringify(value))
+    return torq(['import-eas', '--file', join(dirname(root), 'credentials.json')])
+  }
+
+  test('imports a single-target file, ios and android, with paths relative to the file', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    makeProfile(dirname(root), 'com.example.app', id.der)
+    makeKeystore(join(dirname(root), 'upload.jks'))
+    const result = await eas({
+      ios: {
+        provisioningProfilePath: 'com.example.app.mobileprovision',
+        distributionCertificate: { path: 'id.p12', password: P12_PASSWORD },
+      },
+      android: {
+        keystore: {
+          keystorePath: 'upload.jks',
+          keystorePassword: STORE_PASSWORD,
+          keyAlias: 'upload',
+          keyPassword: KEY_PASSWORD,
+        },
+      },
+    })
+    expect(result.code).toBe(0)
+    expect(existsSync(join(root, '.torq/store/ios/profiles/com.example.app.mobileprovision'))).toBe(true)
+    expect(existsSync(join(root, '.torq/store/android/upload.jks'))).toBe(true)
+    expectNoPassword(result.all)
+  })
+
+  test('imports a multi-target file keyed by Xcode target, and takes the path as an argument', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    makeProfile(dirname(root), 'com.example.app', id.der)
+    makeProfile(dirname(root), 'com.example.app.share', id.der)
+    const certificate = { path: 'id.p12', password: P12_PASSWORD }
+    writeFileSync(
+      join(dirname(root), 'credentials.json'),
+      JSON.stringify({
+        ios: {
+          App: { provisioningProfilePath: 'com.example.app.mobileprovision', distributionCertificate: certificate },
+          ShareExtension: {
+            provisioningProfilePath: 'com.example.app.share.mobileprovision',
+            distributionCertificate: certificate,
+          },
+        },
+      }),
+    )
+    const result = await torq(['import-eas', join(dirname(root), 'credentials.json')])
+    expect(result.code).toBe(0)
+    const listed = await torq(['list', '--json'])
+    expect(items(listed).items.map((item) => item.bundleId ?? item.kind)).toEqual([
+      'ios-distribution',
+      'com.example.app',
+      'com.example.app.share',
+    ])
+    expectNoPassword(result.all + listed.all)
+  })
+
+  test('refuses targets with different certificates, and a bad file, and imports nothing', async () => {
+    const id = makeIdentity(dirname(root), 'id')
+    const other = makeIdentity(dirname(root), 'other')
+    makeProfile(dirname(root), 'com.example.app', id.der)
+    makeProfile(dirname(root), 'com.example.two', other.der)
+    const split = await eas({
+      ios: {
+        App: {
+          provisioningProfilePath: 'com.example.app.mobileprovision',
+          distributionCertificate: { path: 'id.p12', password: P12_PASSWORD },
+        },
+        Two: {
+          provisioningProfilePath: 'com.example.two.mobileprovision',
+          distributionCertificate: { path: 'other.p12', password: P12_PASSWORD },
+        },
+      },
+    })
+    expect(split.err.join('\n')).toContain('different certificates')
+    const wrong = await eas({
+      ios: {
+        provisioningProfilePath: 'com.example.app.mobileprovision',
+        distributionCertificate: { path: 'id.p12', password: 'wrong-p12-pw' },
+      },
+      android: { keystore: { keystorePath: 'missing.jks', keystorePassword: STORE_PASSWORD, keyAlias: 'upload' } },
+    })
+    expect(wrong.err.join('\n')).toContain('password does not open the .p12')
+    expect((await eas({})).err.join('\n')).toContain('neither "ios" nor "android"')
+    expect(existsSync(join(root, '.torq'))).toBe(false)
+    expectNoPassword(split.all + wrong.all)
+  })
+})
+
+describe('the tools', () => {
+  const result = { code: 0, stdout: '', stderr: '' }
+
+  test.skipIf(!haveOpenssl)(
+    'openssl is retried with -legacy only when it says an algorithm is unsupported, with a minimal environment',
+    async () => {
+      const calls: { argv: string[]; env: Record<string, string> }[] = []
+      const run: Runner = async (argv, env) => {
+        calls.push({ argv, env })
+        return argv.includes('-legacy')
+          ? { ...result, stdout: PEM_OF_THIS_RUN }
+          : { code: 1, stdout: '', stderr: 'error:0308010C:digital envelope routines::unsupported' }
+      }
+      const certificate = await readP12(
+        '/x.p12',
+        'pw-for-fake',
+        { PATH: '/bin', SECRET_TOKEN: 'abc', JAVA_HOME: '/jdk' },
+        run,
+      )
+      expect(certificate.facts.team).toBe('FAKETEAM01')
+      expect(calls).toHaveLength(2)
+      for (const call of calls) {
+        expect(call.argv.join(' ')).not.toContain('pw-for-fake')
+        expect(call.env).toEqual({ PATH: '/bin', JAVA_HOME: '/jdk', TORQ_P12_PASSWORD: 'pw-for-fake' })
+      }
+      const wrong: Runner = async () => ({ code: 1, stdout: '', stderr: 'Mac verify error: invalid password?' })
+      await expect(readP12('/x.p12', 'pw-for-fake', {}, wrong)).rejects.toThrow('password does not open')
+    },
+  )
+
+  test.skipIf(!haveOpenssl)('keytool gets the passwords in its environment and never on its command line', async () => {
+    const calls: { argv: string[]; env: Record<string, string> }[] = []
+    const run: Runner = async (argv, env) => {
+      calls.push({ argv, env })
+      return {
+        ...result,
+        stdout:
+          argv[1] === '-exportcert'
+            ? PEM_OF_THIS_RUN
+            : `Entry type: PrivateKeyEntry\n\t SHA256: ${'AB:'.repeat(31)}AB\n`,
+      }
+    }
+    const facts = await readKeystore(
+      '/x.jks',
+      'upload',
+      'store-pw-fake',
+      'key-pw-fake',
+      { PATH: '/bin', HOME: '/h' },
+      run,
+    )
+    expect(facts.sha256).toBe('ab'.repeat(32))
+    expect(facts.expires).toBe(new Date(new X509Certificate(PEM_OF_THIS_RUN).validTo).toISOString())
+    expect(calls.map((call) => call.argv[1])).toEqual(['-list', '-exportcert', '-certreq'])
+    for (const call of calls) {
+      expect(call.argv.join(' ')).not.toMatch(/store-pw-fake|key-pw-fake/)
+      expect(call.env).toEqual({
+        PATH: '/bin',
+        TORQ_KEYSTORE_PASSWORD: 'store-pw-fake',
+        TORQ_KEY_PASSWORD: 'key-pw-fake',
+      })
+    }
+  })
+})
+
+/** A certificate for the fake openssl, made once by the real one when there is one. */
+const PEM_OF_THIS_RUN = (() => {
+  if (!haveOpenssl) return ''
+  const dir = mkdtempSync(join(work, 'fake-'))
+  run([
+    'openssl',
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-keyout',
+    join(dir, 'k'),
+    '-out',
+    join(dir, 'c'),
+    '-days',
+    '30',
+    '-subj',
+    '/CN=Fake/OU=FAKETEAM01',
+  ])
+  return readFileSync(join(dir, 'c'), 'utf8')
+})()

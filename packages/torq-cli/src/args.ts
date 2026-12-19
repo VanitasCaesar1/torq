@@ -908,8 +908,8 @@ export const COMMANDS = {
     },
   },
   credentials: {
-    usage: 'torq credentials <import-asc-key|import-play-key|list|export|remove>',
-    summary: 'Store the keys that upload builds to the stores, on this machine',
+    usage: 'torq credentials <import-asc-key|import-play-key|import-ios|import-android|import-eas|list|export|remove>',
+    summary: 'Store the keys and signing credentials for store builds, on this machine',
     hidden: true,
     options: {},
     positionals: 0,
@@ -936,9 +936,53 @@ export const COMMANDS = {
         options: { 'json-key': { type: 'string' } },
         positionals: 0,
       },
+      'import-ios': {
+        usage: 'torq credentials import-ios --p12 <file> --password-env <VAR> --profile <file>...',
+        summary: 'Store the iOS distribution certificate and its App Store provisioning profiles',
+        notes: [
+          '--p12           the distribution certificate with its private key, exported as .p12',
+          '--password-env  the name of the environment variable that holds its password; Torq never takes a password as a value',
+          '--profile       a .mobileprovision file; repeat it for each bundle id (app, extensions)',
+          'It refuses a certificate or profile that has expired, a profile that does not trust the certificate, and a team that differs.',
+        ],
+        options: {
+          p12: { type: 'string' },
+          'password-env': { type: 'string' },
+          profile: { type: 'string', multiple: true },
+        },
+        positionals: 0,
+      },
+      'import-android': {
+        usage:
+          'torq credentials import-android --keystore <file> --alias <a> --store-password-env <VAR> [--key-password-env <VAR>]',
+        summary: 'Store the Android upload keystore',
+        notes: [
+          '--store-password-env  the name of the environment variable that holds the keystore password',
+          '--key-password-env    the same for the key password; it defaults to the store password',
+          'It runs keytool to check that the alias and both passwords open the keystore.',
+        ],
+        options: {
+          keystore: { type: 'string' },
+          alias: { type: 'string' },
+          'store-password-env': { type: 'string' },
+          'key-password-env': { type: 'string' },
+        },
+        positionals: 0,
+      },
+      'import-eas': {
+        usage: 'torq credentials import-eas [<credentials.json> | --file <credentials.json>]',
+        summary: "Store the credentials in EAS's local credentials.json, single-target or one entry per Xcode target",
+        notes: [
+          'The file names the keystore, certificate and profile paths, relative to its folder, and holds their passwords.',
+        ],
+        options: { file: { type: 'string' } },
+        positionals: 0,
+        optionalPositionals: 1,
+      },
       list: {
         usage: 'torq credentials list [--json]',
-        summary: 'List the stored credentials: key ids, emails, fingerprints and expiry, never secrets',
+        summary:
+          'List the stored credentials: subjects, teams, serials, expiry, fingerprints and profile bundle ids, never secrets',
         options: { json: { type: 'boolean' } },
         positionals: 0,
       },
@@ -952,10 +996,11 @@ export const COMMANDS = {
         positionals: 0,
       },
       remove: {
-        usage: 'torq credentials remove <asc-key|play-key>',
+        usage: 'torq credentials remove <asc-key|play-key|ios-distribution|ios-profile <bundle id>|android-keystore>',
         summary: 'Delete one stored credential',
         options: {},
         positionals: 1,
+        optionalPositionals: 1,
       },
     },
   },

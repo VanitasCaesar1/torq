@@ -8,7 +8,7 @@ import { hermesVersion, sha256Hex, type Framework } from 'torq-protocol'
 import type { Source } from 'torq-rn-fingerprint'
 import { CliError } from '../errors'
 import { parseBinaryManifest, parseProtoManifest, type AndroidManifest, type TypedValue } from './android-manifest'
-import { parsePlist, type PlistDict } from './plist'
+import { parsePlist as parsePlistBytes, type PlistDict } from './plist'
 import { readRnIdentity, type RnEntries } from './rn'
 import { DEFAULT_ZIP_LIMITS, fileSource, openZip, type ZipArchive, type ZipLimits } from './zip'
 
@@ -73,6 +73,17 @@ export async function readArtifact(
     return await describe(path, files, expected)
   } finally {
     await files.close()
+  }
+}
+
+/** `parsePlist` for an `Info.plist`: its refusals name the file and say what to do. */
+function parsePlist(bytes: Uint8Array): PlistDict {
+  try {
+    return parsePlistBytes(bytes)
+  } catch (error) {
+    if (error instanceof CliError && error.message.startsWith('the property list '))
+      throw new CliError(`Info.plist ${error.message.slice('the property list '.length)}; build the app again`)
+    throw error
   }
 }
 
