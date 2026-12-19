@@ -85,6 +85,9 @@ test('the notification blocks name what the SDKs ship', async () => {
   const rn = rnNotificationsAppDelegate()
   expect(rn).toContain('import ReactNativeTorqLoader')
   expect(rn).toContain('Torq.registerNotifications()')
+  // React Native 0.89's template `didFinishLaunching` body is the single expression `true`, which a call above it breaks.
+  expect(rn).toContain('write `return true`')
+  expect(nitro).not.toContain('return true')
   expect(rn).toContain('Torq.didRegisterForRemoteNotifications(deviceToken: deviceToken)')
   expect(rn).toContain('Torq.didFailToRegisterForRemoteNotifications(error: error)')
   expect(rn).toContain('if Torq.didReceiveRemoteNotification(')

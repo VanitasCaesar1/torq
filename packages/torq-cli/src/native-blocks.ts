@@ -190,7 +190,10 @@ export function nitroNotificationsAppDelegate(): string {
 export function rnNotificationsAppDelegate(): string {
   return nitroNotificationsAppDelegate()
     .replace('import Torq', 'import ReactNativeTorqLoader')
-    .replace('registerTorqNotifications()', 'Torq.registerNotifications()')
+    .replace(
+      'registerTorqNotifications()',
+      "Torq.registerNotifications()\n// React Native's template body is only `true`: with this call above it, write `return true`.",
+    )
     .replace('torqDidRegisterForRemoteNotifications(', 'Torq.didRegisterForRemoteNotifications(')
     .replace('torqDidFailToRegisterForRemoteNotifications(', 'Torq.didFailToRegisterForRemoteNotifications(')
     .replace('if torqDidReceiveRemoteNotification(', 'if Torq.didReceiveRemoteNotification(')
