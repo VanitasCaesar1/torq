@@ -535,7 +535,10 @@ async function platformFlow(platform: Platform): Promise<void> {
       const lacking = newDevice(platform, 'lacking', { classes: [], hermesVersion: d.options.hermesVersion })
       await lacking.coldLaunch()
       const s = lacking.state()
-      assert(s.failed.includes(rc) && !s.pending, `failed=${s.failed} pending=${s.pending?.id}`)
+      assert(
+        s.rejected.some((r) => r.id === rc) && !s.failed.includes(rc) && !s.pending,
+        `rejected=${s.rejected.map((r) => r.id)} failed=${s.failed} pending=${s.pending?.id}`,
+      )
       assert(!existsSync(updateFile(lacking, rc)), 'no bundle written')
       await lacking.foreground()
       assert(
@@ -1705,7 +1708,10 @@ async function assetsScenario(platform: Platform): Promise<void> {
     const found = await old.checkForUpdate()
     assertEqual(found.result, { status: 'error', reason: 'failed', detail: 'staging:incompatible' }, 'result')
     assertEqual(old.installReport()?.install, { outcome: 'failed', step: 'verify', code: 'incompatible' }, 'report')
-    assert(old.state().failed.includes(id), 'the release is marked failed')
+    assert(
+      old.state().rejected.some((r) => r.id === id) && !old.state().failed.includes(id),
+      'the release is rejected, not marked failed',
+    )
     assert(!existsSync(join(old.dir, 'assets')) || readdirSync(join(old.dir, 'assets')).length === 0, 'no file stored')
     assertEqual(await proxy.all(), { [release.bundleSha256]: 1 }, 'only the bundle was downloaded')
   })
@@ -3230,8 +3236,12 @@ async function verifyMatrix(): Promise<void> {
             bundleBase64: Buffer.from(change.bundle ?? bundle).toString('base64'),
             frameworkId: change.fw ?? release.frameworkId,
           }
-          if (change.twice)
-            assertEqual(bridge.call('stageUpdate', { ...args, signature: 'AAAA' }), 'signature', 'first, bad, attempt')
+          if (change.twice) {
+            // Only an update that ran and failed is remembered: stage it, run it, fail it, then offer it again.
+            assertEqual(bridge.call('stageUpdate', args), '', 'first attempt stages')
+            assert(bridge.beginLaunch() !== null, 'the update runs')
+            assertEqual(bridge.call('reportFailure', { reason: 'js_error' }), true, 'the failure is saved')
+          }
           const answer = bridge.call('stageUpdate', args)
           assertEqual(answer, expected, 'stageUpdate result')
           const state = JSON.parse(bridge.call('getState')) as {
@@ -3249,16 +3259,19 @@ async function verifyMatrix(): Promise<void> {
             )
           } else {
             assertEqual(state.pending, null, 'nothing staged')
-            assert(!existsSync(file), 'no bundle written')
-            if (expected === 'hash') {
-              // A bad transfer is retried after 24 hours: rejected, not failed.
+            // The update that ran and failed keeps the bundle it ran from.
+            if (!change.twice) assert(!existsSync(file), 'no bundle written')
+            if (expected === 'failed_before') {
+              // It ran here and failed, so it is in failed, and the refusal does not add it to rejected.
+              assert(state.failed.includes(release.id), 'release id still in failed')
+              assert(!state.rejected.some((r) => r.id === release.id), 'release id not in rejected')
+            } else {
+              // A refusal or a bad transfer is skipped for 24 hours, then checked again: rejected, not failed.
               assert(
                 state.rejected.some((r) => r.id === release.id && Math.abs(Date.now() - r.at) < 60_000),
                 'release id in rejected',
               )
               assert(!state.failed.includes(release.id), 'release id not in failed')
-            } else {
-              assert(state.failed.includes(release.id), 'release id marked failed')
             }
           }
         })

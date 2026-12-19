@@ -234,9 +234,8 @@ Amended by [binary-registration.md](binary-registration.md): a registered build 
     device will receive it, because the server only offers a release to devices
     that report the same framework id. A missing native module is not caught at
     publish time; JavaScript finds it on the device and calls
-    `Torq.rejectUpdate`. The device never stages the update, reports `failed`
-    with reason `incompatible` once, and the server stops offering it to that
-    device.
+    `Torq.rejectUpdate`. The device never stages the update, queues a `failed` event
+    with reason `incompatible`, and skips the release for 24 hours (it goes into `rejected`, not `failed`).
 
 ## Technical Plan (Architecture)
 
@@ -1358,15 +1357,22 @@ On success it writes `updates/<id>/main.hbc` as a temp file and renames it (iOS
 `Data.write(options: .atomic)`; Android: write a temp file, call
 `FileOutputStream.fd.sync()`, then rename), then sets `pending`, stores
 `binaryFrameworkId = frameworkId`, and queues `downloaded`. On failure it
-applies **mark failed** with the reason, so the id goes into `failed` and is
-listed in `failedUpdateIds`, and the server stops offering it.
+applies **refuse** with the reason (below). Only an update that ran on this device and failed enters `failed`: an
+offer the device refuses is skipped for 24 hours and checked again.
 
-The one exception is `hash`. It does not apply mark failed. Instead it:
+**Refuse (id, reason)**: add `{ id, at: <epoch ms> }` to `rejected` (at most 10 entries, oldest dropped, replacing any
+entry with the same id), except for `failed_before`, whose id is already in `failed`; queue a `failed` event with the
+reason, unless a `failed` event with the same reason and day is already queued, whatever its id (the id comes from the
+server, so a hostile server cannot fill the event queue with refusals). A refusal never changes `failed`, `pending` or
+`current`.
+
+`hash` and a file the server lacks (`missing`) also go into `rejected`. For `hash` it:
 
 1.  queues a `failed` event with reason `hash`;
 2.  adds `{ id, at: <epoch ms> }` to `rejected` (at most 10 entries, oldest
-    dropped, replacing any entry with the same id);
-3.  clears `pending` if it holds that id.
+    dropped, replacing any entry with the same id).
+
+A `hash` or `missing` rejection leaves `pending` as it is.
 
 The `hash` rule covers asset files too: a file whose size or SHA-256 differs is downloaded once more, and a second
 mismatch is recorded as above (update-assets.md section 4).
@@ -1379,9 +1385,10 @@ pushed out by the cap. Storing `at`, not an expiry, means an entry with a
 negative age (the clock went backwards) counts as expired. Step 7
 (`failed_before`) checks only `failed`, so when the window ends the id can be
 served and staged again. A bad download therefore costs at most one download a
-day, and a good release is not lost for good. `signature`, `bytecode`,
-`incompatible`, `invalid`, `load_error`, `not_marked`, `hook_miss` and `js_error`
-stay permanent.
+day, and a good release is not lost for good. The same holds for every refusal:
+`invalid`, `signature`, `incompatible` and `bytecode` are skipped for 24 hours and then checked again. The permanent
+reasons are run outcomes only: `load_error`, `not_marked`, `hook_miss`, `js_error`, the other `reportFailure` reasons,
+and `incompatible` found at launch when the binary's framework id changed under a running update.
 
 #### Signed launch answers (`verifyLaunchAnswer`)
 
@@ -1731,8 +1738,8 @@ applies **mark failed** to `loaded`; otherwise does nothing. JavaScript calls it
 only when an update is running.
 
 Native `rejectUpdate(manifest, reason)`: parses the `id` from the manifest and
-applies **mark failed** to it with `reason`, so the id goes into `failed`, a
-`failed` event is queued, and `pending` is cleared if it holds that id. It never
+applies **refuse** to it with `reason`, so the id goes into `rejected`, a
+`failed` event is queued (once per reason a day), and `pending` stays as it is. It never
 rolls back what is running: if the id equals `current.id`, or the manifest does
 not parse, it does nothing.
 
@@ -2786,9 +2793,10 @@ nothing) and on an unparseable manifest; `markHealthy` with and without
 (`hook_miss`); the iOS fallback leaves `loaded` at the bundle actually loaded;
 `reportEvent` queues `active` once per day and fills `id` and `day`;
 `reportFailure` on the embedded bundle does nothing; a `hash` mismatch adds the
-id to `rejected` and not to `failed`, queues `failed` with reason `hash` and
-clears `pending`, and a `hash` failure on an id already in `rejected` replaces
-its entry; the other failure reasons still go into `failed`; `stageUpdate`
+id to `rejected` and not to `failed`, queues `failed` with reason `hash`
+and leaves `pending`, and a `hash` failure on an id already in `rejected` replaces
+its entry; every other refusal goes into `rejected` too, and only run outcomes go into `failed`;
+51 unsigned refusals leave `failed` unchanged, and refusals queue one event per reason a day; `stageUpdate`
 writes `main.hbc` through a temp file and rename.
 
 #### 28. `packages/nitro-ui-torq/tests/swift/Package.swift`, `Tests/TorqTests.swift` (Create)

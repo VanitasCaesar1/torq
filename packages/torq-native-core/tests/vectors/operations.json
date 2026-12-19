@@ -7,7 +7,7 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "091cff9b:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJFL+yrUQce+NUSXwgjFugnmFnhnS3ES5eFGIDnYPyHCWOjRpOgCDatxUU4qD5h/LwQTsyvlydT3LC7T3lo6KZw=="
+        "1bea259c:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZftc+VU/r5XS2B2b/31vDNQTpf8S9MIukKmISp7bTLXMRpTGN1r4BbTAUhy8MBSMfskGRnwUXr1BwTffeJik8Q=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
@@ -82,7 +82,7 @@
       }
     },
     {
-      "name": "rejectUpdate on the pending id fails it and clears pending",
+      "name": "rejectUpdate on the pending id rejects it: failed and pending stay as they were",
       "stateFile": {
         "json": {
           "v": 1,
@@ -126,11 +126,17 @@
             "attempts": 0
           },
           "previous": null,
-          "pending": null,
-          "failed": [
-            "0193a5c0-0000-7000-8000-000000000002"
+          "pending": {
+            "id": "0193a5c0-0000-7000-8000-000000000002",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "failed": [],
+          "rejected": [
+            {
+              "id": "0193a5c0-0000-7000-8000-000000000002",
+              "at": 1796292000000
+            }
           ],
-          "rejected": [],
           "events": [
             {
               "id": "00000000-0000-4000-8000-000000000001",
