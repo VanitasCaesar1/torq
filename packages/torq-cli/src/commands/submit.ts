@@ -67,14 +67,15 @@ async function requireRegistration(
   }
 }
 
+/** What to do when a build's Info.plist does not answer the export compliance question. */
+export const ENCRYPTION_MESSAGE = `this build's Info.plist has no ITSAppUsesNonExemptEncryption (true or false), so App Store Connect would hold it at "Missing Compliance" until someone answers by hand. Add it, build again and register that build: <key>ITSAppUsesNonExemptEncryption</key><false/> in Info.plist, or ios.infoPlist.ITSAppUsesNonExemptEncryption: false in app.json for Expo. Use true only when the app uses encryption beyond what the system provides`
+
 /** What TestFlight needs from an `.ipa`'s `Info.plist`, which Torq checks before it makes a record. */
 async function ipaFacts(file: string): Promise<{ version: string; buildNumber: number }> {
   const plist = await readIpaInfoPlist(file)
   const encryption = plist['ITSAppUsesNonExemptEncryption']
   if (typeof encryption !== 'boolean') {
-    throw new CliError(
-      `this build's Info.plist has no ITSAppUsesNonExemptEncryption (true or false), so App Store Connect would hold it at "Missing Compliance" until someone answers by hand. Add it, build again and register that build: <key>ITSAppUsesNonExemptEncryption</key><false/> in Info.plist, or ios.infoPlist.ITSAppUsesNonExemptEncryption: false in app.json for Expo. Use true only when the app uses encryption beyond what the system provides`,
-    )
+    throw new CliError(ENCRYPTION_MESSAGE)
   }
   const version = plist['CFBundleShortVersionString']
   const build = plist['CFBundleVersion']
@@ -223,13 +224,13 @@ interface IosUpload {
   json: boolean
 }
 
-const NO_ASC_KEY =
+export const NO_ASC_KEY =
   'no App Store Connect key is stored. Run `torq credentials import-asc-key --key-id <id> --issuer-id <id> --p8 <file>`'
 
 const statusCommand = (build: number): string => `torq submit status --platform ios --build ${build}`
 
 /** An App Store Connect refusal of the key, with what to change. Other errors pass as they are. */
-function explainApple(error: unknown, bundleId: string): unknown {
+export function explainApple(error: unknown, bundleId: string): unknown {
   if (error instanceof AppleError && error.status === 403)
     return new CliError(
       `${error.message}. The key's role cannot reach ${bundleId}: create a key with the App Manager role in App Store Connect (Users and Access, Integrations) and import it with \`torq credentials import-asc-key\``,

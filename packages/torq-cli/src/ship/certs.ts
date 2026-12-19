@@ -11,15 +11,23 @@ export interface RunResult {
   stdout: string
   stderr: string
 }
-/** Runs `argv` with exactly `env` as its environment. */
-export type Runner = (argv: string[], env: Record<string, string>) => Promise<RunResult>
+/** Runs `argv` with exactly `env` as its environment. `input`, when given, is the child's standard input. */
+export type Runner = (argv: string[], env: Record<string, string>, input?: string) => Promise<RunResult>
 
 const TIMEOUT_MS = 60_000
+/** `xcodebuild -showBuildSettings` on a cold workspace resolves packages first, which can take minutes. */
+const XCODEBUILD_TIMEOUT_MS = 10 * 60_000
 
-export const spawnRunner: Runner = async (argv, env) => {
+export const spawnRunner: Runner = async (argv, env, input) => {
   const tool = argv[0] as string
   try {
-    const child = Bun.spawn(argv, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: TIMEOUT_MS })
+    const child = Bun.spawn(argv, {
+      env,
+      stdin: input === undefined ? 'ignore' : Buffer.from(input),
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: tool === 'xcodebuild' ? XCODEBUILD_TIMEOUT_MS : TIMEOUT_MS,
+    })
     const [code, stdout, stderr] = await Promise.all([
       child.exited,
       new Response(child.stdout).text(),

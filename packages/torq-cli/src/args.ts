@@ -908,16 +908,22 @@ export const COMMANDS = {
     },
   },
   build: {
-    usage: 'torq build --platform android [--submit] [--json]',
+    usage: 'torq build --platform ios|android [--scheme <name>] [--submit] [--json]',
     summary: 'Build and sign a store build, register it, and with --submit upload it to the store',
     hidden: true,
-    options: { platform: { type: 'string', short: 'p' }, submit: { type: 'boolean' }, json: { type: 'boolean' } },
+    options: {
+      platform: { type: 'string', short: 'p' },
+      scheme: { type: 'string' },
+      submit: { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
     positionals: 0,
     notes: [
-      '-p, --platform  android (iOS builds are not available yet)',
-      '--submit        upload the build to the internal track of Google Play, as `torq submit upload` does',
-      'It prepares the native project (Expo prebuild, `nitro-ui prepare`), takes a build number from the server, runs Gradle with the upload key from `torq credentials import-android`, checks the bundle, and registers it. The key never leaves this machine.',
-      'The bundle is `.torq/builds/android-<version>-<build>.aab`. With --json it prints { platform, artifact, sha256, size, version, buildNumber, frameworkId, registered, upload }.',
+      '-p, --platform  ios or android',
+      '--scheme        iOS: the Xcode scheme to archive (default: the scheme named like the workspace, or NitroUI)',
+      '--submit        upload the build to TestFlight (iOS) or the internal track of Google Play (Android), as `torq submit upload` does',
+      'It prepares the native project (Expo prebuild, `nitro-ui prepare`, `pod install`), takes a build number from the server, builds with the credentials from `torq credentials import-ios` or `import-android`, checks the file, and registers it. On Android it runs Gradle; on iOS it archives and exports with Xcode inside a temporary keychain that is removed at the end. The keys never leave this machine.',
+      'The file is `.torq/builds/android-<version>-<build>.aab` or `.torq/builds/ios-<version>-<build>.ipa`. With --json it prints { platform, artifact, sha256, size, version, buildNumber, frameworkId, registered, upload }.',
     ],
   },
   credentials: {
