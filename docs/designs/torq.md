@@ -1553,7 +1553,10 @@ no late count, so a refused mark there is a failed save and ends the window.
 The reason: a memory kill inside the window, caused by
 what the server sent, would fail a good update. The embedded bundle and a
 confirmed update check at startup, as before. Held feedback and the reply refresh
-follow the check, so they also come after the window.
+follow the check, so they also come after the window. A report sent and replies read
+while the window is open (`Torq.sendFeedback`, `useTorqFeedbackReplies()` mounted on
+the first screen) wait for its end too, through the update store's
+`afterFirstRunWindow()`; a flush with an empty queue does not wait.
 
 `Torq.reload()` restarts the runtime at once, except when the running bundle is an
 update on its first run (`current` is the running update and is not confirmed).
@@ -1798,6 +1801,8 @@ verification or a rollback. A message, an email address and a screenshot are the
     `dropQueuedFeedback` with the number and token. A 400 or 413 with a screenshot is tried again without it; without
     one it is final and the report is dropped. A 200 with an answer that has no number and token also drops the
     report, so it is not sent twice. 404, 429, any other status and a network error keep the report and stop the run.
+    On an update's first run, a run with reports to send, and a read of replies, wait until the health window has
+    ended (see the launch check), so `sendFeedback` can take up to 5 seconds longer then.
     `TorqProvider` runs the queue at each launch, after the update check, in its own try/catch.
 *   **Replies.** `useTorqFeedbackReplies()` reads `GET /v1/feedback/replies` with `X-Torq-Reply` for each sent report
     that is not `gone`, newest first, with a 10 second timeout, when the hook mounts (at most once in 30 seconds

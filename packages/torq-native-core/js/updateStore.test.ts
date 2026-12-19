@@ -741,6 +741,27 @@ describe('a first run', () => {
     expect(requests(t)).toBe(1)
   })
 
+  test('afterFirstRunWindow resolves only when the window ends', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, firstRun: true, answers: [], gate: g.held })
+    let done = false
+    void t.store.afterFirstRunWindow().then(() => (done = true))
+    await tick()
+    expect(done).toBe(false)
+    g.end()
+    await tick()
+    expect(done).toBe(true)
+  })
+
+  test('afterFirstRunWindow resolves at once on a confirmed update and before the provider starts', async () => {
+    const g = heldGate()
+    const confirmed = setup({ running: ID_A, firstRun: false, answers: [], gate: g.held })
+    await confirmed.store.afterFirstRunWindow()
+    expect(g.waiting()).toBe(0)
+    const unstarted = setup({ running: ID_A, firstRun: true, answers: [], started: false })
+    await unstarted.store.afterFirstRunWindow()
+  })
+
   test('a store started on a confirmed update checks at once, whatever `current` says later', async () => {
     const g = heldGate()
     const t = setup({ running: ID_A, answers: [none], gate: g.held })

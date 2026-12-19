@@ -2,7 +2,7 @@ import { announcementStore } from './useTorqAnnouncements'
 import { bundleFileOf } from './errorFrames'
 import { installErrorCapture } from './errors'
 import { createTorqCore } from './core'
-import { flushFeedbackAtLaunch } from './feedbackRuntime'
+import { flushFeedbackAtLaunch, setFeedbackWait } from './feedbackRuntime'
 import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
 import type { TorqRuntime } from './runtime'
@@ -88,3 +88,6 @@ const runtime: TorqRuntime = {
 }
 
 export const { updateStore, checkForUpdate, applyUpdate, reload, TorqProvider, useTorq } = createTorqCore(runtime)
+
+// A report sent and replies read during an update's first run wait for its health window, as the launch check does.
+setFeedbackWait(() => updateStore().afterFirstRunWindow())

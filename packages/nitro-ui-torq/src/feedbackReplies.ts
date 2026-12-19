@@ -106,6 +106,7 @@ export function createFeedbackRepliesStore(deps: FeedbackDeps): FeedbackRepliesS
   }
 
   async function read(server: string, entry: Sent): Promise<'ok' | 'gone' | 'stop'> {
+    await deps.afterFirstRunWindow?.()
     const set: (callback: () => void, ms: number) => unknown = deps.setTimeout ?? globalThis.setTimeout
     const clear: (handle: any) => void = deps.clearTimeout ?? globalThis.clearTimeout
     const controller = new AbortController()

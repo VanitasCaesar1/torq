@@ -159,6 +159,23 @@ describe('refresh', () => {
   })
 })
 
+describe('a first run health window', () => {
+  test('a refresh reads nothing until the window ends', async () => {
+    const native = setup([{ number: 1 }])
+    const { fetch, calls } = byToken({ 'token-1': thread(1, 1) })
+    let end = () => {}
+    const window = new Promise<void>((resolve) => (end = resolve))
+    const store = createFeedbackRepliesStore({ native, fetch, now: () => NOW, afterFirstRunWindow: () => window })
+    const refreshed = store.refresh()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(calls.length).toBe(0)
+    end()
+    await refreshed
+    expect(calls.length).toBe(1)
+    expect(store.getSnapshot().unread).toBe(1)
+  })
+})
+
 describe('refreshDue (at launch)', () => {
   test('asks only for reports that are not resolved or gone and were last read over an hour ago', async () => {
     const native = setup([
