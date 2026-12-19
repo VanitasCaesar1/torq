@@ -87,6 +87,8 @@ export interface ServerConfig {
   dataDir: string
   /** 0 picks a free port (the tests). */
   port: number
+  /** The address to listen on. Missing means every interface, as in the image; `torq move` listens on `127.0.0.1` only. */
+  hostname?: string
   trustProxy: boolean
   /** `TORQ_DEV=1`: with a `localhost` public URL the cookies drop `Secure` and `__Host-`, as on a local Worker. */
   dev: boolean
@@ -388,6 +390,7 @@ export async function start(config: ServerConfig): Promise<RunningServer> {
 
   const server = Bun.serve<SocketData>({
     port: config.port,
+    ...(config.hostname === undefined ? {} : { hostname: config.hostname }),
     maxRequestBodySize: MAX_BODY_BYTES,
     idleTimeout: 30,
     // The inbox socket is answered here, before `handle()` rebuilds the request: `server.upgrade` needs the original.

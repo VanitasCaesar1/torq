@@ -107,6 +107,82 @@ export const COMMANDS = {
       },
     },
   },
+  move: {
+    usage: 'torq move <prepare|export|cutover|abort|finish|sign>',
+    summary: 'Move a live Cloudflare server to Docker at the same address',
+    options: {},
+    positionals: 0,
+    notes: [
+      'It moves a custom-domain server to Docker without a store build. A workers.dev server is refused: it can never leave Cloudflare.',
+      'Run prepare, then sign in each other app checkout, then export, copy the files to the host, cutover, and a week later finish. Every command can be run again after a stop, and abort undoes the move before cutover.',
+      'The R2 and Cloudflare tokens are typed at a prompt, held in memory and never written. The state is in .torq/move/, which holds the database and the new server key: keep it private.',
+    ],
+    subcommands: {
+      prepare: {
+        usage: 'torq move prepare [--account-id <id>] [--new-statement-key]',
+        summary:
+          'Check the server, make the new server key and statements, and stage the objects; changes nothing on Cloudflare',
+        notes: [
+          'It asks for the R2 access key id and secret (an R2 API token with Object Read on the bucket). The account id comes from --account-id, then CLOUDFLARE_ACCOUNT_ID, then a prompt.',
+          'It refuses while a ramp is running (pause its release first), when the Workers differ from this CLI in version or schema, and when the server is a workers.dev address.',
+          '--new-statement-key signs with the primary release key even when the stored statement was signed with another. Use it once every build in use trusts that key.',
+        ],
+        options: { 'account-id': { type: 'string' }, 'new-statement-key': { type: 'boolean' } },
+        positionals: 0,
+      },
+      export: {
+        usage: 'torq move export [--account-id <id>] [--new-statement-key]',
+        summary: 'Start moving mode, export the database, build and check torq.db, and print the copy commands',
+        notes: [
+          'In moving mode the old Workers serve only health and bundles, so launches fail and devices keep their events and their installed bundle. No update reaches a device, and publish, rollback and experiment end are refused, until cutover. `torq move abort` ends it.',
+          'It refuses until every other app has a statements file from `torq move sign`.',
+        ],
+        options: { 'account-id': { type: 'string' }, 'new-statement-key': { type: 'boolean' } },
+        positionals: 0,
+      },
+      cutover: {
+        usage: 'torq move cutover (--ip <v4> | --ipv6 <v6>) --host-checked [--account-id <id>]',
+        summary: 'Point the address at the Docker host, delete the Workers and switch this checkout to Docker',
+        notes: [
+          'The point of no return is the detach of the Custom Domains. It asks for a Cloudflare API token with Account, Workers Scripts, Edit, Zone, Workers Routes, Edit, Zone, Zone, Read, and Zone, DNS, Edit.',
+          '--host-checked says `docker compose ps torq` shows healthy on the host.',
+        ],
+        options: {
+          ip: { type: 'string' },
+          ipv6: { type: 'string' },
+          'host-checked': { type: 'boolean' },
+          'account-id': { type: 'string' },
+        },
+        positionals: 0,
+      },
+      abort: {
+        usage: 'torq move abort [--account-id <id>]',
+        summary: 'Undo the move before cutover finishes: redeploy the Workers without moving mode',
+        notes: [
+          'After the Custom Domains were detached it also deletes the DNS records cutover made, waits for the Workers, and certifies the old server key again. That needs a Cloudflare API token.',
+          'After cutover the Workers are gone, and the rollback is manual (see the docs).',
+        ],
+        options: { 'account-id': { type: 'string' } },
+        positionals: 0,
+      },
+      finish: {
+        usage: 'torq move finish [--now]',
+        summary: 'Seven days after cutover: print the commands that delete the D1 database and the R2 bucket',
+        options: { now: { type: 'boolean' } },
+        positionals: 0,
+      },
+      sign: {
+        usage: 'torq move sign <input-file> [--new-statement-key] [--out <file>]',
+        summary: "Sign this app's statements for the move, offline, in another app's checkout",
+        notes: [
+          '<input-file> is .torq/move/sign-input.json from the checkout that ran `torq move prepare`. Copy the file this writes (default ./<appId>.statements.json) to .torq/move/statements/ there.',
+          'It prints the new key id to compare with the one `prepare` printed, and the minStatementSeq to set in torq.json after cutover.',
+        ],
+        options: { 'new-statement-key': { type: 'boolean' }, out: { type: 'string' } },
+        positionals: 1,
+      },
+    },
+  },
   publish: {
     usage:
       'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--source-map paths|none] [--require-source-map] [--no-assets] [--force] [--dry-run] [--check] [--json]',

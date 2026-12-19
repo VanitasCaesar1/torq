@@ -72,6 +72,8 @@ When `TORQ_ADMIN_TOKEN` is set and differs from `.torq/admin-token`, deploy stop
 
 When `torq.json` has `"target": "docker"`, `torq deploy` deploys nothing and needs no Cloudflare login. It writes `.torq/docker/compose.yaml`, `Caddyfile` and `.env` (mode `0600`) from `server`, keeps the `TORQ_AUTH_SECRET` and `RESEND_API_KEY` that an earlier `.env` held, sets `console` to the same address as `server`, and prints the commands to copy the folder to your host and run `docker compose up -d`, the same claim reminder, then the config blocks. `--domain` is refused: the domain is the host of `server`. With no admin token in this folder, it makes one only when no Torq server answers at `server` yet, and otherwise stops with the same message as on Cloudflare. `--rotate-admin-token` writes a new token to `.torq/admin-token` and `.env`. See [Self-hosting on Docker](/docs/self-hosting-docker#the-admin-token).
 
+A server in moving mode (see [Move a server to Docker](/docs/move-to-docker)) is refused, with or without `--force`: run `torq move cutover` or `torq move abort` first.
+
 On Docker, deploy also puts a server key in `.env` and writes `.torq/server-key.pub`, then stops with "Start the container, then run `torq keys certify`". It exits 0. See [Self-hosting on Docker](/docs/self-hosting-docker#the-server-key).
 
 ### torq keys
@@ -87,6 +89,28 @@ Manage the key your server signs launch answers with. See [Signed answers](#sign
 - `rotate-server`: replaces the server key after a leak. It puts a new key in the empty slot, makes it current, writes `.torq/server-key.pub` and certifies this app. It refuses while both slots are set, and names the apps that still have to run `certify`. On Cloudflare it lists the other apps on the deployment: in each repo, copy `.torq/server-key.pub` and run `torq keys certify`. On Docker it rewrites `.env` and stops: copy the folder, restart, then run `torq keys certify`.
 
 The CLI signs only the key in your local `.torq/server-key.pub`. It never signs anything it read from the server, and it never prints a private key.
+
+### torq move
+
+```text
+torq move prepare [--account-id <id>] [--new-statement-key]
+torq move sign <input-file> [--out <file>] [--new-statement-key]
+torq move export [--account-id <id>] [--new-statement-key]
+torq move cutover (--ip <v4> | --ipv6 <v6>) --host-checked [--account-id <id>]
+torq move abort [--account-id <id>]
+torq move finish [--now]
+```
+
+**Not released yet.** Moves a live Cloudflare server on your own domain to Docker at the same address, with no store build. A `workers.dev` server is refused. The full walk-through is [Move a server to Docker](/docs/move-to-docker).
+
+- `prepare`: checks the server, makes the new server key, signs this app's statements, writes the Docker folder and copies the R2 objects. It changes nothing on Cloudflare. It asks for an R2 access key id and secret.
+- `sign`: signs another app's statements from the `sign-input.json` that `prepare` wrote. Run it in that app's checkout.
+- `export`: puts both Workers in moving mode, exports D1, builds and verifies `torq.db`, and prints the commands that copy it to the host.
+- `cutover`: detaches the Custom Domains, makes the DNS records, deletes the Workers and switches this checkout to Docker. It asks for a Cloudflare API token. The detach is the point of no return.
+- `abort`: undoes the move up to and including a stopped cut-over.
+- `finish`: seven days after cut-over, or at once with `--now`, prints the commands that delete D1 and R2.
+
+The tokens are held in memory and never written. State is in `.torq/move/`, which holds a copy of your database and the new server key. Every command can be run again after it stops.
 
 ### torq publish
 
@@ -418,5 +442,6 @@ Every launch asks the server whether there is an update. With signed answers, a 
 | `.torq/backup-public-key.txt` | deploy | The backup public key, listed beside the primary. |
 | `.torq/backup-private-key.pem` | none (keep offline) | The backup signing key. |
 | `.torq/server-key.pub` | `torq keys`, `deploy` | The server key's public half, `<keyId>:<base64 key>`. Public, but git ignores it with the rest of `.torq/`. Other apps on the same deployment copy it. |
+| `.torq/move/` | `torq move` | The state of a move to Docker, the database copy, the new server key and the statements. Private: delete it with `torq move finish`. |
 | `.torq/server/` | deploy | The generated Wrangler project for the device Worker. |
 | `.torq/console/` | deploy | The generated Wrangler project for the console Worker. |

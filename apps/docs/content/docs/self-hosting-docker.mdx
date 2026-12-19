@@ -35,7 +35,7 @@ Then `https://torq.example.com/v1/health` answers, and the console is at the sam
 | File | What it is |
 | --- | --- |
 | `compose.yaml` | Two services. `torq` runs `ghcr.io/vanitascaesar1/torq-server:<TORQ_VERSION>` and keeps its data in the volume `torq-data`. It publishes no port. `caddy` runs `caddy:2`, publishes ports 80 and 443, and keeps its certificates in the volume `caddy-data`. Both restart unless stopped. |
-| `Caddyfile` | Serves the domain from `TORQ_DOMAIN`: compresses answers, sends them to `torq:8787`, and adds `Strict-Transport-Security`. Caddy redirects port 80 to HTTPS. |
+| `Caddyfile` | Serves the domain from `TORQ_DOMAIN`: compresses answers, sends them to `torq:8787`, and adds `Strict-Transport-Security`. Caddy redirects port 80 to HTTPS. A moved server has a second site for `TORQ_CONSOLE_DOMAIN`. |
 | `.env` | The settings below. Mode `0600`. Both containers read it. |
 
 `compose.yaml` and `Caddyfile` are written again on every deploy, so change settings in `.env` instead. To change the address, edit `server` in `torq.json` and run `torq deploy` again.
@@ -53,6 +53,7 @@ Then `https://torq.example.com/v1/health` answers, and the console is at the sam
 | `TORQ_TRUST_PROXY` | `1`. See below. |
 | `TORQ_SERVER_KEY_A`, `TORQ_SERVER_KEY_B` | The server key slots. Each is the base64 of a PKCS #8 DER key, or empty. Deploy makes a key in `A` once. They are private keys: keep the file mode `0600`. |
 | `TORQ_SERVER_KEY_CURRENT` | `A` or `B`, the slot that signs launch answers. |
+| `TORQ_CONSOLE_DOMAIN`, `TORQ_CONSOLE_URL` | Only on a server that moved from Cloudflare (see [Move a server to Docker](/docs/move-to-docker)): the console's own host, such as `console.torq.example.com`, and its address. Caddy serves it as a second site, and the console keeps that address so passkeys stay valid. A later deploy keeps them. A server started with `torq init --target docker` has neither. |
 | `RESEND_API_KEY` | Empty until you set it. A later deploy keeps what you wrote. |
 
 ### The admin token

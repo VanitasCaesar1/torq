@@ -28,18 +28,28 @@ export function makeContext(
   cwd: string,
   env: Record<string, string | undefined> = {},
   stdin?: string,
-  /** What a person types at a hidden prompt. Without it, a command that prompts fails. */
-  secret?: string,
+  /** What a person types at a hidden prompt: one answer for every prompt, or a list used one prompt at a time. */
+  secret?: string | string[],
   /** What a person answers when asked to confirm. Without it, a command that asks fails. */
   confirmation?: boolean,
   /** Each question asked, in order. */
   questions: string[] = [],
+  /** Each hidden prompt shown, in order. */
+  prompts: string[] = [],
 ): { ctx: Context; lines: string[] } {
   const lines: string[] = []
   const readStdin = () =>
     stdin === undefined ? Promise.reject(new Error('no stdin expected')) : Promise.resolve(stdin)
-  const readSecret = () =>
-    secret === undefined ? Promise.reject(new Error('no prompt expected')) : Promise.resolve(secret)
+  const answers = Array.isArray(secret) ? [...secret] : null
+  const readSecret = (prompt: string) => {
+    prompts.push(prompt)
+    if (secret === undefined) return Promise.reject(new Error('no prompt expected'))
+    if (answers === null) return Promise.resolve(secret as string)
+    const next = answers.shift()
+    return next === undefined
+      ? Promise.reject(new Error(`more prompts than answers: ${prompt}`))
+      : Promise.resolve(next)
+  }
   return {
     ctx: {
       cwd,

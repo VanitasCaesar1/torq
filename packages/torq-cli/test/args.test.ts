@@ -79,6 +79,44 @@ describe('parseCommand', () => {
     expect(commandHelp('rollback')).toContain('torq rollback --platform')
   })
 
+  test('move has six subcommands, each with its own flags', () => {
+    expect(parseCommand(['move', 'prepare', '--account-id', 'a'.repeat(32), '--new-statement-key'])).toMatchObject({
+      command: 'move',
+      subcommand: 'prepare',
+      values: { 'account-id': 'a'.repeat(32), 'new-statement-key': true },
+    })
+    expect(parseCommand(['move', 'export'])).toMatchObject({ subcommand: 'export' })
+    expect(
+      parseCommand([
+        'move',
+        'cutover',
+        '--ip',
+        '203.0.113.7',
+        '--ipv6',
+        '2001:db8::7',
+        '--host-checked',
+        '--account-id',
+        'x',
+      ]),
+    ).toMatchObject({ subcommand: 'cutover', values: { ip: '203.0.113.7', ipv6: '2001:db8::7', 'host-checked': true } })
+    expect(parseCommand(['move', 'abort'])).toMatchObject({ subcommand: 'abort' })
+    expect(parseCommand(['move', 'finish', '--now'])).toMatchObject({ subcommand: 'finish', values: { now: true } })
+    expect(parseCommand(['move', 'sign', 'input.json', '--out', 'signed.json', '--new-statement-key'])).toMatchObject({
+      subcommand: 'sign',
+      positionals: ['input.json'],
+      values: { out: 'signed.json', 'new-statement-key': true },
+    })
+  })
+
+  test('move refuses a sign with no input file, a flag of another subcommand and an unknown subcommand', () => {
+    expect(() => parseCommand(['move', 'sign'])).toThrow(CliError)
+    expect(() => parseCommand(['move', 'finish', '--ip', '1.2.3.4'])).toThrow(/Unknown option/)
+    expect(() => parseCommand(['move', 'prepare', '--bogus'])).toThrow(/Unknown option/)
+    expect(() => parseCommand(['move', 'start'])).toThrow(/unknown subcommand "start"/)
+    expect(commandHelp('move', 'cutover')).toContain('--host-checked')
+    expect(commandHelp('move')).toContain('Move a live Cloudflare server to Docker')
+  })
+
   test('binaries has register and unregister, and the help names their options', () => {
     expect(parseCommand(['binaries', 'unregister', '--platform', 'ios', '--version', '2.4.0/45'])).toMatchObject({
       subcommand: 'unregister',

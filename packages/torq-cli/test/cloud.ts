@@ -28,6 +28,24 @@ export interface Cloud {
   tokens: string[]
   /** Every statement upload, accepted or not. */
   uploads: { appId: string; statement: string; signature: string }[]
+  /** `wrangler d1 execute` answers: the first entry whose `match` fits the SQL gives the rows. */
+  d1: { match: string | RegExp; rows: unknown[] | ((sql: string) => unknown[]) }[]
+  /** The signed-answer binaries `GET /v1/admin/binaries` lists, by `<appId>:<platform>`. */
+  binaries: Map<string, { frameworkId: string; firstSeen: string; signedAnswers: boolean }[]>
+  /** Cloudflare's zones, the Custom Domains attached to Workers and the DNS records, for `cutover` and `abort`. */
+  zones: { id: string; name: string }[]
+  domains: { id: string; hostname: string }[]
+  dns: { id: string; zone: string; type: string; name: string; content: string }[]
+  /** `METHOD path?query` of every Cloudflare API call, and the tokens they carried. */
+  cf: string[]
+  cfTokens: string[]
+  /** A Cloudflare call that fails with this message: matched against `METHOD path`. */
+  cfFail: { match: RegExp; message: string }[]
+  /**
+   * A Docker host that answers at the address (after `cutover` pointed it there): its health reports `serverKey`, and the
+   * statements route lists `statements`. Null while Cloudflare serves the address.
+   */
+  host: { serverKey: string | null; statements: StoredStatement[] } | null
 }
 
 export const newCloud = (): Cloud => ({
@@ -36,9 +54,22 @@ export const newCloud = (): Cloud => ({
   requests: [],
   tokens: [],
   uploads: [],
+  d1: [],
+  binaries: new Map(),
+  zones: [],
+  domains: [],
+  dns: [],
+  cf: [],
+  cfTokens: [],
+  cfFail: [],
+  host: null,
 })
 
 const value = (cloud: Cloud, name: string): string => cloud.device.get(name) ?? ''
+
+/** The key fields health reports: the Docker host's when one answers at the address, else the device Worker's. */
+const keyFields = async (cloud: Cloud): Promise<Partial<HealthResponse>> =>
+  cloud.host ? { serverKey: cloud.host.serverKey } : healthFields(cloud)
 
 /** The key fields of health for the device Worker's secrets (protocol-v2.md, "Server", "Health"). */
 export async function healthFields(cloud: Cloud): Promise<Partial<HealthResponse>> {
@@ -77,6 +108,7 @@ export function cloudFetch(cloud: Cloud, options: CloudFetchOptions = {}): typeo
   const handler = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input instanceof Request ? input.url : input))
     const method = init?.method ?? 'GET'
+    if (url.hostname === 'api.cloudflare.com') return cloudflareApi(cloud, url, method, init)
     cloud.requests.push(`${method} ${url.pathname}`)
     if (url.pathname === '/v1/health') {
       if (options.health) {
@@ -90,11 +122,16 @@ export function cloudFetch(cloud: Cloud, options: CloudFetchOptions = {}): typeo
           return new Response(text, { status: base.status })
         }
         if (options.v1 === true) return Response.json(body)
-        return Response.json({ protocol: 2, ...(body as object), ...(await healthFields(cloud)) })
+        return Response.json({ protocol: 2, ...(body as object), ...(await keyFields(cloud)) })
       }
       const base = { ok: true, version: 'x', schema: 2 }
       if (options.v1 === true) return Response.json(base)
-      return Response.json({ ...base, protocol: 2, ...(await healthFields(cloud)) })
+      return Response.json({ ...base, protocol: 2, ...(await keyFields(cloud)) })
+    }
+    if (url.pathname === '/v1/admin/binaries') {
+      const key = `${url.searchParams.get('appId')}:${url.searchParams.get('platform')}`
+      cloud.tokens.push(new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '')
+      return Response.json({ binaries: cloud.binaries.get(key) ?? [] })
     }
     if (options.v1 === true || !url.pathname.startsWith('/v1/admin/server-statements')) {
       return Response.json({ error: 'not_found', message: 'no such route' }, { status: 404 })
@@ -103,13 +140,15 @@ export function cloudFetch(cloud: Cloud, options: CloudFetchOptions = {}): typeo
     const token = headers.get('authorization')?.replace(/^Bearer /, '') ?? ''
     cloud.tokens.push(token)
     if (method === 'GET') {
-      const statements = [...cloud.statements.values()].map(({ appId, seq, keyId, signature, uploadedAt }) => ({
-        appId,
-        seq,
-        keyId,
-        ...(options.noSignerKeyId === true ? {} : { signerKeyId: signature.split('.')[0] }),
-        uploadedAt,
-      }))
+      const statements = (cloud.host ? cloud.host.statements : [...cloud.statements.values()]).map(
+        ({ appId, seq, keyId, signature, uploadedAt }) => ({
+          appId,
+          seq,
+          keyId,
+          ...(options.noSignerKeyId === true ? {} : { signerKeyId: signature.split('.')[0] }),
+          uploadedAt,
+        }),
+      )
       return Response.json({ statements })
     }
     const appId = decodeURIComponent(url.pathname.split('/').pop() as string)
@@ -137,6 +176,50 @@ export function cloudFetch(cloud: Cloud, options: CloudFetchOptions = {}): typeo
   return handler as typeof fetch
 }
 
+/** Cloudflare's API as `cutover` and `abort` call it: zones, Custom Domains and DNS records, from the fake's lists. */
+async function cloudflareApi(cloud: Cloud, url: URL, method: string, init?: RequestInit): Promise<Response> {
+  const path = url.pathname.replace('/client/v4', '')
+  cloud.cf.push(`${method} ${path}${url.search}`)
+  cloud.cfTokens.push(new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '')
+  const reply = (result: unknown, status = 200) =>
+    Response.json({ success: status < 400, errors: [], result }, { status })
+  const failed = cloud.cfFail.find((f) => f.match.test(`${method} ${path}`))
+  if (failed) {
+    return Response.json(
+      { success: false, errors: [{ code: 9999, message: failed.message }], result: null },
+      { status: 400 },
+    )
+  }
+  let match: RegExpExecArray | null
+  if (method === 'GET' && path === '/zones') {
+    return reply(cloud.zones.filter((zone) => zone.name === url.searchParams.get('name')))
+  }
+  if (method === 'GET' && /^\/accounts\/[^/]+\/workers\/domains$/.test(path)) {
+    return reply(cloud.domains.filter((domain) => domain.hostname === url.searchParams.get('hostname')))
+  }
+  if ((match = /^\/accounts\/[^/]+\/workers\/domains\/([^/]+)$/.exec(path)) && method === 'DELETE') {
+    cloud.domains = cloud.domains.filter((domain) => domain.id !== match?.[1])
+    return reply({ id: match[1] })
+  }
+  if ((match = /^\/zones\/([^/]+)\/dns_records$/.exec(path))) {
+    if (method === 'GET') {
+      return reply(cloud.dns.filter((r) => r.zone === match?.[1] && r.name === url.searchParams.get('name')))
+    }
+    const body = JSON.parse(String(init?.body)) as { type: string; name: string; content: string }
+    const record = { id: `dns-${cloud.dns.length + 1}-${body.type}`, zone: match[1] as string, ...body }
+    cloud.dns.push(record)
+    return reply({ id: record.id })
+  }
+  if ((match = /^\/zones\/([^/]+)\/dns_records\/([^/]+)$/.exec(path)) && method === 'DELETE') {
+    const before = cloud.dns.length
+    cloud.dns = cloud.dns.filter((r) => r.id !== match?.[2])
+    return before === cloud.dns.length
+      ? Response.json({ success: false, errors: [{ code: 81044, message: 'Record does not exist.' }] }, { status: 404 })
+      : reply({ id: match[2] })
+  }
+  return Response.json({ success: false, errors: [{ message: `no fake for ${method} ${path}` }] }, { status: 404 })
+}
+
 const ok = (stdout = ''): RunResult => ({ code: 0, stdout, stderr: '' })
 
 /** A fake wrangler for the device Worker's secrets only: `secret list`, `secret put` and `secret delete`. */
@@ -154,5 +237,18 @@ export function secretWrangler(
     if (args[1] === 'put') cloud.device.set(name, (stdin ?? '').trim())
     if (args[1] === 'delete') cloud.device.delete(name)
     return ok()
+  }
+}
+
+/** Answers `wrangler d1 execute ... --command <sql>` from `cloud.d1`, and passes every other call to `inner`. */
+export function d1Wrangler(cloud: Cloud, inner: WranglerRunner, calls: string[] = []): WranglerRunner {
+  return async (args, options) => {
+    if (args[0] !== 'd1' || args[1] !== 'execute') return inner(args, options)
+    const sql = args[args.indexOf('--command') + 1] as string
+    calls.push(sql)
+    const entry = cloud.d1.find(({ match }) => (typeof match === 'string' ? match === sql : match.test(sql)))
+    if (!entry) return { code: 1, stdout: '', stderr: `no fake rows for: ${sql}` }
+    const rows = typeof entry.rows === 'function' ? entry.rows(sql) : entry.rows
+    return ok(` ⛅️ wrangler\n${JSON.stringify([{ results: rows, success: true }])}`)
   }
 }

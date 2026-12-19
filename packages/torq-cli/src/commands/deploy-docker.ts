@@ -64,13 +64,28 @@ export async function runDockerDeploy(
   const heldSecretsKey = previous.get('TORQ_SECRETS_KEY')
   const secretsKey = heldSecretsKey || randomBytes(32).toString('base64url')
   const keys = await serverKeysFor(ctx, root, origin, previous)
+  // A moved server (move-to-docker.md, MD7) also serves its old console host, which `torq move` put in `.env`. A deploy
+  // keeps it: the second Caddy site and the console origin stay.
+  const heldConsole = previous.get('TORQ_CONSOLE_URL') || undefined
+  const consoleSite = heldConsole === undefined ? undefined : parseServerUrl(heldConsole)
 
-  await Bun.write(join(dir, 'compose.yaml'), composeYaml())
-  await Bun.write(join(dir, 'Caddyfile'), caddyfile())
+  await Bun.write(join(dir, 'compose.yaml'), composeYaml(consoleSite?.domain))
+  await Bun.write(join(dir, 'Caddyfile'), caddyfile(consoleSite?.domain))
   // Bun.write ignores `mode`, so node:fs writes the file owner-only, and chmod covers a file that already existed.
   await writeFile(
     envPath,
-    envFile({ version, domain, publicUrl: origin, adminToken, authSecret, secretsKey, ...keys, previous }),
+    envFile({
+      version,
+      domain,
+      publicUrl: origin,
+      consoleDomain: consoleSite?.domain,
+      consoleUrl: consoleSite?.origin,
+      adminToken,
+      authSecret,
+      secretsKey,
+      ...keys,
+      previous,
+    }),
     {
       mode: 0o600,
     },
@@ -83,9 +98,11 @@ export async function runDockerDeploy(
     if (admin.created && !rotate) ctx.out('Created the admin token in .torq/admin-token')
   }
 
-  // One process serves both, so the console is at the same address.
+  // One process serves both. The console is at the server address, unless the server was moved and keeps its old console
+  // host: then `torq.json` keeps that host as `console`, the same one `.env` and the second Caddy site name.
+  const consoleUrl = consoleSite?.origin ?? origin
   // An app set up before 0.2 has no `signedAnswers`: it gets `true`. An explicit `false` is an opt-out that stays.
-  const updated = { ...config, server: origin, console: origin, signedAnswers: config.signedAnswers ?? true }
+  const updated = { ...config, server: origin, console: consoleUrl, signedAnswers: config.signedAnswers ?? true }
   await writeTorqConfig(root, updated)
 
   const publicKeys = await readPublicKeys(root)
@@ -107,7 +124,7 @@ export async function runDockerDeploy(
       'Warning: this CLI runs from source, so TORQ_VERSION is `dev` and no image has that tag. Set TORQ_VERSION in .env to a published version.',
     )
   }
-  ctx.out(`\nServer and console: ${origin}`)
+  ctx.out(consoleUrl === origin ? `\nServer and console: ${origin}` : `\nServer: ${origin}\nConsole: ${consoleUrl}`)
   ctx.out(
     '\nCopy the folder to your host and start it. DNS for the domain must already point at the host, and ports 80 and 443 must be open:\n',
   )

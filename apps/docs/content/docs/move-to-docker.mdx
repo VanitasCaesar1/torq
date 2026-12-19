@@ -1,0 +1,118 @@
+---
+title: Move a server to Docker
+description: "Move a live Torq server from Cloudflare to Docker at the same address, with no store build, using torq move."
+---
+
+**Not released yet.** `torq move` is in the repository and is not in a published `torq-cli`. This page says what it will do.
+
+A server on Cloudflare can move to Docker and keep its address. Devices keep asking `https://torq.example.com`, so no store build is needed. The move takes a few hours of work and a short stretch, in the middle of it, when no device gets an update.
+
+It works only for a server on your own domain (`torq deploy --domain torq.example.com`). A `workers.dev` address belongs to Cloudflare and can never point at another host. See [A `workers.dev` server](#a-workersdev-server).
+
+## What changes, and what does not
+
+- The server address stays. Devices, apps and the console keep using it.
+- The server key changes. `prepare` makes a new key (K2) on your machine, and Cloudflare never receives it. Your release key signs a statement that names K2, so devices accept the new server's answers. Older store builds that trust your release key keep working.
+- Everything in the database moves: releases, rollouts, installs, events, members, tokens and alerts. So do the stored bundles, source maps and feedback screenshots.
+- While the move runs, the Workers answer `GET /v1/health` and `GET /v1/bundles/*` and nothing else. Launches fail, and a device keeps its installed bundle and its events and tries again at its next launch. Publishing, rollback and experiment changes are refused until cut-over. A ramp that is stepping blocks the move, so pause its release first.
+- The Workers are deleted at cut-over. The D1 database and the R2 bucket stay for 7 days, so you can still go back by hand.
+
+## What you need
+
+- A host with Docker and the Compose plugin, ports 80 and 443 open, and room for the database and the objects twice over.
+- The checkout that ran `torq deploy`: `.torq/server/`, `.torq/server-key.pub` and the admin token must be there, and the checkout must be on the same version of `torq-cli` as the Workers. Run `torq deploy` first if it is not.
+- An R2 API token with Object Read on the bucket (`torq-bundles` or `<workerName>-bundles`), for its access key id and secret.
+- A Cloudflare API token for cut-over, with Account, Workers Scripts, Edit, Zone, Workers Routes, Edit, Zone, Zone, Read and Zone, DNS, Edit. The DNS permission is needed: the token that `wrangler login` makes cannot read or write DNS records.
+- `wrangler login` on this machine.
+
+Both tokens are typed at a prompt, held in memory and never written to disk or printed. The state is in `.torq/move/`, which holds a copy of your database and K2, and git ignores it. Keep it private.
+
+## The steps
+
+```sh
+torq move prepare
+torq move sign .torq/move/sign-input.json   # in each other app's checkout, if any
+torq move export
+# copy the files to the host
+torq move cutover --ip 203.0.113.7 --ipv6 2001:db8::7 --host-checked
+torq move finish                            # a week later
+```
+
+Every command can be run again after it stops. Use `--account-id <id>` or `CLOUDFLARE_ACCOUNT_ID` to skip the account prompt.
+
+### 1. `torq move prepare`
+
+Checks everything before it writes anything, and changes nothing on Cloudflare. It refuses:
+
+- a `workers.dev` server, or a server that already runs on Docker;
+- a ramp that is stepping (pause the release with `torq rollout <release> --pause`);
+- Workers that differ from this CLI in version or schema;
+- a `.torq/server-key.pub` that is not the server's current key.
+
+Then it makes K2 in `.torq/move/docker/.env` (a second run keeps it), writes the Docker folder with a second Caddy site for the console, signs this app's statements, and copies the objects from R2 into `.torq/move/data/objects/`. It asks for the R2 access key id and the secret, in that order. It prints the commands that stage the folder on the host. They create the container without starting it, so it never serves partial data. `TORQ_CHECKS=0` is in the host's `.env` until cut-over, so a started container runs no check.
+
+Two statements are signed for each app that has a build with signed answers: one that names K2, and one that names the old key (K1) with a higher number, which `abort` keeps.
+
+### 2. `torq move sign`
+
+Another app on the same server has its own release key, in its own checkout. In each one, run `torq move sign` with the path of `.torq/move/sign-input.json`. It writes `<appId>.statements.json`; copy it to `.torq/move/statements/<appId>.json` in the first checkout. It prints K2's key id: compare it with the one `prepare` printed. It also prints the `minStatementSeq` to put in that checkout's `torq.json` after cut-over.
+
+`sign` refuses when the stored statement was signed with a release key this checkout no longer has. Put the key back, or pass `--new-statement-key` once every build in use trusts the new one.
+
+### 3. `torq move export`
+
+1. Redeploys both Workers in moving mode and waits until both report it.
+2. Waits 30 seconds, so a request begun on the old version ends, and until no check pass that began before is unfinished.
+3. Exports D1 with `wrangler d1 export` and loads the dump into `.torq/move/data/torq.db`. Row counts per table and the `sqlite_sequence` counters (the last id of each AUTOINCREMENT table, so an id is never given out twice) are compared with D1's. The export takes about 8 seconds plus 1 second per MB of database (a 1 GB database, about 15 minutes) and the dump is about twice the database in size, so the command tells you the estimate first. Wrangler prints a link to the dump that is valid for an hour: Torq does not show it, and removes any link from an error.
+4. Copies any object that arrived since `prepare`.
+5. Imports the statements into the copy, through the server's own route, and checks them.
+6. Verifies the copy: its schema, integrity, every stored file a live release names, and one signed launch for each app, platform and channel. Each answer is checked as a device checks it, with every release key and with only the key that signed the stored statement.
+
+It stops with the reason when any check fails, and keeps no `torq.db` that did not pass: `cutover` refuses a database from a run that did not finish. It refuses to run once `cutover` has detached the Custom Domains. It prints the commands that copy `torq.db` and only the objects that arrived since `prepare` (listed in `.torq/move/new-objects.txt`) to the host and start the container. Objects deleted from R2 since `prepare` are removed from the staged folder. Moving mode lasts until cut-over: the CLI warns after 2 hours. `torq move abort` ends it.
+
+### 4. `torq move cutover`
+
+Needs `--ip`, `--ipv6` or both, and `--host-checked`, which says that on the host `docker compose ps torq` shows healthy.
+
+The detach of the Custom Domains is the point of no return. Before it, `abort` undoes everything. In order, it:
+
+1. detaches both Custom Domains from the Workers and makes `A` and `AAAA` records, DNS only, with a TTL of 60 seconds;
+2. waits until both names resolve to the host, then tells you to start Caddy, which asks for its certificates only now;
+3. waits until `/v1/health` answers with `target: docker`, then checks that the host reports K2 as its server key and holds each app's statement at the number `export` imported. If not, it stops and keeps the Workers: copy `torq.db` and `.env` to the host again and run `cutover` again;
+4. deletes the console Worker and then the device Worker (`wrangler delete --force`, which also removes their Custom Domains);
+5. in this checkout: writes `.torq/docker/` from the move folder (without `TORQ_CHECKS=0`), keeps K1 in `.torq/move/k1-server-key.pub`, writes K2 to `.torq/server-key.pub`, and sets `"target": "docker"` and `minStatementSeq` in `torq.json`.
+
+It prints one command for the host: it deletes only the `TORQ_CHECKS=0` line from `.env` and restarts, so anything you set there, such as `RESEND_API_KEY`, stays. It does not copy `.env` again. It reminds you to resume any ramp you paused (`torq rollout <release> --unpause`). In each other checkout, set `"target": "docker"` and the `minStatementSeq` that `sign` printed.
+
+The console stays at its own address (`console.torq.example.com`), so passkeys stay valid and members stay signed in.
+
+### 5. `torq move abort`
+
+- Before the detach: redeploys both Workers without moving mode. Nothing else changed.
+- While moving mode is on, `torq deploy` refuses and points here: a normal deploy would end the mode in the middle of the copy.
+- After it, while the Workers still exist: deletes the DNS records `cutover` made, redeploys the Workers with their routes (which attaches the Custom Domains again; it does not read the address's health first, because nothing serves it until this deploy), waits until Cloudflare answers, and certifies K1 again with a number above K2's, because a device may already hold K2's statement. If `.torq/move/` is lost, run `torq keys certify` in each app's checkout against Cloudflare.
+- After cut-over finished: refused. The Workers are gone. See [Going back after cut-over](#going-back-after-cut-over).
+
+### 6. `torq move finish`
+
+Seven days after cut-over, or at once with `--now`. It prints the commands that delete the D1 database and the R2 bucket, after a last backup of the Docker volume, and reminds you to remove the certificate Cloudflare issued for the two names. It then offers to delete `.torq/move/`.
+
+## A `workers.dev` server
+
+`torq move` refuses it before it changes anything. A `workers.dev` name belongs to Cloudflare, so it can never point at your host, and the address is compiled into every store build. The way out is a new server and new builds:
+
+1. `torq init --target docker --server-url https://torq.example.com` in a new checkout, or change `torq.json`, and run `torq deploy`. See [Self-hosting on Docker](/docs/self-hosting-docker).
+2. Ship new store builds with the new address, and keep the old Workers running until the old builds are gone.
+
+Releases do not carry over: publish again to the new server.
+
+## Going back after cut-over
+
+The Workers are deleted at cut-over, and their secrets (K1 with them) with them. The D1 database and R2 bucket stay for 7 days, so a rollback is possible by hand:
+
+1. In a checkout with `"target": "cloudflare"`, run `torq deploy`. It makes a new server key, so every app needs a new statement.
+2. Put the Docker server in moving mode (`TORQ_MOVING=1` in `.env`, then `docker compose up -d`), and take a Time Travel bookmark of the D1 database first.
+3. Export the database from the Docker volume with SQLite's `.dump` and import it into D1 with `wrangler d1 execute --remote --file`. Copy new objects into the R2 bucket.
+4. Detach the DNS records, attach the Custom Domains with `torq deploy --domain`, and run `torq keys certify` in each app's checkout. The new statement's number must be above Docker's.
+
+This takes a while and has no safety net of its own, which is why `torq move abort` is the control before the detach.

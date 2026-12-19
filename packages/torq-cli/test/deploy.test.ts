@@ -53,6 +53,7 @@ async function setup(options: { migrations?: string[]; health?: Health } = {}) {
     consoleFile: join(assets, 'console.js'),
     assetsDir: join(assets, 'assets'),
     migrationsDir: join(assets, 'migrations'),
+    bunFile: join(assets, 'bun.js'),
   }
   return { root, ctx, lines: base.lines, server, fetched }
 }
@@ -577,14 +578,29 @@ test('deploy refuses to replace a newer server, and --force allows it', async ()
   const { lines } = makeContext(root)
   await runDeploy({ ...ctx, out: (line) => lines.push(line) }, { run: fakeWrangler(calls), server }, { force: true })
   expect(calls.length).toBeGreaterThan(0)
-  // Only the key check asks the server now: health twice and the statement, but no schema check.
+  // No schema check, but the Docker-target check reads health once, and the key check twice and the statement.
   expect(fetched.slice(1)).toEqual([
+    'https://torq.someone.workers.dev/v1/health',
     'https://torq.someone.workers.dev/v1/health',
     'https://torq.someone.workers.dev/v1/health',
     'https://torq.someone.workers.dev/v1/admin/server-statements',
     'https://torq.someone.workers.dev/v1/admin/server-statements/myapp',
   ])
   expect(lines.join('\n')).toContain('--force')
+})
+
+test('deploy refuses an address that a Docker server answers for, with or without --force', async () => {
+  const { root, ctx, server } = await setup({
+    health: healthOf({ ok: true, version: 'x', schema: 2, target: 'docker' }),
+  })
+  await writeTorqConfig(root, { ...(await readTorqConfig(root)), server: 'https://torq.someone.workers.dev' })
+  for (const options of [{}, { force: true }]) {
+    const calls: Call[] = []
+    await expect(runDeploy(ctx, { run: fakeWrangler(calls), server }, options)).rejects.toThrow(
+      /runs on Docker.*target: docker/,
+    )
+    expect(calls).toEqual([])
+  }
 })
 
 test('deploy allows an equal or older server, and counts a v4.1 server with no schema as 2', async () => {

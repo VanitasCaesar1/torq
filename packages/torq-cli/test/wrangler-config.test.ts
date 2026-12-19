@@ -132,3 +132,17 @@ test('only the console Worker has the checks cron, every 15 minutes', () => {
   expect((consoleConfig(input) as { triggers: unknown }).triggers).toEqual({ crons: ['*/15 * * * *'] })
   expect(consoleConfig({ ...input, domain: 'torq.example.com' })).toHaveProperty('triggers')
 })
+
+test('moving mode adds TORQ_MOVING=1 to both Workers and nothing else', () => {
+  const moving = { ...input, moving: true }
+  expect((deviceConfig(moving) as { vars?: unknown }).vars).toEqual({ TORQ_MOVING: '1' })
+  expect((consoleConfig(moving) as { vars?: unknown }).vars).toEqual({ TORQ_MOVING: '1' })
+  const { vars: _device, ...deviceRest } = deviceConfig(moving) as Record<string, unknown>
+  const { vars: _console, ...consoleRest } = consoleConfig(moving) as Record<string, unknown>
+  expect(deviceRest).toEqual(deviceConfig(input) as Record<string, unknown>)
+  expect(consoleRest).toEqual(consoleConfig(input) as Record<string, unknown>)
+  // Without it, or with it false, no variable is written, so a redeploy removes the mode.
+  expect('vars' in (deviceConfig(input) as object)).toBe(false)
+  expect('vars' in (deviceConfig({ ...input, moving: false }) as object)).toBe(false)
+  expect('vars' in (consoleConfig({ ...input, moving: false }) as object)).toBe(false)
+})
