@@ -27,6 +27,8 @@ import { intOption, platformOption, platformsOf, stringOption, type ParsedComman
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
 import {
   buildRnBundle,
+  NO_CLIENT,
+  NO_PROVIDER,
   realRnBuildDeps,
   rnIdentity,
   type RnBuild,
@@ -569,12 +571,8 @@ function reachLines(item: Built): string[] {
 const NO_REQUIREMENTS = { classes: [], images: [], fonts: [], reportsFrames: false, hasAssetsMarker: false }
 
 /** The refusal for a bundle without `__torqClient`, which `doctor` also prints as a problem. */
-const NO_CLIENT_PROBLEM =
-  "The bundle has no __torqClient: import 'react-native-torq' in the app's entry file (torq doctor checks this)."
 
 /** `doctor`'s problem for a bundle whose code never renders `TorqProvider`. */
-const NO_PROVIDER_PROBLEM =
-  'The app never renders <TorqProvider>: wrap the root component in it. Without it a Release build never checks for updates, and an update it runs is never confirmed.'
 
 /**
  * What only a React Native project asks of the console (section 8, step 1). The grouped read names no framework and no
@@ -805,8 +803,8 @@ async function collectFindings(
         ...(build.sourceMap ? { sourceMap: build.sourceMap } : {}),
         ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
       })
-      if (!build.hasClient) item.rn.problems.push(NO_CLIENT_PROBLEM)
-      if (rn.lenient && !build.rendersProvider) item.rn.problems.push(NO_PROVIDER_PROBLEM)
+      if (!build.hasClient) item.rn.problems.push(NO_CLIENT)
+      if (rn.lenient && !build.rendersProvider) item.rn.problems.push(NO_PROVIDER)
       item.assets = await collectRnAssets(build.assetsDir, platform)
     } else if (nitro !== null && !options.noAssets) {
       item.assets = await collectNitroAssets(result.fonts)

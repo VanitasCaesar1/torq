@@ -25,7 +25,7 @@ import { sessionsDir } from '../src/ship/session'
 import { packStore, writeStore } from '../src/ship/store'
 import { ACCESS_TOKEN, fakePlay } from './play-fake'
 import { rnHermes, rnResource, zipOf } from './fixtures/artifacts/make-fixtures'
-import { fakeRnDeps, installTorqPackage, makeRnApp, RN_ID } from './rn-helpers'
+import { fakeRnDeps, installTorqPackage, makeRnApp, RENDERS_PROVIDER_CODE, RN_ID } from './rn-helpers'
 
 const APP_ID = 'dev-example-app'
 const ADMIN = 'admin-token-value-1234567890'
@@ -504,6 +504,29 @@ describe('torq build --platform android', () => {
     for (const run of [old, none, noSdk]) expect(run.code).toBe(1)
     expect(numberRequests).toEqual([])
     expect(gradleCalls).toEqual([])
+  })
+
+  test('an app whose JavaScript never takes an update is refused before any native step or number', async () => {
+    const p = await project()
+    const withCode = (bundleCode: string) => ({ ...deps(), rnBuild: fakeRnDeps({ bundleCode }).deps })
+    const noClient = await torq(p, ['build', '--platform', 'android'], {
+      deps: withCode(RENDERS_PROVIDER_CODE),
+    })
+    expect(noClient.err.join('\n')).toContain('The bundle has no __torqClient')
+    // Liken's first store builds: the package imported, its provider never rendered.
+    const noProvider = await torq(p, ['build', '--platform', 'android'], {
+      deps: withCode('globalThis.__torqClient = {}\n'),
+    })
+    expect(noProvider.err.join('\n')).toContain('The app never renders <TorqProvider>')
+    for (const run of [noClient, noProvider]) {
+      expect(run.code).toBe(1)
+      expect(run.out.join('\n')).toContain("Checking the app's JavaScript for android")
+    }
+    expect(stepCalls).toEqual([])
+    expect(toolCalls).toEqual([])
+    expect(numberRequests).toEqual([])
+    expect(gradleCalls).toEqual([])
+    expect(registered).toEqual([])
   })
 
   test('--submit checks Play before taking a number: no key, no app, no permission', async () => {
