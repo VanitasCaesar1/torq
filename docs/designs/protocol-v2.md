@@ -538,7 +538,15 @@ Amended by [binary-registration.md](binary-registration.md): "Which binaries use
         `doctor` says it could not check. An update built with v1 JavaScript would silently turn off the check on those
         binaries.
 
-    `--force` does not skip these four rules. It still skips only the framework id check.
+    5.  The app's statement exists and its `seq` is below `minStatementSeq` in `torq.json`: the server holds an older
+        statement than this checkout last signed (a restored database, or a checkout that certified from an older
+        `torq.json`), and devices that saw the newer one refuse every answer. The fix is `torq keys certify`. It is a
+        separate condition from rule 3, so a key problem does not hide it, and it does not apply without
+        `minStatementSeq`. `torq rollout` and `torq rollback` print the same message to standard error and go on, since
+        some devices still act on answers and `certify` needs the signing key; `rollout --status` skips it. See
+        hardening-0.5.md, "The CLI notices a restore".
+
+    `--force` does not skip these five rules. It still skips only the framework id check.
 
     `doctor` prints every problem it finds and exits 1 when any rule applies. With no server or no credential it says
     so and exits 0, as today. Neither command parses native project files or signs a statement. Rule 4 reuses the

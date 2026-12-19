@@ -4,6 +4,7 @@ import { CliError } from '../errors'
 import { RELEASE_LIST_LIMIT, resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
 import { endSentence } from './experiment'
+import { statementBehind } from './publish'
 
 /** The experiments a rollback to a point ended; a server older than 0.4.1 sends none. */
 function printEnded(ctx: Context, ended: { name: string }[] | undefined): void {
@@ -19,6 +20,8 @@ export async function runRollback(ctx: Context, parsed: ParsedCommand): Promise<
   const { config, api } = await openSession(ctx)
   const channel = stringOption(parsed.values.channel) ?? config.channel
   const target = { appId: config.appId, platform, channel }
+  const behind = await statementBehind(api, config)
+  if (behind) ctx.err(behind)
 
   if (embedded) {
     const result = await api.rollback(target)

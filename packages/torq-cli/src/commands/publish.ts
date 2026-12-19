@@ -371,8 +371,30 @@ export async function describeSigningKey(root: string, ctx: Context): Promise<st
   return lines
 }
 
+/** The problem when the stored statement is older than the one this checkout last signed, else null. */
+function statementAgeProblem(config: TorqConfig, named: { seq: number } | undefined): string | null {
+  if (!named || config.minStatementSeq === undefined || named.seq >= config.minStatementSeq) return null
+  return `The server's statement for ${config.appId} (seq ${named.seq}) is older than the one this checkout last signed (seq ${config.minStatementSeq}). Devices that saw the newer one refuse every answer. Run \`torq keys certify\``
+}
+
 /**
- * The four rules of protocol-v2.md ("CLI") for an app with `signedAnswers`. Each problem names its fix. It asks the
+ * The statement-age problem for `torq rollout` and `torq rollback`, which warn and go on. Null when the app has no
+ * signed answers or this checkout has no `minStatementSeq`, when the server has no row, and when the request fails.
+ */
+export async function statementBehind(api: AdminApi, config: TorqConfig): Promise<string | null> {
+  if (config.signedAnswers !== true || config.minStatementSeq === undefined) return null
+  try {
+    return statementAgeProblem(
+      config,
+      (await api.serverStatements()).find((s) => s.appId === config.appId),
+    )
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The five rules of protocol-v2.md ("CLI") for an app with `signedAnswers`. Each problem names its fix. It asks the
  * server and the installed package, and never signs anything.
  */
 async function signedAnswerProblems(
@@ -406,6 +428,8 @@ async function signedAnswerProblems(
           `The statement for ${config.appId} names key ${named.keyId}, which the server does not hold. Run \`torq keys certify\``,
         )
       }
+      const behind = statementAgeProblem(config, named)
+      if (behind) problems.push(behind)
     }
   }
   if (signedBinaries) {

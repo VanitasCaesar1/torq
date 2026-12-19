@@ -38,6 +38,9 @@ beforeAll(async () => {
           .map((r) => ({ ...r, rolloutPercent: 100, platform: 'ios', channel: 'production', manifest: '{}' }))
         return Response.json({ releases })
       }
+      if (url.pathname === '/v1/admin/server-statements') {
+        return Response.json({ statements: [{ appId: 'myapp', seq: 5, keyId: 'k', uploadedAt: 'then' }] })
+      }
       const patch = /^\/v1\/admin\/releases\/([^/]+)$/.exec(url.pathname)
       if (request.method === 'PATCH' && patch) {
         const row = rows.find((r) => r.id === patch[1])
@@ -91,5 +94,30 @@ describe('plain `torq rollback` with a live release behind 100 stopped ones', ()
     const { ctx, lines } = makeContext(root, { TORQ_ADMIN_TOKEN: 'secret' })
     expect(await runCli(['rollback', '--platform', 'ios'], ctx)).toBe(0)
     expect(lines).toEqual(['No enabled release to roll back.'])
+  })
+})
+
+describe('rollback, with a statement older than torq.json', () => {
+  test('warns on stderr and still disables the release', async () => {
+    const signed = await makeApp()
+    await Bun.write(
+      join(signed, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: `http://localhost:${server.port}`,
+        workerName: 'torq',
+        signedAnswers: true,
+        minStatementSeq: 9,
+      }),
+    )
+    honorEnabled = true
+    const made = makeContext(signed, { TORQ_ADMIN_TOKEN: 'secret' })
+    const errors: string[] = []
+    const ctx = { ...made.ctx, err: (line: string) => errors.push(line) }
+    expect(await runCli(['rollback', '--platform', 'ios'], ctx)).toBe(0)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain('(seq 5) is older than the one this checkout last signed (seq 9)')
+    expect(rows.find((r) => r.id === 'live-v1')?.enabled).toBe(false)
   })
 })

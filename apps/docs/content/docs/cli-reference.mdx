@@ -170,12 +170,13 @@ torq doctor [--platform ios|android|all] [--channel <c>]
 
 Same as `torq publish --dry-run`: prints the framework id, the requirements, the source map it built (`Source map: built, 2 KB`), `known to the server` (`reported since 8 Dec`, `registered 11 Dec, not launched yet`, `no`, or `not checked (<reason>)` when the console cannot be read; it never exits 1 for that), a line for each registered build no device has launched with what the ancestry check says, the reach line (the builds on other framework ids that will not get the update), and the signing keyId (from your private key) with whether `.torq/public-key.txt` has that keyId. A keyId that is not in a binary's key list makes devices reject your updates with reason `signature`. It also prints a `framework pin:` line: current, missing, not imported by the entry, or stale (React or NitroUI changed since `torq pin` ran).
 
-When `torq.json` has `signedAnswers`, `doctor` and `torq publish` also check the four things below, name the fix for each, and refuse. `doctor` prints every problem and exits 1. `--force` skips none of them. With no server or no credential, `doctor` says it could not check and exits 0.
+When `torq.json` has `signedAnswers`, `doctor` and `torq publish` also check the five things below, name the fix for each, and refuse. `doctor` prints every problem and exits 1. `--force` skips none of them. With no server or no credential, `doctor` says it could not check and exits 0.
 
 1. The server is older than protocol v2: run `torq deploy`.
 2. The server holds no key, or a key slot does not parse: run `torq deploy`.
 3. The server has no statement for this app, or the app's statement names a key the server does not hold: run `torq keys certify`.
 4. Some binary of this app uses signed answers, and the app's own SDK does not support protocol v2 (`nitro-ui-torq` before 0.2, or `react-native-torq` before 0.5): upgrade it. An update built with an older SDK would switch the check off on those binaries. When that SDK is not installed, `doctor` says it could not check this.
+5. The server's statement for this app has a number (`seq`) below `minStatementSeq` in `torq.json`: the server holds an older statement than this checkout last signed, because its database was restored or another checkout certified from an older `torq.json`. Devices that saw the newer statement refuse every answer. Run `torq keys certify`. A checkout with no `minStatementSeq` skips this check.
 
 Neither command signs anything.
 
@@ -218,6 +219,8 @@ Name the release by its id or by its label, such as `v13`. A label is counted pe
 - `--resume-ramp`: a held ramp only. It unpauses the release, starts the step again and resolves the `ramp_held` alert.
 - `--status`: print the ramp's steps, the step's launches and failure rate, the cap, the comparison with the previous release and why it has not moved. `--json` prints `{ release: { id, label, platform, channel, rolloutPercent, state }, ramp }`, where `ramp` is the console's ramp object or `null`; it exits 0 whatever the ramp's state, so a script reads `ramp.state` and `ramp.reason`. `--json` needs `--status`.
 
+When `torq.json` has `signedAnswers` and `minStatementSeq`, every action but `--status` first reads the server's statement for the app. If it is older than the one this checkout last signed, the command prints a warning on standard error and goes on, because devices that never saw the newer statement still act on answers. The warning says to run `torq keys certify`, which needs the signing key. `--status` makes no such request.
+
 The ramp actions go to the console, so they need `console` in `torq.json` ("Ramps need the console. Run `torq deploy` first.") and a server at schema 14 ("This server is too old for ramps. Run `torq deploy` to upgrade it, then try again."), and make those checks before their request. `--percent`, `--pause` and the other actions never call the console.
 
 ### torq rollback
@@ -227,6 +230,8 @@ torq rollback --platform ios|android [--channel <c>] [--to <releaseId|vN> | --em
 ```
 
 With no flag, disables the newest enabled release, however many stopped releases were published after it. (An older server lists only the newest 100 releases; when none of them is enabled, the command exits 1 and asks you to run `torq deploy`.) When that release is a running arm of an [experiment](/docs/experiments), it ends the experiment with no winner instead, and prints "Stops v21 and v22 and ends experiment checkout. Their devices go back to v20." `--to` makes that release the newest enabled one; it takes an id or a label such as `v12`, found in `--platform` and `--channel`. `--embedded` disables every release on the channel and platform. Both of those also end every running experiment they would overshadow, and print which. `--to` a running arm is refused with `experiment_arm`.
+
+Like `torq rollout`, it warns on standard error, and goes on, when the server's statement for the app is older than the one in `torq.json`'s `minStatementSeq` (see [torq doctor](#torq-doctor)). It never refuses on it.
 
 ### torq experiment
 

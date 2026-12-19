@@ -4,11 +4,13 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { generateKeyPair, parseManifest, sha256Hex, verifyManifest } from 'torq-protocol'
 import { ENGINE } from 'torq-rn-fingerprint'
+import { makeServerKey } from '../src/keys'
 import { realRnBuildDeps } from '../src/bundle/rn/build'
 import { firstImport } from '../src/bundle/rn/setup'
 import { realCliDeps, runCli } from '../src/cli'
 import { UPLOAD_WAIT } from '../src/upload-retry'
 import { git, makeRepo, removeAll, write } from '../../torq-rn-fingerprint/test/repo.mjs'
+import { cloudFetch, newCloud } from './cloud'
 import { makeContext } from './helpers'
 import {
   ADMIN_TOKEN,
@@ -402,6 +404,67 @@ describe('signed answers in a React Native app', () => {
     const text = out.join('\n')
     expect(text).not.toContain('does not support protocol v2: an update')
     expect(text).not.toContain('nitro-ui-torq')
+  })
+})
+
+describe('a statement older than the one torq.json last signed, in a React Native app', () => {
+  /** The fake console, with the health and statement routes of a protocol v2 server that holds `seq`. */
+  async function runAgainstStatement(root: string, argv: string[], seq: number) {
+    const cloud = newCloud()
+    const key = await makeServerKey()
+    cloud.device.set('TORQ_SERVER_KEY_A', key.secret)
+    cloud.device.set('TORQ_SERVER_KEY_CURRENT', 'A')
+    cloud.statements.set('rn-app', {
+      appId: 'rn-app',
+      seq,
+      keyId: key.keyId,
+      statement: '{}',
+      signature: 'x',
+      uploadedAt: 'then',
+    })
+    const answer = cloudFetch(cloud)
+    const { ctx, lines } = makeContext(root, { TORQ_ADMIN_TOKEN: ADMIN_TOKEN })
+    ctx.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input instanceof Request ? input.url : input)).pathname
+      return path === '/v1/health' || path.startsWith('/v1/admin/server-statements')
+        ? answer(input, init)
+        : fetch(input, init)
+    }) as typeof fetch
+    const errors = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const code = await runCli(argv, ctx, { ...realCliDeps, rnBuild: fakeRnDeps().deps })
+      return { code, out: lines.join('\n'), error: errors.mock.calls.flat().join('\n') }
+    } finally {
+      errors.mockRestore()
+    }
+  }
+
+  const message =
+    /The server's statement for rn-app \(seq 5\) is older than the one this checkout last signed \(seq 9\)/
+  const app = () => deployedApp({ torq: { signedAnswers: true, minStatementSeq: 9 } })
+
+  test('publish refuses before any upload, even with --force', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { code, error } = await runAgainstStatement(await app(), ['publish', '--platform', 'ios', '--force'], 5)
+    expect(code).toBe(1)
+    expect(error).toMatch(message)
+    expect(fake.posted).toHaveLength(0)
+  })
+
+  test('doctor lists it, and an equal seq lists nothing', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const behind = await runAgainstStatement(await app(), ['doctor', '--platform', 'ios'], 5)
+    expect(behind.code).toBe(1)
+    expect(behind.out).toMatch(message)
+    const level = await runAgainstStatement(await app(), ['doctor', '--platform', 'ios'], 9)
+    expect(level.out).not.toContain('older than the one this checkout last signed')
+  })
+
+  test('publish --check lists it', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    const { code, out, error } = await runAgainstStatement(await app(), ['publish', '--check', '--platform', 'ios'], 5)
+    expect(code).not.toBe(0)
+    expect(out + error).toMatch(message)
   })
 })
 

@@ -7,7 +7,9 @@ import { generateKeyPair, parseManifest, sha256Hex, verifyManifest, type Ramp } 
 import type { BuildDeps } from '../src/bundle/build'
 import type { IndexMap } from '../src/bundle/maps'
 import type { SplitFont, SplitRequest } from '../src/bundle/split'
-import { publishOptions, runPublish, type PublishOptions } from '../src/commands/publish'
+import { AdminApi } from '../src/api'
+import { readTorqConfig } from '../src/config'
+import { publishOptions, runPublish, statementBehind, type PublishOptions } from '../src/commands/publish'
 import { parseCommand } from '../src/args'
 import { UPLOAD_WAIT } from '../src/upload-retry'
 import { realCliDeps, runCli } from '../src/cli'
@@ -493,6 +495,9 @@ describe('signed answers', () => {
       signedBinaries?: boolean
       torqPackage?: { torq?: { protocol: number } } | null
       server?: boolean
+      /** The `seq` of the stored statement, and torq.json's `minStatementSeq`; null leaves the field out. */
+      seq?: number
+      minStatementSeq?: number | null
     } = {},
   ): Promise<World> {
     const { certified = true, signedBinaries = false, torqPackage = null } = options
@@ -508,7 +513,7 @@ describe('signed answers', () => {
         server: options.server === false ? null : SERVER,
         workerName: 'torq',
         signedAnswers: true,
-        minStatementSeq: 0,
+        ...(options.minStatementSeq === null ? {} : { minStatementSeq: options.minStatementSeq ?? 0 }),
       }),
     )
     const cloud = newCloud()
@@ -527,7 +532,7 @@ describe('signed answers', () => {
     if (certified !== false) {
       cloud.statements.set('myapp', {
         appId: 'myapp',
-        seq: 1,
+        seq: options.seq ?? 1,
         keyId: named,
         statement: '{}',
         signature: 'x',
@@ -604,6 +609,12 @@ describe('signed answers', () => {
       message: /names key [0-9a-f]{8}, which the server does not hold\. Run `torq keys certify`/,
     },
     {
+      name: 'rule 5: a statement older than the one torq.json last signed',
+      make: () => world({ seq: 5, minStatementSeq: 9 }),
+      message:
+        /statement for myapp \(seq 5\) is older than the one this checkout last signed \(seq 9\)\. .*Run `torq keys certify`/,
+    },
+    {
       name: 'rule 4: signed binaries and a package without protocol 2',
       make: () => world({ signedBinaries: true, torqPackage: {} }),
       message: /does not support protocol v2.*Upgrade nitro-ui-torq/,
@@ -634,6 +645,53 @@ describe('signed answers', () => {
       expect(w.lines.join('\n')).toContain('signed answers: problems')
     })
   }
+
+  test('a statement of the same or a higher seq than torq.json is fine, and so is no minStatementSeq', async () => {
+    for (const variant of [
+      { seq: 9, minStatementSeq: 9 },
+      { seq: 12, minStatementSeq: 9 },
+      { seq: 1, minStatementSeq: null },
+    ]) {
+      const w = await world(variant)
+      await runPublish(w.ctx, options(['publish', '--platform', 'ios']), deps)
+      expect(w.uploaded).toHaveLength(1)
+      await runPublish(w.ctx, options(['doctor', '--platform', 'ios']), deps)
+      expect(w.lines.join('\n')).not.toContain('older than the one this checkout')
+    }
+  })
+
+  test('the age check shows beside a key problem, and publish --check lists it', async () => {
+    const w = await world({ certified: 'other-key', seq: 5, minStatementSeq: 9 })
+    const spy = spyOn(console, 'error').mockImplementation(() => {})
+    let text = ''
+    try {
+      expect(await runCli(['publish', '--check', '--platform', 'ios'], w.ctx, { ...realCliDeps, build: deps })).toBe(1)
+      text = spy.mock.calls.flat().join('\n')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(text).toContain('which the server does not hold')
+    expect(text).toContain('is older than the one this checkout last signed')
+  })
+
+  test('statementBehind: the message, or null when there is nothing to say', async () => {
+    const behind = await world({ seq: 5, minStatementSeq: 9 })
+    const api = new AdminApi(SERVER, 'secret', behind.ctx.fetch)
+    const config = await readTorqConfig(behind.root)
+    expect(await statementBehind(api, config)).toBe(
+      "The server's statement for myapp (seq 5) is older than the one this checkout last signed (seq 9). Devices that saw the newer one refuse every answer. Run `torq keys certify`",
+    )
+    expect(await statementBehind(api, { ...config, minStatementSeq: 5 })).toBeNull()
+    expect(await statementBehind(api, { ...config, minStatementSeq: undefined })).toBeNull()
+    expect(await statementBehind(api, { ...config, signedAnswers: false })).toBeNull()
+    expect(await statementBehind(api, { ...config, appId: 'other' })).toBeNull()
+    expect(
+      await statementBehind(
+        new AdminApi(SERVER, 'secret', (async () => new Response('no', { status: 500 })) as unknown as typeof fetch),
+        config,
+      ),
+    ).toBeNull()
+  })
 
   test('a statement that names the previous key is fine while the server still holds it', async () => {
     const w = await world({ certified: 'previous-key' })
