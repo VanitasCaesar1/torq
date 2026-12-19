@@ -56,7 +56,7 @@
  * imported with `torq credentials import-android`, and the build must be signed with it and registered on the local server.
  *
  * Without --no-pack it first runs scripts/pack.ts into --packs (default dist/packs).
- * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
+ * Needs bun 1.4 and network access to the npm registry (create-nitro-ui at NITRO_UI_TEMPLATE and its dependencies).
  */
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -69,6 +69,11 @@ const REPO = resolve(import.meta.dir, '..')
 const EXPO_TEMPLATES = { '58': '58.0.38', '59': '59.0.3' } as const
 /** A 1x1 PNG the React Native smoke app requires, so its Android release build has an asset to index. */
 const SMOKE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+/**
+ * The create-nitro-ui release the NitroUI app is made from. nitro-ui-torq loads updates through NitroUI's
+ * `OTABundleProvider`, which 0.7.0 is the first release to have, so an older template cannot build it.
+ */
+const NITRO_UI_TEMPLATE = '0.7.0'
 const { values } = parseArgs({
   options: {
     packs: { type: 'string' },
@@ -276,7 +281,9 @@ let server: { url: string; consoleUrl: string; token: string; serverKey: string;
 try {
   // A fresh app. create-nitro-ui wants an alphanumeric name, so scaffold "app" and move it.
   await mkdir(join(WORK, 'scaffold'), { recursive: true })
-  await sh('scaffold create-nitro-ui@0.3.0', ['bunx', 'create-nitro-ui@0.3.0', 'app'], { cwd: join(WORK, 'scaffold') })
+  await sh(`scaffold create-nitro-ui@${NITRO_UI_TEMPLATE}`, ['bunx', `create-nitro-ui@${NITRO_UI_TEMPLATE}`, 'app'], {
+    cwd: join(WORK, 'scaffold'),
+  })
   await rename(join(WORK, 'scaffold/app'), APP)
 
   // Install the tarballs like a user would, `bun add ./file.tgz`.
@@ -358,7 +365,7 @@ export const Wrapped = TorqProvider;
       [torq, 'publish', '--platform', platform, '--dry-run'],
       { cwd: APP, env },
     )
-    // The packed CLI builds a source map: its split child (with the capture wrapper) and hermesc's map both worked.
+    // The packed CLI builds a source map: its split child (NitroUI 0.7's own app maps on the 0.7.0 template, the capture wrapper on 0.3.x) and hermesc's map both worked.
     assert(
       /Source map: built, /.test(dryRun),
       `publish --dry-run ${platform} prints a "Source map: built" line\n${dryRun}`,
