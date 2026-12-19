@@ -30,6 +30,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Fixed
 
+- nitro-ui-torq and react-native-torq: an update that throws on its first render no longer has its `downloaded` and `failed` events counted twice. The runtime that failed sent them in its own launch check just before the restart sent them again (#299)
 - CLI: `torq notify test` waits for the message its push writes instead of failing with `404 no such message` when it asks before the server has written it. The push itself was sent either way (#296)
 - CLI: `torq notify setup` for a React Native app says to write `return true` in `didFinishLaunching`. React Native's template body there is only `true`, which stops compiling once `Torq.registerNotifications()` goes above it (#297)
 - React Native, Android: a tap on a notification after Android stopped the app's process now reaches `onOpen` and is reported, instead of being lost and repeating the previous tap. Bare apps add the `setIntent` line `torq notify setup` prints; Expo apps get it from the plugin with the next prebuild (#298)
