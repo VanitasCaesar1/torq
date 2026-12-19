@@ -1339,6 +1339,17 @@ manifest has `assets`, a presence check follows check 5: the list is in the asse
 binary or is shipped and its file exists (`incompatible`, or `write_failed` when a file vanished after its download).
 On success `stageUpdate` also writes the placement record, as a temp file and a rename.
 
+Amended by [hardening-0.5.md](hardening-0.5.md), change 1b: native code downloads the bundle, so the checks that need no
+bytes come first. A new native method, `downloadUpdate(manifest, signature, url, frameworkId, deadlineMs)`, runs
+`beginBundleDownload` (the running release answers `same` and clears `pending`; then `checkOffer` and the `failed_before`
+check, so check 7 now comes right after check 3), then writes the bundle to `updates/.tmp-<uuid>` through a request
+that stops at the manifest's signed `size` (counted after gzip is undone) and checks the size and SHA-256 as it
+streams (check 4, `hash`, with no retry), then `stageFile` runs checks 5 and 6 on the file and the placement. A bundle that
+fails a check is deleted, and a staged one is renamed into `updates/<id>/main.hbc`. `stageUpdate` keeps its arguments and
+answers and uses the same steps, so an id that is already `failed` is `failed_before` whatever its bytes are. It is the
+fallback for a binary whose native module has no `downloadUpdate`. `downloadUpdate` answers `''`, `same`, `missing` (a
+404), `server:<status>`, `network` (any read error, and the deadline), `storage`, `hash` and the other reasons above.
+
 If every check passes but writing the file fails, it returns `write_failed`.
 That is not a reason in the list above: it changes no state, queues no event and
 marks nothing failed, so the server offers the release again at the next launch.
@@ -1599,7 +1610,12 @@ does this once per JavaScript runtime:
     `reportEvent({ "event": "active" })`. Native ignores it if `lastActiveDay`
     is already today (UTC).
 4.  Sends `POST /v1/launch` with a 10-second timeout that also covers reading the
-    response body. It sends
+    response body. A native module with `fetchLaunch` makes this request itself: native code sends the POST, cancels it
+    at the 10-second deadline whether the response head has arrived or not, and reads at most 1 MiB of the body,
+    counted after gzip is undone. It resolves `{"status", "body"}` for any status, or `{"error": "timeout"}` and
+    `{"error": "network"}`, which are network errors, or `{"error": "too_large"}`: an answer over 1 MiB is ignored as
+    an answer that is not JSON is (the events stay and no install report is written). A module without `fetchLaunch`
+    uses `fetch` as before. It sends
     `currentUpdateId` as `pending?.id ?? current?.id ?? null` from the state,
     `failedUpdateIds` as `failed` plus the `rejected` ids younger than 24 h (age
     `0 <= now - at < 24 h`, at most 50 in all), and the oldest 40 queued events;
@@ -1630,7 +1646,8 @@ does this once per JavaScript runtime:
             drop the events. Without signed answers a 413 still drops them.
 5.  On `update`:
     *   If the manifest's id equals `current.id` in the state, calls
-        `stageUpdate` with an empty `ArrayBuffer`, which only clears `pending`.
+        `stageUpdate` with an empty `ArrayBuffer`, which only clears `pending` (or `downloadUpdate`, which answers `same`
+        before any request).
     *   Otherwise checks the manifest's `frameworkId` and `framework` (absent
         means `nitro-ui`), required classes and
         required images. If a check fails, calls
@@ -1638,6 +1655,12 @@ does this once per JavaScript runtime:
     *   Otherwise downloads the bundle with `fetch` and calls `stageUpdate`. A
         non-2xx response from `GET /v1/bundles/:sha256` counts as a network
         error: nothing is staged and `stageUpdate` is not called.
+        A native module with `downloadUpdate` does both in native code instead (hardening-0.5.md, change 1b): it checks
+        the manifest first, with no download for an offer it refuses, then writes the bundle to disk and stops at the
+        manifest's signed size, then runs the remaining checks. JavaScript maps its answer: `''` is staged, `same` is the
+        running release, `missing` and `server:<status>` are network errors with that status, `network` is a network
+        error, `storage` is `staging:storage`, and a staging reason is `staging:<reason>`. Each of `fetchLaunch` and
+        `downloadUpdate` falls back to today's path on its own when the module lacks it.
 
     On `rollBackToEmbedded`: calls `resetToEmbedded()`.
 6.  Ignores network errors.
@@ -1792,6 +1815,10 @@ static reportEvent(eventJson: string): void   // { event, updateId?, reason? }
 static dropEvents(idsJson: string): void
 static stageUpdate(manifest: string, signature: string, bundle: ArrayBuffer,
                    frameworkId: string): string
+static fetchLaunch(url: string, body: string, deadlineMs: number): Promise<string>
+                                                // {"status","body"} | {"error":"timeout"|"network"|"too_large"}
+static downloadUpdate(manifest: string, signature: string, url: string, frameworkId: string,
+                      deadlineMs: number): Promise<string>   // '' | same | missing | server:<n> | network | ...
 static resetToEmbedded(): void
 static newLaunchNonce(): string                 // 22 base64url characters, 16 random bytes
 static verifyLaunchAnswer(requestBody: string, status: number, responseBody: string): string

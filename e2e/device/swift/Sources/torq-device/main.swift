@@ -49,6 +49,27 @@ func fetchObject(_ url: URL) throws -> TorqFetched {
     close: fetched.close)
 }
 
+/// The production request (launch answers and bundles), with the same two hooks for a bundle's GET.
+func fetchRequest(_ request: TorqRequest) throws -> TorqFetched {
+  guard request.method == "GET" else { return try TorqAssets.httpRequest(request) }
+  let hash = request.url.lastPathComponent
+  if notFound.contains(hash) { return TorqFetched(status: 404, next: { nil }, close: {}) }
+  let fetched = try TorqAssets.httpRequest(request)
+  guard tamper.contains(hash), fetched.status == 200 else { return fetched }
+  var flipped = false
+  return TorqFetched(
+    status: fetched.status,
+    next: {
+      guard var piece = try fetched.next() else { return nil }
+      if !flipped, !piece.isEmpty {
+        piece[piece.startIndex] ^= 0xff
+        flipped = true
+      }
+      return piece
+    },
+    close: fetched.close)
+}
+
 func reply(_ object: [String: Any]) {
   let data = try! JSONSerialization.data(withJSONObject: object, options: [.fragmentsAllowed])
   responses.write(data)
@@ -83,6 +104,7 @@ func handle(_ request: [String: Any]) throws -> Any {
       nowMs: { clockMs ?? Int64(Date().timeIntervalSince1970 * 1000) },
       framework: request["framework"] as? String ?? "nitro-ui")
     environment.fetchObject = fetchObject
+    environment.fetchRequest = fetchRequest
     store = TorqStore(environment: environment)
     return true
   case "verify":
@@ -123,6 +145,16 @@ func handle(_ request: [String: Any]) throws -> Any {
     return TorqAssets.fetch(
       store: store, manifest: request["manifest"] as! String, signature: request["signature"] as! String,
       frameworkId: request["frameworkId"] as! String)
+  case "fetchLaunch":
+    // Blocks until the answer is read, as the SDKs' `fetchLaunch` does on its background queue.
+    return TorqAssets.fetchLaunch(
+      store.env, url: request["url"] as! String, body: request["body"] as! String,
+      deadlineMs: (request["deadlineMs"] as! NSNumber).intValue)
+  case "downloadUpdate":
+    return TorqAssets.downloadUpdate(
+      store: store, manifest: request["manifest"] as! String, signature: request["signature"] as! String,
+      url: request["url"] as! String, frameworkId: request["frameworkId"] as! String,
+      deadlineMs: (request["deadlineMs"] as! NSNumber).intValue)
   case "getAnnouncements": return store.announcementsJson()
   case "setAnnouncements": store.setAnnouncements(request["json"] as! String); return NSNull()
   case "dismissAnnouncement": store.dismissAnnouncement(request["id"] as! String); return NSNull()

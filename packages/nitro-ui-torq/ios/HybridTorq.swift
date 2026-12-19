@@ -45,6 +45,28 @@ final class HybridTorq: HybridTorqSpec {
     }
   }
 
+  static func fetchLaunch(url: String, body: String, deadlineMs: Double) throws -> any Promise<String> {
+    // The request blocks its thread, so it runs on a background queue, as `fetchAssets` does. It never touches the store.
+    nonisolated(unsafe) let store = MainActor.assumeIsolated { TorqRuntime.store }
+    return .parallel(.global(qos: .utility)) {
+      guard let store else { return "{\"error\":\"network\"}" }
+      return TorqAssets.fetchLaunch(store.env, url: url, body: body, deadlineMs: TorqAssets.deadline(fromJavaScript: deadlineMs))
+    }
+  }
+
+  static func downloadUpdate(
+    manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double
+  ) throws -> any Promise<String> {
+    // As `fetchAssets`: the download blocks its thread, and its store steps hop to the main thread.
+    nonisolated(unsafe) let store = MainActor.assumeIsolated { TorqRuntime.store }
+    return .parallel(.global(qos: .utility)) {
+      guard let store else { return "invalid" }
+      return TorqAssets.downloadUpdate(
+        store: store, manifest: manifest, signature: signature, url: url, frameworkId: frameworkId,
+        deadlineMs: TorqAssets.deadline(fromJavaScript: deadlineMs))
+    }
+  }
+
   static func getLoadedAssets() throws -> String {
     MainActor.assumeIsolated { TorqRuntime.store?.loadedAssets() ?? "" }
   }

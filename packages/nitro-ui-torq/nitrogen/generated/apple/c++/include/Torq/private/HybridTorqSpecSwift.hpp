@@ -66,6 +66,8 @@ namespace margelo::nitro::torq {
     static void dropEvents(const swift::String& idsJson);
     static swift::String stageUpdate(const swift::String& manifest, const swift::String& signature, const ArrayBuffer& bundle, const swift::String& frameworkId);
     static Promise<swift::String> fetchAssets(const swift::String& manifest, const swift::String& signature, const swift::String& frameworkId);
+    static Promise<swift::String> fetchLaunch(const swift::String& url, const swift::String& body, double deadlineMs);
+    static Promise<swift::String> downloadUpdate(const swift::String& manifest, const swift::String& signature, const swift::String& url, const swift::String& frameworkId, double deadlineMs);
     static swift::String getLoadedAssets();
     static ArrayBuffer readAssetFile(const swift::String& key);
     static void resetToEmbedded();

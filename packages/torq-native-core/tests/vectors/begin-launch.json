@@ -7,7 +7,7 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "16a08955:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuLyhWNWEuGYwa/kZbBsFTWCFZlzv7aHaRCZXTXLux5r7+JgbDNHsKvAzljrcHIJ3gKmGMbCVnFolO4+TOpyAWw=="
+        "999e1aa3:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+k1Z2rTBQKn53VOZvktS1+hcPwXT4khdPq/G554nFzXwS1drvJ1ns/xynBEtiux31D1i3q7t+WbnGXIFXwERrw=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
@@ -20,6 +20,70 @@
     ]
   },
   "cases": [
+    {
+      "name": "the first launch of a process deletes the temporary bundle a dead process left in updates/",
+      "stateFile": {
+        "json": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        }
+      },
+      "steps": [
+        {
+          "op": "beginLaunch",
+          "returns": "updates/0193a5c0-0000-7000-8000-000000000001/main.hbc"
+        }
+      ],
+      "expected": {
+        "state": {
+          "v": 1,
+          "installId": "install-1",
+          "binaryKey": "1.0.0/1/100",
+          "binaryFrameworkId": null,
+          "current": {
+            "id": "0193a5c0-0000-7000-8000-000000000001",
+            "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "confirmed": true,
+            "attempts": 0
+          },
+          "previous": null,
+          "pending": null,
+          "failed": [],
+          "rejected": [],
+          "events": [],
+          "lastActiveDay": null
+        },
+        "loaded": "0193a5c0-0000-7000-8000-000000000001",
+        "launchRan": true,
+        "files": [
+          "0193a5c0-0000-7000-8000-000000000001"
+        ],
+        "updatesDir": [
+          "0193a5c0-0000-7000-8000-000000000001"
+        ]
+      },
+      "files": [
+        "0193a5c0-0000-7000-8000-000000000001"
+      ],
+      "preFiles": {
+        "updates/.tmp-0001": "partial bundle",
+        "updates/.tmp-0002": "another"
+      }
+    },
     {
       "name": "fresh state: no state.json",
       "stateFile": null,

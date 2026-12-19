@@ -21,6 +21,22 @@ export declare class Torq extends HybridObject {
    * the bundle is downloaded. Resolves `''` or a reason (see `assetsOutcome` in `launch.ts`).
    */
   static fetchAssets(manifest: string, signature: string, frameworkId: string): Promise<string>
+  /**
+   * The launch request, made in native code: one POST with a deadline, the answer read up to 1 MiB (counted after gzip is
+   * undone). Resolves `{"status":n,"body":"…"}` for any status, or `{"error":"timeout"|"network"|"too_large"}`.
+   */
+  static fetchLaunch(url: string, body: string, deadlineMs: number): Promise<string>
+  /**
+   * Checks the manifest, downloads the bundle to a file in native code, stops past the size the manifest states, and
+   * stages it. Resolves `''`, `same`, `missing`, `server:<status>`, `network`, `storage`, or a reason of `stageUpdate`.
+   */
+  static downloadUpdate(
+    manifest: string,
+    signature: string,
+    url: string,
+    frameworkId: string,
+    deadlineMs: number,
+  ): Promise<string>
   /** The loaded release's placement as JSON, or "" for the embedded bundle and for a release with no asset list. */
   static getLoadedAssets(): string
   /** The bytes of the loaded release's placed file for `key`. Throws when the key is not placed or cannot be read. */

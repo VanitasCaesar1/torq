@@ -1913,7 +1913,8 @@ async function installReportScenario(platform: Platform): Promise<void> {
   await check(
     'a bundle that fails its hash is reported as verify/hash, and the report survives a restart',
     async () => {
-      d.tamperBundle = damaged
+      // Native code downloads the bundle, so the damage is done on the device program's side of the connection.
+      d.tamper = [release.bundleSha256]
       const found = await d.checkForUpdate()
       assertEqual(found.result, { status: 'error', reason: 'failed', detail: 'staging:hash' }, 'checkForUpdate')
       const report = d.installReport()
@@ -1924,7 +1925,7 @@ async function installReportScenario(platform: Platform): Promise<void> {
       assert(d.storedInstallReport() !== '', 'native holds the text')
       assertEqual(JSON.parse(d.storedInstallReport()).releaseId, bad, 'the stored text is the report')
       assert(!('installReport' in (d.state() as object)), 'getState does not carry it')
-      d.tamperBundle = null
+      d.tamper = []
       await d.coldLaunch({ check: false })
       assertEqual(d.installReport()?.install, { outcome: 'failed', step: 'verify', code: 'hash' }, 'after a restart')
     },
@@ -1959,6 +1960,28 @@ async function installReportScenario(platform: Platform): Promise<void> {
     assertEqual(old.installReport(), null, 'gone after a restart')
     await world.rollbackEmbedded(platform)
   })
+
+  // The fallback: a native module without `fetchLaunch` and `downloadUpdate` (a binary built before native downloads,
+  // with launch code from this SDK) asks and downloads through JavaScript's `fetch`, and stages with `stageUpdate`.
+  await check(
+    'a binary without native downloads stages through fetch and stageUpdate, and a damaged bundle is a hash failure',
+    async () => {
+      const js = newDevice(platform, 'reports-js', { hermesVersion: version, noNativeDownloads: true })
+      await js.coldLaunch({ check: false })
+      await world.publish(platform, { message: 'e2e install report: downloads in JavaScript, damaged' })
+      js.tamperBundle = damaged
+      const failed = await js.checkForUpdate()
+      assertEqual(failed.result, { status: 'error', reason: 'failed', detail: 'staging:hash' }, 'damaged')
+      assertEqual(js.installReport()?.install, { outcome: 'failed', step: 'verify', code: 'hash' }, 'report')
+      js.tamperBundle = null
+      await js.coldLaunch({ check: false })
+      const good = await world.publish(platform, { message: 'e2e install report: downloads in JavaScript, good' })
+      const found = await js.checkForUpdate()
+      assert(found.result.status === 'ready', `result ${JSON.stringify(found.result)}`)
+      assertEqual([js.state().pending?.id, js.installReport()?.install], [good, { outcome: 'staged' }], 'staged')
+      await world.rollbackEmbedded(platform)
+    },
+  )
 }
 
 /**

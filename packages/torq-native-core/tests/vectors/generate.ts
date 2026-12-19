@@ -1,5 +1,5 @@
-// Generates begin-launch.json, operations.json, stage-update.json, asset-fetch.json, cleanup.json, launch-rule.json and
-// binary.json for the Swift and Kotlin tests.
+// Generates begin-launch.json, operations.json, stage-update.json, asset-fetch.json, download.json, cleanup.json,
+// launch-rule.json and binary.json for the Swift and Kotlin tests.
 // Run: bun packages/torq-native-core/tests/vectors/generate.ts
 //
 // Case format (all three files):
@@ -25,6 +25,15 @@
 //   over as a temporary file), requests (the paths fetched, in order), requestsAnyOrder (the same, compared sorted: the
 //   downloads of one step run four at a time), maxInFlight (the most requests open at once), assetMtimes ({ name: epoch
 //   ms }), placements ({ id: the record's JSON }).
+// download.json (the launch request and the bundle in native code) also takes, in `server`, keys of the form
+//   "<METHOD> <path>" for what `env.fetchRequest` is asked: a response is { status, bodyBase64 | bodyLength (that many
+//   bytes of "x") } or { network: true } or { timeout: true } (the request throws the timeout error), and
+//   timeoutInBody: true serves the first half of the body, then throws the timeout error. `requests` then lists
+//   "<METHOD> <path>" entries. Steps: downloadUpdate (manifest, signature, frameworkId, path, deadlineMs) and
+//   fetchLaunch (path, body, deadlineMs); a fetchLaunch step may say returnsStatus and returnsBodyLength instead of
+//   returnsJson, for a body too big to write out. Expected: requestBodies and requestContentTypes (one per request that
+//   went through `fetchRequest`, "" when it had none), updatesDir (the names in updates/, none left over as `.tmp-`).
+// The step writeFile (path, text) writes a file under the directory in the middle of a case.
 // UUIDs handed out by the store are 00000000-0000-4000-8000-00000000000N, N counting from 1
 // (a fresh state's installId takes the first one). A step's `returns` is checked against its return value.
 import { canonicalAssetList, canonicalJson, canonicalManifest, generateKeyPair, sha256Hex, signManifest, type Manifest } from "torq-protocol";
@@ -114,6 +123,9 @@ interface Case {
     maxInFlight?: number;
     assetMtimes?: Record<string, number>;
     placements?: Record<string, Json | null>;
+    requestBodies?: string[];
+    requestContentTypes?: string[];
+    updatesDir?: string[];
     files2?: Record<string, string>;
   };
 }
@@ -129,6 +141,13 @@ const oldEvents = Array.from({ length: 200 }, (_, i) => event(1000 + i, "active"
 const oldFailed = Array.from({ length: 50 }, (_, i) => id(2000 + i));
 
 const beginLaunch: Case[] = [
+  withState(
+    "the first launch of a process deletes the temporary bundle a dead process left in updates/",
+    state({ current: cur(1, true) }),
+    [{ ...begin, returns: file(1) }],
+    { state: state({ current: cur(1, true) }), loaded: id(1), launchRan: true, files: [id(1)], updatesDir: [id(1)] },
+    { files: [id(1)], preFiles: { "updates/.tmp-0001": "partial bundle", "updates/.tmp-0002": "another" } },
+  ),
   withState("fresh state: no state.json", null, [{ ...begin, returns: null }], {
     state: state({ installId: uuid(1) }), loaded: null, launchRan: true,
   }),
@@ -652,6 +671,9 @@ const stageUpdate: Case[] = [
   await failing("bytecode version differs from the embedded bundle", { bundle: bundleBytes(97) }, "bytecode"),
   await failing("font missing from the binary", { manifest: { requires: { classes: [], images: [], fonts: ["nitro_font_missing"] } } }, "incompatible"),
   await failing("id already failed", {}, "failed_before", state({ failed: [id(50)] })),
+  // The `failed` check comes before any byte check: an id that is already failed is `failed_before` whatever the bytes.
+  await failing("id already failed, with a bundle that does not match: failed_before, not hash", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }, "failed_before", state({ failed: [id(50)] })),
+  await failing("id already failed, with a bundle that has no Hermes magic: failed_before, not bytecode", { bundle: bundleBytes(96, false) }, "failed_before", state({ failed: [id(50)] })),
   // A second framework: the environment's framework must equal the manifest's, and a manifest without one is nitro-ui.
   withState("a nitro-ui environment refuses a react-native manifest (incompatible)", state(),
     [await stageStep({ manifest: { framework: "react-native" } }, "incompatible")],
@@ -1292,6 +1314,215 @@ const stageFonts: Case[] = [
 ];
 stageWithAssets.push(...stageFonts);
 
+// The launch request and the bundle download in native code (hardening-0.5.md, change 1b): `fetchLaunch` and
+// `downloadUpdate`, against a fake `env.fetchRequest`.
+const bundlePathOf = (bytes: Uint8Array) => `/v1/bundles/${sha256OfSync(bytes)}`;
+const getOf = (bytes: Uint8Array) => `GET ${bundlePathOf(bytes)}`;
+const downloadStep = (offer: Json, bytes: Uint8Array, returns: string): Json => ({
+  op: "downloadUpdate",
+  manifest: offer.manifest,
+  signature: offer.signature,
+  frameworkId: offer.frameworkId,
+  path: bundlePathOf(bytes),
+  deadlineMs: 10000,
+  returns,
+});
+const goodBundle = bundleBytes();
+const goodOffer = await stageStep({}, "");
+const goodGet = getOf(goodBundle);
+const downloadPlain = (name: string, before: Json | null, steps: Json[], expected: Case["expected"], extra: Partial<Case> = {}): Case =>
+  withState(name, before ?? state(), steps, { ...none, ...expected }, extra);
+const unchanged = state();
+
+const downloadCases: Case[] = [
+  downloadPlain(
+    "a bundle of the signed size and hash is written to updates/ and staged",
+    null,
+    [downloadStep(goodOffer, goodBundle, "")],
+    { state: stagedState(), files: [id(50)], updatesDir: [id(50)], requests: [goodGet], requestBodies: [""], requestContentTypes: [""] },
+    { server: { [goodGet]: body(goodBundle) } },
+  ),
+  downloadPlain(
+    "a body one byte past the signed size is a hash mismatch, rejected, and no file is left",
+    null,
+    [downloadStep(goodOffer, goodBundle, "hash")],
+    { state: hashRejected.state, missingFiles: [id(50)], updatesDir: [], requests: [goodGet] },
+    { server: { [goodGet]: body(new Uint8Array([...goodBundle, 0])) } },
+  ),
+  downloadPlain(
+    "a body one byte short of the signed size is a hash mismatch",
+    null,
+    [downloadStep(goodOffer, goodBundle, "hash")],
+    { state: hashRejected.state, missingFiles: [id(50)], updatesDir: [], requests: [goodGet] },
+    { server: { [goodGet]: body(goodBundle.slice(0, goodBundle.length - 1)) } },
+  ),
+  downloadPlain(
+    "a wrong SHA-256 is a hash mismatch after one request, with no retry",
+    null,
+    [downloadStep(goodOffer, goodBundle, "hash")],
+    { state: hashRejected.state, missingFiles: [id(50)], updatesDir: [], requests: [goodGet] },
+    { server: { [goodGet]: body(wrongSameSize(goodBundle)) } },
+  ),
+  downloadPlain(
+    "a timeout before the answer is network, and records nothing",
+    null,
+    [downloadStep(goodOffer, goodBundle, "network")],
+    { state: unchanged, missingFiles: [id(50)], updatesDir: [], requests: [goodGet] },
+    { server: { [goodGet]: { timeout: true } } },
+  ),
+  downloadPlain(
+    "a timeout while the body is read is network, and the partial file is deleted",
+    null,
+    [downloadStep(goodOffer, goodBundle, "network")],
+    { state: unchanged, missingFiles: [id(50)], updatesDir: [], requests: [goodGet] },
+    { server: { [goodGet]: { ...body(goodBundle), timeoutInBody: true } } },
+  ),
+  downloadPlain(
+    "a connection failure is network",
+    null,
+    [downloadStep(goodOffer, goodBundle, "network")],
+    { state: unchanged, updatesDir: [], requests: [goodGet] },
+    { server: { [goodGet]: { network: true } } },
+  ),
+  downloadPlain(
+    "a 404 is missing, and rejected is unchanged",
+    null,
+    [downloadStep(goodOffer, goodBundle, "missing")],
+    { state: unchanged, missingFiles: [id(50)], updatesDir: [], requests: [goodGet] },
+  ),
+  downloadPlain(
+    "a 503 is server:503",
+    null,
+    [downloadStep(goodOffer, goodBundle, "server:503")],
+    { state: unchanged, missingFiles: [id(50)], updatesDir: [], requests: [goodGet] },
+    { server: { [goodGet]: { status: 503, bodyBase64: b64(enc.encode("busy")) } } },
+  ),
+  downloadPlain(
+    "a refused signature makes no request",
+    null,
+    [downloadStep(await stageStep({ signer: otherKey.privatePem }, ""), goodBundle, "signature")],
+    { state: failedState("signature"), missingFiles: [id(50)], updatesDir: [], requests: [] },
+    { server: { [goodGet]: body(goodBundle) } },
+  ),
+  downloadPlain(
+    "an offer for another app makes no request",
+    null,
+    [downloadStep(await stageStep({ manifest: { appId: "other" } }, ""), goodBundle, "incompatible")],
+    { state: failedState("incompatible"), missingFiles: [id(50)], updatesDir: [], requests: [] },
+    { server: { [goodGet]: body(goodBundle) } },
+  ),
+  downloadPlain(
+    "a manifest that is not JSON makes no request and records nothing",
+    null,
+    [downloadStep(await stageStep({ mutate: () => "not json" }, ""), goodBundle, "invalid")],
+    { state: unchanged, updatesDir: [], requests: [] },
+  ),
+  downloadPlain(
+    "the running release is same: pending is cleared and no request is made",
+    state({ current: cur(50, true), pending: ref(60) }),
+    [downloadStep(goodOffer, goodBundle, "same")],
+    { state: state({ current: cur(50, true) }), files: [id(50)], requests: [] },
+    { server: { [goodGet]: body(goodBundle) } },
+  ),
+  downloadPlain(
+    "an id in failed is failed_before, with no request",
+    state({ failed: [id(50)] }),
+    [downloadStep(goodOffer, goodBundle, "failed_before")],
+    { state: failedState("failed_before"), missingFiles: [id(50)], updatesDir: [], requests: [] },
+    { server: { [goodGet]: body(goodBundle) } },
+  ),
+  downloadPlain(
+    "a bundle with another bytecode version is bytecode, failed, and the file is deleted",
+    null,
+    [downloadStep(await stageStep({ bundle: bundleBytes(97) }, ""), bundleBytes(97), "bytecode")],
+    { state: failedState("bytecode"), missingFiles: [id(50)], updatesDir: [], requests: [getOf(bundleBytes(97))] },
+    { server: { [getOf(bundleBytes(97))]: body(bundleBytes(97)) } },
+  ),
+  withAssets(
+    "the asset list first, then the bundle: the placement is written and the list stays",
+    state(),
+    [fetchStep(abOffer, ""), downloadStep(abOffer, goodBundle, "")],
+    {
+      state: stagedState(), ...none, files: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`], updatesDir: [id(50)],
+      requests: [listPath(listAB), goodGet], placements: { [id(50)]: placementOf(sha256OfSync(listAB), {}) },
+    },
+    { binaryHeld: heldAB, server: { ...abServer, [goodGet]: body(goodBundle) } },
+  ),
+  withAssets(
+    "the bundle's download fails after the asset list: fetching is empty and the list is kept for the retry",
+    state(),
+    [fetchStep(abOffer, ""), downloadStep(abOffer, goodBundle, "network")],
+    { state: unchanged, ...none, missingFiles: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`], updatesDir: [], requests: [listPath(listAB), goodGet] },
+    { binaryHeld: heldAB, server: { ...abServer, [goodGet]: { timeout: true } } },
+  ),
+];
+
+const launchStep = (returns: Json, path = "/v1/launch", bodyText = '{"appId":"my-app"}'): Json => ({
+  op: "fetchLaunch", path, body: bodyText, deadlineMs: 10000, returnsJson: returns,
+});
+const LAUNCH_CAP = 1048576;
+const POST = "POST /v1/launch";
+const launchExpected = { state: unchanged, ...none, requests: [POST], requestBodies: ['{"appId":"my-app"}'], requestContentTypes: ["application/json"] };
+const launchAnswer = JSON.stringify({ action: "none", eventsAccepted: true });
+downloadCases.push(
+  downloadPlain(
+    "fetchLaunch posts the body as JSON and returns the status and the body",
+    null,
+    [launchStep({ status: 200, body: launchAnswer })],
+    launchExpected,
+    { server: { [POST]: { status: 200, bodyBase64: b64(enc.encode(launchAnswer)) } } },
+  ),
+  downloadPlain(
+    "fetchLaunch returns the body of a 400",
+    null,
+    [launchStep({ status: 400, body: '{"error":"invalid_request"}' })],
+    launchExpected,
+    { server: { [POST]: { status: 400, bodyBase64: b64(enc.encode('{"error":"invalid_request"}')) } } },
+  ),
+  downloadPlain(
+    "fetchLaunch returns the status and the body of a 503",
+    null,
+    [launchStep({ status: 503, body: "down" })],
+    launchExpected,
+    { server: { [POST]: { status: 503, bodyBase64: b64(enc.encode("down")) } } },
+  ),
+  downloadPlain(
+    "fetchLaunch returns an answer of exactly 1 MiB",
+    null,
+    [{ op: "fetchLaunch", path: "/v1/launch", body: '{"appId":"my-app"}', deadlineMs: 10000, returnsStatus: 200, returnsBodyLength: LAUNCH_CAP }],
+    launchExpected,
+    { server: { [POST]: { status: 200, bodyLength: LAUNCH_CAP } } },
+  ),
+  downloadPlain(
+    "fetchLaunch answers too_large for an answer one byte past 1 MiB",
+    null,
+    [launchStep({ error: "too_large" })],
+    launchExpected,
+    { server: { [POST]: { status: 200, bodyLength: LAUNCH_CAP + 1 } } },
+  ),
+  downloadPlain(
+    "fetchLaunch answers timeout when the deadline passed before the answer",
+    null,
+    [launchStep({ error: "timeout" })],
+    launchExpected,
+    { server: { [POST]: { timeout: true } } },
+  ),
+  downloadPlain(
+    "fetchLaunch answers timeout when the deadline passed while the body was read",
+    null,
+    [launchStep({ error: "timeout" })],
+    launchExpected,
+    { server: { [POST]: { status: 200, bodyBase64: b64(enc.encode(launchAnswer)), timeoutInBody: true } } },
+  ),
+  downloadPlain(
+    "fetchLaunch answers network for a connection failure",
+    null,
+    [launchStep({ error: "network" })],
+    launchExpected,
+    { server: { [POST]: { network: true } } },
+  ),
+);
+
 // Cleanup (update-assets.md, section 4, "Cleanup"), run by `markHealthy`; and what `beginLaunch` deletes.
 const nameFor = (n: string, ext = "png") => `${sha256OfSync(enc.encode(`cleanup ${n}`))}.${ext}`;
 const record = (list: string, placed: Record<string, string>) => JSON.stringify({ v: 1, list: list.replace(/\.json$/, ""), placed });
@@ -1452,6 +1683,13 @@ const cleanupCases = (): Case[] => [
     { files: [id(1)], preFiles: kept1, assetFiles: files(LIST, A), assetAges: ages(1 * HOUR, LIST, A) },
   ),
   withAssets(
+    "cleanup leaves a temporary bundle in updates/ alone, and deletes an unkept release folder",
+    state({ current: cur(1, true) }),
+    [{ op: "beginLaunch", returns: file(1) }, { op: "writeFile", path: "updates/.tmp-bundle-in-progress", text: "x" }, { op: "markHealthy", ranUpdateId: id(1), frameworkId: FW, returns: true }],
+    { state: healthyState(), loaded: id(1), launchRan: true, files: [id(1)], missingFiles: [id(9)], updatesDir: [".tmp-bundle-in-progress", id(1)].sort() },
+    { files: [id(1), id(9)] },
+  ),
+  withAssets(
     "beginLaunch deletes the temporary files a dead process left",
     state({ current: cur(1, true) }),
     [{ op: "beginLaunch", returns: file(1) }],
@@ -1554,6 +1792,7 @@ await write("begin-launch", beginLaunch);
 await write("operations", operations);
 await write("stage-update", [...stageUpdate, ...stageWithAssets]);
 await write("asset-fetch", assetFetch);
+await write("download", downloadCases);
 await write("cleanup", cleanup);
 await writeJson("launch-rule", launchRule);
 await writeJson("binary", binary);

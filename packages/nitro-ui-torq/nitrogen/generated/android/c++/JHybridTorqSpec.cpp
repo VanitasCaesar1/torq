@@ -65,6 +65,18 @@ namespace margelo::nitro::torq {
     return __result;
   }
 
+  jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> JHybridTorqSpec::fetchLaunch(const jni::local_ref<jni::JString>& url, const jni::local_ref<jni::JString>& body, jdouble deadlineMs) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>>(jni::alias_ref<jni::JString> /* url */, jni::alias_ref<jni::JString> /* body */, jdouble /* deadlineMs */)>("fetchLaunch_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), url, body, deadlineMs);
+    return __result;
+  }
+
+  jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> JHybridTorqSpec::downloadUpdate(const jni::local_ref<jni::JString>& manifest, const jni::local_ref<jni::JString>& signature, const jni::local_ref<jni::JString>& url, const jni::local_ref<jni::JString>& frameworkId, jdouble deadlineMs) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>>(jni::alias_ref<jni::JString> /* manifest */, jni::alias_ref<jni::JString> /* signature */, jni::alias_ref<jni::JString> /* url */, jni::alias_ref<jni::JString> /* frameworkId */, jdouble /* deadlineMs */)>("downloadUpdate_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), manifest, signature, url, frameworkId, deadlineMs);
+    return __result;
+  }
+
   jni::local_ref<jni::JString> JHybridTorqSpec::getLoadedAssets() {
     static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("getLoadedAssets_cxx");
     auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
@@ -183,6 +195,8 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("dropEvents", &JHybridTorqSpec::dropEvents);
       clazz.registerStaticHybridMethod("stageUpdate", &JHybridTorqSpec::stageUpdate);
       clazz.registerStaticHybridMethod("fetchAssets", &JHybridTorqSpec::fetchAssets);
+      clazz.registerStaticHybridMethod("fetchLaunch", &JHybridTorqSpec::fetchLaunch);
+      clazz.registerStaticHybridMethod("downloadUpdate", &JHybridTorqSpec::downloadUpdate);
       clazz.registerStaticHybridMethod("getLoadedAssets", &JHybridTorqSpec::getLoadedAssets);
       clazz.registerStaticHybridMethod("readAssetFile", &JHybridTorqSpec::readAssetFile);
       clazz.registerStaticHybridMethod("resetToEmbedded", &JHybridTorqSpec::resetToEmbedded);

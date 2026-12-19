@@ -21,6 +21,11 @@ struct TorqEnvironment {
   var binaryHas: (_ key: String, _ sha256: String) -> Bool = { _, _ in false }
   /// One GET. Throws on a connection failure. Called off the native store's thread.
   var fetchObject: (_ url: URL) throws -> TorqFetched = TorqAssets.httpFetch
+  /// One request with a method, a body and a deadline, whose body is readable for every status. Throws
+  /// `TorqFetchError.timeout` when the deadline passes before the answer arrives, and again from `TorqFetched.next` when
+  /// it passes while the body is read; any other failure throws what the connection gave. Called off the native store's
+  /// thread, by the launch request and the bundle download.
+  var fetchRequest: (_ request: TorqRequest) throws -> TorqFetched = TorqAssets.httpRequest
   /// Bytes free on the volume that holds `directory`. Nil (the default) means `TorqAssets.freeBytes(in: directory)`; a
   /// stored property's default cannot read `directory`, hence the optional.
   var freeBytes: (() -> Int64)? = nil
@@ -305,7 +310,7 @@ final class TorqStore {
   // MARK: Paths
 
   private var stateFile: URL { env.directory.appendingPathComponent("state.json") }
-  private var updatesDirectory: URL { env.directory.appendingPathComponent("updates") }
+  var updatesDirectory: URL { env.directory.appendingPathComponent("updates") }
   /// `torq/assets/`: asset lists and files, each named by its hash.
   var assetsDirectory: URL { env.directory.appendingPathComponent("assets", isDirectory: true) }
   private func placementURL(for id: String) -> URL {
@@ -845,25 +850,75 @@ final class TorqStore {
     return .ok(parsed)
   }
 
-  /// Returns an empty string on success, or the first failing reason. Whatever it answers, `fetching` is empty after.
+  /// Returns an empty string on success, or the first failing reason. Whatever it answers, `fetching` is empty after. The
+  /// bytes are checked as `downloadUpdate` checks a file: `beginBundleDownload` first, then size and SHA-256, then
+  /// `stageFile`.
   func stageUpdate(manifest: String, signature: String, bundle: Data, frameworkId: String) -> String {
-    let held = fetching
-    fetching = []
+    let parsed: ParsedManifest
+    switch beginBundleDownload(manifest: manifest, signature: signature, frameworkId: frameworkId) {
+    case .answer(let reason): return reason == "same" ? "" : reason
+    case .download(let offer): parsed = offer
+    }
+    guard parsed.size == bundle.count, parsed.sha256 == TorqVerify.sha256Hex(bundle) else {
+      fetching = []
+      return rejectHash(parsed.id)
+    }
+    let temporary = updatesDirectory.appendingPathComponent(".tmp-\(UUID().uuidString.lowercased())")
+    do {
+      try FileManager.default.createDirectory(at: updatesDirectory, withIntermediateDirectories: true)
+      try bundle.write(to: temporary)
+    } catch {
+      try? FileManager.default.removeItem(at: temporary)
+      fetching = []
+      return "write_failed"
+    }
+    return stageFile(manifest: manifest, parsed: parsed, file: temporary)
+  }
+
+  enum BundleStart {
+    /// The download is over: this is its answer. `same` is the release that is running.
+    case answer(String)
+    /// The offer passed every check that needs no bytes.
+    case download(ParsedManifest)
+  }
+
+  /// The checks `downloadUpdate` runs before it asks for a byte. The running release: `fetching` is emptied, `pending`
+  /// cleared and the answer is `same`. Then the offer checks and the `failed` check; a refusal empties `fetching` and
+  /// answers the reason. Otherwise `fetching` stays as it is, so the asset files stay safe from `cleanUp` while the
+  /// bundle downloads.
+  func beginBundleDownload(manifest: String, signature: String, frameworkId: String) -> BundleStart {
     if let id = Self.manifestId(manifest), id == state.current?.id {
+      fetching = []
       state.pending = nil
       save()
-      return ""
+      return .answer("same")
     }
     let parsed: ParsedManifest
     switch checkOffer(manifest: manifest, signature: signature, frameworkId: frameworkId) {
-    case .refused(let reason): return reason
+    case .refused(let reason):
+      fetching = []
+      return .answer(reason)
     case .ok(let offer): parsed = offer
     }
-    guard parsed.size == bundle.count, parsed.sha256 == TorqVerify.sha256Hex(bundle) else {
-      return rejectHash(parsed.id)
+    guard !state.failed.contains(parsed.id) else {
+      fetching = []
+      return .answer(fail(manifest, "failed_before"))
     }
-    guard let version = TorqVerify.hermesVersion(of: bundle), version == env.embeddedBytecodeVersion() else {
-      return fail(manifest, "bytecode")
+    return .download(parsed)
+  }
+
+  /// What `stageUpdate` does after the size and SHA-256 check: the checks that read the file or the store, then the
+  /// placement. `file` is a verified temporary file in `updates/`; a file that fails a check is deleted, and one that is
+  /// placed is renamed into its release folder. Takes `fetching` and empties it, whatever it answers.
+  func stageFile(manifest: String, parsed: ParsedManifest, file: URL) -> String {
+    let held = fetching
+    fetching = []
+    func discard(_ reason: String) -> String {
+      try? FileManager.default.removeItem(at: file)
+      return reason
+    }
+    guard let version = TorqVerify.hermesVersion(ofFile: file), version == env.embeddedBytecodeVersion() else {
+      return discard(fail(manifest, "bytecode"))
     }
     var placed: [String: String]?
     var shippedFonts: Set<String> = []
@@ -873,28 +928,27 @@ final class TorqStore {
       case .missing:
         // A download for this list ran in this process, so the file vanished after it was checked. Otherwise no
         // download ran (an older caller): nothing here can supply the file.
-        return held.contains("\(assets.sha256).json") ? "write_failed" : fail(manifest, "incompatible")
+        return discard(held.contains("\(assets.sha256).json") ? "write_failed" : fail(manifest, "incompatible"))
       }
     }
     // A font is held by the binary, or shipped as a `fonts/<name>.<ext>` entry of the list.
     guard parsed.fonts.allSatisfy({ env.hasFont($0) || shippedFonts.contains($0) }) else {
-      return fail(manifest, "incompatible")
+      return discard(fail(manifest, "incompatible"))
     }
-    guard !state.failed.contains(parsed.id) else { return fail(manifest, "failed_before") }
 
     let target = fileURL(forRelative: Self.relativeFile(for: parsed.id))
     do {
       try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try bundle.write(to: target, options: .atomic)
+      guard rename(file.path, target.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
       if let assets = parsed.assets, let placed {
         let record: [String: Any] = ["v": 1, "list": assets.sha256, "placed": placed]
         try JSONSerialization.data(withJSONObject: record).write(to: placementURL(for: parsed.id), options: .atomic)
       }
     } catch {
-      return "write_failed"
+      return discard("write_failed")
     }
-    state.pending = BundleRef(id: parsed.id, frameworkId: frameworkId)
-    state.binaryFrameworkId = frameworkId
+    state.pending = BundleRef(id: parsed.id, frameworkId: parsed.frameworkId)
+    state.binaryFrameworkId = parsed.frameworkId
     queueEvent("downloaded", updateId: parsed.id)
     save()
     return ""
@@ -1028,7 +1082,8 @@ final class TorqStore {
   private func cleanUp() {
     let keep = Set([state.current?.id, state.previous?.id, state.pending?.id, loaded].compactMap { $0 })
     let names = (try? FileManager.default.contentsOfDirectory(atPath: updatesDirectory.path)) ?? []
-    for name in names where !keep.contains(name) {
+    // `.tmp-` names are a bundle that is downloading; `beginLaunch` removes what a dead process left.
+    for name in names where !keep.contains(name) && !name.hasPrefix(".tmp-") {
       try? FileManager.default.removeItem(at: updatesDirectory.appendingPathComponent(name))
     }
 
@@ -1067,11 +1122,14 @@ final class TorqStore {
     return Set(placed.values).union(["\(list).json"])
   }
 
-  /// `beginLaunch`: a download that was running when the last process ended left a temporary file.
+  /// `beginLaunch`: a download that was running when the last process ended left a temporary file, in the asset store or
+  /// in `updates/` (a bundle).
   private func removeTemporaryAssets() {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: assetsDirectory.path)) ?? []
-    for name in names where name.hasPrefix(".tmp-") {
-      try? FileManager.default.removeItem(at: assetsDirectory.appendingPathComponent(name))
+    for directory in [assetsDirectory, updatesDirectory] {
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+      for name in names where name.hasPrefix(".tmp-") {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+      }
     }
   }
 

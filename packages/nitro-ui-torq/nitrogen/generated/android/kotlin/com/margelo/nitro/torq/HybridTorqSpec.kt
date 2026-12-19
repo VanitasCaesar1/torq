@@ -79,6 +79,10 @@ abstract class HybridTorqSpec: HybridObject() {
 
     fun fetchAssets(manifest: String, signature: String, frameworkId: String): Promise<String>
 
+    fun fetchLaunch(url: String, body: String, deadlineMs: Double): Promise<String>
+
+    fun downloadUpdate(manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double): Promise<String>
+
     fun getLoadedAssets(): String
 
     fun readAssetFile(key: String): ArrayBuffer
@@ -179,6 +183,20 @@ abstract class HybridTorqSpec: HybridObject() {
     @Keep
     private fun fetchAssets_cxx(manifest: String, signature: String, frameworkId: String): Promise<String> {
       return HybridTorq.fetchAssets(manifest, signature, frameworkId)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun fetchLaunch_cxx(url: String, body: String, deadlineMs: Double): Promise<String> {
+      return HybridTorq.fetchLaunch(url, body, deadlineMs)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun downloadUpdate_cxx(manifest: String, signature: String, url: String, frameworkId: String, deadlineMs: Double): Promise<String> {
+      return HybridTorq.downloadUpdate(manifest, signature, url, frameworkId, deadlineMs)
     }
 
     @JvmStatic
