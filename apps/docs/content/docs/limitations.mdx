@@ -7,7 +7,7 @@ description: "What Torq does not do, and what can stop an update from reaching a
 
 - **JavaScript only.** Torq does not build or submit native binaries, and it does not manage signing credentials.
 - **Files in updates.** A React Native update ships every image and font file it changed, and a NitroUI update ships fonts. A NitroUI update cannot ship a new image or SVG: the device rejects an update that needs one the binary lacks. See [Images and fonts in updates](/docs/assets).
-- **NitroUI 0.3.x.** `torq publish` refuses other versions.
+- **NitroUI versions.** `torq publish` refuses every version but 0.3.x. The `nitro-ui-torq` that follows 0.5 loads updates through NitroUI's `OTABundleProvider`, so it needs a NitroUI release that has it; support for that release in `torq publish` comes after it has been tested with Torq.
 - **Cloudflare or Docker.** The server runs on your Cloudflare account or, with [Docker](/docs/self-hosting-docker), on your own host. There are no other deploy targets.
 - **Your own deployment.** There is no hosted Torq service, and one deployment serves your own apps.
 - **No check on foreground.** Torq checks at each runtime start and when the app calls `Torq.checkForUpdate()`. NitroUI 0.3 gives JavaScript no foreground or background events, so Torq cannot check when the app comes back, or pick a safe moment to restart. An app that stays open for days calls `Torq.checkForUpdate()` itself.
@@ -51,14 +51,9 @@ Torq downloads and runs JavaScript bytecode, which store policies treat with car
 
 ## Reliance on NitroUI internals
 
-Torq works with NitroUI as published and changes nothing in it. It depends on two internals:
+Torq works with NitroUI as published and changes nothing in it. From the `nitro-ui-torq` after 0.5 it uses NitroUI's public extension points: `OTABundleProvider` (set through `NitroUIAppDelegate.otaBundleProvider` on iOS and `NitroActivity.otaBundleProvider` on Android) and, on Android, `NitroActivityInitializer`. NitroUI may change them. If the provider is not called, the embedded bundle loads, the update is not applied and nothing is marked failed; Torq reports `hook_not_run`.
 
-- On iOS, the public `DevLoader` protocol. NitroUI may rename or restrict it.
-- On Android, the order in which `NitroActivity` reads `bundleAsset`, copies the asset and creates the runtime. If it changes, updates stop applying and the embedded bundle loads; Torq reports `hook_not_run`.
-
-Android cannot catch an error from evaluating a bundle, so an update that throws at startup ends the process. The device rolls back on the next launch and reports `not_marked` instead of `load_error`.
-
-An upstream proposal that would remove both workarounds is written in `docs/upstream/nitro-ui-bundle-hooks.md`.
+`nitro-ui-torq` 0.5 and earlier used two workarounds instead: the `DevLoader` protocol on iOS, and on Android the order in which `NitroActivity` reads `bundleAsset`, copies the asset and creates the runtime. With them an Android update that throws at startup ends the process, and the device rolls back on the next launch with `not_marked` instead of `load_error`.
 
 ## Rollback behavior
 

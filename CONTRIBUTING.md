@@ -68,6 +68,7 @@ bun run --cwd packages/torq-dashboard budget
 # packages/torq-native-core or packages/nitro-ui-torq, or the protocol's test vectors, changed
 swift test --package-path packages/torq-native-core/tests/swift
 (cd packages/torq-native-core/tests/kotlin && ./gradlew test)
+swift test --package-path packages/nitro-ui-torq/tests/swift
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)
 (cd packages/react-native-torq/tests/kotlin && ./gradlew test)
 
@@ -76,7 +77,7 @@ bun run smoke:pack
 
 # native: the same, then the client-setup changes and a Release build of the app (iOS needs Xcode, Android the SDK).
 # Run it when you change packages/nitro-ui-torq/ios or android, or packages/torq-native-core/ios or android: the Swift and Kotlin tests don't compile HybridTorq,
-# TorqLoader, TorqActivity or TorqScreenshot.
+# TorqBundleProvider, TorqInitializer or TorqScreenshot.
 bun run smoke:pack -- --native ios
 bun run smoke:pack -- --native android
 

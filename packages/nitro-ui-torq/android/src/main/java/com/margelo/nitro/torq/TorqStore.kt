@@ -489,6 +489,23 @@ class TorqStore(internal val env: TorqEnvironment) {
 
   private fun relativeFile(id: String) = "updates/$id/main.hbc"
 
+  /**
+   * The load-error fallback: the update that was just loaded threw, before or while its screen mounted. Returns the file
+   * to load next, or null for the embedded bundle. During an uncounted load (R9) it fails nothing: the update stays as
+   * it is and this load runs the embedded bundle, so `loaded` becomes null and a later `countLaunch()` counts no
+   * attempt for a bundle that did not run.
+   */
+  fun loadFailed(id: String): String? {
+    if (!counted) {
+      loaded = null
+      return null
+    }
+    markFailed(id, "load_error")
+    loaded = state.current?.id
+    save()
+    return state.current?.let { relativeFile(it.id) }
+  }
+
   private fun queueEvent(type: String, updateId: String, reason: String? = null) {
     state.events.add(QueuedEvent(env.newUUID(), type, updateId, reason, env.today()))
     while (state.events.size > MAX_EVENTS) state.events.removeAt(0)

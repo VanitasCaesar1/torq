@@ -1416,6 +1416,15 @@ changes no other state.
 
 #### iOS loader
 
+Amended 2026-12-18: from the next `nitro-ui-torq` version, `registerTorqLoader()`
+sets `NitroUIAppDelegate.otaBundleProvider` to a `TorqBundleProvider` instead of
+`devLoader`. NitroUI asks it for the bundle on a cold launch and every
+`reloadRuntime()` (`resolveBundle` runs `beginLaunch()`), and tells it when a
+load fails (`handleLaunchFailure` runs the `load_error` fallback below and
+answers the next file or nil). A failure of the embedded bundle still ends the
+app, as NitroUI's own `fatalError`. The text below describes the earlier
+`DevLoader` loader.
+
 `registerTorqLoader()`, called from the app's `AppDelegate` in Release builds
 only, sets `NitroUIAppDelegate.devLoader = TorqLoader.shared`. `DevLoader` is a
 public NitroUI protocol meant for dev tools, with four members
@@ -1446,6 +1455,16 @@ Risk: NitroUI may rename or restrict `DevLoader`. Torq declares the NitroUI
 versions it supports and `torq publish` checks them.
 
 #### Android activity
+
+Amended 2026-12-18: from the next `nitro-ui-torq` version, a `TorqInitializer`
+that NitroUI's CLI lists from `nitroUI.android.activityInitializer` in
+`package.json` creates the store and sets `NitroActivity.otaBundleProvider`.
+`resolveBundle` runs `beginLaunch()` and returns the update's file, and
+`handleLaunchFailure` runs the same `load_error` fallback as on iOS, so an
+update that throws while evaluating is rolled back in the same launch. The call
+order hook, `TorqLoadHook` and the `bundleAsset` override are gone, and
+`MainActivity` extends `NitroActivity`; `TorqActivity` stays for one release as
+an empty subclass. The text below describes the earlier hook.
 
 `NitroActivity.startBundled()` is private. It reads the `bundleAsset` property
 twice, copies the asset `main.js` to `filesDir/main.js`, creates a `JSRuntime`,
@@ -2179,7 +2198,8 @@ data).
 *   **Cons**: depends on Margelo's review, with no existing relationship.
 *   **Reason for Rejection**: it would block the first release on a third party.
     The proposal is written (`docs/upstream/nitro-ui-bundle-hooks.md`) and can
-    replace the workaround later.
+    replace the workaround later. Amended 2026-12-18: NitroUI's `main` now has
+    `OTABundleProvider`, and `nitro-ui-torq` moves to it once NitroUI releases it.
 
 ### Alternative D: Android `ResourcesLoader` overlay
 
