@@ -189,8 +189,9 @@ Plan.
 3.  How long do DNS caches and Caddy's certificate take after the records exist, does an old CLI's `wrangler deploy`
     attach a Custom Domain over an existing DNS record, and does `docker compose cp` write into a created, never started
     container's volume? **Partly answered** (see Spike results): an old CLI's deploy is refused while the team's records
-    exist (code 100117) and leaves them alone, and a public resolver served new records within 20 s. Caddy's
-    certificate time and `docker compose cp` need a Docker host and are still open.
+    exist (code 100117) and leaves them alone, and a public resolver served new records within 20 s. Docker's source
+    says `docker compose cp` writes into a created container's volume (not yet run). Caddy's certificate time needs a
+    Docker host and is still open.
 
 ## Critical User Journeys (CUJs)
 
@@ -635,9 +636,15 @@ afterwards.
     error text.
 *   **`wrangler d1 execute --remote --json`** prints a JSON array: `[0].results` holds the rows, `[0].meta` holds
     `rows_read`, `rows_written`, `size_after` and `duration`.
+*   **`docker compose cp` into a created container (Open Question 3, from reading, not a test).** The Engine's copy
+    opens the container's filesystem with `openContainerFS` (`moby/daemon/containerfs_linux.go`, master of
+    2026-11-24), which calls `setupMounts` and binds every volume into a private mount namespace, with no check that
+    the container runs. `docker compose cp` (`docker/compose/internal/containerops/cp.go`) lists the service's
+    containers including stopped ones, sends the same `CopyToContainer` call, and reads a tar stream from stdin when
+    the source is `-`. So `docker compose create torq && docker compose cp data/. torq:/data/` should fill the
+    `torq-data` volume. A run on a Docker host still has to confirm it.
 *   **Still open (Open Question 3).** Caddy's certificate time, resolvers that cache the old record longer than
-    `1.1.1.1` did, and `docker compose cp` into a created container. They need a Docker host and a real Docker cutover,
-    and remain provisional in PR M2.
+    `1.1.1.1` did, and a run of the copy steps on a Docker host. They need a Docker host and a real Docker cutover.
 
 ### PR M1: Server pieces (`server/move-support`)
 
