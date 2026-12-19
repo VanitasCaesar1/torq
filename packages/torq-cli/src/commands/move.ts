@@ -127,6 +127,8 @@ const MOVING_LIMIT_MS = 2 * 60 * 60_000
 const ROLLBACK_WINDOW_MS = 7 * 24 * 60 * 60_000
 /** Longer than a launch's 10-second device timeout, so a request begun on the old version has ended. */
 const SETTLE_MS = 30_000
+/** Checks, 5 s apart, for the Custom Domain's record to go after the detach: 30 s in all. */
+const DETACH_RECORD_TRIES = 6
 const PLATFORMS = ['ios', 'android'] as const
 
 export async function runMove(ctx: Context, parsed: ParsedCommand, deps: MoveDeps): Promise<void> {
@@ -716,8 +718,9 @@ async function runCutover(ctx: Context, parsed: ParsedCommand, deps: MoveDeps): 
     state = await saveState(root, state, { accountId, zoneId: zone.id })
 
     // The point of no return. The detach is `DELETE /accounts/<id>/workers/domains/<domain id>`; the hostname stops serving
-    // within seconds (spike, 2026-12-19). Provisional: awaits the spike (Open Question 1): whether Cloudflare's own DNS
-    // record survives it. The token must also hold Zone DNS Edit: the OAuth token of `wrangler login` cannot touch DNS.
+    // within seconds, and the Custom Domain's read-only record goes with it (spike, 2026-12-19, Open Question 1). Until
+    // it is gone Cloudflare refuses our records (code 81062). The token must also hold Zone DNS Edit: the OAuth token of
+    // `wrangler login` cannot touch DNS.
     ctx.out('Point of no return: detaching the Custom Domains and creating the DNS records')
     if (state.detachedAt === null) state = await saveState(root, state, { detachedAt: deps.now().toISOString() })
     for (const { host } of hosts) {
@@ -727,8 +730,13 @@ async function runCutover(ctx: Context, parsed: ParsedCommand, deps: MoveDeps): 
     for (const { name, host } of hosts) {
       const held = state.dns[name]
       if (held.a === null && held.aaaa === null) {
-        // Open Question 1: a record that survived the detach would be Cloudflare's, and cannot be replaced by ours.
-        const old = await cloudflare.listDnsRecords(zone.id, host)
+        // The spike saw the record gone 4 s after the detach. A record still there is Cloudflare's and cannot be
+        // replaced by ours, so wait for it a while before stopping.
+        let old = await cloudflare.listDnsRecords(zone.id, host)
+        for (let tries = 0; old.length > 0 && tries < DETACH_RECORD_TRIES; tries += 1) {
+          await deps.sleep(5000)
+          old = await cloudflare.listDnsRecords(zone.id, host)
+        }
         if (old.length > 0) {
           throw new CliError(
             `Cloudflare still holds a DNS record for ${host} after the detach (${old.map((r) => r.type).join(', ')}). ` +

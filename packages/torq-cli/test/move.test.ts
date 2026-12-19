@@ -966,6 +966,21 @@ test('cutover refuses a zone that does not hold both names, and a Cloudflare rec
   expect(await failure(cutover(left))).toContain('still holds a DNS record for torq.example.com')
 })
 
+test('cutover waits for the Custom Domain record that goes a few seconds after the detach', async () => {
+  const f = await exported()
+  f.cloud.dns.push({ id: 'old', zone: 'zone-1', type: 'AAAA', name: 'torq.example.com', content: '100::1' })
+  const slept: number[] = []
+  f.deps.sleep = async (ms) => {
+    slept.push(ms)
+    const at = f.cloud.dns.findIndex((record) => record.id === 'old')
+    if (at >= 0) f.cloud.dns.splice(at, 1)
+  }
+  await cutover(f)
+  expect(slept).toContain(5000)
+  expect(f.cloud.dns.some((record) => record.id === 'old')).toBe(false)
+  expect((await readState(f.root))?.cutoverAt).toBe(NOW.toISOString())
+})
+
 test('a second cutover after a finished one only finishes the local writes', async () => {
   const f = await exported()
   await cutover(f)
