@@ -55,6 +55,8 @@ import { parseArgs } from 'node:util'
 const REPO = resolve(import.meta.dir, '..')
 /** The Expo bare template of each SDK the plugin supports (react-native.md, "PR 6"). */
 const EXPO_TEMPLATES = { '58': '58.0.38', '59': '59.0.3' } as const
+/** A 1x1 PNG the React Native smoke app requires, so its Android release build has an asset to index. */
+const SMOKE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 const { values } = parseArgs({
   options: {
     packs: { type: 'string' },
@@ -337,6 +339,9 @@ async function reactNativeSmoke(
   // First in `index.js`, so Torq's error capture is in place before the app's own code runs.
   const entry = join(APP, 'index.js')
   await writeFile(entry, `import 'react-native-torq';\n${await readFile(entry, 'utf8')}`)
+  // One image, so the Android release build's asset index (torq-assets.gradle) hashes a file: the templates have none.
+  await writeFile(join(APP, 'torq-smoke.png'), Buffer.from(SMOKE_PNG, 'base64'))
+  await writeFile(entry, `${await readFile(entry, 'utf8')}\nrequire('./torq-smoke.png');\n`)
   const bundle = join(WORK, 'main.js')
   const local = await startServer()
   try {
@@ -571,6 +576,16 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
       'the MainApplication.kt edit applied',
     )
     await writeFile(path, after)
+    // The asset index, as the React Native docs ("Assets") tell a bare app to add it; the Expo plugin adds it itself.
+    const gradlePath = join(APP, 'android/app/build.gradle')
+    const gradle = await readFile(gradlePath, 'utf8')
+    const applied = gradle.replace(
+      'apply plugin: "com.facebook.react"\n',
+      'apply plugin: "com.facebook.react"\n' +
+        'apply from: new File(["node", "--print", "require.resolve(\'react-native-torq/package.json\')"].execute(null, rootDir).text.trim(), "../android/torq-assets.gradle")\n',
+    )
+    assert(applied !== gradle, 'android/app/build.gradle applies torq-assets.gradle')
+    await writeFile(gradlePath, applied)
   }
 
   // One ABI keeps the native build short; the generated binding compiles the same for each.
@@ -597,6 +612,15 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
   const listing = await sh('list the APK', ['unzip', '-Z1', apk])
   assert(listing.split('\n').includes('assets/torq-binary.json'), 'the APK holds assets/torq-binary.json')
   assert(listing.split('\n').includes('lib/arm64-v8a/libReactNativeTorq.so'), 'the APK holds libReactNativeTorq.so')
+  const assetIndex = JSON.parse(await sh('read torq-assets.json', ['unzip', '-p', apk, 'assets/torq-assets.json'])) as {
+    files: Record<string, string>
+  }
+  assert(
+    Object.entries(assetIndex.files).some(
+      ([key, hash]) => key.endsWith('torqsmoke.png') && /^[0-9a-f]{64}$/.test(hash),
+    ),
+    'torq-assets.json lists the app image with its SHA-256',
+  )
   const binary = JSON.parse(await sh('read torq-binary.json', ['unzip', '-p', apk, 'assets/torq-binary.json'])) as {
     framework: string
     platform: string

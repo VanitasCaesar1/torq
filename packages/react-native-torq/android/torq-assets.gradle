@@ -29,7 +29,9 @@ abstract class TorqAssetIndexTask extends DefaultTask {
     if (root.isDirectory()) {
       root.eachFileRecurse(groovy.io.FileType.FILES) { file ->
         def key = root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, (char) '/')
-        files[key] = sha256Of(file)
+        // Qualified, and the helper is not private: Gradle runs a generated subclass of this task, and a closure cannot
+        // reach a private method of the class from it ("Could not find method sha256Of()").
+        files[key] = TorqAssetIndexTask.sha256Of(file)
       }
     }
     def out = outputDir.get().asFile
@@ -37,7 +39,7 @@ abstract class TorqAssetIndexTask extends DefaultTask {
     new File(out, "torq-assets.json").text = groovy.json.JsonOutput.toJson([v: 1, files: files])
   }
 
-  private static String sha256Of(File file) {
+  static String sha256Of(File file) {
     def digest = MessageDigest.getInstance("SHA-256")
     file.withInputStream { input ->
       def buffer = new byte[64 * 1024]
