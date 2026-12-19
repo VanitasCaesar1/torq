@@ -16,7 +16,7 @@ import { makeServerKey, readServerKeyPub, writeServerKeyPub } from '../keys'
 import { stringOption, type ParsedCommand } from '../args'
 import type { Context } from '../context'
 import { CliError } from '../errors'
-import { consoleConfig, consoleDomain, deviceConfig, parseDomain } from '../wrangler-config'
+import { consoleConfig, consoleDomain, deviceConfig, parseDomain, type WranglerConfigInput } from '../wrangler-config'
 import { androidManifestBlock, infoPlistBlock } from '../native-blocks'
 import { runDockerDeploy } from './deploy-docker'
 import { certifyApp, currentServerKey, printNativeConfig, slotSecret } from './keys'
@@ -53,8 +53,11 @@ export const runWrangler: WranglerRunner = async (args, { cwd, stdin }) => {
 
 export interface DeployDeps {
   run: WranglerRunner
-  /** The bundled server: both Workers, the console's `assets/` folder and the `migrations/` folder. */
-  server: { workerFile: string; consoleFile: string; assetsDir: string; migrationsDir: string }
+  /**
+   * The bundled server: both Workers, the console's `assets/` folder, the `migrations/` folder and `bun.js`, the Docker
+   * entry that `torq move` starts in this process.
+   */
+  server: { workerFile: string; consoleFile: string; assetsDir: string; migrationsDir: string; bunFile: string }
 }
 
 /** `dist/server` next to the bundled CLI, or the server package's own files when run from source. */
@@ -65,24 +68,32 @@ export function findServerFiles(): DeployDeps['server'] {
       consoleFile: './server/console.js',
       assetsDir: './server/assets',
       migrationsDir: './server/migrations',
+      bunFile: './server/bun.js',
     },
     {
       workerFile: '../../../torq-server/dist/worker.js',
       consoleFile: '../../../torq-server/dist/console.js',
       assetsDir: '../../../torq-server/assets',
       migrationsDir: '../../../torq-server/migrations',
+      bunFile: '../../../torq-server/dist/bun.js',
     },
   ].map((c) => ({
     workerFile: fileURLToPath(new URL(c.workerFile, import.meta.url)),
     consoleFile: fileURLToPath(new URL(c.consoleFile, import.meta.url)),
     assetsDir: fileURLToPath(new URL(c.assetsDir, import.meta.url)),
     migrationsDir: fileURLToPath(new URL(c.migrationsDir, import.meta.url)),
+    bunFile: fileURLToPath(new URL(c.bunFile, import.meta.url)),
   }))
   const found = candidates.find(
     (c) =>
-      existsSync(c.workerFile) && existsSync(c.consoleFile) && existsSync(c.assetsDir) && existsSync(c.migrationsDir),
+      existsSync(c.workerFile) &&
+      existsSync(c.consoleFile) &&
+      existsSync(c.assetsDir) &&
+      existsSync(c.migrationsDir) &&
+      existsSync(c.bunFile),
   )
-  if (!found) throw new CliError('the bundled server (worker.js and console.js) is missing; build torq-cli again')
+  if (!found)
+    throw new CliError('the bundled server (worker.js, console.js and bun.js) is missing; build torq-cli again')
   return found
 }
 
@@ -153,6 +164,47 @@ async function schemaOf(migrationsDir: string): Promise<number> {
   return Math.max(0, ...numbers)
 }
 
+/**
+ * Stops a Cloudflare deploy at an address a Docker server already answers for. After `torq move` the address is Docker's,
+ * and a deploy from an old checkout would attach the Custom Domain to Workers and take the name back.
+ */
+function refuseDockerTarget(server: string, health: unknown): void {
+  if ((health as { target?: unknown } | null)?.target !== 'docker') return
+  throw new CliError(
+    `the server at ${server} runs on Docker (its health says target: docker). A Cloudflare deploy would take the address ` +
+      'back from it. If the server was moved to Docker, set "target": "docker" in torq.json and run `torq deploy` for the Docker folder',
+  )
+}
+
+/**
+ * Stops a deploy on a server in moving mode (`torq move export` started it). A normal deploy writes the Workers without
+ * `TORQ_MOVING`, which would end the mode and let launches run on a database that is being copied.
+ */
+function refuseMoving(server: string, health: unknown): void {
+  if ((health as { moving?: unknown } | null)?.moving !== true) return
+  throw new CliError(
+    `the server at ${server} is in moving mode (\`torq move export\` started it), and a deploy would end it while its database is copied. ` +
+      'Run `torq move cutover` to finish the move, or `torq move abort` to end moving mode',
+  )
+}
+
+/** The same refusals for a deploy that skips the downgrade check. An address that does not answer is not refused. */
+async function refuseDockerServer(ctx: Context, server: string): Promise<void> {
+  let body: unknown
+  try {
+    const response = await ctx.fetch(`${server}/v1/health`, { signal: AbortSignal.timeout(10_000) })
+    if (!response.ok) return
+    body = await response.json()
+  } catch {
+    return
+  }
+  refuseDockerTarget(server, body)
+  refuseMoving(server, body)
+}
+
+/** The schema of the migrations folder, for the checks that compare it with a deployed server's. */
+export { schemaOf as migrationsSchema }
+
 /** What a server that predates the `schema` field in /v1/health counts as. */
 const V41_SCHEMA = 2
 
@@ -161,7 +213,13 @@ const V41_SCHEMA = 2
  * schema it was built with; if that is higher than the schema this CLI carries, deploying would run older code against
  * a database that newer code already migrated.
  */
-async function refuseDowngrade(ctx: Context, server: string, cliSchema: number): Promise<void> {
+async function refuseDowngrade(
+  ctx: Context,
+  server: string,
+  cliSchema: number,
+  /** `torq move` redeploys a server that is in moving mode on purpose. */
+  allowMoving = false,
+): Promise<void> {
   let body: unknown
   try {
     const response = await ctx.fetch(`${server}/v1/health`)
@@ -174,6 +232,8 @@ async function refuseDowngrade(ctx: Context, server: string, cliSchema: number):
         'Fix the server URL in torq.json, or run `torq deploy --force` to deploy without this check',
     )
   }
+  refuseDockerTarget(server, body)
+  if (!allowMoving) refuseMoving(server, body)
   const reported = (body as { schema?: unknown } | null)?.schema
   const deployed = typeof reported === 'number' ? reported : V41_SCHEMA
   if (deployed > cliSchema) {
@@ -262,6 +322,97 @@ async function ensureServerKey(
   }
 }
 
+/** Copies this CLI's `worker.js`, `migrations/`, `console.js` and `assets/` into the two Worker folders and writes both configs. */
+async function stageWorkerFiles(
+  deps: Pick<DeployDeps, 'server'>,
+  serverDir: string,
+  consoleDir: string,
+  input: WranglerConfigInput,
+): Promise<void> {
+  // The old folders go first, so what is deployed is this CLI's code and nothing left from an older one.
+  await rm(join(serverDir, 'migrations'), { recursive: true, force: true })
+  await cp(deps.server.workerFile, join(serverDir, 'worker.js'))
+  await cp(deps.server.migrationsDir, join(serverDir, 'migrations'), { recursive: true })
+  await Bun.write(join(serverDir, 'wrangler.jsonc'), `${JSON.stringify(deviceConfig(input), null, 2)}\n`)
+  await rm(join(consoleDir, 'assets'), { recursive: true, force: true })
+  await cp(deps.server.consoleFile, join(consoleDir, 'console.js'))
+  await cp(deps.server.assetsDir, join(consoleDir, 'assets'), { recursive: true })
+  await Bun.write(join(consoleDir, 'wrangler.jsonc'), `${JSON.stringify(consoleConfig(input), null, 2)}\n`)
+}
+
+/** `wrangler deploy` for the device Worker, then the console Worker, whose DEVICE binding needs the first to exist. */
+async function deployBothWorkers(
+  ctx: Context,
+  run: WranglerRunner,
+  serverDir: string,
+  consoleDir: string,
+  moving = false,
+): Promise<{ device: RunResult; console: RunResult }> {
+  const suffix = moving ? ' in moving mode' : ''
+  ctx.out(`Deploying the device Worker${suffix}`)
+  const device = await run(['deploy'], { cwd: serverDir })
+  if (device.code !== 0) throw failure('deploy', device)
+  ctx.out(`Deploying the console Worker${suffix}`)
+  const consoleResult = await run(['deploy'], { cwd: consoleDir })
+  if (consoleResult.code !== 0) throw failure('deploy (console)', consoleResult)
+  return { device, console: consoleResult }
+}
+
+/** `d1_databases[0].database_id` of the device Worker's `wrangler.jsonc`, which `torq deploy` wrote. */
+async function deployedDatabaseId(serverDir: string): Promise<string> {
+  const file = Bun.file(join(serverDir, 'wrangler.jsonc'))
+  if (!(await file.exists())) {
+    throw new CliError('.torq/server/wrangler.jsonc not found: the Workers were not deployed from this checkout')
+  }
+  try {
+    const parsed = JSON.parse(await file.text()) as { d1_databases?: { database_id?: unknown }[] }
+    const id = parsed.d1_databases?.[0]?.database_id
+    if (typeof id === 'string' && id !== '') return id
+  } catch {
+    // Reported below.
+  }
+  throw new CliError('.torq/server/wrangler.jsonc does not name a D1 database. Run `torq deploy` to write it again')
+}
+
+/**
+ * Deploys the two Workers again from this CLI's code, with or without moving mode (move-to-docker.md, "Redeploying the
+ * Workers"). It is the deploy step of `runDeploy` and nothing else: no migrations, secrets or certification, and the
+ * database, bucket and domain are the ones already deployed. It refuses to put older code over a newer schema.
+ */
+export async function deployWorkers(
+  ctx: Context,
+  deps: Pick<DeployDeps, 'run' | 'server'>,
+  options: {
+    moving: boolean
+    /**
+     * `abort` after the detach: the name has no Custom Domain until this deploy attaches it, so its health cannot be read
+     * (or a resolver's cache still says Docker). The move's own state is what that command acts on.
+     */
+    skipHealthChecks?: boolean
+  },
+): Promise<void> {
+  const root = findAppRoot(ctx.cwd)
+  const config = await readTorqConfig(root)
+  if (!config.server) throw new CliError('torq.json has no server yet. Run `torq deploy` first')
+  const { run } = deps
+  const serverDir = join(root, '.torq/server')
+  const consoleDir = join(root, '.torq/console')
+  if (options.skipHealthChecks !== true) {
+    await refuseDowngrade(ctx, config.server, await schemaOf(deps.server.migrationsDir), true)
+  }
+  const input = {
+    workerName: config.workerName,
+    databaseName: config.workerName,
+    databaseId: await deployedDatabaseId(serverDir),
+    bucketName: `${config.workerName}-bundles`,
+    domain: new URL(config.server).host,
+    moving: options.moving,
+  }
+  await mkdir(consoleDir, { recursive: true })
+  await stageWorkerFiles(deps, serverDir, consoleDir, input)
+  await deployBothWorkers(ctx, run, serverDir, consoleDir, options.moving)
+}
+
 /**
  * `deps` may be a function so that a Docker deploy, which needs no bundled Workers, never looks for them.
  */
@@ -286,6 +437,7 @@ export async function runDeploy(
 
   if (options.force) {
     ctx.out('Skipping the check for a newer deployed server (--force)')
+    if (config.server) await refuseDockerServer(ctx, config.server)
   } else if (config.server) {
     await refuseDowngrade(ctx, config.server, await schemaOf(deps.server.migrationsDir))
   }
@@ -332,26 +484,13 @@ export async function runDeploy(
     bucketName: bucket,
     domain,
   }
-  await rm(join(serverDir, 'migrations'), { recursive: true, force: true })
-  await cp(deps.server.workerFile, join(serverDir, 'worker.js'))
-  await cp(deps.server.migrationsDir, join(serverDir, 'migrations'), { recursive: true })
-  await Bun.write(join(serverDir, 'wrangler.jsonc'), `${JSON.stringify(deviceConfig(input), null, 2)}\n`)
-  await rm(join(consoleDir, 'assets'), { recursive: true, force: true })
-  await cp(deps.server.consoleFile, join(consoleDir, 'console.js'))
-  await cp(deps.server.assetsDir, join(consoleDir, 'assets'), { recursive: true })
-  await Bun.write(join(consoleDir, 'wrangler.jsonc'), `${JSON.stringify(consoleConfig(input), null, 2)}\n`)
+  await stageWorkerFiles(deps, serverDir, consoleDir, input)
 
   ctx.out('Applying migrations')
   const migrated = await run(['d1', 'migrations', 'apply', 'DB', '--remote'], { cwd: serverDir })
   if (migrated.code !== 0) throw failure('d1 migrations apply', migrated)
 
-  // The device Worker goes first: the console Worker's DEVICE binding needs it to exist.
-  ctx.out('Deploying the device Worker')
-  const deployed = await run(['deploy'], { cwd: serverDir })
-  if (deployed.code !== 0) throw failure('deploy', deployed)
-  ctx.out('Deploying the console Worker')
-  const consoleDeployed = await run(['deploy'], { cwd: consoleDir })
-  if (consoleDeployed.code !== 0) throw failure('deploy (console)', consoleDeployed)
+  const { device: deployed, console: consoleDeployed } = await deployBothWorkers(ctx, run, serverDir, consoleDir)
 
   let server: string
   let consoleUrl: string

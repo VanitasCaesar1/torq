@@ -3,8 +3,8 @@ import { buildExpoConfigLoader } from 'torq-rn-fingerprint/build-loader'
 
 const pkg = (await Bun.file(new URL('./package.json', import.meta.url)).json()) as { version: string }
 
-// The CLI copies both server Workers, so the server must be built first.
-for (const file of ['worker.js', 'console.js']) {
+// The CLI copies both server Workers and the Docker entry, so the server must be built first.
+for (const file of ['worker.js', 'console.js', 'bun.js']) {
   if (!(await Bun.file(`../torq-server/dist/${file}`).exists())) {
     console.error(`packages/torq-server/dist/${file} is missing. Run the torq-server build first.`)
     process.exit(1)
@@ -37,6 +37,8 @@ await cp('../torq-protocol/src/workflow.schema.json', 'dist/workflow.schema.json
 await mkdir('dist/server', { recursive: true })
 await cp('../torq-server/dist/worker.js', 'dist/server/worker.js')
 await cp('../torq-server/dist/console.js', 'dist/server/console.js')
+// `torq move` starts the Docker entry in its own process, on the database it builds.
+await cp('../torq-server/dist/bun.js', 'dist/server/bun.js')
 await cp('../torq-server/assets', 'dist/server/assets', { recursive: true })
 await cp('../torq-server/migrations', 'dist/server/migrations', { recursive: true })
 

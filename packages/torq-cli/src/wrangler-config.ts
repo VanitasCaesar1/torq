@@ -11,6 +11,8 @@ export interface WranglerConfigInput {
   bucketName: string
   /** A custom domain for the device Worker. The console Worker gets `console.<domain>`. */
   domain?: string
+  /** Moving mode (move-to-docker.md, MD5): adds the Worker variable `TORQ_MOVING=1`, which the Workers read at each request. */
+  moving?: boolean
 }
 
 export function consoleWorkerName(workerName: string): string {
@@ -59,6 +61,10 @@ export const ERRORS_IP_LIMIT = { name: 'ERRORS_IP_LIMIT', namespace_id: '1005', 
  */
 export const CHECKS_CRON = '*/15 * * * *'
 
+function movingVars(moving: boolean | undefined): object {
+  return moving === true ? { vars: { TORQ_MOVING: '1' } } : {}
+}
+
 function routes(domain: string | undefined, host: (domain: string) => string): object {
   return domain === undefined ? {} : { routes: [{ pattern: host(domain), custom_domain: true }] }
 }
@@ -82,6 +88,7 @@ export function deviceConfig(input: WranglerConfigInput): Record<string, unknown
     ],
     r2_buckets: [{ binding: 'BUNDLES', bucket_name: input.bucketName }],
     ratelimits: [FEEDBACK_INSTALL_LIMIT, FEEDBACK_IP_LIMIT, REPLIES_LIMIT, ERRORS_IP_LIMIT],
+    ...movingVars(input.moving),
     ...routes(input.domain, (domain) => domain),
   }
 }
@@ -110,6 +117,7 @@ export function consoleConfig(input: WranglerConfigInput): Record<string, unknow
       not_found_handling: 'single-page-application',
       run_worker_first: ['/v1/*'],
     },
+    ...movingVars(input.moving),
     ...routes(input.domain, consoleDomain),
   }
 }

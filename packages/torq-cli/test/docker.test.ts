@@ -7,7 +7,16 @@ import { readTorqConfig, writeTorqConfig } from '../src/config'
 import { runInit } from '../src/commands/init'
 import { runDeploy } from '../src/commands/deploy'
 import { runDockerDeploy } from '../src/commands/deploy-docker'
-import { DOCKER_DIR, caddyfile, composeYaml, envFile, parseEnvFile, parseServerUrl, setEnvValues } from '../src/docker'
+import {
+  DOCKER_DIR,
+  caddyfile,
+  composeYaml,
+  dockerCopyCommands,
+  envFile,
+  parseEnvFile,
+  parseServerUrl,
+  setEnvValues,
+} from '../src/docker'
 import { makeServerKey, readServerKeyPub, serverKeyPubOfSecret, writeServerKeyPub } from '../src/keys'
 import { makeApp, makeContext } from './helpers'
 import { makeRnApp } from './rn-helpers'
@@ -638,4 +647,59 @@ test('a Docker deploy writes .torq/admin-token with the same token it writes to 
   const file = (await Bun.file(join(root, '.torq/admin-token')).text()).trim()
   expect((await envOf(root)).get('TORQ_ADMIN_TOKEN')).toBe(file)
   expect(statSync(join(root, '.torq/admin-token')).mode & 0o777).toBe(0o600)
+})
+
+test('a console host gives Caddy a second site and the env its two lines; without one nothing changes', () => {
+  expect(caddyfile('console.torq.example.com')).toContain('{$TORQ_CONSOLE_DOMAIN} {')
+  expect(caddyfile('console.torq.example.com')).toContain(caddyfile())
+  expect(caddyfile()).not.toContain('TORQ_CONSOLE_DOMAIN')
+  expect(composeYaml()).not.toContain('TORQ_CONSOLE_DOMAIN')
+  const compose = Bun.YAML.parse(composeYaml('console.torq.example.com')) as {
+    services: { caddy: { environment: Record<string, string> | string[] } }
+  }
+  expect(JSON.stringify(compose.services.caddy.environment)).toContain('TORQ_CONSOLE_DOMAIN')
+
+  const base = {
+    version: '1',
+    domain: 'torq.example.com',
+    publicUrl: SERVER,
+    adminToken: 't',
+    authSecret: 's',
+    previous: new Map(),
+  }
+  const without = envFile(base)
+  expect(without).not.toContain('TORQ_CONSOLE')
+  const withConsole = parseEnvFile(
+    envFile({ ...base, consoleDomain: 'console.torq.example.com', consoleUrl: 'https://console.torq.example.com' }),
+  )
+  expect(withConsole.get('TORQ_CONSOLE_DOMAIN')).toBe('console.torq.example.com')
+  expect(withConsole.get('TORQ_CONSOLE_URL')).toBe('https://console.torq.example.com')
+  // The two names are managed: a caller that passes them gets one line each, and an old copy is never "added by hand".
+  const again = envFile({
+    ...base,
+    consoleDomain: 'console.torq.example.com',
+    consoleUrl: 'https://console.torq.example.com',
+    previous: withConsole,
+  })
+  expect(again.match(/TORQ_CONSOLE_DOMAIN=/g)).toHaveLength(1)
+  expect(again).not.toContain('Added by hand')
+})
+
+test('dockerCopyCommands copies from the folder it is given', () => {
+  expect(dockerCopyCommands('.torq/move/docker')[0]).toContain('.torq/move/docker/.env')
+  expect(dockerCopyCommands()[0]).toContain(`${DOCKER_DIR}/.env`)
+})
+
+test("a Docker deploy keeps a console host that differs from the server's", async () => {
+  const { root, ctx } = await dockerApp()
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  const path = join(root, DOCKER_DIR, '.env')
+  const text = await Bun.file(path).text()
+  await Bun.write(
+    path,
+    `${text}\nTORQ_CONSOLE_DOMAIN=console.torq.example.com\nTORQ_CONSOLE_URL=https://console.torq.example.com\n`,
+  )
+  await runDockerDeploy(ctx, {}, '0.1.0')
+  expect(await Bun.file(join(root, DOCKER_DIR, 'Caddyfile')).text()).toContain('{$TORQ_CONSOLE_DOMAIN}')
+  expect((await readTorqConfig(root)).console).toBe('https://console.torq.example.com')
 })

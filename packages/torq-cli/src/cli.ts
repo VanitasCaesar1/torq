@@ -20,6 +20,7 @@ import {
 } from './commands/deploy'
 import { initOptions, runInit } from './commands/init'
 import { runLogin, runLogout } from './commands/login'
+import { realMoveDeps, runMove, type MoveDeps } from './commands/move'
 import { runNotify } from './commands/notify'
 import { runPin } from './commands/pin'
 import { runInsights } from './commands/insights'
@@ -42,6 +43,8 @@ export interface CliDeps {
   /** The steps of a React Native publish: the fingerprint, Metro and hermesc. */
   rnBuild: RnBuildDeps
   deploy: () => DeployDeps
+  /** What `torq move` needs: wrangler, the bundled server, the R2 bucket, the in-process server and DNS lookups. */
+  move: () => MoveDeps
   open: (url: string) => Promise<void>
   /** Runs wrangler, for the commands that change a Worker's secrets. */
   wrangler: WranglerRunner
@@ -53,6 +56,7 @@ export const realCliDeps: CliDeps = {
   build: realBuildDeps,
   rnBuild: realRnBuildDeps,
   deploy: () => ({ run: runWrangler, server: findServerFiles() }),
+  move: realMoveDeps,
   open: openInBrowser,
   wrangler: runWrangler,
   numbers: realNumberDeps,
@@ -96,6 +100,9 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         break
       case 'keys':
         await runKeys(ctx, parsed, { wrangler: deps.wrangler })
+        break
+      case 'move':
+        await runMove(ctx, parsed, deps.move())
         break
       case 'publish':
       case 'doctor':

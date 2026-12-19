@@ -46,3 +46,21 @@ test('a 4xx ends it, unless retryOn accepts it', async () => {
   ).rejects.toThrow()
   expect(calls).toBe(3)
 })
+
+test('a server in moving mode is tried once: its 503 lasts until cut-over', async () => {
+  let calls = 0
+  const moving = async () => {
+    calls++
+    throw new HttpError(
+      503,
+      'moving',
+      'server answered 503 (moving: This server is moving to Docker; try again after cut-over)',
+      'This server is moving to Docker; try again after cut-over',
+    )
+  }
+  await expect(retryUpload(moving)).rejects.toThrow('moving to Docker')
+  expect(calls).toBe(1)
+  calls = 0
+  await expect(retryUpload(moving, { retryOn: () => true })).rejects.toThrow('moving to Docker')
+  expect(calls).toBe(1)
+})

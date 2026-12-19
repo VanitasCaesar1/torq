@@ -17,8 +17,8 @@ export const DOCKER_DIR = '.torq/docker'
  * copy the folder into an existing `torq/` as `torq/docker/`, so the server would keep its old `.env`. The files are named
  * one by one because `.env` is a dotfile that a glob misses; `scp` and `ssh` are all it needs.
  */
-export function dockerCopyCommands(): string[] {
-  const files = ['compose.yaml', 'Caddyfile', '.env'].map((name) => `${DOCKER_DIR}/${name}`)
+export function dockerCopyCommands(dir: string = DOCKER_DIR): string[] {
+  const files = ['compose.yaml', 'Caddyfile', '.env'].map((name) => `${dir}/${name}`)
   return [
     `ssh user@host 'mkdir -p torq' && scp ${files.join(' ')} user@host:torq/`,
     "ssh user@host 'cd torq && docker compose up -d'",
@@ -45,21 +45,30 @@ export function parseServerUrl(text: string): { origin: string; domain: string }
   return { origin: url.origin, domain: url.hostname }
 }
 
-/** The Caddyfile. Caddy gets the domain from `TORQ_DOMAIN`, the one value compose passes it from `.env`. */
-export function caddyfile(): string {
-  return `{$TORQ_DOMAIN} {
+/** One Caddy site: the body every site of this server has. */
+const site = (address: string): string => `${address} {
   encode zstd gzip
   reverse_proxy torq:8787
   header Strict-Transport-Security "max-age=31536000"
 }
 `
+
+/**
+ * The Caddyfile. Caddy gets the domain from `TORQ_DOMAIN`, the one value compose passes it from `.env`. A moved server
+ * also serves its old console host (move-to-docker.md, MD7): with `consoleHost` there is a second site, whose name is
+ * `TORQ_CONSOLE_DOMAIN`. Without one the output is the single site.
+ */
+export function caddyfile(consoleHost?: string): string {
+  return site('{$TORQ_DOMAIN}') + (consoleHost === undefined ? '' : `\n${site('{$TORQ_CONSOLE_DOMAIN}')}`)
 }
 
 /**
- * The compose file. `torq` publishes no port, so Caddy is the only one that can reach it. Caddy gets only the domain,
- * not the whole `.env` with the admin token and the auth secret: compose reads `.env` to fill in `${TORQ_DOMAIN}`.
+ * The compose file. `torq` publishes no port, so Caddy is the only one that can reach it. Caddy gets only the domains,
+ * not the whole `.env` with the admin token and the auth secret: compose reads `.env` to fill in `${TORQ_DOMAIN}` and,
+ * for a moved server, `${TORQ_CONSOLE_DOMAIN}`.
  */
-export function composeYaml(): string {
+export function composeYaml(consoleHost?: string): string {
+  const consoleDomain = consoleHost === undefined ? '' : `, TORQ_CONSOLE_DOMAIN: "\${TORQ_CONSOLE_DOMAIN}"`
   return `services:
   torq:
     image: ${DOCKER_IMAGE}:\${TORQ_VERSION}
@@ -69,7 +78,7 @@ export function composeYaml(): string {
   caddy:
     image: caddy:2
     ports: ["80:80", "443:443"]
-    environment: { TORQ_DOMAIN: "\${TORQ_DOMAIN}" }
+    environment: { TORQ_DOMAIN: "\${TORQ_DOMAIN}"${consoleDomain} }
     volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
     restart: unless-stopped
 volumes: { torq-data: {}, caddy-data: {} }
@@ -81,6 +90,8 @@ const MANAGED = [
   'TORQ_VERSION',
   'TORQ_DOMAIN',
   'TORQ_PUBLIC_URL',
+  'TORQ_CONSOLE_DOMAIN',
+  'TORQ_CONSOLE_URL',
   'TORQ_ADMIN_TOKEN',
   'TORQ_AUTH_SECRET',
   'TORQ_SECRETS_KEY',
@@ -105,6 +116,12 @@ export interface EnvInput {
   version: string
   domain: string
   publicUrl: string
+  /**
+   * A moved server's old console host and its origin (move-to-docker.md, MD7). Both are set or neither is; with neither
+   * the two lines are left out of the file.
+   */
+  consoleDomain?: string
+  consoleUrl?: string
   adminToken: string
   /** Kept from the last deploy: replacing it would end every member's session. */
   authSecret: string
@@ -130,6 +147,8 @@ export function envFile(input: EnvInput): string {
     TORQ_VERSION: input.version,
     TORQ_DOMAIN: input.domain,
     TORQ_PUBLIC_URL: input.publicUrl,
+    TORQ_CONSOLE_DOMAIN: input.consoleDomain ?? '',
+    TORQ_CONSOLE_URL: input.consoleUrl ?? '',
     TORQ_ADMIN_TOKEN: input.adminToken,
     TORQ_AUTH_SECRET: input.authSecret,
     TORQ_SECRETS_KEY: input.secretsKey ?? '',
@@ -140,7 +159,9 @@ export function envFile(input: EnvInput): string {
     RESEND_API_KEY: input.previous.get('RESEND_API_KEY') ?? '',
   }
   const lines = ['# Written by `torq deploy`. It holds secrets, so keep it private.']
-  for (const key of MANAGED) lines.push(`${key}=${managed[key]}`)
+  // The console lines belong to a moved server only, so a file without them is as it always was.
+  const moved = (key: string) => key === 'TORQ_CONSOLE_DOMAIN' || key === 'TORQ_CONSOLE_URL'
+  for (const key of MANAGED) if (!moved(key) || managed[key] !== '') lines.push(`${key}=${managed[key]}`)
   const kept = [...input.previous].filter(([key]) => !(MANAGED as readonly string[]).includes(key))
   if (kept.length > 0) lines.push('', '# Added by hand')
   for (const [key, value] of kept) lines.push(`${key}=${value}`)
