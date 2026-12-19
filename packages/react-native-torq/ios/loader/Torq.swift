@@ -63,17 +63,20 @@ public enum Torq {
       loadStarted = true
       reloadPosted = false
       loadFailureSeen = false
-      let counted = TorqLaunchRule.counts(scenesConnected: ui.scenes, applicationState: ui.state)
+      let counted = TorqLaunchRule.counts(foregroundScenes: ui.foregroundScenes, applicationState: ui.state)
       let relative = store.beginLaunch(counted: counted)
       answer = relative.map { store.fileURL(forRelative: $0) }
       say(
-        "counted=\(counted) scenes=\(ui.scenes) sceneConnecting=\(ui.sceneConnecting) applicationState=\(ui.state)")
+        "counted=\(counted) scenes=\(ui.scenes) foregroundScenes=\(ui.foregroundScenes) "
+          + "sceneConnecting=\(ui.sceneConnecting) applicationState=\(ui.state)")
       return answer
     }
   }
 
   private struct UIState {
     var scenes: Int
+    /// Connected scenes that are `foregroundInactive` or `foregroundActive`: the ones putting up UI (R9).
+    var foregroundScenes: Int
     var sceneConnecting: Bool
     var state: String
   }
@@ -88,8 +91,12 @@ public enum Torq {
     case .background: state = "background"
     @unknown default: state = "inactive"
     }
+    let foreground = scenes.filter {
+      $0.activationState == .foregroundInactive || $0.activationState == .foregroundActive
+    }
     return UIState(
-      scenes: scenes.count, sceneConnecting: scenes.contains { $0.activationState == .unattached }, state: state)
+      scenes: scenes.count, foregroundScenes: foreground.count,
+      sceneConnecting: scenes.contains { $0.activationState == .unattached }, state: state)
   }
 
   // MARK: Set-up
@@ -148,7 +155,12 @@ public enum Torq {
       onStore { loadFailureSeen = true }
     }
     center.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: nil) { _ in
-      sceneWillEnterForeground()
+      sceneCameForward(at: "willEnterForeground")
+    }
+    // An app that starts React Native from its own `sceneWillEnterForeground` sets Torq up after that notification
+    // went out, so activation counts the load too. Counting a counted load does nothing.
+    center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: nil) { _ in
+      sceneCameForward(at: "didActivate")
     }
   }
 
@@ -193,11 +205,11 @@ public enum Torq {
 
   // MARK: Counting and `onCounted`
 
-  /// A scene is about to come to the foreground: an uncounted load becomes counted.
-  private static func sceneWillEnterForeground() {
+  /// A scene is coming to the foreground or became active: an uncounted load becomes counted.
+  private static func sceneCameForward(at moment: String) {
     let notify: (() -> Void)? = onStore {
       guard let store, store.countLaunch() else { return nil }
-      say("counted=true at willEnterForeground")
+      say("counted=true at \(moment)")
       return countedCallback
     }
     notify?()
