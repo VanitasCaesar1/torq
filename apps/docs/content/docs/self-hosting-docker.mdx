@@ -116,6 +116,12 @@ docker compose cp torq:/data/backups/manual-$(date +%F).db .
 
 To restore, stop the `torq` service, put the copy at `/data/torq.db` in the volume, delete `torq.db-wal` and `torq.db-shm` next to it, and start the service.
 
+A backup holds the server as it was when the copy was made, so a restore takes back everything done since then. Before devices next launch:
+
+- Run `torq keys certify` in each app's checkout. A device remembers the newest server statement it verified, and it refuses every answer signed under an older one, so after a restore to a copy older than your last `certify`, those devices take no updates, no rollbacks and no stop until you certify again. The new statement's number is the current time, so it is always above the old ones. Builds you shipped after that `certify` are refused in the same way until you run it.
+- Run `torq releases` and raise each rollout back to where it was with `torq rollout <release> --percent <n>`. The copy holds the percentages it had, and a device that was in the higher rollout and is not in the lower one goes back to the release before it.
+- Publish again any release you made after the copy. It is not in the database, so devices running it are moved to an older release or the embedded bundle.
+
 ## Upgrade
 
 Change `TORQ_VERSION` in the host's `.env`, or update `torq-cli`, run `torq deploy` and copy the folder again, then:

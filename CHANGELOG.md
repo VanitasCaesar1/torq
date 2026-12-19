@@ -26,6 +26,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 - Server: a run sends its alerts before reminders and reports, so a queue of feedback reports can no longer delay an alert past the 20 messages a run sends (#243)
 - Server: a title that a device or an end user wrote can no longer make a link in a Slack or email notification, or a bare domain in a Discord one; a zero-width space breaks `://` and the dots of host-like words, and Torq's own links are unchanged (#244)
 - Server: a launch no longer writes `stats` rows for any day or any reason a stranger invents. Events dated more than 90 days back or more than one day ahead are dropped and counted in `eventsDropped`, and a failure reason no device sends is counted as `other`. Events for the embedded bundle are still accepted for any app id (#245)
+- Docs: restoring a Docker backup now says to run `torq keys certify` for each app, raise rollouts back and publish again releases made after the copy. Without the `certify`, a restore older than the last one left every device that verified the newer statement refusing all answers (#267)
 
 ### Changed
 
