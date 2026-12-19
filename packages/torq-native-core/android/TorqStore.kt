@@ -111,7 +111,11 @@ private class CurrentBundle(val id: String, val frameworkId: String, var confirm
     JSONObject().put("id", id).put("frameworkId", frameworkId).put("confirmed", confirmed).put("attempts", attempts)
 }
 
-/** An update whose download failed its hash check. JavaScript sends its id as failed for 24 hours. */
+/**
+ * A release the device refused, a transfer whose hash did not match, or a file the server lacked. `rejected` holds
+ * refusals, hash mismatches and missing files, and JavaScript sends their ids as failed for 24 hours. A release that ran
+ * and failed is in `failed` instead.
+ */
 private class RejectedUpdate(val id: String, val at: Long) {
   fun toJson() = JSONObject().put("id", id).put("at", at)
 }
@@ -568,8 +572,7 @@ class TorqStore(internal val env: TorqEnvironment) {
   fun rejectUpdate(manifest: String, reason: String) {
     val id = manifestId(manifest) ?: return
     if (id == state.current?.id) return
-    markFailed(id, reason)
-    save()
+    fail(manifest, reason)
   }
 
   fun reportEvent(json: String) {
@@ -1173,18 +1176,24 @@ class TorqStore(internal val env: TorqEnvironment) {
 
   /**
    * Puts [id] in `rejected` at the current time, replacing an older entry of the same id and dropping the oldest past
-   * 10, and withdraws it if it was staged.
+   * 10. It leaves `pending` and `current` alone: a refusal is not a run outcome.
    */
   private fun addRejected(id: String) {
     state.rejected.removeAll { it.id == id }
     state.rejected.add(RejectedUpdate(id, env.nowMs()))
     while (state.rejected.size > MAX_REJECTED) state.rejected.removeAt(0)
-    if (state.pending?.id == id) state.pending = null
   }
 
+  /**
+   * The refusal path. The id goes into `rejected` (not for `failed_before`, whose id is already in `failed`), and a
+   * `failed` event is queued unless one with the same reason is already queued today, whatever the id: the id comes
+   * from the server. It never touches `failed`, `pending` or `current`.
+   */
   internal fun fail(manifest: String, reason: String): String {
-    manifestId(manifest)?.let {
-      markFailed(it, reason)
+    manifestId(manifest)?.let { id ->
+      if (reason != "failed_before") addRejected(id)
+      val day = env.today()
+      if (state.events.none { it.type == "failed" && it.reason == reason && it.day == day }) queueEvent("failed", id, reason)
       save()
     }
     return reason

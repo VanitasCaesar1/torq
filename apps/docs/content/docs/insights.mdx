@@ -179,7 +179,7 @@ A launch counts as healthy when the root component has committed and no uncaught
 | `incompatible` | The update needs a framework id, native class, image or font the binary does not have. |
 | `hook_miss` | Torq's Android hook ran at the wrong moment, so the running bundle was not the one Torq loaded. |
 | `hash` | The downloaded bytes did not match the manifest, almost always a bad transfer. This covers the bundle and every file the release ships (an image or a font), each tried twice. The device skips the release for 24 hours, then can try again. |
-| `signature`, `bytecode`, `invalid`, `failed_before` | The update did not pass native verification. These are permanent for that device. |
+| `signature`, `bytecode`, `invalid`, `failed_before` | The update did not pass native verification. The device skips that release for 24 hours and then checks it again; `failed_before` means it ran here and failed, which is permanent. |
 
 The server counts any other reason as `other`, and drops an event whose day is more than 90 days old or more than one day ahead of its own date.
 

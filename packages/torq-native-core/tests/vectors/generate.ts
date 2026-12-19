@@ -440,11 +440,11 @@ const operations: Case[] = [
     state({ current: cur(1, true), pending: ref(2) }),
     [{ op: "stageUpdate", manifest: JSON.stringify({ id: id(1) }), signature: "", bundleBase64: "", frameworkId: FW, returns: "" }],
     { state: state({ current: cur(1, true) }), loaded: null, launchRan: false, missingFiles: [id(1)] }),
-  withState("rejectUpdate on the pending id fails it and clears pending",
+  withState("rejectUpdate on the pending id rejects it: failed and pending stay as they were",
     state({ current: cur(1, true), pending: ref(2) }),
     [{ op: "rejectUpdate", manifest: JSON.stringify({ id: id(2), frameworkId: FW2 }), reason: "incompatible" }],
     {
-      state: state({ current: cur(1, true), failed: [id(2)], events: [event(1, "failed", id(2), "incompatible")] }),
+      state: state({ current: cur(1, true), pending: ref(2), rejected: [rej(2)], events: [event(1, "failed", id(2), "incompatible")] }),
       loaded: null, launchRan: false,
     }),
   withState("rejectUpdate on the current id does nothing",
@@ -604,7 +604,6 @@ async function rejectedHash(name: string, o: StageOptions, before: Json = state(
   const step = await stageStep(o, "hash");
   const expected = state({
     ...before,
-    pending: before.pending?.id === id(n) ? null : before.pending,
     rejected: [...before.rejected.filter((r: Json) => r.id !== id(n)), rej(n, extra.nowMs ?? NOW)].slice(-10),
     events: [...before.events, event(before.events.length + 1, "failed", id(n), "hash")],
   });
@@ -614,11 +613,13 @@ async function rejectedHash(name: string, o: StageOptions, before: Json = state(
 async function failing(name: string, o: StageOptions, reason: string, before: Json = state(), recordsFailure = true): Promise<Case> {
   const n = o.n ?? 50;
   const step = await stageStep(o, reason);
+  // A refusal goes into rejected (not for failed_before, whose id is already in failed) and queues one event a reason a day.
+  const queued = before.events.some((e: Json) => e.type === "failed" && e.reason === reason && e.day === TODAY);
   const expected = recordsFailure
     ? state({
         ...before,
-        failed: [...before.failed.filter((x: string) => x !== id(n)), id(n)],
-        events: [...before.events, event(before.events.length + 1, "failed", id(n), reason)],
+        rejected: reason === "failed_before" ? before.rejected : [...before.rejected.filter((r: Json) => r.id !== id(n)), rej(n)].slice(-10),
+        events: queued ? before.events : [...before.events, event(before.events.length + 1, "failed", id(n), reason)],
       })
     : before;
   return withState(name, before, [step], { state: expected, loaded: null, launchRan: false, missingFiles: [id(n)] });
@@ -654,7 +655,7 @@ const stageUpdate: Case[] = [
   // A hash mismatch is a bad transfer, not a bad release: it goes into rejected (not failed) and is retried after 24 h.
   await rejectedHash("bundle size differs: rejected, not failed", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }),
   await rejectedHash("bundle content differs: rejected, not failed", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: flipped.length } }, bundle: flipped }),
-  await rejectedHash("hash mismatch clears pending when pending holds that id", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }, state({ pending: ref(50) })),
+  await rejectedHash("hash mismatch leaves pending alone when pending holds that id", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }, state({ pending: ref(50) })),
   await rejectedHash("hash mismatch leaves a different pending update alone", { manifest: { bundle: { sha256: await sha256Hex(badBundle), size: 113 } } }, state({ pending: ref(7) })),
   await rejectedHash(
     "hash mismatch on an id already rejected replaces its entry",
@@ -678,7 +679,7 @@ const stageUpdate: Case[] = [
   withState("a nitro-ui environment refuses a react-native manifest (incompatible)", state(),
     [await stageStep({ manifest: { framework: "react-native" } }, "incompatible")],
     {
-      state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "incompatible")] }),
+      state: state({ rejected: [rej(50)], events: [event(1, "failed", id(50), "incompatible")] }),
       loaded: null, launchRan: false, missingFiles: [id(50)],
     }),
   withState("a react-native environment stages a react-native manifest", state(),
@@ -690,16 +691,62 @@ const stageUpdate: Case[] = [
   withState("a react-native environment refuses a manifest with no framework (incompatible)", state(),
     [await stageStep({}, "incompatible")],
     {
-      state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "incompatible")] }),
+      state: state({ rejected: [rej(50)], events: [event(1, "failed", id(50), "incompatible")] }),
       loaded: null, launchRan: false, missingFiles: [id(50)],
     }, { framework: "react-native" }),
   withState("a react-native environment still checks the signature", state(),
     [await stageStep({ manifest: { framework: "react-native" }, signer: otherKey.privatePem }, "signature")],
     {
-      state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "signature")] }),
+      state: state({ rejected: [rej(50)], events: [event(1, "failed", id(50), "signature")] }),
       loaded: null, launchRan: false, missingFiles: [id(50)],
     }, { framework: "react-native" }),
 ];
+
+// Refusals never reach `failed`. A hostile server's unsigned ids fill neither the failed list nor the event queue, and
+// a refusal never withdraws a staged update.
+const unsigned = (n: number) => ({ signer: otherKey.privatePem, n });
+const refusals = async (from: number, count: number) => {
+  const steps: Json[] = [];
+  for (let i = 0; i < count; i++) steps.push(await stageStep(unsigned(from + i), "signature"));
+  return steps;
+};
+const lastRejected = (from: number, count: number) => Array.from({ length: Math.min(count, 10) }, (_, i) => rej(from + count - Math.min(count, 10) + i));
+stageUpdate.push(
+  withState("51 unsigned refusals with distinct ids leave failed unchanged and queue one event",
+    state({ failed: oldFailed }), await refusals(300, 51),
+    {
+      state: state({ failed: oldFailed, rejected: lastRejected(300, 51), events: [event(1, "failed", id(300), "signature")] }),
+      loaded: null, launchRan: false, missingFiles: [id(300)],
+    }),
+  withState("201 unsigned refusals with distinct ids leave an earlier run-failure event queued",
+    state({ failed: [id(2)], events: [event(99, "failed", id(2), "not_marked")] }), await refusals(300, 201),
+    {
+      state: state({
+        failed: [id(2)], rejected: lastRejected(300, 201),
+        events: [event(99, "failed", id(2), "not_marked"), event(1, "failed", id(300), "signature")],
+      }),
+      loaded: null, launchRan: false, missingFiles: [id(300)],
+    }),
+  await failing("a refusal that names the pending id leaves pending in place",
+    { signer: otherKey.privatePem }, "signature", state({ current: cur(1, true), pending: ref(50) })),
+  withState("a refusal queues one event a reason a day, and another the next day",
+    state({ events: [event(99, "failed", id(7), "signature", "2026-12-02")] }),
+    [await stageStep(unsigned(60), "signature"), await stageStep(unsigned(61), "signature"), await stageStep({ n: 62, frameworkId: FW2 }, "incompatible")],
+    {
+      state: state({
+        rejected: [rej(60), rej(61), rej(62)],
+        events: [event(99, "failed", id(7), "signature", "2026-12-02"), event(1, "failed", id(60), "signature"), event(2, "failed", id(62), "incompatible")],
+      }),
+      loaded: null, launchRan: false, missingFiles: [id(60)],
+    }),
+  withState("a run failure enters failed and the same release is then refused failed_before",
+    state({ current: cur(2, false, 1) }),
+    [{ ...begin, returns: null }, await stageStep({ n: 2 }, "failed_before")],
+    {
+      state: state({ failed: [id(2)], events: [event(1, "failed", id(2), "not_marked"), event(2, "failed", id(2), "failed_before")] }),
+      loaded: null, launchRan: true,
+    }),
+);
 
 // Update assets: stageUpdate's presence check, `fetchAssets` and the placement record (update-assets.md, section 4).
 const enc = new TextEncoder();
@@ -742,7 +789,8 @@ const fetchStep = (offer: Json, returns: string): Json => ({
   returns,
 });
 const stagedState = (extra: Json = {}) => state({ binaryFrameworkId: FW, pending: ref(50), events: [event(1, "downloaded", id(50))], ...extra });
-const failedState = (reason: string, extra: Json = {}) => state({ failed: [id(50)], events: [event(1, "failed", id(50), reason)], ...extra });
+// A refused offer: its id is in rejected, never in failed, and one refusal event is queued.
+const refusedState = (reason: string, extra: Json = {}) => state({ rejected: [rej(50)], events: [event(1, "failed", id(50), reason)], ...extra });
 
 const none = { loaded: null, launchRan: false };
 const withAssets = (name: string, before: Json | null, steps: Json[], expected: Case["expected"], extra: Partial<Case> = {}): Case =>
@@ -777,14 +825,14 @@ const assetFetch: Case[] = [
     "one entry the binary does not hold is incompatible, and the list stays stored",
     state(),
     [fetchStep(abOffer, "incompatible")],
-    { state: failedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(listAB)}.json`], missingFiles: [id(50)] },
+    { state: refusedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(listAB)}.json`], missingFiles: [id(50)] },
     { binaryHeld: { [KEY_A]: aBinary.sha256 }, server: abServer },
   ),
   withAssets(
     "a key the binary holds with other content is not held: a changed image keeps its path",
     state(),
     [fetchStep(await offerOf(listBytes({ v: 1, files: [aBinary, cBinary] })), "incompatible")],
-    { state: failedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(changedImageList)}.json`] },
+    { state: refusedState("incompatible"), ...none, assetFiles: [`${sha256OfSync(changedImageList)}.json`] },
     { binaryHeld: heldAB, server: { [listPath(changedImageList)]: body(changedImageList) } },
   ),
   withAssets(
@@ -830,7 +878,7 @@ const assetFetch: Case[] = [
     "a list with a bad key is invalid",
     state(),
     [fetchStep(await offerOf(badKeyList), "invalid")],
-    { state: failedState("invalid"), ...none, assetFiles: [`${sha256OfSync(badKeyList)}.json`], missingFiles: [id(50)] },
+    { state: refusedState("invalid"), ...none, assetFiles: [`${sha256OfSync(badKeyList)}.json`], missingFiles: [id(50)] },
     { server: { [listPath(badKeyList)]: body(badKeyList) } },
   ),
   withAssets(
@@ -891,14 +939,14 @@ const assetFetch: Case[] = [
     "a manifest signed by another key is refused before any request",
     state(),
     [fetchStep(await offerOf(listAB, { signer: otherKey.privatePem }), "signature")],
-    { state: failedState("signature"), ...none, assetFiles: [], requests: [] },
+    { state: refusedState("signature"), ...none, assetFiles: [], requests: [] },
     { binaryHeld: heldAB, server: abServer },
   ),
   withAssets(
     "a manifest for another app is incompatible before any request",
     state(),
     [fetchStep(await offerOf(listAB, { manifest: { appId: "other" } }), "incompatible")],
-    { state: failedState("incompatible"), ...none, assetFiles: [], requests: [] },
+    { state: refusedState("incompatible"), ...none, assetFiles: [], requests: [] },
     { binaryHeld: heldAB, server: abServer },
   ),
   withAssets(
@@ -939,14 +987,14 @@ const stageWithAssets: Case[] = [
     "stageUpdate with no download and the list missing is incompatible and writes nothing",
     state(),
     [await stage(listAB, "incompatible")],
-    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [] },
+    { state: refusedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [] },
     { binaryHeld: heldAB },
   ),
   withAssets(
     "stageUpdate with no download, the list stored and a shipped file missing is incompatible",
     state(),
     [await stage(listAbUpdate, "incompatible")],
-    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [`${sha256OfSync(listAbUpdate)}.json`] },
+    { state: refusedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [`${sha256OfSync(listAbUpdate)}.json`] },
     { binaryHeld: { [KEY_A]: aBinary.sha256 }, assetFiles: stored(listAbUpdate) },
   ),
   withAssets(
@@ -964,7 +1012,7 @@ const stageWithAssets: Case[] = [
     "stageUpdate with a stored list that does not match its name is incompatible",
     state(),
     [await stage(listAB, "incompatible")],
-    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`] },
+    { state: refusedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [`${sha256OfSync(listAB)}.json`] },
     { binaryHeld: heldAB, assetFiles: { [`${sha256OfSync(listAB)}.json`]: b64(wrongListBytes) } },
   ),
   withAssets(
@@ -1157,7 +1205,7 @@ const assetDownloads: Case[] = [
     state(),
     [fetchStep(await offerOf(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] })), "incompatible")],
     {
-      state: failedState("incompatible"), ...none,
+      state: refusedState("incompatible"), ...none,
       assetFiles: [listFile(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] }))],
       requests: [listPath(listBytes({ v: 1, files: [aBinary, bBinary, shipped(KEY_C, fileBytes("c"))] }))],
     },
@@ -1280,7 +1328,7 @@ const stageFonts: Case[] = [
     state(),
     [{ ...fontNoEntryOffer, returns: "incompatible" }],
     {
-      state: failedState("incompatible"), ...none, missingFiles: [id(50)],
+      state: refusedState("incompatible"), ...none, missingFiles: [id(50)],
       assetFiles: [listFile(fontNoEntryList), nameOf(shipped("fonts/other_font.otf", fontBytes))].sort(),
     },
     { assetFiles: { ...stored(fontNoEntryList), [nameOf(shipped("fonts/other_font.otf", fontBytes))]: b64(fontBytes) }, ...nitro },
@@ -1289,7 +1337,7 @@ const stageFonts: Case[] = [
     "a font name with no list at all is incompatible",
     state(),
     [{ ...(await offerOf(null, { manifest: nitroFonts(["nitro_font_shipped"]) })), returns: "incompatible" }],
-    { state: failedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [] },
+    { state: refusedState("incompatible"), ...none, missingFiles: [id(50)], assetFiles: [] },
     nitro,
   ),
   withAssets(
@@ -1401,14 +1449,14 @@ const downloadCases: Case[] = [
     "a refused signature makes no request",
     null,
     [downloadStep(await stageStep({ signer: otherKey.privatePem }, ""), goodBundle, "signature")],
-    { state: failedState("signature"), missingFiles: [id(50)], updatesDir: [], requests: [] },
+    { state: refusedState("signature"), missingFiles: [id(50)], updatesDir: [], requests: [] },
     { server: { [goodGet]: body(goodBundle) } },
   ),
   downloadPlain(
     "an offer for another app makes no request",
     null,
     [downloadStep(await stageStep({ manifest: { appId: "other" } }, ""), goodBundle, "incompatible")],
-    { state: failedState("incompatible"), missingFiles: [id(50)], updatesDir: [], requests: [] },
+    { state: refusedState("incompatible"), missingFiles: [id(50)], updatesDir: [], requests: [] },
     { server: { [goodGet]: body(goodBundle) } },
   ),
   downloadPlain(
@@ -1428,14 +1476,14 @@ const downloadCases: Case[] = [
     "an id in failed is failed_before, with no request",
     state({ failed: [id(50)] }),
     [downloadStep(goodOffer, goodBundle, "failed_before")],
-    { state: failedState("failed_before"), missingFiles: [id(50)], updatesDir: [], requests: [] },
+    { state: state({ failed: [id(50)], events: [event(1, "failed", id(50), "failed_before")] }), missingFiles: [id(50)], updatesDir: [], requests: [] },
     { server: { [goodGet]: body(goodBundle) } },
   ),
   downloadPlain(
-    "a bundle with another bytecode version is bytecode, failed, and the file is deleted",
+    "a bundle with another bytecode version is bytecode, rejected, and the file is deleted",
     null,
     [downloadStep(await stageStep({ bundle: bundleBytes(97) }, ""), bundleBytes(97), "bytecode")],
-    { state: failedState("bytecode"), missingFiles: [id(50)], updatesDir: [], requests: [getOf(bundleBytes(97))] },
+    { state: refusedState("bytecode"), missingFiles: [id(50)], updatesDir: [], requests: [getOf(bundleBytes(97))] },
     { server: { [getOf(bundleBytes(97))]: body(bundleBytes(97)) } },
   ),
   withAssets(

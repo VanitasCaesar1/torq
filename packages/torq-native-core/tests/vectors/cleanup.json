@@ -7,7 +7,7 @@
       "platform": "ios",
       "binaryVersion": "1.0.0",
       "publicKeys": [
-        "999e1aa3:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+k1Z2rTBQKn53VOZvktS1+hcPwXT4khdPq/G554nFzXwS1drvJ1ns/xynBEtiux31D1i3q7t+WbnGXIFXwERrw=="
+        "1bea259c:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZftc+VU/r5XS2B2b/31vDNQTpf8S9MIukKmISp7bTLXMRpTGN1r4BbTAUhy8MBSMfskGRnwUXr1BwTffeJik8Q=="
       ]
     },
     "binaryKey": "1.0.0/1/100",
@@ -466,15 +466,15 @@
         },
         {
           "op": "fetchAssets",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"999e1aa3\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "QDtN8I1Cybn-fz675Wx8FwpU-74n_xu-e4hMaTUk7gst1dVAAlBpkkfkJ5K3UgNjEuXH19qlTHKDAhgzwiGUVw",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"1bea259c\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "QGCQe3AwVVMq_AJYp9Vpra6owcbJOCRIrVdmmKQRDh7avItbpVJWmFUNNiJ_lpdtWENMHo3NmqV8PYemyWd7lQ",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
         },
         {
           "op": "stageUpdate",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"999e1aa3\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "QDtN8I1Cybn-fz675Wx8FwpU-74n_xu-e4hMaTUk7gst1dVAAlBpkkfkJ5K3UgNjEuXH19qlTHKDAhgzwiGUVw",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"1bea259c\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "QGCQe3AwVVMq_AJYp9Vpra6owcbJOCRIrVdmmKQRDh7avItbpVJWmFUNNiJ_lpdtWENMHo3NmqV8PYemyWd7lQ",
           "bundleBase64": "xh+8A8EDGR9gAAAAVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCQ==",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
@@ -679,8 +679,8 @@
         },
         {
           "op": "fetchAssets",
-          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"999e1aa3\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
-          "signature": "QDtN8I1Cybn-fz675Wx8FwpU-74n_xu-e4hMaTUk7gst1dVAAlBpkkfkJ5K3UgNjEuXH19qlTHKDAhgzwiGUVw",
+          "manifest": "{\"appId\":\"my-app\",\"assets\":{\"sha256\":\"8d483a70b330ec0344b4c709e1bf788a24f1187482e446e477823a1fb2c56566\",\"size\":404},\"bundle\":{\"sha256\":\"095e2856dca76a90ba8512ed110ef6895e617986f9eafea2ce0e6a2417c7e43e\",\"size\":112},\"channel\":\"production\",\"createdAt\":\"2026-12-03T10:00:00.000Z\",\"framework\":\"react-native\",\"frameworkId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"0193a5c0-0000-7000-8000-000000000050\",\"keyId\":\"1bea259c\",\"platform\":\"ios\",\"requires\":{\"classes\":[],\"fonts\":[],\"images\":[]},\"v\":1}",
+          "signature": "QGCQe3AwVVMq_AJYp9Vpra6owcbJOCRIrVdmmKQRDh7avItbpVJWmFUNNiJ_lpdtWENMHo3NmqV8PYemyWd7lQ",
           "frameworkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "returns": ""
         },

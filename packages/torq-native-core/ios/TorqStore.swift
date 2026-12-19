@@ -43,7 +43,9 @@ struct CurrentBundle: Codable, Equatable {
   var attempts: Int
 }
 
-/// An update whose download failed its hash check. JavaScript sends its id as failed for 24 hours.
+/// A release the device refused, a transfer whose hash did not match, or a file the server lacked. `rejected` holds
+/// refusals, hash mismatches and missing files, and JavaScript sends their ids as failed for 24 hours. A release that
+/// ran and failed is in `failed` instead.
 struct RejectedUpdate: Codable, Equatable {
   var id: String
   var at: Int64
@@ -505,8 +507,7 @@ final class TorqStore {
 
   func rejectUpdate(manifest: String, reason: String) {
     guard let id = Self.manifestId(manifest), id != state.current?.id else { return }
-    markFailed(id, reason: reason)
-    save()
+    _ = fail(manifest, reason)
   }
 
   func reportEvent(_ json: String) {
@@ -1060,17 +1061,23 @@ final class TorqStore {
   }
 
   /// Puts `id` in `rejected` at the current time, replacing an older entry of the same id and dropping the oldest past
-  /// 10, and withdraws it if it was staged.
+  /// 10. It leaves `pending` and `current` alone: a refusal is not a run outcome.
   private func addRejected(_ id: String) {
     state.rejected.removeAll { $0.id == id }
     state.rejected.append(RejectedUpdate(id: id, at: env.nowMs()))
     if state.rejected.count > Self.maxRejected { state.rejected.removeFirst(state.rejected.count - Self.maxRejected) }
-    if state.pending?.id == id { state.pending = nil }
   }
 
+  /// The refusal path. The id goes into `rejected` (not for `failed_before`, whose id is already in `failed`), and a
+  /// `failed` event is queued unless one with the same reason is already queued today, whatever the id: the id comes
+  /// from the server. It never touches `failed`, `pending` or `current`.
   func fail(_ manifest: String, _ reason: String) -> String {
     if let id = Self.manifestId(manifest) {
-      markFailed(id, reason: reason)
+      if reason != "failed_before" { addRejected(id) }
+      let day = env.today()
+      if !state.events.contains(where: { $0.type == "failed" && $0.reason == reason && $0.day == day }) {
+        queueEvent("failed", updateId: id, reason: reason)
+      }
       save()
     }
     return reason

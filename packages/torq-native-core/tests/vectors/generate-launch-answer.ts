@@ -249,7 +249,7 @@ cases.push(
     "a manifest for another framework fails stageUpdate with incompatible",
     state(),
     [await stageStep({ framework: "react-native" }, "incompatible")],
-    state({ failed: [id(50)], events: [event(1, "failed", id(50), "incompatible")] }),
+    state({ rejected: [{ id: id(50), at: NOW }], events: [event(1, "failed", id(50), "incompatible")] }),
   ),
   make("a manifest without a framework stages", state(), [await stageStep({}, "")], state({ pending: { id: id(50), frameworkId: FW }, binaryFrameworkId: FW, events: [event(1, "downloaded", id(50))] })),
 );
