@@ -8,10 +8,12 @@
 #include <Torq/private/TorqOnLoad.hpp>
 #include <NitroModules/HybridClassRegistry.hpp>
 #include <Torq/private/JHybridTorqSpec.hpp>
+#include <Torq/private/JCallback_void.hpp>
 
 namespace margelo::nitro::torq {
   void registerAllNatives() {
     margelo::nitro::torq::JHybridTorqSpec::CxxPart::registerNatives();
+    margelo::nitro::torq::JCallback_void::registerNatives();
 
     HybridClassRegistry::registerHybridClass("torq.Torq", JHybridTorqSpec::Class::get());
   }

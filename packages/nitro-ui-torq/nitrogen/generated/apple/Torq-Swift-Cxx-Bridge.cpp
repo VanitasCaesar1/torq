@@ -9,6 +9,7 @@
 #include <NitroModules/NitroModules-Swift-Cxx-Umbrella.hpp>
 #include <NitroModules/JSIConverter+SwiftString.hpp>
 #include <NitroModules/Promise.hpp>
+#include <NitroModules/Callback.hpp>
 
 namespace margelo::nitro::torq::swift_bridge {
   std__shared_ptr_margelo__nitro__torq__HybridTorqSpec_ create_std__shared_ptr_margelo__nitro__torq__HybridTorqSpec_(void* NON_NULL pointer) {
@@ -36,6 +37,24 @@ namespace margelo::nitro::torq::swift_bridge {
       NitroModules::withSwiftValue(value, [&](const void* pointer) {
         listener(pointer);
       });
+    });
+  }
+
+  Result<void, margelo::nitro::torq::swift_bridge::ResultTag> callSync_Callback_void(const Callback_void& callback) noexcept {
+    try {
+      callback.callSync();
+      return Result<void, margelo::nitro::torq::swift_bridge::ResultTag>::withValue();
+    } catch (...) {
+      return Result<void, margelo::nitro::torq::swift_bridge::ResultTag>::withError(std::current_exception());
+    }
+  }
+
+  Callback_void create_Callback_void(std::function<Result<void, margelo::nitro::torq::swift_bridge::ResultTag>()> closure) {
+    return Callback_void::make([closure = std::move(closure)]() -> void {
+      auto __result = closure();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
     });
   }
 } // namespace margelo::nitro::torq::swift_bridge

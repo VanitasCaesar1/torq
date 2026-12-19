@@ -1295,7 +1295,8 @@ Amended by [react-native.md](react-native.md): the framework comes from the envi
 On iOS, `react-native-torq` builds the environment once, in `ios/Torq.swift`, with framework `react-native`. The
 embedded bundle's Hermes version (check 5) is read from `main.jsbundle`, and it runs every store call on one serial
 queue (`dev.torq.store`). The iOS fallback `loadFailed` follows the headless rule: during an uncounted load it fails
-nothing, and that load runs the embedded bundle.
+nothing yet, and that load runs the embedded bundle. The store remembers the update in memory, and `countLaunch()` fails
+it with `load_error` if a screen then shows in the same process. A load that never shows a screen fails nothing.
 
 Amended by [update-assets.md](update-assets.md): `checkOffer`, the presence check, the font rule, the placement record
 and `fetchAssets`.

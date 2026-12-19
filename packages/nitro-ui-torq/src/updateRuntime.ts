@@ -5,6 +5,7 @@ import { createTorqCore } from './core'
 import { flushFeedbackAtLaunch } from './feedbackRuntime'
 import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
+import type { TorqNative } from './nitroNative'
 import type { TorqRuntime } from './runtime'
 import { feedbackRepliesStore } from './useTorqFeedbackReplies'
 
@@ -68,23 +69,35 @@ async function afterLaunchCheck(): Promise<void> {
   }
 }
 
-const runtime: TorqRuntime = {
-  framework: 'nitro-ui',
-  native,
-  isRelease,
-  frameworkId,
-  // What a launch check runs on in the app: the runtime's `fetch` and the class registry.
-  launchOptions: () => ({
-    fetch: (url, init) => fetch(url, init),
-    hasHybridClass: (key) => nitroProxy().hasHybridClass(key),
-    hasImage: (name) => nitroProxy().getHybridClass('renderer.ImageFactory').hasResource(name),
-    onAnnouncements: () => announcementStore().refresh(),
-  }),
-  reloadNow,
-  installErrorCapture,
-  afterLaunchCheck,
-  errorFrames: true,
-  bundleFile: () => bundleFileOf(new Error().stack),
+/**
+ * NitroUI's runtime around a native module. `onCounted` is passed on only when the native module has it, so a JavaScript
+ * bundle on an older binary keeps its behaviour: every load there is counted, and the first window confirms the update.
+ */
+export function createNitroRuntime(module: TorqNative): TorqRuntime {
+  return {
+    framework: 'nitro-ui',
+    native: module,
+    isRelease,
+    frameworkId,
+    // What a launch check runs on in the app: the runtime's `fetch` and the class registry.
+    launchOptions: () => ({
+      fetch: (url, init) => fetch(url, init),
+      hasHybridClass: (key) => nitroProxy().hasHybridClass(key),
+      hasImage: (name) => nitroProxy().getHybridClass('renderer.ImageFactory').hasResource(name),
+      onAnnouncements: () => announcementStore().refresh(),
+    }),
+    reloadNow,
+    // A load that began without a screen (iOS) gets one: native calls this, and the window that counts starts.
+    ...(typeof module.onCounted === 'function'
+      ? { onCounted: (restart: () => void) => module.onCounted!(restart) }
+      : {}),
+    installErrorCapture,
+    afterLaunchCheck,
+    errorFrames: true,
+    bundleFile: () => bundleFileOf(new Error().stack),
+  }
 }
+
+const runtime = createNitroRuntime(native)
 
 export const { updateStore, checkForUpdate, applyUpdate, reload, TorqProvider, useTorq } = createTorqCore(runtime)

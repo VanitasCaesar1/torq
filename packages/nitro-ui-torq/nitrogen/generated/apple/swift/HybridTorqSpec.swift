@@ -23,8 +23,9 @@ public protocol HybridTorqSpec_protocol: HybridTorqSpec_base, HybridObject {
 
   // Static Methods
   static func getState() throws -> String
-  static func markHealthy(ranUpdateId: String?, frameworkId: String) throws -> Void
-  static func reportFailure(reason: String) throws -> Void
+  static func markHealthy(ranUpdateId: String?, frameworkId: String) throws -> Bool
+  static func reportFailure(reason: String) throws -> Bool
+  static func onCounted(callback: any Callback<(), Void>) throws -> Void
   static func rejectUpdate(manifest: String, reason: String) throws -> Void
   static func reportEvent(eventJson: String) throws -> Void
   static func dropEvents(idsJson: String) throws -> Void

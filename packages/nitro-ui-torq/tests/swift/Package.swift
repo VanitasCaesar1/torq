@@ -1,8 +1,8 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Compiles the NitroUI-free launch chain of the iOS module on its own. The source in Sources/TorqChain is a symlink to
-// ../../ios. TorqBundleProvider, which needs NitroUI, is compiled only inside an app. The store and its vectors are
+// Compiles the NitroUI-free launch chain and counting of the iOS module on its own. The sources in Sources/TorqChain are
+// symlinks to ../../ios. TorqBundleProvider, which needs NitroUI, is compiled only inside an app. The store and its vectors are
 // tested in packages/torq-native-core/tests/swift.
 let package = Package(
   name: "TorqChainTests",

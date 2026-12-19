@@ -18,8 +18,9 @@ export type TorqNative = TorqLaunchNative &
     | 'getSentFeedback'
     | 'recordFeedbackReplies'
   > &
-  // A binary built before update assets has neither (the e2e device stands in for one).
-  Partial<Pick<typeof Torq, 'getLoadedAssets' | 'readAssetFile'>>
+  // A binary built before update assets has neither (the e2e device stands in for one). A binary built before the
+  // launch rule has no `onCounted`, and its `markHealthy` and `reportFailure` return nothing.
+  Partial<Pick<typeof Torq, 'getLoadedAssets' | 'readAssetFile' | 'onCounted'>>
 
 // A type check that NitroUI's module still fits the core.
 export const _fits = (native: typeof Torq): TorqLaunchNative => native
