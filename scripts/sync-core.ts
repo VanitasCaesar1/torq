@@ -18,6 +18,9 @@ const NITRO_IOS = `${NITRO}/ios`
 const NITRO_KOTLIN = `${NITRO}/android/src/main/java/com/margelo/nitro/torq`
 const NITRO_JS = `${NITRO}/src`
 const RN_KOTLIN = 'packages/react-native-torq/android/src/main/java/com/margelo/nitro/torq/reactnative'
+// The Firebase half of notifications lives outside `src/main`, so a build without `torqNotifications=true` never sees it.
+const NITRO_NOTIFICATIONS = `${NITRO}/android/src/notifications/java/com/margelo/nitro/torq`
+const RN_NOTIFICATIONS = 'packages/react-native-torq/android/src/notifications/java/com/margelo/nitro/torq/reactnative'
 const RN_IOS = 'packages/react-native-torq/ios/loader/core'
 const RN_JS = 'packages/react-native-torq/src/core'
 
@@ -28,8 +31,24 @@ interface Row {
   into: string[]
 }
 
-const IOS = ['TorqStore.swift', 'TorqAssets.swift', 'TorqVerify.swift', 'TorqConfig.swift']
-const KOTLIN = ['TorqStore.kt', 'TorqAssets.kt', 'TorqVerify.kt', 'TorqBase64.kt', 'TorqConfig.kt']
+const IOS = [
+  'TorqStore.swift',
+  'TorqAssets.swift',
+  'TorqVerify.swift',
+  'TorqConfig.swift',
+  'TorqPushPayload.swift',
+  'TorqNotifications.swift',
+]
+const KOTLIN = [
+  'TorqStore.kt',
+  'TorqAssets.kt',
+  'TorqVerify.kt',
+  'TorqBase64.kt',
+  'TorqConfig.kt',
+  'TorqPushPayload.kt',
+  'TorqNotifications.kt',
+]
+const KOTLIN_NOTIFICATIONS = ['TorqMessagingService.kt', 'TorqFirebaseBridge.kt']
 const JS = [
   'launch.ts',
   'updateStore.ts',
@@ -42,6 +61,7 @@ const JS = [
   'errorFrames.ts',
   'runtime.ts',
   'core.ts',
+  'notifications.ts',
   'provider.tsx',
   'useTorq.ts',
 ]
@@ -50,6 +70,10 @@ const JS = [
 export const ROWS: Row[] = [
   ...IOS.map((name) => ({ source: `ios/${name}`, into: [NITRO_IOS, RN_IOS] })),
   ...KOTLIN.map((name) => ({ source: `android/${name}`, into: [NITRO_KOTLIN, RN_KOTLIN] })),
+  ...KOTLIN_NOTIFICATIONS.map((name) => ({
+    source: `android/notifications/${name}`,
+    into: [NITRO_NOTIFICATIONS, RN_NOTIFICATIONS],
+  })),
   // Feedback screenshots are NitroUI's; the identity resource and the counting rule are React Native's.
   { source: 'ios/TorqScreenshotMath.swift', into: [NITRO_IOS] },
   { source: 'android/TorqScreenshotMath.kt', into: [NITRO_KOTLIN] },

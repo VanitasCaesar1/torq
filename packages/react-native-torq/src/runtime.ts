@@ -1,6 +1,7 @@
 import { installAssets, type Assets, type ResolveAssetSource } from './assets'
 import { bundleFileOf, encodeFrames, framesOf } from './core/errorFrames'
 import type { ErrorSink } from './core/errors'
+import type { NotificationsDeps } from './core/notifications'
 import type { TorqRuntime } from './core/runtime'
 import type { TorqLaunchNative } from './core/types'
 
@@ -47,6 +48,11 @@ export interface RuntimeDeps {
   beforeReload?: () => Promise<unknown>
   /** The longest a reload waits for `beforeReload`. Default 1000 ms. */
   beforeReloadMs?: number
+  /**
+   * What the notifications code needs besides `fetch`: the native module, version, the socket and the link opener.
+   * Read when the notifications core is first used, so an app's `configure` call can still set the mode.
+   */
+  notifications?: () => Omit<NotificationsDeps, 'fetch'>
 }
 
 const BEFORE_RELOAD_MS = 1000
@@ -251,5 +257,6 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
     },
     bundleFile,
     assetSelfCheck: () => assets?.selfCheck() ?? null,
+    notifications: deps.notifications,
   }
 }

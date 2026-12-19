@@ -42,11 +42,12 @@ class ErrorCatcher extends Component<{ children: ReactNode; onError: (error: unk
  */
 export function createTorqProvider(
   runtime: TorqRuntime,
-  core: Pick<TorqCore, 'updateStore'>,
+  core: Pick<TorqCore, 'updateStore'> & Partial<Pick<TorqCore, 'notifications'>>,
 ): ComponentType<TorqProviderProps> {
   let started = false
   let checked = false
   let committed = false
+  let notificationsStarted = false
   let waitForMs = 0
   let gate: HealthGate | null = null
 
@@ -196,6 +197,16 @@ export function createTorqProvider(
     const key = useSyncExternalStore(subscribeHold, () => catcherKey)
 
     useEffect(() => {
+      // Once per JavaScript runtime: the notification code listens for taps and registers an install that opted in. A
+      // build with no store has nothing to start, and the call says so by doing nothing.
+      if (!notificationsStarted && runtime.notifications !== undefined) {
+        notificationsStarted = true
+        try {
+          core.notifications?.().start()
+        } catch {
+          // Notifications are optional: a failure here must not touch the update logic.
+        }
+      }
       // Once per JavaScript runtime, even if the provider mounts again.
       if (!release || gate === null || checked) return
       checked = true

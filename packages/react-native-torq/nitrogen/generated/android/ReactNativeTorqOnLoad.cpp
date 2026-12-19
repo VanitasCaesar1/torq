@@ -17,6 +17,7 @@
 
 #include "JHybridTorqSpec.hpp"
 #include "JFunc_void.hpp"
+#include "JFunc_void_std__string.hpp"
 #include <NitroModules/DefaultConstructableObject.hpp>
 
 namespace margelo::nitro::torq::reactnative {
@@ -43,6 +44,7 @@ void registerAllNatives() {
   // Register native JNI methods
   margelo::nitro::torq::reactnative::JHybridTorqSpec::CxxPart::registerNatives();
   margelo::nitro::torq::reactnative::JFunc_void_cxx::registerNatives();
+  margelo::nitro::torq::reactnative::JFunc_void_std__string_cxx::registerNatives();
 
   // Register Nitro Hybrid Objects
   HybridObjectRegistry::registerHybridObjectConstructor(

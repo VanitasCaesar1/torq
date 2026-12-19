@@ -6,6 +6,7 @@ import com.margelo.nitro.NitroModules
 import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.torq.TorqAssets
+import com.margelo.nitro.torq.TorqNotifications
 import com.margelo.nitro.torq.TorqVerify
 import java.util.concurrent.Executors
 import androidx.annotation.Keep
@@ -109,4 +110,58 @@ class HybridTorq : HybridTorqSpec() {
   override fun onCounted(callback: () -> Unit) {
     Torq.setCountedCallback(callback)
   }
+
+  // Notifications. `TorqNotifications` is shared with NitroUI; the host gives it this runtime's store and activity.
+
+  private fun app(): android.content.Context {
+    val context = NitroModules.applicationContext ?: throw IllegalStateException("Torq: the app has not started")
+    TorqNotificationsHost.watchIntents()
+    return context.applicationContext
+  }
+
+  override fun notificationPermission(): String = TorqNotifications.permission(app())
+
+  override fun requestNotificationPermission(provisional: Boolean): Promise<String> {
+    val promise = Promise<String>()
+    try {
+      // Android has no provisional state, so `provisional` changes nothing here.
+      TorqNotifications.requestPermission(app()) { promise.resolve(it) }
+    } catch (error: Throwable) {
+      promise.reject(error)
+    }
+    return promise
+  }
+
+  override fun registerForPush(): Promise<String> {
+    val promise = Promise<String>()
+    try {
+      TorqNotifications.registerForPush(app()) { promise.resolve(it) }
+    } catch (error: Throwable) {
+      promise.reject(error)
+    }
+    return promise
+  }
+
+  override fun addOnPushTokenListener(callback: (json: String) -> Unit): () -> Unit {
+    app()
+    return TorqNotifications.tokenEvents.add(callback)
+  }
+
+  override fun addOnPushReceivedListener(callback: (json: String) -> Unit): () -> Unit {
+    app()
+    return TorqNotifications.receivedEvents.add(callback)
+  }
+
+  override fun addOnPushOpenedListener(callback: (json: String) -> Unit): () -> Unit {
+    app()
+    return TorqNotifications.openedEvents.add(callback)
+  }
+
+  override fun setInstallSecret(secret: String) {
+    withStore(Unit) { store, _ -> store.setInstallSecret(secret) }
+  }
+
+  override fun resetInstallId(): String = withStore("") { store, _ -> store.resetInstallId() }
+
+  override fun notificationsMode(): String = TorqNotificationsHost.mode()
 }

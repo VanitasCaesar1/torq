@@ -14,6 +14,9 @@ import android.net.Uri
 class TorqInitProvider : ContentProvider() {
   override fun onCreate(): Boolean {
     (context?.applicationContext as? Application)?.let { TorqLaunchGate.register(it) }
+    // Creates the notification channels and links the shared notification code at process start, so a push that
+    // starts the app in the background finds both.
+    context?.let { TorqNotificationsHost.link(it) }
     return true
   }
 
