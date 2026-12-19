@@ -6,7 +6,7 @@ import { readInstallReport } from './core/installReport'
 import type { InstallReport } from './core/types'
 import { native } from './native'
 import type { TorqNotifications } from './core/notifications'
-import { createRuntime } from './runtime'
+import { createRuntime, type RuntimeDeps } from './runtime'
 import { adaptWebSocket, type GlobalWebSocket } from './socket'
 import { SDK_VERSION } from './version'
 
@@ -18,11 +18,20 @@ let notificationsMade = false
 // never touched notifications is not: its provider starts the core, and a mode it never chose is no conflict.
 let notificationsConfigured = false
 
+/**
+ * React Native's and Hermes's own globals. React Native's types declare both as `const`, which `globalThis` does not
+ * list, so an app that type-checks this file (its `types` is this source) would find neither on it.
+ */
+const host = globalThis as unknown as {
+  ErrorUtils?: RuntimeDeps['errorUtils']
+  HermesInternal?: RuntimeDeps['hermes'] | null
+}
+
 // Importing this module installs error capture and `__torqClient`, so import it first in `index.js`.
 const runtime = createRuntime({
   native,
-  errorUtils: globalThis.ErrorUtils,
-  hermes: globalThis.HermesInternal,
+  errorUtils: host.ErrorUtils,
+  hermes: host.HermesInternal ?? undefined,
   dev: __DEV__,
   // React Native's types leave out `addCustomSourceTransformer`, which the function has had since 0.43.
   assets: { resolveAssetSource: Image.resolveAssetSource as unknown as ResolveAssetSource, platform: Platform.OS },

@@ -32,6 +32,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Fixed
 
+- `react-native-torq`: an app's TypeScript check no longer reports `Property 'ErrorUtils' does not exist on type 'typeof globalThis'` (and the same for `HermesInternal`) when its code imports `react-native` before `react-native-torq` (#306)
 - nitro-ui-torq: on an update's first run, `Torq.sendFeedback` and `useTorqFeedbackReplies()` wait for the 5-second health window to end before they ask the server, as the update check already does. A memory kill caused by a large answer inside the window would otherwise fail a good update (#301)
 - nitro-ui-torq and react-native-torq: an update that throws on its first render no longer has its `downloaded` and `failed` events counted twice. The runtime that failed sent them in its own launch check just before the restart sent them again (#299)
 - CLI: `torq notify test` waits for the message its push writes instead of failing with `404 no such message` when it asks before the server has written it. The push itself was sent either way (#296)
