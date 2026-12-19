@@ -33,6 +33,7 @@ import { runSourceMap } from './commands/source-map'
 import { runSubmit } from './commands/submit'
 import { runSymbolicate } from './commands/symbolicate'
 import type { Context } from './context'
+import { realShipDoctorDeps, type ShipDoctorDeps } from './ship/doctor'
 import { realNumberDeps, type NumberDeps } from './ship/numbers'
 import { realSleep } from './ship/stores/play'
 import { printable } from './printable'
@@ -57,6 +58,8 @@ export interface CliDeps {
   sleep: (ms: number) => Promise<void>
   /** What `torq build` starts: Gradle, Expo, `keytool` and the setup checks. */
   ship: ShipBuildDeps
+  /** What the Ship checks of `torq doctor` read. */
+  shipDoctor: ShipDoctorDeps
 }
 
 export const realCliDeps: CliDeps = {
@@ -69,6 +72,7 @@ export const realCliDeps: CliDeps = {
   numbers: realNumberDeps,
   sleep: realSleep,
   ship: realShipBuildDeps,
+  shipDoctor: realShipDoctorDeps,
 }
 
 /** Runs one command. Returns the process exit code. */
@@ -89,7 +93,7 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
       ctx.out(typeof __TORQ_CLI_VERSION__ === 'string' ? __TORQ_CLI_VERSION__ : 'dev')
       return 0
     }
-    const parsed = parseCommand(argv, ctx.env)
+    const parsed = parseCommand(argv)
     if (parsed.command === null) {
       ctx.out(topLevelHelp())
       return 0
@@ -116,7 +120,7 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         break
       case 'publish':
       case 'doctor':
-        return await runPublish(ctx, publishOptions(parsed), deps.build, deps.rnBuild)
+        return await runPublish(ctx, publishOptions(parsed), deps.build, deps.rnBuild, deps.shipDoctor)
       case 'releases':
         await runReleases(ctx, parsed)
         break

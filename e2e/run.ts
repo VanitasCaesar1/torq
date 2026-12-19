@@ -3443,7 +3443,7 @@ async function moveRefusal(base: string): Promise<void> {
       sleep: async () => undefined,
       resolve: async () => [],
     }
-    const message = await runMove(ctx, parseCommand(['move', 'prepare'], ctx.env) as ParsedCommand, deps).then(
+    const message = await runMove(ctx, parseCommand(['move', 'prepare']) as ParsedCommand, deps).then(
       () => '',
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     )
@@ -3545,7 +3545,7 @@ async function movePath(
     const lines: string[] = []
     const ctx = contextFor(root, lines)
     try {
-      await runMove(ctx, parseCommand(['move', ...argv], ctx.env) as ParsedCommand, deps)
+      await runMove(ctx, parseCommand(['move', ...argv]) as ParsedCommand, deps)
     } finally {
       printed.push(...lines)
     }

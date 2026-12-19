@@ -434,7 +434,6 @@ async function project(
     tmp,
     originals: files,
     env: {
-      TORQ_EXPERIMENTAL_SHIP: '1',
       TORQ_SECRET_TOKEN: TORQ_SECRET,
       PATH: '/usr/bin',
       HOME: tmp,

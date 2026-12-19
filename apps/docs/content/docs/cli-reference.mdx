@@ -146,6 +146,7 @@ Builds, signs and uploads an update. See [Publishing](/docs/publishing). For eac
 ```text
 torq binaries register <artifact> [--dry-run] [--skip-bundle-parity] [--json]
 torq binaries unregister --platform ios|android --version <v> [--framework-id <id>]
+torq binaries next-number --platform ios|android [--floor <n>] [--json]
 ```
 
 Tells Torq about a store build before any device launches it. See [Register a store build](/docs/publishing#register-a-store-build).
@@ -160,7 +161,69 @@ Tells Torq about a store build before any device launches it. See [Register a st
   - It exits 0 for `registered`, `already_registered` and `checked`, and 1 for anything else. Registering a build again is safe. The same version and channel with another embedded bundle is refused, and so is another channel whose signed answers, Hermes bytecode version or framework differ from the build's. For another channel of a build already registered, `register` prints the floor the build already had and the date it was taken, not `(now)`.
 - `unregister`: removes a registered build that no device has launched. `--version` is the binary version as devices report it. `--framework-id` is needed when more than one framework id has that version. A build that a device has launched is refused; see [Remove a wrong binary row](/docs/self-hosting-and-costs#remove-a-wrong-binary-row). It removes every channel the build was registered for. Registering the build again takes a new floor.
 
-Both use the console, so they need a server upgraded with `torq deploy`, the console address in `torq.json` and a credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) with the releaser role or better.
+- `next-number`: takes the next store build number from your server and prints it, for fastlane, Gradle or Xcode. `-p, --platform` is `ios` or `android`. `--floor <n>` is a number the new one must exceed, besides the project's own and the server's; the floor sent is the higher of `--floor` and the project's build number. `--json` prints `{ "buildNumber": n, "floor": f }`. Numbers that a failed build skips are not reused. See [Using Torq's build numbers](/docs/builds#using-torqs-build-numbers-with-fastlane-gradle-or-xcode).
+
+`register` and `unregister` use the console, so they need a server upgraded with `torq deploy`, the console address in `torq.json` and a credential (`TORQ_TOKEN`, `.torq/token`, then the admin token) with the releaser role or better.
+
+### torq build
+
+```text
+torq build --platform ios|android [--scheme <name>] [--submit] [--json]
+```
+
+Builds and signs a store build, registers it, and with `--submit` uploads it. See [Builds and store uploads](/docs/builds).
+
+- `-p, --platform`: `ios` or `android`.
+- `--scheme`: iOS only. The Xcode scheme to archive. The default is the scheme named like the workspace, or `NitroUI`.
+- `--submit`: upload the build to TestFlight (iOS) or the internal track of Google Play (Android), as `torq submit upload` does.
+- `--json`: print one report, `{ platform, artifact, sha256, size, version, buildNumber, frameworkId, registered, upload }`.
+
+It prepares the native project (Expo prebuild, `nitro-ui prepare`, `pod install`), takes a build number from the server, builds with the credentials from `torq credentials import-ios` or `import-android`, checks the file, and registers it. On Android it runs Gradle; on iOS it archives and exports with Xcode inside a temporary keychain that is removed at the end. The file is `.torq/builds/android-<version>-<build>.aab` or `.torq/builds/ios-<version>-<build>.ipa`. The keys never leave the machine.
+
+### torq submit
+
+```text
+torq submit upload <file.ipa|file.aab> [--track internal] [--force] [--no-wait] [--wait-minutes <n>] [--json]
+torq submit status --platform ios|android --build <n> [--json]
+torq submit list [--platform ios|android] [--json]
+```
+
+Uploads a store build to TestFlight or Google Play and keeps a record of each upload on the server. The store key stays on the machine (see `torq credentials`); the server records only the state of each upload.
+
+- `upload`: sends an `.ipa` to TestFlight, or an Android App Bundle to the internal track of Google Play.
+  - `--track`: only `internal` is allowed. Torq makes no production releases.
+  - `--force`: upload a build the server has no registration for. The upload's record says so. Without it, the server must have a registration for the build's version, channel and embedded bundle (`torq binaries register`).
+  - `--no-wait`: TestFlight only. Return once Apple has the file, without waiting for it to process.
+  - `--wait-minutes <n>`: TestFlight only. How long to wait for processing. The default is 30. A wait that ends exits 0 and prints the `status` command.
+  - An `.ipa` needs `ITSAppUsesNonExemptEncryption` in its Info.plist.
+- `status`: asks the store for a build and updates its upload record. `-p, --platform` is `ios` or `android`; `--build` is the build number (iOS) or the `versionCode` (Android).
+- `list`: lists the upload records of this app, newest first.
+
+### torq credentials
+
+```text
+torq credentials import-asc-key --key-id <id> --issuer-id <id> --p8 <file>
+torq credentials import-play-key --json-key <file>
+torq credentials import-ios --p12 <file> --password-env <VAR> --profile <file>...
+torq credentials ios-setup [--admin-p8 <file> --key-id <id> --issuer-id <id>]
+torq credentials import-android --keystore <file> --alias <a> --store-password-env <VAR> [--key-password-env <VAR>]
+torq credentials import-eas [<credentials.json> | --file <credentials.json>]
+torq credentials list [--json]
+torq credentials export --ci ios|android
+torq credentials remove <asc-key|play-key|ios-distribution|ios-profile <bundle id>|android-keystore>
+```
+
+Stores the keys and signing credentials for store builds. They stay in `.torq/store/` on the machine that builds, and in CI in one environment variable per platform. Torq never sends them to the Torq server or prints them. See [Store credentials](/docs/builds#store-credentials).
+
+- `import-asc-key`: stores the upload-only App Store Connect API key. `--key-id` is the id on the Keys page, `--issuer-id` the id above the keys, `--p8` the `AuthKey_<id>.p8` file. Create the key with the lowest role that can upload builds, not Admin.
+- `import-play-key`: stores the Google Play service account key. `--json-key` is the key file from Google Cloud.
+- `import-ios`: stores the iOS distribution certificate and its App Store profiles. `--p12` is the certificate with its private key, `--password-env` the name of the variable that holds its password (Torq never takes a password as a value), and `--profile` a `.mobileprovision` file, repeated for each bundle id. It refuses an expired certificate or profile, a profile that does not trust the certificate, and a team that differs.
+- `ios-setup`: one time, makes the distribution certificate and an App Store profile for each target, with an Admin key. `--admin-p8` is the Admin App Store Connect key, or `TORQ_ASC_ADMIN_P8` (the file's contents); `--key-id` is its id, or `TORQ_ASC_ADMIN_KEY_ID`; `--issuer-id` is its issuer, or `TORQ_ASC_ADMIN_ISSUER_ID`. The Admin key is held in memory only and never stored. It never revokes a certificate and never changes a bundle id or a capability.
+- `import-android`: stores the Android upload keystore. `--store-password-env` names the variable that holds the keystore password; `--key-password-env` is the same for the key password and defaults to the store password. It runs `keytool` to check that the alias and both passwords open the keystore.
+- `import-eas`: stores the credentials in EAS's local `credentials.json`, single-target or one entry per Xcode target.
+- `list`: lists what is stored (subjects, teams, serials, expiry, fingerprints and profile bundle ids), never a secret.
+- `export`: prints the value for the CI secret `TORQ_STORE_IOS` or `TORQ_STORE_ANDROID`. It writes only to a pipe or a file, never to a terminal.
+- `remove`: deletes one stored credential.
 
 ### torq doctor
 
@@ -177,6 +240,8 @@ When `torq.json` has `signedAnswers`, `doctor` and `torq publish` also check the
 3. The server has no statement for this app, or the app's statement names a key the server does not hold: run `torq keys certify`.
 4. Some binary of this app uses signed answers, and the app's own SDK does not support protocol v2 (`nitro-ui-torq` before 0.2, or `react-native-torq` before 0.5): upgrade it. An update built with an older SDK would switch the check off on those binaries. When that SDK is not installed, `doctor` says it could not check this.
 5. The server's statement for this app has a number (`seq`) below `minStatementSeq` in `torq.json`: the server holds an older statement than this checkout last signed, because its database was restored or another checkout certified from an older `torq.json`. Devices that saw the newer statement refuse every answer. Run `torq keys certify`. A checkout with no `minStatementSeq` skips this check.
+
+When `.torq/store/` exists or a `TORQ_STORE_*` variable is set, `doctor` also checks the store credentials, and prints each finding as a `warning: ship:` line. These are warnings only: they never make `doctor` exit 1, and `torq publish` never runs them. Each call to a store gives up after 10 seconds. It checks that credentials are stored for each platform and that none expires within 30 days, that the stored profiles cover every target (only when the Xcode project already exists; `doctor` never runs a prebuild), that App Store Connect has the app, and that the Google Play account can release to it.
 
 Neither command signs anything.
 
@@ -443,6 +508,9 @@ Every launch asks the server whether there is an update. With signed answers, a 
 | `TORQ_ADMIN_TOKEN` or `.torq/admin-token` | admin calls, `torq console claim` and `recover` | Bearer token for the server. Only the admin token can make an owner link. |
 | `TORQ_TOKEN` or `.torq/token` | calls to the server | A personal or service token, tried before the admin token. Both Workers accept them within the token's role. `torq login` writes `.torq/token`; a service token for CI goes in `TORQ_TOKEN`. |
 | `TORQ_PRIVATE_KEY` or `.torq/private-key.pem` | publish | The signing key. |
+| `TORQ_STORE_IOS`, `TORQ_STORE_ANDROID` or `.torq/store/` | `torq build`, `torq submit`, `torq credentials`, `torq doctor` | The store credentials of a platform. The variable, made by `torq credentials export --ci`, wins over the folder. |
+| `TORQ_ASC_ADMIN_P8`, `TORQ_ASC_ADMIN_KEY_ID`, `TORQ_ASC_ADMIN_ISSUER_ID` | `torq credentials ios-setup` | The Admin App Store Connect key, instead of its flags. Never stored. |
+| `.torq/builds/` | `torq build` | The `.aab` and `.ipa` files it makes. |
 | `.torq/public-key.txt` | deploy | The public key written into the config blocks. |
 | `.torq/backup-public-key.txt` | deploy | The backup public key, listed beside the primary. |
 | `.torq/backup-private-key.pem` | none (keep offline) | The backup signing key. |

@@ -270,64 +270,50 @@ describe('symbolicate and source-map', () => {
   })
 })
 
-describe('hidden commands', () => {
+describe('Ship commands', () => {
   const next = ['binaries', 'next-number', '-p', 'ios', '--floor', '7', '--json']
 
-  test('stay out of help', () => {
-    expect(commandHelp('binaries')).not.toContain('next-number')
+  test('show in help', () => {
+    expect(commandHelp('binaries')).toContain('next-number')
     expect(commandHelp('binaries')).toContain('unregister')
-    expect(topLevelHelp()).toContain('binaries')
+    for (const name of ['build', 'submit', 'credentials'])
+      expect(topLevelHelp()).toMatch(new RegExp(`^ {2}${name} `, 'm'))
   })
 
-  test('are refused as unknown without TORQ_EXPERIMENTAL_SHIP=1', () => {
-    expect(() => parseCommand(next)).toThrow('unknown command "binaries next-number"')
-    expect(() => parseCommand(next, {})).toThrow('unknown command')
-    expect(() => parseCommand(next, { TORQ_EXPERIMENTAL_SHIP: '0' })).toThrow('unknown command')
-  })
-
-  test('are accepted with it, and -p is --platform', () => {
-    const parsed = parseCommand(next, { TORQ_EXPERIMENTAL_SHIP: '1' })
+  test('parse without any environment variable, and -p is --platform', () => {
+    const parsed = parseCommand(next)
     if (parsed.command === null) throw new Error('unexpected help')
     expect(parsed.subcommand).toBe('next-number')
     expect(parsed.values).toEqual({ platform: 'ios', floor: '7', json: true })
-    expect(
-      parseCommand(['binaries', 'next-number', '--platform', 'android'], { TORQ_EXPERIMENTAL_SHIP: '1' }),
-    ).toMatchObject({
+    expect(parseCommand(['binaries', 'next-number', '--platform', 'android'])).toMatchObject({
       values: { platform: 'android' },
     })
   })
 
-  test('submit is hidden, and its subcommands parse with it', () => {
-    expect(topLevelHelp()).not.toMatch(/^ {2}submit /m)
-    expect(() => parseCommand(['submit', 'list'])).toThrow('unknown command "submit"')
-    const env = { TORQ_EXPERIMENTAL_SHIP: '1' }
-    expect(parseCommand(['submit', 'upload', 'a.aab', '--track', 'internal', '--force', '--json'], env)).toMatchObject({
+  test('submit subcommands parse', () => {
+    expect(parseCommand(['submit', 'upload', 'a.aab', '--track', 'internal', '--force', '--json'])).toMatchObject({
       subcommand: 'upload',
       positionals: ['a.aab'],
       values: { track: 'internal', force: true, json: true },
     })
-    expect(parseCommand(['submit', 'status', '-p', 'android', '--build', '45'], env)).toMatchObject({
+    expect(parseCommand(['submit', 'status', '-p', 'android', '--build', '45'])).toMatchObject({
       values: { platform: 'android', build: '45' },
     })
-    expect(parseCommand(['submit', 'list', '--platform', 'android', '--json'], env)).toMatchObject({
+    expect(parseCommand(['submit', 'list', '--platform', 'android', '--json'])).toMatchObject({
       values: { platform: 'android', json: true },
     })
   })
 
-  test('credentials is hidden, and its subcommands parse with it', () => {
+  test('credentials subcommands parse', () => {
     const credentials = ['credentials', 'import-asc-key', '--key-id', 'ABCDE12345', '--issuer-id', 'i', '--p8', 'k.p8']
-    expect(topLevelHelp()).not.toMatch(/^ {2}credentials /m)
-    expect(() => parseCommand(credentials)).toThrow('unknown command "credentials"')
-    expect(() => parseCommand(['credentials', 'list'], { TORQ_EXPERIMENTAL_SHIP: '0' })).toThrow('unknown command')
-    const env = { TORQ_EXPERIMENTAL_SHIP: '1' }
-    expect(parseCommand(credentials, env)).toMatchObject({
+    expect(parseCommand(credentials)).toMatchObject({
       subcommand: 'import-asc-key',
       values: { 'key-id': 'ABCDE12345', 'issuer-id': 'i', p8: 'k.p8' },
     })
-    expect(parseCommand(['credentials', 'export', '--ci', 'ios'], env)).toMatchObject({ values: { ci: 'ios' } })
-    expect(parseCommand(['credentials', 'remove', 'asc-key'], env)).toMatchObject({ positionals: ['asc-key'] })
-    expect(parseCommand(['credentials', 'list', '--json'], env)).toMatchObject({ values: { json: true } })
-    expect(parseCommand(['credentials', 'import-play-key', '--json-key', 'a.json'], env)).toMatchObject({
+    expect(parseCommand(['credentials', 'export', '--ci', 'ios'])).toMatchObject({ values: { ci: 'ios' } })
+    expect(parseCommand(['credentials', 'remove', 'asc-key'])).toMatchObject({ positionals: ['asc-key'] })
+    expect(parseCommand(['credentials', 'list', '--json'])).toMatchObject({ values: { json: true } })
+    expect(parseCommand(['credentials', 'import-play-key', '--json-key', 'a.json'])).toMatchObject({
       values: { 'json-key': 'a.json' },
     })
   })

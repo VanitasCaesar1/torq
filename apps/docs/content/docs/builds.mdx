@@ -1,11 +1,28 @@
 ---
-title: Build numbers and store uploads
-description: "How your Torq server hands out build numbers and records uploads to the stores. Not released yet."
+title: Builds and store uploads
+description: "Build and sign a store app, upload it to TestFlight or Google Play, and keep the build numbers and credentials in order, from your machine or CI."
 ---
 
-{/* A draft. It is not in content/docs, so the site does not publish it. It moves there with `torq build` and `torq submit` (docs/designs/ship.md). */}
+`torq build` makes a signed store build, `torq submit upload` sends it to TestFlight or to the internal track of Google Play, and `torq credentials` keeps the keys for both. They run on your machine or in CI, with Gradle and Xcode as your app already uses them. Your Torq server hands out build numbers and keeps a record of each upload. It never holds a credential: no Torq command sends one to the server, prints it or puts it in `--json` output.
 
-`torq build` and `torq submit` are not released yet. This page describes the parts the server already has: the build number counter and the record of store uploads. Two hidden commands work today: `torq binaries next-number` takes a build number, and `torq submit` uploads an iOS build to TestFlight or an Android build to Google Play and keeps the upload records.
+Uploads go to testers only: the internal track of Google Play and TestFlight. Torq makes no production releases. The first upload of a new app to each store is a manual step; see [Uploading to Play](#uploading-to-play) and [Uploading to TestFlight](#uploading-to-testflight).
+
+## Coming from EAS
+
+| EAS | Torq |
+| --- | --- |
+| `eas build` | `torq build --platform ios\|android` |
+| `eas build --auto-submit` | `torq build --platform ios\|android --submit` |
+| `eas submit` | `torq submit upload <file>` |
+| `eas credentials` | `torq credentials` (`import-ios`, `import-android`, `import-asc-key`, `import-play-key`, `list`, `export`, `remove`) |
+| `eas build:version:get`, `eas build:version:set` and `autoIncrement` | Build numbers come from your server on every `torq build`. For another build tool, `torq binaries next-number`. |
+| `credentials.json` | `torq credentials import-eas credentials.json` |
+
+What Torq does not do:
+
+- **Production releases.** Uploads reach testers only. Promote a build to production in App Store Connect or the Play Console.
+- **Cloud builders.** The build runs where you run the command: your Mac, or a GitHub Actions runner. iOS builds need a Mac.
+- **Store credentials on the server.** EAS keeps your signing credentials on its servers. Torq keeps them in `.torq/store/` on your machine, or in a CI secret, and your Torq server never sees them.
 
 ## Build numbers
 
@@ -30,21 +47,21 @@ A request that asks for a raise without that permission gets `403`.
 
 ### Using Torq's build numbers with fastlane, Gradle or Xcode
 
-`torq binaries next-number` takes a number from the server and prints it, and nothing else. Until release it is hidden: set `TORQ_EXPERIMENTAL_SHIP=1` to use it.
+`torq binaries next-number` takes a number from the server and prints it, and nothing else.
 
 It sends a floor of the higher of `--floor` and the number already in your project (Expo's `ios.buildNumber` and `android.versionCode`, or the numbers in `ios/` and `android/app/build.gradle`). It prints `{ "buildNumber": n, "floor": f }` with `--json`. It stops with an error when the server is too old (run `torq deploy`) and when the server answers a number that is not above the floor or is at Play's limit.
 
 fastlane:
 
 ```ruby
-number = `TORQ_EXPERIMENTAL_SHIP=1 bunx torq binaries next-number --platform ios`.strip
+number = `bunx torq binaries next-number --platform ios`.strip
 increment_build_number(build_number: number)
 ```
 
 Gradle:
 
 ```sh
-number=$(TORQ_EXPERIMENTAL_SHIP=1 bunx torq binaries next-number --platform android)
+number=$(bunx torq binaries next-number --platform android)
 ./gradlew bundleRelease -PversionCode=$number
 ```
 
@@ -53,7 +70,7 @@ Your `build.gradle` reads the property: `versionCode (findProperty("versionCode"
 Xcode:
 
 ```sh
-number=$(TORQ_EXPERIMENTAL_SHIP=1 bunx torq binaries next-number --platform ios)
+number=$(bunx torq binaries next-number --platform ios)
 xcodebuild archive -workspace ios/App.xcworkspace -scheme App CURRENT_PROJECT_VERSION=$number
 ```
 
@@ -99,7 +116,7 @@ The tables come from migration `0022`. Run `torq deploy` to apply it. An older s
 
 ## Store credentials
 
-Uploads to the stores need credentials, and they stay on the machine that builds. No Torq command sends one to your Torq server, prints it or puts it in `--json` output. The commands are hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use them.
+Uploads to the stores need credentials, and they stay on the machine that builds.
 
 Torq keeps them in `.torq/store/` in your project, and adds `.torq/` to `.gitignore` before it writes there. Its folders are readable by you only (mode 0700) and its files too (0600). Torq refuses to read a file that other users can read, and tells you to run `chmod 600` on it.
 
@@ -159,7 +176,6 @@ Everything Torq prints hides the secret values it read, with `***`. In GitHub Ac
 ### The commands
 
 ```sh
-export TORQ_EXPERIMENTAL_SHIP=1
 torq binaries register app-release.aab      # once per build, in the checkout that made it
 torq submit upload app-release.aab
 torq submit list
@@ -189,14 +205,13 @@ If another change commits to the app while Torq uploads, Torq opens one new edit
 ### Set up App Store Connect
 
 1. **Create the app** in App Store Connect (My Apps), with the same bundle id as the build.
-2. **Create an upload key.** In Users and Access, open Integrations and make a team key. Give it the lowest role that can upload builds. Apple's role table lists **Developer** for uploading builds, and **App Manager** is the next role up; the spike (Q7 in `docs/designs/ship.md`) confirms which one the build upload API accepts, and this page names it then. Do not use an Admin key: Torq's setup command is the only one that needs it.
+2. **Create an upload key.** In Users and Access, open Integrations and make a team key. Give it the lowest role that can upload builds. Apple's role table lists **Developer** for uploading builds. If Apple answers an upload with a permission error, use **App Manager**, the next role up. Do not use an Admin key: only `torq credentials ios-setup` needs one.
 3. **Import the key:** `torq credentials import-asc-key --key-id ABCDE12345 --issuer-id 11111111-2222-3333-4444-555555555555 --p8 AuthKey_ABCDE12345.p8`.
 4. **Add `ITSAppUsesNonExemptEncryption`** to the app's Info.plist: `<false/>` when the app uses only the encryption the system provides, which is the usual case, and `<true/>` otherwise. For an Expo app, set `ios.infoPlist.ITSAppUsesNonExemptEncryption` to `false` in `app.json`. Without it App Store Connect holds every build at "Missing Compliance" until someone answers by hand, so Torq refuses the upload before it makes a record.
 
 ### The commands
 
 ```sh
-export TORQ_EXPERIMENTAL_SHIP=1
 torq binaries register Example.ipa          # once per build, in the checkout that made it
 torq submit upload Example.ipa              # uploads, then waits for Apple to process it
 torq submit upload Example.ipa --no-wait    # returns once Apple has the file
@@ -231,7 +246,6 @@ jobs:
           name: ios-build
       - name: Upload to TestFlight
         env:
-          TORQ_EXPERIMENTAL_SHIP: "1"
           TORQ_STORE_IOS: ${{ secrets.TORQ_STORE_IOS }}
           TORQ_TOKEN: ${{ secrets.TORQ_TOKEN }}
         run: bunx torq submit upload Example.ipa --wait-minutes 30
@@ -241,10 +255,9 @@ The job fails when Apple refuses the build, and passes when the wait runs out wi
 
 ## Building for Android
 
-`torq build --platform android` makes the signed `.aab` that `torq submit upload` sends to Google Play. It is hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use it. It needs a project that `torq init` set up, with no other update system, the upload keystore imported with `torq credentials import-android`, JDK 17 or later, the Android SDK (`ANDROID_HOME` or `ANDROID_SDK_ROOT`) and `android/gradlew`.
+`torq build --platform android` makes the signed `.aab` that `torq submit upload` sends to Google Play. It needs a project that `torq init` set up, with no other update system, the upload keystore imported with `torq credentials import-android`, JDK 17 or later, the Android SDK (`ANDROID_HOME` or `ANDROID_SDK_ROOT`) and `android/gradlew`.
 
 ```sh
-export TORQ_EXPERIMENTAL_SHIP=1
 torq build --platform android            # builds, checks and registers the bundle
 torq build --platform android --submit   # also uploads it to the internal track of Google Play
 ```
@@ -254,7 +267,7 @@ In order, it:
 1. prepares the native project: `expo prebuild --clean --no-install --platform android` for an Expo app, `nitro-ui prepare` for NitroUI, nothing for a bare React Native app;
 2. checks the toolchain and the stored upload key. With `--submit` it also checks that a Play key is stored, that the app exists and that the key can release to it;
 3. takes the build number from your Torq server. Nothing before this step uses a number, so a refused build leaves none behind;
-4. runs `./gradlew :app:bundleRelease --no-daemon` with the keystore, alias and number passed as Gradle's `android.injected.*` properties. The keystore passwords go to Gradle in its environment, never in its arguments, and Gradle does not get any other `TORQ_*` variable;
+4. runs `./gradlew :app:bundleRelease --no-daemon` with a Gradle init script that signs the release build with the upload key and sets its `versionCode` to that number. Your `android/` files are not changed. The keystore, alias and number go to Gradle as project properties (`-PtorqUploadStoreFile` and so on) and the keystore passwords in its environment (`ORG_GRADLE_PROJECT_torqUploadStorePassword` and `…KeyPassword`), never in its arguments or the script; Gradle does not get any other `TORQ_*` variable;
 5. refuses a bundle whose `versionCode` is not that number, and one that is not signed with the upload key (or is signed with the debug key), then copies it to `.torq/builds/android-<version>-<build>.aab`;
 6. registers it, as `torq binaries register` does, and with `--submit` uploads it as `torq submit upload` does.
 
@@ -262,7 +275,7 @@ In order, it:
 
 ## One-time iOS setup
 
-`torq credentials ios-setup` makes the distribution certificate and the App Store profiles that `torq build --platform ios` needs, so you do not click through the developer portal. It is hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use it. It runs on a Mac, once per app, and again when a certificate or profile expires.
+`torq credentials ios-setup` makes the distribution certificate and the App Store profiles that `torq build --platform ios` needs, so you do not click through the developer portal. It runs on a Mac, once per app, and again when a certificate or profile expires.
 
 ```sh
 torq credentials ios-setup --admin-p8 AuthKey_ADMIN12345.p8 --key-id ADMIN12345 --issuer-id <issuer id>
@@ -281,7 +294,7 @@ It never revokes a certificate.
 
 ## Building for iOS
 
-`torq build --platform ios` makes the signed `.ipa` that `torq submit upload` sends to TestFlight. It is hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use it. It runs on a Mac only, in a project that `torq init` set up, with the distribution certificate and an App Store profile for every target (the app and each extension) imported with `torq credentials import-ios`. NitroUI needs Xcode 27; React Native and Expo use the Xcode your app already builds with.
+`torq build --platform ios` makes the signed `.ipa` that `torq submit upload` sends to TestFlight. It runs on a Mac only, in a project that `torq init` set up, with the distribution certificate and an App Store profile for every target (the app and each extension) imported with `torq credentials import-ios`. NitroUI needs Xcode 27; React Native and Expo use the Xcode your app already builds with.
 
 ```sh
 torq build --platform ios                  # builds, checks and registers the .ipa
@@ -301,3 +314,17 @@ In order, it:
 8. reads every bundle in the `.ipa` and refuses one whose `CFBundleVersion` is not the number, copies the file to `.torq/builds/ios-<version>-<build>.ipa`, registers it, and with `--submit` uploads it as `torq submit upload` does.
 
 `--json` prints the same report as on Android. Xcode's output goes to standard error with the passwords masked.
+
+## What a stolen credential file allows, and how to revoke it
+
+Each file in `.torq/store/` is as good as a login for what it can do. Treat a laptop that holds them, a repository that committed `.torq/` by mistake, or a CI log that printed one as a leak, and revoke what it held.
+
+| What leaked | What someone can do with it | Where to revoke it |
+| --- | --- | --- |
+| The App Store Connect upload key (`asc-upload.json`, the `.p8`) | Upload builds to your apps in TestFlight and read your team's apps and builds, within the role you gave the key. They cannot sign in as you or change your account. | App Store Connect, Users and Access, Integrations: revoke the key. Make a new one and run `torq credentials import-asc-key`. |
+| The Play service account key (`play.json`) | Upload bundles to the internal track of every app the service account can release to, and read those apps' tracks. | Play Console, Users and permissions: remove the service account. In Google Cloud, IAM and Admin, Service accounts, Keys: delete the key. Make a new key and run `torq credentials import-play-key`. |
+| The distribution certificate and profiles (`distribution.p12`, its password, `profiles/`) | Sign an app as your team. On its own it cannot upload; with the App Store Connect key it can send a build to TestFlight. | Apple Developer, Certificates, Identifiers and Profiles: revoke the certificate, which makes its profiles invalid. Then run `torq credentials ios-setup` for a new certificate and profiles, or import new ones. Apps already released keep working. |
+| The upload keystore (`upload.jks`, its passwords) | Sign an Android App Bundle as your upload key. Play accepts it only from an account that can release, so this alone is not enough to upload. | Play Console, Test and release, App integrity, App signing: request an upload key reset. This works when the app uses Play App Signing. If the app does not, this keystore is the app's signing key, and a leak cannot be revoked. |
+| `TORQ_STORE_IOS` or `TORQ_STORE_ANDROID` in CI | Everything above for that platform. Anyone who can edit a workflow that reads the secret can send it out, and the log mask hides only the exact value. | Revoke each item above, then replace the secret with `torq credentials export --ci`. |
+
+After you revoke a key, run `torq credentials remove <kind>` on every machine that holds the old one. To limit what a leak costs, give the App Store Connect key the lowest role that can upload and the Play service account only **Release to testing tracks**, and keep `TORQ_STORE_*` secrets in an environment that only the release workflow can read.

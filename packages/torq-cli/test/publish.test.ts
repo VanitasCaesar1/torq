@@ -423,6 +423,46 @@ describe('publish', () => {
     await expect(runPublish(ctx, options(['publish', '--platform', 'android']), deps)).rejects.toThrow(/signing key/)
   })
 
+  test('doctor adds Ship warnings when a store exists, and a real publish never reads the stores', async () => {
+    const bare = await makeApp({ name: 'Bare' })
+    await Bun.write(
+      join(bare, 'torq.json'),
+      JSON.stringify({ appId: 'bare', channel: 'production', server: null, workerName: 'torq' }),
+    )
+    await mkdir(join(bare, '.torq', 'store'), { recursive: true })
+    await mkdir(join(bare, 'android'))
+    let asked = 0
+    const shipDoctor = {
+      tool: async () => ({ code: 0, stdout: '', stderr: '' }),
+      numbers: { expoConfig: async () => null, xcodeSettings: async () => null },
+      sleep: async () => {},
+      connectApple: (async () => {
+        asked++
+        return null
+      }) as never,
+      connectPlay: (async () => {
+        asked++
+        return null
+      }) as never,
+      timeoutMs: 10,
+    }
+    const { ctx, lines } = makeContext(bare)
+    await runPublish(ctx, options(['doctor', '--platform', 'android']), deps, undefined, shipDoctor)
+    expect(lines.join('\n')).toContain('warning: ship: no android credentials are stored')
+    const plainRoot = await makeApp({ name: 'Plain' })
+    await Bun.write(
+      join(plainRoot, 'torq.json'),
+      JSON.stringify({ appId: 'plain', channel: 'production', server: null, workerName: 'torq' }),
+    )
+    const plain = makeContext(plainRoot)
+    await runPublish(plain.ctx, options(['doctor', '--platform', 'android']), deps, undefined, shipDoctor)
+    expect(plain.lines.join('\n')).not.toContain('ship:')
+    await expect(
+      runPublish(ctx, options(['publish', '--platform', 'android']), deps, undefined, shipDoctor),
+    ).rejects.toThrow()
+    expect(asked).toBe(0)
+  })
+
   test('dry run says a SEC1 signing key is not available', async () => {
     const sec1 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'sec1', format: 'pem' })
     const { ctx, lines } = makeContext(root, { ...env, TORQ_PRIVATE_KEY: String(sec1) })

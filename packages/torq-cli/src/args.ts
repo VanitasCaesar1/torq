@@ -24,14 +24,7 @@ export interface CommandSpec {
   noArguments?: string
   /** With `noArguments`: words that are still allowed, such as a flag that says where the secret comes from. */
   allowedArguments?: readonly string[]
-  /** Left out of help and refused as unknown unless `TORQ_EXPERIMENTAL_SHIP=1` is set. */
-  hidden?: boolean
 }
-
-/** The environment variable that shows the hidden Ship commands until their release. */
-const EXPERIMENTAL_SHIP = 'TORQ_EXPERIMENTAL_SHIP'
-const shown = (spec: CommandSpec, env: Record<string, string | undefined>): boolean =>
-  spec.hidden !== true || env[EXPERIMENTAL_SHIP] === '1'
 
 const platform: OptionSpec = { type: 'string' }
 const channel: OptionSpec = { type: 'string' }
@@ -895,7 +888,6 @@ export const COMMANDS = {
       'next-number': {
         usage: 'torq binaries next-number --platform ios|android [--floor <n>] [--json]',
         summary: 'Take the next store build number from the server and print it',
-        hidden: true,
         notes: [
           '-p, --platform  ios or android',
           "--floor         a number the new one must exceed, besides the project's own and the server's",
@@ -910,7 +902,6 @@ export const COMMANDS = {
   build: {
     usage: 'torq build --platform ios|android [--scheme <name>] [--submit] [--json]',
     summary: 'Build and sign a store build, register it, and with --submit upload it to the store',
-    hidden: true,
     options: {
       platform: { type: 'string', short: 'p' },
       scheme: { type: 'string' },
@@ -930,7 +921,6 @@ export const COMMANDS = {
     usage:
       'torq credentials <import-asc-key|import-play-key|import-ios|ios-setup|import-android|import-eas|list|export|remove>',
     summary: 'Store the keys and signing credentials for store builds, on this machine',
-    hidden: true,
     options: {},
     positionals: 0,
     notes: [
@@ -1041,7 +1031,6 @@ export const COMMANDS = {
   submit: {
     usage: 'torq submit <upload|status|list>',
     summary: 'Upload a store build to TestFlight or Google Play and keep a record of it on the server',
-    hidden: true,
     options: {},
     positionals: 0,
     notes: [
@@ -1098,7 +1087,7 @@ export function isCommand(name: string): name is CommandName {
 export function topLevelHelp(): string {
   const lines = ['Usage: torq <command> [options]', '', 'Commands:']
   for (const [name, spec] of Object.entries<CommandSpec>(COMMANDS)) {
-    if (spec.hidden !== true) lines.push(`  ${name.padEnd(10)} ${spec.summary}`)
+    lines.push(`  ${name.padEnd(10)} ${spec.summary}`)
   }
   lines.push('', "Run `torq <command> --help` for a command's options.")
   return lines.join('\n')
@@ -1117,7 +1106,7 @@ export function commandHelp(name: CommandName, subcommand: string | null = null)
   if (subcommand === null && spec.subcommands) {
     lines.push('', 'Subcommands:')
     for (const [sub, subSpec] of Object.entries<CommandSpec>(spec.subcommands)) {
-      if (subSpec.hidden !== true) lines.push(`  ${sub.padEnd(10)} ${subSpec.summary}`)
+      lines.push(`  ${sub.padEnd(10)} ${subSpec.summary}`)
     }
     lines.push('', `Run \`torq ${name} <subcommand> --help\` for a subcommand's options.`)
   }
@@ -1148,14 +1137,10 @@ function parseWith(spec: CommandSpec, args: string[]) {
 }
 
 /**
- * Parses `argv` (without the program name). Throws `CliError` for unknown commands or options. `env` shows the hidden
- * commands (`TORQ_EXPERIMENTAL_SHIP=1`); the parser reads no environment itself.
+ * Parses `argv` (without the program name). Throws `CliError` for unknown commands or options.
  * `torq help <command> [subcommand]` is the same as `torq <command> [subcommand] --help`.
  */
-export function parseCommand(
-  argv: string[],
-  env: Record<string, string | undefined> = {},
-): ParsedCommand | { help: true; command: null } {
+export function parseCommand(argv: string[]): ParsedCommand | { help: true; command: null } {
   let [name, ...rest] = argv
   if (!name || name === '--help' || name === '-h') return { help: true, command: null }
   const asked = name === 'help'
@@ -1165,7 +1150,6 @@ export function parseCommand(
   }
   if (!isCommand(name)) throw new CliError(`unknown command "${name}". Run \`torq --help\``)
   const top: CommandSpec = COMMANDS[name]
-  if (!shown(top, env)) throw new CliError(`unknown command "${name}". Run \`torq --help\``)
 
   let subcommand: string | null = null
   let spec = top
@@ -1189,7 +1173,6 @@ export function parseCommand(
         throw new CliError(`unknown subcommand "${word}". Usage: ${top.usage}`)
       }
       spec = top.subcommands[word] as CommandSpec
-      if (!shown(spec, env)) throw new CliError(`unknown command "${name} ${word}". Run \`torq --help\``)
       subcommand = word
       rest = after
     }

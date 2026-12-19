@@ -60,7 +60,6 @@ async function torq(args: string[], options: { env?: Record<string, string>; ter
   const ctx: Context = {
     cwd: root,
     env: {
-      TORQ_EXPERIMENTAL_SHIP: '1',
       HOME: home,
       TMPDIR: tmp,
       XDG_CACHE_HOME: join(home, '.cache'),

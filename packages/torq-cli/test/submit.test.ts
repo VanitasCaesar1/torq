@@ -184,7 +184,7 @@ async function torq(
   root: string,
   play: { fetch: typeof fetch },
   argv: string[],
-  env: Record<string, string | undefined> = { TORQ_EXPERIMENTAL_SHIP: '1' },
+  env: Record<string, string | undefined> = {},
 ): Promise<Run> {
   const out: string[] = []
   const err: string[] = []
@@ -410,13 +410,6 @@ describe('torq submit upload', () => {
     expect(uploads).toEqual([])
   })
 
-  test('is hidden without TORQ_EXPERIMENTAL_SHIP=1', async () => {
-    const p = await project()
-    const run = await torq(p.root, fakePlay(), ['submit', 'list'], {})
-    expect(run.code).toBe(1)
-    expect(run.err.join('\n')).toContain('unknown command')
-  })
-
   test('a Play key given as TORQ_STORE_ANDROID works, and its value never appears', async () => {
     const p = await project({ key: false })
     registered = [p.registration]
@@ -428,7 +421,6 @@ describe('torq submit upload', () => {
       files: new Map([['play.json', Buffer.from(JSON.stringify(account))]]),
     })
     const run = await torq(p.root, fakePlay(), ['submit', 'upload', p.aab], {
-      TORQ_EXPERIMENTAL_SHIP: '1',
       TORQ_STORE_ANDROID: packed,
     })
     expect(run.code, run.printed).toBe(0)
@@ -861,7 +853,6 @@ describe('torq submit upload for TestFlight', () => {
     const apple = fakeApple()
     apple.answer('GET builds', { fixture: 'build-valid' })
     const run = await torq(p.root, apple, ['submit', 'upload', p.ipa], {
-      TORQ_EXPERIMENTAL_SHIP: '1',
       TORQ_STORE_IOS: packed,
     })
     expect(run.code, run.printed).toBe(0)

@@ -201,7 +201,6 @@ beforeEach(() => {
   writeFileSync(join(p.root, 'ios/Example/Example.entitlements'), entitlements(['aps-environment']))
   writeFileSync(join(base, 'Admin.p8'), ecPem)
   p.env = {
-    TORQ_EXPERIMENTAL_SHIP: '1',
     HOME: p.home,
     TMPDIR: p.tmp,
     XDG_CACHE_HOME: join(p.home, '.cache'),

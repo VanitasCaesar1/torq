@@ -11,16 +11,15 @@ import { childEnv } from '../src/ship/env'
 import { realNumberDeps } from '../src/ship/numbers'
 
 describe('childEnv', () => {
-  test('removes TORQ_* variables but keeps TORQ_EXPERIMENTAL_SHIP and everything else', () => {
+  test('removes TORQ_* variables and keeps everything else', () => {
     const out = childEnv({
       TORQ_TOKEN: 't',
       TORQ_ADMIN_TOKEN: 'a',
       TORQ_PRIVATE_KEY: 'k',
-      TORQ_EXPERIMENTAL_SHIP: '1',
       PATH: '/bin',
       CLOUDFLARE_API_TOKEN: 'c',
     })
-    expect(out).toEqual({ TORQ_EXPERIMENTAL_SHIP: '1', PATH: '/bin', CLOUDFLARE_API_TOKEN: 'c' })
+    expect(out).toEqual({ PATH: '/bin', CLOUDFLARE_API_TOKEN: 'c' })
   })
 
   test('removes the variables a password flag names, and undefined values', () => {
@@ -39,7 +38,7 @@ describe('child processes', () => {
   let dir: string
   let savedPath: string | undefined
   const saved: Record<string, string | undefined> = {}
-  const SECRETS = ['TORQ_TOKEN', 'TORQ_ADMIN_TOKEN', 'TORQ_PRIVATE_KEY', 'TORQ_EXPERIMENTAL_SHIP']
+  const SECRETS = ['TORQ_TOKEN', 'TORQ_ADMIN_TOKEN', 'TORQ_PRIVATE_KEY']
 
   /** A script on PATH that writes its environment to `<dir>/<name>.env`, then runs `extra`. */
   const fake = async (name: string, extra = '') => {
@@ -54,7 +53,6 @@ describe('child processes', () => {
     for (const secret of ['TORQ_TOKEN', 'TORQ_ADMIN_TOKEN', 'TORQ_PRIVATE_KEY']) {
       expect(lines.some((line) => line.startsWith(`${secret}=`))).toBe(false)
     }
-    expect(lines).toContain('TORQ_EXPERIMENTAL_SHIP=1')
   }
 
   beforeAll(async () => {
@@ -65,7 +63,6 @@ describe('child processes', () => {
     process.env.TORQ_TOKEN = 'secret-token'
     process.env.TORQ_ADMIN_TOKEN = 'secret-admin'
     process.env.TORQ_PRIVATE_KEY = 'secret-key'
-    process.env.TORQ_EXPERIMENTAL_SHIP = '1'
     process.env.PATH = `${join(dir, 'bin')}:${savedPath ?? ''}`
   })
   afterAll(async () => {
