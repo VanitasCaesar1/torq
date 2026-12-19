@@ -18,6 +18,10 @@ let server: ReturnType<typeof Bun.serve>
 let root: string
 /** An app whose torq.json also names a console, which is the same fake server. */
 let consoleRoot: string
+/** An app with signed answers whose torq.json last signed statement 9. */
+let signedRoot: string
+/** The `seq` of the stored statement for myapp that `GET /v1/admin/server-statements` answers, or null for none. */
+let statementSeq: number | null = null
 /** What `GET /v1/dash/ramps` answers. */
 let rampsAnswer: () => Response = () => Response.json({ current: [], ramps: [] })
 
@@ -88,6 +92,11 @@ beforeAll(async () => {
         return Response.json({ rows: insightRows })
       }
       if (url.pathname === '/v1/dash/ramps') return rampsAnswer()
+      if (url.pathname === '/v1/admin/server-statements') {
+        const statements =
+          statementSeq === null ? [] : [{ appId: 'myapp', seq: statementSeq, keyId: 'k', uploadedAt: 'then' }]
+        return Response.json({ statements })
+      }
       return Response.json({ error: 'not_found', message: 'x' }, { status: 404 })
     },
   })
@@ -100,6 +109,18 @@ beforeAll(async () => {
       server: `http://localhost:${server.port}`,
       console: `http://localhost:${server.port}`,
       workerName: 'torq',
+    }),
+  )
+  signedRoot = await makeApp()
+  await Bun.write(
+    join(signedRoot, 'torq.json'),
+    JSON.stringify({
+      appId: 'myapp',
+      channel: 'production',
+      server: `http://localhost:${server.port}`,
+      workerName: 'torq',
+      signedAnswers: true,
+      minStatementSeq: 9,
     }),
   )
   root = await makeApp()
@@ -596,5 +617,84 @@ describe('releases and insights', () => {
   test('a wrong token is reported', async () => {
     const { ctx } = makeContext(root, { TORQ_ADMIN_TOKEN: 'nope' })
     await expect(runReleases(ctx, parse(['releases', '--platform', 'ios']))).rejects.toThrow(/401.*unauthorized/)
+  })
+})
+
+describe('rollout and rollback, with a statement older than torq.json', () => {
+  const warning =
+    "The server's statement for myapp (seq 5) is older than the one this checkout last signed (seq 9). Devices that saw the newer one refuse every answer. Run `torq keys certify`"
+  const statementCalls = () => calls.filter((c) => c.path === '/v1/admin/server-statements')
+
+  /** A context whose standard error lines are kept. */
+  const withErrors = (dir: string) => {
+    const made = makeContext(dir, env)
+    const errors: string[] = []
+    return { ...made, errors, ctx: { ...made.ctx, err: (line: string) => errors.push(line) } }
+  }
+
+  test('a percent change and --stop warn on stderr and still write', async () => {
+    statementSeq = 5
+    try {
+      for (const [flag, body] of [
+        [['--percent', '50'], { rolloutPercent: 50 }],
+        [['--stop'], { enabled: false }],
+      ] as const) {
+        calls.length = 0
+        const { ctx, errors, lines } = withErrors(signedRoot)
+        await runRollout(ctx, parse(['rollout', 'r2', ...flag]))
+        expect(errors).toEqual([warning])
+        expect(lines.join('\n')).not.toContain('older than')
+        expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([body])
+        expect(statementCalls()).toHaveLength(1)
+      }
+    } finally {
+      statementSeq = null
+    }
+  })
+
+  test('rollback and rollback --embedded warn on stderr and still write', async () => {
+    statementSeq = 5
+    try {
+      calls.length = 0
+      const plain = withErrors(signedRoot)
+      await runRollback(plain.ctx, parse(['rollback', '--platform', 'ios']))
+      expect(plain.errors).toEqual([warning])
+      expect(calls.some((c) => c.method === 'PATCH')).toBe(true)
+
+      calls.length = 0
+      const embedded = withErrors(signedRoot)
+      await runRollback(embedded.ctx, parse(['rollback', '--platform', 'ios', '--embedded']))
+      expect(embedded.errors).toEqual([warning])
+      expect(calls.some((c) => c.path === '/v1/admin/rollback')).toBe(true)
+    } finally {
+      statementSeq = null
+    }
+  })
+
+  test('an equal or higher seq prints nothing', async () => {
+    try {
+      for (const seq of [9, 12]) {
+        statementSeq = seq
+        const { ctx, errors } = withErrors(signedRoot)
+        await runRollout(ctx, parse(['rollout', 'r2', '--stop']))
+        expect(errors).toEqual([])
+      }
+    } finally {
+      statementSeq = null
+    }
+  })
+
+  test('an app without signed answers makes no statements request', async () => {
+    statementSeq = 5
+    try {
+      calls.length = 0
+      const { ctx, errors } = withErrors(root)
+      await runRollout(ctx, parse(['rollout', 'r2', '--stop']))
+      await runRollback(ctx, parse(['rollback', '--platform', 'ios', '--embedded']))
+      expect(errors).toEqual([])
+      expect(statementCalls()).toEqual([])
+    } finally {
+      statementSeq = null
+    }
   })
 })

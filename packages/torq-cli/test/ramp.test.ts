@@ -39,6 +39,8 @@ interface World {
   releaseRamp: Ramp | null
   builds: number
   uploads: number
+  /** The `seq` of the server's stored statement for myapp, or null for none. */
+  statementSeq: number | null
 }
 
 const nitro = { cliDir: '/cli', bundlerDir: '/bundler', hermesDir: '/hermes', cliVersion: '0.5.0' }
@@ -58,7 +60,7 @@ beforeAll(async () => {
   keys = await generateKeyPair()
 })
 
-async function makeWorld(options: { console?: boolean } = {}): Promise<World> {
+async function makeWorld(options: { console?: boolean; minStatementSeq?: number } = {}): Promise<World> {
   const dir = await makeApp({ name: 'MyApp' })
   await Bun.write(
     join(dir, 'torq.json'),
@@ -68,6 +70,9 @@ async function makeWorld(options: { console?: boolean } = {}): Promise<World> {
       server: SERVER,
       ...(options.console === false ? {} : { console: CONSOLE }),
       workerName: 'torq',
+      ...(options.minStatementSeq === undefined
+        ? {}
+        : { signedAnswers: true, minStatementSeq: options.minStatementSeq }),
     }),
   )
   await Bun.write(join(dir, '.torq/private-key.pem'), keys.privatePem)
@@ -83,6 +88,7 @@ async function makeWorld(options: { console?: boolean } = {}): Promise<World> {
     releaseRamp: rampFixture(),
     builds: 0,
     uploads: 0,
+    statementSeq: null,
   }
 }
 
@@ -160,6 +166,11 @@ function fetcher(w: World): typeof fetch {
     }
     const replaced = w.route?.(sent)
     if (replaced) return replaced
+    if (url.pathname === '/v1/admin/server-statements') {
+      const statements =
+        w.statementSeq === null ? [] : [{ appId: 'myapp', seq: w.statementSeq, keyId: 'k', uploadedAt: 'then' }]
+      return Response.json({ statements })
+    }
     if (url.pathname === '/v1/dash/ramps') return Response.json({ current: w.current, ramps: w.listed })
     if (url.pathname.startsWith('/v1/dash/releases/')) return defaultRoute(sent)
     return Response.json({ error: 'not_found', message: 'no such route' }, { status: 404 })
@@ -517,5 +528,110 @@ describe('torq rollout --ramp, --cancel-ramp, --resume-ramp and --status', () =>
   test('no ramp action sends a token anywhere but in the header', async () => {
     const result = await run(['rollout', V14, '--status'])
     expect(result.out + result.err).not.toContain('secret')
+  })
+})
+
+describe('torq rollout, with a statement older than torq.json', () => {
+  const behind = /The server's statement for myapp \(seq 5\) is older than the one this checkout last signed \(seq 9\)/
+  const statementRequests = (w: World) => w.sent.filter((s) => s.path === '/v1/admin/server-statements')
+
+  test('a ramp action warns once on stderr and still writes', async () => {
+    const w = await makeWorld({ minStatementSeq: 9 })
+    w.statementSeq = 5
+    const result = await run(['rollout', V14, '--ramp', '10,100'], w)
+    expect(result.code).toBe(0)
+    expect(result.err).toMatch(behind)
+    expect(result.err).toContain('Run `torq keys certify`')
+    expect(result.out).not.toContain('older than')
+    expect(puts(w)).toHaveLength(1)
+    expect(statementRequests(w)).toHaveLength(1)
+  })
+
+  test('--cancel-ramp and --resume-ramp warn and still write', async () => {
+    const w = await makeWorld({ minStatementSeq: 9 })
+    w.statementSeq = 5
+    for (const flag of ['--cancel-ramp', '--resume-ramp']) {
+      const result = await run(['rollout', V14, flag], w)
+      expect(result.code).toBe(0)
+      expect(result.err).toMatch(behind)
+    }
+    expect(ramps(w).map((s) => s.method)).toEqual(['DELETE', 'POST'])
+  })
+
+  test('--status makes no statements request and prints no warning', async () => {
+    const w = await makeWorld({ minStatementSeq: 9 })
+    w.statementSeq = 5
+    const result = await run(['rollout', V14, '--status'], w)
+    expect(result.code).toBe(0)
+    expect(result.err).toBe('')
+    expect(statementRequests(w)).toEqual([])
+  })
+
+  test('an equal or higher seq prints nothing', async () => {
+    for (const seq of [9, 10]) {
+      const w = await makeWorld({ minStatementSeq: 9 })
+      w.statementSeq = seq
+      const result = await run(['rollout', V14, '--ramp', '10,100'], w)
+      expect(result.err).toBe('')
+      expect(puts(w)).toHaveLength(1)
+    }
+  })
+
+  test('no row for the app prints nothing', async () => {
+    const w = await makeWorld({ minStatementSeq: 9 })
+    const result = await run(['rollout', V14, '--ramp', '10,100'], w)
+    expect(result.err).toBe('')
+    expect(puts(w)).toHaveLength(1)
+  })
+
+  test('without minStatementSeq or signed answers the check makes no request', async () => {
+    const plain = await makeWorld()
+    plain.statementSeq = 5
+    expect((await run(['rollout', V14, '--ramp', '10,100'], plain)).err).toBe('')
+    expect(statementRequests(plain)).toEqual([])
+
+    const noMin = await makeWorld({ minStatementSeq: 9 })
+    noMin.statementSeq = 5
+    await Bun.write(
+      join(noMin.dir, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: SERVER,
+        console: CONSOLE,
+        workerName: 'torq',
+        signedAnswers: true,
+      }),
+    )
+    expect((await run(['rollout', V14, '--ramp', '10,100'], noMin)).err).toBe('')
+    expect(statementRequests(noMin)).toEqual([])
+
+    const unsigned = await makeWorld({ minStatementSeq: 9 })
+    unsigned.statementSeq = 5
+    await Bun.write(
+      join(unsigned.dir, 'torq.json'),
+      JSON.stringify({
+        appId: 'myapp',
+        channel: 'production',
+        server: SERVER,
+        console: CONSOLE,
+        workerName: 'torq',
+        signedAnswers: false,
+        minStatementSeq: 9,
+      }),
+    )
+    expect((await run(['rollout', V14, '--ramp', '10,100'], unsigned)).err).toBe('')
+    expect(statementRequests(unsigned)).toEqual([])
+  })
+
+  test('a failing statements request is silent and the write goes on', async () => {
+    const w = await makeWorld({ minStatementSeq: 9 })
+    w.route = (sent) =>
+      sent.path === '/v1/admin/server-statements'
+        ? Response.json({ error: 'x', message: 'x' }, { status: 500 })
+        : undefined
+    const result = await run(['rollout', V14, '--ramp', '10,100'], w)
+    expect(result.code).toBe(0)
+    expect(result.err).toBe('')
   })
 })

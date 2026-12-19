@@ -4,6 +4,7 @@ import type { Context } from '../context'
 import { CliError } from '../errors'
 import { labelNeedsPlatform, parseReleaseRef, resolveRelease } from '../releaseRef'
 import { openSession } from '../session'
+import { statementBehind } from './publish'
 import { openRampApi, putBody, putLines, rampOptions, requireRamps } from './ramp'
 import { formatRampStatus, rampStatusJson, releaseName } from './ramp-status'
 
@@ -30,6 +31,10 @@ export async function runRollout(ctx: Context, parsed: ParsedCommand): Promise<v
   const platform = platformOption(parsed.values.platform, 'all')
   if (parseReleaseRef(ref).kind === 'label' && platform === 'all') throw labelNeedsPlatform(ref)
   const { root, config, api } = await openSession(ctx)
+  if (!status) {
+    const behind = await statementBehind(api, config)
+    if (behind) ctx.err(behind)
+  }
   // Every ramp action asks the console and the server's schema first, and sends nothing if either is too old.
   const rampConsole = ramp !== null || cancelRamp || resumeRamp || status ? await requireRamps(ctx, config) : null
   const id =
