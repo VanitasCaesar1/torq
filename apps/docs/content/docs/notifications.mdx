@@ -1,11 +1,9 @@
 ---
 title: Notifications
-description: "Send push notifications to your app's users from your own Torq server. Not released yet."
+description: "Send push notifications to your app's users from your own Torq server."
 ---
 
-{/* A draft. It is not in content/docs, so the site does not publish it. It moves there when the feature is released. */}
-
-Notifications are not released yet. This page describes the parts that exist: the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences, preferences, the notification inbox and its live updates, webhooks, the message log, retention and erasure, and the console's Notifications pages.
+Torq can send push notifications to your app's users from your own server. This page covers the server's setup, provider credentials, user keys, the `notifier` role, a test push, workflows, digests, triggers, cancellation, schedules, audiences, preferences, the notification inbox and its live updates, webhooks, the message log, retention and erasure, and the console's Notifications pages.
 
 ## What you need
 
@@ -72,7 +70,7 @@ A retired key's tokens are refused at once.
 
 A `notifier` is a service token for your backend. It can do the notification actions and nothing else. It cannot read releases, publish, roll back or revoke tokens. The `releaser` role gets none of the notification actions, so a CI token that publishes updates cannot send a push.
 
-The console's token form offers it on a server that has released notifications. Until then an owner makes one with `POST /v1/dash/tokens` and `{ "kind": "svc", "label": "backend", "role": "notifier" }`. A server that does not run notifications refuses with `400 notifications_off`.
+The console's token form offers it on a server that runs notifications. You can also make one with `POST /v1/dash/tokens` and `{ "kind": "svc", "label": "backend", "role": "notifier" }`. A server that does not run notifications refuses with `400 notifications_off`.
 
 A `notifier` token is stored as a `viewer` with an extra marker. Revoke `notifier` tokens before you downgrade Torq. Older code would read them as viewers.
 
@@ -402,7 +400,7 @@ What erasure does not reach:
 
 ## The console
 
-A server that runs notifications and has released them adds a Notifications link to the console's top bar, after Announcements. Until then the link is not shown and `/notifications` is not found. The pages read one app. The project switcher chooses it, and the choice is in the address as `?appId=`, so a link keeps it. Every tab is its own address, and the filters of a list are in it too.
+A server that runs notifications adds a Notifications link to the console's top bar, after Announcements. On a server that does not, the link is not shown and `/notifications` is not found. The pages read one app. The project switcher chooses it, and the choice is in the address as `?appId=`, so a link keeps it. Every tab is its own address, and the filters of a list are in it too.
 
 | Tab | What it shows | Who can use it |
 | --- | --- | --- |
@@ -426,7 +424,7 @@ Per registered install: a device token, a hash of the install secret, the SDK ve
 
 ## In your app
 
-The device SDKs (`nitro-ui-torq` and `react-native-torq`) carry the app's half. It is not released yet. Run `torq notify setup` in your project and it prints the edits your project needs, for its framework, without changing a file.
+The device SDKs (`nitro-ui-torq` and `react-native-torq`) carry the app's half. Run `torq notify setup` in your project and it prints the edits your project needs, for its framework, without changing a file.
 
 ### Setting up
 
@@ -521,7 +519,7 @@ Pushes use the server's own address to reach Apple and Google. A Docker host mus
 
 If Apple or Google refuses a credential (a revoked key, a wrong key id, a wrong team or bundle id, a service account without permission), Torq stops sending with it. Its pushes stay `queued` and the server logs one line. `torq notify credentials list` shows the credential as `paused`.
 
-The console's Inbox gets an alert, "The APNs credential for <app> is refused" (or FCM), and your alert targets get it on the next check run, which is within 15 minutes. Unlike other alerts it does not close itself when the checks run again. Upload the credential again and it closes, the pushes that waited go out, and `credentials list` shows `ok`:
+The console's Inbox gets an alert, "The APNs credential for `<app>` is refused" (or FCM), and your alert targets get it on the next check run, which is within 15 minutes. Unlike other alerts it does not close itself when the checks run again. Upload the credential again and it closes, the pushes that waited go out, and `credentials list` shows `ok`:
 
 ```sh
 torq notify credentials apns --key AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG --team-id TEAM123456 --bundle-id com.example.shop
