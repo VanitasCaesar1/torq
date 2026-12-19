@@ -1515,6 +1515,24 @@ JavaScript runtime, and `Torq.checkForUpdate()` runs step 3 to 6 below on demand
 (the code calls it `runLaunchCheck`), at most once in 60 minutes, or in 60 seconds
 after a network failure.
 
+When the running bundle is an update on its first run, every launch check waits
+until its health window has ended before it sends its request: the provider's
+startup check and `Torq.checkForUpdate()` alike, which resolves only then (the
+store's status is `checking` meanwhile, and a second call joins the first). The
+window ends when the gate marks the bundle healthy, when native does not mark it
+(NitroUI only, see below), or when a failure was reported and no reload starts. If the gate's reload replaces
+the runtime, the check never sends, and the next runtime checks at once. On
+React Native a load can be counted late, which starts a new window, so a
+`markHealthy` or `reportFailure` that native refused does not end the window
+there. A first run whose load is never counted (no screen), or whose counted save
+fails, never sends its check in that runtime; the next launch checks. NitroUI has
+no late count, so a refused mark there is a failed save and ends the window.
+
+The reason: a memory kill inside the window, caused by
+what the server sent, would fail a good update. The embedded bundle and a
+confirmed update check at startup, as before. Held feedback and the reply refresh
+follow the check, so they also come after the window.
+
 `Torq.reload()` restarts the runtime at once, except when the running bundle is an
 update on its first run (`current` is the running update and is not confirmed).
 Then it restarts once `markHealthy` has run, so `beginLaunch()` does not mark a

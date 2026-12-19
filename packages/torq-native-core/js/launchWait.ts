@@ -11,6 +11,15 @@ export function waitMs(value: unknown): number {
 }
 
 /**
+ * Whether the running bundle is an update on its first run: the running update id is set, `current` names it, and
+ * `current` is not confirmed yet. The embedded bundle and a confirmed update are not a first run.
+ */
+export function isFirstRun(state: Pick<TorqState, 'current'>, runningUpdateId: string | undefined): boolean {
+  const { current } = state
+  return runningUpdateId !== undefined && current?.id === runningUpdateId && current.confirmed !== true
+}
+
+/**
  * Whether this runtime start may hold the app. It may not when the running bundle is an update on its first run (the
  * restart the wait itself made lands here), or when native `pending` is already set: `beginLaunch()` did not run, so a
  * restart would not promote anything and the wait could loop.
@@ -20,8 +29,7 @@ export function shouldWait(
   runningUpdateId: string | undefined,
 ): boolean {
   if (state.pending !== null) return false
-  const { current } = state
-  return !(runningUpdateId !== undefined && current?.id === runningUpdateId && !current.confirmed)
+  return !isFirstRun(state, runningUpdateId)
 }
 
 /**

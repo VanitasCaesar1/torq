@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { LaunchOutcome } from './launch'
-import { MAX_WAIT_MS, onCheckEnd, shouldWait, waitMs } from './launchWait'
+import { MAX_WAIT_MS, isFirstRun, onCheckEnd, shouldWait, waitMs } from './launchWait'
 
 const ID_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const ID_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -20,6 +20,20 @@ describe('waitMs', () => {
     expect(waitMs(10_000)).toBe(10_000)
     expect(waitMs(10_001)).toBe(MAX_WAIT_MS)
     expect(waitMs(20_000)).toBe(MAX_WAIT_MS)
+  })
+})
+
+describe('isFirstRun', () => {
+  test('is true for the running update while its current is not confirmed', () => {
+    expect(isFirstRun({ current: current(ID_A, false) }, ID_A)).toBe(true)
+  })
+
+  test('is false for a confirmed update, the embedded bundle, and a current that is not the running bundle', () => {
+    expect(isFirstRun({ current: current(ID_A, true) }, ID_A)).toBe(false)
+    expect(isFirstRun({ current: null }, undefined)).toBe(false)
+    expect(isFirstRun({ current: current(ID_A, false) }, undefined)).toBe(false)
+    expect(isFirstRun({ current: current(ID_A, false) }, ID_B)).toBe(false)
+    expect(isFirstRun({ current: null }, ID_A)).toBe(false)
   })
 })
 

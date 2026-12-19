@@ -1,5 +1,6 @@
 // Generated from packages/torq-native-core/js/updateStore.ts. Edit it there.
 import type { HealthGate, LaunchOutcome } from './launch'
+import { isFirstRun } from './launchWait'
 import type { TorqLaunchNative, TorqState } from './types'
 
 export type TorqStatus = 'idle' | 'checking' | 'ready' | 'error'
@@ -184,11 +185,24 @@ export function createUpdateStore(deps: UpdateStoreDeps): UpdateStore {
     currentLabel = outcome.currentLabel
   }
 
+  /** The running bundle is an update on its first run. A state that cannot be read counts as not a first run. */
+  function onFirstRun(): boolean {
+    try {
+      return isFirstRun(JSON.parse(deps.native.getState()) as TorqState, deps.runningUpdateId)
+    } catch {
+      return false
+    }
+  }
+
   async function run(): Promise<CheckResult> {
     running = true
     publish()
     let outcome: LaunchOutcome
     try {
+      // A first run sends nothing until its health window has ended: a memory kill inside the window would fail a
+      // good update. If the gate's reload replaces this runtime, the wait never ends and the new runtime checks.
+      const started = gate
+      if (started !== null && onFirstRun()) await new Promise<void>((resolve) => started.whenWindowEnds(resolve))
       outcome = await deps.runLaunchCheck()
     } catch {
       outcome = { kind: 'failed', detail: 'unexpected' }

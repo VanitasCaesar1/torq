@@ -113,6 +113,8 @@ The native module does the cryptography. JavaScript ships inside updates, so it 
 
 A launch is healthy when the root component has committed, and no uncaught JavaScript error and no error the app passed to [`Torq.reportError`](/docs/client-setup#report-errors-from-your-error-boundaries) reached Torq in the first 5 seconds. Then native marks the update confirmed and queues `applied`.
 
+An update on its first run sends its [launch check](#at-launch) only after this window has ended, so that nothing the server sends can use up the device's memory and fail a good update. `Torq.checkForUpdate()` called in that time resolves once the window ends, about 5 seconds after the first screen, and the feedback queue and replies are sent then too. If the update fails its window, the device reloads the previous bundle, and that one checks at once. In a React Native app, a first run that never shows a screen, or whose confirmation fails to save, sends no check in that launch; the next launch does. The embedded bundle and an update that already ran well check at startup.
+
 - If an update is running and an error arrives first, Torq reports `js_error` and reloads, which loads the previous good bundle.
 - If the embedded bundle is running, Torq only counts the error. It never reloads, because that would run the same bundle again.
 - If an update throws while loading, iOS marks it failed with `load_error` and loads the previous bundle in the same launch. On Android the process ends, and the attempt counter rolls the update back on the next launch.

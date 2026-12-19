@@ -44,6 +44,7 @@ const gate: HealthGate = {
   onError: () => false,
   reloadNotStarted() {},
   whenHealthy() {},
+  whenWindowEnds: (callback) => callback(),
   restart: () => false,
   reportWhenHealthy() {},
 }
@@ -59,6 +60,10 @@ interface Options {
   native?: FakeNative
   /** What `Torq.reload()` returns; false is a restart that did not start. Default true. */
   reloadStarts?: boolean
+  /** The health gate the provider would give the store; the default ends its window at once. */
+  gate?: HealthGate
+  /** The running update is on its first run: `current` is not confirmed. */
+  firstRun?: boolean
 }
 
 function setup(options: Options) {
@@ -66,7 +71,7 @@ function setup(options: Options) {
   const native = (options.native ??
     statefulNative(
       makeState({
-        current: running === undefined ? null : { ...ref(running), confirmed: true, attempts: 0 },
+        current: running === undefined ? null : { ...ref(running), confirmed: options.firstRun !== true, attempts: 0 },
         ...options.state,
       }),
     )) as StatefulNative
@@ -83,7 +88,7 @@ function setup(options: Options) {
       return options.reloadStarts ?? true
     },
   })
-  if (options.started !== false) store.setStarted(gate)
+  if (options.started !== false) store.setStarted(options.gate ?? gate)
   const seen: UpdateSnapshot[] = []
   store.subscribe(() => seen.push(store.getSnapshot()))
   return {
@@ -628,6 +633,87 @@ describe('before the provider has started', () => {
     const t = setup({ answers: [], started: false })
     expect(t.store.applyUpdate()).toBe(false)
     expect(t.reloads()).toBe(0)
+  })
+})
+
+describe('a first run', () => {
+  /** A gate whose window ends when the test says so. */
+  function heldGate() {
+    const callbacks: Array<() => void> = []
+    const held: HealthGate = { ...gate, whenWindowEnds: (callback) => callbacks.push(callback) }
+    return { held, end: () => callbacks.splice(0).forEach((callback) => callback()), waiting: () => callbacks.length }
+  }
+  const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+  test('sends no launch request until the window ends, then sends one', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held })
+    const pending = t.store.check()
+    await tick()
+    expect(requests(t)).toBe(0)
+    expect(g.waiting()).toBe(1)
+    g.end()
+    expect(await pending).toEqual({ status: 'none' })
+    expect(requests(t)).toBe(1)
+  })
+
+  test('a second check while it waits joins the first: one request', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held })
+    const first = t.store.check()
+    const second = t.store.check()
+    await tick()
+    expect(g.waiting()).toBe(1)
+    g.end()
+    expect(await second).toEqual(await first)
+    expect(requests(t)).toBe(1)
+  })
+
+  test('the status is checking while it waits', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held })
+    const pending = t.store.check()
+    expect(t.store.getSnapshot().status).toBe('checking')
+    await tick()
+    expect(t.store.getSnapshot().status).toBe('checking')
+    g.end()
+    await pending
+    expect(t.store.getSnapshot().status).toBe('idle')
+  })
+
+  test('never sends when the window never ends (the gate reloaded the runtime)', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held })
+    void t.store.check()
+    await tick()
+    await tick()
+    expect(requests(t)).toBe(0)
+    expect(t.store.getSnapshot().status).toBe('checking')
+  })
+
+  test('a confirmed update checks at once', async () => {
+    const g = heldGate()
+    const t = setup({ running: ID_A, answers: [none], gate: g.held })
+    expect(await t.store.check()).toEqual({ status: 'none' })
+    expect(g.waiting()).toBe(0)
+    expect(requests(t)).toBe(1)
+  })
+
+  test('the embedded bundle checks at once', async () => {
+    const g = heldGate()
+    const t = setup({ answers: [none], gate: g.held })
+    expect(await t.store.check()).toEqual({ status: 'none' })
+    expect(g.waiting()).toBe(0)
+    expect(requests(t)).toBe(1)
+  })
+
+  test('a state that cannot be read is not a first run', async () => {
+    const g = heldGate()
+    const native = statefulNative(makeState())
+    const t = setup({ running: ID_A, firstRun: true, answers: [none], gate: g.held, native })
+    native.getState = () => 'not json'
+    await t.store.check()
+    expect(g.waiting()).toBe(0)
   })
 })
 

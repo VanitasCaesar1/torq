@@ -89,6 +89,7 @@ describe('an install report: how each ending is written', () => {
       onError: () => false,
       reloadNotStarted() {},
       whenHealthy() {},
+      whenWindowEnds: (callback) => callback(),
       restart: () => false,
       reportWhenHealthy() {},
     })

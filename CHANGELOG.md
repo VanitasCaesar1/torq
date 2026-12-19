@@ -31,6 +31,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ### Changed
 
+- Device: an update on its first run sends its launch check, and held feedback, only after its 5-second health window has ended, so a server that sends a huge answer can no longer use up the device's memory inside the window and fail a good update. `Torq.checkForUpdate()` on a first run resolves after the window. It reaches apps with the next update you publish, on any binary (#286)
 - Console: the release page's Failure reasons, Rejected answers, Audit and Details panels load just after the page has painted, as Ramp and Errors already do. The page's first load is 248.1 KB of gzipped JavaScript instead of 249.0 KB, which leaves room under the 250 KB budget (#264)
 - CLI: the processes `torq` starts (Metro, `expo config`, `hermesc`, git, wrangler and the NitroUI bundler) no longer see `TORQ_*` environment variables, so Torq's token, private key and admin token stay out of them. `TORQ_EXPERIMENTAL_SHIP` is kept. A Metro config or Expo plugin that read a `TORQ_*` variable from the environment during `torq publish` no longer sees it; pass the value under another name (#265)
 - Console, CLI help and docs: Settings → Notifications is now Settings → Alerts, and the docs page Checks and notifications is now Checks and alerts. The old addresses lead to the new ones. The API, the database and devices do not change (#236)

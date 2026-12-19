@@ -258,7 +258,7 @@ function UpdateBanner() {
 }
 ```
 
-`Torq.checkForUpdate()` runs the same check as the startup one, once, and resolves with one of:
+`Torq.checkForUpdate()` runs the same check as the startup one, once, and resolves with one of. When the running update is on its first run, the check waits for its 5-second health window to end, so the call resolves about 5 seconds after the first screen (see [Health and rollback](/docs/how-it-works#health-and-rollback)):
 
 | Result | Meaning |
 | --- | --- |
