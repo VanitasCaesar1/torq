@@ -15,10 +15,11 @@
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
-#include <NitroModules/JNIConverter+Optional.hpp>
-#include <NitroModules/JSIConverter+JOptional.hpp>
 #include <Torq/private/JCallback_void.hpp>
 #include <NitroModules/JNIConverter+Callback.hpp>
+#include <NitroModules/JNIConverter+Optional.hpp>
+#include <NitroModules/JSIConverter+JOptional.hpp>
+#include <Torq/private/JCallback_void_std__string.hpp>
 
 namespace margelo::nitro::torq {
 
@@ -182,6 +183,53 @@ namespace margelo::nitro::torq {
     __method(JHybridTorqSpec::JavaPart::javaClassStatic(), replyToken, state, seen, checkedAt);
   }
 
+  jni::local_ref<jni::JString> JHybridTorqSpec::notificationPermission() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("notificationPermission_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> JHybridTorqSpec::requestNotificationPermission(jboolean provisional) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>>(jboolean /* provisional */)>("requestNotificationPermission_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), provisional);
+    return __result;
+  }
+
+  jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> JHybridTorqSpec::registerForPush() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>>()>("registerForPush_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>> JHybridTorqSpec::addOnPushTokenListener(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>>& callback) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>>(jni::alias_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>> /* callback */)>("addOnPushTokenListener_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), callback);
+    return __result;
+  }
+
+  void JHybridTorqSpec::setInstallSecret(const jni::local_ref<jni::JString>& secret) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<void(jni::alias_ref<jni::JString> /* secret */)>("setInstallSecret_cxx");
+    __method(JHybridTorqSpec::JavaPart::javaClassStatic(), secret);
+  }
+
+  jni::local_ref<jni::JString> JHybridTorqSpec::resetInstallId() {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<jni::JString>()>("resetInstallId_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic());
+    return __result;
+  }
+
+  jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>> JHybridTorqSpec::addOnPushReceivedListener(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>>& callback) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>>(jni::alias_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>> /* callback */)>("addOnPushReceivedListener_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), callback);
+    return __result;
+  }
+
+  jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>> JHybridTorqSpec::addOnPushOpenedListener(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>>& callback) {
+    static const auto __method = JHybridTorqSpec::JavaPart::javaClassStatic()->getStaticMethod<jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>>(jni::alias_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>> /* callback */)>("addOnPushOpenedListener_cxx");
+    auto __result = __method(JHybridTorqSpec::JavaPart::javaClassStatic(), callback);
+    return __result;
+  }
+
   const std::shared_ptr<const HybridClass>& JHybridTorqSpec::Class::get() {
     static const auto hybridClass = HybridClass::create<Class>([](HybridClass& clazz) {
       clazz.registerStaticHybridMethod("getState", &JHybridTorqSpec::getState);
@@ -212,6 +260,14 @@ namespace margelo::nitro::torq {
       clazz.registerStaticHybridMethod("readQueuedScreenshot", &JHybridTorqSpec::readQueuedScreenshot);
       clazz.registerStaticHybridMethod("getSentFeedback", &JHybridTorqSpec::getSentFeedback);
       clazz.registerStaticHybridMethod("recordFeedbackReplies", &JHybridTorqSpec::recordFeedbackReplies);
+      clazz.registerStaticHybridMethod("notificationPermission", &JHybridTorqSpec::notificationPermission);
+      clazz.registerStaticHybridMethod("requestNotificationPermission", &JHybridTorqSpec::requestNotificationPermission);
+      clazz.registerStaticHybridMethod("registerForPush", &JHybridTorqSpec::registerForPush);
+      clazz.registerStaticHybridMethod("addOnPushTokenListener", &JHybridTorqSpec::addOnPushTokenListener);
+      clazz.registerStaticHybridMethod("setInstallSecret", &JHybridTorqSpec::setInstallSecret);
+      clazz.registerStaticHybridMethod("resetInstallId", &JHybridTorqSpec::resetInstallId);
+      clazz.registerStaticHybridMethod("addOnPushReceivedListener", &JHybridTorqSpec::addOnPushReceivedListener);
+      clazz.registerStaticHybridMethod("addOnPushOpenedListener", &JHybridTorqSpec::addOnPushOpenedListener);
     });
     return hybridClass;
   }

@@ -13,6 +13,7 @@ import type {
 import { generateKeyPair } from 'torq-protocol'
 import { checkWorkflow } from 'torq-server/src/notifications/check'
 import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
+import { MIN_SILENT_NITRO_IOS } from 'torq-server/src/notifications/payload'
 import { NotifyApi } from '../api'
 import { stringsOption, type ParsedCommand } from '../args'
 import { detectFramework, ensureGitignored, findAppRoot, readCredential } from '../config'
@@ -24,6 +25,8 @@ import {
   GOOGLE_SERVICES_VERSION,
   NOTIFICATIONS_GRADLE_PROPERTY,
   googleServicesGradle,
+  messagingServiceBlock,
+  nitroNotificationsAppDelegate,
   notificationChannelBlock,
   rnNotificationsAppDelegate,
 } from '../native-blocks'
@@ -775,22 +778,26 @@ export async function notifySetup(ctx: Context): Promise<void> {
     )
     return
   }
-  if (framework !== 'react-native') {
-    // nitro-ui-torq's push code needs NitroUI's OTA provider release; it ships in the nitro-ui-torq release built on it.
-    throw new CliError(
-      'notifications in a NitroUI app come with the nitro-ui-torq release for NitroUI 0.7.0. This release has them for React Native apps.',
-    )
-  }
+  const name = framework === 'react-native' ? 'React Native' : 'NitroUI'
   out(
-    'React Native app. Make these edits and ship a new binary (a store build): they are in the app, not in an update, so `torq publish` does not carry them.',
+    `${name} app. Make these edits and ship a new binary (a store build): they are in the app, not in an update, so \`torq publish\` does not carry them.`,
   )
   out('\nIn AppDelegate.swift:\n')
-  out(rnNotificationsAppDelegate())
+  out(framework === 'react-native' ? rnNotificationsAppDelegate() : nitroNotificationsAppDelegate())
   out('\nIn Xcode, add the Push Notifications capability to the app target (it adds the aps-environment entitlement).')
   out('To send silent pushes also turn on Background Modes > Remote notifications.')
+  if (framework !== 'react-native') {
+    out(
+      `On NitroUI iOS a silent push can start the app with no screen, so Torq sends one only to builds with nitro-ui-torq ${MIN_SILENT_NITRO_IOS} or later (the release that counts only launches that show a screen) and skips it for older ones.`,
+    )
+  }
   out('\nIn android/gradle.properties:\n')
   out(NOTIFICATIONS_GRADLE_PROPERTY)
   out('\nIn android/app/src/main/AndroidManifest.xml, inside <application>:\n')
+  if (framework !== 'react-native') {
+    // React Native's library manifest carries the service; NitroUI merges none, so the app's must.
+    out(messagingServiceBlock())
+  }
   out(notificationChannelBlock())
   out(`\nAdd google-services.json to android/app/. In android/build.gradle (dependencies of the buildscript):\n`)
   out(google.root)
