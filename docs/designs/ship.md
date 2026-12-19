@@ -150,8 +150,8 @@ archive, sign or make `.aab` files, so the builders in this design are new code.
     changes before the PR that depends on it:
     *   App Store Connect's build upload API (`/v1/buildUploads`, which EAS Submit uses) accepts an upload from the
         owner's machine and from Linux, with the key role the design names.
-    *   Gradle reads `ORG_GRADLE_PROJECT_android.injected.signing.store.password` and `.key.password` from the
-        environment on all three frameworks.
+    *   Gradle signs and numbers the bundle through Torq's init script (D9) on all three frameworks, on macOS and on
+        Linux, and the bundle is signed with the upload key.
     *   macOS `security import` accepts a `.p12` made with `openssl pkcs12 -export -legacy`.
     *   Apple refuses a build number lower than one already uploaded for the same version (two parallel iOS builds
         that finish out of order), and how Play answers two edits committed at once.
@@ -322,12 +322,17 @@ release PR, these commands are hidden and refused unless `TORQ_EXPERIMENTAL_SHIP
         build. The fingerprint does not change: the hook removes exactly these lines (version and signing settings in
         `project.pbxproj`, `CFBundleVersion` in `Info.plist`) before hashing, and keeps the Expo config, which Torq
         never changes.
-    *   **Android:** Gradle receives the passwords through `ORG_GRADLE_PROJECT_android.injected.signing.*`
-        environment variables, and the keystore path, alias and build number through `-P` arguments
-        (`android.injected.signing.store.file`, `.key.alias`, `android.injected.version.code`). These are the
-        properties Android Studio uses; no project file changes. If the spike shows Gradle does not read those
-        environment variables, the passwords move to a Gradle init script in the session's temporary folder that reads
-        them from the environment and sets the same properties.
+    *   **Android:** Gradle gets a Gradle init script in the session's folder (`--init-script`, no secret in it)
+        and Torq's own project properties: the keystore path, alias and build number as `-PtorqUploadStoreFile`,
+        `-PtorqUploadKeyAlias` and `-PtorqVersionCode`, and the passwords as the environment variables
+        `ORG_GRADLE_PROJECT_torqUploadStorePassword` and `ORG_GRADLE_PROJECT_torqUploadKeyPassword`. The script's
+        `androidComponents.finalizeDsl` gives the release build type a signing config made from them, and its
+        `onVariants` sets the release variant's `versionCode`; a missing property fails the build. No project file
+        changes. The plan was Android Studio's `android.injected.*` properties, but CI showed two problems: a React
+        Native 0.89 `bundleRelease` kept the project's versionCode with them, and their password variables
+        (`ORG_GRADLE_PROJECT_android.injected.signing.store.password`) never reach Gradle on Linux, because `gradlew`
+        runs under `/bin/sh` and Ubuntu's (dash) drops a variable whose name is not a shell identifier. Without the
+        passwords the plugin quietly signed with the template's debug key.
 *   **D10. Torq's secrets stay out of child processes.** One helper builds every child environment by removing all
     `TORQ_*` variables except `TORQ_EXPERIMENTAL_SHIP`, and any variable a `--*-password-env` flag names. It is used by
     every process Torq starts, including Metro, `hermesc`, `expo config` and the NitroUI split in `torq publish`.
@@ -389,7 +394,7 @@ torq build --platform ios|android [--submit]
   │
   ├─ compile and sign, children without Torq's secrets              (D9, D10)
   │    iOS: signing settings + build number → archive in a temporary keychain → export → check every bundle
-  │    Android: gradlew :app:bundleRelease with injected signing and versionCode → check the signer
+  │    Android: gradlew :app:bundleRelease, signed and numbered by Torq's init script → check the signer
   │
   ├─ register: proveArtifact + POST /v1/dash/binaries               (D3)
   │
@@ -830,10 +835,10 @@ useful without Torq's builders. "Proven" means checked with the owner's real acc
     runs", with `childEnv`.
 2.  **`packages/torq-cli/src/ship/build-android.ts`** (Create).
     *   Checks: JDK 17 or later, `ANDROID_HOME`, `android/gradlew`.
-    *   Runs `./gradlew :app:bundleRelease --no-daemon -Pandroid.injected.signing.store.file=<path>
-        -Pandroid.injected.signing.key.alias=<alias> -Pandroid.injected.version.code=<n>` with
-        `ORG_GRADLE_PROJECT_android.injected.signing.store.password` and `.key.password` in its environment (or the
-        init script, per the spike). NitroUI adds `-PnitroUIAbis` as `scripts/pack-smoke.ts` does.
+    *   Runs `./gradlew :app:bundleRelease --no-daemon --init-script <session>/torq-release.gradle
+        -PtorqUploadStoreFile=<path> -PtorqUploadKeyAlias=<alias> -PtorqVersionCode=<n>` with
+        `ORG_GRADLE_PROJECT_torqUploadStorePassword` and `ORG_GRADLE_PROJECT_torqUploadKeyPassword` in its
+        environment (D9). NitroUI gets no `-PnitroUIAbis`, so a store build keeps every ABI.
     *   Copies the bundle to `.torq/builds/android-<version>-<build>.aab`.
     *   Checks the signer with `keytool -printcert -jarfile` against `android/upload.json`, and refuses a debug
         signature.

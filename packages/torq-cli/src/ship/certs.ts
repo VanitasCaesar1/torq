@@ -36,7 +36,7 @@ export const KEYSTORE_PASSWORD_VARIABLE = 'TORQ_KEYSTORE_PASSWORD'
 const KEY_PASSWORD_VARIABLE = 'TORQ_KEY_PASSWORD'
 
 /** The environment of a child: `PATH`, `JAVA_HOME` when set, and the password variables it needs. Not `process.env`. */
-function childEnvironment(
+export function childEnvironment(
   env: Record<string, string | undefined>,
   extra: Record<string, string>,
 ): Record<string, string> {

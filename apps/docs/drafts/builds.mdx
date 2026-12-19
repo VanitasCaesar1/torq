@@ -238,3 +238,24 @@ jobs:
 ```
 
 The job fails when Apple refuses the build, and passes when the wait runs out with the build still processing; the log then holds the `torq submit status` command to run.
+
+## Building for Android
+
+`torq build --platform android` makes the signed `.aab` that `torq submit upload` sends to Google Play. It is hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use it. It needs a project that `torq init` set up, with no other update system, the upload keystore imported with `torq credentials import-android`, JDK 17 or later, the Android SDK (`ANDROID_HOME` or `ANDROID_SDK_ROOT`) and `android/gradlew`.
+
+```sh
+export TORQ_EXPERIMENTAL_SHIP=1
+torq build --platform android            # builds, checks and registers the bundle
+torq build --platform android --submit   # also uploads it to the internal track of Google Play
+```
+
+In order, it:
+
+1. prepares the native project: `expo prebuild --clean --no-install --platform android` for an Expo app, `nitro-ui prepare` for NitroUI, nothing for a bare React Native app;
+2. checks the toolchain and the stored upload key. With `--submit` it also checks that a Play key is stored, that the app exists and that the key can release to it;
+3. takes the build number from your Torq server. Nothing before this step uses a number, so a refused build leaves none behind;
+4. runs `./gradlew :app:bundleRelease --no-daemon` with the keystore, alias and number passed as Gradle's `android.injected.*` properties. The keystore passwords go to Gradle in its environment, never in its arguments, and Gradle does not get any other `TORQ_*` variable;
+5. refuses a bundle whose `versionCode` is not that number, and one that is not signed with the upload key (or is signed with the debug key), then copies it to `.torq/builds/android-<version>-<build>.aab`;
+6. registers it, as `torq binaries register` does, and with `--submit` uploads it as `torq submit upload` does.
+
+`--json` prints `{ platform, artifact, sha256, size, version, buildNumber, frameworkId, registered, upload }`; `upload` is the report of `torq submit upload`, or `null` without `--submit`. Gradle's output goes to standard error with the passwords masked. A keystore that came from `TORQ_STORE_ANDROID` is written to a temporary folder for the run and removed when it ends, or by the next `torq build` or `torq credentials` after a crash.

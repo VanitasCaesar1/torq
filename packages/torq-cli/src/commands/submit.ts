@@ -85,16 +85,34 @@ async function ipaFacts(file: string): Promise<{ version: string; buildNumber: n
   return { version, buildNumber: Number(build) }
 }
 
+/** What `torq submit upload` takes from its arguments. */
+export interface UploadOptions {
+  track: string
+  force: boolean
+  noWait: boolean
+  waitMinutes: number | undefined
+  json: boolean
+}
+
 /** `torq submit upload <file.aab|file.ipa> [--track internal] [--force] [--no-wait] [--wait-minutes <n>] [--json]`. */
 async function upload(ctx: Context, parsed: ParsedCommand, sleep: Sleep): Promise<number> {
-  const json = parsed.values.json === true
-  const force = parsed.values.force === true
   const track = stringOption(parsed.values.track) ?? TRACK
   if (track !== TRACK) throw new CliError(`--track must be ${TRACK}: Torq makes no production releases`)
   const waitMinutes = intOption(parsed.values['wait-minutes'], 'wait-minutes', 1, MAX_WAIT_MINUTES)
   const noWait = parsed.values['no-wait'] === true
   if (noWait && waitMinutes !== undefined) throw new CliError('--no-wait and --wait-minutes cannot be used together')
   const file = resolve(ctx.cwd, parsed.positionals[0] as string)
+  return uploadFile(
+    ctx,
+    file,
+    { track, force: parsed.values.force === true, noWait, waitMinutes, json: parsed.values.json === true },
+    sleep,
+  )
+}
+
+/** The upload itself, for a file and its options: what `torq submit upload` and `torq build --submit` both run. */
+export async function uploadFile(ctx: Context, file: string, options: UploadOptions, sleep: Sleep): Promise<number> {
+  const { json, force, track, noWait, waitMinutes } = options
 
   const { root, url } = await consoleUrl(ctx)
   const config = await readTorqConfig(root)

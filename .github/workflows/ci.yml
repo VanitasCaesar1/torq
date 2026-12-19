@@ -114,9 +114,13 @@ jobs:
               - 'packages/torq-cli/src/commands/init.ts'
               - 'packages/torq-cli/src/commands/keys.ts'
               - 'packages/torq-cli/src/commands/binaries.ts'
+              - 'packages/torq-cli/src/commands/build.ts'
+              - 'packages/torq-cli/src/commands/submit.ts'
+              - 'packages/torq-cli/src/commands/credentials.ts'
               - 'packages/torq-cli/src/commands/doctor.ts'
               - 'packages/torq-cli/src/commands/publish.ts'
               - 'packages/torq-cli/src/config.ts'
+              - 'packages/torq-cli/src/ship/**'
               - 'packages/torq-cli/package.json'
               - 'packages/torq-protocol/**'
               - 'scripts/pack-smoke.ts'
@@ -141,10 +145,14 @@ jobs:
               - 'packages/torq-cli/src/commands/keys.ts'
               - 'packages/torq-cli/src/commands/publish.ts'
               - 'packages/torq-cli/src/commands/binaries.ts'
+              - 'packages/torq-cli/src/commands/build.ts'
+              - 'packages/torq-cli/src/commands/submit.ts'
+              - 'packages/torq-cli/src/commands/credentials.ts'
               - 'packages/torq-cli/src/commands/pin.ts'
               - 'packages/torq-cli/src/commands/doctor.ts'
               - 'packages/torq-cli/src/config.ts'
               - 'packages/torq-cli/src/args.ts'
+              - 'packages/torq-cli/src/ship/**'
               - 'packages/torq-cli/src/bundle/**'
               - 'packages/torq-cli/src/artifact/**'
               - 'packages/torq-cli/package.json'
@@ -382,6 +390,9 @@ jobs:
           restore-keys: native-gradle-${{ matrix.platform }}-
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
+        env:
+          # Also runs `torq build --platform android` on the app (hidden until Ship is released).
+          TORQ_EXPERIMENTAL_SHIP: "1"
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -433,8 +444,13 @@ jobs:
           key: rn-smoke-gradle-android-${{ hashFiles('scripts/pack-smoke.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/react-native-torq/nitrogen/generated/android/*.gradle') }}
           restore-keys: rn-smoke-gradle-android-
       - run: bun install --frozen-lockfile
+      # `TORQ_EXPERIMENTAL_SHIP` makes each run also build with `torq build --platform android` (hidden until Ship is released).
       - run: bun run smoke:pack -- --framework react-native --native android --work "$RUNNER_TEMP/torq-rn-089"
+        env:
+          TORQ_EXPERIMENTAL_SHIP: "1"
       - run: bun run smoke:pack -- --no-pack --framework react-native --rn 0.88 --native android --work "$RUNNER_TEMP/torq-rn-088"
+        env:
+          TORQ_EXPERIMENTAL_SHIP: "1"
       # With push: `torqNotifications=true`, the Google services plugin and a stub google-services.json; the APK must hold
       # Torq's messaging service.
       - run: bun run smoke:pack -- --no-pack --framework react-native --native android --notifications --work "$RUNNER_TEMP/torq-rn-push"
@@ -536,6 +552,9 @@ jobs:
           ruby-version: "3.3"
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --work "$RUNNER_TEMP/torq-rn-expo"
+        env:
+          # The Android legs also run `torq build --platform android`; the iOS legs ignore it.
+          TORQ_EXPERIMENTAL_SHIP: "1"
       # With expo-notifications installed, Torq is in `external` mode and adds no messaging service of its own.
       - run: bun run smoke:pack -- --no-pack --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --expo-notifications --work "$RUNNER_TEMP/torq-rn-expo-push"
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
