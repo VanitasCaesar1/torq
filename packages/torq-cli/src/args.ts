@@ -628,11 +628,11 @@ export const COMMANDS = {
   notify: {
     usage: 'torq notify <setup|credentials|keys|installs|test|workflows|send|cancel|schedules|log|erase|webhooks>',
     summary:
-      'Notifications: credentials, user keys, installs, workflows, sends, schedules, the log, erasure and webhooks (Docker servers; not released yet)',
+      'Notifications: credentials, user keys, installs, workflows, sends, schedules, the log, erasure and webhooks (Docker servers only)',
     options: {},
     positionals: 0,
     notes: [
-      'Notifications run on a Docker server that holds a TORQ_SECRETS_KEY, which `torq deploy` writes. The feature is reserved and not released yet.',
+      'Notifications run on a Docker server that holds a TORQ_SECRETS_KEY, which `torq deploy` writes.',
       'The commands use the server directly, so they need a token: TORQ_TOKEN, .torq/token or the admin token. Credentials and keys need an owner or the admin token.',
     ],
     subcommands: {

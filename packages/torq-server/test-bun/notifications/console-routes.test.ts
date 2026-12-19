@@ -91,16 +91,19 @@ describe('the console routes under /v1/dash/notify/', () => {
 })
 
 describe('GET /v1/dash/me', () => {
-  test('reports notifications as not released, on a server that runs them and on one that does not', async () => {
+  test('reports notifications on for a server that runs them, and off for one that does not', async () => {
     const on = await started()
     const off = await startNotify({ secretsKey: newSecretsKey().slice(0, 10) })
-    for (const server of [on, off.server]) {
+    const reported = async (server: typeof on) => {
       const me = (await (await send(server, '/v1/dash/me', { headers: adminHeaders })).json()) as {
         deployment: { target: string; features: { notifications: boolean } }
       }
       expect(me.deployment.target).toBe('docker')
-      expect(me.deployment.features).toEqual({ notifications: false })
+      return me.deployment.features
     }
+    expect(await reported(on)).toEqual({ notifications: true })
+    // A key that is not valid leaves the routes off, so the console is told they are off.
+    expect(await reported(off.server)).toEqual({ notifications: false })
   })
 
   test('a notifier token can be made on a server that runs notifications, and acts as a notifier', async () => {

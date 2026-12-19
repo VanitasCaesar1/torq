@@ -1202,6 +1202,13 @@ pages, and the user docs are written in `apps/docs/drafts/` (Create in PR 3), wh
 `CHANGELOG.md` lines say "unreleased". PR 10 makes `me()` return `NOTIFY_ENABLED`, moves the drafts into
 `apps/docs/content/docs/` and adds them to `meta.json`.
 
+**The release goes out in two parts (owner, 2026-12-19).** `nitro-ui-torq`'s half of PR 9 builds on PR 2 and on
+NitroUI's OTA provider release (0.7.0), which NitroUI's maintainers have not published yet. So the server, the CLI,
+the shared core and `react-native-torq` release first: `torq notify setup` in a NitroUI project says notifications come
+with the `nitro-ui-torq` release built on NitroUI 0.7.0, and the docs say the same. The shared core's notification files
+are still copied into `nitro-ui-torq` (`bun run sync-core`), unused. `nitro-ui-torq`'s wiring, its `torq notify setup`
+edits and the NitroUI push smoke build follow on top of PR 2 once NitroUI 0.7.0 is on npm.
+
 ### PR 0: The design (`docs/notifications`)
 
 *   `docs/designs/notifications.md` (Create).

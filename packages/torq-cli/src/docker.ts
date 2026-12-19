@@ -127,7 +127,7 @@ export interface EnvInput {
   authSecret: string
   /**
    * 32 random bytes in base64url that seal the notification credentials, kept from the last deploy: a new one would make
-   * every stored credential unreadable. Reserved for a feature that is not released yet. Empty counts as unset.
+   * every stored credential unreadable. Empty counts as unset.
    */
   secretsKey?: string
   /**
