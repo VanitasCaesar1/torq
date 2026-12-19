@@ -198,3 +198,16 @@ export function rnNotificationsAppDelegate(): string {
     .replace('torqDidFailToRegisterForRemoteNotifications(', 'Torq.didFailToRegisterForRemoteNotifications(')
     .replace('if torqDidReceiveRemoteNotification(', 'if Torq.didReceiveRemoteNotification(')
 }
+
+/**
+ * The `MainActivity` edit for push taps (React Native, Android). A tap that arrives while React Native starts reaches
+ * `onNewIntent`, which React Native drops there; `setIntent` keeps it, and the SDK reads it when the host resumes.
+ */
+export function rnMainActivityNewIntent(): string {
+  return [
+    'override fun onNewIntent(intent: android.content.Intent) {',
+    '  super.onNewIntent(intent)',
+    '  setIntent(intent)',
+    '}',
+  ].join('\n')
+}

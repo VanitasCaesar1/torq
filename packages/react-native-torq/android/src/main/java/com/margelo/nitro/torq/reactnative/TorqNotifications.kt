@@ -42,6 +42,7 @@ object TorqNotifications {
   private const val FIREBASE_BASE_SERVICE = "com.google.firebase.messaging.FirebaseMessagingService"
   private const val PREFS = "dev.torq.notify"
   private const val ASKED = "permissionAsked"
+  private const val OPENED_KEY = "opened"
 
   val tokenEvents = TorqEventHub()
   val receivedEvents = TorqEventHub()
@@ -69,6 +70,19 @@ object TorqNotifications {
   private val main = Handler(Looper.getMainLooper())
   @Volatile private var context: Context? = null
   @Volatile private var lastToken: TorqPushToken? = null
+  @Volatile private var openedIds: TorqOpenedIds? = null
+  private val openedInMemory = TorqMessageRing(TorqOpenedIds.CAPACITY)
+
+  private fun loadOpened(app: Context): List<String> =
+    app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(OPENED_KEY, null)
+      ?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList()
+
+  private fun saveOpened(app: Context, ids: List<String>) {
+    app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(OPENED_KEY, ids.joinToString("\n")).apply()
+  }
+
+  /** True when this message's tap was not handled before. Remembered on disk, so a restarted process knows too. */
+  private fun firstTap(id: String): Boolean = openedIds?.markIfNew(id) ?: openedInMemory.add(id)
 
   /** Keeps the application context and creates the channels. Call it at process start; calling it again does nothing. */
   @Synchronized
@@ -76,6 +90,7 @@ object TorqNotifications {
     if (this.context != null) return
     val app = context.applicationContext
     this.context = app
+    openedIds = TorqOpenedIds(load = { loadOpened(app) }, save = { saveOpened(app, it) })
     createChannels(app)
   }
 
@@ -195,7 +210,8 @@ object TorqNotifications {
 
   /**
    * A tap: the launcher activity's intent carries the push's data as extras. Returns true when the intent is a Torq
-   * push's. Taps that arrive before JavaScript has a listener are queued for it.
+   * push's. Taps that arrive before JavaScript has a listener are queued for it. A message's tap is handled once, also
+   * after the process restarts.
    */
   fun handleIntent(intent: Intent?): Boolean {
     val extras = intent?.extras ?: return false
@@ -205,6 +221,8 @@ object TorqNotifications {
     // A tap is handled once: the same intent is seen again after a configuration change.
     if (intent.getBooleanExtra(HANDLED_EXTRA, false)) return true
     intent.putExtra(HANDLED_EXTRA, true)
+    // After Android stops the process, it can recreate the activity with the previous tap's intent.
+    if (!firstTap(message.messageId)) return true
     openedEvents.emit(message.toJson())
     return true
   }

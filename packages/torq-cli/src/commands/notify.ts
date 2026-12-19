@@ -25,6 +25,7 @@ import {
   NOTIFICATIONS_GRADLE_PROPERTY,
   googleServicesGradle,
   notificationChannelBlock,
+  rnMainActivityNewIntent,
   rnNotificationsAppDelegate,
 } from '../native-blocks'
 import { appOf } from './feedback'
@@ -804,6 +805,9 @@ export async function notifySetup(ctx: Context): Promise<void> {
   out(NOTIFICATIONS_GRADLE_PROPERTY)
   out('\nIn android/app/src/main/AndroidManifest.xml, inside <application>:\n')
   out(notificationChannelBlock())
+  out('\nIn MainActivity.kt, inside the class:\n')
+  out(rnMainActivityNewIntent())
+  out('\nWithout it, a tap that arrives while React Native starts after Android stopped the app is lost.')
   out(`\nAdd google-services.json to android/app/. In android/build.gradle (dependencies of the buildscript):\n`)
   out(google.root)
   out(`\nand in android/app/build.gradle:\n`)

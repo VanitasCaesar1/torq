@@ -2,6 +2,7 @@ import com.margelo.nitro.torq.TorqConfig
 import com.margelo.nitro.torq.TorqEnvironment
 import com.margelo.nitro.torq.TorqEventHub
 import com.margelo.nitro.torq.TorqMessageRing
+import com.margelo.nitro.torq.TorqOpenedIds
 import com.margelo.nitro.torq.TorqPushPayload
 import com.margelo.nitro.torq.TorqPushToken
 import com.margelo.nitro.torq.TorqStore
@@ -216,5 +217,32 @@ class NotificationsStoreTests {
     assertEquals("00000000-0000-4000-8000-000000000001", JSONObject(reloaded.stateJson()).getString("installId"))
     assertFalse(JSONObject(reloaded.stateJson()).has("installSecret"))
     assertFalse(reloaded.pushOptedIn)
+  }
+}
+
+class OpenedIdsTests {
+  @Test
+  fun aTapIsHandledOnceAndSurvivesARestart() {
+    var saved: List<String> = emptyList()
+    val first = TorqOpenedIds(load = { saved }, save = { saved = it })
+    assertTrue(first.markIfNew("m1"))
+    assertFalse(first.markIfNew("m1"))
+    assertEquals(listOf("m1"), saved)
+    val restarted = TorqOpenedIds(load = { saved }, save = { saved = it })
+    assertFalse(restarted.markIfNew("m1"))
+    assertTrue(restarted.markIfNew("m2"))
+    assertEquals(listOf("m1", "m2"), saved)
+  }
+
+  @Test
+  fun itKeepsTheLast50AndDropsTheOldest() {
+    var saved: List<String> = emptyList()
+    val ids = TorqOpenedIds(load = { saved }, save = { saved = it })
+    for (i in 1..51) assertTrue(ids.markIfNew("m$i"))
+    assertEquals(50, saved.size)
+    assertEquals("m2", saved.first())
+    assertEquals("m51", saved.last())
+    assertTrue(ids.markIfNew("m1"))
+    assertFalse(ids.markIfNew("m51"))
   }
 }

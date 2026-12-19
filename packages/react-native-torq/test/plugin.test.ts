@@ -28,6 +28,7 @@ const FILES = [
   'android/app/build.gradle',
   'android/app/src/main/AndroidManifest.xml',
   'android/app/src/main/java/com/helloworld/MainApplication.kt',
+  'android/app/src/main/java/com/helloworld/MainActivity.kt',
 ]
 
 const KEY_A = '0a1b2c3d:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaaaa'
@@ -124,6 +125,7 @@ describe('output', () => {
 describe('the notifications option', () => {
   const GRADLE_PROPERTIES = 'android/gradle.properties'
   const ENTITLEMENTS = 'ios/HelloWorld/HelloWorld.entitlements'
+  const MAIN_ACTIVITY = 'android/app/src/main/java/com/helloworld/MainActivity.kt'
   const ENTITLEMENTS_XML =
     '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n'
 
@@ -142,6 +144,7 @@ describe('the notifications option', () => {
       expect(await read(root, GRADLE_PROPERTIES)).not.toContain('torqNotifications')
       expect(await read(root, ENTITLEMENTS)).not.toContain('aps-environment')
       expect(await read(root, 'android/app/src/main/AndroidManifest.xml')).not.toContain('dev.torq.notify')
+      expect(await read(root, MAIN_ACTIVITY)).not.toContain('setIntent')
     })
 
     test(`${sdk}: on, it writes the entitlement, the delegate calls, the Gradle property and the channels`, async () => {
@@ -171,6 +174,50 @@ describe('the notifications option', () => {
       expect(manifest).toContain(
         '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="default"/>',
       )
+    })
+
+    test(`${sdk}: on, MainActivity keeps the intent of a tap, once, and off takes it out`, async () => {
+      const root = await app(sdk)
+      const plain = await read(root, MAIN_ACTIVITY)
+      await prebuild(root, 3, { notifications: true })
+      const activity = await read(root, MAIN_ACTIVITY)
+      expect(activity.split('setIntent(intent)').length - 1).toBe(1)
+      expect(activity).toContain('override fun onNewIntent(intent: android.content.Intent) {')
+      await prebuild(root, 1, {})
+      expect(await read(root, MAIN_ACTIVITY)).toBe(plain)
+    })
+
+    test(`${sdk}: an onNewIntent the app wrote gets one setIntent line, and loses it when push is off`, async () => {
+      const root = await app(sdk)
+      const path = join(root, MAIN_ACTIVITY)
+      const mine =
+        '  override fun onNewIntent(intent: Intent) {\n    super.onNewIntent(intent)\n    track(intent)\n  }\n'
+      const original = (await readFile(path, 'utf8')).replace(
+        '  override fun getMainComponentName',
+        `${mine}\n  override fun getMainComponentName`,
+      )
+      await writeFile(path, original)
+      await prebuild(root, 2, { notifications: true })
+      const activity = await read(root, MAIN_ACTIVITY)
+      expect(activity.split('setIntent(intent)').length - 1).toBe(1)
+      expect(activity).toContain(
+        'super.onNewIntent(intent)\n    setIntent(intent) // react-native-torq\n    track(intent)',
+      )
+      expect(activity).not.toContain('react-native-torq-main-activity')
+      await prebuild(root, 1, {})
+      expect(await read(root, MAIN_ACTIVITY)).toBe(original)
+    })
+
+    test(`${sdk}: a MainActivity that calls setIntent already is left alone`, async () => {
+      const root = await app(sdk)
+      const path = join(root, MAIN_ACTIVITY)
+      const original = (await readFile(path, 'utf8')).replace(
+        '  override fun getMainComponentName',
+        '  override fun onNewIntent(intent: Intent) {\n    super.onNewIntent(intent)\n    setIntent(intent)\n  }\n\n  override fun getMainComponentName',
+      )
+      await writeFile(path, original)
+      await prebuild(root, 2, { notifications: true })
+      expect(await read(root, MAIN_ACTIVITY)).toBe(original)
     })
 
     test(`${sdk}: silent adds the background mode, channels set the list and the first is the default`, async () => {
@@ -273,6 +320,7 @@ describe('the notifications option', () => {
     expect(await read(root, 'ios/HelloWorld/AppDelegate.swift')).not.toContain('registerNotifications')
     expect(await read(root, GRADLE_PROPERTIES)).not.toContain('torqNotifications')
     expect(await read(root, ENTITLEMENTS)).not.toContain('aps-environment')
+    expect(await read(root, MAIN_ACTIVITY)).not.toContain('setIntent')
   })
 
   test('the two Android manifests differ in the messaging service only', async () => {
