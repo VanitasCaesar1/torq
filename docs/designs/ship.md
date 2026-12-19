@@ -384,6 +384,7 @@ torq build --platform ios|android [--submit]
   │
   ├─ project and checks (no build number taken yet)
   │    set up by `torq init`, no other update system           (D2)
+  │    RN, Expo: the JavaScript imports react-native-torq and renders TorqProvider (Metro only)
   │    Expo: expo prebuild --clean --no-install --platform <p>
   │    NitroUI: nitro-ui prepare      bare RN: as is
   │    iOS: bundle exec pod install (Gemfile) or pod install (RN, Expo)
@@ -470,8 +471,9 @@ deployment. `PROVEN.md` holds the store answers.
     Liken's first pair (Play 6, TestFlight 51) went to both stores without it and never asks for an update. With the
     provider, a simulator build of 0.3.0 (51) downloaded release v2 on its first launch, ran it on the next and
     confirmed it (server: 1 downloaded, 1 applied, 0 failed).
-*   **`torq build` checks late:** it finds a missing `__torqClient` only after the native build (15 minutes on
-    Android), which `torq doctor` finds in seconds.
+*   **`torq build` checks late:** it found a missing `__torqClient` only after the native build (15 minutes on
+    Android), which `torq doctor` finds in seconds. Fixed: it now bundles the JavaScript first and refuses one without
+    `__torqClient` or `TorqProvider` before any native step.
 *   **`TORQ_STORE_IOS` size:** 18.3 KB for one target with the App Store Connect key, and `TORQ_STORE_ANDROID` 9.1
     KB. An app with four extensions was not measured.
 *   **Play permissions:** the service account has account-wide release rights, so the least permissions were not
