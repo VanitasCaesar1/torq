@@ -44,6 +44,12 @@ export interface HealthGateOptions {
   errorFrames: boolean
   /** The file this update's bytecode runs from (`bundleFileOf` on the provider's own stack), null when unknown. */
   bundleFile: string | null
+  /**
+   * The runtime can count a load late (React Native: `onCounted` restarts the window). Then a `markHealthy` or a
+   * `reportFailure` that native refused does not end the window for `whenWindowEnds`, because a counted window may
+   * still follow. NitroUI leaves it false: a refusal there is a failed save and final.
+   */
+  countsLate?: boolean
 }
 
 export interface HealthGate {
@@ -63,6 +69,15 @@ export interface HealthGate {
    */
   whenHealthy(callback: () => void): void
   /**
+   * Runs `callback` once, when the health window has ended and this runtime stays: the gate marked the bundle healthy,
+   * or a failure was reported and its reload did not start. Without `countsLate` it also runs when native did not mark
+   * the bundle (`windowOver`) or refused the failure. With `countsLate` (React Native) those refusals do not end it,
+   * since the load may be counted later and start a new window: a first run whose load is never counted, or whose
+   * counted save fails, never runs the callback in this runtime, and the next launch does. Runs at once if the window
+   * already ended. If the gate's reload replaces the runtime, the callback never runs.
+   */
+  whenWindowEnds(callback: () => void): void
+  /**
    * The load became counted (React Native, `countLaunch()`): start the window again, so it runs while the load is
    * counted. Does nothing before the first commit, or once the window has marked the bundle healthy. Returns true when
    * it cleared an error that was refused while the load was uncounted, or one that arrived after an uncounted window
@@ -80,6 +95,7 @@ export interface HealthGate {
 /** Decides when a launch counts as healthy, and what an early error does. */
 export function createHealthGate(options: HealthGateOptions): HealthGate {
   const { native, runningUpdateId, frameworkId, reload, schedule, errorFrames, bundleFile } = options
+  const countsLate = options.countsLate === true
   let errored = false
   let healthy = false
   let confirmed = false
@@ -105,6 +121,14 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
   /** Each window takes the next number, and only the newest one acts. */
   let window = 0
   const waiting: Array<() => void> = []
+  /** The window has ended and this runtime stays, so `whenWindowEnds` callbacks run. */
+  let windowEnded = false
+  const endedWaiting: Array<() => void> = []
+
+  const endWindow = () => {
+    windowEnded = true
+    for (const callback of endedWaiting.splice(0)) callback()
+  }
 
   /** `js_error@<frames>` for an update's own error, else null. The embedded bundle has no map, so it sends none. */
   const reasonFor = (error: unknown): string | null => {
@@ -138,12 +162,14 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       }
       if (marked === false) {
         windowOver = true
+        if (!countsLate) endWindow()
         return
       }
       healthy = true
       confirmed = true
       for (const callback of waiting.splice(0)) callback()
       sendHeldReason()
+      endWindow()
     }, HEALTHY_AFTER_MS)
   }
 
@@ -175,8 +201,14 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
       if (confirmed) callback()
       else waiting.push(callback)
     },
+    whenWindowEnds(callback) {
+      if (windowEnded) callback()
+      else endedWaiting.push(callback)
+    },
     reloadNotStarted() {
       reloadAsked = false
+      // The failure was reported and nothing restarts: the window is over for this runtime.
+      endWindow()
     },
     onError(error) {
       if (healthy || windowOver) {
@@ -199,9 +231,11 @@ export function createHealthGate(options: HealthGateOptions): HealthGate {
         // The `failed` event that would carry the reason does not exist, so the error goes as an event of its own.
         native.reportEvent(JSON.stringify(reason === null ? { event: 'js_error' } : { event: 'js_error', reason }))
         refusedUncounted = true
+        if (!countsLate) endWindow()
         return false
       }
       reloadAsked = reload() !== false
+      if (!reloadAsked) endWindow()
       return reloadAsked
     },
   }

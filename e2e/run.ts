@@ -422,10 +422,10 @@ async function platformFlow(platform: Platform): Promise<void> {
     assertEqual(out.ran, r1, 'ran')
     const s = d.state()
     assertEqual([s.current?.id, s.current?.confirmed, s.pending], [r1, true, null], 'current/confirmed/pending')
-    assert(
-      s.events.some((e) => e.type === 'applied' && e.updateId === r1),
-      'applied queued',
-    )
+    // The first run's launch check goes out after its health window, so it already carries `applied`: nothing is
+    // left in the queue, and the server accepted it once.
+    assert(!s.events.some((e) => e.type === 'applied' && e.updateId === r1), 'applied left the queue')
+    assertEqual(d.accepted.get(`${r1}|${utcToday()}|applied|`) ?? 0, 1, 'applied accepted once, with the launch check')
     assertEqual(await d.foreground(), ['none'], 'same release again answers none')
   })
 

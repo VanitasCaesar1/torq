@@ -17,6 +17,7 @@ import {
   type HealthGate,
   type LaunchCheckOptions,
 } from '../../packages/nitro-ui-torq/src/launch'
+import { isFirstRun } from '../../packages/nitro-ui-torq/src/launchWait'
 import { reportError, setReportSink } from '../../packages/nitro-ui-torq/src/report'
 import type { TorqNative } from '../../packages/nitro-ui-torq/src/nitroNative'
 import type { Announcement, InstallReport, TorqState } from '../../packages/nitro-ui-torq/src/types'
@@ -139,6 +140,8 @@ export class Device {
   notFound: string[] = []
   today = utcToday()
   private timers: Array<() => void> = []
+  /** The window ended unhealthy: native refuses to mark the bundle, so the gate sees a window that is over. */
+  private refuseMark = false
   private gate: HealthGate | null = null
   /** This runtime's update store, as `TorqProvider` starts it. A new runtime has a new one. */
   private store: UpdateStore | null = null
@@ -280,6 +283,7 @@ export class Device {
       getState: () => this.bridge.call('getState'),
       // A React Native module answers whether the state was saved; NitroUI's answers nothing, which reads as saved.
       markHealthy: (ran, frameworkId) => {
+        if (this.refuseMark) return false
         const saved = call('markHealthy', { ranUpdateId: ran ?? null, frameworkId }) as boolean
         return this.isReactNative ? saved : undefined
       },
@@ -443,6 +447,7 @@ export class Device {
     const native = this.native()
     let reloadRequested = false
     this.timers = []
+    this.refuseMark = false
     this.gate = createHealthGate({
       native,
       runningUpdateId: this.running,
@@ -457,6 +462,7 @@ export class Device {
       },
       errorFrames: true,
       bundleFile: 'main.hbc',
+      countsLate: this.isReactNative,
     })
     this.store = createUpdateStore({
       native,
@@ -493,7 +499,25 @@ export class Device {
     if (opts.check !== false) {
       // The provider's startup check goes through the store, so its floor starts here.
       this.storeActions = actions
-      await this.store.check()
+      // An update on its first run checks only after its health window ends, so the window must advance before the
+      // check can finish. Any other launch finishes its check first, as it always did.
+      const firstRun = isFirstRun(this.state(), this.running)
+      const checking = this.store.check()
+      if (firstRun) {
+        // A session that is not healthy ends its window unhealthy: native does not mark the bundle, and the check goes on.
+        this.refuseMark = opts.healthy === false
+        let ended = false
+        this.gate?.whenWindowEnds(() => {
+          ended = true
+        })
+        this.advanceHealthWindow()
+        // A React Native window that ended without a healthy mark may still be restarted by a later count, so its
+        // check has not been sent: the next launch sends it. Awaiting it here would hang.
+        if (ended) await checking
+        this.refuseMark = false
+        return { ran: this.running, crashed: false, actions, reloads: this.reloads }
+      }
+      await checking
     }
     if (opts.healthy !== false) this.advanceHealthWindow()
     return { ran: this.running, crashed: false, actions, reloads: this.reloads }

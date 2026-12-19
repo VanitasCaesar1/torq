@@ -1,5 +1,6 @@
 // Generated from packages/torq-native-core/js/reload.ts. Edit it there.
 import type { HealthGate } from './launch'
+import { isFirstRun } from './launchWait'
 import type { TorqState } from './types'
 
 export interface ReloadDeps {
@@ -30,8 +31,7 @@ export function createReload(deps: ReloadDeps): () => boolean {
 
   function onFirstRun(): boolean {
     try {
-      const current = (JSON.parse(deps.getState()) as TorqState).current
-      return deps.runningUpdateId !== undefined && current?.id === deps.runningUpdateId && current.confirmed !== true
+      return isFirstRun(JSON.parse(deps.getState()) as TorqState, deps.runningUpdateId)
     } catch {
       return false
     }

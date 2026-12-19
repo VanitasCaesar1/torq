@@ -1492,6 +1492,219 @@ describe('whenHealthy', () => {
   })
 })
 
+describe('whenWindowEnds', () => {
+  /** A gate whose `reload` reports whether it started. */
+  function gateWithReload(native: FakeNative, started: boolean) {
+    const timers: Array<() => void> = []
+    const gate = createHealthGate({
+      native,
+      runningUpdateId: 'upd-1',
+      frameworkId: FRAMEWORK_ID,
+      framework: 'react-native',
+      reload: () => started,
+      schedule: (callback) => timers.push(callback),
+      errorFrames: false,
+      bundleFile: null,
+    })
+    return { gate, timers }
+  }
+
+  test('runs once when the gate marks the bundle healthy, and again calls run at once', () => {
+    const native = fakeNative()
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    expect(ran).toBe(0)
+    timers[0]?.callback()
+    timers[0]?.callback()
+    expect(ran).toBe(1)
+    gate.whenWindowEnds(() => ran++)
+    expect(ran).toBe(2)
+  })
+
+  test('runs when native did not mark the bundle healthy', () => {
+    const native = fakeNative()
+    native.markHealthy = () => false
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    timers[0]?.callback()
+    expect(ran).toBe(1)
+    gate.whenWindowEnds(() => ran++)
+    expect(ran).toBe(2)
+  })
+
+  test('runs when native threw while marking the bundle healthy', () => {
+    const native = fakeNative()
+    native.markHealthy = () => {
+      throw new Error('native')
+    }
+    const { gate, timers } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    timers[0]?.callback()
+    expect(ran).toBe(1)
+  })
+
+  test('runs when native refused the failure, so nothing was rolled back or reloaded', () => {
+    const native = fakeNative()
+    native.reportFailure = () => false
+    const { gate, reloads } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    expect(gate.onError(new Error('boom'))).toBe(false)
+    expect(ran).toBe(1)
+    expect(reloads()).toBe(0)
+  })
+
+  test('runs when the reload that was asked for did not start', () => {
+    const native = fakeNative()
+    const { gate } = gateWithReload(native, false)
+    gate.onCommit()
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    expect(gate.onError(new Error('boom'))).toBe(false)
+    expect(ran).toBe(1)
+  })
+
+  test('runs when the reload waited first and then found nothing to restart', () => {
+    const native = fakeNative()
+    const { gate } = gateWithReload(native, true)
+    gate.onCommit()
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    expect(gate.onError(new Error('boom'))).toBe(true)
+    expect(ran).toBe(0)
+    gate.reloadNotStarted()
+    expect(ran).toBe(1)
+    gate.reloadNotStarted()
+    expect(ran).toBe(1)
+  })
+
+  test('never runs when the gate reloads the runtime', () => {
+    const native = fakeNative()
+    const { gate, timers, reloads } = gateFor(native, 'upd-1')
+    gate.onCommit()
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    expect(gate.onError(new Error('boom'))).toBe(true)
+    timers[0]?.callback()
+    expect(reloads()).toBe(1)
+    expect(ran).toBe(0)
+  })
+
+  describe('on a runtime that can count a load late', () => {
+    /** React Native: native refuses `markHealthy` and `reportFailure` until the load is counted. */
+    function lateGate(countsLate: boolean) {
+      const native = fakeNative()
+      let counted = false
+      native.markHealthy = () => counted
+      native.reportFailure = () => counted
+      const timers: Array<() => void> = []
+      const gate = createHealthGate({
+        native,
+        runningUpdateId: 'upd-1',
+        frameworkId: FRAMEWORK_ID,
+        framework: 'react-native',
+        reload: () => true,
+        schedule: (callback) => timers.push(callback),
+        errorFrames: false,
+        bundleFile: null,
+        countsLate,
+      })
+      return { gate, timers, count: () => (counted = true) }
+    }
+
+    test('a refused mark does not end it; the counted window that marks healthy does', () => {
+      const { gate, timers, count } = lateGate(true)
+      gate.onCommit()
+      let ran = 0
+      gate.whenWindowEnds(() => ran++)
+      timers.shift()?.()
+      expect(ran).toBe(0)
+      count()
+      expect(gate.restart()).toBe(false)
+      expect(ran).toBe(0)
+      timers.shift()?.()
+      expect(ran).toBe(1)
+    })
+
+    test('a failure refused while uncounted does not end it until the counted window ends', () => {
+      const { gate, timers, count } = lateGate(true)
+      gate.onCommit()
+      let ran = 0
+      gate.whenWindowEnds(() => ran++)
+      expect(gate.onError(new Error('headless'))).toBe(false)
+      expect(ran).toBe(0)
+      count()
+      expect(gate.restart()).toBe(true)
+      expect(ran).toBe(0)
+      timers.shift()?.()
+      timers.shift()?.()
+      expect(ran).toBe(1)
+    })
+
+    test('a window that never gets counted never ends', () => {
+      const { gate, timers } = lateGate(true)
+      gate.onCommit()
+      let ran = 0
+      gate.whenWindowEnds(() => ran++)
+      timers.shift()?.()
+      gate.onError(new Error('headless'))
+      expect(ran).toBe(0)
+    })
+
+    test('a reload that does not start still ends it', () => {
+      const native = fakeNative()
+      const gate = createHealthGate({
+        native,
+        runningUpdateId: 'upd-1',
+        frameworkId: FRAMEWORK_ID,
+        framework: 'react-native',
+        reload: () => false,
+        schedule: () => {},
+        errorFrames: false,
+        bundleFile: null,
+        countsLate: true,
+      })
+      gate.onCommit()
+      let ran = 0
+      gate.whenWindowEnds(() => ran++)
+      gate.onError(new Error('boom'))
+      expect(ran).toBe(1)
+    })
+
+    test('without countsLate a refused mark still ends it', () => {
+      const { gate, timers } = lateGate(false)
+      gate.onCommit()
+      let ran = 0
+      gate.whenWindowEnds(() => ran++)
+      timers.shift()?.()
+      expect(ran).toBe(1)
+    })
+
+    test('without countsLate a refused failure still ends it', () => {
+      const { gate } = lateGate(false)
+      gate.onCommit()
+      let ran = 0
+      gate.whenWindowEnds(() => ran++)
+      gate.onError(new Error('boom'))
+      expect(ran).toBe(1)
+    })
+  })
+
+  test('never runs before the window starts', () => {
+    const { gate } = gateFor(fakeNative(), 'upd-1')
+    let ran = 0
+    gate.whenWindowEnds(() => ran++)
+    expect(ran).toBe(0)
+  })
+})
+
 describe('labels in the launch answer', () => {
   const RUNNING = '33333333-3333-4333-8333-333333333333'
   const running = { id: RUNNING, frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 0 }

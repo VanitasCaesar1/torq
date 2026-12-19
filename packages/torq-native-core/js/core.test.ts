@@ -161,4 +161,136 @@ describe('createTorqCore', () => {
       internals.H = previous
     }
   })
+
+  describe('the startup check and the health window', () => {
+    const hooks = () => (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+    /**
+     * Renders the provider with stand-ins for React's hooks and runs its effects, as a mount does: the provider's own
+     * check, and the children's first commit that starts the health window. Timers the provider sets are kept.
+     */
+    function mount(core: ReturnType<typeof createTorqCore>, props: { waitOnLaunch?: number } = {}) {
+      const timers: Array<{ callback: () => void; ms: number }> = []
+      const realSetTimeout = globalThis.setTimeout
+      const internals = hooks()
+      const previous = internals.H
+      const render = () => {
+        const effects: Array<() => void> = []
+        internals.H = {
+          useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+          useEffect: (effect: () => void) => effects.push(effect),
+        }
+        const tree = (core.TorqProvider as (props: object) => any)({ children: null, fallback: 'FALLBACK', ...props })
+        return { tree, effects }
+      }
+      try {
+        globalThis.setTimeout = ((callback: () => void, ms: number) => timers.push({ callback, ms })) as any
+        const { tree, effects } = render()
+        const children = tree.props.children
+        const commit: Array<() => void> = []
+        if (children !== 'FALLBACK') {
+          // ErrorCatcher > Fragment > [HealthStart, children]
+          const HealthStart = children.props.children[0].type as () => null
+          internals.H = { useEffect: (effect: () => void) => commit.push(effect) }
+          HealthStart()
+        }
+        for (const effect of [...commit, ...effects]) effect()
+      } finally {
+        globalThis.setTimeout = realSetTimeout
+        internals.H = previous
+      }
+      return {
+        timers,
+        window: () => timers.find((timer) => timer.ms === 5000),
+        /** The tree the provider renders now, to tell the fallback from the children. */
+        shows: () => {
+          try {
+            return render().tree.props.children === 'FALLBACK' ? 'fallback' : 'children'
+          } finally {
+            internals.H = previous
+          }
+        },
+      }
+    }
+
+    const firstRun = () =>
+      makeState({ current: { id: 'u1', frameworkId: FRAMEWORK_ID, confirmed: false, attempts: 1 } })
+    const confirmed = () =>
+      makeState({ current: { id: 'u1', frameworkId: FRAMEWORK_ID, confirmed: true, attempts: 1 } })
+
+    test('a first run sends no launch request before its window ends, then sends one', async () => {
+      g.__torqUpdateId = 'u1'
+      const { runtime, calls } = fakeRuntime({ native: fakeNative(firstRun()) })
+      const page = mount(createTorqCore(runtime))
+      await tick()
+      expect(calls).not.toContain('fetch')
+      page.window()?.callback()
+      await tick()
+      expect(calls).toContain('fetch')
+    })
+
+    test('a first run that fails its window makes no launch request', async () => {
+      g.__torqUpdateId = 'u1'
+      const { runtime, calls, native } = fakeRuntime({ native: fakeNative(firstRun()) })
+      const core = createTorqCore(runtime)
+      const page = mount(core)
+      await tick()
+      expect(core.updateStore().getGate()?.onError(new Error('boom'))).toBe(true)
+      expect(calls).toContain('reloadNow')
+      page.window()?.callback()
+      await tick()
+      expect(calls).not.toContain('fetch')
+      expect(native.calls.map((call) => call.name)).not.toContain('markHealthy')
+    })
+
+    test('a first run whose failure native refused sends its launch request', async () => {
+      g.__torqUpdateId = 'u1'
+      const native = fakeNative(firstRun())
+      native.reportFailure = () => false
+      const { runtime, calls } = fakeRuntime({ native })
+      const core = createTorqCore(runtime)
+      mount(core)
+      await tick()
+      expect(calls).not.toContain('fetch')
+      expect(core.updateStore().getGate()?.onError(new Error('boom'))).toBe(false)
+      await tick()
+      expect(calls).toContain('fetch')
+    })
+
+    test('a confirmed update checks at once', async () => {
+      g.__torqUpdateId = 'u1'
+      const { runtime, calls } = fakeRuntime({ native: fakeNative(confirmed()) })
+      mount(createTorqCore(runtime))
+      await tick()
+      expect(calls).toContain('fetch')
+    })
+
+    test('the embedded bundle checks at once', async () => {
+      const { runtime, calls } = fakeRuntime()
+      mount(createTorqCore(runtime))
+      await tick()
+      expect(calls).toContain('fetch')
+    })
+
+    test('waitOnLaunch still holds a confirmed update, and stops once the check has an outcome', async () => {
+      g.__torqUpdateId = 'u1'
+      const { runtime, calls } = fakeRuntime({ native: fakeNative(confirmed()) })
+      const page = mount(createTorqCore(runtime), { waitOnLaunch: 3000 })
+      // The hold is on until the check has an outcome.
+      expect(calls).toContain('fetch')
+      expect(page.shows()).toBe('fallback')
+      await tick()
+      expect(page.shows()).toBe('children')
+    })
+
+    test('waitOnLaunch does not hold a first run, so the deferred check cannot keep the fallback', async () => {
+      g.__torqUpdateId = 'u1'
+      const { runtime, calls } = fakeRuntime({ native: fakeNative(firstRun()) })
+      const page = mount(createTorqCore(runtime), { waitOnLaunch: 3000 })
+      expect(page.shows()).toBe('children')
+      await tick()
+      expect(calls).not.toContain('fetch')
+    })
+  })
 })

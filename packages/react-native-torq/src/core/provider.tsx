@@ -64,6 +64,8 @@ export function createTorqProvider(
       errorFrames,
       // The self-probe: this code is inside the update's bytecode, so its own first frame names the update's file.
       bundleFile: runtime.bundleFile(),
+      // React Native can count a load late, which starts a new window.
+      countsLate: runtime.onCounted !== undefined,
     })
     core.updateStore().setStarted(gate)
     runtime.setErrorFrames?.(errorFrames)
