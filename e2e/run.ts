@@ -673,6 +673,10 @@ async function experimentScenario(platform: Platform): Promise<void> {
   }
   const count = (list: (string | number | null)[], value: string | number | null) =>
     list.filter((x) => x === value).length
+  // Each arm's count is binomial (2000 ids, 10%): 200, standard deviation 13.4. The server makes the experiment id, so
+  // the split changes every run. 70 is 5.2 deviations, so the 8 counts of a run fail by chance about once in 700,000
+  // runs (45 failed about once in 160). Where each id lands is checked exactly below; this only catches a skewed split.
+  const SPLIT_MARGIN = 70
 
   await world.rollbackEmbedded(platform)
   const outside = await world.publish(platform, { message: 'e2e experiment outside' })
@@ -687,7 +691,7 @@ async function experimentScenario(platform: Platform): Promise<void> {
     assertEqual(count(out, outside), 200, 'ids on the outside release')
   })
 
-  await check('start 50/50 at 20%: each arm gets 200 +/- 45 of 2000 ids, the rest the outside release', async () => {
+  await check('start 50/50 at 20%: each arm gets 200 +/- 70 of 2000 ids, the rest the outside release', async () => {
     first = await world.startExperiment(platform, `e2e-${platform}-one`, [a1, b1], PERCENT)
     assertEqual(
       first.arms.map((a) => [a.releaseId, a.weight]),
@@ -702,8 +706,8 @@ async function experimentScenario(platform: Platform): Promise<void> {
     current = await serveAll()
     const inA = count(current, a1)
     const inB = count(current, b1)
-    assert(Math.abs(inA - 200) <= 45, `arm A got ${inA}`)
-    assert(Math.abs(inB - 200) <= 45, `arm B got ${inB}`)
+    assert(Math.abs(inA - 200) <= SPLIT_MARGIN, `arm A got ${inA}`)
+    assert(Math.abs(inB - 200) <= SPLIT_MARGIN, `arm B got ${inB}`)
     assertEqual(count(current, outside), N - inA - inB, 'the rest get the outside release')
     return `A ${inA}, B ${inB}, outside ${N - inA - inB}`
   })
@@ -776,7 +780,10 @@ async function experimentScenario(platform: Platform): Promise<void> {
       const want = where[i] === null ? outside : (arms[where[i] as number] as string)
       assertEqual(before[i], want, `second experiment, ${ids[i]}`)
     }
-    assert(Math.abs(count(where, 0) - 200) <= 45 && Math.abs(count(where, 1) - 200) <= 45, 'second split near 200 each')
+    assert(
+      Math.abs(count(where, 0) - 200) <= SPLIT_MARGIN && Math.abs(count(where, 1) - 200) <= SPLIT_MARGIN,
+      `second split near 200 each: ${count(where, 0)} and ${count(where, 1)}`,
+    )
     // The winner is arm D (the second arm); arm C's devices lose their release.
     await world.endExperiment(platform, second, { winner: d1 })
     const ended = (await world.experiments(platform)).find((e) => e.id === second.id) as Experiment
