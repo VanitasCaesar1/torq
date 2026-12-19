@@ -163,7 +163,8 @@ Plan.
 
 *   **Moving mode**: proposed limit 2 hours; the CLI warns when a move command runs past it. No device gets an update
     meanwhile, and release PATCH, rollback and experiment end are refused, so `abort` is the control.
-*   **Database size**: the spike sets the largest database whose export fits the moving-mode limit (Open Question 2).
+*   **Database size**: the spike measured the export at about 8 s plus 0.85 s per MB of database (Open Question 2),
+    so a 1 GB database takes about 15 minutes of moving mode, well inside the 2-hour limit.
 *   **Device caps**: a device keeps 200 events (oldest dropped,
     `packages/torq-native-core/ios/TorqStore.swift:226,420`), sends 40 per launch
     (`packages/torq-native-core/js/launch.ts:13`), keeps 5 feedback reports for 30 days (`:231,234`), and the server
@@ -171,7 +172,8 @@ Plan.
 *   **Host**: disk for the database and objects twice over (a copy beside the live file) and room to run the image. The
     CLI cannot check it; `prepare` prints it and `cutover` asks for `--host-checked`.
 *   **Rollback window**: 7 days (MD10). **Security**: secrets stay in memory or under `.torq/` (section 8).
-*   **Unmeasured**: export time, DNS caching, Caddy's issuance and an `abort` redeploy. The spike measures them.
+*   **Unmeasured**: DNS caching, Caddy's issuance and an `abort` redeploy. The spike measured export time; the rest
+    still needs a Docker host and a DNS token.
 
 ## Open Questions
 
@@ -179,11 +181,13 @@ Plan.
     A/AAAA for the name? Wrangler's source changes Custom Domains only while the config keeps one; Cloudflare's API
     documents `DELETE` ("Detaches a domain from a Worker") without saying; community reports mention orphaned read-only
     records (error 1043) after a Worker was deleted first. This comes from reading, not from a test, and the spike
-    settles it.
+    settles it. **Partly answered** (see Spike results): the detach call works and the name stops reaching the Worker
+    within 10 s; whether a record is left, and adding an A/AAAA, need a DNS token and are still open.
 2.  How long does `wrangler d1 export --remote` take on a 1 GB database, and does it fit the moving-mode limit?
+    **Answered** (see Spike results): about 15 minutes; it fits.
 3.  How long do DNS caches and Caddy's certificate take after the records exist, does an old CLI's `wrangler deploy`
     attach a Custom Domain over an existing DNS record, and does `docker compose cp` write into a created, never started
-    container's volume?
+    container's volume? **Open**: the spike machine had no Docker and no DNS token.
 
 ## Critical User Journeys (CUJs)
 
@@ -581,6 +585,42 @@ parse.
 
 **Gate.** This document is revised with the spike's answers, and the owner approves item 4, before PR M2 starts. Until
 then MD8, MD12 and the dump handling in PR M2 are provisional.
+
+### Spike results (2026-12-19)
+
+Run on a spare zone of a real account with wrangler 4.x and its OAuth login: two Workers with Custom Domains, and a D1
+database of 288 MB (5,000 small rows with an index, 150 rows of 1.9 MB random blobs, a table with `AUTOINCREMENT` and
+a trigger). About 10,200 rows were written in all, to stay inside a free plan's daily limit. Everything was deleted
+afterwards.
+
+*   **Detach (Open Question 1, part).** `DELETE /accounts/<account>/workers/domains/<id>`, with the id from
+    `GET .../workers/domains`, succeeded with the OAuth token (its scopes include `workers:write` and `zone:read`). The
+    name stopped reaching the Worker within 10 s, and the list was empty afterwards. That token cannot read or write DNS
+    records (API error 10000), and `wrangler login` offers no DNS scope, so `cutover` still needs a token with Zone →
+    DNS → Edit, as section 6 says. Not yet seen: whether a record is left behind, and adding an A/AAAA.
+*   **`wrangler delete --force`.** With stdin from `/dev/null` and no TTY it exits 0 in about 12 s, and it removes the
+    Worker's Custom Domain too; the name stopped reaching the Worker within 4 s. Deleting the console Worker before the
+    device Worker was not tried.
+*   **Deploy.** `wrangler deploy` with a Custom Domain took 4 to 6 s for the triggers; the name answered at once.
+*   **Export time (Open Question 2).** 256 s for the 288 MB database (dump 573 MB, blobs as hex); 237 s with
+    `--compatibility sqlite3_cli_only`; 8 s with `--no-data`; 9 s for a 2.5 MB database. About 8 s plus 0.85 s per MB:
+    1 GB is about 15 minutes. MD12 stands.
+*   **Export flags.** `--remote`, `--output` (required), `--table` (repeatable), `--no-schema`, `--no-data`,
+    `--compatibility d1|sqlite3_cli_only`. It runs unattended with no TTY.
+*   **Dump contents (N1).** The default format starts with `PRAGMA defer_foreign_keys=TRUE;`, has no BEGIN/COMMIT, and
+    quotes names (`INSERT INTO "t" ("id","v") VALUES(...)`). Tables and their rows come first, then
+    `DELETE FROM sqlite_sequence;` and its rows with their `seq`, then indexes, then triggers on one line
+    (`... BEGIN ...; END;`). `_cf_KV`, which D1 keeps in `sqlite_master`, is left out; no `sqlite_stat*` appeared. So
+    the dump carries `sqlite_sequence`, and the import keeps it rather than rebuilding it. Both formats loaded into
+    `sqlite3` in 3 to 4 s with matching counts and a clean `integrity_check`.
+*   **A link to the whole database.** The export runs on Cloudflare, and wrangler prints the presigned R2 link it
+    downloads the dump from, valid for an hour. Torq keeps wrangler's output out of its own output, `--json`, logs and
+    error text.
+*   **`wrangler d1 execute --remote --json`** prints a JSON array: `[0].results` holds the rows, `[0].meta` holds
+    `rows_read`, `rows_written`, `size_after` and `duration`.
+*   **Still open (Open Question 3, and part of 1).** DNS caches and Caddy's certificate, the old record's TTL, a
+    redeploy over an existing record, whether a record is left after the detach, and `docker compose cp` into a created
+    container. They need a Docker host and a DNS token, and remain provisional in PR M2.
 
 ### PR M1: Server pieces (`server/move-support`)
 
