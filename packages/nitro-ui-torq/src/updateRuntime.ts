@@ -6,8 +6,11 @@ import { flushFeedbackAtLaunch } from './feedbackRuntime'
 import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
 import type { TorqNative } from './nitroNative'
+import type { TorqNotificationsNative } from './notifications'
 import type { TorqRuntime } from './runtime'
 import { feedbackRepliesStore } from './useTorqFeedbackReplies'
+import { createNitroSocket, hasNitroSocket } from './socket'
+import { SDK_VERSION } from './version'
 
 // NitroUI's `TorqRuntime`, and the one core of this JavaScript runtime. `TorqProvider`, `useTorq` and `index` import
 // it, and it imports none of them.
@@ -69,11 +72,22 @@ async function afterLaunchCheck(): Promise<void> {
   }
 }
 
+/** Opens a link through NitroUI's `Linking` when this build has it. A build without it opens nothing. */
+function openUrl(url: string): void {
+  const proxy = nitroProxy()
+  if (!proxy.hasHybridClass('core.Linking')) return
+  void Promise.resolve(proxy.getHybridClass('core.Linking').openURL(url)).catch(() => {})
+}
+
 /**
  * NitroUI's runtime around a native module. `onCounted` is passed on only when the native module has it, so a JavaScript
  * bundle on an older binary keeps its behaviour: every load there is counted, and the first window confirms the update.
+ * Notifications use `notificationsNative`, the app's module unless a test gives another.
  */
-export function createNitroRuntime(module: TorqNative): TorqRuntime {
+export function createNitroRuntime(
+  module: TorqNative,
+  notificationsNative: TorqNotificationsNative = native,
+): TorqRuntime {
   return {
     framework: 'nitro-ui',
     native: module,
@@ -95,9 +109,25 @@ export function createNitroRuntime(module: TorqNative): TorqRuntime {
     afterLaunchCheck,
     errorFrames: true,
     bundleFile: () => bundleFileOf(new Error().stack),
+    notifications: () => ({
+      native: notificationsNative,
+      sdkVersion: SDK_VERSION,
+      framework: 'nitro-ui',
+      createSocket: hasNitroSocket(nitroProxy()) ? (url) => createNitroSocket(url, nitroProxy()) : undefined,
+      openUrl,
+    }),
   }
 }
 
 const runtime = createNitroRuntime(native)
 
-export const { updateStore, checkForUpdate, applyUpdate, reload, TorqProvider, useTorq } = createTorqCore(runtime)
+export const {
+  updateStore,
+  checkForUpdate,
+  applyUpdate,
+  reload,
+  TorqProvider,
+  useTorq,
+  notifications,
+  notificationHooks,
+} = createTorqCore(runtime)

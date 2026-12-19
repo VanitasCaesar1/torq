@@ -21,10 +21,11 @@
 #include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/JNIConverter+ArrayBuffer.hpp>
 #include <NitroModules/JSIConverter+JArrayBuffer.hpp>
-#include <NitroModules/JNIConverter+Optional.hpp>
-#include <NitroModules/JSIConverter+JOptional.hpp>
 #include <Torq/private/JCallback_void.hpp>
 #include <NitroModules/JNIConverter+Callback.hpp>
+#include <NitroModules/JNIConverter+Optional.hpp>
+#include <NitroModules/JSIConverter+JOptional.hpp>
+#include <Torq/private/JCallback_void_std__string.hpp>
 #include <Torq/private/JHybridTorqSpec.hpp>
 
 namespace margelo::nitro::torq {
@@ -107,6 +108,14 @@ namespace margelo::nitro::torq {
     static jni::local_ref<JArrayBuffer::JavaPart> readQueuedScreenshot(const jni::local_ref<jni::JString>& id);
     static jni::local_ref<jni::JString> getSentFeedback();
     static void recordFeedbackReplies(const jni::local_ref<jni::JString>& replyToken, const jni::local_ref<jni::JString>& state, jdouble seen, jdouble checkedAt);
+    static jni::local_ref<jni::JString> notificationPermission();
+    static jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> requestNotificationPermission(jboolean provisional);
+    static jni::local_ref<JTypedPromise<jni::local_ref<jni::JString>>> registerForPush();
+    static jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>> addOnPushTokenListener(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>>& callback);
+    static void setInstallSecret(const jni::local_ref<jni::JString>& secret);
+    static jni::local_ref<jni::JString> resetInstallId();
+    static jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>> addOnPushReceivedListener(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>>& callback);
+    static jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void::JavaPart>> addOnPushOpenedListener(const jni::local_ref<JCallback<margelo::nitro::torq::JCallback_void_std__string::JavaPart>>& callback);
 
   protected:
     const std::shared_ptr<const HybridClass>& getHybridClass() override {

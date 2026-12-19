@@ -378,10 +378,13 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json') }}
+          key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json', 'packages/nitro-ui-torq/android/*.gradle') }}
           restore-keys: native-gradle-${{ matrix.platform }}-
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
+      # The same app with push (notifications.md, section 7): its APK holds Firebase Messaging and Torq's service; the run
+      # above holds no Firebase class.
+      - run: bun run smoke:pack -- --no-pack --work "$RUNNER_TEMP/torq-native-push" --native ${{ matrix.platform }} --notifications
       # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -396,6 +399,7 @@ jobs:
           name: native-${{ matrix.platform }}
           path: |
             ${{ runner.temp }}/torq-native/logs
+            ${{ runner.temp }}/torq-native-push/logs
   rn-smoke:
     # React Native on Android: a Release build of the community template at React Native 0.89, then at 0.88, the oldest
     # version `react-native-torq` supports, each with the packed `react-native-torq` and `torq-cli`, `torq init`,

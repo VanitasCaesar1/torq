@@ -152,4 +152,58 @@ final class HybridTorq: HybridTorqSpec {
       TorqRuntime.store?.recordFeedbackReplies(replyToken: replyToken, state: state, seen: seen, checkedAt: checkedAt)
     }
   }
+
+  // MARK: Notifications
+
+  static func notificationPermission() throws -> String {
+    TorqNotificationsLink.ensure()
+    return TorqNotifications.shared.permission()
+  }
+
+  static func requestNotificationPermission(provisional: Bool) throws -> any Promise<String> {
+    TorqNotificationsLink.ensure()
+    let promise = Promise_swift__String.pending()
+    TorqNotifications.shared.requestPermission(provisional: provisional) { promise.resolve(result: $0) }
+    return promise
+  }
+
+  static func registerForPush() throws -> any Promise<String> {
+    TorqNotificationsLink.ensure()
+    let promise = Promise_swift__String.pending()
+    TorqNotifications.shared.registerForPush { result in
+      switch result {
+      case .success(let json): promise.resolve(result: json)
+      case .failure(let error): promise.reject(error: error)
+      }
+    }
+    return promise
+  }
+
+  static func addOnPushTokenListener(callback: any Callback<(/* json */ String), Void>) throws -> any Callback<(), Void> {
+    listen(TorqNotifications.shared.tokenEvents, callback)
+  }
+
+  static func addOnPushReceivedListener(callback: any Callback<(/* json */ String), Void>) throws -> any Callback<(), Void> {
+    listen(TorqNotifications.shared.receivedEvents, callback)
+  }
+
+  static func addOnPushOpenedListener(callback: any Callback<(/* json */ String), Void>) throws -> any Callback<(), Void> {
+    listen(TorqNotifications.shared.openedEvents, callback)
+  }
+
+  static func setInstallSecret(secret: String) throws {
+    MainActor.assumeIsolated { TorqRuntime.store?.setInstallSecret(secret) }
+  }
+
+  static func resetInstallId() throws -> String {
+    MainActor.assumeIsolated { TorqRuntime.store?.resetInstallId() ?? "" }
+  }
+
+  /// Adds a native listener that calls the JavaScript function, and returns the function that removes it. Events that
+  /// came before the first listener are given to it now.
+  private static func listen(_ hub: TorqEventHub, _ callback: any Callback<(/* json */ String), Void>) -> any Callback<(), Void> {
+    TorqNotificationsLink.ensure()
+    let remove = hub.add { json in callback.callAndForget(json) }
+    return .native { remove() }
+  }
 }

@@ -1207,7 +1207,7 @@ NitroUI's OTA provider release (0.7.0), which NitroUI's maintainers have not pub
 the shared core and `react-native-torq` release first: `torq notify setup` in a NitroUI project says notifications come
 with the `nitro-ui-torq` release built on NitroUI 0.7.0, and the docs say the same. The shared core's notification files
 are still copied into `nitro-ui-torq` (`bun run sync-core`), unused. `nitro-ui-torq`'s wiring, its `torq notify setup`
-edits and the NitroUI push smoke build follow on top of PR 2 once NitroUI 0.7.0 is on npm.
+edits and the NitroUI push smoke build follow on top of PR 2 once NitroUI 0.7.0 is on npm (#277).
 
 ### PR 0: The design (`docs/notifications`)
 

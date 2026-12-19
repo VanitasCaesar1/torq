@@ -54,8 +54,8 @@
  * With `--notifications` (needs `--native`) the app also receives push (notifications.md, section 7): the Android build
  * sets `torqNotifications=true`, adds the Google services plugin and a stub `google-services.json` whose package name is
  * the app id, and the APK's dex files must hold Firebase Messaging and Torq's messaging service; without the flag they
- * must hold no `com.google.firebase.messaging` class. React Native only for now: NitroUI's push wiring comes with
- * NitroUI's OTA provider release. An Expo app gets the plugin option `notifications`. With
+ * must hold no `com.google.firebase.messaging` class. NitroUI also gets the manifest service, the channel meta-data and
+ * the app delegate calls of `torq notify setup`; an Expo app gets the plugin option `notifications`. With
  * `--expo-notifications` (Expo only) the app also installs `expo-notifications`, so Torq is in `external` mode: its
  * messaging service must be in neither the manifest nor the APK, and the app delegate has no Torq push call.
  *
@@ -88,9 +88,9 @@ const { values } = parseArgs({
     expo: { type: 'string' },
     rn: { type: 'string' },
     assets: { type: 'boolean' },
+    'background-push': { type: 'boolean' },
     notifications: { type: 'boolean' },
     'expo-notifications': { type: 'boolean' },
-    'background-push': { type: 'boolean' },
   },
 })
 const FRAMEWORK = values.framework
@@ -108,18 +108,18 @@ if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new 
 const ASSETS = values.assets === true
 if (ASSETS && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
   throw new Error('--assets needs --native ios, for a NitroUI app')
-const NOTIFICATIONS = values.notifications === true
-const EXPO_NOTIFICATIONS = values['expo-notifications'] === true
-if (NOTIFICATIONS && NATIVE === undefined) throw new Error('--notifications needs --native')
-// NitroUI's push wiring needs the OTA provider release of NitroUI (0.7.0); it comes with that change.
-if (NOTIFICATIONS && FRAMEWORK !== 'react-native') throw new Error('--notifications needs --framework react-native')
-if (EXPO_NOTIFICATIONS && EXPO === undefined) throw new Error('--expo-notifications needs --expo')
-if (NOTIFICATIONS && EXPO_NOTIFICATIONS)
-  throw new Error('--notifications and --expo-notifications cannot be used together')
 const BACKGROUND_PUSH = values['background-push'] === true
 if (BACKGROUND_PUSH && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
   throw new Error('--background-push needs --native ios, for a NitroUI app')
 if (BACKGROUND_PUSH && ASSETS) throw new Error('--background-push and --assets cannot be used together')
+const NOTIFICATIONS = values.notifications === true
+const EXPO_NOTIFICATIONS = values['expo-notifications'] === true
+if (NOTIFICATIONS && NATIVE === undefined) throw new Error('--notifications needs --native')
+if (EXPO_NOTIFICATIONS && EXPO === undefined) throw new Error('--expo-notifications needs --expo')
+if (NOTIFICATIONS && EXPO_NOTIFICATIONS)
+  throw new Error('--notifications and --expo-notifications cannot be used together')
+if (BACKGROUND_PUSH && NOTIFICATIONS)
+  throw new Error('--background-push and --notifications cannot be used together: both add the push token method')
 /** A font the binary lacks, set in `Display.otf`: a system font with a face nobody mistakes for the system one. */
 const DISPLAY_FONT_SOURCE = '/System/Library/Fonts/Supplemental/Chalkduster.ttf'
 const PACKS = resolve(values.packs ?? join(REPO, 'dist/packs'))
@@ -314,6 +314,9 @@ try {
     'ios/HybridTorq.swift',
     'nitrogen/generated/hybrid-classes.json',
     'android/src/main/java/com/margelo/nitro/torq/TorqActivity.kt',
+    'android/nitro-ui.gradle',
+    'android/src/notifications/java/com/margelo/nitro/torq/TorqMessagingService.kt',
+    'android/src/notifications/proguard-rules.pro',
   ]) {
     assert(existsSync(join(APP, 'node_modules/nitro-ui-torq', path)), `installed nitro-ui-torq has ${path}`)
   }
@@ -1030,6 +1033,23 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
         .replace(/( *)registerDevLoader\(\)\n/, '$1registerDevLoader()\n$1registerTorqLoader()\n')
       return BACKGROUND_PUSH ? withPushToken(loader) : loader
     })
+    if (NOTIFICATIONS) {
+      // The calls `torq notify setup` prints, into the template's app delegate.
+      const { nitroNotificationsAppDelegate } = await import('../packages/torq-cli/src/native-blocks')
+      const printed = nitroNotificationsAppDelegate()
+      const call = 'registerTorqNotifications()'
+      const methods = printed.slice(printed.indexOf('func application('))
+      await edit(join(APP, 'ios/NitroUI/AppDelegate.swift'), (text) =>
+        text.replace(/( *)registerTorqLoader\(\)\n/, `$1registerTorqLoader()\n$1${call}\n`).replace(
+          /( *)override func application\(/,
+          (_match, indent: string) =>
+            `${methods
+              .split('\n')
+              .map((line) => (line === '' ? line : `${indent}${line}`))
+              .join('\n')}\n\n${indent}override func application(`,
+        ),
+      )
+    }
     const out = await sh(
       'nitro-ui ios --build-only --release',
       ['bun', 'run', 'nitro-ui', 'ios', '--build-only', '--release'],
@@ -1084,6 +1104,21 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     await edit(join(APP, 'android/app/src/main/AndroidManifest.xml'), (text) =>
       text.replace(/(<application[^>]*>)/, `$1\n${lines.map((line) => `        ${line}`).join('\n')}`),
     )
+    if (NOTIFICATIONS) {
+      // `torq notify setup` for NitroUI: the property, the service and channels in the app's manifest, Google services.
+      const { messagingServiceBlock, notificationChannelBlock } = await import('../packages/torq-cli/src/native-blocks')
+      await androidPushSetup({ plugin: true, property: true })
+      const block = `${messagingServiceBlock()}\n${notificationChannelBlock()}`
+      await edit(join(APP, 'android/app/src/main/AndroidManifest.xml'), (text) =>
+        text.replace(
+          /(<application[^>]*>)/,
+          `$1\n${block
+            .split('\n')
+            .map((line) => `        ${line}`)
+            .join('\n')}`,
+        ),
+      )
+    }
     const activity = (await Array.fromAsync(new Bun.Glob('android/app/src/main/java/**/MainActivity.kt').scan(APP)))[0]
     assert(activity, 'the app has a MainActivity.kt')
     await edit(join(APP, activity), (text) =>
@@ -1099,7 +1134,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
     const apk = join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
     assert(existsSync(apk), 'the release APK exists')
-    await checkPushClasses(apk, 'none')
+    await checkPushClasses(apk, NOTIFICATIONS ? 'torq' : 'none')
 
     // Parity (binary-registration.md, item 8): `register` proves the .apk and the .aab against this checkout's build.
     const doctorId = await frameworkIdOf('android')
