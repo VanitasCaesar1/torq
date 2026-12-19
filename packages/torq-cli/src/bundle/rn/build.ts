@@ -199,8 +199,32 @@ export interface RnBuild {
 export const RENDERS_PROVIDER =
   /(?:\bjsxs?|\bjsxDEV|\bcreateElement)\)?\s*\(\s*(?:[\w$]+(?:\([^()]*\))?\.)?TorqProvider\s*[,)]/
 
-const NO_CLIENT =
+export const NO_CLIENT =
   "The bundle has no __torqClient: import 'react-native-torq' in the app's entry file (torq doctor checks this)."
+
+export const NO_PROVIDER =
+  'The app never renders <TorqProvider>: wrap the root component in it. Without it a Release build never checks for updates, and an update it runs is never confirmed.'
+
+/**
+ * Bundles the app's JavaScript as its store build does, without hermesc, and says whether it sets `__torqClient` and
+ * renders `TorqProvider`. `torq build` runs it before any native step, so a build that could never take an update
+ * stops in a minute rather than after the native build.
+ */
+export async function checkRnJavaScript(
+  input: { root: string; config: TorqConfig; platform: Platform; expo: boolean },
+  deps: Pick<RnBuildDeps, 'entry' | 'bundle'>,
+): Promise<{ hasClient: boolean; rendersProvider: boolean }> {
+  const { root, platform, expo } = input
+  const settings = input.config.bundle?.[platform]
+  const tmp = await mkdtemp(join(tmpdir(), 'torq-rn-'))
+  try {
+    const entry = await deps.entry({ root, platform, expo, settings })
+    const bundle = await deps.bundle(rnBundleCommand({ root, platform, expo, settings, tmp, entry, store: true }))
+    return { hasClient: bundle.code.includes('__torqClient'), rendersProvider: RENDERS_PROVIDER.test(bundle.code) }
+  } finally {
+    await rm(tmp, { recursive: true, force: true })
+  }
+}
 
 /** `sources` as paths relative to the app root, with `/` separators. Names that are not paths stay as they are. */
 function relativeSources(map: RawMap, root: string): RawMap {

@@ -5,7 +5,7 @@ import { ShipApi } from '../api'
 import { platformOption, stringOption, type ParsedCommand } from '../args'
 import { readArtifact } from '../artifact/read'
 import type { BuildDeps } from '../bundle/build'
-import type { RnBuildDeps } from '../bundle/rn/build'
+import { checkRnJavaScript, NO_CLIENT, NO_PROVIDER, type RnBuildDeps } from '../bundle/rn/build'
 import { setupWarnings } from '../bundle/rn/setup'
 import { detectFramework, otherUpdateSystem, otherUpdateSystemMessage, readCredential, readTorqConfig } from '../config'
 import type { Context } from '../context'
@@ -88,6 +88,11 @@ export async function runBuild(
   if (framework === 'react-native') {
     const problems = await deps.ship.setupWarnings(root, expo, platform)
     if (problems.length > 0) throw new CliError(problems.map((text) => text.replace(/^warning: /, '')).join('\n'))
+    // The JavaScript, before any native step: a build without these never takes an update.
+    log(`Checking the app's JavaScript for ${platform}`)
+    const js = await checkRnJavaScript({ root, config, platform, expo }, deps.rnBuild)
+    if (!js.hasClient) throw new CliError(NO_CLIENT)
+    if (!js.rendersProvider) throw new CliError(NO_PROVIDER)
   }
 
   const held: { session: Session | null } = { session: null }
