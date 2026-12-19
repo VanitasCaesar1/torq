@@ -347,6 +347,43 @@ test.describe('Settings → Feedback, with the API mocked', () => {
     await expect(field).toHaveValue('0')
   })
 
+  test('the two launch budgets save, and refuse 0 and a number past their maximum', async ({ page }) => {
+    const api = await mockFeedbackSettings(page)
+    await go(page, '/settings/feedback')
+    const builds = page.getByLabel('New builds a day')
+    const rows = page.getByLabel('New launch counts a day')
+    const save = page.locator('[data-action="save-feedback"]')
+    await expect(builds).toHaveValue('1000')
+    await expect(rows).toHaveValue('5000')
+
+    for (const bad of ['0', '100001', '1.5', '']) {
+      await builds.fill(bad)
+      await builds.blur()
+      await expect(page.getByText('Enter a whole number, 1 to 100,000.')).toBeVisible()
+    }
+    for (const bad of ['0', '1000001', 'many']) {
+      await rows.fill(bad)
+      await rows.blur()
+      await expect(page.getByText('Enter a whole number, 1 to 1,000,000.')).toBeVisible()
+    }
+    await save.click()
+    expect(written(api)).toHaveLength(0)
+
+    await builds.fill('100000')
+    await rows.fill('1000000')
+    await save.click()
+    await expect(toast(page, 'Feedback settings saved.')).toBeVisible()
+    expect(written(api)).toEqual([
+      {
+        method: 'PATCH',
+        path: '/v1/dash/settings',
+        body: { launchNewBinaries: 100_000, launchNewEmbeddedRows: 1_000_000 },
+      },
+    ])
+    await expect(builds).toHaveValue('100000')
+    await expect(rows).toHaveValue('1000000')
+  })
+
   test('a failed save keeps what was typed, says why, and waits for the server', async ({ page }) => {
     const api = await mockFeedbackSettings(page)
     api.fail.patch = 503

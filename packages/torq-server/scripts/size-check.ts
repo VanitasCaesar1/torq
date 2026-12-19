@@ -3,8 +3,8 @@
 // writes, docs/designs/experiments.md) and 3 KB for error reports (their guarded writes and per-IP limit,
 // docs/designs/error-reports.md) and 0.5 KB for event bounds (docs/designs/torq.md) and 0.5 KB for moving mode
 // (docs/designs/move-to-docker.md) and 140 bytes for notifications (the launch hook and the permission rows' new shape,
-// docs/designs/notifications.md). Every app launch loads this file, so the console, its sign-in code and its checks
-// must stay out of it.
+// docs/designs/notifications.md) and 1 KB for launch budgets (docs/designs/hardening-0.5.md, 3). Every app launch
+// loads this file, so the console, its sign-in code and its checks must stay out of it.
 //
 //   bun run size   (builds the Workers first)
 import { readFileSync, statSync } from 'node:fs'
@@ -30,6 +30,11 @@ const MOVING_BYTES = 512
  * Docker only and is not in this file: see the markers below.
  */
 const NOTIFICATIONS_BYTES = 140
+/**
+ * Launch budgets add about 0.6 KB: the two guarded inserts (the build row and the embedded count row) read the day's
+ * count and the setting inside their own SQL (docs/designs/hardening-0.5.md, 3).
+ */
+const LAUNCH_BUDGETS_BYTES = 1024
 const BUDGET_BYTES =
   BASELINE_BYTES +
   12 * 1024 +
@@ -38,7 +43,8 @@ const BUDGET_BYTES =
   ERROR_REPORTS_BYTES +
   EVENT_BOUNDS_BYTES +
   MOVING_BYTES +
-  NOTIFICATIONS_BYTES
+  NOTIFICATIONS_BYTES +
+  LAUNCH_BUDGETS_BYTES
 
 const file = new URL('../dist/worker.js', import.meta.url)
 let size: number
@@ -48,7 +54,7 @@ try {
   console.error('dist/worker.js is missing. Run `bun run build` in packages/torq-server first.')
   process.exit(1)
 }
-const line = `worker.js is ${size} bytes; the limit is ${BUDGET_BYTES} (${BASELINE_BYTES} at f91b853 + 12 KB + 7 KB for protocol v2 + 20 KB for experiments + 3 KB for error reports + 0.5 KB for event bounds + 0.5 KB for moving mode + ${NOTIFICATIONS_BYTES} bytes for notifications)`
+const line = `worker.js is ${size} bytes; the limit is ${BUDGET_BYTES} (${BASELINE_BYTES} at f91b853 + 12 KB + 7 KB for protocol v2 + 20 KB for experiments + 3 KB for error reports + 0.5 KB for event bounds + 0.5 KB for moving mode + ${NOTIFICATIONS_BYTES} bytes for notifications + 1 KB for launch budgets)`
 if (size > BUDGET_BYTES) {
   console.error(`${line}. It is ${size - BUDGET_BYTES} bytes over.`)
   process.exit(1)

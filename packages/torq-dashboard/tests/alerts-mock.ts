@@ -51,6 +51,8 @@ export const SETTINGS: DashSettings = {
   feedbackDailyReports: 500,
   feedbackDailyBytes: 209_715_200,
   errorDaily: 2000,
+  launchNewBinaries: 1000,
+  launchNewEmbeddedRows: 5000,
 }
 
 export interface Call {
