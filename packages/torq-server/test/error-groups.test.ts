@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { recordErrorGroups, type ErrorReport } from '../src/error-groups'
 import { limitKey } from '../src/rate-limit'
-import { freshIp, freshIp6 } from './helpers'
+import { freshIp, freshIp6, startInFreshLimitWindow } from './helpers'
 import { env } from './target'
 
 const day = () => new Date().toISOString().slice(0, 10)
@@ -209,6 +209,7 @@ describe('parsing a reason', () => {
 
 describe('the per-IP limit', () => {
   it('writes nothing from the 21st request from one IP in a minute', async () => {
+    await startInFreshLimitWindow()
     const id = release()
     const ip = freshIp()
     for (let i = 1; i <= 20; i++) await record(id, [`js_error@${i}`], { ip })
@@ -219,9 +220,10 @@ describe('the per-IP limit', () => {
     // Another address is not limited.
     await record(id, ['js_error@22'])
     expect(await groupsOf(id)).toHaveLength(21)
-  })
+  }, 20_000)
 
   it('counts two addresses of one /64 as one, and two /64s as two', async () => {
+    await startInFreshLimitWindow()
     const id = release()
     const prefix = '2001:db8:0:1'
     for (let i = 1; i <= 10; i++) await record(id, [`js_error@${i}`], { ip: freshIp6(prefix) })
@@ -230,7 +232,7 @@ describe('the per-IP limit', () => {
     expect(await groupsOf(id)).toHaveLength(20)
     await record(id, ['js_error@22'], { ip: freshIp6('2001:db8:0:2') })
     expect(await groupsOf(id)).toHaveLength(21)
-  })
+  }, 20_000)
 })
 
 describe('limitKey', () => {

@@ -5,6 +5,7 @@ import { can, PERMISSIONS, type Action, type Principal } from '../src/permission
 import { authenticate } from '../src/session'
 import { sha256Url } from '../src/encoding'
 import { ADMIN_TOKEN, adminHeaders, browserCall, consoleCall, freshIp, ORIGIN, seedMember } from './console-helpers'
+import { startInFreshLimitWindow } from './helpers'
 import { seedToken } from './token-helpers'
 
 async function errorCode(response: Response): Promise<string> {
@@ -73,10 +74,7 @@ describe('request rules on /v1/auth/*', () => {
 
 describe('rate limit on /v1/auth/*', () => {
   it('refuses the 31st request in a minute from one IP and route with 429', async () => {
-    // The local binding counts in fixed 60-second windows. Starting in a window's last 10 seconds could split the 31
-    // requests across two windows, so wait for the next one.
-    const into = Date.now() % 60_000
-    if (into > 50_000) await new Promise((resolve) => setTimeout(resolve, 60_000 - into + 100))
+    await startInFreshLimitWindow()
     const ip = freshIp()
     const send = () => browserCall('/v1/auth/signout', { headers: { 'cf-connecting-ip': ip } })
     for (let i = 0; i < 30; i++) expect((await send()).status).toBe(200)
