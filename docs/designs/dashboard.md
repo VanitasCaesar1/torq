@@ -737,6 +737,12 @@ CREATE TABLE error_groups (
     new or replaced groups per release, and the `settings` key `error_daily` (default 2,000, set in Settings →
     Feedback) caps their sum per UTC day.
 
+*   **Launch budgets** (hardening-0.5.md, 3). Two triggers count each new `binaries` row and each new `embedded:` `stats`
+    row in `usage`, under the keys `new:binaries` and `new:embedded` and SQLite's UTC date. The device Worker writes a
+    new row only while the day's count is under the `settings` key `launch_new_binaries` (default 1,000, 1 to 100,000)
+    or `launch_new_embedded_rows` (default 5,000, 1 to 1,000,000), both set in Settings → Feedback. An existing row is
+    updated whatever the count.
+
 *   **Additive only.** Migrations only add tables, columns or indexes. The running Workers keep serving while
     `wrangler d1 migrations apply` runs.
 *   **No new index on `stats`.** Its primary key already serves every per-release query, and each index costs one
@@ -1034,7 +1040,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `GET`/`POST /v1/dash/invites`, `DELETE /v1/dash/invites/:id` | owner, session | `POST { role }` returns `{ id, url, expiresAt }`, and the `url` is shown once |
 | `GET`/`POST /v1/dash/alert-targets`, `PATCH`/`DELETE /v1/dash/alert-targets/:id`, `POST /v1/dash/alert-targets/:id/test`, `POST /v1/dash/alert-targets/:id/resend` | owner, session | `POST` returns the webhook secret once. Each target has `undelivered`, a count (see Notifications → Delivery). `PATCH` takes `{ enabled?, severities? }` (`severities` is a non-empty subset of `alert` and `report`), returns the target, and writes `alert_target.updated`. Nothing else about a target can be edited. A `PATCH` that changes nothing returns 200 and writes no audit row. `resend` is Send again: it takes no body (an empty object is fine, any field is refused), answers `{ queued: n }`, 404 for no such target and 409 `conflict` ("switch the target on first") for one that is off, and writes `alert_target.resent`. It sends nothing itself. |
 | `GET`/`PUT /v1/dash/check-settings` | owner, session | `[{ kind, enabled, threshold, minSample, autoPause }]` |
-| `GET`/`PATCH /v1/dash/settings` | owner, session | `GET` returns `{ name, retentionDays, emailFrom, feedbackDailyReports, feedbackDailyBytes, errorDaily }` (`errorDaily`: new or replaced error groups a UTC day for the deployment, 2,000 by default, 0 to 50,000, 0 stops new groups). `PATCH` takes any subset of those keys and writes `settings.changed` with the changed keys. |
+| `GET`/`PATCH /v1/dash/settings` | owner, session | `GET` returns `{ name, retentionDays, emailFrom, feedbackDailyReports, feedbackDailyBytes, errorDaily, launchNewBinaries, launchNewEmbeddedRows }` (`errorDaily`: new or replaced error groups a UTC day for the deployment, 2,000 by default, 0 to 50,000, 0 stops new groups; `launchNewBinaries`: new builds a launch may record a UTC day, 1,000 by default, 1 to 100,000; `launchNewEmbeddedRows`: new embedded count rows a launch may add a UTC day, 5,000 by default, 1 to 1,000,000). `PATCH` takes any subset of those keys and writes `settings.changed` with the changed keys. |
 | `GET`/`POST`/`DELETE /v1/dash/tokens` | session (own personal tokens); owner (service tokens) | `POST { kind, label, role? }` returns `{ token }` once |
 | `GET /v1/dash/audit?target=<release id>` | viewer | `{ entries: AuditEntry[] }`, where `AuditEntry` is `{ id, at, actor, actorName, action, target, channel, detail }`. `channel` is `ios/production` when `target` is a release and null otherwise. `target` is optional, and so is `action` (one action name, such as `ramp.ended`, for the newest rows of that kind). |
 | `POST /v1/dash/claim`, `POST /v1/dash/recover` | admin token | `{ url }` |

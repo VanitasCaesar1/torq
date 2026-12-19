@@ -612,6 +612,10 @@ export interface DashSettings {
   feedbackDailyBytes: number
   /** New or evicted error groups a UTC day, across the deployment (error-reports.md, E16). 0 stops new groups. */
   errorDaily: number
+  /** New builds a UTC day that launches may record, across the deployment (hardening-0.5.md, 3). 1 to 100,000. */
+  launchNewBinaries: number
+  /** New embedded count rows a UTC day that launches may add, across the deployment. 1 to 1,000,000. */
+  launchNewEmbeddedRows: number
 }
 
 /** `PATCH /v1/dash/settings` takes any subset of the keys; `emailFrom: null` clears it. */

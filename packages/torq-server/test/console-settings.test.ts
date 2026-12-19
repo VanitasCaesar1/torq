@@ -70,6 +70,8 @@ describe('GET /v1/dash/settings', () => {
       feedbackDailyReports: 500,
       feedbackDailyBytes: 209_715_200,
       errorDaily: 2000,
+      launchNewBinaries: 1000,
+      launchNewEmbeddedRows: 5000,
     })
     expect(await stored()).toEqual({})
   })
@@ -92,6 +94,8 @@ describe('GET /v1/dash/settings', () => {
       feedbackDailyReports: 40,
       feedbackDailyBytes: 1000,
       errorDaily: 2000,
+      launchNewBinaries: 1000,
+      launchNewEmbeddedRows: 5000,
     })
   })
 })
@@ -230,6 +234,24 @@ describe('PATCH /v1/dash/settings', () => {
     expect(await stored()).toEqual({ error_daily: '50000' })
     // The other whole-number keys still need 1 or more.
     expect((await patch(owner, { feedbackDailyReports: 0 })).status).toBe(400)
+  })
+
+  it('takes the two launch budgets from 1 to their maximum, stores them, and refuses 0, more and a fraction', async () => {
+    const owner = await seedMember('owner')
+    const read = async (body: unknown) => (await (await patch(owner, body)).json()) as Record<string, number>
+    expect((await read({ launchNewBinaries: 1, launchNewEmbeddedRows: 1 })).launchNewBinaries).toBe(1)
+    expect(await stored()).toEqual({ launch_new_binaries: '1', launch_new_embedded_rows: '1' })
+    const top = await read({ launchNewBinaries: 100_000, launchNewEmbeddedRows: 1_000_000 })
+    expect([top.launchNewBinaries, top.launchNewEmbeddedRows]).toEqual([100_000, 1_000_000])
+    expect(await stored()).toEqual({ launch_new_binaries: '100000', launch_new_embedded_rows: '1000000' })
+    expect((await changes()).at(-1)?.detail).toEqual({ keys: ['launchNewBinaries', 'launchNewEmbeddedRows'] })
+    for (const launchNewBinaries of [0, 100_001, -1, 1.5, '10', null]) {
+      expect((await patch(owner, { launchNewBinaries })).status, JSON.stringify(launchNewBinaries)).toBe(400)
+    }
+    for (const launchNewEmbeddedRows of [0, 1_000_001, -1, 1.5, '10', null]) {
+      expect((await patch(owner, { launchNewEmbeddedRows })).status, JSON.stringify(launchNewEmbeddedRows)).toBe(400)
+    }
+    expect(await stored()).toEqual({ launch_new_binaries: '100000', launch_new_embedded_rows: '1000000' })
   })
 
   it('takes a name of exactly 60 characters', async () => {

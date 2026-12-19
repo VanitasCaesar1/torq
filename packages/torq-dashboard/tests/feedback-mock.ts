@@ -46,6 +46,8 @@ export const SETTINGS: DashSettings = {
   feedbackDailyReports: 500,
   feedbackDailyBytes: 209_715_200,
   errorDaily: 2000,
+  launchNewBinaries: 1000,
+  launchNewEmbeddedRows: 5000,
 }
 
 export interface Call {
@@ -169,6 +171,14 @@ export async function mockFeedbackSettings(
           )
         }
         state.settings = { ...state.settings, errorDaily: value }
+      } else if (key === 'launchNewBinaries' || key === 'launchNewEmbeddedRows') {
+        const max = key === 'launchNewBinaries' ? 100_000 : 1_000_000
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > max) {
+          return route.fulfill(
+            answer({ error: 'invalid_request', message: `${key} must be a whole number, 1 to ${max}` }, 400),
+          )
+        }
+        state.settings = { ...state.settings, [key]: value }
       } else if (key === 'name' && typeof value === 'string') {
         state.settings = { ...state.settings, name: value }
       }

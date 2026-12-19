@@ -338,8 +338,10 @@ If the server refuses, the dialog stays open with the reason and **Try again**. 
 | **Reports a day** | 500 | Past this, new reports are refused until the next day (UTC). |
 | **Screenshots a day** | 200 MB | Past this, reports with a screenshot are refused until the next day (UTC). |
 | **New error groups per day** | 2,000 | Past this, devices add no new groups until the next day (UTC). `0` stops new groups. |
+| **New builds a day** | 1,000 | Launches record at most this many builds the server has not seen before. Registered builds are never refused. |
+| **New launch counts a day** | 5,000 | Launches of embedded bundles add at most this many new count rows. Existing rows keep counting. |
 
-Each is a whole number of 1 or more (0 to 50,000 for the error groups), checked when you leave the field. A megabyte is 1,048,576 bytes. **Save changes** stays off until something changes, sends only the values that changed, and shows "Feedback settings saved." If the server refuses, the reason is in a row above the button and what you typed stays. The switch for each app is in [Settings → Projects](#settings--projects). Changes are in [Settings → Audit](#settings--audit) as "Changed settings".
+Each is a whole number of 1 or more (0 to 50,000 for the error groups, 1 to 100,000 for new builds and 1 to 1,000,000 for new launch counts), checked when you leave the field. A megabyte is 1,048,576 bytes. **Save changes** stays off until something changes, sends only the values that changed, and shows "Feedback settings saved." If the server refuses, the reason is in a row above the button and what you typed stays. The switch for each app is in [Settings → Projects](#settings--projects). Changes are in [Settings → Audit](#settings--audit) as "Changed settings".
 
 ## Settings → Tokens
 

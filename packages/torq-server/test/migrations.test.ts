@@ -1402,3 +1402,66 @@ describe('0023_item_counters over existing items', () => {
     expect(await last('new-app')).toBe(1)
   })
 })
+
+describe('0024_launch_budgets over existing builds and counts', () => {
+  const usage = async (key: string) =>
+    (
+      await db
+        .prepare("SELECT value FROM usage WHERE day = date('now') AND key = ?")
+        .bind(key)
+        .first<{ value: number }>()
+    )?.value ?? 0
+  const binary = (version: string, launched = 1) =>
+    db
+      .prepare(
+        `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, launched)
+         VALUES ('budget-app', 'ios', ?, ?, '2026-12-01T00:00:00.000Z', 0, ?)`,
+      )
+      .bind('a'.repeat(64), version, launched)
+  const stat = (releaseId: string, event: string, count = 1) =>
+    db
+      .prepare(
+        `INSERT INTO stats (release_id, day, event, reason, count) VALUES (?, '2026-12-01', ?, '', ?)
+         ON CONFLICT (release_id, day, event, reason) DO UPDATE SET count = count + excluded.count`,
+      )
+      .bind(releaseId, event, count)
+
+  it('counts each new binaries row and new embedded stats row under today, and no upsert that updates', async () => {
+    // The earlier cases applied every migration, so the triggers exist. Counts are compared as changes.
+    await migrateBefore()
+    const start = [await usage('new:binaries'), await usage('new:embedded')]
+    const grown = async () => [(await usage('new:binaries')) - start[0]!, (await usage('new:embedded')) - start[1]!]
+
+    await binary('1.0.0', 0).run()
+    expect(await grown()).toEqual([1, 0])
+    // An upsert that updates an existing row fires no insert trigger.
+    await db
+      .prepare(
+        `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, launched)
+         VALUES ('budget-app', 'ios', ?, '1.0.0', 'now', 0, 1)
+         ON CONFLICT (app_id, platform, framework_id, binary_version) DO UPDATE SET launched = 1`,
+      )
+      .bind('a'.repeat(64))
+      .run()
+    expect(await grown()).toEqual([1, 0])
+
+    await stat('embedded:one', 'active').run()
+    await stat('embedded:one', 'launch').run()
+    await stat('embedded:one', 'active').run()
+    expect(await grown()).toEqual([1, 2])
+    // A row for a real release is not an embedded row.
+    await stat('0197d4a2-0000-7000-8000-000000000001', 'active').run()
+    expect(await grown()).toEqual([1, 2])
+  })
+
+  it('counts a `torq binaries register` insert and does not refuse it, whatever the budget', async () => {
+    await db.prepare("INSERT INTO settings (key, value) VALUES ('launch_new_binaries', '1')").run()
+    const before = await usage('new:binaries')
+    expect(before).toBeGreaterThanOrEqual(1)
+    // The budget is spent. A registration (an insert of its own, not the launch statement) is still written.
+    await binary('2.0.0', 0).run()
+    await binary('2.0.1', 0).run()
+    expect(await usage('new:binaries')).toBe(before + 2)
+    await db.prepare("DELETE FROM settings WHERE key = 'launch_new_binaries'").run()
+  })
+})

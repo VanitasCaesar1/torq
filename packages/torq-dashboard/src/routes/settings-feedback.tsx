@@ -25,7 +25,7 @@ const words = copy.settings.feedback
 /** The server counts a megabyte as 2^20 bytes: its default of 209,715,200 is the 200 the form shows. */
 export const BYTES_PER_MB = 1_048_576
 
-type FieldId = 'retention' | 'reports' | 'screenshots' | 'errors'
+type FieldId = 'retention' | 'reports' | 'screenshots' | 'errors' | 'builds' | 'launchRows'
 type Draft = Record<FieldId, string>
 
 /** The text a field shows for a stored value. Whole megabytes show whole; anything else keeps its decimals. */
@@ -34,10 +34,16 @@ export const draftOf = (settings: DashSettings): Draft => ({
   reports: String(settings.feedbackDailyReports),
   screenshots: String(Number((settings.feedbackDailyBytes / BYTES_PER_MB).toFixed(2))),
   errors: String(settings.errorDaily),
+  builds: String(settings.launchNewBinaries),
+  launchRows: String(settings.launchNewEmbeddedRows),
 })
 
 /** The new error groups a day: 0 stops them, and the server refuses more than 50,000. */
 export const MAX_ERROR_GROUPS = 50_000
+
+/** The new builds and the new embedded count rows a day that launches may add. The server refuses 0 and more. */
+export const MAX_LAUNCH_BUILDS = 100_000
+export const MAX_LAUNCH_ROWS = 1_000_000
 
 /** The whole number a field holds, or null when it isn't one: `min` or more, and one the server can keep exactly. */
 export function wholeOf(text: string, min = 1, max = Number.MAX_SAFE_INTEGER): number | null {
@@ -49,7 +55,13 @@ export function wholeOf(text: string, min = 1, max = Number.MAX_SAFE_INTEGER): n
 
 /** A field's own value, by the range its message names. */
 const valueOf = (id: FieldId, text: string): number | null =>
-  id === 'errors' ? wholeOf(text, 0, MAX_ERROR_GROUPS) : wholeOf(text)
+  id === 'errors'
+    ? wholeOf(text, 0, MAX_ERROR_GROUPS)
+    : id === 'builds'
+      ? wholeOf(text, 1, MAX_LAUNCH_BUILDS)
+      : id === 'launchRows'
+        ? wholeOf(text, 1, MAX_LAUNCH_ROWS)
+        : wholeOf(text)
 
 /** The keys that differ from what the server holds, in the server's units. Null when a field isn't a whole number. */
 export function changesOf(settings: DashSettings, draft: Draft): PatchSettingsRequest | null {
@@ -57,7 +69,18 @@ export function changesOf(settings: DashSettings, draft: Draft): PatchSettingsRe
   const reports = wholeOf(draft.reports)
   const megabytes = wholeOf(draft.screenshots)
   const errors = valueOf('errors', draft.errors)
-  if (retention === null || reports === null || megabytes === null || errors === null) return null
+  const builds = valueOf('builds', draft.builds)
+  const launchRows = valueOf('launchRows', draft.launchRows)
+  if (
+    retention === null ||
+    reports === null ||
+    megabytes === null ||
+    errors === null ||
+    builds === null ||
+    launchRows === null
+  ) {
+    return null
+  }
   const bytes = megabytes * BYTES_PER_MB
   if (!Number.isSafeInteger(bytes)) return null
   // A megabyte count that shows what the server holds (to two places) is left alone: it would round the stored bytes.
@@ -67,6 +90,8 @@ export function changesOf(settings: DashSettings, draft: Draft): PatchSettingsRe
     ...(draft.reports !== same.reports ? { feedbackDailyReports: reports } : {}),
     ...(draft.screenshots !== same.screenshots ? { feedbackDailyBytes: bytes } : {}),
     ...(draft.errors !== same.errors ? { errorDaily: errors } : {}),
+    ...(draft.builds !== same.builds ? { launchNewBinaries: builds } : {}),
+    ...(draft.launchRows !== same.launchRows ? { launchNewEmbeddedRows: launchRows } : {}),
   }
 }
 
@@ -111,7 +136,7 @@ function NumberInput({
 
 /**
  * Settings → Feedback (owner). A 480 px form: how long reports are kept, the two daily caps for the whole
- * deployment, and the day's budget of new error groups. `Save changes` stays off until something changes, and sends only what changed, in one
+ * deployment, and the day's budgets of new error groups, new builds and new embedded count rows. `Save changes` stays off until something changes, and sends only what changed, in one
  * `PATCH /v1/dash/settings`. A field is checked when focus leaves it.
  */
 export function FeedbackSettings() {
@@ -134,9 +159,18 @@ export function FeedbackSettings() {
     { id: 'reports', ...words.fields.reports },
     { id: 'screenshots', ...words.fields.screenshots },
     { id: 'errors', ...words.fields.errors },
+    { id: 'builds', ...words.fields.builds },
+    { id: 'launchRows', ...words.fields.launchRows },
   ]
 
-  const messageOf = (id: FieldId) => (id === 'errors' ? words.errorsError : words.error)
+  const messageOf = (id: FieldId) =>
+    id === 'errors'
+      ? words.errorsError
+      : id === 'builds'
+        ? words.buildsError
+        : id === 'launchRows'
+          ? words.launchRowsError
+          : words.error
   const check = (id: FieldId, text: string) =>
     setErrors((e) => ({ ...e, [id]: valueOf(id, text) === null ? messageOf(id) : null }))
   const update = (id: FieldId, value: string) => {
@@ -177,7 +211,7 @@ export function FeedbackSettings() {
   const skeleton = (
     <div className="flex max-w-[480px] flex-col gap-5" aria-hidden="true">
       <Bar width="60%" />
-      {[0, 1, 2, 3].map((i) => (
+      {[0, 1, 2, 3, 4, 5].map((i) => (
         <div key={i} className="flex flex-col gap-1.5">
           <Bar width={96} />
           <Panel className="h-8 w-40" />

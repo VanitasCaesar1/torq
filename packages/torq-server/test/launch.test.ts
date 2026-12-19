@@ -1,6 +1,6 @@
 import { canonicalManifest, inRollout, sha256Hex, type Manifest } from 'torq-protocol'
 import { env } from './target'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LAUNCH_BODY_MAX_BYTES, NEWER_CANDIDATES_SQL, handleLaunch } from '../src/launch'
 import {
   FRAMEWORK,
@@ -1232,5 +1232,152 @@ describe('error frames in a launch (error-reports.md, "In the device Worker")', 
     })
     await handleLaunch(env as never, request, { waitUntil: (promise: Promise<unknown>) => void pending.push(promise) })
     expect(pending).toHaveLength(0)
+  })
+})
+
+describe('daily budgets on new rows (hardening-0.5.md, 3)', () => {
+  const clear = () =>
+    env.DB.batch([
+      env.DB.prepare("DELETE FROM usage WHERE day = date('now') AND key LIKE 'new:%'"),
+      env.DB.prepare("DELETE FROM settings WHERE key IN ('launch_new_binaries', 'launch_new_embedded_rows')"),
+    ])
+  const setting = (key: string, value: number) =>
+    env.DB.prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+    )
+      .bind(key, String(value))
+      .run()
+  const spent = async (key: string) =>
+    (
+      await env.DB.prepare("SELECT value FROM usage WHERE day = date('now') AND key = ?")
+        .bind(key)
+        .first<{ value: number }>()
+    )?.value ?? 0
+  const statRows = async (releaseId: string) =>
+    (
+      await env.DB.prepare('SELECT event, count FROM stats WHERE release_id = ? ORDER BY event')
+        .bind(releaseId)
+        .all<{ event: string; count: number }>()
+    ).results
+  const embeddedId = (app: string) => `embedded:${app}:ios:production`
+
+  beforeEach(async () => {
+    await clear()
+  })
+  afterEach(async () => {
+    await clear()
+  })
+
+  it('records two new builds and not a third, and answers every launch, with no releases', async () => {
+    await setting('launch_new_binaries', 2)
+    const app = freshApp()
+    const answers = []
+    for (const version of ['5.0.0/1', '5.0.0/2', '5.0.0/3']) {
+      answers.push(await launch({ appId: app }, { binaryVersion: version, events: [event('embedded', 'active')] }))
+    }
+    expect(answers.map((a) => [a.status, a.body.action, a.body.eventsAccepted])).toEqual([
+      [200, 'none', true],
+      [200, 'none', true],
+      [200, 'none', true],
+    ])
+    expect(await binaryRow(app, '5.0.0/1')).not.toBeNull()
+    expect(await binaryRow(app, '5.0.0/2')).not.toBeNull()
+    expect(await binaryRow(app, '5.0.0/3')).toBeNull()
+    expect(await spent('new:binaries')).toBe(2)
+    // The refused launch's events are still counted.
+    expect(await statRows(embeddedId(app))).toEqual([{ event: 'active', count: 3 }])
+  })
+
+  it('does the same with releases, and gives a build written under budget its floor at the newest release', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    await publish({ appId: app })
+    await clear()
+    await setting('launch_new_binaries', 2)
+    const floor = await newestSeq()
+    const first = await launch({ appId: app }, { binaryVersion: '5.0.0/1' })
+    await launch({ appId: app }, { binaryVersion: '5.0.0/2' })
+    const third = await launch({ appId: app }, { binaryVersion: '5.0.0/3' })
+    expect([first.status, third.status]).toEqual([200, 200])
+    expect(first.body.action).toBe('none')
+    expect(third.body.action).toBe('none')
+    expect(await binaryRow(app, '5.0.0/1')).toMatchObject({ launched: 1, min_seq: floor })
+    expect(await binaryRow(app, '5.0.0/2')).toMatchObject({ launched: 1, min_seq: floor })
+    expect(await binaryRow(app, '5.0.0/3')).toBeNull()
+    // A build the server knew before still gets the releases.
+    expect((await launch({ appId: app }, { binaryVersion: '1.0.0' })).body.action).toBe('update')
+  })
+
+  it('still marks a registered or known build launched when the budget is spent', async () => {
+    const app = freshApp()
+    await setting('launch_new_binaries', 2)
+    expect((await register(registerBody(app, { binaryVersion: '6.0.0/1' }))).status).toBe(201)
+    await launch({ appId: app }, { binaryVersion: '5.0.0/1' })
+    expect(await spent('new:binaries')).toBe(2)
+    expect((await launch({ appId: app }, { binaryVersion: '5.0.0/2' })).status).toBe(200)
+    expect(await binaryRow(app, '5.0.0/2')).toBeNull()
+
+    expect(await binaryRow(app, '6.0.0/1')).toMatchObject({ launched: 0 })
+    const registered = await launch({ appId: app }, { binaryVersion: '6.0.0/1', statementSeq: 1 })
+    expect(registered.status).toBe(200)
+    expect(await binaryRow(app, '6.0.0/1')).toMatchObject({ launched: 1, signed_answers: 1 })
+    // The update of an existing row is not a new row.
+    expect(await spent('new:binaries')).toBe(2)
+    // A launched build stays as it was.
+    const row = await binaryRow(app, '5.0.0/1')
+    await launch({ appId: app }, { binaryVersion: '5.0.0/1' })
+    expect(await binaryRow(app, '5.0.0/1')).toEqual(row)
+  })
+
+  it('counts a new embedded row against its budget, counts up an existing row, and never budgets a real release', async () => {
+    await setting('launch_new_embedded_rows', 2)
+    const first = freshApp()
+    const second = freshApp()
+    const third = freshApp()
+    for (const app of [first, second, third]) {
+      const { status, body } = await launch({ appId: app }, { events: [event('embedded', 'active')] })
+      expect([status, body.eventsAccepted]).toEqual([200, true])
+    }
+    expect(await statRows(embeddedId(first))).toEqual([{ event: 'active', count: 1 }])
+    expect(await statRows(embeddedId(second))).toEqual([{ event: 'active', count: 1 }])
+    expect(await statRows(embeddedId(third))).toEqual([])
+    expect(await spent('new:embedded')).toBe(2)
+
+    // With the budget spent, an existing row still counts up, and a new event of an existing app is a new row.
+    const again = await launch(
+      { appId: first },
+      { events: [event('embedded', 'active'), event('embedded', 'hook_not_run')] },
+    )
+    expect(again.body.eventsAccepted).toBe(true)
+    expect(await statRows(embeddedId(first))).toEqual([{ event: 'active', count: 2 }])
+    expect(await spent('new:embedded')).toBe(2)
+
+    // Rows for a real release are not budgeted.
+    const release = await publish({ appId: third })
+    const real = await launch({ appId: third }, { events: [event(release.id, 'active'), event('embedded', 'active')] })
+    expect(real.body.eventsAccepted).toBe(true)
+    expect(await statRows(release.id)).toEqual([{ event: 'active', count: 1 }])
+    expect(await statRows(embeddedId(third))).toEqual([])
+    expect(await spent('new:embedded')).toBe(2)
+  })
+
+  it('offers a build no release published while its row was refused, once its row is written', async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    await clear()
+    await setting('launch_new_binaries', 1)
+    await launch({ appId: app }, { binaryVersion: '5.0.0/1' })
+    expect((await launch({ appId: app }, { binaryVersion: '5.0.0/2' })).body.action).toBe('none')
+    expect(await binaryRow(app, '5.0.0/2')).toBeNull()
+
+    const missed = await publish({ appId: app })
+    await setting('launch_new_binaries', 1000)
+    const written = await launch({ appId: app }, { binaryVersion: '5.0.0/2' })
+    expect(written.body.action).toBe('none')
+    expect(await binaryRow(app, '5.0.0/2')).toMatchObject({ launched: 1, min_seq: await newestSeq() })
+    expect((await launch({ appId: app }, { binaryVersion: '5.0.0/2' })).body.action).toBe('none')
+    // A build with a row from before still gets it.
+    const known = await launch({ appId: app }, { binaryVersion: '1.0.0' })
+    expect(known.body.bundleUrl).toBe(`/v1/bundles/${missed.sha256}`)
   })
 })

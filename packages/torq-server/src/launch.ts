@@ -272,7 +272,16 @@ function groupEvents(
  * and `signed_answers` comes from the request. `min_seq` is not in the `SET` list, because the floor taken at
  * registration is what lets a release published after it reach the build. A launch of a known launched build matches
  * the conflict, fails the `WHERE` and writes nothing, as `INSERT OR IGNORE` did, so a build is still written at most
- * once. `WHERE true` keeps SQLite from reading `ON CONFLICT` as part of the `SELECT`. Exported for the cost test.
+ * once.
+ *
+ * A build with no row is inserted only while today's count of new rows (`new:binaries` in `usage`, kept by the
+ * `binaries_new` trigger) is under the `launch_new_binaries` setting, 1000 when unset. Anyone who knows an app id can
+ * send a launch, so this bounds the rows they can add. The aggregate is a scalar subquery and the `SELECT` has no
+ * `FROM`: an aggregate `SELECT` with no `GROUP BY` always yields one row, so a `WHERE` on it could not refuse the
+ * insert. (A subquery in `FROM` would refuse it, but SQLite then scans every release for `MAX(seq)`.) An
+ * existing row passes the `EXISTS` test whatever the budget, so a registered build is still marked launched. A refused
+ * build gets no row and is offered nothing, because with no row its floor is the newest `seq` at each launch. Exported
+ * for the cost test.
  *
  * `handleLaunch` sends it beside the candidate read, not after it, because the order cannot change what the read
  * returns. The read takes `COALESCE(the row's min_seq, MAX(seq))`. For a build with no row that is the newest `seq`
@@ -280,10 +289,27 @@ function groupEvents(
  * fallback would have given. For a build with a row, the statement never writes `min_seq`.
  */
 export const BINARY_UPSERT_SQL = `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers, framework)
-  SELECT ?1, ?2, ?3, ?4, ?5, COALESCE(MAX(seq), 0), ?6, ?7 FROM releases WHERE true
+  SELECT ?1, ?2, ?3, ?4, ?5, COALESCE((SELECT MAX(seq) FROM releases), 0), ?6, ?7
+  WHERE EXISTS (SELECT 1 FROM binaries WHERE app_id = ?1 AND platform = ?2 AND framework_id = ?3 AND binary_version = ?4)
+    OR IFNULL((SELECT value FROM usage WHERE day = date('now') AND key = 'new:binaries'), 0)
+      < IFNULL((SELECT value + 0 FROM settings WHERE key = 'launch_new_binaries'), 1000)
   ON CONFLICT (app_id, platform, framework_id, binary_version) DO UPDATE
     SET launched = 1, first_seen = excluded.first_seen, signed_answers = excluded.signed_answers
     WHERE binaries.launched = 0`
+
+/**
+ * Counts one event group. A row for a real release id, or one that exists, is always written. A new row for an
+ * `embedded:` id is written only while today's count of new embedded rows (`new:embedded` in `usage`, kept by the
+ * `stats_new_embedded` trigger) is under the `launch_new_embedded_rows` setting, 5000 when unset. Rows, not ids, are
+ * counted, because `stats` rows are never pruned. A refused row is not written and the events are still accepted.
+ * Exported for the cost test.
+ */
+export const STATS_UPSERT_SQL = `INSERT INTO stats (release_id, day, event, reason, count) SELECT ?1, ?2, ?3, ?4, ?5
+  WHERE ?1 NOT LIKE 'embedded:%'
+    OR EXISTS (SELECT 1 FROM stats WHERE release_id = ?1 AND day = ?2 AND event = ?3 AND reason = ?4)
+    OR IFNULL((SELECT value FROM usage WHERE day = date('now') AND key = 'new:embedded'), 0)
+      < IFNULL((SELECT value + 0 FROM settings WHERE key = 'launch_new_embedded_rows'), 5000)
+  ON CONFLICT (release_id, day, event, reason) DO UPDATE SET count = count + excluded.count`
 
 /**
  * Records a build's first launch. It reads nothing the launch reads, so `handleLaunch` sends it beside the reads and it
@@ -339,10 +365,7 @@ async function recordEvents(
     if (groups.length > 0) {
       await env.DB.batch(
         groups.map(([releaseId, day, event, reason, count]) =>
-          env.DB.prepare(
-            `INSERT INTO stats (release_id, day, event, reason, count) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT (release_id, day, event, reason) DO UPDATE SET count = count + excluded.count`,
-          ).bind(releaseId, day, event, reason, count),
+          env.DB.prepare(STATS_UPSERT_SQL).bind(releaseId, day, event, reason, count),
         ),
       )
     }

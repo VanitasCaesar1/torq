@@ -1,6 +1,6 @@
 // D1 reports `meta.rows_read`; the SQLite adapter reports 0 (see `d1-sqlite.ts`), so the cost bound is checked on Cloudflare only.
 import { describe, expect, it } from 'vitest'
-import { BINARY_UPSERT_SQL, queryCandidates, readStatement } from '../../src/launch'
+import { BINARY_UPSERT_SQL, STATS_UPSERT_SQL, queryCandidates, readStatement } from '../../src/launch'
 import { env } from '../target'
 import { arms, started } from '../experiments-helpers'
 import { binaryRow, register, registerBody } from '../binary-helpers'
@@ -131,8 +131,9 @@ describe('binary upsert cost', () => {
     // A launched build: the old statement ignores it, the upsert matches the conflict and its WHERE fails.
     const launched = await before(app, '1.0.0')
     const launchedNow = await upsert(app, '1.0.0')
-    // The conflict check reads the existing row to test `WHERE launched = 0`: one row more than the old statement.
-    expect(launchedNow.meta.rows_read).toBeLessThanOrEqual(launched.meta.rows_read + 1)
+    // The conflict check reads the existing row to test `WHERE launched = 0`, and the budget's `EXISTS` probe reads it
+    // once more: two rows more than the old statement.
+    expect(launchedNow.meta.rows_read).toBeLessThanOrEqual(launched.meta.rows_read + 2)
     expect(launchedNow.meta.rows_written).toBe(0)
     // A registered build's first launch reads the same rows as a launch of a launched build, and updates one row.
     expect((await register(registerBody(app))).status).toBe(201)
@@ -150,5 +151,55 @@ describe('binary upsert cost', () => {
     expect((await register(registerBody(app, { binaryVersion: '3.0.0/2' }))).status).toBe(201)
     expect((await upsert(app, '3.0.0/2')).meta.rows_written).toBeGreaterThan(0)
     expect((await upsert(app, '3.0.0/2')).meta.rows_written).toBe(0)
+  })
+})
+
+describe('budgeted upsert cost', () => {
+  const at = '2026-12-01T00:00:00.000Z'
+  const upsert = (app: string, version: string) =>
+    env.DB.prepare(BINARY_UPSERT_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0, 'nitro-ui').run()
+  const count = (releaseId: string, event = 'active') =>
+    env.DB.prepare(STATS_UPSERT_SQL).bind(releaseId, '2026-12-01', event, '', 1).run()
+
+  it('reads a few rows for a new, an existing and a refused build, whatever the releases', async () => {
+    const app = freshApp()
+    for (let i = 0; i < 25; i++) await publish({ appId: app })
+    // An existing build: the lookup of its row, the `EXISTS` probe and the conflict check.
+    const created = await upsert(app, '8.0.0/1')
+    expect(created.meta.rows_written).toBeGreaterThan(0)
+    // A new build: those, and one `usage` row and one `settings` row for the budget.
+    expect(created.meta.rows_read).toBeLessThanOrEqual(4)
+    const existing = await upsert(app, '8.0.0/1')
+    expect(existing.meta.rows_read).toBeLessThanOrEqual(4)
+    expect(existing.meta.rows_written).toBe(0)
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('launch_new_binaries', '1')").run()
+    try {
+      const refused = await upsert(app, '8.0.0/2')
+      expect(refused.meta.rows_read).toBeLessThanOrEqual(3)
+      expect(refused.meta.rows_written).toBe(0)
+    } finally {
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'launch_new_binaries'").run()
+    }
+  })
+
+  it('reads a few rows for an embedded count, new, existing, refused or for a real release', async () => {
+    const app = freshApp()
+    const embedded = `embedded:${app}:ios:production`
+    const created = await count(embedded)
+    expect(created.meta.rows_read).toBeLessThanOrEqual(3)
+    // The row, its index entries and the `usage` row the trigger counts it in.
+    expect(created.meta.rows_written).toBeGreaterThan(0)
+    const existing = await count(embedded)
+    expect(existing.meta.rows_read).toBeLessThanOrEqual(3)
+    const real = await count(`real-${app}`)
+    expect(real.meta.rows_read).toBeLessThanOrEqual(1)
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('launch_new_embedded_rows', '1')").run()
+    try {
+      const refused = await count(`embedded:${app}:ios:staging`)
+      expect(refused.meta.rows_read).toBeLessThanOrEqual(3)
+      expect(refused.meta.rows_written).toBe(0)
+    } finally {
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'launch_new_embedded_rows'").run()
+    }
   })
 })
