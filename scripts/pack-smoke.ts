@@ -476,6 +476,18 @@ async function reactNativeSmoke(
   // One image, so the Android release build's asset index (torq-assets.gradle) hashes a file: the templates have none.
   await writeFile(join(APP, 'torq-smoke.png'), Buffer.from(SMOKE_PNG, 'base64'))
   await writeFile(entry, `${await readFile(entry, 'utf8')}\nrequire('./torq-smoke.png');\n`)
+  // The package's `types` is its TypeScript source, so an app's `tsc` checks it against React Native's own globals, which
+  // declare `ErrorUtils` and `HermesInternal` as `const`. Importing `react-native` first, as app code does, loads those
+  // before the package's files. The community template has a tsconfig; Expo's bare one is JavaScript.
+  if (!expo) {
+    await writeFile(
+      join(APP, 'torq-types.ts'),
+      "import 'react-native'\nimport { Torq, TorqProvider, useTorq } from 'react-native-torq'\n\nexport const torq = { Torq, TorqProvider, useTorq }\n",
+    )
+    await sh('tsc --noEmit (the app type-checks react-native-torq)', [join(APP, 'node_modules/.bin/tsc'), '--noEmit'], {
+      cwd: APP,
+    })
+  }
   const bundle = join(WORK, 'main.js')
   const local = await startServer()
   try {
