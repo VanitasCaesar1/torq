@@ -1,0 +1,11 @@
+{
+  "data": [
+    {
+      "type": "bundleIdCapabilities",
+      "id": "BID-EXT-0002_GAME_CENTER",
+      "attributes": { "capabilityType": "GAME_CENTER", "settings": null }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/bundleIds/BID-EXT-0002/bundleIdCapabilities?limit=200" },
+  "meta": { "paging": { "total": 1, "limit": 200 } }
+}

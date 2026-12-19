@@ -2,7 +2,7 @@ import { createHash, createPrivateKey, createPublicKey, type KeyObject } from 'n
 import { readFile, realpath, rm } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { stringOption, stringsOption, type ParsedCommand } from '../args'
-import { findAppRoot } from '../config'
+import { detectFramework, findAppRoot } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import {
@@ -13,9 +13,22 @@ import {
   type KeystoreFacts,
   type ProfileFacts,
 } from '../ship/certs'
-import { recoverSessions } from '../ship/session'
+import { findProject, readTargets } from '../ship/build-ios'
+import { prepareProject } from '../ship/project'
+import { closeSession, openSession, recoverSessions } from '../ship/session'
+import { AppleClient, AppleError, type AppleKey } from '../ship/stores/apple'
+import {
+  checkBundleIds,
+  createIdentity,
+  entitlementKeys,
+  planCertificate,
+  replaceProfiles,
+} from '../ship/stores/apple-setup'
+import { checkXcode } from '../ship/xcode'
+import type { ShipBuildDeps } from './build'
 import {
   MAX_EXPORT_BYTES,
+  materialise,
   packStore,
   readStore,
   registerFileSecrets,
@@ -99,12 +112,16 @@ function ecP256Key(pem: string): KeyObject {
   return key
 }
 
+function checkAscIds(keyId: string, issuerId: string): void {
+  if (!/^[A-Za-z0-9]{10}$/.test(keyId)) throw new CliError('--key-id is the 10-character id of the key')
+  if (!/^[0-9a-fA-F-]{36}$/.test(issuerId)) throw new CliError('--issuer-id is the issuer UUID on the Keys page')
+}
+
 async function importAscKey(ctx: Context, root: string, parsed: ParsedCommand): Promise<void> {
   const keyId = stringOption(parsed.values['key-id'])
   const issuerId = stringOption(parsed.values['issuer-id'])
   if (keyId === undefined || issuerId === undefined) throw new CliError('--key-id and --issuer-id are required')
-  if (!/^[A-Za-z0-9]{10}$/.test(keyId)) throw new CliError('--key-id is the 10-character id of the key')
-  if (!/^[0-9a-fA-F-]{36}$/.test(issuerId)) throw new CliError('--issuer-id is the issuer UUID on the Keys page')
+  checkAscIds(keyId, issuerId)
   const pem = (await readInput(ctx, '--p8', stringOption(parsed.values.p8))).trim()
   ctx.registerSecret?.(pem)
   ecP256Key(pem)
@@ -293,6 +310,112 @@ async function importIos(ctx: Context, root: string, parsed: ParsedCommand): Pro
   )
   await store(ctx, root, 'ios', files)
   iosDone(ctx, root, certificate, bundleIds)
+}
+
+/** The Admin key of `ios-setup`, from flags or `TORQ_ASC_ADMIN_*`. It stays in memory: nothing here writes it down. */
+async function adminKey(ctx: Context, parsed: ParsedCommand): Promise<AppleKey> {
+  const keyId = stringOption(parsed.values['key-id']) ?? ctx.env.TORQ_ASC_ADMIN_KEY_ID
+  const issuerId = stringOption(parsed.values['issuer-id']) ?? ctx.env.TORQ_ASC_ADMIN_ISSUER_ID
+  if (keyId === undefined || issuerId === undefined || keyId === '' || issuerId === '')
+    throw new CliError(
+      'the Admin key needs --key-id and --issuer-id (or TORQ_ASC_ADMIN_KEY_ID and TORQ_ASC_ADMIN_ISSUER_ID)',
+    )
+  checkAscIds(keyId, issuerId)
+  const file = stringOption(parsed.values['admin-p8'])
+  const text = file === undefined ? ctx.env.TORQ_ASC_ADMIN_P8 : await readInput(ctx, '--admin-p8', file)
+  if (text === undefined || text.trim() === '')
+    throw new CliError("the Admin key needs --admin-p8 <file> (or TORQ_ASC_ADMIN_P8, the file's contents)")
+  const pem = text.trim()
+  ctx.registerSecret?.(pem)
+  ecP256Key(pem)
+  const privateKey = `${pem}\n`
+  ctx.registerSecret?.(privateKey)
+  return { keyId, issuerId, privateKey }
+}
+
+/**
+ * `ios-setup` (docs/designs/ship.md, D5, D6): the distribution certificate and a `Torq <bundle id>` App Store profile
+ * for each target, stored the way `import-ios` stores them. Everything that only reads Apple runs first, so a stop
+ * leaves Apple and `.torq/store/` as they were.
+ */
+async function iosSetup(
+  ctx: Context,
+  root: string,
+  parsed: ParsedCommand,
+  deps: { ship: ShipBuildDeps; sleep: (ms: number) => Promise<void> },
+): Promise<void> {
+  const key = await adminKey(ctx, parsed)
+  const register = (value: string): void => ctx.registerSecret?.(value)
+  const client = new AppleClient(key, { fetch: ctx.fetch, sleep: deps.sleep, register })
+  const { framework, expo } = detectFramework(root)
+  const session = await openSession(ctx.env)
+  try {
+    // 1. The Xcode project and its targets, with the entitlements each asks for.
+    await prepareProject({ root, framework, expo, platform: 'ios', env: ctx.env, run: deps.ship.run, log: ctx.err })
+    await checkXcode(framework, ctx.env, deps.ship.tool)
+    const targets = await readTargets(findProject(root, framework, undefined), ctx.env, deps.ship.tool)
+    const needs = []
+    for (const target of targets)
+      needs.push({ bundleId: target.bundleId, keys: await entitlementKeys(target.entitlements) })
+
+    // 2. What Apple holds and what is stored: reads only.
+    const stored = await readStore(root, 'ios', ctx.env, register)
+    const info = stored.files.get(DISTRIBUTION_FILE)
+    let storedFacts: { serial: string; password: string } | null = null
+    if (info !== undefined && stored.files.has(P12_FILE)) {
+      try {
+        const { serial, password } = JSON.parse(info.toString('utf8')) as Record<string, unknown>
+        if (typeof serial === 'string' && typeof password === 'string') storedFacts = { serial, password }
+      } catch {
+        // A damaged record counts as nothing stored.
+      }
+    }
+    const plan = planCertificate(await client.distributionCertificates(), storedFacts?.serial ?? null)
+    const bundleIds = await checkBundleIds(client, needs)
+
+    // 3. Writes: the certificate when the team has none, then the profiles.
+    let certificateId: string
+    let p12: Buffer
+    let p12Path: string
+    let password: string
+    if (plan.action === 'reuse' && storedFacts !== null) {
+      certificateId = plan.id
+      p12 = stored.files.get(P12_FILE) as Buffer
+      p12Path = join(await materialise(stored, session), P12_FILE)
+      password = storedFacts.password
+      ctx.err('Using the stored distribution certificate, which Apple still lists')
+    } else {
+      ctx.err('The team has no distribution certificate: making one on this machine')
+      ;({ certificateId, p12, p12Path, password } = await createIdentity(client, {
+        dir: session.dir,
+        env: ctx.env,
+        run: deps.ship.tool,
+        register,
+      }))
+    }
+    const made = await replaceProfiles(client, certificateId, bundleIds)
+    const {
+      files,
+      certificate,
+      bundleIds: done,
+    } = await prepareIos(
+      ctx,
+      p12,
+      p12Path,
+      password,
+      made.map(({ bundleId, bytes }) => ({ bytes, label: `the profile for ${bundleId}` })),
+    )
+    await store(ctx, root, 'ios', files)
+    iosDone(ctx, root, certificate, done)
+  } catch (error) {
+    if (error instanceof AppleError && (error.status === 401 || error.status === 403))
+      throw new CliError(
+        `${error.message}. The Admin key was refused: ios-setup needs a key with the Admin role (Users and Access, Integrations)`,
+      )
+    throw error
+  } finally {
+    await closeSession(session).catch(() => {})
+  }
 }
 
 async function importAndroid(ctx: Context, root: string, parsed: ParsedCommand): Promise<void> {
@@ -616,8 +739,12 @@ async function remove(ctx: Context, root: string, parsed: ParsedCommand): Promis
   ctx.out(`Removed the ${kind} from .torq/store/${platform}/`)
 }
 
-/** `torq credentials import-asc-key | import-play-key | import-ios | import-android | import-eas | list | export | remove`. Hidden until Ship is released. */
-export async function runCredentials(ctx: Context, parsed: ParsedCommand): Promise<number> {
+/** `torq credentials import-asc-key | import-play-key | import-ios | ios-setup | import-android | import-eas | list | export | remove`. Hidden until Ship is released. */
+export async function runCredentials(
+  ctx: Context,
+  parsed: ParsedCommand,
+  deps: { ship: ShipBuildDeps; sleep: (ms: number) => Promise<void> },
+): Promise<number> {
   const root = findAppRoot(ctx.cwd)
   // A crashed run may have left a temporary folder with unpacked credentials.
   const recovered = await recoverSessions(ctx.env).catch(() => [])
@@ -631,6 +758,9 @@ export async function runCredentials(ctx: Context, parsed: ParsedCommand): Promi
       return 0
     case 'import-ios':
       await importIos(ctx, root, parsed)
+      return 0
+    case 'ios-setup':
+      await iosSetup(ctx, root, parsed, deps)
       return 0
     case 'import-android':
       await importAndroid(ctx, root, parsed)
@@ -649,7 +779,7 @@ export async function runCredentials(ctx: Context, parsed: ParsedCommand): Promi
       return 0
     default:
       throw new CliError(
-        'expected a subcommand. Usage: torq credentials <import-asc-key|import-play-key|import-ios|import-android|import-eas|list|export|remove>',
+        'expected a subcommand. Usage: torq credentials <import-asc-key|import-play-key|import-ios|ios-setup|import-android|import-eas|list|export|remove>',
       )
   }
 }

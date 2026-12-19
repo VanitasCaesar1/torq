@@ -1,0 +1,7 @@
+{
+  "data": [],
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION&limit=200"
+  },
+  "meta": { "paging": { "total": 0, "limit": 200 } }
+}

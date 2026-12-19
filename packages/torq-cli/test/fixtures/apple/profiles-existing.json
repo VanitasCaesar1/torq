@@ -1,0 +1,26 @@
+{
+  "data": [
+    {
+      "type": "profiles",
+      "id": "PROF-OLD-TORQ",
+      "attributes": { "name": "Torq dev.example.app", "profileType": "IOS_APP_STORE", "profileState": "ACTIVE" }
+    },
+    {
+      "type": "profiles",
+      "id": "PROF-HAND-MADE",
+      "attributes": { "name": "dev.example.app AppStore", "profileType": "IOS_APP_STORE", "profileState": "ACTIVE" }
+    },
+    {
+      "type": "profiles",
+      "id": "PROF-OTHER-TORQ",
+      "attributes": { "name": "Torq dev.example.app.sharing", "profileType": "IOS_APP_STORE", "profileState": "ACTIVE" }
+    },
+    {
+      "type": "profiles",
+      "id": "PROF-LOWER",
+      "attributes": { "name": "torq dev.example.app", "profileType": "IOS_APP_STORE", "profileState": "ACTIVE" }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/profiles?limit=200" },
+  "meta": { "paging": { "total": 4, "limit": 200 } }
+}

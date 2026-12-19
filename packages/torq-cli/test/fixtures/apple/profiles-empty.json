@@ -1,0 +1,5 @@
+{
+  "data": [],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/profiles?limit=200" },
+  "meta": { "paging": { "total": 0, "limit": 200 } }
+}

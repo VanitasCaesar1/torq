@@ -165,7 +165,7 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
           ship: deps.ship,
         })
       case 'credentials':
-        return await runCredentials(ctx, parsed)
+        return await runCredentials(ctx, parsed, { ship: deps.ship, sleep: deps.sleep })
       case 'submit':
         return await runSubmit(ctx, parsed, deps.numbers, deps.sleep)
       case 'announce':

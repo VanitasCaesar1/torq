@@ -260,6 +260,25 @@ In order, it:
 
 `--json` prints `{ platform, artifact, sha256, size, version, buildNumber, frameworkId, registered, upload }`; `upload` is the report of `torq submit upload`, or `null` without `--submit`. Gradle's output goes to standard error with the passwords masked. A keystore that came from `TORQ_STORE_ANDROID` is written to a temporary folder for the run and removed when it ends, or by the next `torq build` or `torq credentials` after a crash.
 
+## One-time iOS setup
+
+`torq credentials ios-setup` makes the distribution certificate and the App Store profiles that `torq build --platform ios` needs, so you do not click through the developer portal. It is hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use it. It runs on a Mac, once per app, and again when a certificate or profile expires.
+
+```sh
+torq credentials ios-setup --admin-p8 AuthKey_ADMIN12345.p8 --key-id ADMIN12345 --issuer-id <issuer id>
+```
+
+It needs an **Admin** App Store Connect key, which is not the upload key that `torq submit` uses. Create one in App Store Connect (Users and Access, Integrations), use it for this command and revoke it afterwards if you like. Torq holds it in memory, never writes it to `.torq/store/`, and hides it in everything it prints. You can pass it as `TORQ_ASC_ADMIN_P8` (the file's contents), `TORQ_ASC_ADMIN_KEY_ID` and `TORQ_ASC_ADMIN_ISSUER_ID` instead.
+
+It prepares the native project, then:
+
+1. lists your team's distribution certificates. It uses the stored one when Apple still lists it. When the team has certificates and none is stored, it stops and asks you to import one with `torq credentials import-ios` or `import-eas`, because Apple never returns a private key. Only when the team has none does it make a key and a certificate request on this machine and ask Apple for the certificate;
+2. reads each target's bundle id and entitlements from the Xcode project and checks that the bundle id exists in your team with the capabilities the entitlements need (push, app groups, associated domains, iCloud, Sign in with Apple and the like). A missing bundle id or capability is named and nothing is made: Torq never changes a bundle id or its capabilities, so enable it in the developer portal and run the command again;
+3. makes one App Store profile per bundle id, named `Torq <bundle id>`, then deletes only older profiles with exactly that name;
+4. stores the certificate and profiles in `.torq/store/ios/`, as `import-ios` does.
+
+It never revokes a certificate.
+
 ## Building for iOS
 
 `torq build --platform ios` makes the signed `.ipa` that `torq submit upload` sends to TestFlight. It is hidden until release: set `TORQ_EXPERIMENTAL_SHIP=1` to use it. It runs on a Mac only, in a project that `torq init` set up, with the distribution certificate and an App Store profile for every target (the app and each extension) imported with `torq credentials import-ios`. NitroUI needs Xcode 27; React Native and Expo use the Xcode your app already builds with.
