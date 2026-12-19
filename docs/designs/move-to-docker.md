@@ -181,13 +181,16 @@ Plan.
     A/AAAA for the name? Wrangler's source changes Custom Domains only while the config keeps one; Cloudflare's API
     documents `DELETE` ("Detaches a domain from a Worker") without saying; community reports mention orphaned read-only
     records (error 1043) after a Worker was deleted first. This comes from reading, not from a test, and the spike
-    settles it. **Partly answered** (see Spike results): the detach call works and the name stops reaching the Worker
-    within 10 s; whether a record is left, and adding an A/AAAA, need a DNS token and are still open.
+    settles it. **Answered** (see Spike results): the detach call works, the Custom Domain's read-only record is gone
+    within 4 s with nothing left behind, and the team's own A and AAAA records can be created at once. While the Custom
+    Domain is attached, creating them is refused (code 81062).
 2.  How long does `wrangler d1 export --remote` take on a 1 GB database, and does it fit the moving-mode limit?
     **Answered** (see Spike results): about 15 minutes; it fits.
 3.  How long do DNS caches and Caddy's certificate take after the records exist, does an old CLI's `wrangler deploy`
     attach a Custom Domain over an existing DNS record, and does `docker compose cp` write into a created, never started
-    container's volume? **Open**: the spike machine had no Docker and no DNS token.
+    container's volume? **Partly answered** (see Spike results): an old CLI's deploy is refused while the team's records
+    exist (code 100117) and leaves them alone, and a public resolver served new records within 20 s. Caddy's
+    certificate time and `docker compose cp` need a Docker host and are still open.
 
 ## Critical User Journeys (CUJs)
 
@@ -382,7 +385,7 @@ show `healthy` (the Dockerfile's `HEALTHCHECK`, `packages/torq-server/Dockerfile
     Workers still report `moving: true`.
 2.  It asks for a Cloudflare API token (Zone Read, and DNS Edit on the zone, from Cloudflare's token documents), typed
     at the prompt like the R2 token, and the host's addresses (`--ip`, `--ipv6`). **Point of no return:** it detaches
-    the Custom Domains for both hosts (`DELETE /accounts/:account/workers/domains/records/:id`), records `detachedAt`,
+    the Custom Domains for both hosts (`DELETE /accounts/:account/workers/domains/:id`), records `detachedAt`,
     and at once creates the A and AAAA records (DNS only) for the server host and the console host, recording their ids.
     It checks that the old records are gone (Open Question 1).
 3.  It waits until the names resolve, then prints `docker compose up -d caddy` for the host, so Caddy asks for its
@@ -545,7 +548,7 @@ A new `TORQ_AUTH_SECRET` only invalidates the cache cookie signed with it
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
 | The D1 export runs long | Moving mode runs long | Spike; the limit and its warning |
-| Detach leaves stale DNS | The address reaches Cloudflare | Open Question 1; `cutover` waits |
+| Detach leaves stale DNS | The address reaches Cloudflare | Not seen in the spike (Open Question 1); `cutover` checks and waits |
 | Row counts differ | Data loss | `export` stops; `abort` |
 | A checkout certifies after `prepare` | K2 `seq` too low | `export` checks; sign again |
 | An app's release key is elsewhere | It cannot be signed here | `prepare` lists it; `sign` |
@@ -597,7 +600,21 @@ afterwards.
     `GET .../workers/domains`, succeeded with the OAuth token (its scopes include `workers:write` and `zone:read`). The
     name stopped reaching the Worker within 10 s, and the list was empty afterwards. That token cannot read or write DNS
     records (API error 10000), and `wrangler login` offers no DNS scope, so `cutover` still needs a token with Zone →
-    DNS → Edit, as section 6 says. Not yet seen: whether a record is left behind, and adding an A/AAAA.
+    DNS → Edit, as section 6 says.
+*   **Detach and DNS (Open Question 1), a second run.** On a name with no record before it, with an API token holding
+    Account → Workers Scripts → Edit, Zone → Workers Routes → Edit, Zone → DNS → Edit and Zone → Zone → Read on one
+    zone. Which of the two Workers permissions the detach needs was not isolated.
+    *   While the Custom Domain is attached, the zone shows one record for the name: `AAAA 100::`, proxied, with
+        `meta.read_only: true` and `meta.origin_worker_id`. Creating an A record for the name is refused: "A DNS record
+        managed by Workers already exists on that host" (code 81062). So `cutover` must detach before it creates.
+    *   The detach answers with an empty body, not JSON. The record was gone at the first check, 4 s later, and none
+        was left behind. HTTPS to the name then answered 522 and 530 from Cloudflare's edge.
+    *   An A (`192.0.2.10`) and an AAAA (`2001:db8::10`), DNS only, with a 60 s TTL, were created at once, and
+        `1.1.1.1` answered both within 20 s.
+*   **A redeploy over the team's records (Open Question 3, part).** `wrangler deploy` with the Custom Domain still in its
+    config, as an old CLI's deploy would run, uploads the Worker and then fails: "Hostname … already has externally
+    managed DNS records (A, CNAME, etc). Delete them first or try a different hostname" (code 100117). The A and AAAA
+    records were left as they were. So `abort` must delete its records before it redeploys, as section 8 orders.
 *   **`wrangler delete --force`.** With stdin from `/dev/null` and no TTY it exits 0 in about 12 s, and it removes the
     Worker's Custom Domain too; the name stopped reaching the Worker within 4 s. Deleting the console Worker before the
     device Worker was not tried.
@@ -618,9 +635,9 @@ afterwards.
     error text.
 *   **`wrangler d1 execute --remote --json`** prints a JSON array: `[0].results` holds the rows, `[0].meta` holds
     `rows_read`, `rows_written`, `size_after` and `duration`.
-*   **Still open (Open Question 3, and part of 1).** DNS caches and Caddy's certificate, the old record's TTL, a
-    redeploy over an existing record, whether a record is left after the detach, and `docker compose cp` into a created
-    container. They need a Docker host and a DNS token, and remain provisional in PR M2.
+*   **Still open (Open Question 3).** Caddy's certificate time, resolvers that cache the old record longer than
+    `1.1.1.1` did, and `docker compose cp` into a created container. They need a Docker host and a real Docker cutover,
+    and remain provisional in PR M2.
 
 ### PR M1: Server pieces (`server/move-support`)
 
@@ -710,11 +727,12 @@ prompt first.
 
 *   `prepare` and `export`: the R2 access key id, then the R2 secret access key (an R2 API token with Object Read on the
     bucket).
-*   `cutover` and `abort` after the point of no return: a Cloudflare API token with Account, Workers Scripts, Edit (the
-    Custom Domain detach; **unverified**, the spike confirms), Zone, Zone, Read, and Zone, DNS, Edit.
+*   `cutover` and `abort` after the point of no return: a Cloudflare API token with Account, Workers Scripts, Edit and
+    Zone, Workers Routes, Edit (the Custom Domain detach: a token with both detached one in the spike, which one it needs
+    was not isolated), Zone, Zone, Read, and Zone, DNS, Edit.
 *   The zone id is found with `GET /zones?name=<suffix>`, trying the host's parent suffixes from longest to shortest. A
-    Custom Domain's record id is found with `GET /accounts/<account>/workers/domains?hostname=<host>` (**unverified
-    path**). The DNS calls are `POST /zones/<zone>/dns_records` (`type` A or AAAA, `proxied: false`, `ttl: 60`) and
+    Custom Domain's record id is found with `GET /accounts/<account>/workers/domains?hostname=<host>` (confirmed by the
+    spike). The DNS calls are `POST /zones/<zone>/dns_records` (`type` A or AAAA, `proxied: false`, `ttl: 60`) and
     `DELETE /zones/<zone>/dns_records/<id>`. The detach is the call in section 6. Every call goes through `ctx.fetch`,
     so a test fake sees all of them, and a non-success reply stops with Cloudflare's own message.
 
