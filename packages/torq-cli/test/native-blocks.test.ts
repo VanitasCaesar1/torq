@@ -105,3 +105,10 @@ test('the printed app delegate methods fit a delegate that declares none of them
     expect(text).toMatch(/\{ return \}\n\s+completionHandler\(\.noData\)/)
   }
 })
+
+test('the MainActivity block keeps the intent a tap arrives with', async () => {
+  const { rnMainActivityNewIntent } = await import('../src/native-blocks')
+  const block = rnMainActivityNewIntent()
+  expect(block).toContain('override fun onNewIntent(intent: android.content.Intent) {')
+  expect(block).toContain('super.onNewIntent(intent)\n  setIntent(intent)')
+})

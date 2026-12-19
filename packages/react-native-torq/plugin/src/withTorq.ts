@@ -14,6 +14,7 @@ import {
   withEntitlementsPlist,
   withGradleProperties,
   withInfoPlist,
+  withMainActivity,
   withMainApplication,
   withXcodeProject,
   WarningAggregator,
@@ -37,6 +38,18 @@ const BUNDLE_URL_SOURCE = ['#if !DEBUG', '    if let url = Torq.bundleURL() { re
 
 /** Libraries that own the native push code. Installed (in any field), they put Torq in `external` mode. */
 const EXTERNAL_PUSH_LIBRARIES = ['expo-notifications', '@react-native-firebase/messaging']
+/**
+ * The tap's intent reaches `onNewIntent` while React Native starts and React Native drops it there. `setIntent` keeps
+ * it, and the SDK reads it when the host resumes.
+ */
+const MAIN_ACTIVITY_TAG = 'react-native-torq-main-activity-new-intent'
+const MAIN_ACTIVITY_SOURCE = [
+  '  override fun onNewIntent(intent: android.content.Intent) {',
+  '    super.onNewIntent(intent)',
+  '    setIntent(intent)',
+  '  }',
+].join('\n')
+const MAIN_ACTIVITY_MARK = ' // react-native-torq'
 const DELEGATE_CLASS_ANCHOR = 'var reactNativeFactory: RCTReactNativeFactory?'
 const DELEGATE_LAUNCH_ANCHOR = 'let delegate = ReactNativeDelegate()'
 const NOTIFICATIONS_LAUNCH_SOURCE = '    Torq.registerNotifications()'
@@ -335,6 +348,40 @@ function embedPhase(phases: Record<string, unknown>, targetUuid: string): string
   return uuid
 }
 
+/**
+ * With notifications on, `MainActivity` keeps the intent `onNewIntent` gets. An activity that already overrides
+ * `onNewIntent` gets one `setIntent` line after its `super` call; one that calls `setIntent` is left as it is. With
+ * notifications off, what an earlier prebuild wrote is taken out again.
+ */
+function mainActivityContents(src: string, file: string, on: boolean): string {
+  const lineMark = new RegExp(`\\n[ \\t]*setIntent\\(\\w+\\)${MAIN_ACTIVITY_MARK}(?=\\n)`, 'g')
+  let contents = unmerge(src, MAIN_ACTIVITY_TAG).replace(lineMark, '')
+  if (!on) return contents
+  if (/\bsetIntent\(/.test(contents)) return contents
+  const own = /^([ \t]*)super\.onNewIntent\((\w+)\)[ \t]*$/m
+  if (own.test(contents)) {
+    return contents.replace(
+      own,
+      (line, indent: string, name: string) => `${line}\n${indent}setIntent(${name})${MAIN_ACTIVITY_MARK}`,
+    )
+  }
+  if (/\bonNewIntent\(/.test(contents)) {
+    WarningAggregator.addWarningAndroid(
+      'react-native-torq',
+      `${basename(file)} overrides onNewIntent without a plain "super.onNewIntent(intent)" line. Add "setIntent(intent)" to it so a notification tap that arrives while React Native starts is not lost.`,
+    )
+    return contents
+  }
+  return merge(contents, file, {
+    tag: MAIN_ACTIVITY_TAG,
+    newSrc: MAIN_ACTIVITY_SOURCE,
+    anchor: 'class MainActivity',
+    pattern: /^class MainActivity\b.*\{\s*$/,
+    offset: 1,
+    comment: '//',
+  })
+}
+
 const withTorq: ConfigPlugin<TorqPluginProps | void> = (config, props) => {
   const root = config._internal?.projectRoot ?? process.cwd()
   // Expo calls a plugin whenever it reads the app config (`expo start`, `expo config`), and the project may not be
@@ -461,6 +508,14 @@ const withTorq: ConfigPlugin<TorqPluginProps | void> = (config, props) => {
       contents = unmerge(contents, 'react-native-torq-notifications-delegate')
     }
     c.modResults.contents = contents
+    return c
+  })
+
+  config = withMainActivity(config, (c) => {
+    if (c.modRequest.introspect || check().refusal) return c
+    const { path, language } = c.modResults
+    if (language !== 'kt') fail(`${basename(path)} is not Kotlin. ${SUPPORTED}`)
+    c.modResults.contents = mainActivityContents(c.modResults.contents, path, notifications !== null)
     return c
   })
 

@@ -688,6 +688,12 @@ async function checkExpoFiles(expo: '58' | '59', serverUrl: string): Promise<voi
     (await read('android/gradle.properties')).includes('torqNotifications=true') === torqPush,
     `Expo ${expo}: gradle.properties has torqNotifications only in torq mode`,
   )
+  const activity = (await Array.fromAsync(new Bun.Glob('android/app/src/main/java/**/MainActivity.kt').scan(APP)))[0]
+  assert(activity, 'prebuild made a MainActivity.kt')
+  assert(
+    (await read(activity)).includes('setIntent(intent)') === torqPush,
+    `Expo ${expo}: MainActivity.kt keeps the tap's intent only in torq mode`,
+  )
   // Torq's plugin adds `aps-environment` only in torq mode. expo-notifications' own plugin adds it too, so an app
   // that keeps expo-notifications has it from that plugin; a plain app has none.
   assert(

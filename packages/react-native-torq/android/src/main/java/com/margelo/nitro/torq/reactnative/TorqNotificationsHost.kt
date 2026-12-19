@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.modules.core.PermissionAwareActivity
 import com.margelo.nitro.NitroModules
@@ -40,8 +41,9 @@ internal object TorqNotificationsHost {
   fun mode(): String = BuildConfig.TORQ_NOTIFICATIONS_MODE
 
   /**
-   * Starts to watch the current activity's intent, and `onNewIntent`, for taps on a Torq push. The activity of a tap is
-   * the launcher activity; its intent holds the push's data as extras (notifications.md, section 7). Safe to call again.
+   * Starts to watch the current activity's intent, `onNewIntent` and the host resuming, for taps on a Torq push. The
+   * activity of a tap is the launcher activity; its intent holds the push's data as extras (notifications.md,
+   * section 7). Safe to call again.
    */
   @Synchronized
   fun watchIntents() {
@@ -54,6 +56,19 @@ internal object TorqNotificationsHost {
           override fun onNewIntent(intent: Intent) {
             TorqNotifications.handleIntent(intent)
           }
+        },
+      )
+      // After Android restarts the process, React Native drops the tap's intent while its context starts, and the first
+      // calls run before there is an activity. The app's `setIntent` keeps the intent; read it once the host resumes.
+      context.addLifecycleEventListener(
+        object : LifecycleEventListener {
+          override fun onHostResume() {
+            TorqNotifications.handleIntent(context.currentActivity?.intent)
+          }
+
+          override fun onHostPause() {}
+
+          override fun onHostDestroy() {}
         },
       )
     }

@@ -730,11 +730,15 @@ for an unknown app answer `404 app`.
     `firebase.json`), so in `external` mode an app may pass an FID, with `kind: 'fid'`.
 *   **Android delivery.** Visible pushes are notification messages, which the Firebase SDK in the app's process (or
     Google Play services) shows while the app is in the background or was swiped away; an app the user force-stopped
-    receives nothing until it is opened again. A tap opens the launcher activity with `torq_m` and `torq_u` in the intent extras. NitroUI reads them in `TorqActivity.onCreate` and
-    `onNewIntent`; React Native reads the current activity's intent and listens to `onNewIntent`. Silent pushes are
-    data only and reach `onMessageReceived`, which records them and never shows anything. While the app is in the
-    foreground, a visible push also reaches `onMessageReceived` and goes to `onMessage` in JavaScript, deduplicated by
-    the ring.
+    receives nothing until it is opened again. A tap opens the launcher activity with `torq_m` and `torq_u` in the
+    intent extras. NitroUI reads them in `TorqActivity.onCreate` and `onNewIntent`; React Native reads the current
+    activity's intent, listens to `onNewIntent` and reads the intent again when the host resumes. When Android restarts
+    a stopped process, React Native drops the new tap while its context starts, so the app's `MainActivity` overrides
+    `onNewIntent` to call `setIntent` (the Expo plugin writes it, `torq notify setup` prints it for a bare app). A tap
+    is handled once per message id: the ids of the last 50 handled taps are kept in `SharedPreferences`, so an old
+    intent that Android restores after a process restart does not fire `onOpen` again. Silent pushes are data only and
+    reach `onMessageReceived`, which records them and never shows anything. While the app is in the foreground, a
+    visible push also reaches `onMessageReceived` and goes to `onMessage` in JavaScript, deduplicated by the ring.
 *   **Android permission and channels.** Android 13 and later need `POST_NOTIFICATIONS` (firebase-messaging already
     declares it). NitroUI asks through a launcher that `TorqActivity.onCreate` registers; React Native through
     `PermissionAwareActivity`. The configured channels (`dev.torq.notify.channels`, default `default`) are created at

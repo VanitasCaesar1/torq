@@ -78,6 +78,34 @@ class TorqMessageRing(private val capacity: Int = CAPACITY) {
 }
 
 /**
+ * The last 50 message ids whose tap was handled, kept by [save] so they survive the process. Android can recreate the
+ * launcher activity with an old intent after it stopped the process; the id says that tap was already handled.
+ * Thread-safe: taps arrive on the main thread, JavaScript calls on others.
+ */
+class TorqOpenedIds(
+  private val capacity: Int = CAPACITY,
+  private val load: () -> List<String>,
+  private val save: (List<String>) -> Unit,
+) {
+  private var ids: ArrayList<String>? = null
+
+  /** True when [id] is new (and now remembered and saved), false when its tap was handled before. */
+  @Synchronized
+  fun markIfNew(id: String): Boolean {
+    val list = ids ?: ArrayList(load()).also { ids = it }
+    if (list.contains(id)) return false
+    list.add(id)
+    while (list.size > capacity) list.removeAt(0)
+    save(ArrayList(list))
+    return true
+  }
+
+  companion object {
+    const val CAPACITY = 50
+  }
+}
+
+/**
  * Calls into JavaScript for one kind of event (notifications.md, section 7, "Native callbacks"). Events that arrive while
  * no listener is added wait in a short queue, and the next listener gets them first. JavaScript removes its listener
  * when the runtime reloads (an update applying), so the queue also covers the gap until the new runtime adds one.
