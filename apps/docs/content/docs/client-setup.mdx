@@ -121,7 +121,7 @@ A background launch before the device's first unlock after a restart cannot read
 
 Declare your `NitroActivity` in a single process (the default, the main process). `beginLaunch()` runs only where a `NitroActivity` starts a `JSRuntime`. Other processes (services, receivers) never call it, so they cannot touch the attempt counter. A process started with no Activity, such as an FCM or WorkManager job, loads nothing and counts no attempt.
 
-If your app already installs another `OTABundleProvider`, Torq leaves it in place and updates do not load: use one.
+If your app already installs another `OTABundleProvider`, Torq leaves it in place and updates do not load: use one. NitroUI's own `nitro-ota` installs one when the runtime starts, so an app cannot run it together with Torq. `torq doctor` warns when the app depends on `nitro-ota`.
 
 ## Wrap the root component
 

@@ -1,13 +1,23 @@
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
 import { sha256Hex, type Platform } from 'torq-protocol'
 import { ShipApi } from '../api'
 import { platformOption, stringOption, type ParsedCommand } from '../args'
 import { readArtifact } from '../artifact/read'
 import type { BuildDeps } from '../bundle/build'
+import { preparedEnvFile, requireNoNitroOtaBuild } from '../bundle/nitro-config'
+import { hasProviderBundler } from '../bundle/resolve'
 import { checkRnJavaScript, NO_CLIENT, NO_PROVIDER, type RnBuildDeps } from '../bundle/rn/build'
 import { setupWarnings } from '../bundle/rn/setup'
-import { detectFramework, otherUpdateSystem, otherUpdateSystemMessage, readCredential, readTorqConfig } from '../config'
+import {
+  detectFramework,
+  otherUpdateSystem,
+  otherUpdateSystemMessage,
+  readAppJson,
+  readCredential,
+  readTorqConfig,
+} from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
@@ -85,6 +95,34 @@ export async function runBuild(
   const { framework, expo } = detectFramework(root)
   const other = otherUpdateSystem(root)
   if (other !== null) throw new CliError(otherUpdateSystemMessage(other))
+  // NitroUI 0.7's env file: `nitro-ui prepare --env-file` records it for Xcode and Gradle, so the native build and the
+  // proof read the same file. It comes from NITRO_ENV_FILE, as publish reads it. 0.3.x reads no env file.
+  let nitroEnvFile: string | undefined
+  if (framework === 'nitro-ui') {
+    // An ota.enabled app is refused here, before Xcode or Gradle has run and a build number has been taken.
+    const nitro = await deps.build.resolve(root)
+    requireNoNitroOtaBuild(await readAppJson(root), nitro)
+    const selected = ctx.env.NITRO_ENV_FILE
+    if (hasProviderBundler(nitro.cliVersion) && selected !== undefined && selected !== '') {
+      nitroEnvFile = isAbsolute(selected) ? selected : resolve(root, selected)
+      if (!existsSync(nitroEnvFile)) throw new CliError(`NITRO_ENV_FILE names ${nitroEnvFile}, which does not exist`)
+      if (platform === 'ios' && /[$\r\n]|^\s|\s$/.test(nitroEnvFile)) {
+        throw new CliError(
+          `NITRO_ENV_FILE (${nitroEnvFile}) has $, a line break or spaces at either end, which NitroUI's Xcode build settings cannot hold, so Xcode would build with the app root's .env files. Move the file or unset NITRO_ENV_FILE`,
+        )
+      }
+    }
+  }
+  /** After `nitro-ui prepare`: the file it recorded is the one asked for, or Xcode and Gradle would use another. */
+  const checkPreparedEnvFile = (): void => {
+    if (nitroEnvFile === undefined) return
+    const prepared = preparedEnvFile(root, platform)
+    if (prepared !== nitroEnvFile) {
+      throw new CliError(
+        `nitro-ui prepare did not record NITRO_ENV_FILE (${nitroEnvFile}) for ${platform}${prepared === undefined ? '' : `; it recorded ${prepared}`}, so the native build would not use it. The proof of the build would then rebuild with another file`,
+      )
+    }
+  }
   if (framework === 'react-native') {
     const problems = await deps.ship.setupWarnings(root, expo, platform)
     if (problems.length > 0) throw new CliError(problems.map((text) => text.replace(/^warning: /, '')).join('\n'))
@@ -103,7 +141,17 @@ export async function runBuild(
   async function buildIos(): Promise<Built> {
     // 3. The session first: a second iOS build of this user is refused before anything is built or changed.
     const session = (held.session = await openSession(ctx.env, { ios: true }))
-    await prepareProject({ root, framework, expo, platform, env: ctx.env, run: deps.ship.run, log: ctx.err })
+    await prepareProject({
+      root,
+      framework,
+      expo,
+      platform,
+      env: ctx.env,
+      nitroEnvFile,
+      run: deps.ship.run,
+      log: ctx.err,
+    })
+    checkPreparedEnvFile()
 
     // 4. Xcode, the project, and its targets.
     await checkXcode(framework, ctx.env, deps.ship.tool)
@@ -178,7 +226,17 @@ export async function runBuild(
 
   async function buildAndroid(): Promise<Built> {
     // 3. The native project.
-    await prepareProject({ root, framework, expo, platform, env: ctx.env, run: deps.ship.run, log: ctx.err })
+    await prepareProject({
+      root,
+      framework,
+      expo,
+      platform,
+      env: ctx.env,
+      nitroEnvFile,
+      run: deps.ship.run,
+      log: ctx.err,
+    })
+    checkPreparedEnvFile()
 
     // 4. The toolchain.
     const toolchain = await checkToolchain(root, ctx.env, deps.ship.tool)
@@ -260,7 +318,15 @@ export async function runBuild(
             deps.build,
           )
         : await proveArtifact(
-            { root, artifact, appId: config.appId, nitro: await deps.build.resolve(root), progress: log },
+            {
+              root,
+              artifact,
+              appId: config.appId,
+              nitro: await deps.build.resolve(root),
+              // What `prepare` recorded, which is what Xcode or Gradle just built with.
+              envFile: (platform) => ({ file: preparedEnvFile(root, platform), warning: null }),
+              progress: log,
+            },
             deps.build,
           )
     const git = await headCommit(root)

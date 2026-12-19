@@ -3,7 +3,8 @@
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { locateChunks, MapError, type RecordedChunk } from './maps'
+import { indexMapFromSplit, locateChunks, MapError, type RecordedChunk, type SplitAppMap } from './maps'
+import type { AppPlugins } from './nitro-config'
 
 interface ChildInput {
   bundlerDir: string
@@ -18,6 +19,10 @@ interface ChildInput {
   appRoot: string
   /** `app.json`'s `entry`, relative to the app root. */
   appEntry: string
+  /** The app's bundler plugins; set only for a NitroUI release whose bundler reads them. */
+  appPlugins?: AppPlugins
+  /** The env file the store build used; set only for a NitroUI release whose bundler reads one. */
+  envFile?: string
 }
 
 const input = JSON.parse(process.argv[2] ?? '') as ChildInput
@@ -27,8 +32,11 @@ const mapFile = join(dirname(input.outFile), 'app.map.json')
 /** The one place the split's own source is changed: its import of Rolldown goes through a wrapper that records chunks. */
 const IMPORT = "from 'rolldown'"
 let mapError: string | null = null
-if (input.captureMaps) {
-  const source = await readFile(splitFile, 'utf8')
+// A NitroUI release whose split takes `sourceMaps` and returns `appMaps` makes the chunk maps itself, so no wrapper is
+// needed. 0.3.x does not, and its split is changed as below.
+const source = input.captureMaps ? await readFile(splitFile, 'utf8') : ''
+const ownMaps = source.includes('appMaps')
+if (input.captureMaps && !ownMaps) {
   if (source.split(IMPORT).length !== 2) {
     mapError = "NitroUI's split changed"
   } else {
@@ -65,15 +73,29 @@ export async function build(options) {
 }
 
 // NitroUI's own, unexported split function: the output matches what the native build compiles.
+// A newer split takes `(entry, options, sourceMaps, fullSurface, specifiers)` and returns `appMaps` too; `fullSurface`
+// stays false, the split of a build without `ota.enabled`. 0.3.x takes two arguments and ignores the rest.
 const { splitStaticFramework } = (await import(splitFile)) as {
-  splitStaticFramework: (entry: string, options: object) => Promise<{ framework: string; app: string }>
+  splitStaticFramework: (
+    entry: string,
+    options: object,
+    sourceMaps?: boolean,
+    fullSurface?: boolean,
+  ) => Promise<{ framework: string; app: string; appMaps?: SplitAppMap[] }>
 }
-const split = await splitStaticFramework(input.entry, {
-  mode: 'production',
-  platform: input.platform,
-  reactCompiler: input.reactCompiler,
-  ...(input.platform === 'ios' ? { assetCatalog: input.assetsDir } : { androidAssetsDirectory: input.assetsDir }),
-})
+const split = await splitStaticFramework(
+  input.entry,
+  {
+    mode: 'production',
+    platform: input.platform,
+    reactCompiler: input.reactCompiler,
+    ...(input.platform === 'ios' ? { assetCatalog: input.assetsDir } : { androidAssetsDirectory: input.assetsDir }),
+    ...(input.appPlugins === undefined ? {} : { appPlugins: input.appPlugins }),
+    ...(input.envFile === undefined ? {} : { envFile: input.envFile }),
+  },
+  ownMaps,
+  false,
+)
 await writeFile(input.outFile, split.app)
 
 if (input.captureMaps) {
@@ -82,11 +104,8 @@ if (input.captureMaps) {
     if (mapError !== null) throw new MapError(mapError)
     const chunks = (globalThis as { __torqChunks?: RecordedChunk[] }).__torqChunks ?? []
     // Rolldown resolves against the real working directory, so the app root must be a real path too.
-    answer = locateChunks(split.app, chunks, {
-      buildCwd: process.cwd(),
-      appRoot: await realpath(input.appRoot),
-      appEntry: input.appEntry,
-    })
+    const layout = { buildCwd: process.cwd(), appRoot: await realpath(input.appRoot), appEntry: input.appEntry }
+    answer = ownMaps ? indexMapFromSplit(split.appMaps ?? [], layout) : locateChunks(split.app, chunks, layout)
   } catch (error) {
     answer = { mapError: error instanceof MapError ? error.reason : `the map could not be built: ${String(error)}` }
   }
