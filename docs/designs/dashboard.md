@@ -129,7 +129,6 @@ Each goal can be checked by the CUJ named.
 *   Checks that stop a release or roll back on their own. The only automatic action is an opt-in pause.
 *   Sign-in with GitHub, email links or passwords in the first version.
 *   Postgres or S3 on Docker.
-*   Moving a live app between Cloudflare and Docker without a new store build.
 
 ## Critical User Journeys (CUJs)
 

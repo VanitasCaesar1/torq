@@ -26,8 +26,8 @@
 *   **Not run:** the server spike (APNs and FCM rates, the stream cap, launch p95 during a send; `notifications.md`
     still has no measured numbers) and the device matrix (section 7). #240 recorded one simulator run with a real APNs
     sandbox push. No phone has run notifications yet.
-*   **Open:** O6 in part (#240 used a sandbox-only APNs key; there is no test Firebase project). The move shipped,
-    but the four owner approvals `move-to-docker.md` asks for were never recorded.
+*   **Open:** O6 in part (#240 used a sandbox-only APNs key; there is no test Firebase project). The four owner
+    approvals `move-to-docker.md` asks for were given on 2026-12-20, after the move shipped.
 
 The rest of this section is the state on 2026-12-18, when the plan was written.
 

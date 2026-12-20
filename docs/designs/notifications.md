@@ -1189,7 +1189,8 @@ personal-data section change to say so (owner approvals 1 and 2).
 *   A "wait for event" step (continue when the app reports an event, for example "cart still not checked out").
 *   Feedback replies and announcements delivered by push.
 *   Service tokens scoped to one app.
-*   Moving a live Cloudflare deployment to Docker without a new store build (`move-to-docker.md`).
+*   ~~Moving a live Cloudflare deployment to Docker without a new store build~~: done, `torq move` in 0.6.0
+    (`move-to-docker.md`).
 *   Notifications on Cloudflare, if Workers gain proven HTTP/2 to APNs and Durable Objects become worth adopting.
 *   An inbox component for React Native, if teams ask for one (Open Question 2 chose hooks only for v1).
 

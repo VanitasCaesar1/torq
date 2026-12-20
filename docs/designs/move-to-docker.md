@@ -1,9 +1,9 @@
 # Moving a live Cloudflare deployment to Docker
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Implemented and shipped in 0.6.0 (#253, #278, #281; #279 records the spike), but not Approved: the
-    four owner approvals below were never recorded, and the two amendments below are not made yet. Open Question 3
-    is still partly open.
+*   **Status:** Approved (the owner's four approvals below, 2026-12-20). Implemented and shipped in 0.6.0 (#253, #278,
+    #281; #279 records the spike). The two amendments below were made with the approvals. Open Question 3 is still
+    partly open.
 *   **Version:** r6
 *   **Revision log:**
     *   r1 (2026-12-18): first draft, split out of [`notifications.md`](notifications.md).
@@ -51,12 +51,13 @@
 *   **Date:** 2026-12-18
 *   **Amends:**
     *   [`dashboard.md`](dashboard.md), Non-Goals, the line "Moving a live app between Cloudflare and Docker without a
-        new store build" (line 132): removed.
-    *   [`torq.md`](torq.md), the `torq deploy` entry (lines 1841-1847), which stops a change of server address unless
-        `--move-server` is given: it gains "a `torq move` keeps the address and changes the target". The key
+        new store build": removed (2026-12-20).
+    *   [`torq.md`](torq.md), the `torq deploy` entry, which stops a change of server address unless `--move-server`
+        is given: it gains "a `torq move` keeps the address and changes the target" (2026-12-20). The key
         passage (lines 1897-1905, the CLI makes the server key and keeps only its public half) is **not** amended:
         Cloudflare never receives a key during a move (MD3).
-*   **Needs the owner's approval before it is Approved:**
+*   **Approved by the owner on 2026-12-20,** after the move shipped in 0.6.0 (recorded in the pull request that made
+    this change):
     1.  Removing the dashboard.md Non-Goal above.
     2.  Scope: v1 moves custom-domain servers only; a `workers.dev` server is refused and takes the existing route.
     3.  Launches in moving mode fail safely (events kept, the installed bundle keeps running) instead of being answered;
