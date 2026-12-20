@@ -3,6 +3,7 @@ import { enqueueTestPush } from '../../src/notifications/engine'
 import {
   APP,
   addUserKey,
+  backend,
   pushableInstall,
   rawDb,
   row,
@@ -22,6 +23,14 @@ const opened = (server: RunningServer, body: Record<string, unknown>, secret?: s
     headers: secret === undefined ? {} : { 'x-torq-install-secret': secret },
   })
 
+/** The message as `torq notify log` reads it. */
+const logged = async (server: RunningServer, id: string) => {
+  const page = (await (await backend(server, '/messages')).json()) as {
+    items: { id: string; openedAt: string | null }[]
+  }
+  return page.items.find((item) => item.id === id)
+}
+
 const interactedAt = (server: RunningServer, id: string) =>
   row<{ interacted_at: string | null }>(server, 'SELECT interacted_at FROM notify_messages WHERE id = ?', id).then(
     (found) => found?.interacted_at ?? null,
@@ -35,9 +44,11 @@ describe('POST /v1/notify/opened', () => {
     const id = await testPush(server, installId)
     await sendAndSettle(engine)
     expect(await interactedAt(server, id)).toBeNull()
+    expect((await logged(server, id))?.openedAt).toBeNull()
     expect((await opened(server, { appId: APP, installId, messageId: id }, secret)).status).toBe(204)
     const first = await interactedAt(server, id)
     expect(first).not.toBeNull()
+    expect((await logged(server, id))?.openedAt).toBe(first as string)
     await Bun.sleep(5)
     expect((await opened(server, { appId: APP, installId, messageId: id }, secret)).status).toBe(204)
     expect(await interactedAt(server, id)).toBe(first as string)

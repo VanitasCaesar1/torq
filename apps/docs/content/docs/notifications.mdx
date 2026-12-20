@@ -361,7 +361,7 @@ torq notify log --user ana --status bounced
 torq notify log --install <install id> --workflow order-shipped --limit 200
 ```
 
-The log lists messages newest first with their workflow, channel, recipient and status, and the reason of a skipped or failed one. `--status` is one of `queued`, `sending`, `delivery_attempted`, `sent`, `bounced`, `undelivered` and `skipped`. The routes behind it are `GET /v1/notify/apps/<app>/messages`, which takes `workflow`, `recipient` (`u:<user id>` or `i:<install id>`), `status` and `cursor`, and `GET /v1/notify/apps/<app>/runs/<id>`, which shows one run with its step log and the messages it wrote. Anyone who can read notifications can read the log, so it shows message titles.
+The log lists messages newest first with their workflow, channel, recipient and status, when each was opened, and the reason of a skipped or failed one. A push is opened when someone taps it, and an inbox message when the app marks it `interacted`; only the first time counts, and `--json` gives it as `openedAt`. `--status` is one of `queued`, `sending`, `delivery_attempted`, `sent`, `bounced`, `undelivered` and `skipped`. The routes behind it are `GET /v1/notify/apps/<app>/messages`, which takes `workflow`, `recipient` (`u:<user id>` or `i:<install id>`), `status` and `cursor`, and `GET /v1/notify/apps/<app>/runs/<id>`, which shows one run with its step log and the messages it wrote. Anyone who can read notifications can read the log, so it shows message titles.
 
 ## Retention and the disk
 

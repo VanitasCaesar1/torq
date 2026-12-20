@@ -337,6 +337,8 @@ export interface NotifyMessage {
   reason: string | null
   title: string | null
   createdAt: string
+  /** When the push was first tapped, or the inbox message first marked `interacted`. Null until then. */
+  openedAt: string | null
 }
 export interface NotifyMessagesResponse {
   items: NotifyMessage[]

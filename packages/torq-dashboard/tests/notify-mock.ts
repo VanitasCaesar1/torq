@@ -67,6 +67,7 @@ const message = (m: Partial<NotifyMessage> & Pick<NotifyMessage, 'id' | 'recipie
   reason: null,
   title: 'Order 1042 shipped',
   createdAt: '2026-12-05T11:40:00.000Z',
+  openedAt: null,
   ...m,
 })
 

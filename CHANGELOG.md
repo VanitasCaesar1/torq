@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Added
+
+- CLI: `torq notify log` has an OPENED column: when the push was first tapped, or the inbox message first marked `interacted`. The message log (`GET …/messages` and `GET …/runs/<id>`) gives it as `openedAt`, null until then. The server needs `torq deploy`; no migration (#311)
+
 ## 0.6.0 - 2026-12-20
 
 Store builds and notifications. `torq credentials`, `torq build` and `torq submit` sign, build and upload iOS and Android store builds from your own machine, with credentials that never leave it. A Docker server sends push notifications, workflows, digests and an in-app inbox to React Native apps. `torq move` moves a Cloudflare server to Docker at the same address. Hardening from an audit of 0.5: devices download the launch answer and the bundle in native code with caps, an update's first run talks to the server only after its health window, only an update that ran and failed is failed for good, and the server caps what anonymous launches can write. The server needs `torq deploy`, which applies migrations `0021` to `0024`.
