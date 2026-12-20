@@ -8,7 +8,7 @@
 <p align="center">
   <strong>Over-the-air JavaScript updates for <a href="https://github.com/margelo/nitro-ui">NitroUI</a> apps.</strong><br>
   Signed, staged, counted and rolled back automatically, on your own Cloudflare account.<br>
-  React Native and Expo apps are supported through <code>react-native-torq</code>, which is not released yet: see
+  React Native and Expo apps are supported through <code>react-native-torq</code>: see
   <a href="https://torq.vestapowered.in/docs/react-native/">React Native and Expo</a>.
 </p>
 
@@ -81,7 +81,7 @@ Five packages, one repo:
 - [`nitro-ui-torq`](packages/nitro-ui-torq): the NitroUI native module (Swift and Kotlin) and `<TorqProvider>`. It
   verifies and stores updates, loads the right bundle at launch and falls back when an update fails.
 - [`react-native-torq`](packages/react-native-torq): the same for React Native and Expo apps, with an Expo config plugin.
-  Not released yet. See [React Native and Expo](https://torq.vestapowered.in/docs/react-native/).
+  See [React Native and Expo](https://torq.vestapowered.in/docs/react-native/).
 - [`torq-cli`](packages/torq-cli) (command `torq`): deploys the server, builds, signs and publishes updates, and runs
   rollouts, rollbacks and insights.
 - [`torq-server`](packages/torq-server): the device and console Workers, bundled into the CLI.
@@ -167,8 +167,8 @@ Not verified yet: a physical iPhone or Android phone, and the 0.2 and 0.3 Androi
 
 ## What Torq does not do
 
-It ships JavaScript only: no native code and no new assets. It supports NitroUI 0.3.x, and its server runs on Cloudflare
-or in Docker.
+It never ships native code. A React Native update can also ship new images and fonts; a NitroUI update can ship fonts
+but not a new image or SVG. It supports NitroUI 0.3.x, and its server runs on Cloudflare or in Docker.
 Launch answers are signed only for binaries built with signed answers; older binaries trust whoever can intercept
 the connection to stop updates or send devices back to the embedded bundle, though never to run unsigned code. Every limit and risk is listed in
 [Limitations](https://torq.vestapowered.in/docs/limitations/), because you should know them before you rely

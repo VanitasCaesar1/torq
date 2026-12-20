@@ -3,7 +3,7 @@ title: React Native and Expo
 description: "Set up react-native-torq in an Expo or bare React Native app: the fingerprint, nativeSalt, registering store builds, channels for variants, other update systems and error reporters."
 ---
 
-`torq publish` signs and publishes a JavaScript update for a React Native or Expo app. The fingerprint is the number an update has to match: `torq doctor` prints it, and the store builds report it. `react-native-torq` and its Expo config plugin are not released yet.
+`torq publish` signs and publishes a JavaScript update for a React Native or Expo app. The fingerprint is the number an update has to match: `torq doctor` prints it, and the store builds report it.
 
 Publish from the place and with the environment that make the store build, so the bundle is the one the build would embed: the same checkout, installed dependencies, `EXPO_PUBLIC_*` values and Node (22.11 or later; `NODE_BINARY` names another). In CI that means the job that runs `torq publish` gets the build profile's `env`. `torq doctor` checks the whole setup without publishing: the plugin or native edits, `hermesc`, the engine and `__torqClient`.
 

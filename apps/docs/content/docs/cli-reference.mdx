@@ -101,7 +101,7 @@ torq move abort [--account-id <id>]
 torq move finish [--now]
 ```
 
-**Not released yet.** Moves a live Cloudflare server on your own domain to Docker at the same address, with no store build. A `workers.dev` server is refused. The full walk-through is [Move a server to Docker](/docs/move-to-docker).
+Moves a live Cloudflare server on your own domain to Docker at the same address, with no store build. A `workers.dev` server is refused. The full walk-through is [Move a server to Docker](/docs/move-to-docker).
 
 - `prepare`: checks the server, makes the new server key, signs this app's statements, writes the Docker folder and copies the R2 objects. It changes nothing on Cloudflare. It asks for an R2 access key id and secret.
 - `sign`: signs another app's statements from the `sign-input.json` that `prepare` wrote. Run it in that app's checkout.
