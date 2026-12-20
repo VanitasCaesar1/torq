@@ -32,8 +32,13 @@ function restoreDotNames(dir) {
   }
 }
 
+/**
+ * Runs git in a test repository. Automatic maintenance and gc are off: after a commit git may start them in the
+ * background, and a test that copies the repository then finds `.git/objects/maintenance.lock` appear or vanish mid-copy.
+ */
 export function git(root, ...args) {
-  return execFileSync('git', ['-C', root, '-c', 'commit.gpgsign=false', ...args], {
+  const config = ['-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0']
+  return execFileSync('git', ['-C', root, ...config, ...args], {
     encoding: 'utf8',
     env: {
       ...process.env,
