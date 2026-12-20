@@ -263,6 +263,9 @@ final class TorqStore {
   private static let uuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
   let env: TorqEnvironment
+  /// The embedded bundle's Hermes bytecode version, read once when the store is made: the stage check compares an
+  /// update with it, and `stateJson` hands it to JavaScript for the launch request (reported-bytecode.md).
+  let embeddedVersion: UInt32?
   private(set) var state: TorqState
   /// False until `beginLaunch()` has finished in this process.
   private(set) var launchRan = false
@@ -284,6 +287,7 @@ final class TorqStore {
 
   init(environment: TorqEnvironment) {
     env = environment
+    embeddedVersion = environment.embeddedBytecodeVersion()
     let fresh = TorqState(
       v: 1, installId: "", binaryKey: environment.binaryKey, binaryFrameworkId: nil, current: nil,
       previous: nil, pending: nil, failed: [], rejected: [], events: [], lastActiveDay: nil)
@@ -618,11 +622,13 @@ final class TorqStore {
     object["statementSeq"] = nil
     object["installReport"] = nil
     let config = env.config
-    object["config"] = [
+    var shared: [String: Any] = [
       "server": config.server, "appId": config.appId, "channel": config.channel,
       "platform": config.platform, "binaryVersion": config.binaryVersion,
       "signedAnswers": config.signedAnswers, "statementSeq": statementSeq,
     ]
+    if let version = embeddedVersion { shared["bytecodeVersion"] = Int(version) }
+    object["config"] = shared
     guard let out = try? JSONSerialization.data(withJSONObject: object) else { return "{}" }
     return String(decoding: out, as: UTF8.self)
   }
@@ -918,7 +924,7 @@ final class TorqStore {
       try? FileManager.default.removeItem(at: file)
       return reason
     }
-    guard let version = TorqVerify.hermesVersion(ofFile: file), version == env.embeddedBytecodeVersion() else {
+    guard let version = TorqVerify.hermesVersion(ofFile: file), version == embeddedVersion else {
       return discard(fail(manifest, "bytecode"))
     }
     var placed: [String: String]?

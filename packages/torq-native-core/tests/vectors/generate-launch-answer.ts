@@ -7,7 +7,8 @@
 //   defaults.config and a case's `config` (merged over the defaults) may carry `signedAnswers` and `minStatementSeq`.
 // And these steps added:
 //   { op: "verifyLaunchAnswer", requestBody, status, responseBody, returnsJson: <object> }
-//   { op: "stateConfig", returnsJson: <object> }   the `config` part of what JavaScript reads from getState()
+//   { op: "stateConfig", returnsJson: <object> }   the `config` part of what JavaScript reads from getState(),
+//   including `bytecodeVersion`, the defaults' embeddedBytecodeVersion
 import { canonicalManifest, generateKeyPair, pemToDer, sha256Hex, signLaunchAnswer, signManifest, signStatement, statementText, type Manifest } from "torq-protocol";
 
 const FW = "a".repeat(64);
@@ -127,7 +128,7 @@ const cases: Case[] = [
     "MinStatementSeq sets statementSeq on a fresh install, so the older statement fails",
     null,
     [
-      { op: "stateConfig", returnsJson: { ...baseConfig, publicKeys: undefined, minStatementSeq: undefined, statementSeq: SEQ_NEW } },
+      { op: "stateConfig", returnsJson: { ...baseConfig, publicKeys: undefined, minStatementSeq: undefined, statementSeq: SEQ_NEW, bytecodeVersion: 96 } },
       verify(oldEnvelope, rejected("old_statement")),
     ],
     state({ installId: uuid(1), events: [event(2, "answer_rejected", "embedded", "old_statement")] }),
@@ -136,7 +137,7 @@ const cases: Case[] = [
   make(
     "the stored seq is used when it is above MinStatementSeq",
     state({ statementSeq: SEQ_NEW }),
-    [{ op: "stateConfig", returnsJson: { ...baseConfig, publicKeys: undefined, minStatementSeq: undefined, statementSeq: SEQ_NEW } }],
+    [{ op: "stateConfig", returnsJson: { ...baseConfig, publicKeys: undefined, minStatementSeq: undefined, statementSeq: SEQ_NEW, bytecodeVersion: 96 } }],
     state({ statementSeq: SEQ_NEW }),
     { config: { minStatementSeq: SEQ_OLD } },
   ),
@@ -144,7 +145,7 @@ const cases: Case[] = [
     "MinStatementSeq is used when it is above the stored seq, and a newer statement still raises the stored one",
     state({ statementSeq: SEQ_OLD }),
     [
-      { op: "stateConfig", returnsJson: { ...baseConfig, publicKeys: undefined, minStatementSeq: undefined, statementSeq: SEQ_NEW } },
+      { op: "stateConfig", returnsJson: { ...baseConfig, publicKeys: undefined, minStatementSeq: undefined, statementSeq: SEQ_NEW, bytecodeVersion: 96 } },
       verify(newEnvelope, ok),
     ],
     state({ statementSeq: SEQ_NEW }),

@@ -1150,3 +1150,48 @@ final class FailureSavedTests: XCTestCase {
     }
   }
 }
+
+/// What JavaScript reads for the launch request's `bytecodeVersion` (reported-bytecode.md).
+final class ReportedBytecodeTests: XCTestCase {
+  private func makeStore(_ directory: URL, version: @escaping () -> UInt32?) -> TorqStore {
+    TorqStore(
+      environment: TorqEnvironment(
+        directory: directory,
+        config: TorqConfig(
+          server: "https://torq.example.workers.dev", appId: "my-app", channel: "production", platform: "ios",
+          binaryVersion: "1.0.0", publicKeys: []),
+        binaryKey: "1.0.0/1/100", embeddedBytecodeVersion: version, hasFont: { _ in false },
+        today: { "2026-12-03" }, newUUID: { UUID().uuidString.lowercased() }, nowMs: { 1_796_292_000_000 }))
+  }
+
+  private func config(_ store: TorqStore) throws -> [String: Any] {
+    let state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(store.stateJson().utf8)) as? [String: Any])
+    return try XCTUnwrap(state["config"] as? [String: Any])
+  }
+
+  func testTheConfigCarriesTheEmbeddedVersion() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    XCTAssertEqual(try config(makeStore(directory, version: { 99 }))["bytecodeVersion"] as? Int, 99)
+  }
+
+  func testTheConfigLeavesItOutWithNoEmbeddedBundle() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    XCTAssertNil(try config(makeStore(directory, version: { nil }))["bytecodeVersion"])
+  }
+
+  func testTheEmbeddedBundleIsReadOnce() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("torq-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var reads = 0
+    let store = makeStore(directory) {
+      reads += 1
+      return 99
+    }
+    _ = store.stateJson()
+    _ = store.stateJson()
+    XCTAssertEqual(store.embeddedVersion, 99)
+    XCTAssertEqual(reads, 1)
+  }
+}

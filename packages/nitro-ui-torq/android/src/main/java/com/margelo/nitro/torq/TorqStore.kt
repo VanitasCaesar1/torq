@@ -363,6 +363,12 @@ internal class ParsedManifest(
 
 /** Update state, staging and launch bookkeeping. Only `java.*` and `org.json`, so the JVM can test it. */
 class TorqStore(internal val env: TorqEnvironment) {
+  /**
+   * The embedded bundle's Hermes bytecode version, read once when the store is made: the stage check compares an update
+   * with it, and `stateJson` hands it to JavaScript for the launch request (reported-bytecode.md).
+   */
+  internal val embeddedVersion: Int? = env.embeddedBytecodeVersion()
+
   private var state: State
 
   /** The asset store names a download in this process holds on to: the list's and the shipped files'. In memory only. */
@@ -656,7 +662,8 @@ class TorqStore(internal val env: TorqEnvironment) {
         "config",
         JSONObject().put("server", config.server).put("appId", config.appId).put("channel", config.channel)
           .put("platform", config.platform).put("binaryVersion", config.binaryVersion)
-          .put("signedAnswers", config.signedAnswers).put("statementSeq", statementSeq),
+          .put("signedAnswers", config.signedAnswers).put("statementSeq", statementSeq)
+          .apply { embeddedVersion?.let { put("bytecodeVersion", it) } },
       )
       .toString()
   }
@@ -989,7 +996,7 @@ class TorqStore(internal val env: TorqEnvironment) {
       return reason
     }
     val version = TorqVerify.hermesVersion(file)
-    if (version == null || version != env.embeddedBytecodeVersion()) return discard(fail(manifest, "bytecode"))
+    if (version == null || version != embeddedVersion) return discard(fail(manifest, "bytecode"))
     var placed: Map<String, String>? = null
     var shippedFonts: Set<String> = emptySet()
     parsed.assets?.let { assets ->

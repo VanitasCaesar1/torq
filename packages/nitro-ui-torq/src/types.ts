@@ -95,6 +95,11 @@ export interface TorqConfig {
   signedAnswers?: boolean
   /** The higher of the highest statement `seq` this device accepted and the native config's `MinStatementSeq`. */
   statementSeq?: number
+  /**
+   * The embedded bundle's Hermes bytecode version, from native (reported-bytecode.md). Absent on a binary built with an
+   * older SDK and on a Debug build, which embeds no Hermes bundle.
+   */
+  bytecodeVersion?: number
 }
 
 interface BundleRef {
