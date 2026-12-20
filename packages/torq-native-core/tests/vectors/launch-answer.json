@@ -207,7 +207,8 @@
             "platform": "ios",
             "binaryVersion": "1.0.0",
             "signedAnswers": true,
-            "statementSeq": 1795000000
+            "statementSeq": 1795000000,
+            "bytecodeVersion": 96
           }
         },
         {
@@ -278,7 +279,8 @@
             "platform": "ios",
             "binaryVersion": "1.0.0",
             "signedAnswers": true,
-            "statementSeq": 1795000000
+            "statementSeq": 1795000000,
+            "bytecodeVersion": 96
           }
         }
       ],
@@ -332,7 +334,8 @@
             "platform": "ios",
             "binaryVersion": "1.0.0",
             "signedAnswers": true,
-            "statementSeq": 1795000000
+            "statementSeq": 1795000000,
+            "bytecodeVersion": 96
           }
         },
         {

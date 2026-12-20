@@ -615,6 +615,26 @@ describe('the launch request', () => {
     expect(body.statementSeq).toBe(1790000000)
   })
 
+  test('it sends the embedded bytecode version native reports, last', async () => {
+    const state = signedState()
+    const native = fakeV2Native({ ...state, config: { ...state.config, bytecodeVersion: 99 } })
+    const { options, sent } = launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))])
+    await runLaunchCheck(options)
+    const body = JSON.parse(sent[0]?.init.body)
+    expect(Object.keys(body)).toEqual([...V1_REQUEST_KEYS, 'nonce', 'framework', 'statementSeq', 'bytecodeVersion'])
+    expect(body.bytecodeVersion).toBe(99)
+  })
+
+  for (const value of [undefined, 1.5, '99', null]) {
+    test(`it sends no bytecode version when native gives ${JSON.stringify(value) ?? 'none'}`, async () => {
+      const state = makeState()
+      const native = fakeV2Native({ ...state, config: { ...state.config, bytecodeVersion: value as number } })
+      const { options, sent } = launchHarness(native, [reply(200, envelope({ action: 'none', eventsAccepted: false }))])
+      await runLaunchCheck(options)
+      expect('bytecodeVersion' in JSON.parse(sent[0]?.init.body)).toBe(false)
+    })
+  }
+
   test('the check gets the exact body that was sent, and the response status and text', async () => {
     const native = fakeV2Native(signedState())
     const text = envelope({ action: 'none', eventsAccepted: false })

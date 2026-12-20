@@ -492,6 +492,8 @@ export async function runLaunchCheck(options: LaunchCheckOptions): Promise<Launc
       fields.framework = options.framework
       if (config.signedAnswers) fields.statementSeq = config.statementSeq ?? 0
     }
+    // Native reads it from the store build, so an update cannot change what its build reports.
+    if (Number.isInteger(config.bytecodeVersion)) fields.bytecodeVersion = config.bytecodeVersion
     // The exact bytes sent: the native check hashes them.
     const requestBody = JSON.stringify(fields)
 
