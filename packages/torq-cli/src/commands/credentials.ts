@@ -21,6 +21,7 @@ import {
   checkBundleIds,
   createIdentity,
   entitlementKeys,
+  isCertificateLimit,
   planCertificate,
   replaceProfiles,
 } from '../ship/stores/apple-setup'
@@ -370,7 +371,9 @@ async function iosSetup(
         // A damaged record counts as nothing stored.
       }
     }
-    const plan = planCertificate(await client.distributionCertificates(), storedFacts?.serial ?? null)
+    const plan = planCertificate(await client.distributionCertificates(), storedFacts?.serial ?? null, {
+      newCertificate: parsed.values['new-certificate'] === true,
+    })
     const bundleIds = await checkBundleIds(client, needs)
 
     // 3. Writes: the certificate when the team has none, then the profiles.
@@ -385,13 +388,25 @@ async function iosSetup(
       password = storedFacts.password
       ctx.err('Using the stored distribution certificate, which Apple still lists')
     } else {
-      ctx.err('The team has no distribution certificate: making one on this machine')
-      ;({ certificateId, p12, p12Path, password } = await createIdentity(client, {
-        dir: session.dir,
-        env: ctx.env,
-        run: deps.ship.tool,
-        register,
-      }))
+      ctx.err(
+        plan.action === 'create' && plan.others > 0
+          ? `None of the team's ${plan.others} distribution certificate(s) is stored here: making another one on this machine, beside them`
+          : 'The team has no distribution certificate: making one on this machine',
+      )
+      try {
+        ;({ certificateId, p12, p12Path, password } = await createIdentity(client, {
+          dir: session.dir,
+          env: ctx.env,
+          run: deps.ship.tool,
+          register,
+        }))
+      } catch (error) {
+        if (isCertificateLimit(error))
+          throw new CliError(
+            `${(error as Error).message}. Apple refused another distribution certificate: the team has as many as it may. Revoke one you no longer use in the developer portal (it invalidates that certificate's profiles), or import the one you hold with \`torq credentials import-ios\`. Nothing was stored`,
+          )
+        throw error
+      }
     }
     const made = await replaceProfiles(client, certificateId, bundleIds)
     const {
