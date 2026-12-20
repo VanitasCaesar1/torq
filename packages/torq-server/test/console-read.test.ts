@@ -939,7 +939,13 @@ describe('GET /v1/dash/binaries', () => {
     await binary(appId, 'd'.repeat(64), '3.0.0', 0, '2026-03-01T00:00:00.000Z')
     const { body } = await get(`/v1/dash/binaries?appId=${appId}&platform=ios&channel=production`)
     const reported = { source: 'reported', registeredAt: null, framework: 'nitro-ui' }
-    const unregistered = { engine: null, bytecodeVersion: null, bundleSha256: null, channel: null }
+    const unregistered = {
+      engine: null,
+      bytecodeVersion: null,
+      reportedBytecodeVersion: null,
+      bundleSha256: null,
+      channel: null,
+    }
     expect(body.binaries).toEqual([
       {
         frameworkId: 'd'.repeat(64),

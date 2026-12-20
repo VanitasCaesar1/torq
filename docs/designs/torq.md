@@ -530,7 +530,9 @@ Amended by [error-reports.md](error-reports.md): the `js_error@` reason form and
                     first 40 of a longer array),
       "nonce"?: 22 base64url characters,   // protocol v2: makes this a v2 request
       "framework"?: string,                // matches SLUG; absent: "nitro-ui"
-      "statementSeq"?: int 0..2^31-1       // only from a binary with signed answers
+      "statementSeq"?: int 0..2^31-1,      // only from a binary with signed answers
+      "bytecodeVersion"?: int 1..2^31-1    // the embedded bundle's Hermes bytecode version (reported-bytecode.md);
+                                           // any other value is dropped, not refused
     }
     ```
 
@@ -846,6 +848,11 @@ Torq first learns of a build, by a registration or a first launch, whichever com
 after. `first_seen` is the first launch once `launched` is 1; a registration puts its own time there until then,
 because the column cannot be NULL.
 
+`0025` adds `binaries.reported_bytecode_version` (INTEGER, NULL) ([reported-bytecode.md](reported-bytecode.md)): the
+Hermes bytecode version the first device to report one sent at launch. Launches are unsigned, so it is kept apart from
+`bytecode_version`, which only `torq binaries register` writes and on which `torq publish` refuses. The console's
+binary rows give it as `reportedBytecodeVersion`.
+
 `0015` adds `source_maps` and nothing else (error-reports.md, "D1 schema"): `release_id` (TEXT, the primary key),
 `sha256` and `bytes` (of the stored gzip map), `uploaded_at` and `uploaded_by`. The map is the R2 object
 `maps/<release id>/<sha256>`, which only the console Worker reads. The table has no foreign key to `releases`, because
@@ -990,7 +997,10 @@ with a row it never writes `min_seq`, so the floor is the same whichever runs fi
     of 1. A launched build matches the conflict, the `WHERE` fails and nothing is written. A build that
     `torq binaries register` recorded is updated once, at its first launch: it becomes launched and `first_seen` the
     launch time, and `min_seq` stays as registered, because it is not in the `SET` list. The framework, engine,
-    bytecode version, bundle hash and registration time are left alone.
+    bytecode version, bundle hash and registration time are left alone. Since `0025` it also writes the request's
+    `bytecodeVersion` to `reported_bytecode_version` once: when it inserts the row, or at the first launch that
+    carries one for a row that has none, without moving a launched row's `first_seen` or `signed_answers`
+    (`BINARY_UPSERT_SQL` holds the exact statement).
     Then, in one `DB.batch` once the upsert and the check below have answered, one
     upsert into `stats` per distinct (release, day, event, reason) group in the
     valid events, adding the group's count; with no group the batch is not sent.

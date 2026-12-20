@@ -272,7 +272,12 @@ function groupEvents(
  * and `signed_answers` comes from the request. `min_seq` is not in the `SET` list, because the floor taken at
  * registration is what lets a release published after it reach the build. A launch of a known launched build matches
  * the conflict, fails the `WHERE` and writes nothing, as `INSERT OR IGNORE` did, so a build is still written at most
- * once.
+ * once, apart from the one fill below.
+ *
+ * `reported_bytecode_version` (migration 0025, reported-bytecode.md) is the Hermes bytecode version the device sent.
+ * The first value wins: a row that has none is filled by the first launch that carries one, which is one more write in
+ * the build's life, and the `IIF`s keep that write from moving a launched row's `first_seen` or `signed_answers`.
+ * Launches are unsigned, so the value never goes into `bytecode_version`, which `register` proves and CLIs refuse on.
  *
  * A build with no row is inserted only while today's count of new rows (`new:binaries` in `usage`, kept by the
  * `binaries_new` trigger) is under the `launch_new_binaries` setting, 1000 when unset. Anyone who knows an app id can
@@ -288,14 +293,19 @@ function groupEvents(
  * when the read runs, and the insert writes the same value, so a read that sees the new row gets the floor the
  * fallback would have given. For a build with a row, the statement never writes `min_seq`.
  */
-export const BINARY_UPSERT_SQL = `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers, framework)
-  SELECT ?1, ?2, ?3, ?4, ?5, COALESCE((SELECT MAX(seq) FROM releases), 0), ?6, ?7
+export const BINARY_UPSERT_SQL = `INSERT INTO binaries (app_id, platform, framework_id, binary_version, first_seen, min_seq, signed_answers, framework,
+    reported_bytecode_version)
+  SELECT ?1, ?2, ?3, ?4, ?5, COALESCE((SELECT MAX(seq) FROM releases), 0), ?6, ?7, ?8
   WHERE EXISTS (SELECT 1 FROM binaries WHERE app_id = ?1 AND platform = ?2 AND framework_id = ?3 AND binary_version = ?4)
     OR IFNULL((SELECT value FROM usage WHERE day = date('now') AND key = 'new:binaries'), 0)
       < IFNULL((SELECT value + 0 FROM settings WHERE key = 'launch_new_binaries'), 1000)
   ON CONFLICT (app_id, platform, framework_id, binary_version) DO UPDATE
-    SET launched = 1, first_seen = excluded.first_seen, signed_answers = excluded.signed_answers
-    WHERE binaries.launched = 0`
+    SET launched = 1,
+      first_seen = IIF(binaries.launched = 0, excluded.first_seen, binaries.first_seen),
+      signed_answers = IIF(binaries.launched = 0, excluded.signed_answers, binaries.signed_answers),
+      reported_bytecode_version = COALESCE(binaries.reported_bytecode_version, excluded.reported_bytecode_version)
+    WHERE binaries.launched = 0
+      OR (binaries.reported_bytecode_version IS NULL AND excluded.reported_bytecode_version IS NOT NULL)`
 
 /**
  * Counts one event group. A row for a real release id, or one that exists, is always written. A new row for an
@@ -327,6 +337,7 @@ async function writeBinary(env: Pick<DeviceEnv, 'DB'>, req: LaunchRequest): Prom
         new Date().toISOString(),
         req.statementSeq === undefined ? 0 : 1,
         req.framework ?? DEFAULT_FRAMEWORK,
+        req.bytecodeVersion ?? null,
       )
       .run()
     return true

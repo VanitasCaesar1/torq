@@ -1,4 +1,4 @@
-import { canonicalManifest, inRollout, sha256Hex, type Manifest } from 'torq-protocol'
+import { canonicalManifest, inRollout, sha256Hex, type DashBinariesResponse, type Manifest } from 'torq-protocol'
 import { env } from './target'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LAUNCH_BODY_MAX_BYTES, NEWER_CANDIDATES_SQL, handleLaunch } from '../src/launch'
@@ -20,6 +20,7 @@ import {
   uuidv7,
 } from './helpers'
 import { binaryRow, newestSeq, register, registerBody } from './binary-helpers'
+import { adminHeaders, consoleCall } from './console-helpers'
 import { certify, check, newReleaseKey, newServerKey, putStatement, v2Body, withKeys } from './server-key-helpers'
 
 describe('the body cap', () => {
@@ -1085,6 +1086,69 @@ describe('a registered build (binary-registration.md)', () => {
       .bind(VERSION, app)
       .first<number>('n')
     expect(count).toBe(1)
+  })
+})
+
+describe('a reported bytecode version (reported-bytecode.md)', () => {
+  const VERSION = '4.0.0/1'
+  const reported = async (app: string, version = VERSION) =>
+    (await binaryRow(app, version))?.reported_bytecode_version ?? null
+
+  it('stores the first version a build reports, and keeps it', async () => {
+    const app = freshApp()
+    await launch({ appId: app }, { binaryVersion: VERSION, bytecodeVersion: 99 })
+    expect(await reported(app)).toBe(99)
+    const row = await binaryRow(app)
+    await launch({ appId: app }, { binaryVersion: VERSION, bytecodeVersion: 100 })
+    await launch({ appId: app }, { binaryVersion: VERSION })
+    expect(await binaryRow(app)).toEqual(row)
+  })
+
+  it('fills a launched row that has none once, without moving its first launch or signed answers', async () => {
+    const app = freshApp()
+    await launch({ appId: app }, { binaryVersion: VERSION })
+    const before = await binaryRow(app, VERSION)
+    expect(before).toMatchObject({ launched: 1, signed_answers: 0, reported_bytecode_version: null })
+    await launch({ appId: app }, { binaryVersion: VERSION, bytecodeVersion: 99, statementSeq: 1 })
+    expect(await binaryRow(app, VERSION)).toEqual({ ...before, reported_bytecode_version: 99 })
+  })
+
+  it("never touches a registered build's proven version, and register never touches the reported one", async () => {
+    const app = freshApp()
+    expect((await register(registerBody(app))).status).toBe(201)
+    await launch({ appId: app }, { binaryVersion: '2.0.0/7', bytecodeVersion: 7 })
+    expect(await binaryRow(app, '2.0.0/7')).toMatchObject({
+      launched: 1,
+      bytecode_version: 96,
+      reported_bytecode_version: 7,
+    })
+
+    await launch({ appId: app }, { binaryVersion: VERSION, bytecodeVersion: 7 })
+    expect((await register(registerBody(app, { binaryVersion: VERSION, bytecodeVersion: 99 }))).status).toBe(201)
+    expect(await binaryRow(app, VERSION)).toMatchObject({ bytecode_version: 99, reported_bytecode_version: 7 })
+  })
+
+  it('drops a version outside 1 to 2^31 - 1 and still records the launch', async () => {
+    const app = freshApp()
+    const bad: unknown[] = [0, -1, 2 ** 31, 1.5, '99', null, true]
+    for (const [i, value] of bad.entries()) {
+      const version = `5.0.0/${i}`
+      const { status } = await launch({ appId: app }, { binaryVersion: version, bytecodeVersion: value as number })
+      expect(status).toBe(200)
+      expect(await binaryRow(app, version)).toMatchObject({ launched: 1, reported_bytecode_version: null })
+    }
+    await launch({ appId: app }, { binaryVersion: '5.0.0/9', bytecodeVersion: 2 ** 31 - 1 })
+    expect(await reported(app, '5.0.0/9')).toBe(2 ** 31 - 1)
+  })
+
+  it('shows the reported version in the console beside the registered one', async () => {
+    const app = freshApp()
+    await launch({ appId: app }, { binaryVersion: VERSION, bytecodeVersion: 99 })
+    const response = await consoleCall(`/v1/dash/binaries?appId=${app}&platform=ios`, { headers: adminHeaders })
+    expect(response.status).toBe(200)
+    const { binaries } = (await response.json()) as DashBinariesResponse
+    expect(binaries).toHaveLength(1)
+    expect(binaries[0]).toMatchObject({ binaryVersion: VERSION, bytecodeVersion: null, reportedBytecodeVersion: 99 })
   })
 })
 
