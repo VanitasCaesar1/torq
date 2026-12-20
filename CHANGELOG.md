@@ -8,7 +8,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## 0.6.1 - 2026-12-20
 
-When each notification was opened, a second iOS certificate from `ios-setup`, and the server side of reported bytecode versions. `torq notify log` and the console's Messages page show when each message was opened, `torq credentials ios-setup --new-certificate` works for a team whose certificate lives in Xcode's cloud signing, and the server keeps the Hermes bytecode version a launched build reports. The server needs `torq deploy`, which applies migration `0025`.
+When each notification was opened, a second iOS certificate from `ios-setup`, and reported bytecode versions. `torq notify log` and the console's Messages page show when each message was opened, `torq credentials ios-setup --new-certificate` works for a team whose certificate lives in Xcode's cloud signing, and both SDKs send the Hermes bytecode version of the store build's embedded bundle at launch, which the server keeps per build. The server needs `torq deploy`, which applies migration `0025`.
 
 ### Added
 
