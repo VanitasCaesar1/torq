@@ -1907,7 +1907,8 @@ an app set up before 0.2 has neither.
     Before step 1 it stops when `server` in `torq.json` is not a `*.workers.dev`
     address and `--domain` is missing or names another host, because a device checks
     that the signed statement names the server address compiled into its binary;
-    `--move-server` allows the change:
+    `--move-server` allows the change. A `torq move` keeps the address and changes the target
+    ([move-to-docker.md](move-to-docker.md)):
     1.  If `torq.json` has a `server`, `GET <server>/v1/health`. If its `schema`
         is higher than the highest migration number the CLI carries (a missing
         `schema` counts as 2), stop: older code must not replace newer code.
