@@ -149,6 +149,11 @@ test.describe('with notifications on', () => {
     const api = await go(page, '/notifications/messages')
     // The first page holds three; Load more asks for the next with the cursor.
     await expect(row(page, 'msg-1').or(row(page, 'Sent').first())).toBeVisible()
+    // Opened: the time of the first tap, and nothing for a message nobody opened.
+    await expect(page.locator('[data-message="msg-1"] time[datetime="2026-12-05T11:52:00.000Z"]:visible')).toHaveCount(
+      1,
+    )
+    await expect(page.locator('[data-message="msg-2"] time:visible')).toHaveCount(1)
     await expect(page.getByRole('button', { name: 'Load more' })).toBeVisible()
     await page.getByRole('button', { name: 'Load more' }).click()
     await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)

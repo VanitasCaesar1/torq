@@ -74,8 +74,11 @@ export const notifyCopy = {
       recipient: 'Recipient',
       channel: 'Channel',
       status: 'Status',
+      opened: 'Opened',
       created: 'Created',
     },
+    /** Before the time a phone card shows for a message someone opened: "Opened 5 min. ago". */
+    opened: 'Opened',
     noTitle: 'No title',
     empty: { title: 'No messages yet', line: 'A message appears here each time a workflow reaches someone.' },
     filtered: 'No messages match',
