@@ -109,7 +109,7 @@ step in full.
 
 ## Verified
 
-Version 0.6.0 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli),
+Version 0.6.1 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli),
 [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq) and
 [`react-native-torq`](https://www.npmjs.com/package/react-native-torq). Avoid 0.2.0, whose iOS module does not compile in
 an app ([#86](https://github.com/VanitasCaesar1/torq/pull/86)). The tests, the end-to-end harness, the pack
