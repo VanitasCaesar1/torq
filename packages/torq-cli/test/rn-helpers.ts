@@ -368,7 +368,13 @@ export function frameworkEntry(
 /** A row of the plain read. */
 export function binaryRow(
   frameworkId: string,
-  options: { framework?: string; bytecodeVersion?: number | null; binaryVersion?: string } = {},
+  options: {
+    framework?: string
+    bytecodeVersion?: number | null
+    /** The version a device sent at launch; `undefined` leaves the key out, as a console older than schema 25 does. */
+    reportedBytecodeVersion?: number | null | undefined
+    binaryVersion?: string
+  } = {},
 ): Record<string, unknown> {
   return {
     frameworkId,
@@ -380,6 +386,11 @@ export function binaryRow(
     framework: options.framework ?? 'react-native',
     engine: null,
     bytecodeVersion: options.bytecodeVersion ?? null,
+    ...(!('reportedBytecodeVersion' in options)
+      ? { reportedBytecodeVersion: null }
+      : options.reportedBytecodeVersion === undefined
+        ? {}
+        : { reportedBytecodeVersion: options.reportedBytecodeVersion }),
     bundleSha256: null,
     channel: null,
   }

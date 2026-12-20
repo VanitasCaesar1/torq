@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import {
   canonicalManifest,
   formatDwell,
+  hermesVersion,
   parseAssetList,
   parseManifest,
   sha256Hex,
@@ -11,6 +12,7 @@ import {
   type Framework,
   type Manifest,
   type Platform,
+  type DashBinary,
   type DashBinaryFrameworksResponse,
   type Release,
 } from 'torq-protocol'
@@ -160,6 +162,22 @@ interface OtherFramework {
   binaryVersions: string[]
 }
 
+/**
+ * A build on this framework id whose Hermes bytecode version differs from the update's (reported-bytecode.md). Its
+ * devices will refuse the update. Never a refusal: `reported` is what a device sent at launch, unsigned; `registered`
+ * is a NitroUI build's proven version (a React Native one refuses instead, react-native.md R14).
+ */
+interface BytecodeWarning {
+  binaryVersion: string
+  source: 'reported' | 'registered'
+  /** The build's version. */
+  version: number
+  /** The update's version: this machine's hermesc for React Native, the built bundle's header for NitroUI. */
+  local: number
+  /** The build's first launch; null for a registered build no device has launched. */
+  since: string | null
+}
+
 /** What a React Native platform adds: step 1's findings, the build (none with `--check`), and what doctor reports. */
 interface RnPart {
   identity: RnIdentity
@@ -198,6 +216,8 @@ interface Built extends BuildResult {
   signedBinaries: boolean
   /** Every other framework id known for the app and platform, newest first (the reach report). */
   others: OtherFramework[]
+  /** Builds on this framework id whose devices will refuse the update for its bytecode version. */
+  bytecodeWarnings: BytecodeWarning[]
 }
 
 const TOO_OLD_FOR_CRITICAL =
@@ -592,6 +612,8 @@ async function rnConsoleChecks(
     note: (line: string) => void
     /** Why an earlier platform's read failed: this platform does not ask again, and says it was not checked either. */
     failed: string | null
+    /** Gets the rows, for the warnings on versions devices reported. */
+    rows: (rows: DashBinary[]) => void
   },
 ): Promise<string | null> {
   const skipped = (reason: string): string => {
@@ -619,6 +641,7 @@ async function rnConsoleChecks(
     return skipped(error instanceof Error ? error.message : String(error))
   }
   if (rows === null) return null
+  options.rows(rows)
   const framework = item.framework
   const own = new Set(rows.filter((row) => row.framework === framework).map((row) => row.frameworkId))
   const foreign = new Set(rows.filter((row) => row.framework !== framework).map((row) => row.frameworkId))
@@ -634,6 +657,57 @@ async function rnConsoleChecks(
     rn.consoleProblems.push(problem)
   }
   return null
+}
+
+/** The text `publish`, `--check` and `doctor` print for one warning, after `<platform>: warning: `. */
+function bytecodeWarningText(item: Built, w: BytecodeWarning): string {
+  const id = `framework id ${item.frameworkId.slice(0, 8)}…`
+  const ours =
+    item.framework === 'react-native'
+      ? `this machine's hermesc writes version ${w.local}`
+      : `this update's bytecode is version ${w.local}`
+  if (w.source === 'registered') {
+    return `build ${w.binaryVersion} (${id}) was registered with Hermes bytecode version ${w.version}, and ${ours}. Devices on that build will refuse this update. Build it with the NitroUI version the store build used.`
+  }
+  const since = w.since ? ` since ${shortDate(w.since)}` : ''
+  const fix =
+    item.framework === 'react-native'
+      ? 'Publish with the hermes-compiler the store build used, or register the build with `torq binaries register`.'
+      : 'Build it with the NitroUI version the store build used.'
+  return `devices on build ${w.binaryVersion} (${id}) reported Hermes bytecode version ${w.version}${since}, and ${ours}. Those devices will refuse this update. ${fix}`
+}
+
+/**
+ * The warnings for one platform from the console's binary rows (reported-bytecode.md). A registered React Native build
+ * is left to the refusal in `rnConsoleChecks`; a registered NitroUI build warns; a build with no registered version
+ * warns on the version its devices reported. Null when the console is older than schema 25 and has no reported versions.
+ */
+function bytecodeWarningsOf(rows: DashBinary[], item: Built, local: number): BytecodeWarning[] | null {
+  if (rows.length > 0 && rows.every((row) => !('reportedBytecodeVersion' in row))) return null
+  const warnings: BytecodeWarning[] = []
+  for (const row of rows) {
+    if (row.frameworkId !== item.frameworkId || row.framework !== item.framework) continue
+    if (row.bytecodeVersion !== null) {
+      if (item.framework === 'nitro-ui' && row.bytecodeVersion !== local) {
+        warnings.push({
+          binaryVersion: row.binaryVersion,
+          source: 'registered',
+          version: row.bytecodeVersion,
+          local,
+          since: row.firstSeen,
+        })
+      }
+    } else if (typeof row.reportedBytecodeVersion === 'number' && row.reportedBytecodeVersion !== local) {
+      warnings.push({
+        binaryVersion: row.binaryVersion,
+        source: 'reported',
+        version: row.reportedBytecodeVersion,
+        local,
+        since: row.firstSeen,
+      })
+    }
+  }
+  return warnings
 }
 
 /**
@@ -656,6 +730,19 @@ async function collectFindings(
   let unreadable: string | null = null
   /** Why the plain read of registered builds (React Native) failed, once it has. */
   let rowsUnreadable: string | null = null
+  /** Set once a note said the versions devices reported were not checked; later platforms say nothing more. */
+  let reportedNoted = false
+  const reportedNotChecked = (platform: Platform, reason: string) => {
+    if (reportedNoted) return
+    reportedNoted = true
+    options.note(`note: ${platform}: the Hermes bytecode versions devices reported were not checked (${reason})`)
+  }
+  const warnFromRows = (item: Built, rows: DashBinary[], local: number | null) => {
+    if (local === null) return
+    const warnings = bytecodeWarningsOf(rows, item, local)
+    if (warnings === null) reportedNotChecked(item.platform, 'the console is older than 0.6.1; run `torq deploy`')
+    else item.bytecodeWarnings = warnings
+  }
   for (const platform of platformsOf(options.platform)) {
     const releaseId = Bun.randomUUIDv7()
     const { nitro, rn } = options
@@ -697,6 +784,7 @@ async function collectFindings(
       otherChannels: [],
       signedBinaries: false,
       others: [],
+      bytecodeWarnings: [],
     }
     if (api) {
       let frameworks: FrameworkEntry[] | null = null
@@ -756,6 +844,7 @@ async function collectFindings(
             force: options.force,
             note: options.note,
             failed: rowsUnreadable,
+            rows: (rows) => warnFromRows(item, rows, item.rn?.identity.bytecodeVersion ?? null),
           })
           if (failed !== null) {
             // Later platforms do not read the rows again, but still read their grouped list: it decides
@@ -763,6 +852,20 @@ async function collectFindings(
             // other frameworks cannot be told apart.
             rowsUnreadable = failed
             item.others = []
+          }
+        } else if (item.rn === null && binaries !== null) {
+          // NitroUI reads the rows only for these warnings, so a failure is a note and never stops anything.
+          try {
+            const rows = await binaries.binaryRows(config.appId, platform)
+            if (rows !== null) warnFromRows(item, rows, hermesVersion(result.bytecode))
+          } catch (error) {
+            const reason =
+              error instanceof ConsoleUnreadableError
+                ? error.reason
+                : error instanceof Error
+                  ? error.message
+                  : String(error)
+            reportedNotChecked(platform, reason)
           }
         }
       } else {
@@ -1002,6 +1105,8 @@ interface CheckReport {
     otherFrameworkIds: OtherFramework[]
     /** Null when none runs, with `--stopped`, and on a server older than 0.4.1. */
     experiment: CheckExperiment | null
+    /** Builds whose devices will refuse this update for its bytecode version. Warnings: they never change `ota`. */
+    bytecodeWarnings: BytecodeWarning[]
   }[]
   error: { message: string } | null
 }
@@ -1060,6 +1165,7 @@ function checkReport(
       unlaunched: b.unlaunched,
       otherFrameworkIds: b.others,
       experiment: experiments.get(b.platform) ?? null,
+      bytecodeWarnings: b.bytecodeWarnings,
     })),
     error: message !== null ? { message } : null,
   }
@@ -1117,6 +1223,7 @@ async function runCheck(ctx: Context, options: PublishOptions, deps: BuildDeps, 
             ctx.out(checkLine(item))
             for (const note of checkNotes(item, channel, guards.get(item.platform) ?? NO_GUARD))
               ctx.out(`${item.platform}: note: ${note}`)
+            for (const w of item.bytecodeWarnings) ctx.out(`${item.platform}: warning: ${bytecodeWarningText(item, w)}`)
             for (const line of reachLines(item)) ctx.out(`${item.platform}: ${line}`)
             const running = experiments.get(item.platform)
             if (running) ctx.out(experimentLine(item.platform, running))
@@ -1801,6 +1908,8 @@ async function publishRun(
         options.sourceMap,
       ))
         ctx.out(line)
+      // A warning: `doctor` does not fail on it.
+      for (const w of item.bytecodeWarnings) ctx.out(`${item.platform}: warning: ${bytecodeWarningText(item, w)}`)
     }
     if (built.some((item) => item.others.length > 0)) ctx.out(REACH_CHANNEL_NOTE)
     if (options.ramp !== null) {
@@ -1855,6 +1964,10 @@ async function publishRun(
       `the server cannot sign answers that this app's binaries accept, so no update would reach them:\n` +
         answerProblems.map((p) => `  ${p}`).join('\n'),
     )
+  }
+  // Before signing, so the releaser can stop; publishing goes on (reported-bytecode.md: a warning, never a refusal).
+  for (const item of built) {
+    for (const w of item.bytecodeWarnings) ctx.out(`${item.platform}: warning: ${bytecodeWarningText(item, w)}`)
   }
 
   const unknown = built.filter((b) => b.known === 'no')
@@ -1964,6 +2077,7 @@ async function publishRun(
       }
     }
     if (item.known === 'no') ctx.out('  warning: no device has reported this framework id; no device will receive it')
+    for (const w of item.bytecodeWarnings) ctx.out(`  warning: ${bytecodeWarningText(item, w)}`)
     for (const note of publishNotes(item, channel, guards.get(item.platform) ?? NO_GUARD)) ctx.out(`  note: ${note}`)
   }
   // A note, never an error: it follows every "Published" line.

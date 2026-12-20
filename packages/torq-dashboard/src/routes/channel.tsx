@@ -362,6 +362,13 @@ export function Binaries({
       </>
     )
   }
+  /** What the first device reported, for a build with no registered version (reported-bytecode.md). */
+  const reported = (b: DashBinary): ReactNode =>
+    b.bytecodeVersion === null && typeof b.reportedBytecodeVersion === 'number' ? (
+      <span className="t-secondary num block" title={copy.channel.reportedBytecodeTitle}>
+        {copy.channel.reportedBytecode(b.reportedBytecodeVersion)}
+      </span>
+    ) : null
   const c = copy.channel.binaryColumns
   return (
     <>
@@ -388,6 +395,7 @@ export function Binaries({
                 </TableCell>
                 <TableCell>
                   <span className="mono-12">{b.binaryVersion}</span>
+                  {reported(b)}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{firstSeen(b)}</TableCell>
                 <TableCell>{gets(b)}</TableCell>
@@ -402,6 +410,7 @@ export function Binaries({
           {binaries.map((b) => (
             <li key={`${b.frameworkId}/${b.binaryVersion}`} className="px-4 py-2.5">
               <span className="mono-12 block">{b.binaryVersion}</span>
+              {reported(b)}
               <span className="t-secondary mt-0.5 block">
                 {b.firstSeen === null ? null : `${c.firstSeen} `}
                 {firstSeen(b, true)}

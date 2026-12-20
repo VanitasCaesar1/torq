@@ -188,6 +188,10 @@ export const copy = {
     registeredOn: (date: string) => `Registered ${date}`,
     registered: 'Registered',
     registeredFor: (channel: string) => `Not registered for this channel (first registered for ${channel})`,
+    /** Under a build's version when no registration proved one: what its first device sent at launch, unchecked. */
+    reportedBytecode: (version: number) => `Reported bytecode version ${version}`,
+    reportedBytecodeTitle:
+      'Sent by the first device that launched this build, and not checked. Registering the build records the version from the build itself.',
     /** The rollout cell's tag: "ramp 2/4", or "ramp held". Nothing once the ramp is done. */
     rampTag: (step: number, of: number) => `ramp ${step}/${of}`,
     rampHeldTag: 'ramp held',
