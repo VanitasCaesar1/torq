@@ -784,6 +784,7 @@ export const COMMANDS = {
         notes: [
           '--status    queued, sending, delivery_attempted, sent, bounced, undelivered or skipped',
           '--limit     how many messages to show, 50 by default, at most 1,000',
+          'OPENED is when the push was first tapped, or the inbox message first marked interacted, and empty until then.',
           'Messages are kept 30 days (push) or 90 days (inbox).',
         ],
         options: {

@@ -50,6 +50,7 @@ interface MessageRow {
   reason: string | null
   title: string | null
   created_at: string
+  interacted_at: string | null
 }
 
 const messageOf = (row: MessageRow): NotifyMessage => ({
@@ -62,9 +63,10 @@ const messageOf = (row: MessageRow): NotifyMessage => ({
   reason: row.reason,
   title: row.title,
   createdAt: row.created_at,
+  openedAt: row.interacted_at,
 })
 
-const COLUMNS = 'id, run_id, workflow_key, channel, recipient, status, reason, title, created_at'
+const COLUMNS = 'id, run_id, workflow_key, channel, recipient, status, reason, title, created_at, interacted_at'
 
 /** `GET …/messages`: one page, newest first. `next` is `<created_at>~<id>`, so it still works after that message is gone. */
 export function listMessages(db: Database, appId: string, filter: LogFilter): NotifyMessagesResponse {

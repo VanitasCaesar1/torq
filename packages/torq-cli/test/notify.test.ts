@@ -818,6 +818,7 @@ describe('torq notify', () => {
     reason: null,
     title: `Hi ${n}`,
     createdAt: `2027-03-01T10:00:0${n}.000Z`,
+    openedAt: null,
     ...extra,
   })
 
@@ -839,12 +840,24 @@ describe('torq notify', () => {
     expect(result.out).toContain('M2')
     expect(result.out).toContain('preference')
     expect(result.out).toContain('order-shipped')
+    expect(result.out).toContain('OPENED')
 
     calls = []
     await run(['notify', 'log', '--install', 'i1'])
     expect(new URL(`http://x${calls[0]?.url}`).searchParams.get('recipient')).toBe('i:i1')
     answer = () => Response.json({ items: [], next: null })
     expect((await run(['notify', 'log'])).out).toContain('No messages match.')
+  })
+
+  test('log shows when a message was opened, and nothing for one not opened', async () => {
+    answer = () =>
+      Response.json({ items: [message(2, { openedAt: '2027-03-01T10:05:00.000Z' }), message(1)], next: null })
+    const lines = (await run(['notify', 'log'])).out.split('\n')
+    const header = lines.find((line) => line.startsWith('TIME')) as string
+    const column = header.indexOf('OPENED')
+    expect(column).toBeGreaterThan(header.indexOf('STATUS'))
+    expect(lines.find((line) => line.includes('M2'))?.slice(column)).toStartWith('2027-03-01T10:05:00.000Z')
+    expect(lines.find((line) => line.includes('M1'))?.slice(column)).not.toContain('2027')
   })
 
   test('log follows the cursor up to --limit and trims to it', async () => {

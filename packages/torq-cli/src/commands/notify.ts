@@ -672,7 +672,7 @@ async function log(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise
   if (items.length === 0) return ctx.out('No messages match.')
   ctx.out(
     formatTable(
-      ['TIME', 'MESSAGE', 'WORKFLOW', 'CHANNEL', 'RECIPIENT', 'STATUS', 'REASON'],
+      ['TIME', 'MESSAGE', 'WORKFLOW', 'CHANNEL', 'RECIPIENT', 'STATUS', 'OPENED', 'REASON'],
       items.map((item) => [
         item.createdAt,
         item.id,
@@ -680,6 +680,7 @@ async function log(ctx: Context, parsed: ParsedCommand, api: NotifyApi): Promise
         item.channel,
         item.recipient,
         item.status,
+        item.openedAt ?? '',
         item.reason ?? '',
       ]),
     ),
