@@ -542,6 +542,7 @@ export interface BinaryRow {
   framework: string
   engine: string | null
   bytecode_version: number | null
+  reported_bytecode_version: number | null
   bundle_sha256: string | null
   registered_channel: string | null
   registration_id: string | null
@@ -560,7 +561,7 @@ export interface BinaryRow {
  */
 export const BINARY_SELECT = `SELECT b.framework_id, b.binary_version, b.first_seen, b.launched, b.min_seq,
        IIF(ch.channel IS NULL, b.registered_at, ch.registered_at) AS registered_at,
-       b.framework, b.engine, b.bytecode_version,
+       b.framework, b.engine, b.bytecode_version, b.reported_bytecode_version,
        IIF(ch.channel IS NULL, b.bundle_sha256, ch.bundle_sha256) AS bundle_sha256,
        COALESCE(ch.channel, b.registered_channel) AS registered_channel,
        IIF(ch.channel IS NULL, b.registration_id, ch.registration_id) AS registration_id,
@@ -588,6 +589,7 @@ export function toDashBinary(r: BinaryRow): DashBinary {
     framework: r.framework,
     engine: r.engine,
     bytecodeVersion: r.bytecode_version,
+    reportedBytecodeVersion: r.reported_bytecode_version,
     bundleSha256: r.bundle_sha256,
     channel: r.registered_channel,
   }

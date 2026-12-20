@@ -70,6 +70,12 @@ export interface LaunchRequest {
   framework?: string
   /** Sent only by binaries with signed answers: an integer from 0 to 2^31 - 1. */
   statementSeq?: number
+  /**
+   * The Hermes bytecode version of the build's embedded bundle, from 1 to 2^31 - 1 (reported-bytecode.md). Sent by
+   * SDKs from 0.7 on. It is unsigned, so the server stores it apart from a registered build's proven version, and the
+   * CLI only warns on it.
+   */
+  bytecodeVersion?: number
 }
 
 /** The body of a v2 launch response: the answer as a string, and what the device needs to check it. */
@@ -556,6 +562,16 @@ export function parseLaunchRequest(body: unknown): ParsedLaunchRequest {
       throw new ValidationError('statementSeq must be an integer from 0 to 2^31 - 1')
     }
     request.statementSeq = seq
+  }
+  // A bad value is dropped, not refused: a launch must not lose its events over an optional, unsigned field.
+  const bytecodeVersion = body.bytecodeVersion
+  if (
+    typeof bytecodeVersion === 'number' &&
+    Number.isInteger(bytecodeVersion) &&
+    bytecodeVersion >= 1 &&
+    bytecodeVersion <= MAX_BYTECODE_VERSION
+  ) {
+    request.bytecodeVersion = bytecodeVersion
   }
   return {
     request,

@@ -89,6 +89,22 @@ describe('validateLaunchRequest', () => {
   test('reports no dropped events for a clean request', () => {
     expect(parseLaunchRequest(sampleLaunchRequest()).eventsDropped).toBe(0)
   })
+
+  test('keeps a bytecode version from 1 to 2^31 - 1 and leaves it out when absent', () => {
+    expect(parseLaunchRequest({ ...sampleLaunchRequest(), bytecodeVersion: 99 }).request.bytecodeVersion).toBe(99)
+    expect(parseLaunchRequest({ ...sampleLaunchRequest(), bytecodeVersion: 1 }).request.bytecodeVersion).toBe(1)
+    const top = parseLaunchRequest({ ...sampleLaunchRequest(), bytecodeVersion: 2 ** 31 - 1 })
+    expect(top.request.bytecodeVersion).toBe(2 ** 31 - 1)
+    expect('bytecodeVersion' in parseLaunchRequest(sampleLaunchRequest()).request).toBe(false)
+  })
+
+  for (const value of [0, -1, 2 ** 31, 1.5, '99', null, true, {}]) {
+    test(`drops the bytecode version ${JSON.stringify(value)} and keeps the request`, () => {
+      const parsed = parseLaunchRequest({ ...sampleLaunchRequest(), bytecodeVersion: value })
+      expect('bytecodeVersion' in parsed.request).toBe(false)
+      expect(parsed.request.appId).toBe(sampleLaunchRequest().appId as string)
+    })
+  }
   for (const [name, mutate] of bad) {
     test(`rejects bad ${name}`, () => {
       const body = sampleLaunchRequest()

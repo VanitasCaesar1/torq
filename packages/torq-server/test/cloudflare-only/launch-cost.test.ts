@@ -121,7 +121,7 @@ describe('binary upsert cost', () => {
   const at = '2026-12-01T00:00:00.000Z'
 
   const upsert = (app: string, version: string) =>
-    env.DB.prepare(BINARY_UPSERT_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0, 'nitro-ui').run()
+    env.DB.prepare(BINARY_UPSERT_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0, 'nitro-ui', null).run()
   const before = (app: string, version: string) =>
     env.DB.prepare(OLD_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0).run()
 
@@ -152,12 +152,26 @@ describe('binary upsert cost', () => {
     expect((await upsert(app, '3.0.0/2')).meta.rows_written).toBeGreaterThan(0)
     expect((await upsert(app, '3.0.0/2')).meta.rows_written).toBe(0)
   })
+
+  it("writes a reported bytecode version once in a build's life", async () => {
+    const app = freshApp()
+    await publish({ appId: app })
+    const reporting = (version: string, bytecode: number | null) =>
+      env.DB.prepare(BINARY_UPSERT_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0, 'nitro-ui', bytecode).run()
+    // A launch from an older SDK first, then the first one that reports: one fill, then nothing.
+    expect((await reporting('4.0.0/1', null)).meta.rows_written).toBeGreaterThan(0)
+    const fill = await reporting('4.0.0/1', 99)
+    expect(fill.meta.rows_written).toBeGreaterThan(0)
+    expect(fill.meta.rows_read).toBeLessThanOrEqual(4)
+    expect((await reporting('4.0.0/1', 100)).meta.rows_written).toBe(0)
+    expect((await reporting('4.0.0/1', null)).meta.rows_written).toBe(0)
+  })
 })
 
 describe('budgeted upsert cost', () => {
   const at = '2026-12-01T00:00:00.000Z'
   const upsert = (app: string, version: string) =>
-    env.DB.prepare(BINARY_UPSERT_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0, 'nitro-ui').run()
+    env.DB.prepare(BINARY_UPSERT_SQL).bind(app, 'ios', FRAMEWORK, version, at, 0, 'nitro-ui', null).run()
   const count = (releaseId: string, event = 'active') =>
     env.DB.prepare(STATS_UPSERT_SQL).bind(releaseId, '2026-12-01', event, '', 1).run()
 

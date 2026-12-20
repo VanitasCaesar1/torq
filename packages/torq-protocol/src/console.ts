@@ -319,7 +319,13 @@ export interface DashBinary {
   framework: string
   /** What computed the framework id, such as `nitro-ui@0.3.0`; null for a build nobody registered. */
   engine: string | null
+  /** The embedded bundle's Hermes bytecode version, proven by `torq binaries register`; null when not registered. */
   bytecodeVersion: number | null
+  /**
+   * The version the first device to report one sent at launch (reported-bytecode.md). Unsigned and unproven: shown and
+   * warned about, never used to refuse. Absent from servers older than schema 25.
+   */
+  reportedBytecodeVersion?: number | null
   bundleSha256: string | null
   /** The asked channel when the build is registered for it, else the first registration's channel. */
   channel: string | null
