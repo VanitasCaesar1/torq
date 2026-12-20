@@ -205,7 +205,7 @@ Uploads a store build to TestFlight or Google Play and keeps a record of each up
 torq credentials import-asc-key --key-id <id> --issuer-id <id> --p8 <file>
 torq credentials import-play-key --json-key <file>
 torq credentials import-ios --p12 <file> --password-env <VAR> --profile <file>...
-torq credentials ios-setup [--admin-p8 <file> --key-id <id> --issuer-id <id>]
+torq credentials ios-setup [--admin-p8 <file> --key-id <id> --issuer-id <id>] [--new-certificate]
 torq credentials import-android --keystore <file> --alias <a> --store-password-env <VAR> [--key-password-env <VAR>]
 torq credentials import-eas [<credentials.json> | --file <credentials.json>]
 torq credentials list [--json]
@@ -218,7 +218,7 @@ Stores the keys and signing credentials for store builds. They stay in `.torq/st
 - `import-asc-key`: stores the upload-only App Store Connect API key. `--key-id` is the id on the Keys page, `--issuer-id` the id above the keys, `--p8` the `AuthKey_<id>.p8` file. Create the key with the lowest role that can upload builds, not Admin.
 - `import-play-key`: stores the Google Play service account key. `--json-key` is the key file from Google Cloud.
 - `import-ios`: stores the iOS distribution certificate and its App Store profiles. `--p12` is the certificate with its private key, `--password-env` the name of the variable that holds its password (Torq never takes a password as a value), and `--profile` a `.mobileprovision` file, repeated for each bundle id. It refuses an expired certificate or profile, a profile that does not trust the certificate, and a team that differs.
-- `ios-setup`: one time, makes the distribution certificate and an App Store profile for each target, with an Admin key. `--admin-p8` is the Admin App Store Connect key, or `TORQ_ASC_ADMIN_P8` (the file's contents); `--key-id` is its id, or `TORQ_ASC_ADMIN_KEY_ID`; `--issuer-id` is its issuer, or `TORQ_ASC_ADMIN_ISSUER_ID`. The Admin key is held in memory only and never stored. It never revokes a certificate and never changes a bundle id or a capability.
+- `ios-setup`: one time, makes the distribution certificate and an App Store profile for each target, with an Admin key. `--admin-p8` is the Admin App Store Connect key, or `TORQ_ASC_ADMIN_P8` (the file's contents); `--key-id` is its id, or `TORQ_ASC_ADMIN_KEY_ID`; `--issuer-id` is its issuer, or `TORQ_ASC_ADMIN_ISSUER_ID`. When the team has certificates and none is stored, it stops and asks for an import; `--new-certificate` makes another certificate beside them instead, for a team whose certificate lives in Xcode's cloud signing. The Admin key is held in memory only and never stored. It never revokes a certificate and never changes a bundle id or a capability.
 - `import-android`: stores the Android upload keystore. `--store-password-env` names the variable that holds the keystore password; `--key-password-env` is the same for the key password and defaults to the store password. It runs `keytool` to check that the alias and both passwords open the keystore.
 - `import-eas`: stores the credentials in EAS's local `credentials.json`, single-target or one entry per Xcode target.
 - `list`: lists what is stored (subjects, teams, serials, expiry, fingerprints and profile bundle ids), never a secret.

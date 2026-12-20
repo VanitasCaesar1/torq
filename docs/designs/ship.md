@@ -296,8 +296,10 @@ release PR, these commands are hidden and refused unless `TORQ_EXPERIMENTAL_SHIP
     builds (the spike records which), imported once with `import-asc-key`.
 *   **D6. One-time iOS setup.** It lists the team's distribution certificates. It uses the one in `.torq/store/ios/`
     when Apple still lists it. When the team has certificates but none is stored, it stops and asks for an import,
-    because Apple never returns a private key. Only when the team has none does it create a key pair and certificate
-    on the machine. It reads every target's bundle id and entitlements from the Xcode project (after prebuild or
+    because Apple never returns a private key, unless `--new-certificate` asks for another certificate beside them
+    (a team on Xcode's cloud signing holds no private key to import). When the team has none, or with that flag, it
+    creates a key pair and certificate on the machine; when Apple refuses another because the team is at its limit,
+    it says so and stores nothing. It reads every target's bundle id and entitlements from the Xcode project (after prebuild or
     prepare) and creates one App Store profile per bundle id named `Torq <bundle id>`, replacing only profiles with
     that name. It never changes a bundle id's capabilities: when one is missing, it stops and names it. It never
     revokes a certificate.
@@ -457,7 +459,8 @@ deployment. `PROVEN.md` holds the store answers.
     signs the archive. macOS's own `openssl` (LibreSSL) has no `-legacy` flag.
 *   **`ios-setup` and Xcode's cloud signing:** a team that signs with Xcode's automatic signing already has a
     distribution certificate whose private key is not on any Mac, so `ios-setup` stops and asks for an import. The
-    spike made a second certificate and an App Store profile with the API and imported them. The docs must say how.
+    spike made a second certificate and an App Store profile with the API and imported them. `ios-setup
+    --new-certificate` now does that itself (D6).
 *   **Build numbers on iOS:** Xcode's export renumbered the build to App Store Connect's next free number until the
     export options set `manageAppVersionAndBuildNumber` to false (fixed in PR 9). Expo's prebuild writes the
     version into `Info.plist` and leaves `MARKETING_VERSION` at 1.0, so Torq now reads a literal
@@ -926,7 +929,8 @@ useful without Torq's builders. "Proven" means checked with the owner's real acc
 #### PR 10: one-time iOS setup
 
 1.  **`packages/torq-cli/src/ship/stores/apple-setup.ts`** (Create).
-    *   Certificates: lists them; stops when the team has some and none is stored; otherwise creates a key with
+    *   Certificates: lists them; stops when the team has some and none is stored (unless `--new-certificate`);
+        otherwise creates a key with
         `openssl genrsa`, a request with `openssl req`, asks Apple for a certificate, and builds the `.p12` with
         `openssl pkcs12 -export -legacy` (passwords through `env:`).
     *   Profiles: finds each bundle id, compares its capabilities with the entitlements and stops on a missing one,

@@ -432,6 +432,7 @@ describe.skipIf(!haveOpenssl)('torq credentials ios-setup', () => {
     expect(run.code).toBe(1)
     expect(run.err.join('\n')).toContain('torq credentials import-ios')
     expect(run.err.join('\n')).toContain('import-eas')
+    expect(run.err.join('\n')).toContain('--new-certificate')
     expect(apple.calls.filter((call) => call.method !== 'GET')).toEqual([])
     expect(existsSync(join(p.root, '.torq'))).toBe(false)
 
@@ -441,6 +442,54 @@ describe.skipIf(!haveOpenssl)('torq credentials ios-setup', () => {
     expect(other.code).toBe(1)
     expect(other.err.join('\n')).toContain('none is stored')
     expect(apple.calls.filter((call) => call.method !== 'GET')).toEqual([])
+  })
+
+  test('--new-certificate with certificates and none stored: it makes another beside them and revokes none', async () => {
+    apple.answer('GET certificates', { body: listing(['00AA00AA00AA00AA']) })
+    const run = await setup([...adminFlags(), '--new-certificate'])
+    expect(run.code, run.printed).toBe(0)
+    expect(run.err.join('\n')).toContain("None of the team's 1 distribution certificate(s) is stored here")
+    expect(apple.count('POST certificates')).toBe(1)
+    expect(
+      JSON.parse(apple.calls.find((call) => call.key === 'POST profiles')?.body as string).data.relationships
+        .certificates.data,
+    ).toEqual([{ type: 'certificates', id: 'CERT-NEW-0001' }])
+    const facts = JSON.parse(readFileSync(join(store(), 'distribution.json'), 'utf8'))
+    const opened = await readP12(join(store(), 'distribution.p12'), facts.password, p.env)
+    expect(opened.facts.serial).toBe(facts.serial)
+    expect(existsSync(join(store(), `profiles/${APP}.mobileprovision`))).toBe(true)
+    expectNoForbiddenRequest(apple.calls)
+  })
+
+  test('--new-certificate with a stored certificate that Apple lists: it is reused, none is made', async () => {
+    const { serial } = await storeIdentity()
+    apple.answer('GET certificates', { body: listing([serial]) })
+    const run = await setup([...adminFlags(), '--new-certificate'])
+    expect(run.code, run.printed).toBe(0)
+    expect(apple.count('POST certificates')).toBe(0)
+  })
+
+  test("--new-certificate when Apple refuses another: it says the team is at Apple's limit and stores nothing", async () => {
+    apple.answer('GET certificates', { body: listing(['00AA00AA00AA00AA', '00BB00BB00BB00BB']) })
+    apple.answer('POST certificates', {
+      status: 409,
+      body: {
+        errors: [
+          {
+            status: '409',
+            title: 'ENTITY_ERROR',
+            detail: 'You already have a current Distribution certificate or a pending certificate request.',
+          },
+        ],
+      },
+    })
+    const run = await setup([...adminFlags(), '--new-certificate'])
+    expect(run.code).toBe(1)
+    expect(run.err.join('\n')).toContain('Apple refused another distribution certificate')
+    expect(apple.count('POST profiles')).toBe(0)
+    expect(existsSync(join(p.root, '.torq', 'store'))).toBe(false)
+    expect(readdirSync(p.tmp).filter((name) => name.startsWith('torq-session-'))).toEqual([])
+    expectNoForbiddenRequest(apple.calls)
   })
 
   test('a missing capability: it stops, names it, and nothing is made or written', async () => {

@@ -59,26 +59,32 @@ export function requiredCapabilities(keys: string[]): Map<string, string> {
   return needed
 }
 
-export type CertificatePlan = { action: 'reuse'; id: string } | { action: 'create' }
+/** `others` counts the team's live certificates that Torq cannot use, when it makes one beside them. */
+export type CertificatePlan = { action: 'reuse'; id: string } | { action: 'create'; others: number }
 
 /**
  * What to do about the certificate. Apple never returns a private key, so a certificate that is not stored cannot be
- * used: when the team has one and none stored matches, setup stops and asks for an import. A certificate that has
- * expired does not count.
+ * used: when the team has one and none stored matches, setup stops and asks for an import, unless `newCertificate`
+ * asks for another certificate beside them (a team that signs with Xcode's cloud signing holds no private key to
+ * import). A certificate that has expired does not count.
  */
 export function planCertificate(
   listed: AppleCertificate[],
   storedSerial: string | null,
-  now: number = Date.now(),
+  { now = Date.now(), newCertificate = false }: { now?: number; newCertificate?: boolean } = {},
 ): CertificatePlan {
   const live = listed.filter((cert) => cert.expires === null || Date.parse(cert.expires) > now)
-  if (live.length === 0) return { action: 'create' }
+  if (live.length === 0) return { action: 'create', others: 0 }
   const match = storedSerial === null ? undefined : live.find((cert) => cert.serial === normalSerial(storedSerial))
   if (match !== undefined) return { action: 'reuse', id: match.id }
+  if (newCertificate) return { action: 'create', others: live.length }
   throw new CliError(
-    `the team already has ${live.length} distribution certificate(s), and none is stored on this machine. Apple never returns a private key, so Torq cannot use them. Import the one you hold with \`torq credentials import-ios\` (a .p12 and its profiles) or \`torq credentials import-eas\`, or revoke the ones you do not need in the developer portal and run this again. Torq never revokes a certificate`,
+    `the team already has ${live.length} distribution certificate(s), and none is stored on this machine. Apple never returns a private key, so Torq cannot use them. Import the one you hold with \`torq credentials import-ios\` (a .p12 and its profiles) or \`torq credentials import-eas\`. When you hold none, for example because Xcode signs in the cloud, run this again with --new-certificate to make another one beside them; Apple allows a team only a few. Torq never revokes a certificate`,
   )
 }
+
+/** Apple's answer to a certificate request when the team already has as many distribution certificates as it may. */
+export const isCertificateLimit = (error: unknown): boolean => error instanceof AppleError && error.status === 409
 
 /**
  * The Apple id of each target's bundle id, or a refusal that names every bundle id the team lacks and every capability
