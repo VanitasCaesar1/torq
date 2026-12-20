@@ -1,7 +1,10 @@
 # Images and fonts in updates
 
 *   **Author:** VanitasCaesar1
-*   **Status:** Draft
+*   **Status:** Implemented, except NitroUI images (Non-Goals; they wait for NitroUI's `OTAAssetRegistry`,
+    [notifications-plan.md](notifications-plan.md) P4). Shipped in 0.5.0: #145, #150, #155, #161, #162 (NitroUI
+    fonts), #163 and #164. Since 0.6.0 a refused release is skipped for 24 hours and then checked again, not
+    refused for good ([hardening-0.5.md](hardening-0.5.md) change 2, #293).
 *   **Version:** r9
 *   **Date:** 2026-12-11
 *   **Release:** 0.5. It ships in the same release as React Native support ([react-native.md](react-native.md)), which
@@ -162,7 +165,8 @@ budget, which has little room in 0.5 ([error-reports.md](error-reports.md), "Dev
 
 *   An update can add or change images, fonts and other Metro assets on React Native, and fonts on NitroUI.
 *   A device runs an update only after the SHA-256 of every file it took from the update matches the list the signed
-    manifest names. A device whose SDK can't place a release's files refuses the release and does not retry it.
+    manifest names. A device whose SDK can't place a release's files refuses the release and skips it for 24
+    hours (#293).
 *   A device downloads only files that neither its binary nor its asset store holds, one request per file. The CLI
     uploads a file once, whichever releases use it.
 *   The device never deletes a file that a kept release uses.
@@ -437,8 +441,8 @@ font name in `requires.fonts`, shipped or not.
 
 *   A native module that predates this design ignores the unknown `assets` key, because both native parsers read loose
     JSON. It finds a shipped font missing from its binary and refuses the release as `incompatible`.
-*   `incompatible` is never retried on that device and is left out of every failure rate. The device lists the id in
-    `failedUpdateIds`, so the server stops offering it.
+*   `incompatible` is left out of every failure rate. The device lists the id in `failedUpdateIds` for 24 hours, so
+    the server skips it, and then checks it again (since 0.6.0, #293).
 *   0.5 JavaScript on such a module finds no `fetchAssets` function, skips the download step, and gets the same refusal
     from `stageUpdate`.
 

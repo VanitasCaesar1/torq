@@ -1,7 +1,8 @@
 # Guarded rollouts: ramps that move on health
 
 *   **Author:** VanitasCaesar1
-*   **Status:** Draft
+*   **Status:** Implemented. Shipped in 0.5.0: #129 (protocol), #130 (server), #131 (the ramp check), #132 (CLI),
+    #133 (console) and #134 (end to end). The design is in #122, which records the D11 approval.
 *   **Version:** r9
 *   **Revision log:** Consistency pass (2026-12-12): the size check measures against `main` with binary registration
     merged; headroom figures updated; each amended section is assigned to the PR that writes it; `server.consoleUrl`

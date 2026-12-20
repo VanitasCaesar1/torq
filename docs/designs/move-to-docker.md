@@ -1,7 +1,9 @@
 # Moving a live Cloudflare deployment to Docker
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Draft
+*   **Status:** Implemented and shipped in 0.6.0 (#253, #278, #281; #279 records the spike), but not Approved: the
+    four owner approvals below were never recorded, and the two amendments below are not made yet. Open Question 3
+    is still partly open.
 *   **Version:** r6
 *   **Revision log:**
     *   r1 (2026-12-18): first draft, split out of [`notifications.md`](notifications.md).

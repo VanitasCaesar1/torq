@@ -1,7 +1,8 @@
 # Release labels, a ship check for CI, and install reports
 
 *   **Author:** VanitasCaesar1
-*   **Status:** Proposed. Fresh-context review (Stages 5-9) done on 2026-12-09; waiting for the owner's review.
+*   **Status:** Implemented. Shipped in 0.4.0: #103 (labels), #104 (labels in the CLI and console), #105 (SDK
+    labels), #106 (`publish --check`) and #107 (install reports). The design is #102, merged on 2026-12-09.
 *   **Version:** r4 (Stage 5-9 review fixes applied)
 *   **Date:** 2026-12-09
 *   **Amends:** [`docs/designs/torq.md`](torq.md), [`docs/designs/update-control.md`](update-control.md) and

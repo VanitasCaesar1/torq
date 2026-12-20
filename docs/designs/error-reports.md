@@ -1,7 +1,8 @@
 # Error reports: stored source maps, symbolication and error groups
 
 *   **Author:** VanitasCaesar1
-*   **Status:** Draft
+*   **Status:** Implemented. Shipped in 0.5.0: #135 to #144; fixes in 0.5.1 (#195, #196, #223, #224). The design is
+    in #122.
 *   **Version:** r7
 *   **Revision log:** Consistency pass (2026-12-12): ramps read no inbox items, so R21 and `evaluateRamps` are no
     longer amended; RN's 0-byte row in the size table; D11 quoted as guarded rollouts amends it; the amends list
@@ -13,8 +14,8 @@
 *   **Approved by the owner (2026-12-11):** part 2 (error frames from devices, numbers only) reverses the torq.md
     Non-Goal "Stack traces, source maps or symbolication. Torq counts errors; it does not collect crash reports or stack
     traces." It also turns error groups on by default for every project, decided under that approval. Part 1 (source
-    maps) collects nothing from devices. The description of the pull request that adds this design records the
-    approval; a link is added here once that pull request exists.
+    maps) collects nothing from devices. The description of the pull request that adds this design, #122, records the
+    approval.
 *   **Inputs:** a prior-art pass over Sentry, Bugsnag, Metro and React Native's map tooling, two notes that map Torq's
     code (server and CLI, device), a spike on Torq's real publish pipeline, and size and SQL measurements of the group
     writes. Additional Resources records the spike's method and results.

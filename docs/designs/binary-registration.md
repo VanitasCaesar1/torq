@@ -1,7 +1,12 @@
 # Binary registration: tell Torq about a store build before any device launches it
 
 *   **Author:** VanitasCaesar1
-*   **Status:** Draft. D7 changes a line of AGENTS.md "Rules that protect users"; its approval is recorded in D7.
+*   **Status:** Implemented. Shipped in 0.5.0: #123 (artifact readers), #124 (server), #125 (CLI), #126 (console),
+    #127 (publish, check and doctor) and #128 (the reach report); later #157 and #192 (React Native builds) and #200
+    (per-channel registration). D7 changes a line of AGENTS.md "Rules that protect users"; its approval is recorded
+    in D7 and in #122. Since 0.6.0 the launch statement also caps new rows from anonymous launches with daily
+    budgets ([hardening-0.5.md](hardening-0.5.md), #288), and `getsNow` names the newest release of the binary's own
+    framework ([react-native.md](react-native.md), #147).
 *   **Version:** r8
 *   **Revision log:** Consistency pass (2026-12-12): error reports no longer use `git.ts`; React Native is fourth in the
     build order; local-only note pointers removed.
