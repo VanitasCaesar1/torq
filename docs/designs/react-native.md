@@ -176,8 +176,10 @@ A second copy for RN would drift.
     second loading and error path would double the native work for apps the templates no longer make.
 *   **Other React Native versions.** v1 supports 0.88 and 0.89 and their Expo SDKs; each new minor is added with its own
     `smoke:pack` run.
-*   **A banner, feedback sheet or announcements UI.** v1 is headless: `useTorq`, `checkForUpdate`, `applyUpdate`,
-    `reload`, `reportError`, `getLastInstallReport` and `<TorqProvider>`, which renders nothing of its own.
+*   **A banner, feedback sheet or announcements UI.** Amended by [notifications.md](notifications.md): the SDK gains
+    notification hooks (`useTorqInbox`, `useTorqPreferences`, `useTorqNotificationPermission`), still no UI. v1 is
+    headless: `useTorq`, `checkForUpdate`, `applyUpdate`, `reload`, `reportError`, `getLastInstallReport` and
+    `<TorqProvider>`, which renders nothing of its own.
 *   **Expo Go and Debug builds.** In Debug the app loads from Metro and Torq changes nothing, as for NitroUI.
 *   **Running beside another update system** (`expo-updates`, CodePush and its forks, hot-updater, Pushy,
     `react-native-ota-hot-update`; R16). Two systems would fight over the bundle URL. Torq's plugin, `torq init` and
@@ -1812,6 +1814,10 @@ Each PR builds and passes the checks, updates the docs pages of the behaviour it
 "Sections of earlier designs this amends". PR 5a writes R19's sentence in AGENTS.md.
 
 ### The `sync-core` table
+
+Amended by [notifications.md](notifications.md): the table gains rows for the notification files
+(`TorqNotifications`, `TorqPushPayload`, the `notifications` Kotlin folder and `js/notifications.ts`), copied into the
+folders that design names (section 7, PR 9).
 
 `scripts/sync-core.ts` holds this table. Each copy starts with the line
 `// Generated from packages/torq-native-core/<path>. Edit it there.` The NitroUI folders are

@@ -23,6 +23,10 @@ Amended by [react-native.md](react-native.md): the "Framework id" term is the fi
 Amended by [update-assets.md](update-assets.md): a release that changes files costs a device extra requests (see "Cost
 model").
 
+Amended by [notifications.md](notifications.md): Torq has a fifth part, Torq Notifications: push notifications,
+workflows and an in-app inbox, sent from the team's own server. It runs only on the Docker target and is off on
+Cloudflare.
+
 Torq ships JavaScript-only updates to NitroUI apps without a store release, and
 counts how each update behaves on devices. It provides a subset of Expo's EAS
 Update and Update Insights: JavaScript updates, percentage rollouts, rollbacks,
@@ -138,6 +142,10 @@ source maps.
 Amended by [update-assets.md](update-assets.md): the Non-Goal on shipping images, fonts and SVGs is narrowed.
 
 Amended by [ship.md](ship.md): native builds, signing and uploads to testers are no longer Non-Goals.
+
+Amended by [notifications.md](notifications.md): on a Docker server that runs notifications, the team's APNs key and FCM
+service account are stored encrypted on the server (its Non-Functional Requirements, "Security"). Update and store
+signing credentials stay off it.
 
 *   Signing credentials on the Torq server, and production store releases.
 *   A hosted Torq service, billing, or several teams on one deployment; member
@@ -2410,6 +2418,12 @@ Amended by [ship.md](ship.md): the store-credentials row.
 ## Non-Functional Requirements
 
 Amended by [error-reports.md](error-reports.md): "Security" gains what error reports store.
+
+Amended by [notifications.md](notifications.md): on a Docker server with notifications on, "Security" no longer says
+the install id is not stored. The server then stores per registered install a device token, the install id, a hash of
+its install secret, its SDK version, locale and time zone, and the updates that failed on it. Once the app identifies a
+user, it also stores the team's user id, the properties the team sends, preferences, inbox messages and message
+history (owner approval 1). A deployment that does not run notifications keeps the rule as written.
 
 *   **Security**: see Native verification and Risks. The server uses the random
     install id only to compute rollout membership and does not store it. It
