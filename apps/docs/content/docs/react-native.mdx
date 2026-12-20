@@ -94,7 +94,7 @@ Torq stores the fingerprint, the engine and the hash of each source, never a fil
 - A patch-package folder with another name (`--patch-dir`), unless the lockfile names its patches as above.
 - Files in `ios/` and `android/` that git does not track, such as `google-services.json`, `GoogleService-Info.plist`, a keystore, `xcuserdata` and `.xcode.env.local`. A CI job that copies them in gets the id a developer's machine gets. Without git, every file counts.
 - For an Expo app, the other platform's settings: an `ios.infoPlist` key moves the iOS fingerprint only.
-- The Hermes bytecode version.
+- The Hermes bytecode version. `torq publish` checks it on its own: it refuses an update for a registered build with another version, and warns when devices on a build nobody registered reported another one (see [Hermes bytecode warnings](/docs/publishing#hermes-bytecode-warnings)). Register every store build to get the refusal.
 
 One fingerprint covers every iOS app target and Android product flavor of a project, because their files are all hashed. A native change gives a new fingerprint, and every variant then needs a new store build to get updates published after it.
 

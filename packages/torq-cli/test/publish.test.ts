@@ -1066,6 +1066,7 @@ describe('publish --check', () => {
           unlaunched: [],
           otherFrameworkIds: [],
           experiment: null,
+          bytecodeWarnings: [],
         },
         {
           platform: 'android',
@@ -1077,6 +1078,7 @@ describe('publish --check', () => {
           unlaunched: [],
           otherFrameworkIds: [],
           experiment: null,
+          bytecodeWarnings: [],
         },
       ],
     })
@@ -1485,6 +1487,7 @@ describe('registered builds', () => {
   }
 
   const PLATFORM_KEYS = [
+    'bytecodeWarnings',
     'experiment',
     'firstSeen',
     'frameworkId',
@@ -1514,6 +1517,7 @@ describe('registered builds', () => {
         unlaunched: [{ binaryVersion: '2.4.0/45', channel: 'production', registeredAt: REGISTERED, commit: null }],
         otherFrameworkIds: [],
         experiment: null,
+        bytecodeWarnings: [],
       })
       expect(world.asked.every((a) => a.startsWith('GET'))).toBe(true)
 
@@ -2167,6 +2171,124 @@ describe('registered builds', () => {
       const world = await makeWorld({ dir: cloneDir })
       world.frameworks = both([entryOf([version({ commit: old })])])
       expect((await check(world, '--platform', 'ios')).code).toBe(0)
+    })
+  })
+
+  describe('Hermes bytecode versions devices reported (reported-bytecode.md)', () => {
+    /** A row of the plain read; the fake bundle is Hermes bytecode version 96. */
+    const row = (over: Record<string, unknown> = {}) => ({
+      frameworkId: FRAMEWORK_ID,
+      binaryVersion: '2.3.0/40',
+      firstSeen: '2026-12-01T09:00:00Z',
+      getsNow: null,
+      source: 'reported',
+      registeredAt: null,
+      framework: 'nitro-ui',
+      engine: null,
+      bytecodeVersion: null,
+      reportedBytecodeVersion: 96,
+      bundleSha256: null,
+      channel: null,
+      ...over,
+    })
+    /** A world whose console answers the grouped read from `frameworks` and the plain read with `rows`. */
+    async function worldWith(rows: Record<string, unknown>[] | null): Promise<World> {
+      const world = await makeWorld()
+      world.frameworks = both([entryOf([launched()])])
+      world.consoleAnswer = (url) => {
+        if (url.searchParams.get('group') === 'framework') {
+          return Response.json({ frameworks: world.frameworks[url.searchParams.get('platform') as 'ios' | 'android'] })
+        }
+        if (rows === null) return Response.json({ error: 'internal', message: 'boom' }, { status: 500 })
+        return Response.json({ binaries: rows })
+      }
+      return world
+    }
+    const WARNING =
+      "ios: warning: devices on build 2.3.0/40 (framework id aaaaaaaa…) reported Hermes bytecode version 99 since 1 Dec, and this update's bytecode is version 96. Those devices will refuse this update. Build it with the NitroUI version the store build used."
+
+    test('a reported version that differs warns, and the release is still published', async () => {
+      const world = await worldWith([row({ reportedBytecodeVersion: 99 })])
+      const r = await publish(world, '--platform', 'ios')
+      expect(r.code).toBe(0)
+      expect(world.uploads).toEqual(['ios'])
+      // Once before signing, so the releaser can stop, and once after the "Published" line.
+      expect(r.lines).toContain(WARNING)
+      const published = r.lines.findIndex((l) => l.startsWith('Published ios'))
+      expect(r.lines.indexOf(WARNING)).toBeLessThan(published)
+      expect(r.lines.slice(published)).toContain(`  warning: ${WARNING.slice('ios: warning: '.length)}`)
+    })
+
+    test('an equal version, another framework id and no reported version say nothing', async () => {
+      const world = await worldWith([
+        row(),
+        row({ binaryVersion: '2.2.0/30', reportedBytecodeVersion: null }),
+        row({ frameworkId: 'b'.repeat(64), reportedBytecodeVersion: 90 }),
+        row({ framework: 'react-native', reportedBytecodeVersion: 90 }),
+      ])
+      const r = await check(world, '--platform', 'ios', '--json')
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout).platforms[0].bytecodeWarnings).toEqual([])
+      expect(r.stderr).not.toContain('bytecode')
+    })
+
+    test('--check --json lists the warning and still answers ota with exit 0', async () => {
+      const world = await worldWith([row({ reportedBytecodeVersion: 99 })])
+      const r = await check(world, '--platform', 'ios', '--json')
+      expect(r.code).toBe(0)
+      const report = JSON.parse(r.stdout)
+      expect(report.result).toBe('ota')
+      expect(report.platforms[0].bytecodeWarnings).toEqual([
+        { binaryVersion: '2.3.0/40', source: 'reported', version: 99, local: 96, since: '2026-12-01T09:00:00Z' },
+      ])
+      const text = await check(world, '--platform', 'ios')
+      expect(text.code).toBe(0)
+      expect(text.lines).toContain(WARNING)
+    })
+
+    test('a registered NitroUI build warns with its registered version, not the reported one', async () => {
+      const world = await worldWith([
+        row({ bytecodeVersion: 98, reportedBytecodeVersion: 96, registeredAt: REGISTERED }),
+      ])
+      const r = await check(world, '--platform', 'ios', '--json')
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout).platforms[0].bytecodeWarnings).toEqual([
+        { binaryVersion: '2.3.0/40', source: 'registered', version: 98, local: 96, since: '2026-12-01T09:00:00Z' },
+      ])
+      const text = await check(world, '--platform', 'ios')
+      expect(text.stdout).toContain(
+        "ios: warning: build 2.3.0/40 (framework id aaaaaaaa…) was registered with Hermes bytecode version 98, and this update's bytecode is version 96.",
+      )
+    })
+
+    test('doctor shows the warning and does not fail', async () => {
+      const world = await worldWith([row({ reportedBytecodeVersion: 99 })])
+      const r = await run(world, ['doctor', '--platform', 'ios'])
+      expect(r.code).toBe(0)
+      expect(r.lines).toContain(WARNING)
+    })
+
+    test('a console older than 0.7 is noted once, and nothing is refused', async () => {
+      const old = row()
+      delete (old as Record<string, unknown>).reportedBytecodeVersion
+      const world = await worldWith([old])
+      const r = await publish(world)
+      expect(r.code).toBe(0)
+      expect(world.uploads).toEqual(['ios', 'android'])
+      const note =
+        'note: ios: the Hermes bytecode versions devices reported were not checked (the console is older than 0.6.1; run `torq deploy`)'
+      expect(r.stdout.split(note).length + r.stderr.split(note).length - 2).toBe(1)
+      expect(r.stdout + r.stderr).not.toContain('note: android: the Hermes bytecode')
+    })
+
+    test('an unreadable plain read is a note and never stops a publish', async () => {
+      const world = await worldWith(null)
+      const r = await publish(world, '--platform', 'ios')
+      expect(r.code).toBe(0)
+      expect(world.uploads).toEqual(['ios'])
+      expect(r.stdout + r.stderr).toContain(
+        'note: ios: the Hermes bytecode versions devices reported were not checked (',
+      )
     })
   })
 })

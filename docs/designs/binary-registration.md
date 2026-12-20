@@ -1342,8 +1342,9 @@ the build".
 *   **A console check "first launch skipped a newer release"**, for builds nobody registered: when a build first
     launches and a release for its framework id was published shortly before, open an item that suggests registering
     builds in CI.
-*   **A bytecode check on publish**: refuse an update whose Hermes bytecode version no registered or launched build of
-    that framework id runs.
+*   ~~**A bytecode check on publish**: refuse an update whose Hermes bytecode version no registered or launched build
+    of that framework id runs.~~ Done as warnings in [reported-bytecode.md](reported-bytecode.md): devices report the
+    version at launch, and `publish` warns on a reported mismatch. Only a registered React Native build refuses.
 *   **`unregister` in the console**, on the menu of a row not launched yet.
 
 --------------------------------------------------------------------------------

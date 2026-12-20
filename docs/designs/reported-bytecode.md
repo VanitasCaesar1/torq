@@ -1,7 +1,10 @@
 # Bytecode versions from launched builds
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Draft
+*   **Status:** Implemented. The server and the SDKs shipped in 0.6.1 (#316, #318); the warnings in publish, check,
+    doctor and the console in #321. The design is #314. Two changes from the plan below are noted where they apply:
+    the JSON fields are `{ binaryVersion, source, version, local, since }`, and the CLI tells an old console by its
+    rows, with no `REPORTED_BYTECODE_SCHEMA`.
 *   **Date:** 2026-12-20
 *   **Amends:** [binary-registration.md](binary-registration.md) (its Future Improvement "A bytecode check on
     publish"), [react-native.md](react-native.md) R14 and [torq.md](torq.md) (the launch request and the `binaries`
@@ -83,7 +86,8 @@ registered build, one forged launch could block every publish to that framework 
 *   **Given:** the same build, and a CI job that runs `torq publish --check --json` before publishing.
 *   **When:** the job runs.
 *   **Then:** the exit code is what it is today (0 when an update can ship). The platform's JSON entry has
-    `bytecodeWarnings: [{ "binaryVersion": "1.4/52", "reported": 99, "local": 100, "since": "2026-12-21…" }]`, so
+    `bytecodeWarnings: [{ "binaryVersion": "1.4/52", "source": "reported", "version": 99, "local": 100, "since":
+    "2026-12-21…" }]`, so
     the job can fail on it if the team wants that. The text output prints the warning under the platform's line.
 
 ### CUJ 3: A forged report
@@ -313,6 +317,8 @@ Three pull requests, in order. Each passes the checks on its own.
 #### 13. `packages/torq-cli/src/health.ts` (Modify)
 
 *   `REPORTED_BYTECODE_SCHEMA = 25`, with a comment.
+*   As built: not added. The CLI reads the rows anyway, and a console older than schema 25 is the one whose rows lack
+    `reportedBytecodeVersion`, so the rows say it without a second health read.
 
 #### 14. `packages/torq-cli/src/commands/publish.ts` (Modify)
 
@@ -324,8 +330,10 @@ Three pull requests, in order. Each passes the checks on its own.
 *   An unreadable console or a schema below 25 → one `note:` that reported versions were not checked. React Native's
     existing refusal on an unreadable console is unchanged.
 *   `publish` prints the warnings before signing and again in `publishNotes`; `--check` prints them in `checkNotes`
-    and adds `bytecodeWarnings: { binaryVersion, reported, local, since }[]` to each `CheckReport` platform (empty
-    when none); `doctor` prints them as `warning:` lines and keeps its exit code.
+    and adds `bytecodeWarnings: { binaryVersion, source, version, local, since }[]` to each `CheckReport` platform
+    (empty when none); `doctor` prints them as `warning:` lines and keeps its exit code. As built, `source` is
+    `reported` or `registered` (a NitroUI build's proven version), and `version` is the build's version, so one
+    entry shape covers both.
 
 #### 15. `packages/torq-cli/test/publish.test.ts` and `packages/torq-cli/test/rn-publish.test.ts` (Modify)
 

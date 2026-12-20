@@ -20,12 +20,26 @@ bunx torq publish
 7. Builds a source map for each platform, keeps it in `.torq/maps/` and stores it on your console before the release exists (see [Errors and source maps](/docs/errors)). A map that cannot be stored does not stop the publish unless you pass `--require-source-map`.
 8. Signs the manifest and uploads manifest, signature, bytecode and rollout percentage in one admin request. The server gives the release its label (`v13`, counted per platform and channel, see [Release labels](/docs/how-it-works#release-labels)), and the CLI prints one line per platform: `Published ios release v13 (01a256e7-eafe-7742-9f54-9accb9e98d76) on channel production, rollout 100%`. The id in parentheses is the whole id, for scripts. Against a server older than 0.4 there is no label, and the line is `Published ios release <id> (channel production, rollout 100%)`.
 
+## Hermes bytecode warnings
+
+A device refuses an update whose Hermes bytecode version differs from its store build's, and the console counts it as a `bytecode` refusal. From SDK 0.6.1 each device sends its build's version when it launches, and the server keeps the first one it hears for each build. `torq publish`, `torq publish --check` and `torq doctor` compare it with the update's version: the version in the bytecode NitroUI's `hermesc` just wrote, or for React Native the version this machine's `hermesc` writes. When they differ, each prints a warning:
+
+```text
+ios: warning: devices on build 2.3.0/40 (framework id 3751c0de…) reported Hermes bytecode version 98 since 1 Dec, and this update's bytecode is version 96. Those devices will refuse this update. Build it with the NitroUI version the store build used.
+```
+
+It is a warning and never a refusal: the exit code does not change, and `publish` goes on. A launch request is not signed, so a reported version is a hint, not a proof. `publish` prints each warning before it signs, so you can stop it, and again under its platform's "Published" line. `--check --json` lists them in `bytecodeWarnings`.
+
+A build you registered has a proven version, read from the build itself, and that one is used instead. For a React Native build a different registered version refuses the publish (step 2 under [React Native](#react-native)), so registering every store build turns the warning into a check that refuses. For a NitroUI build it is a warning like the one above: `build 2.4.0/45 (framework id 3751c0de…) was registered with Hermes bytecode version 98, …`.
+
+Against a console older than 0.6.1, or one that cannot be read, the versions are not checked and one note says so, such as `note: ios: the Hermes bytecode versions devices reported were not checked (the console is older than 0.6.1; run `torq deploy`)`.
+
 ## React Native
 
 In a React Native project (see [React Native and Expo](/docs/react-native)) `torq publish` runs these steps for each platform instead of 2 to 5 above:
 
 1. Computes the [fingerprint](/docs/react-native#the-fingerprint) and checks that the installed `react-native-torq` names the same fingerprint engine as this CLI. It finds `hermesc` the way React Native's build does (on iOS the one in `ios/Pods` when there is one, else the one in `hermes-compiler`) and reads its Hermes bytecode version.
-2. Refuses when a build you registered on this fingerprint has another bytecode version: a device on it would refuse the update. The message names the build and both versions.
+2. Refuses when a build you registered on this fingerprint has another bytecode version: a device on it would refuse the update. The message names the build and both versions. A build nobody registered is compared with the version its devices reported, and only warned about (see [Hermes bytecode warnings](#hermes-bytecode-warnings)).
 3. Bundles with the command the store build runs: `react-native/scripts/bundle.js`, or `export:embed` of `@expo/cli` for an Expo app. It runs under Node 22.11 or later (`NODE_BINARY` names another Node) with `NODE_ENV=production`, so a Babel config's `env.production` applies as in a store build. `EXPO_PUBLIC_*` values are inlined, so run `publish` with the store build's environment.
 4. Refuses a bundle without `__torqClient`: `import 'react-native-torq'` first in the app's entry file.
 5. Compiles with the flags React Native's own build uses for the platform, plus `-g0`, and checks that the file has the bytecode version `hermesc` reported.
@@ -169,10 +183,11 @@ With `--json`, stdout holds exactly one object and progress lines go to stderr. 
 | `platforms[].otherFrameworkIds` | `{ frameworkId, source, firstSeen, registeredAt, binaryVersions }` for each other framework id known for the app and platform, newest first, with no cap. `source` is `reported` or `registered`. `[]` when there is none. Without a console, or against a console older than 0.5, the ids come from the server's own list: `source` is `reported`, `registeredAt` is `null` and `binaryVersions` is empty. |
 | `platforms[].frameworkId` | The bundle's framework id, 64 hex characters. |
 | `platforms[].experiment` | `{ "name": "checkout", "arms": ["v21", "v22"] }` when an [experiment](/docs/experiments) is running on that platform's framework id, else `null` (always `null` with `--stopped`, and against a server older than 0.4.1). `ota` keeps its meaning. |
+| `platforms[].bytecodeWarnings` | `{ binaryVersion, source, version, local, since }` for each build on this framework id whose devices will refuse the update for its Hermes bytecode version (see [Hermes bytecode warnings](#hermes-bytecode-warnings)). `source` is `reported` (what its devices sent at launch) or `registered` (a NitroUI build's proven version), `version` is the build's version, `local` the update's, and `since` the build's first launch or `null`. `[]` when there is none. A warning: it never changes `ota` or `result`. |
 | `platforms[].firstSeen` | When a device first reported that id (the earliest across binary versions), or `null`. It is `null` for an id only registered. |
 | `error` | `{ "message": "..." }` when `result` is `error`, else `null`. The message is for people; scripts should branch on `result`. |
 
-**What the check cannot see.** It predicts the refusals that happen before signing. It does not predict a credential without the `release.upload` permission, a missing signing key, `--critical` on a server older than 0.3, or a server error during the upload. It also does not repeat checks only the device can make: native classes, fonts and the Hermes bytecode version of a binary. `torq publish` has the same limits.
+**What the check cannot see.** It predicts the refusals that happen before signing. It does not predict a credential without the `release.upload` permission, a missing signing key, `--critical` on a server older than 0.3, or a server error during the upload. It also does not repeat checks only the device can make: native classes and fonts. The Hermes bytecode version of a binary is checked only as far as its devices reported it or a registration proved it, and a reported one only warns. `torq publish` has the same limits.
 
 **The first-release gap.** A framework id counts as reported only after a device has launched a binary that has it. A store build that is still in review, or that no one has opened yet, has reported nothing, so the check gives 10 for code that matches it unless you [register the build](#register-a-store-build): a registered build counts, and the check gives 0. Without registering, open the build once on a device, then run the check again.
 

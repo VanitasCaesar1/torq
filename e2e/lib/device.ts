@@ -302,7 +302,14 @@ export class Device {
     return {
       ...v2,
       ...reports,
-      getState: () => this.bridge.call('getState'),
+      getState: () => {
+        const json = this.bridge.call('getState') as string
+        if (!this.options.v1Native) return json
+        // Today's store stands in for the old binary, and a binary older than 0.6.1 reports no bytecode version.
+        const state = JSON.parse(json) as { config?: Record<string, unknown> }
+        delete state.config?.bytecodeVersion
+        return JSON.stringify(state)
+      },
       // A React Native module answers whether the state was saved; NitroUI's answers nothing, which reads as saved.
       markHealthy: (ran, frameworkId) => {
         if (this.refuseMark) return false

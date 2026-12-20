@@ -197,6 +197,41 @@ describe('publish', () => {
     expect(fake.reads.filter((read) => read === 'group')).toHaveLength(2)
   })
 
+  test('a version devices reported that differs from hermesc warns, and the release is still published', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.rows.push(binaryRow(RN_ID, { reportedBytecodeVersion: 99 }))
+    const r = await run(await deployedApp(), ['publish', '--platform', 'ios'], fakeRnDeps({ bytecodeVersion: 96 }).deps)
+    expect(r.code).toBe(0)
+    expect(fake.posted).toHaveLength(1)
+    const warning =
+      "ios: warning: devices on build 1.0.0/1 (framework id cccccccc…) reported Hermes bytecode version 99 since 1 Dec, and this machine's hermesc writes version 96. Those devices will refuse this update. Publish with the hermes-compiler the store build used, or register the build with `torq binaries register`."
+    expect(r.out).toContain(warning)
+    expect(r.out.filter((l) => l.startsWith('  warning: devices on build 1.0.0/1'))).toHaveLength(1)
+    const check = await run(await deployedApp(), ['publish', '--check', '--platform', 'ios', '--json'])
+    expect(check.code).toBe(0)
+    expect(JSON.parse(check.out.join('\n')).platforms[0].bytecodeWarnings).toEqual([
+      { binaryVersion: '1.0.0/1', source: 'reported', version: 99, local: 96, since: '2026-12-01' },
+    ])
+  })
+
+  test('a registered build refuses on its registered version and does not warn on the reported one', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.rows.push(binaryRow(RN_ID, { bytecodeVersion: 96, reportedBytecodeVersion: 99 }))
+    const r = await run(await deployedApp(), ['publish', '--platform', 'ios'], fakeRnDeps({ bytecodeVersion: 96 }).deps)
+    expect(r.code).toBe(0)
+    expect(r.out.join('\n')).not.toContain('warning: devices on build')
+  })
+
+  test('a console older than 0.7 is noted once for both platforms, and nothing is refused', async () => {
+    fake.frameworks.push(frameworkEntry(RN_ID))
+    fake.rows.push(binaryRow(RN_ID, { reportedBytecodeVersion: undefined }))
+    const r = await run(await deployedApp(), ['publish', '--check', '--platform', 'all'])
+    expect(r.code).toBe(0)
+    const text = `${r.out.join('\n')}\n${r.error}`
+    expect(text.split('the Hermes bytecode versions devices reported were not checked').length - 1).toBe(1)
+    expect(text).toContain('(the console is older than 0.6.1; run `torq deploy`)')
+  })
+
   test('--force does not go past a refused credential on the list of registered builds', async () => {
     fake.frameworks.push(frameworkEntry(RN_ID))
     fake.rowsStatus = 401

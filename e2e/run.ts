@@ -379,6 +379,27 @@ async function platformFlow(platform: Platform): Promise<void> {
     )
   })
 
+  if (cli) {
+    await check(
+      'publish --check warns, and still answers ota, when a build reported another bytecode version',
+      async () => {
+        // Version 1 is one no hermesc writes today, so it differs from the update's (reported-bytecode.md).
+        const launched = await launchBody(platform, crypto.randomUUID(), {
+          binaryVersion: '8.0.0/80',
+          bytecodeVersion: 1,
+        })
+        assertEqual(launched.status, 200, 'launch status')
+        const r = await cli.publishCheck(platform)
+        assert(r.code === 0 && !r.stderr.includes('torq:'), `exit ${r.code}: ${r.stderr}`)
+        assertEqual(r.report.result, 'ota', 'result')
+        const warnings = (r.report.platforms[0]?.bytecodeWarnings ?? []).map(
+          (w) => `${w.binaryVersion} ${w.source} ${w.version}`,
+        )
+        assertEqual(JSON.stringify(warnings), JSON.stringify(['8.0.0/80 reported 1']), 'bytecodeWarnings')
+      },
+    )
+  }
+
   let r1 = ''
   await check('update offered, downloaded and staged (real signature, hash and bytecode checks)', async () => {
     r1 = await world.publish(platform, { message: 'e2e r1' })

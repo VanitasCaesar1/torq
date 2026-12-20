@@ -157,6 +157,13 @@ export interface PublishCheckReport {
     firstSeen: string | null
     source: 'reported' | 'registered' | null
     registeredAt: string | null
+    bytecodeWarnings: {
+      binaryVersion: string
+      source: 'reported' | 'registered'
+      version: number
+      local: number
+      since: string | null
+    }[]
   }[]
   error: { message: string } | null
 }
