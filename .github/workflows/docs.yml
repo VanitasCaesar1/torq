@@ -1,8 +1,10 @@
 name: docs
 
-# Builds the docs site (apps/docs, a static Next.js export) and publishes it to GitHub Pages at
-# https://vanitascaesar1.github.io/torq/. Pull requests build it too, so a page that breaks the build can't reach main;
-# only main publishes. The changelog page is built from CHANGELOG.md, so a change to that file builds and deploys it too.
+# Builds the docs site (apps/docs, a static Next.js export) and deploys it to https://torq.vestapowered.in, an
+# assets-only Worker (apps/docs/wrangler.jsonc). Pull requests build it too, so a page that breaks the build can't reach
+# main; only main deploys. The changelog page is built from CHANGELOG.md, so a change to that file deploys it too.
+# GitHub Pages, the site's old home at https://vanitascaesar1.github.io/torq/, now only sends each old address to the
+# same page on the new domain (apps/docs/pages-redirect).
 on:
   push:
     branches: [main]
@@ -39,12 +41,42 @@ jobs:
           bun-version: "1.4.5"
       - run: bun install --frozen-lockfile
       - run: bun run --cwd apps/docs build
-      # Without this file Pages runs Jekyll, which drops the _next/ folder.
-      - run: touch apps/docs/out/.nojekyll
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: site
+          path: apps/docs/out
+          include-hidden-files: true
+      # Pages serves the same redirect page for every old address, as index.html and as 404.html.
+      - run: mkdir -p redirect && cp apps/docs/pages-redirect/index.html redirect/index.html && cp redirect/index.html redirect/404.html
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         if: github.event_name != 'pull_request'
         with:
+          path: redirect
+  cloudflare:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # Only this job holds the Cloudflare token, so a pull request's build never sees it.
+    environment:
+      name: torq-site
+      url: https://torq.vestapowered.in
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: site
           path: apps/docs/out
+      - run: bun run --cwd apps/docs deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
   deploy:
     needs: build
     if: github.event_name != 'pull_request'

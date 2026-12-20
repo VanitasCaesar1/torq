@@ -1,0 +1,15 @@
+{
+  // The website and docs: an assets-only Worker that serves the static export in out/ (`bun run build` first).
+  // It lives on the vestapowered.in zone, so deploy with a token for that zone's Cloudflare account.
+  "$schema": "../../packages/torq-server/node_modules/wrangler/config-schema.json",
+  "name": "torq-site",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./out",
+    "html_handling": "force-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "torq.vestapowered.in", "zone_name": "vestapowered.in", "custom_domain": true }]
+}

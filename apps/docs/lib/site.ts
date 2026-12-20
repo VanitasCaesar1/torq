@@ -6,7 +6,7 @@ export const siteDescription =
 export const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
 
 /** Where the site is served, with its base path and without a trailing slash. */
-export const siteUrl = `https://vanitascaesar1.github.io${basePath}`
+export const siteUrl = `https://torq.vestapowered.in${basePath}`
 
 export const repositoryUrl = 'https://github.com/VanitasCaesar1/torq'
 

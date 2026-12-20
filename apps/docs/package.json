@@ -7,7 +7,8 @@
     "dev": "fumadocs-mdx && next dev",
     "build": "fumadocs-mdx && next build",
     "typecheck": "fumadocs-mdx && tsc --noEmit -p tsconfig.json",
-    "test": "bun test lib"
+    "test": "bun test lib",
+    "deploy": "bunx wrangler@4.170.0 deploy"
   },
   "dependencies": {
     "fumadocs-core": "16.19.10",
