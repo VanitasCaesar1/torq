@@ -220,8 +220,8 @@ All of these land with the server PR that needs them (3, 4, 7, 8) and run on `bu
 native half (token, kind, permission), and new bridge commands so the real Swift and Kotlin stores keep the install
 secret. A delivered push is taken from the fake provider's log and handed to the JavaScript `onMessage` and tap paths.
 
-**Results.** `--update-results --target docker` writes a "Docker target" section of `e2e/RESULTS.md` (today only the
-Workers run is recorded), so notification checks reach tracked results.
+**Results.** `--update-results --target docker` writes a "Docker target" section of `e2e/RESULTS.md` (the Workers
+run is above it), so notification checks reach tracked results.
 
 **Checks** (each for `ios` and `android` where it applies):
 

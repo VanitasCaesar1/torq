@@ -102,7 +102,7 @@ bun run e2e
 ```
 
 The harness also plays React Native phones: the same Swift and Kotlin stores built for the `react-native` framework,
-with launches that show no screen and updates that kill the process (`e2e/README.md`). The `e2e` job in CI runs the same command. Run `bun e2e/run.ts --update-results` only when you mean to update the tracked `e2e/RESULTS.md`.
+with launches that show no screen and updates that kill the process (`e2e/README.md`). The `e2e` job in CI runs the same command. Run `bun e2e/run.ts --update-results` (and with `--target docker` for the Docker section) only when you mean to update the tracked `e2e/RESULTS.md`.
 
 The server's tests (`packages/torq-server/test`) run on two targets, the Workers runtime and Bun, through
 `test/target.ts`. Import `env`, `call`, `consoleCall` and `runScheduled` from it and never from `cloudflare:*`. A test
