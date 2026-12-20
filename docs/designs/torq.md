@@ -1566,7 +1566,10 @@ confirmed update check at startup, as before. Held feedback and the reply refres
 follow the check, so they also come after the window. A report sent and replies read
 while the window is open (`Torq.sendFeedback`, `useTorqFeedbackReplies()` mounted on
 the first screen) wait for its end too, through the update store's
-`afterFirstRunWindow()`; a flush with an empty queue does not wait.
+`afterFirstRunWindow()`; a flush with an empty queue does not wait. The notification
+registrations the code makes by itself (at launch, on a new push token, before it
+reports a tap) wait the same way. Calls the app makes, and the inbox and preference
+reads a screen starts as it mounts, do not yet.
 
 `Torq.reload()` restarts the runtime at once, except when the running bundle is an
 update on its first run (`current` is the running update and is not confirmed).
