@@ -72,7 +72,13 @@ const message = (m: Partial<NotifyMessage> & Pick<NotifyMessage, 'id' | 'recipie
 })
 
 export const MESSAGES: NotifyMessage[] = [
-  message({ id: 'msg-1', recipient: 'u:sam', status: 'sent', createdAt: '2026-12-05T11:50:00.000Z' }),
+  message({
+    id: 'msg-1',
+    recipient: 'u:sam',
+    status: 'sent',
+    createdAt: '2026-12-05T11:50:00.000Z',
+    openedAt: '2026-12-05T11:52:00.000Z',
+  }),
   message({
     id: 'msg-2',
     recipient: 'u:priya',

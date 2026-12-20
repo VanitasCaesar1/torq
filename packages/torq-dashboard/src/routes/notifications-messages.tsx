@@ -85,6 +85,11 @@ function Messages({ appId }: { appId: string }) {
     { head: words.columns.recipient, width: 176, cell: (m) => <MonoCell value={m.recipient} /> },
     { head: words.columns.channel, width: 80, cell: (m) => notifyCopy.channels[m.channel] },
     { head: words.columns.status, width: 140, cell: (m) => <MessageStatus status={m.status} /> },
+    {
+      head: words.columns.opened,
+      width: 112,
+      cell: (m) => (m.openedAt ? <RelTime at={m.openedAt} /> : <span className="text-subtle">{copy.time.empty}</span>),
+    },
     { head: words.columns.created, width: 112, cell: (m) => <RelTime at={m.createdAt} /> },
   ]
 
@@ -218,6 +223,15 @@ function Messages({ appId }: { appId: string }) {
                   <p className="t-secondary break-all">
                     {m.workflow ? `${m.workflow} · ` : ''}
                     {m.recipient} · <RelTime at={m.createdAt} />
+                    {m.openedAt ? (
+                      <>
+                        {' · '}
+                        {/* `break-all` above is for long ids; this phrase moves to the next line whole. */}
+                        <span className="whitespace-nowrap">
+                          {words.opened} <RelTime at={m.openedAt} />
+                        </span>
+                      </>
+                    ) : null}
                   </p>
                 </div>
               )}
