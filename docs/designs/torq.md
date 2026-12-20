@@ -2155,7 +2155,8 @@ an app set up before 0.2 has neither.
 ### Documentation site
 
 `apps/docs`: Next.js with fumadocs, the same stack as NitroUI's own docs site,
-statically exported for GitHub Pages under the base path `/torq`. Pages, in the
+statically exported and served at https://torq.vestapowered.in by an assets-only
+Worker (it was GitHub Pages under `/torq`, which now redirects there). Pages, in the
 order `content/docs/meta.json` lists them: getting started (`index.mdx`), client
 setup, publishing, framework pin, rollouts and rollbacks, insights, console,
 checks and notifications, feedback, self-hosting and costs, self-hosting on
@@ -2577,8 +2578,8 @@ has the exact steps:
 
 `.github/workflows/docs.yml` is a second workflow. It builds the docs site
 (`apps/docs`, a static export) on pull requests and on pushes to `main`. Only a
-push to `main` publishes the build to GitHub Pages, so a pull request's build
-never holds the Pages token.
+push to `main` deploys the build to the site's Worker (and the old Pages address's
+redirect), so a pull request's build never holds the Cloudflare or Pages token.
 
 #### 5. `packages/torq-protocol/package.json`, `tsconfig.json` (Create)
 

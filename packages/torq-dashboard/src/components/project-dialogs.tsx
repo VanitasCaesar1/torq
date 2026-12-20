@@ -14,7 +14,7 @@ import { toast } from '@/lib/toast'
 type Project = ProjectsResponse['projects'][number]
 
 /** Where "What to tell app users" goes: the docs page, whose section says what to put in a privacy policy. */
-export const FEEDBACK_DOCS = 'https://vanitascaesar1.github.io/torq/docs/feedback/#what-to-tell-your-app-users'
+export const FEEDBACK_DOCS = 'https://torq.vestapowered.in/docs/feedback/#what-to-tell-your-app-users'
 
 /** What the console calls a project: its name, or its app id until it has one. */
 export const displayName = (project: Pick<Project, 'appId' | 'name'>) => project.name ?? project.appId

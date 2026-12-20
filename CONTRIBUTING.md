@@ -140,13 +140,16 @@ Keep comments and docs in plain, short sentences that say what the code does and
 ## The docs site
 
 ```sh
-bun run --cwd apps/docs dev      # http://localhost:3000/torq/
-bun run --cwd apps/docs build    # the static export, as GitHub Pages serves it
+bun run --cwd apps/docs dev      # http://localhost:3000/
+bun run --cwd apps/docs build    # the static export, as https://torq.vestapowered.in serves it
 ```
 
-Pages are MDX in `apps/docs/content/docs`. The site is served under the `/torq` base path, so link to files in
-`public/` through `withBase()`. The `docs` workflow builds the site on every pull request that changes `apps/docs`, so a
-page that breaks the build fails the pull request, and publishes it on every such push to `main`.
+Pages are MDX in `apps/docs/content/docs`. The site is served at the root of https://torq.vestapowered.in by an
+assets-only Worker (`apps/docs/wrangler.jsonc`). Link to files in `public/` through `withBase()`, so a build under a
+path (`DOCS_BASE_PATH`) still works. The `docs` workflow builds the site on every pull request that changes
+`apps/docs`, so a page that breaks the build fails the pull request, and deploys it on every such push to `main`. It
+needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets, for the Cloudflare account that holds the
+`vestapowered.in` zone. GitHub Pages, the old home, only redirects each old address to the new domain.
 
 Next's dev server rewrites `apps/docs/next-env.d.ts`. Don't commit that change.
 

@@ -9,7 +9,7 @@
   <strong>Over-the-air JavaScript updates for <a href="https://github.com/margelo/nitro-ui">NitroUI</a> apps.</strong><br>
   Signed, staged, counted and rolled back automatically, on your own Cloudflare account.<br>
   React Native and Expo apps are supported through <code>react-native-torq</code>, which is not released yet: see
-  <a href="https://vanitascaesar1.github.io/torq/docs/react-native/">React Native and Expo</a>.
+  <a href="https://torq.vestapowered.in/docs/react-native/">React Native and Expo</a>.
 </p>
 
 <p align="center">
@@ -21,10 +21,10 @@
 </p>
 
 <p align="center">
-  <a href="https://vanitascaesar1.github.io/torq/"><b>Website</b></a> ·
-  <a href="https://vanitascaesar1.github.io/torq/docs/">Docs</a> ·
-  <a href="https://vanitascaesar1.github.io/torq/docs/how-it-works/">How it works</a> ·
-  <a href="https://vanitascaesar1.github.io/torq/docs/limitations/">Limitations</a> ·
+  <a href="https://torq.vestapowered.in/"><b>Website</b></a> ·
+  <a href="https://torq.vestapowered.in/docs/">Docs</a> ·
+  <a href="https://torq.vestapowered.in/docs/how-it-works/">How it works</a> ·
+  <a href="https://torq.vestapowered.in/docs/limitations/">Limitations</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -81,7 +81,7 @@ Five packages, one repo:
 - [`nitro-ui-torq`](packages/nitro-ui-torq): the NitroUI native module (Swift and Kotlin) and `<TorqProvider>`. It
   verifies and stores updates, loads the right bundle at launch and falls back when an update fails.
 - [`react-native-torq`](packages/react-native-torq): the same for React Native and Expo apps, with an Expo config plugin.
-  Not released yet. See [React Native and Expo](https://vanitascaesar1.github.io/torq/docs/react-native/).
+  Not released yet. See [React Native and Expo](https://torq.vestapowered.in/docs/react-native/).
 - [`torq-cli`](packages/torq-cli) (command `torq`): deploys the server, builds, signs and publishes updates, and runs
   rollouts, rollbacks and insights.
 - [`torq-server`](packages/torq-server): the device and console Workers, bundled into the CLI.
@@ -91,7 +91,7 @@ Five packages, one repo:
 
 You need a NitroUI 0.3.x app (its iOS build needs Xcode 27), a Cloudflare account with R2 enabled, Bun 1.4 or later
 (macOS on Apple Silicon or Linux x64), and `bunx wrangler@4.170.0 login` done. To run the server on your own host
-instead, see [Self-hosting on Docker](https://vanitascaesar1.github.io/torq/docs/self-hosting-docker/).
+instead, see [Self-hosting on Docker](https://torq.vestapowered.in/docs/self-hosting-docker/).
 
 1. `bun add nitro-ui-torq` and `bun add -d torq-cli`.
 2. `bunx torq init` writes `torq.json`, a primary and a backup signing key in `.torq/` (ignored by git), and the
@@ -104,7 +104,7 @@ instead, see [Self-hosting on Docker](https://vanitascaesar1.github.io/torq/docs
 5. Ship a store build and launch it once, so the server knows its framework id.
 
 To ship a fix, run `bunx torq publish`. Use `--rollout 10` for a staged rollout, `torq insights` for per-release counts
-and failure rates, and `torq rollback` to go back. The [docs](https://vanitascaesar1.github.io/torq/docs/) cover each
+and failure rates, and `torq rollback` to go back. The [docs](https://torq.vestapowered.in/docs/) cover each
 step in full.
 
 ## Verified
@@ -171,15 +171,15 @@ It ships JavaScript only: no native code and no new assets. It supports NitroUI 
 or in Docker.
 Launch answers are signed only for binaries built with signed answers; older binaries trust whoever can intercept
 the connection to stop updates or send devices back to the embedded bundle, though never to run unsigned code. Every limit and risk is listed in
-[Limitations](https://vanitascaesar1.github.io/torq/docs/limitations/), because you should know them before you rely
+[Limitations](https://torq.vestapowered.in/docs/limitations/), because you should know them before you rely
 on it.
 
 ## Documentation
 
-- [Website and docs](https://vanitascaesar1.github.io/torq/): getting started, client setup, publishing, framework
+- [Website and docs](https://torq.vestapowered.in/): getting started, client setup, publishing, framework
   pin, rollouts and rollbacks, insights, the console, checks and alerts, feedback, self-hosting and costs,
   self-hosting on Docker, how it works, CLI reference and limitations. Also as
-  [llms.txt](https://vanitascaesar1.github.io/torq/llms.txt) for coding agents.
+  [llms.txt](https://torq.vestapowered.in/llms.txt) for coding agents.
 - [docs/designs/torq.md](docs/designs/torq.md): the design, with the verification plan.
 - [e2e/README.md](e2e/README.md) and [e2e/RESULTS.md](e2e/RESULTS.md): the end-to-end harness and its latest results.
 - [docs/upstream/nitro-ui-bundle-hooks.md](docs/upstream/nitro-ui-bundle-hooks.md): a proposal for bundle hooks in

@@ -27,7 +27,7 @@ last good bundle when an update fails in its first 5 seconds.
   capture, the runtime) for React Native apps. Published as `react-native-torq`. Its `src/core` is a generated copy of the core; `bun run
   build` writes `scripts/` (the identity-resource writer) from `torq-rn-fingerprint`, and `bun run specs` regenerates
   `nitrogen/generated`.
-- `apps/docs`: the website and docs (Next.js 16, Fumadocs, static export under `/torq`).
+- `apps/docs`: the website and docs (Next.js 16, Fumadocs, a static export served at https://torq.vestapowered.in).
 - `e2e`: the end-to-end harness. `e2e/RESULTS.md` is its latest tracked result. It runs React Native devices (headless
   launches, native fatals) as well as NitroUI ones.
 - `docs/designs/torq.md`: the approved design and verification plan. It is the source of truth for behaviour.
@@ -53,7 +53,7 @@ bun scripts/rn-device-proof.ts --platform ios|android        # builds the device
 bun run e2e                                                  # end-to-end harness; no phone or Cloudflare account
 bun run e2e --target docker                                  # the same harness against `bun dist/bun.js`, no container
 docker build --tag torq-server:ci packages/torq-server       # the image, after `bun run --cwd packages/torq-server build`; needs Docker (CI's `docker` job runs it)
-bun run --cwd apps/docs dev                                  # docs site at http://localhost:3000/torq/
+bun run --cwd apps/docs dev                                  # docs site at http://localhost:3000/
 ```
 
 Bun is pinned to 1.4.5 in CI. Run the checks that match what you changed, and report which ones you ran. CI runs the
