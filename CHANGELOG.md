@@ -6,10 +6,13 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-20
+
+When each notification was opened, a second iOS certificate from `ios-setup`, and the server side of reported bytecode versions. `torq notify log` and the console's Messages page show when each message was opened, `torq credentials ios-setup --new-certificate` works for a team whose certificate lives in Xcode's cloud signing, and the server keeps the Hermes bytecode version a launched build reports. The server needs `torq deploy`, which applies migration `0025`.
+
 ### Added
 
 - Server: a launch may carry `bytecodeVersion`, the Hermes bytecode version of the build's embedded bundle. The server keeps the first one each build reports in `binaries.reported_bytecode_version` (migration `0025`), apart from the version `torq binaries register` proves, and the console's binary rows give it as `reportedBytecodeVersion`. A value out of range is dropped, never refused. Nothing sends it yet; the SDKs and the publish warning follow (docs/designs/reported-bytecode.md). The server needs `torq deploy` (#316)
-
 - CLI: `torq notify log` has an OPENED column: when the push was first tapped, or the inbox message first marked `interacted`. The message log (`GET …/messages` and `GET …/runs/<id>`) gives it as `openedAt`, null until then. The server needs `torq deploy`; no migration (#311)
 - CLI: `torq credentials ios-setup --new-certificate` makes another distribution certificate when the team has some and none is stored on this machine, as on a team whose certificate lives in Xcode's cloud signing, instead of stopping and asking for an import it cannot give. It revokes nothing; when Apple refuses another because the team is at its limit, it says so and stores nothing (#312)
 - Console: Notifications → Messages has an **Opened** column, the time of the first tap on the push or of the inbox message's first `interacted`, and a dash until then. On a phone the card adds "Opened" and the time (#315)
