@@ -5,7 +5,9 @@
     **approved by the owner on 2026-12-11**. "The owner" in this document is the project owner, VanitasCaesar1. Two
     rules were **approved by the owner on 2026-12-12**: R9's headless rule (a launch that shows no screen never fails
     an update; its errors are reported) and R19 (in a React Native app an unhandled promise rejection is reported,
-    never a failure). Implementation can start.
+    never a failure). Implemented and shipped in 0.5.0 (#145 to #160). Since then R9 counts only a scene in the
+    foreground (#240, 0.6.0), and [hardening-0.5.md](hardening-0.5.md) changes when a first run checks for updates
+    (#286) and which failures enter the failed list (#293).
 *   **Version:** r9: the re-audit's fixes to the implementation plan (PR 1's checks, the Android glue, the fatal-handler
     order); aligned with error reports and update-assets r9. Earlier revisions are listed
     in Additional Resources, "Revision history".
@@ -231,9 +233,11 @@ Each item could change what the design does. Each names its fallback and the PR 
     by the input path hermesc records (see PR 8's note): `register` compares the header's source hash and bytecode
     version. A second machine remains open.
 *   **User-script sandboxing:** whether the pod's script phase runs when the app's project turns sandboxing on.
-    Fallback: the docs tell the app to turn it off for the Pods project. Settled by PR 5b, which builds both.
+    Fallback: the docs tell the app to turn it off for the Pods project. **Answered** by the owner decision of
+    2026-12-12 (above): the sandboxed build was dropped, because React Native's own bundle phase fails under it.
 *   **`NODE_ENV` in the store build:** what React Native's and Expo's build phases set. Fallback: `register`'s bundle
-    parity check shows any difference. Settled by PR 7.
+    parity check shows any difference. **Settled** by PR 7: `torq publish` bundles with `NODE_ENV=production`
+    (`packages/torq-cli/src/bundle/rn/bundle.ts`).
 *   **Workspace packages:** whether autolinking reports a workspace native package by its real path, which the library
     then hashes by folder. Fallback: `nativeSalt`, and the docs say so (section 3). Settled by PR 4's fixtures.
 

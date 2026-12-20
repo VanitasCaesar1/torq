@@ -1,8 +1,9 @@
 # Ship: number, upload, build and sign store apps with local credentials (Design 1)
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Draft. Two owner approvals are pending: A1 (changes torq.md's Overview, Non-Goals and Risks, and
-    binary-registration.md's Non-Goals) and A2 (adds a rule to "Rules that protect users").
+*   **Status:** Implemented. Shipped in 0.6.0: #257, #258, #260, #262, #263, #265, #266, #269, #270, #271, #272 and
+    #300. A1 (torq.md's Overview, Non-Goals and Risks, and binary-registration.md's Non-Goals) and A2 (a rule in
+    "Rules that protect users") were approved by merging the design, #256, on 2026-12-18.
 *   **Version:** r2
 *   **Revision log:**
     *   r1 (2026-12-18): first draft.

@@ -1,7 +1,8 @@
 # Notifications: the plan from today to release
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Draft
+*   **Status:** In progress. React Native and the server shipped in 0.6.0; the NitroUI part waits for NitroUI's
+    release (section 1, "State on 2026-12-20").
 *   **Date:** 2026-12-18
 *   **Covers:** [`notifications.md`](notifications.md) (r7) and [`move-to-docker.md`](move-to-docker.md) (r1): the
     order of every pull request, the spikes, the gates between them, end-to-end and device testing, CI, and the
@@ -11,6 +12,24 @@
 --------------------------------------------------------------------------------
 
 ## 1. Where things stand
+
+### State on 2026-12-20 (0.6.0 released)
+
+*   **Done:** P3 and O5 (#233), PR 0 (#234), PR 1 (#236), PR 2 for React Native and P2 (#240), PR 3 (#238), PR 4
+    (#246), PR 5 (#248), PR 6 (#249), PR 7 (#250), PR 8 (#251), PR 9 for React Native (#289), PR 10 (#254, the console;
+    #290, the release for React Native apps on a Docker server). The move: O3, its design review (#252), M1
+    (#253), the spike (#279), M2 (#278) and M3 (#281).
+*   **Waiting for NitroUI's release with `OTABundleProvider`** (`nitro-ui-runtime` is 0.6.1, without it): P4 (draft
+    #237), P1 (draft #276), PR 2 for NitroUI (draft #274) and PR 9 for NitroUI (draft #277). The server sends no
+    silent push to a NitroUI iOS install below 0.7.0 (#305), so PR 2's NitroUI part must ship in nitro-ui-torq 0.7.0 or
+    later.
+*   **Not run:** the server spike (APNs and FCM rates, the stream cap, launch p95 during a send; `notifications.md`
+    still has no measured numbers) and the device matrix (section 7). #240 recorded one simulator run with a real APNs
+    sandbox push. No phone has run notifications yet.
+*   **Open:** O6 in part (#240 used a sandbox-only APNs key; there is no test Firebase project). The move shipped,
+    but the four owner approvals `move-to-docker.md` asks for were never recorded.
+
+The rest of this section is the state on 2026-12-18, when the plan was written.
 
 *   `notifications.md` passed four Goldfish review rounds (stages 5–9, twice for stage 9) and was then corrected
     against current provider, library and SDK sources (r5), then fact-checked claim by claim against primary sources

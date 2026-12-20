@@ -1,7 +1,8 @@
 # A/B releases and release comparison
 
 *   **Author:** VanitasCaesar1
-*   **Status:** Draft. Fresh-context review Stages 5 to 9 applied; awaiting the owner's review.
+*   **Status:** Implemented. Shipped in 0.4.1: #113 (protocol), #114 (server), #115 (`insights --compare`), #116
+    (compare screen), #117 (CLI), #118 (console), #119 (docs) and #120 (end to end). The design is #112.
 *   **Version:** r6 (rollback ends an experiment through End; every way to go live is guarded; shared count builders)
 *   **Date:** 2026-12-09
 *   **Release:** 0.4.1 (see Open Questions). It builds on 0.4.0 ([labels-check-reports.md](labels-check-reports.md)):
