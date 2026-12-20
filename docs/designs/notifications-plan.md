@@ -13,6 +13,16 @@
 
 ## 1. Where things stand
 
+### State on 2026-12-21
+
+*   NitroUI 0.7.0 is published with `OTABundleProvider`, so P4 (#237), P1 (#276) and PR 9 for NitroUI (#277) no
+    longer wait for NitroUI.
+*   **PR 2 for NitroUI (#274) is on hold** (owner, 2026-12-21). Under it every NitroUI iOS load begins uncounted, so a
+    native crash, abort or watchdog kill before the first scene is active would never roll an update back. That is
+    wider than approval 4 names, and the owner chose to keep counting every NitroUI iOS load. #274 stays a draft,
+    PR 9 for NitroUI ships without it, and the server's silent-push floor for NitroUI iOS moves to 0.8.0, so the
+    nitro-ui-torq 0.7.0 release gets no silent pushes.
+
 ### State on 2026-12-20 (0.6.0 released)
 
 *   **Done:** P3 and O5 (#233), PR 0 (#234), PR 1 (#236), PR 2 for React Native and P2 (#240), PR 3 (#238), PR 4
