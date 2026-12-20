@@ -31,7 +31,10 @@ describe('sealing', () => {
     expect(await secrets.open('shop:fcm', a)).toBeNull()
     expect(await (await createSecrets(keyBytes())).open('shop:apns', a)).toBeNull()
     expect(await secrets.open('shop:apns', { ...a, iv: b.iv })).toBeNull()
-    expect(await secrets.open('shop:apns', { ...a, ciphertext: `${a.ciphertext.slice(0, -2)}AA` })).toBeNull()
+    // Change the first character: all six of its bits are data, so the bytes always change. (Swapping in a fixed
+    // ending left them unchanged whenever the ciphertext already ended that way.)
+    const tampered = `${a.ciphertext.startsWith('A') ? 'B' : 'A'}${a.ciphertext.slice(1)}`
+    expect(await secrets.open('shop:apns', { ...a, ciphertext: tampered })).toBeNull()
     expect(await secrets.open('shop:apns', { ciphertext: '!!', iv: '!!' })).toBeNull()
   })
 
