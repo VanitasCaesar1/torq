@@ -1,7 +1,9 @@
 # Hardening after the fifth audit
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Approved
+*   **Status:** Implemented. Shipped in 0.6.0: #286, #287, #288, #292 and #293, with follow-ups #299 and #301. One
+    known gap: React Native notifications, which shipped after this design, start inside the health window (see
+    Goal 1a). #323 holds their automatic registrations until the window ends.
 *   **Date:** 2026-12-19
 
 --------------------------------------------------------------------------------
