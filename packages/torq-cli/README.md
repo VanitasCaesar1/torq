@@ -7,16 +7,14 @@ them to TestFlight and Google Play, sends push notifications to React Native app
 Cloudflare server to Docker.
 
 ```sh
-bun add nitro-ui-torq
-bun add -d torq-cli
-bunx torq init
+bunx torq-cli init
 bunx torq deploy
 bunx torq publish
 ```
 
-Needs Bun 1.4 or later and a NitroUI 0.3.x, React Native 0.88 or 0.89, or Expo SDK 58 or 59 app. A React Native or
-Expo app installs `react-native-torq` instead of `nitro-ui-torq`
-([React Native and Expo](https://torq.vestapowered.in/docs/react-native)). See the repository README and docs for the
-full setup.
+Needs Bun 1.4 or later and a NitroUI 0.3.x, React Native 0.88 or 0.89, or Expo SDK 58 or 59 app. `torq init` installs
+the Torq packages for the framework it finds: `nitro-ui-torq`, or `react-native-torq` and `react-native-nitro-modules`
+(see [React Native and Expo](https://torq.vestapowered.in/docs/react-native)), and `torq-cli` as a dev dependency. See
+the repository README and docs for the full setup.
 
 MIT license.

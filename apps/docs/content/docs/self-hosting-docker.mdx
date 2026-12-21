@@ -13,13 +13,13 @@ You need:
 ## Set it up
 
 ```sh
-bunx torq init --target docker --server-url https://torq.example.com
+bunx torq-cli init --target docker --server-url https://torq.example.com
 bunx torq deploy
 ssh user@host 'mkdir -p torq' && scp .torq/docker/compose.yaml .torq/docker/Caddyfile .torq/docker/.env user@host:torq/
 ssh user@host 'cd torq && docker compose up -d'
 ```
 
-1. `torq init --target docker --server-url <url>` writes `"target": "docker"` and the `server` address to `torq.json`, and the signing keys as usual. The address must be `https://`, a host name with no port and no path.
+1. `torq-cli init --target docker --server-url <url>` installs the Torq packages (see [`torq init`](/docs/cli-reference#torq-init)), writes `"target": "docker"` and the `server` address to `torq.json`, and the signing keys as usual. The address must be `https://`, a host name with no port and no path.
 2. `torq deploy` writes `.torq/docker/` and deploys nothing. It prints the same `Info.plist` and `AndroidManifest.xml` blocks as a Cloudflare deploy, and a reminder to run `torq console claim` once the server is up if no one owns the console yet.
 3. Copy the folder's three files to the host with the commands above, which work the first time and every time after. They hold the admin token and the server key, so use a channel you trust. Earlier versions printed `scp -r .torq/docker user@host:torq`; once `torq/` exists on the host, that copies the folder into `torq/docker/` and the server keeps its old `.env`, so a rotated token or key never arrives. If you used it, check for `torq/docker/` on the host, remove it, and copy again with the new commands.
 4. `docker compose up -d` pulls the images and starts both containers. Caddy asks Let's Encrypt for a certificate for your domain the first time it runs, so DNS must already point at the host.

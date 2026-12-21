@@ -35,8 +35,7 @@ proves each update healthy within 5 seconds, and puts any device whose update fa
 on its own. Then it tells you how many devices downloaded it, ran it, or went back, and why.
 
 ```sh
-bun add nitro-ui-torq && bun add -d torq-cli
-bunx torq init      # signing keys and config
+bunx torq-cli init  # installs the packages, writes the signing keys and config
 bunx torq deploy    # your server, on your Cloudflare account
 bunx torq publish --rollout 10
 ```
@@ -98,15 +97,14 @@ You need a NitroUI 0.3.x app (its iOS build needs Xcode 27), a Cloudflare accoun
 (macOS on Apple Silicon or Linux x64), and `bunx wrangler@4.170.0 login` done. To run the server on your own host
 instead, see [Self-hosting on Docker](https://torq.vestapowered.in/docs/self-hosting-docker/).
 
-1. `bun add nitro-ui-torq` and `bun add -d torq-cli`.
-2. `bunx torq init` writes `torq.json`, a primary and a backup signing key in `.torq/` (ignored by git), and the
-   framework pin.
-3. `bunx torq deploy` creates the database, bucket and two Workers (device and console) and the server's signing key,
+1. `bunx torq-cli init` installs `nitro-ui-torq` and `torq-cli`, writes `torq.json`, a primary and a backup signing key
+   in `.torq/` (ignored by git), and the framework pin.
+2. `bunx torq deploy` creates the database, bucket and two Workers (device and console) and the server's signing key,
    then prints a config block for `Info.plist` and one for `AndroidManifest.xml`. `bunx torq console claim` makes you
    the console's owner.
-4. Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change `MainActivity` to extend
+3. Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change `MainActivity` to extend
    `TorqActivity`, and wrap the root component in `<TorqProvider>`.
-5. Ship a store build and launch it once, so the server knows its framework id.
+4. Ship a store build and launch it once, so the server knows its framework id.
 
 To ship a fix, run `bunx torq publish`. Use `--rollout 10` for a staged rollout, `torq insights` for per-release counts
 and failure rates, and `torq rollback` to go back. The [docs](https://torq.vestapowered.in/docs/) cover each

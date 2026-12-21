@@ -31,7 +31,7 @@ async function certifiedApp(fetchOptions: CloudFetchOptions = {}) {
   const root = await makeApp({ name: 'AppX' })
   const { ctx } = makeContext(root, { TORQ_ADMIN_TOKEN: 'admin-token-for-tests' })
   ctx.fetch = cloudFetch(cloud, fetchOptions)
-  await runInit(ctx, { noPin: true })
+  await runInit(ctx, { noInstall: true, noPin: true })
   await writeTorqConfig(root, { ...(await readTorqConfig(root)), server: SERVER, console: SERVER })
   await mkdir(join(root, '.torq/server'), { recursive: true })
   await Bun.write(join(root, '.torq/server/wrangler.jsonc'), '{}')

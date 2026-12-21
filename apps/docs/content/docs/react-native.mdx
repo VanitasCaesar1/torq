@@ -9,11 +9,13 @@ Publish from the place and with the environment that make the store build, so th
 
 ## Expo setup
 
-Add the package and its plugin. The plugin runs in `npx expo prebuild`, on Expo SDK 58 and 59:
+Run this in the app folder. It installs `react-native-torq` and `react-native-nitro-modules` with `npx expo install`, adds `torq-cli` as a dev dependency, and writes `torq.json` and the signing keys:
 
 ```bash
-npx expo install react-native-torq react-native-nitro-modules
+bunx torq-cli init
 ```
+
+`npx expo install` adds `react-native-torq` to the `plugins` of a static `app.json`; check that it is there, or add it yourself in `app.config.js`. The plugin runs in `npx expo prebuild`, on Expo SDK 58 and 59:
 
 ```json
 { "expo": { "plugins": ["react-native-torq"] } }
@@ -161,6 +163,16 @@ Some native inputs no file in the checkout shows: a Gradle dependency resolved f
 ## Commit Podfile.lock
 
 `Podfile.lock` counts toward the iOS fingerprint, apart from its CocoaPods version line. When a bare app has `ios/Podfile` and no tracked `ios/Podfile.lock`, pods resolve on the builder as they like and a different pod version goes unseen. Commit it.
+
+## Bare React Native setup
+
+Run this in the app folder. It installs `react-native-torq` and `react-native-nitro-modules` with the app's package manager, adds `torq-cli` as a dev dependency, and writes `torq.json` and the signing keys:
+
+```bash
+bunx torq-cli init
+```
+
+Then run `pod install` in `ios/`, and make the Swift, Kotlin, Gradle and build-phase edits it prints.
 
 ## Android setup (bare apps)
 

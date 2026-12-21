@@ -387,17 +387,8 @@
   font-weight: 500;
   line-height: 1.45;
 }
-/* Under the install command, which is NitroUI's: where React Native and Expo apps start. On a phone it sits over the
-   hero's car and the closing dither, so it takes the page colour behind it, as the "Read the docs" button does. */
-.frameworkNote {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 14px;
-}
 @media (max-width: 767px) {
-  /* 600px: the four-line headline and the React Native line under the install command, with room below. */
+  /* 600px: the four-line headline and the install command, with room below. */
   .hero .col {
     height: 600px;
   }

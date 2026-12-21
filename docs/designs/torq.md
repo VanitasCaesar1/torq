@@ -1903,8 +1903,25 @@ statement the app signed, 0 before the first (protocol v2; see
 [protocol-v2.md](protocol-v2.md), "CLI"). Both are committed with the app, and
 an app set up before 0.2 has neither.
 
-*   `torq init [--no-pin] [--target cloudflare|docker --server-url <url>]`: runs
-    without prompts. Writes `torq.json` (`appId` from
+*   `torq init [--no-pin] [--no-install] [--target cloudflare|docker --server-url <url>]`: runs
+    without prompts. After every refusal and before Torq writes `torq.json` or the keys, it installs what
+    the app lacks (`nitro-ui-torq`, or `react-native-torq` and
+    `react-native-nitro-modules`, and `torq-cli` as a dev dependency) with the package manager of the `packageManager` field,
+    else the nearest lockfile, else Bun (an Expo app's SDK goes through
+    `npx expo install` with the same manager's flag). The lockfiles it reads are
+    `bun.lock`, `bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`,
+    `npm-shrinkwrap.json` and `package-lock.json`, in the app folder or above it.
+    At a Yarn Classic workspace root (a `workspaces` field, `packageManager`
+    `yarn@1.x` or no Berry marker: no `.yarnrc.yml`, and a `yarn.lock` without `__metadata:`) the add gets `-W`, and at a pnpm workspace
+    root (`pnpm-workspace.yaml`) `-w`; Yarn Berry and child workspaces get
+    neither. `react-native-nitro-modules` takes `react-native-torq`'s peer range
+    (read at build time), while the SDKs and `torq-cli` take `^<CLI version>`.
+    The package manager is a child process started without Torq's secrets. A
+    failure throws a CliError that names the command, and Torq writes no
+    torq.json or keys (the package manager may already have changed
+    package.json and the lockfile). Torq checks again after the install that
+    torq.json and the keys still do not exist, and creates them without
+    overwriting. `--no-install` prints the commands instead. Then writes `torq.json` (`appId` from
     `app.json` `name` in lowercase, `channel: "production"`, `server: null`,
     `workerName: "torq"`, `signedAnswers: true`, `minStatementSeq: 0`).
     Generates two P-256 key pairs: the primary into

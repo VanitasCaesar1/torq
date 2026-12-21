@@ -47,7 +47,7 @@ async function app(
   const root = await makeApp({ name })
   const { ctx, lines } = makeContext(root, { TORQ_ADMIN_TOKEN: ADMIN })
   ctx.fetch = cloudFetch(cloud)
-  await runInit(ctx, { noPin: true })
+  await runInit(ctx, { noInstall: true, noPin: true })
   const config = await readTorqConfig(root)
   await writeTorqConfig(root, {
     ...config,
@@ -307,7 +307,7 @@ test('rotate-server needs a deployed server and the admin token', async () => {
   const x = await app(cloud, 'AppX')
   const undeployed = await makeApp({ name: 'Local' })
   const local = makeContext(undeployed, { TORQ_ADMIN_TOKEN: ADMIN })
-  await runInit(local.ctx, { noPin: true })
+  await runInit(local.ctx, { noInstall: true, noPin: true })
   await expect(
     runKeys(local.ctx, parseCommand(['keys', 'rotate-server']) as ParsedCommand, { wrangler: secretWrangler(cloud) }),
   ).rejects.toThrow(/no server yet\. Run `torq deploy`/)

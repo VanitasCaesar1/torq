@@ -3436,7 +3436,7 @@ async function moveRefusal(base: string): Promise<void> {
     const root = join(base, 'workers-dev')
     await mkdir(root, { recursive: true })
     await writeFile(join(root, 'app.json'), JSON.stringify({ name: 'move-dev' }))
-    await must(['bun', CLI_BIN, 'init', '--no-pin'], { cwd: root })
+    await must(['bun', CLI_BIN, 'init', '--no-pin', '--no-install'], { cwd: root })
     const path = join(root, 'torq.json')
     const config = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
     await writeFile(path, JSON.stringify({ ...config, server: 'https://torq.acme-co.workers.dev' }))
@@ -3585,7 +3585,7 @@ async function movePath(
     const root = join(base, dir)
     await mkdir(root, { recursive: true })
     await writeFile(join(root, 'app.json'), JSON.stringify({ name }))
-    await must(['bun', CLI_BIN, 'init', '--no-pin'], { cwd: root })
+    await must(['bun', CLI_BIN, 'init', '--no-pin', '--no-install'], { cwd: root })
     const path = join(root, 'torq.json')
     const config = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
     await writeFile(
@@ -4441,7 +4441,7 @@ async function main(): Promise<void> {
   if (only === 'stability') {
     if (source.kind === 'none') throw new Error(source.reason)
     // No server: torq.json keeps `server: null`, so `torq doctor` builds without asking one.
-    await must(['bun', CLI_BIN, 'init'], { cwd: source.root })
+    await must(['bun', CLI_BIN, 'init', '--no-install'], { cwd: source.root })
     await writeResults(await measureFrameworkStability(source.root, source.how), source.how)
     return
   }
