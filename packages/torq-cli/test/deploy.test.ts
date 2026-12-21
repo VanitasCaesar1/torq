@@ -38,7 +38,7 @@ async function setup(options: { migrations?: string[]; health?: Health } = {}) {
       return answer(input, init)
     }) as typeof fetch,
   }
-  await runInit(ctx)
+  await runInit(ctx, { noInstall: true })
   const assets = join(root, 'fake-server')
   await mkdir(join(assets, 'migrations'), { recursive: true })
   await mkdir(join(assets, 'assets'), { recursive: true })

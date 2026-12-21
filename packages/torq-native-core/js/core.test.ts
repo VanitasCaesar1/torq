@@ -224,6 +224,56 @@ describe('createTorqCore', () => {
     })
   })
 
+  test('notifications start waits for the health window of an update on its first run', async () => {
+    const callbacks: Array<() => void> = []
+    const gate = {
+      onCommit: () => {},
+      onError: () => false,
+      reloadNotStarted: () => {},
+      whenWindowEnds: (callback: () => void) => callbacks.push(callback),
+    }
+    const urls: string[] = []
+    const state = makeState({
+      pushOptIn: true,
+      current: { id: 'u1', frameworkId: FRAMEWORK_ID, confirmed: false, attempts: 0 },
+    })
+    const base = fakeRuntime({
+      launchOptions: () => ({
+        fetch: (async (url: string) => {
+          urls.push(url)
+          return { ok: true, status: 200, text: async () => '{}' }
+        }) as any,
+        hasHybridClass: () => true,
+        hasImage: () => true,
+      }),
+    })
+    const native = {
+      ...fakeNative(state),
+      notificationPermission: () => 'granted',
+      requestNotificationPermission: async () => 'granted',
+      registerForPush: async () => '',
+      setInstallSecret: () => {},
+      resetInstallId: () => 'j',
+      addOnPushReceivedListener: () => () => {},
+      addOnPushTokenListener: () => () => {},
+      addOnPushOpenedListener: () => () => {},
+    }
+    g.__torqUpdateId = 'u1'
+    const core = createTorqCore({
+      ...base.runtime,
+      native: native as any,
+      notifications: () => ({ native: native as any, sdkVersion: '1.0.0', framework: 'nitro-ui', openUrl: () => {} }),
+    })
+    core.updateStore().setStarted(gate as any)
+    core.notifications().start()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(urls.filter((url) => url.includes('/v1/notify/installs'))).toHaveLength(0)
+    callbacks.splice(0).forEach((callback) => callback())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(urls.filter((url) => url.includes('/v1/notify/installs'))).toHaveLength(1)
+    core.notifications().dispose()
+  })
+
   test('useTorq reads the core store, and reports an idle app outside Release', () => {
     const release = createTorqCore(fakeRuntime().runtime)
     const idle = createTorqCore(fakeRuntime({ isRelease: () => false }).runtime)

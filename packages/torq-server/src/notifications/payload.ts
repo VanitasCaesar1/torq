@@ -6,10 +6,11 @@
 /**
  * The first `nitro-ui-torq` release whose iOS code counts only a launch that shows a screen (PR 2's NitroUI half). A
  * silent push to an older NitroUI iOS install could launch the app in the background and fail a healthy update.
- * nitro-ui-torq 0.5.0, 0.5.1 and 0.6.0 shipped without that change, so this is 0.7.0: the release that carries PR 2's
- * NitroUI part must be at least this version, or this constant moves with it (RELEASING.md).
+ * nitro-ui-torq 0.5.0 to 0.6.1 shipped without that change, and the owner put it on hold on 2026-12-21 (#274 stays a
+ * draft), so 0.7.0 ships without it too and this is 0.8.0: the release that carries PR 2's NitroUI part must be at
+ * least this version, or this constant moves with it (RELEASING.md).
  */
-export const MIN_SILENT_NITRO_IOS = '0.7.0'
+export const MIN_SILENT_NITRO_IOS = '0.8.0'
 
 /** APNs and FCM both refuse a payload over 4 KB. */
 export const MAX_PAYLOAD_BYTES = 4096

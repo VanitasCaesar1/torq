@@ -103,7 +103,7 @@ bun run e2e
 ```
 
 The harness also plays React Native phones: the same Swift and Kotlin stores built for the `react-native` framework,
-with launches that show no screen and updates that kill the process (`e2e/README.md`). The `e2e` job in CI runs the same command. Run `bun e2e/run.ts --update-results` only when you mean to update the tracked `e2e/RESULTS.md`.
+with launches that show no screen and updates that kill the process (`e2e/README.md`). The `e2e` job in CI runs the same command, then `bun run e2e --only=move` for `torq move`. Run `bun e2e/run.ts --update-results` (and with `--target docker` for the Docker section) only when you mean to update the tracked `e2e/RESULTS.md`.
 
 The server's tests (`packages/torq-server/test`) run on two targets, the Workers runtime and Bun, through
 `test/target.ts`. Import `env`, `call`, `consoleCall` and `runScheduled` from it and never from `cloudflare:*`. A test
@@ -145,12 +145,17 @@ bun run --cwd apps/docs dev      # http://localhost:3000/
 bun run --cwd apps/docs build    # the static export, as https://torq.vestapowered.in serves it
 ```
 
-Pages are MDX in `apps/docs/content/docs`. The site is served at the root of https://torq.vestapowered.in by an
-assets-only Worker (`apps/docs/wrangler.jsonc`). Link to files in `public/` through `withBase()`, so a build under a
-path (`DOCS_BASE_PATH`) still works. The `docs` workflow builds the site on every pull request that changes
-`apps/docs`, so a page that breaks the build fails the pull request, and deploys it on every such push to `main`. It
-needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets, for the Cloudflare account that holds the
-`vestapowered.in` zone. GitHub Pages, the old home, only redirects each old address to the new domain.
+Pages are MDX in `apps/docs/content/docs`. The site reads some facts from the repo when it is built: the published
+packages (`apps/docs/lib/support.ts`), the latest release (`CHANGELOG.md`) and the end-to-end count (`e2e/RESULTS.md`),
+so change the source, not the page. The supported React Native, Expo and NitroUI versions are read from the peer ranges
+and `NITRO_UI_SUPPORTED_RANGE`, but the pages that name them are hand-written. When a range changes,
+`apps/docs/lib/docs-facts.test.ts` fails on every README and MDX line that still says the old versions, a count or a
+package that disagrees with the repo, and names the file and line to update. The site is served at the root of
+https://torq.vestapowered.in by an assets-only Worker (`apps/docs/wrangler.jsonc`). Link to files in `public/` through
+`withBase()`, so a build under a path (`DOCS_BASE_PATH`) still works. The `docs` workflow builds the site on every pull
+request that changes `apps/docs`, so a page that breaks the build fails the pull request, and deploys it on every such
+push to `main`. It needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets, for the Cloudflare account that
+holds the `vestapowered.in` zone. GitHub Pages, the old home, only redirects each old address to the new domain.
 
 Next's dev server rewrites `apps/docs/next-env.d.ts`. Don't commit that change.
 

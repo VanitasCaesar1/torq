@@ -178,13 +178,14 @@ changes, so the owner can approve each one.
     submit native binaries", and its Non-Goals list "Native builds, store submission, or signing-credential
     management". binary-registration.md's Non-Goals say "Torq reads artifacts; it does not make them". This design
     reverses those lines for builds, signing and uploads to testers, with credentials kept on the building machine.
-    What stays out is any credential on the Torq server (Design 2) and production releases (Design 3). **Pending.**
+    What stays out is any credential on the Torq server (Design 2) and production releases (Design 3). **Approved**
+    (#256, 2026-12-18).
 *   **A2. A new rule that protects users: store credentials stay on the building machine.** Added to torq.md's Risks &
     Mitigations and to AGENTS.md "Rules that protect users": "No Torq command sends a store credential to the Torq
     server, prints it, logs it or puts it in `--json` output, and child processes Torq starts run without Torq's own
     secrets in their environment. The one exception is `torq credentials export --ci`, which a person runs to make a
     CI secret: it writes the value only to a pipe or file, never to a terminal." Design 2 would have to amend this
-    rule with its own approval. **Pending.**
+    rule with its own approval. **Approved** (#256, 2026-12-18).
 
 ## Critical User Journeys (CUJs)
 

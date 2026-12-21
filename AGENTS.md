@@ -5,9 +5,9 @@ the same ground, shorter.
 
 ## What Torq is
 
-Over-the-air JavaScript updates for NitroUI apps, self-hosted on the developer's own Cloudflare account. The CLI signs
-and publishes bundles to a Worker; the native module on the device verifies them, runs them, and falls back to the
-last good bundle when an update fails in its first 5 seconds.
+Over-the-air JavaScript updates for NitroUI and React Native apps, self-hosted on the developer's own Cloudflare
+account. The CLI signs and publishes bundles to a Worker; the native module on the device verifies them, runs them, and
+falls back to the last good bundle when an update fails in its first 5 seconds.
 
 ## Map
 

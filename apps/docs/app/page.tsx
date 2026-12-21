@@ -5,7 +5,7 @@ import { SiteShell } from '@/components/site/site-shell'
 import { HomeStructuredData } from '@/components/site/structured-data'
 import { siteDescription, siteName, socialMetadata } from '@/lib/site'
 
-const title = `${siteName}: over-the-air updates for NitroUI`
+const title = `${siteName}: over-the-air updates for NitroUI and React Native`
 
 export const metadata: Metadata = {
   title: { absolute: title },

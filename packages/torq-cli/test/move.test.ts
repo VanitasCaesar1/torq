@@ -209,7 +209,7 @@ async function setup(options: SetupOptions = {}): Promise<Fixture> {
   const root = await makeApp({ name: 'MyApp' })
   const cloud = newCloud()
   const base = makeContext(root)
-  await runInit(base.ctx)
+  await runInit(base.ctx, { noInstall: true })
   const config = await readTorqConfig(root)
   const appId = config.appId
   const server = options.server ?? SERVER

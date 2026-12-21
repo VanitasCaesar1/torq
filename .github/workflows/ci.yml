@@ -60,6 +60,8 @@ jobs:
           cache: gradle
       - run: bun install --frozen-lockfile
       - run: bun run e2e
+      # `torq move`: its own Workers and Docker servers, so it takes no `--target`. About a minute.
+      - run: bun run e2e --only=move
   changes:
     # Decides whether the console jobs run. A pull request is compared with its base through the API; a push to main
     # with the commit before it. The list is what the console's tests read: the dashboard, the console Worker the
@@ -243,10 +245,11 @@ jobs:
       - run: bun run e2e --target docker
   docker:
     # Builds the server image, then runs the folder `torq init --target docker` and `torq deploy` write, the way an
-    # operator would: `docker compose up -d`. Two things differ from a real host, both in a CI override: the image is
-    # built from this checkout instead of pulled (`build:` instead of the published tag), and Caddy serves `localhost`
-    # with its own certificate authority (`tls internal`) instead of asking Let's Encrypt. The job then trusts that
-    # authority and requests /v1/health over HTTPS.
+    # operator would: `docker compose up -d`. Three things differ from a real host, all in a CI override: the image is
+    # built from this checkout instead of pulled (`build:` instead of the published tag), Caddy serves `localhost`
+    # with its own certificate authority (`tls internal`) instead of asking Let's Encrypt, and Caddy's HTTPS port is
+    # published on a free port of 127.0.0.1 instead of 80 and 443, which the runner sometimes has in use. The job then
+    # trusts that authority and requests /v1/health over HTTPS on that port.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -272,6 +275,9 @@ jobs:
           torq init --no-pin --target docker --server-url https://localhost
           torq deploy
           cd .torq/docker
+          # A port nothing on the runner listens on. Later steps read it from the environment.
+          port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+          echo "TORQ_CI_HTTPS_PORT=$port" >> "$GITHUB_ENV"
           cat > ci.Caddyfile <<'CADDY'
           localhost {
             tls internal
@@ -288,6 +294,7 @@ jobs:
               image: torq-server:ci
             caddy:
               volumes: [./ci.Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
+              ports: !override ["127.0.0.1:$port:443"]
           COMPOSE
       - name: Compose accepts the generated folder
         working-directory: ${{ runner.temp }}/app/.torq/docker
@@ -309,12 +316,12 @@ jobs:
           done
           test -s "$RUNNER_TEMP/caddy-root.crt"
           curl="curl --silent --show-error --fail --cacert $RUNNER_TEMP/caddy-root.crt --retry 10 --retry-delay 2 --retry-all-errors"
-          $curl --dump-header "$RUNNER_TEMP/health.headers" https://localhost/v1/health | tee "$RUNNER_TEMP/health.json"
+          $curl --dump-header "$RUNNER_TEMP/health.headers" "https://localhost:$TORQ_CI_HTTPS_PORT/v1/health" | tee "$RUNNER_TEMP/health.json"
           grep -q '"ok":true' "$RUNNER_TEMP/health.json"
           grep -qi '^strict-transport-security: max-age=31536000' "$RUNNER_TEMP/health.headers"
           # The admin token reached the container from `.env`: no token is refused, the token is not.
           token="$(sed -n 's/^TORQ_ADMIN_TOKEN=//p' .env)"
-          url='https://localhost/v1/admin/releases?appId=ci&platform=ios&channel=production'
+          url="https://localhost:$TORQ_CI_HTTPS_PORT/v1/admin/releases?appId=ci&platform=ios&channel=production"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$RUNNER_TEMP/caddy-root.crt" "$url")" = 401
           $curl --header "Authorization: Bearer $token" "$url" | grep -q '"releases"'
       - name: Logs

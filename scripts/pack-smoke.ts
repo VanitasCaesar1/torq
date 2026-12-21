@@ -338,7 +338,7 @@ export const Wrapped = TorqProvider;
   server = await startServer()
   const torq = join(APP, 'node_modules/.bin/torq')
   const env = { TORQ_ADMIN_TOKEN: server.token }
-  await sh('torq init', [torq, 'init'], { cwd: APP, env })
+  await sh('torq init', [torq, 'init', '--no-install'], { cwd: APP, env })
   const config = JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as Record<string, unknown>
   // The publish gate of `--assets` needs `console`: files go to the console Worker's routes.
   const withServer = { ...config, server: server.url, ...(ASSETS ? { console: server.consoleUrl } : {}) }
@@ -377,7 +377,7 @@ export const Wrapped = TorqProvider;
   await writeFile(join(dockerApp, 'app.json'), JSON.stringify({ name: 'DockerApp' }))
   await sh(
     'torq init --target docker',
-    [torq, 'init', '--no-pin', '--target', 'docker', '--server-url', 'https://torq.example.com'],
+    [torq, 'init', '--no-pin', '--no-install', '--target', 'docker', '--server-url', 'https://torq.example.com'],
     { cwd: dockerApp },
   )
   await sh('torq deploy (docker)', [torq, 'deploy'], { cwd: dockerApp })
@@ -521,7 +521,7 @@ async function reactNativeApp(
 ): Promise<void> {
   const torq = join(APP, 'node_modules/.bin/torq')
   const env = { TORQ_ADMIN_TOKEN: local.token }
-  await sh('torq init', [torq, 'init'], { cwd: APP, env })
+  await sh('torq init', [torq, 'init', '--no-install'], { cwd: APP, env })
   const read = async () => JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as Record<string, unknown>
   const initial = await read()
   assert(initial.framework === 'react-native', 'torq init wrote framework react-native')

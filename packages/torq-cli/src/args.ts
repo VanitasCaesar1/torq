@@ -31,15 +31,22 @@ const channel: OptionSpec = { type: 'string' }
 
 export const COMMANDS = {
   init: {
-    usage: 'torq init [--no-pin] [--target cloudflare|docker --server-url <url>]',
-    summary: 'Write torq.json and a signing key, and pin the framework',
+    usage: 'torq init [--no-pin] [--no-install] [--target cloudflare|docker --server-url <url>]',
+    summary: 'Install the Torq packages, write torq.json and a signing key, and pin the framework',
     notes: [
+      "It installs what the app lacks: nitro-ui-torq (NitroUI) or react-native-torq and react-native-nitro-modules (React Native; Expo through `npx expo install`), and torq-cli as a dev dependency, with the app's package manager (the packageManager field, else the lockfile, else Bun). It runs before Torq writes torq.json or the keys, so a failed install writes neither (the package manager may already have changed package.json and the lockfile), and a rerun skips the packages already added. At a Yarn Classic or pnpm workspace root it adds `-W` or `-w`.",
       'In a React Native project it writes `framework: "react-native"` and pins nothing: React Native uses a fingerprint (see `torq doctor`). For an Expo app it also writes `publicKeys` into torq.json, which a prebuild on a build machine reads; for a bare app it prints the edits to make. It refuses a project that uses another update system, a React Native version other than 0.88 and 0.89, and an app with the new architecture off.',
       '--no-pin               do not write the framework pin (NitroUI only)',
+      '--no-install           install nothing; print the commands to run instead',
       '--target <t>           where the server runs: cloudflare (the default) or docker',
       '--server-url <url>     for --target docker: the address the server will have, such as https://torq.example.com',
     ],
-    options: { 'no-pin': { type: 'boolean' }, target: { type: 'string' }, 'server-url': { type: 'string' } },
+    options: {
+      'no-pin': { type: 'boolean' },
+      'no-install': { type: 'boolean' },
+      target: { type: 'string' },
+      'server-url': { type: 'string' },
+    },
     positionals: 0,
   },
   pin: {
