@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 import { mkdir, mkdtemp, realpath, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
+import { sha256Hex } from 'torq-protocol'
 import { buildBundle, buildCwd } from '../src/bundle/build'
 import { findPackageDir, isSupportedNitroUIVersion, resolveNitroUI } from '../src/bundle/resolve'
 import type { IndexMap } from '../src/bundle/maps'
@@ -276,4 +278,49 @@ test('buildBundle composes the map and asks hermesc for its own only when the sp
   expect(off.mapError).toBeUndefined()
   // Asked for a map, a failed split, and no map at all.
   expect(asked).toEqual([true, false, false])
+})
+
+test('the code hash ignores the release id and the prelude, and the map counts the prelude lines', async () => {
+  const app = { name: 'A', entry: 'src/index.tsx', reactCompiler: true, iosProject: 'ios/NitroUI.xcodeproj' }
+  const nitro = { cliDir: '', bundlerDir: '/b', hermesDir: '/h', cliVersion: '0.3.0' }
+  const appMap: IndexMap = {
+    version: 3,
+    sections: [
+      { offset: { line: 0, column: 0 }, map: { version: 3, sources: ['src/index.tsx'], names: [], mappings: 'AAAA' } },
+    ],
+  }
+  let compiled = ''
+  const build = async (extra: { releaseId?: string; prelude?: string; banner?: boolean; code?: string } = {}) => {
+    const { code = sampleAppCode(), ...overrides } = extra
+    return buildBundle(
+      { root: '/app', app, platform: 'android', nitro, releaseId: 'id-1', sourceMap: true, ...overrides },
+      {
+        split: async () => ({ app: code, fonts: [], appMap }),
+        compile: async (_nitro, text) => {
+          compiled = text
+          // Bytecode offset 0 comes from the fourth line of the compiled code.
+          const map = { version: 3, sources: ['main.js'], names: [], mappings: 'AAGA' }
+          return { bytecode: new Uint8Array([1]), map: JSON.stringify(map) }
+        },
+      },
+    )
+  }
+
+  const plain = await build()
+  expect(plain.codeSha256).toBe(await sha256Hex(sampleAppCode()))
+  expect((await build({ releaseId: 'id-2' })).codeSha256).toBe(plain.codeSha256)
+  expect((await build({ code: sampleAppCode('1') })).codeSha256).not.toBe(plain.codeSha256)
+
+  // No newline at the end: one is added, so the app's code still starts its own line.
+  const built = await build({ prelude: 'first();\nsecond();' })
+  expect(built.codeSha256).toBe(plain.codeSha256)
+  expect(compiled).toBe(`globalThis.__torqUpdateId="id-1";\nfirst();\nsecond();\n${sampleAppCode()}`)
+  const map = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(built.sourceMap as Uint8Array<ArrayBuffer>)))
+  expect(originalPositionFor(new TraceMap(map), { line: 1, column: 0 })).toMatchObject({
+    source: 'src/index.tsx',
+    line: 1,
+  })
+
+  await build({ prelude: 'first();\n', banner: false })
+  expect(compiled).toBe(`first();\n${sampleAppCode()}`)
 })

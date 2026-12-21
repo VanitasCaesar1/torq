@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Internal
+
+- CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command (docs/designs/simulators.md)
+
 ## 0.6.2 - 2026-12-21
 
 One command to start, bytecode warnings when publishing, and safer notification registrations on an update's first run. `bunx torq-cli init` now installs the Torq packages itself, so it is the whole first step for NitroUI, React Native and Expo apps. `torq publish`, `publish --check` and `torq doctor` warn when devices reported another Hermes bytecode version. react-native-torq's own notification registrations wait for the 5-second health window to end. No new migration since 0.6.1: `torq deploy` brings the console's Binaries change and the raised silent-push threshold for NitroUI iOS, but nothing breaks without it.

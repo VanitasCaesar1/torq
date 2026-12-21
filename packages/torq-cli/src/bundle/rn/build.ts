@@ -6,6 +6,7 @@ import { hermesVersion, sha256Hex, type Platform } from 'torq-protocol'
 import { fingerprint, type Source } from 'torq-rn-fingerprint'
 import type { BundleSettings, TorqConfig } from '../../config'
 import { CliError } from '../../errors'
+import { lineCount, wholeLines } from '../build'
 import { compileBytecode, findRnHermesc, hermescBytecodeVersion } from '../hermes'
 import { composeMap, MapError, type IndexMap, type RawMap } from '../maps'
 import { findPackageDir } from '../resolve'
@@ -165,6 +166,8 @@ export interface RnBuild {
   engine: string
   bytecode: Uint8Array<ArrayBuffer>
   bytecodeVersion: number
+  /** SHA-256 of the bundle before the release id line and the prelude: equal for two builds of the same code. */
+  codeSha256: string
   /** The composed source map, gzip bytes; set only when `sourceMap` was asked for and a map could be made. */
   sourceMap?: Uint8Array<ArrayBuffer>
   /** Why there is no `sourceMap` although one was asked for. */
@@ -265,7 +268,8 @@ function metroIndexMap(metro: string, root: string): IndexMap {
 /**
  * Publish pipeline steps 1 to 6 for one platform (react-native.md, section 8): the fingerprint, the bundle with the
  * command the store build runs, the `__torqClient` refusal, the banner and hermesc with React Native's flags plus `-g0`,
- * the bytecode version check, and the source map. `identity` reuses a step 1 already done.
+ * the bytecode version check, and the source map. `identity` reuses a step 1 already done. `prelude` is code to run after
+ * the banner and before the app's; it must be complete statements.
  */
 export async function buildRnBundle(
   input: {
@@ -276,11 +280,12 @@ export async function buildRnBundle(
     releaseId: string
     sourceMap: boolean
     identity?: RnIdentity
+    prelude?: string
     /** False lets `doctor` go on without `__torqClient` and report it. */
     requireClient?: boolean
     /**
      * Builds what a store build embeds, for `register`'s parity check: no release banner, and React Native's own
-     * hermesc flags without `-g0`. It makes no source map.
+     * hermesc flags without `-g0`. It makes no source map and ignores `prelude`.
      */
     store?: boolean
   },
@@ -299,8 +304,8 @@ export async function buildRnBundle(
     const bundle = await deps.bundle(command)
     const hasClient = bundle.code.includes('__torqClient')
     if (!hasClient && input.requireClient !== false) throw new CliError(NO_CLIENT)
-    const banner = input.store === true ? '' : `globalThis.__torqUpdateId="${releaseId}";\n`
-    const { bytecode, map } = await deps.compile(identity.hermesc, `${banner}${bundle.code}`, {
+    const header = input.store === true ? '' : `globalThis.__torqUpdateId="${releaseId}";\n${wholeLines(input.prelude)}`
+    const { bytecode, map } = await deps.compile(identity.hermesc, `${header}${bundle.code}`, {
       sourceMap: sourceMap && input.store !== true,
       flags: input.store === true ? rnHermescFlags(platform, settings) : rnPublishFlags(platform, settings),
     })
@@ -316,6 +321,7 @@ export async function buildRnBundle(
       engine: identity.engine,
       bytecode,
       bytecodeVersion: produced,
+      codeSha256: await sha256Hex(bundle.code),
       assetsDir: bundle.assetsDir,
       hasClient,
       rendersProvider: RENDERS_PROVIDER.test(bundle.code),
@@ -335,7 +341,7 @@ export async function buildRnBundle(
     }
     try {
       result.sourceMap = composeMap(metroIndexMap(bundle.map, root), map, {
-        bannerLines: 1,
+        bannerLines: lineCount(header),
         releaseId,
         platform,
         bundleSha256: await sha256Hex(bytecode),
