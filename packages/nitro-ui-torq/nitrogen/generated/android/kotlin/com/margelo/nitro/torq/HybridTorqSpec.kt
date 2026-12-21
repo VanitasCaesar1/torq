@@ -13,6 +13,7 @@ import com.facebook.proguard.annotations.DoNotStrip
 import dalvik.annotation.optimization.FastNative
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.core.Callback
 import com.margelo.nitro.torq.HybridTorq
 import com.margelo.nitro.core.HybridObject
 
@@ -120,6 +121,22 @@ abstract class HybridTorqSpec: HybridObject() {
     fun getSentFeedback(): String
 
     fun recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double): Unit
+
+    fun notificationPermission(): String
+
+    fun requestNotificationPermission(provisional: Boolean): Promise<String>
+
+    fun registerForPush(): Promise<String>
+
+    fun addOnPushTokenListener(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit>
+
+    fun setInstallSecret(secret: String): Unit
+
+    fun resetInstallId(): String
+
+    fun addOnPushReceivedListener(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit>
+
+    fun addOnPushOpenedListener(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit>
   }
 
   protected companion object Bridge {
@@ -330,6 +347,62 @@ abstract class HybridTorqSpec: HybridObject() {
     @Keep
     private fun recordFeedbackReplies_cxx(replyToken: String, state: String, seen: Double, checkedAt: Double): Unit {
       HybridTorq.recordFeedbackReplies(replyToken, state, seen, checkedAt)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun notificationPermission_cxx(): String {
+      return HybridTorq.notificationPermission()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun requestNotificationPermission_cxx(provisional: Boolean): Promise<String> {
+      return HybridTorq.requestNotificationPermission(provisional)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun registerForPush_cxx(): Promise<String> {
+      return HybridTorq.registerForPush()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun addOnPushTokenListener_cxx(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit> {
+      return HybridTorq.addOnPushTokenListener(callback)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun setInstallSecret_cxx(secret: String): Unit {
+      HybridTorq.setInstallSecret(secret)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun resetInstallId_cxx(): String {
+      return HybridTorq.resetInstallId()
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun addOnPushReceivedListener_cxx(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit> {
+      return HybridTorq.addOnPushReceivedListener(callback)
+    }
+
+    @JvmStatic
+    @DoNotStrip
+    @Keep
+    private fun addOnPushOpenedListener_cxx(callback: Callback<(json: String) -> Unit>): Callback<() -> Unit> {
+      return HybridTorq.addOnPushOpenedListener(callback)
     }
   }
 }

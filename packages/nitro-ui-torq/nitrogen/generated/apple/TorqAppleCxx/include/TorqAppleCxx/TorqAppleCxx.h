@@ -12,6 +12,7 @@ namespace Torq { class HybridTorqSpec_cxx; }
 namespace swift { class String; }
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/Callback.hpp>
 #ifndef SWIFT_SWIFT_H
 namespace swift { template <class T> class Optional; }
 #endif
@@ -35,9 +36,18 @@ namespace margelo::nitro::torq::swift_bridge {
   void listenRejected_Promise_swift__String(const Promise_swift__String& promise, std::function<void(const std::exception_ptr&)> listener);
   void resolve_Promise_swift__String(const Promise_swift__String& promise, const void* NON_NULL value);
   void listen_Promise_swift__String(const Promise_swift__String& promise, std::function<void(const void* NON_NULL)> listener);
+  using Promise_void = Promise<void>;
   // Distinct specializations prevent duplicate Swift metadata across module headers.
   struct ResultTag {};
   using Result_void = Result<void, margelo::nitro::torq::swift_bridge::ResultTag>;
+  using Callback_void = Callback<void()>;
+  Result<void, margelo::nitro::torq::swift_bridge::ResultTag> callSync_Callback_void(const Callback_void& callback) noexcept;
+  Callback_void create_Callback_void(std::function<Result<void, margelo::nitro::torq::swift_bridge::ResultTag>()> closure);
+  using Callback_void_swift__String = Callback<void(const swift::String&)>;
+  Result<void, margelo::nitro::torq::swift_bridge::ResultTag> callSync_Callback_void_swift__String(const Callback_void_swift__String& callback, const void* NON_NULL param0) noexcept;
+  Promise<void> callAsync_Callback_void_swift__String(const Callback_void_swift__String& callback, const void* NON_NULL param0);
+  void callAndForget_Callback_void_swift__String(const Callback_void_swift__String& callback, const void* NON_NULL param0);
+  Callback_void_swift__String create_Callback_void_swift__String(std::function<Result<void, margelo::nitro::torq::swift_bridge::ResultTag>(const void* NON_NULL param0)> closure);
   using Result_ArrayBuffer = Result<ArrayBuffer, margelo::nitro::torq::swift_bridge::ResultTag>;
   using Result_bool = Result<bool, margelo::nitro::torq::swift_bridge::ResultTag>;
 } // namespace margelo::nitro::torq::swift_bridge

@@ -13,6 +13,7 @@ import type {
 import { generateKeyPair } from 'torq-protocol'
 import { checkWorkflow } from 'torq-server/src/notifications/check'
 import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
+import { MIN_SILENT_NITRO_IOS } from 'torq-server/src/notifications/payload'
 import { NotifyApi } from '../api'
 import { stringsOption, type ParsedCommand } from '../args'
 import { detectFramework, ensureGitignored, findAppRoot, readCredential } from '../config'
@@ -24,6 +25,9 @@ import {
   GOOGLE_SERVICES_VERSION,
   NOTIFICATIONS_GRADLE_PROPERTY,
   googleServicesGradle,
+  googleServicesKotlin,
+  messagingServiceBlock,
+  nitroNotificationsAppDelegate,
   notificationChannelBlock,
   rnMainActivityNewIntent,
   rnNotificationsAppDelegate,
@@ -789,30 +793,45 @@ export async function notifySetup(ctx: Context): Promise<void> {
     )
     return
   }
-  if (framework !== 'react-native') {
-    // nitro-ui-torq's push code needs NitroUI's OTA provider release; it ships in the nitro-ui-torq release built on it.
-    throw new CliError(
-      'notifications in a NitroUI app come with the nitro-ui-torq release for NitroUI 0.7.0. This release has them for React Native apps.',
-    )
-  }
+  const name = framework === 'react-native' ? 'React Native' : 'NitroUI'
   out(
-    'React Native app. Make these edits and ship a new binary (a store build): they are in the app, not in an update, so `torq publish` does not carry them.',
+    `${name} app. Make these edits and ship a new binary (a store build): they are in the app, not in an update, so \`torq publish\` does not carry them.`,
   )
   out('\nIn AppDelegate.swift:\n')
-  out(rnNotificationsAppDelegate())
+  out(framework === 'react-native' ? rnNotificationsAppDelegate() : nitroNotificationsAppDelegate())
   out('\nIn Xcode, add the Push Notifications capability to the app target (it adds the aps-environment entitlement).')
-  out('To send silent pushes also turn on Background Modes > Remote notifications.')
+  if (framework === 'react-native') {
+    out('To send silent pushes also turn on Background Modes > Remote notifications.')
+  } else {
+    // NitroUI iOS still counts a background launch as an attempt, so a silent push could fail a healthy update.
+    out(
+      `Do not turn on Background Modes > Remote notifications for a NitroUI app yet. NitroUI iOS still counts a launch with no screen as an attempt, so Torq skips silent pushes to nitro-ui-torq below ${MIN_SILENT_NITRO_IOS} (\`sdk_too_old\`). Push and the inbox work without it.`,
+    )
+  }
   out('\nIn android/gradle.properties:\n')
   out(NOTIFICATIONS_GRADLE_PROPERTY)
   out('\nIn android/app/src/main/AndroidManifest.xml, inside <application>:\n')
+  if (framework !== 'react-native') {
+    // React Native's library manifest carries the service; NitroUI merges none, so the app's must.
+    out(messagingServiceBlock())
+  }
   out(notificationChannelBlock())
-  out('\nIn MainActivity.kt, inside the class:\n')
-  out(rnMainActivityNewIntent())
-  out('\nWithout it, a tap that arrives while React Native starts after Android stopped the app is lost.')
-  out(`\nAdd google-services.json to android/app/. In android/build.gradle (dependencies of the buildscript):\n`)
-  out(google.root)
-  out(`\nand in android/app/build.gradle:\n`)
-  out(google.app)
+  if (framework === 'react-native') {
+    out('\nIn MainActivity.kt, inside the class:\n')
+    out(rnMainActivityNewIntent())
+    out('\nWithout it, a tap that arrives while React Native starts after Android stopped the app is lost.')
+    out(`\nAdd google-services.json to android/app/. In android/build.gradle (dependencies of the buildscript):\n`)
+    out(google.root)
+    out(`\nand in android/app/build.gradle:\n`)
+    out(google.app)
+  } else {
+    // NitroUI needs no MainActivity edit: Torq's activity initializer takes the tap. Its Gradle files are Kotlin scripts.
+    const kotlin = googleServicesKotlin()
+    out(`\nAdd google-services.json to android/app/. In android/build.gradle.kts, inside plugins { }:\n`)
+    out(kotlin.root)
+    out(`\nand in android/app/build.gradle.kts, inside plugins { }:\n`)
+    out(kotlin.app)
+  }
   out(`\n(Google services plugin ${GOOGLE_SERVICES_VERSION}; firebase-messaging 26 needs minSdk 24.)`)
   out(
     '\nFirebase gives each message to one messaging service. An app that has another one (a push library, its own) keeps',

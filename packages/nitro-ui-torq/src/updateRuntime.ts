@@ -7,6 +7,8 @@ import { Torq as native } from './Torq.nitro'
 import { nitroProxy } from './proxy'
 import type { TorqRuntime } from './runtime'
 import { feedbackRepliesStore } from './useTorqFeedbackReplies'
+import { createNitroSocket, hasNitroSocket } from './socket'
+import { SDK_VERSION } from './version'
 
 // NitroUI's `TorqRuntime`, and the one core of this JavaScript runtime. `TorqProvider`, `useTorq` and `index` import
 // it, and it imports none of them.
@@ -68,6 +70,13 @@ async function afterLaunchCheck(): Promise<void> {
   }
 }
 
+/** Opens a link through NitroUI's `Linking` when this build has it. A build without it opens nothing. */
+function openUrl(url: string): void {
+  const proxy = nitroProxy()
+  if (!proxy.hasHybridClass('core.Linking')) return
+  void Promise.resolve(proxy.getHybridClass('core.Linking').openURL(url)).catch(() => {})
+}
+
 const runtime: TorqRuntime = {
   framework: 'nitro-ui',
   native,
@@ -85,9 +94,25 @@ const runtime: TorqRuntime = {
   afterLaunchCheck,
   errorFrames: true,
   bundleFile: () => bundleFileOf(new Error().stack),
+  notifications: () => ({
+    native,
+    sdkVersion: SDK_VERSION,
+    framework: 'nitro-ui',
+    createSocket: hasNitroSocket(nitroProxy()) ? (url) => createNitroSocket(url, nitroProxy()) : undefined,
+    openUrl,
+  }),
 }
 
-export const { updateStore, checkForUpdate, applyUpdate, reload, TorqProvider, useTorq } = createTorqCore(runtime)
+export const {
+  updateStore,
+  checkForUpdate,
+  applyUpdate,
+  reload,
+  TorqProvider,
+  useTorq,
+  notifications,
+  notificationHooks,
+} = createTorqCore(runtime)
 
 // A report sent and replies read during an update's first run wait for its health window, as the launch check does.
 setFeedbackWait(() => updateStore().afterFirstRunWindow())

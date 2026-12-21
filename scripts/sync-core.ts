@@ -31,7 +31,14 @@ interface Row {
   into: string[]
 }
 
-const IOS = ['TorqStore.swift', 'TorqAssets.swift', 'TorqVerify.swift', 'TorqConfig.swift']
+const IOS = [
+  'TorqStore.swift',
+  'TorqAssets.swift',
+  'TorqVerify.swift',
+  'TorqConfig.swift',
+  'TorqPushPayload.swift',
+  'TorqNotifications.swift',
+]
 const KOTLIN = [
   'TorqStore.kt',
   'TorqAssets.kt',
@@ -70,13 +77,7 @@ export const ROWS: Row[] = [
   // Feedback screenshots are NitroUI's; the identity resource and the counting rule are React Native's.
   { source: 'ios/TorqScreenshotMath.swift', into: [NITRO_IOS] },
   { source: 'android/TorqScreenshotMath.kt', into: [NITRO_KOTLIN] },
-  // NitroUI builds its Swift with C++ interop, which imports `UNNotificationPresentationOptions` and
-  // `PropertyListSerialization.ReadOptions` as `Int` there, so this code does not compile in a NitroUI app. Nothing in
-  // nitro-ui-torq uses it until its notifications ship, so only React Native gets it for now.
-  ...['TorqBinary.swift', 'TorqLaunchRule.swift', 'TorqPushPayload.swift', 'TorqNotifications.swift'].map((name) => ({
-    source: `ios/${name}`,
-    into: [RN_IOS],
-  })),
+  ...['TorqBinary.swift', 'TorqLaunchRule.swift'].map((name) => ({ source: `ios/${name}`, into: [RN_IOS] })),
   ...['TorqBinary.kt', 'TorqLaunchRule.kt'].map((name) => ({ source: `android/${name}`, into: [RN_KOTLIN] })),
   ...JS.map((name) => ({ source: `js/${name}`, into: [NITRO_JS, RN_JS] })),
 ]

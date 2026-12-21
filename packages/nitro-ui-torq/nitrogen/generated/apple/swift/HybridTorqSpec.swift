@@ -51,6 +51,14 @@ public protocol HybridTorqSpec_protocol: HybridTorqSpec_base, HybridObject {
   static func readQueuedScreenshot(id: String) throws -> ArrayBuffer
   static func getSentFeedback() throws -> String
   static func recordFeedbackReplies(replyToken: String, state: String, seen: Double, checkedAt: Double) throws -> Void
+  static func notificationPermission() throws -> String
+  static func requestNotificationPermission(provisional: Bool) throws -> any Promise<String>
+  static func registerForPush() throws -> any Promise<String>
+  static func addOnPushTokenListener(callback: any Callback<(/* json */ String), Void>) throws -> any Callback<(), Void>
+  static func setInstallSecret(secret: String) throws -> Void
+  static func resetInstallId() throws -> String
+  static func addOnPushReceivedListener(callback: any Callback<(/* json */ String), Void>) throws -> any Callback<(), Void>
+  static func addOnPushOpenedListener(callback: any Callback<(/* json */ String), Void>) throws -> any Callback<(), Void>
 }
 
 public extension HybridTorqSpec_protocol {

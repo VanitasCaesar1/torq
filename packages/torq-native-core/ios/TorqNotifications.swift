@@ -77,12 +77,24 @@ enum TorqApnsEnvironment {
       let to = profile.range(of: end, in: from.lowerBound..<profile.endIndex)
     else { return nil }
     let plist = profile.subdata(in: from.lowerBound..<to.upperBound)
-    guard let object = (try? PropertyListSerialization.propertyList(from: plist, options: [], format: nil))
-      as? [String: Any],
-      let entitlements = object["Entitlements"] as? [String: Any],
-      let value = entitlements["aps-environment"] as? String
+    // `PropertyListDecoder` rather than `PropertyListSerialization`: under C++ interop (NitroUI) the SDK imports that
+    // type's `ReadOptions` as `Int`, so the call would not compile in both modes.
+    guard let value = (try? PropertyListDecoder().decode(Profile.self, from: plist))?.entitlements.apsEnvironment
     else { return nil }
     return value == "development" || value == "production" ? value : nil
+  }
+
+  /// The part of a provisioning profile this reads. A profile has many other keys; they are ignored.
+  private struct Profile: Decodable {
+    let entitlements: Entitlements
+
+    enum CodingKeys: String, CodingKey { case entitlements = "Entitlements" }
+
+    struct Entitlements: Decodable {
+      let apsEnvironment: String?
+
+      enum CodingKeys: String, CodingKey { case apsEnvironment = "aps-environment" }
+    }
   }
 
   /// The running app's environment.
@@ -96,12 +108,43 @@ enum TorqApnsEnvironment {
   }
 }
 
+/// Holds `willPresent` as the system calls it, in a class that does not declare `UNUserNotificationCenterDelegate`.
+///
+/// The method is written with the option bits as a `UInt` and an explicit selector, not as the protocol's own
+/// requirement: NitroUI builds Swift with C++ interop, where the SDK imports `UNNotificationPresentationOptions` as `Int`,
+/// so a method typed with it would not match the requirement there and the system would never find it. The system looks
+/// the selector up at run time, and an options value is an `NSUInteger` in both modes, so one method serves both. The
+/// selector is the SDK's own, `userNotificationCenter:willPresentNotification:withCompletionHandler:`; the Swift label
+/// `willPresent` is not part of it, and a wrong name here means the system never calls the delegate (a test compares it
+/// with the protocol's).
+///
+/// It sits in a base class because Swift refuses an `@objc` method whose selector is an optional requirement of a
+/// protocol the same class declares but does not satisfy. A subclass inherits the method, so the system still finds it,
+/// and `TorqNotifications` answers it by overriding `present`.
+class TorqNotificationsBase: NSObject {
+  @objc(userNotificationCenter:willPresentNotification:withCompletionHandler:)
+  func torqWillPresent(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping @Sendable (UInt) -> Void
+  ) {
+    present(center, notification, completionHandler)
+  }
+
+  /// What `torqWillPresent` does. The base class shows nothing.
+  func present(
+    _ center: UNUserNotificationCenter, _ notification: UNNotification,
+    _ completionHandler: @escaping @Sendable (UInt) -> Void
+  ) {
+    completionHandler(0)
+  }
+}
+
 /// Permission, the push token, the notification-center delegate, taps and silent pushes (notifications.md, section 7).
 ///
 /// The app delegate calls `install()` in `application(_:didFinishLaunchingWithOptions:)` before `super`, in every build
 /// configuration, so a tap that launched the app is not missed. The class also takes the app delegate's token and
 /// background-fetch callbacks. Every method is safe to call from any thread.
-final class TorqNotifications: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+final class TorqNotifications: TorqNotificationsBase, UNUserNotificationCenterDelegate, @unchecked Sendable {
   static let shared = TorqNotifications()
 
   /// The store, for the opt-in flag. Each SDK sets it once it has one.
@@ -370,21 +413,24 @@ final class TorqNotifications: NSObject, UNUserNotificationCenterDelegate, @unch
 
   // MARK: UNUserNotificationCenterDelegate
 
-  func userNotificationCenter(
-    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-    withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+  /// `willPresent` as `TorqNotificationsBase.torqWillPresent` hands it over (see there for why it is not the protocol's own
+  /// method).
+  override func present(
+    _ center: UNUserNotificationCenter, _ notification: UNNotification,
+    _ completionHandler: @escaping @Sendable (UInt) -> Void
   ) {
     willPresent(
       userInfo: notification.request.content.userInfo,
       forward: { done in
-        guard let previous = self.previous,
-          previous.responds(
-            to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:)))
-        else { return false }
-        previous.userNotificationCenter?(center, willPresent: notification, withCompletionHandler: done)
+        // The delegate that was there before is called by the same selector. `AnyObject` looks the method up at run time,
+        // so this does not name the options type either.
+        guard let target = self.previous as AnyObject?, target.responds(to: Self.willPresentSelector) else { return false }
+        target.torqWillPresent?(center, willPresent: notification) { done(UNNotificationPresentationOptions(rawValue: $0)) }
         return true
-      }, completion: completionHandler)
+      }, completion: { completionHandler($0.rawValue) })
   }
+
+  static let willPresentSelector = #selector(torqWillPresent(_:willPresent:withCompletionHandler:))
 
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

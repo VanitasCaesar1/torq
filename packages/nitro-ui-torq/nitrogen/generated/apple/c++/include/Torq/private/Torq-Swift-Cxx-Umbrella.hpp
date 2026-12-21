@@ -32,5 +32,6 @@
 #include <NitroModules/JSIConverter+SwiftString.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/Callback.hpp>
 #include <NitroModules/JSIConverter+SwiftOptional.hpp>
 #include <NitroModules/Result.hpp>

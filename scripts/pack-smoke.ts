@@ -46,8 +46,8 @@
  * With `--notifications` (needs `--native`) the app also receives push (notifications.md, section 7): the Android build
  * sets `torqNotifications=true`, adds the Google services plugin and a stub `google-services.json` whose package name is
  * the app id, and the APK's dex files must hold Firebase Messaging and Torq's messaging service; without the flag they
- * must hold no `com.google.firebase.messaging` class. React Native only for now: NitroUI's push wiring comes with
- * NitroUI's OTA provider release. An Expo app gets the plugin option `notifications`. With
+ * must hold no `com.google.firebase.messaging` class. NitroUI also gets the manifest service, the channel meta-data and
+ * the app delegate calls of `torq notify setup`; an Expo app gets the plugin option `notifications`. With
  * `--expo-notifications` (Expo only) the app also installs `expo-notifications`, so Torq is in `external` mode: its
  * messaging service must be in neither the manifest nor the APK, and the app delegate has no Torq push call.
  *
@@ -106,8 +106,6 @@ if (ASSETS && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
 const NOTIFICATIONS = values.notifications === true
 const EXPO_NOTIFICATIONS = values['expo-notifications'] === true
 if (NOTIFICATIONS && NATIVE === undefined) throw new Error('--notifications needs --native')
-// NitroUI's push wiring needs the OTA provider release of NitroUI (0.7.0); it comes with that change.
-if (NOTIFICATIONS && FRAMEWORK !== 'react-native') throw new Error('--notifications needs --framework react-native')
 if (EXPO_NOTIFICATIONS && EXPO === undefined) throw new Error('--expo-notifications needs --expo')
 if (NOTIFICATIONS && EXPO_NOTIFICATIONS)
   throw new Error('--notifications and --expo-notifications cannot be used together')
@@ -209,11 +207,13 @@ function stubGoogleServices(packageName: string): string {
   )}\n`
 }
 
-/** The app's `applicationId`, from its `android/app/build.gradle`. */
+/** The app's `applicationId`, from `android/app/build.gradle.kts` (NitroUI) or `android/app/build.gradle` (React Native). */
 async function applicationIdOf(): Promise<string> {
-  const text = await readFile(join(APP, 'android/app/build.gradle'), 'utf8')
+  const kotlin = join(APP, 'android/app/build.gradle.kts')
+  const file = existsSync(kotlin) ? kotlin : join(APP, 'android/app/build.gradle')
+  const text = await readFile(file, 'utf8')
   const id = /applicationId\s*=?\s*["']([^"']+)["']/.exec(text)?.[1]
-  assert(id, 'android/app/build.gradle has an applicationId')
+  assert(id, `${file} has an applicationId`)
   return id
 }
 
@@ -221,8 +221,9 @@ async function applicationIdOf(): Promise<string> {
  * What an app does to receive push on Android, after `torq notify setup` (Groovy build files): the Gradle property, the
  * Google services plugin and a stub `google-services.json`. `plugin` is false for an Expo app, where prebuild adds it.
  */
-async function androidPushSetup(options: { plugin: boolean; property: boolean }): Promise<void> {
-  const { NOTIFICATIONS_GRADLE_PROPERTY, googleServicesGradle } = await import('../packages/torq-cli/src/native-blocks')
+async function androidPushSetup(options: { plugin: boolean; property: boolean; kotlin?: boolean }): Promise<void> {
+  const { NOTIFICATIONS_GRADLE_PROPERTY, googleServicesGradle, googleServicesKotlin } =
+    await import('../packages/torq-cli/src/native-blocks')
   if (options.property) {
     const properties = join(APP, 'android/gradle.properties')
     const before = existsSync(properties) ? await readFile(properties, 'utf8') : ''
@@ -233,6 +234,30 @@ async function androidPushSetup(options: { plugin: boolean; property: boolean })
   }
   await writeFile(join(APP, 'android/app/google-services.json'), stubGoogleServices(await applicationIdOf()))
   if (!options.plugin) return
+  if (options.kotlin) {
+    // A NitroUI app's Gradle files are Kotlin scripts: the plugin's version goes in the root `plugins { }`, and the app applies it.
+    const kotlin = googleServicesKotlin()
+    const root = join(APP, 'android/build.gradle.kts')
+    const rootText = await readFile(root, 'utf8')
+    const withPlugin = rootText.replace(
+      /^( *)(id\("org\.jetbrains\.kotlin\.android"\)[^\n]*)$/m,
+      `$1$2\n$1${kotlin.root}`,
+    )
+    assert(
+      withPlugin !== rootText,
+      'android/build.gradle.kts has a plugin line to put the Google services plugin after',
+    )
+    await writeFile(root, withPlugin)
+    const app = join(APP, 'android/app/build.gradle.kts')
+    const appText = await readFile(app, 'utf8')
+    const withApp = appText.replace(/^( *)(id\("org\.jetbrains\.kotlin\.android"\)[^\n]*)$/m, `$1$2\n$1${kotlin.app}`)
+    assert(
+      withApp !== appText,
+      'android/app/build.gradle.kts has a plugin line to put the Google services plugin after',
+    )
+    await writeFile(app, withApp)
+    return
+  }
   const google = googleServicesGradle()
   const root = join(APP, 'android/build.gradle')
   const rootText = await readFile(root, 'utf8')
@@ -305,6 +330,9 @@ try {
     'ios/HybridTorq.swift',
     'nitrogen/generated/hybrid-classes.json',
     'android/src/main/java/com/margelo/nitro/torq/TorqInitializer.kt',
+    'android/nitro-ui.gradle',
+    'android/src/notifications/java/com/margelo/nitro/torq/TorqMessagingService.kt',
+    'android/src/notifications/proguard-rules.pro',
   ]) {
     assert(existsSync(join(APP, 'node_modules/nitro-ui-torq', path)), `installed nitro-ui-torq has ${path}`)
   }
@@ -1067,6 +1095,23 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
         .replace('import UIKit\n', 'import Torq\nimport UIKit\n')
         .replace(/( *)registerDevLoader\(\)\n/, '$1registerDevLoader()\n$1registerTorqLoader()\n'),
     )
+    if (NOTIFICATIONS) {
+      // The calls `torq notify setup` prints, into the template's app delegate.
+      const { nitroNotificationsAppDelegate } = await import('../packages/torq-cli/src/native-blocks')
+      const printed = nitroNotificationsAppDelegate()
+      const call = 'registerTorqNotifications()'
+      const methods = printed.slice(printed.indexOf('func application('))
+      await edit(join(APP, 'ios/NitroUI/AppDelegate.swift'), (text) =>
+        text.replace(/( *)registerTorqLoader\(\)\n/, `$1registerTorqLoader()\n$1${call}\n`).replace(
+          /( *)override func application\(/,
+          (_match, indent: string) =>
+            `${methods
+              .split('\n')
+              .map((line) => (line === '' ? line : `${indent}${line}`))
+              .join('\n')}\n\n${indent}override func application(`,
+        ),
+      )
+    }
     const out = await sh(
       'nitro-ui ios --build-only --release',
       ['bun', 'run', 'nitro-ui', 'ios', '--build-only', '--release'],
@@ -1121,6 +1166,21 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
       text.replace(/(<application[^>]*>)/, `$1\n${lines.map((line) => `        ${line}`).join('\n')}`),
     )
     // The app keeps NitroActivity: TorqInitializer, named in the package's package.json, installs Torq.
+    if (NOTIFICATIONS) {
+      // `torq notify setup` for NitroUI: the property, the service and channels in the app's manifest, Google services.
+      const { messagingServiceBlock, notificationChannelBlock } = await import('../packages/torq-cli/src/native-blocks')
+      await androidPushSetup({ plugin: true, property: true, kotlin: true })
+      const block = `${messagingServiceBlock()}\n${notificationChannelBlock()}`
+      await edit(join(APP, 'android/app/src/main/AndroidManifest.xml'), (text) =>
+        text.replace(
+          /(<application[^>]*>)/,
+          `$1\n${block
+            .split('\n')
+            .map((line) => `        ${line}`)
+            .join('\n')}`,
+        ),
+      )
+    }
     const out = await sh(
       'nitro-ui android --build-only --release',
       ['bun', 'run', 'nitro-ui', 'android', '--build-only', '--release', '--abi', 'arm64-v8a'],
@@ -1129,7 +1189,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
     const apk = join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
     assert(existsSync(apk), 'the release APK exists')
-    await checkPushClasses(apk, 'none')
+    await checkPushClasses(apk, NOTIFICATIONS ? 'torq' : 'none')
 
     // Parity (binary-registration.md, item 8): `register` proves the .apk and the .aab against this checkout's build.
     const doctorId = await frameworkIdOf('android')
