@@ -7,7 +7,7 @@ import { CodeCard } from './code-sample'
 import sample from './code-sample.module.css'
 import { CopyCommand } from './copy-command'
 import { Dither } from './dither'
-import { Hero, installCommand } from './hero'
+import { Hero, installCommand, ReactNativeNote } from './hero'
 import { trailsArt } from './hero-art'
 import { OneUpdate } from './how-it-works'
 import { ArrowIcon, ReasonIcon } from './icons'
@@ -97,7 +97,7 @@ function Proof() {
       figure: '206/206',
       title: 'End-to-end checks pass',
       detail:
-        'The built Worker, the real torq CLI on a fresh NitroUI app, and the Swift and Kotlin code that runs on devices.',
+        'The built Worker, the real torq CLI on fresh NitroUI and React Native apps, and the Swift and Kotlin code that runs on devices.',
     },
     {
       figure: 'iOS + Android',
@@ -173,6 +173,7 @@ function Closing() {
               Read the docs
             </Link>
           </div>
+          <ReactNativeNote />
         </div>
       </div>
     </section>
