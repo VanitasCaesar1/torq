@@ -1,0 +1,486 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit settings for Torq. Every key is from the V2 schema above.
+# CodeRabbit reviews and comments here. It never edits a pull request's title or description, never approves or
+# requests changes, and never applies labels or assigns reviewers. It pushes no commits and opens no pull requests on
+# its own. Two commands that need write access, `@coderabbitai local commit` and Autofix (the walkthrough checkbox or
+# `@coderabbitai autofix`), can still commit, and no key here turns them off. Do not use them: their commits carry a
+# `Co-authored-by: coderabbitai[bot]` trailer, which AGENTS.md forbids.
+
+language: en-US
+tone_instructions: 'Plain, short sentences. Say what is wrong, why it matters and how to fix it. No praise or filler.'
+early_access: false
+
+reviews:
+  # chill keeps comments to what matters. The owner merges, so CodeRabbit never approves or requests changes.
+  profile: chill
+  # A pull request's author cannot resolve CodeRabbit's threads with `@coderabbitai resolve` or `approve`, so an
+  # outside author cannot hide the findings before the owner reads them.
+  auto_approvals:
+    enabled: false
+    allow_author_approval: false
+
+  # The repo allows no AI-written text in pull request titles or descriptions (AGENTS.md, "Git and GitHub").
+  # The summary goes in CodeRabbit's own walkthrough comment, never in the description.
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  # CodeRabbit writes into the description, or rewrites the title, wherever its placeholder appears. These
+  # placeholders are strings nobody types, so neither is ever edited, even when someone writes the usual one by habit.
+  high_level_summary_placeholder: '@coderabbitai-torq-summary-disabled'
+  auto_title_placeholder: '@coderabbitai-torq-title-disabled'
+
+  # The walkthrough comment: short, collapsed, no poem and no fortune message.
+  collapse_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: false
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  poem: false
+  in_progress_fortune: false
+  review_status: true
+  # Lists the guidelines and path instructions each review used, so we can see whether torq.md reached it.
+  review_details: true
+
+  # Suggestions stay as text in the walkthrough. CodeRabbit applies no labels and assigns no reviewers.
+  suggested_labels: true
+  auto_apply_labels: false
+  suggested_reviewers: true
+  auto_assign_reviewers: false
+
+  # A neutral check run shows the review's progress. An errored review does not fail the pull request.
+  review_progress: true
+  commit_status: true
+  fail_commit_status: false
+
+  # Agents work in this repo, so inline comments keep the prompt they can act on.
+  enable_prompt_for_ai_agents: true
+  abort_on_close: true
+
+  # Flags low-quality pull requests from outsiders in the walkthrough. With no label set, it labels nothing. The
+  # feature is in early access, so it runs only once it leaves early access (early_access is false above).
+  slop_detection:
+    enabled: true
+    include_all_authors: false
+
+  # Review every ready pull request against main, the default branch, and each later push. Drafts are work on hold.
+  # Pull requests here often run long, so automatic reviews never pause after a number of pushes.
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
+    base_branches: []
+
+  # Each of these would commit to the branch or open a pull request when someone ticks a box or types a command, so
+  # all are off. `local commit` and Autofix have no switch here (see the top of this file).
+  finishing_touches:
+    docstrings:
+      enabled: false # Retired upstream; kept off in case it returns.
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+    custom: []
+
+  # Pre-merge checks only warn: with automatic approvals off, nothing blocks a merge.
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: >-
+        Follows the repo's `Area: what changed` style (for example `CLI: warn when devices on a build reported another
+        bytecode version` or `Release 0.6.1`), at most 72 characters.
+    description:
+      mode: warning
+    issue_assessment:
+      mode: warning
+
+  # Generated, vendored and fixture files. Nobody edits them by hand, so reviewing them is noise. The source of each
+  # generated file (the generator script, the ROWS table in scripts/sync-core.ts) stays under review, except the
+  # dashboard mockups, which are left out whole on purpose. CodeRabbit puts its own default exclusions (lock files,
+  # images, `generated` folders, *.generated.*, *.jar, *.pem and more) ahead of this list.
+  path_filters:
+    # Turn two defaults back on. Each is the exact default pattern, so the list does not become an allowlist. The
+    # only *.lock file left after the exclusions below is the root bun.lock, which the dependency scanner reads. The
+    # only *.pem files are the notification test fixtures, which the secret scanners should still see.
+    - '**/*.lock'
+    - '**/*.pem'
+    # Nitrogen output, regenerated by `bun run specs`. Also a CodeRabbit default.
+    - '!packages/*/nitrogen/generated/**'
+    # Copies of packages/torq-native-core written by `bun run sync-core` (the ROWS table in scripts/sync-core.ts).
+    # CI's `sync-core --check` fails on a hand edit. Hand-written files beside them stay reviewed.
+    - '!packages/react-native-torq/src/core/**'
+    - '!packages/react-native-torq/ios/loader/core/**'
+    - '!packages/nitro-ui-torq/android/src/notifications/java/**'
+    - '!packages/react-native-torq/android/src/notifications/java/**'
+    - '!packages/nitro-ui-torq/ios/Torq{Store,Assets,Verify,Config,ScreenshotMath}.swift'
+    - '!packages/nitro-ui-torq/android/src/main/java/com/margelo/nitro/torq/Torq{Store,Assets,Verify,Base64,Config,PushPayload,Notifications,ScreenshotMath}.kt'
+    - '!packages/react-native-torq/android/src/main/java/com/margelo/nitro/torq/reactnative/Torq{Store,Assets,Verify,Base64,Config,PushPayload,Notifications,Binary,LaunchRule}.kt'
+    - '!packages/nitro-ui-torq/src/{launch,updateStore,installReport,launchWait,reload,errors,report,types,errorFrames,runtime,core,notifications,useTorq}.ts'
+    - '!packages/nitro-ui-torq/src/provider.tsx'
+    # Only `bun e2e/run.ts --update-results` writes this.
+    - '!e2e/RESULTS.md'
+    # The logo and hero clip, written by apps/docs/scripts/*.py and packages/torq-dashboard/scripts/*.ts. The SVGs
+    # and motion.generated.ts are also CodeRabbit defaults.
+    - '!apps/docs/components/logo.tsx'
+    - '!apps/docs/app/icon.svg'
+    - '!apps/docs/public/logo*.svg'
+    - '!assets/logo*.svg'
+    - '!apps/docs/public/video/car-lines*'
+    - '!packages/torq-dashboard/src/components/logo.tsx'
+    - '!packages/torq-dashboard/src/styles/logo.css'
+    - '!packages/torq-dashboard/src/motion.generated.ts'
+    # Test fixtures kept as their authors ship them, and a generated source map.
+    - '!packages/torq-rn-fingerprint/test/fixtures/**'
+    - '!packages/react-native-torq/test/fixtures/rn-0.89.0/**'
+    - '!packages/react-native-torq/test/fixtures/*/android/**'
+    - '!packages/react-native-torq/test/fixtures/*/ios/**'
+    - '!packages/torq-protocol/test/fixtures/symbolicate/composed.map.json'
+    # Vendored Gradle wrappers (the jar is also a CodeRabbit default). gradle-wrapper.properties stays reviewed.
+    - '!**/gradlew'
+    - '!**/gradlew.bat'
+    - '!**/gradle/wrapper/gradle-wrapper.jar'
+    # Rewritten by Next's dev server.
+    - '!apps/docs/next-env.d.ts'
+    # The dashboard mockups are design aids with their own build: docs/designs/dashboard.md wins where they differ,
+    # so their sources (build.mjs, the CSS, proto.js, make-dither.py) are left out with the pages they generate.
+    # Then Playwright screenshot baselines (PNGs, also a CodeRabbit default) and third-party font licenses.
+    - '!docs/designs/dashboard-mockups/**'
+    - '!packages/torq-dashboard/tests/__screenshots__/**'
+    - '!packages/torq-dashboard/licenses/**'
+
+  # The rules that protect users (AGENTS.md) and the conventions CI does not check, by path.
+  path_instructions:
+    - path: 'packages/torq-native-core/{ios,android}/**'
+      instructions: >-
+        Shared device store and verification (Swift and Kotlin). Flag any change that skips, reorders past or weakens
+        a stageUpdate, checkOffer or downloadUpdate check. A bundle may run only after all of these pass: the ECDSA
+        P-256 signature over the exact manifest bytes with a configured keyId (Android converts r||s to DER
+        correctly); appId, platform and channel equal the native config; frameworkId equals the binary's, and
+        framework matches (an absent field means nitro-ui); the id is not in `failed` (failed_before); the bundle's
+        size and SHA-256 equal the manifest; the Hermes magic C6 1F BC 03 C1 03 19 1F with the 32-bit little-endian
+        bytecode version at offset 8 equal to the embedded bundle's; every requires.fonts name exists in the binary
+        or is shipped as fonts/<name>.<ext>; every asset entry is held by the binary or shipped, with the size and
+        SHA-256 of every shipped file. Refusals (invalid, signature, incompatible, bytecode, hash, missing) only go
+        into `rejected` for 24 hours and never change failed, pending or current. Only run outcomes enter `failed`,
+        plus `incompatible` found at launch when the binary's framework id changed under a running update. Writes go
+        through a temp file and an atomic rename. The attempt limit is 1. Weakening a check needs an owner-approved
+        change to docs/designs/torq.md first.
+    - path: 'packages/torq-native-core/js/**'
+      instructions: >-
+        Framework-neutral device TypeScript: launch, health window, error capture, reload. An update that throws,
+        fails to load, crashes, or does not reach first commit plus 5 seconds with no captured error must be marked
+        failed, rolled back to the last good bundle from the next launch on, and never retried on that device (the
+        failed list is kept by release id). In a React Native app, a launch that shows no screen (headless) counts no
+        attempt and does not fail the update; its errors are reported. In a React Native app, an unhandled promise
+        rejection is reported and must never fail an update; in a NitroUI app it fails the update like a thrown error.
+        Flag retries, a longer or shorter window, or loss of the failed id.
+    - path: 'packages/torq-native-core/**'
+      instructions: >-
+        The single source for device code both SDKs share. A change here must be copied into the SDKs with
+        `bun run sync-core` in the same pull request; CI fails `sync-core --check` otherwise. Changes to store or
+        verification behaviour should come with updated native tests (tests/swift, tests/kotlin) and vectors. The
+        vector JSON in tests/vectors is written by tests/vectors/generate*.ts: change the generator, rerun it and
+        commit the JSON. Flag a vector JSON change that comes without a matching generator change.
+    - path: 'scripts/sync-core.ts'
+      instructions: >-
+        The ROWS table decides which SDK files are generated copies. It must stay in line with
+        docs/designs/react-native.md ("How the copies work" and the table in its Detailed Implementation Plan). A new
+        row also needs the matching path filter in .coderabbit.yaml, and must not overwrite a hand-written SDK file.
+    - path: 'packages/{nitro-ui-torq,react-native-torq}/{ios,android}/**'
+      instructions: >-
+        SDK native modules, loaders and activities. Generated core copies are excluded from review. If a diff touches
+        a file whose first line is `// Generated from packages/torq-native-core/...`, ask for the edit to move to the
+        core plus `bun run sync-core`. Loader code must run only a bundle the store staged after verification, fall
+        back to the last good or embedded bundle when a load fails, and keep the attempt counter intact (headless
+        launches from FCM or WorkManager count no attempt). Flag any path that loads an unverified file or bypasses
+        the store.
+    - path: 'packages/{nitro-ui-torq,react-native-torq}/src/**'
+      instructions: >-
+        `<TorqProvider>`, error capture and the runtime for each SDK (the shared files are generated copies and are
+        excluded). Keep the 5-second health window from the first commit, the rule that a failed update is never
+        retried, and React Native's headless and unhandled-rejection rules: reported, never failing an update.
+        Errors swallowed by an error boundary must still reach Torq.reportError where the docs say so.
+    - path: 'packages/torq-protocol/src/**'
+      instructions: >-
+        Manifest format, signing and shared types bundled into the CLI and Workers. Signatures are ECDSA
+        P-256/SHA-256 over the exact manifest bytes. Do not change the canonical bytes of existing manifests (for
+        example, framework stays omitted for nitro-ui). Any change to the format or signing needs
+        docs/designs/torq.md updated in the same pull request, plus updated test vectors.
+    - path: 'packages/torq-server/src/**'
+      instructions: >-
+        Device and console Workers plus the Bun and Docker entry. Rollout percentages only go up: PATCH
+        rolloutPercent must stay one conditional `UPDATE ... WHERE rollout_percent < ?`, and a lower value is refused
+        with `rollout_decrease`, even under races. Ramps raise or hold (pause), never lower or roll back. The server
+        only offers an update to devices that report its framework id. It checks bundle size and SHA-256 at upload.
+        Admin-token comparison stays constant-time over SHA-256 digests. Never log or return tokens, signing keys or
+        store credentials, and never accept a store credential.
+    - path: 'packages/torq-server/migrations/**'
+      instructions: >-
+        D1 and SQLite migrations, applied in order on both the Workers and the Bun target. Never edit a migration
+        that has shipped; add a new one. SQL must run on SQLite.
+    - path: 'packages/torq-server/test/**'
+      instructions: >-
+        Server tests must import env, call, consoleCall and runScheduled from test/target.ts, never from
+        `cloudflare:*`, so one suite runs on both the Workers runtime and Bun. A test that needs the Workers runtime
+        (D1 rows_read, a service binding, the cron trigger) belongs in test/cloudflare-only/.
+    - path: 'packages/torq-server/test/cloudflare-only/**'
+      instructions: >-
+        Only tests that truly need the Workers runtime belong here, because the Bun target run skips this folder.
+        Flag a test that would run on Bun and was put here only to avoid the Bun target.
+    - path: 'packages/torq-server/test-bun/notifications/fixtures/*.pem'
+      instructions: >-
+        A throwaway certificate and key made for the notification tests. They sign nothing real, so a secret
+        scanner finding here is expected. Flag only a key that looks like a real one replacing them.
+    - path: 'packages/torq-cli/src/commands/publish.ts'
+      instructions: >-
+        `torq publish` refusal rules, each overridable only by --force. (1) Refuse a framework id that no device has
+        reported and no build registered for the channel carries; with --force, no device gets it. (2) Refuse when
+        HEAD does not contain the commit of a registered build on that framework id and channel that no device has
+        launched yet. (3) Refuse, after those checks and before any upload, the bytes of a stopped release (same
+        bundle SHA-256) that has at least one non-incompatible failed event; --stopped does not skip this. Flag any
+        reorder, a silent skip on a server error, or an upload before the checks.
+    - path: 'packages/torq-cli/src/commands/{rollout,ramp,rollback}.ts'
+      instructions: >-
+        Rollout percentages only go up. The CLI must not send or offer a lower percentage, and must surface the
+        server's `rollout_decrease` refusal. Ramp steps only rise and never roll back on their own.
+    - path: 'packages/torq-cli/src/**'
+      instructions: >-
+        Secrets. Signing keys and the admin token live in .torq/, which git ignores. Never commit, print, log or echo
+        them, including in errors and --json output. Store credentials stay on the build machine: no command sends
+        one to the Torq server, prints it, logs it or puts it in --json output. Every child process (Metro, hermesc,
+        expo config, the NitroUI split, Gradle, xcodebuild) must get its environment from childEnv() in ship/env.ts,
+        which strips TORQ_* and named password variables; a password is added back only for the one tool that needs
+        it. The one exception is `torq credentials export --ci`, which writes to a pipe or a file, never to a
+        terminal. Flag any spawn, exec or execFile (Bun.spawn included) without an explicit env built from
+        childEnv(), since a call with no env inherits process.env; flag process.env passed straight through, and a
+        secret interpolated into a message.
+    - path: 'packages/torq-dashboard/src/**'
+      instructions: >-
+        The console UI. Rollout controls may only raise a percentage: never show a lower option, and handle the
+        server's `rollout_decrease` refusal. Never render or log admin tokens or other secrets beyond the one-time
+        "token created" view.
+    - path: 'packages/torq-rn-fingerprint/src/**'
+      instructions: >-
+        This computes the React Native framework id. Any change to what it hashes changes every React Native app's
+        framework id, so publishes are refused and devices stop matching. Require a deliberate design change
+        (docs/designs/react-native.md and docs/designs/torq.md) and updated fixture tests.
+    - path: 'packages/*/src/**'
+      instructions: >-
+        If this changes behaviour people will notice (CLI flags or output, device behaviour, the server API, the
+        console), the matching page in apps/docs/content/docs must change in the same pull request. Changes to the
+        protocol, signing, verification, server API or rollback behaviour must also update docs/designs/torq.md, the
+        source of truth, in the same pull request. The rules that protect users in AGENTS.md are never relaxed
+        without an owner-approved design change.
+    - path: 'docs/designs/**/*.md'
+      instructions: >-
+        Approved designs; torq.md is the source of truth for behaviour. Call out any edit that weakens a rule that
+        protects users (verification checks, no retry after a health-window failure, rollouts only up, publish
+        refusals, secrets): it needs the owner's explicit approval. Amendments are marked "Amended by ..." like the
+        existing ones and stay consistent with AGENTS.md.
+    - path: 'apps/docs/**'
+      instructions: >-
+        The docs site: Next.js 16 with Fumadocs, a static export served at https://torq.vestapowered.in by an
+        assets-only Worker. Avoid server-only Next features (route handlers that need a runtime, ISR, middleware)
+        that break `output: export`. The logo and hero clip are generated by apps/docs/scripts/*.py, so change the
+        script, not its output. Do not commit next-env.d.ts changes.
+    - path: 'apps/docs/content/docs/**'
+      instructions: >-
+        MDX pages ordered by meta.json. Pages must agree with docs/designs/torq.md and the code. Check that the
+        statements torq.md's "Documentation site" section requires (for example the error-boundary note on Client
+        setup) are kept.
+    - path: '.github/workflows/**'
+      instructions: >-
+        CI and release workflows. Keep token permissions to what each job needs, and never echo a secret or pass one
+        to a step that does not need it. A job that CI removes or weakens (format, lint, typecheck, sync-core --check,
+        tests, native and React Native builds) should be called out.
+    - path: 'bun.lock'
+      instructions: >-
+        Lockfile. Do not review it line by line. Comment only on a dependency that was added, removed or moved a
+        major version without a matching package.json change.
+    - path: '**/*.{ts,tsx,js,mjs,cjs,json,jsonc,css,yml}'
+      instructions: >-
+        Do not comment on formatting (quotes, semicolons, line length, wrapping): Prettier enforces it in CI with
+        `bun run format:check`. oxlint with type information already refuses floating or misused promises, so a
+        fire-and-forget promise marked `void` is fine. Focus on behaviour.
+    - path: '**/*.{md,mdx}'
+      instructions: >-
+        Comments and docs use plain, short sentences that say what the code does and why. Flag marketing tone, filler
+        or vague wording. Prettier does not cover Markdown or MDX, so wording and clarity comments are welcome; do not
+        nitpick line wrapping.
+
+  # Linters and scanners. CI already runs Prettier, oxlint, tsc and the tests, so the tools that repeat them are off.
+  # The ones on cover what CI does not: secrets, dependency vulnerabilities, workflows, the Dockerfile, Swift and
+  # Kotlin. Tools for languages this repo does not have are off so a stray file cannot start them.
+  tools:
+    # Secrets, dependencies and security rules. Leaked keys or credentials break a rule that protects users.
+    # OpenGrep has no config in this repo, so it uses CodeRabbit's first-party, high-confidence security rules (chill).
+    # oxlint in CI does no security checks.
+    gitleaks:
+      enabled: true
+    trufflehog:
+      enabled: true
+    osvScanner:
+      enabled: true
+    opengrep:
+      enabled: true
+    ast-grep:
+      enabled: true
+    # GitHub Actions workflows and the server's Dockerfile have no linter in CI.
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    hadolint:
+      enabled: true
+    # Swift and Kotlin get only compile and unit tests in CI. Generated copies are filtered out above.
+    swiftlint:
+      enabled: true
+    detekt:
+      enabled: true
+    # The three Python generators in apps/docs/scripts.
+    ruff:
+      enabled: true
+    # Lets CodeRabbit read failing CI checks when it reviews.
+    github-checks:
+      enabled: true
+
+    # Repeat what CI runs: oxlint and Prettier cover TypeScript, JavaScript, JSON, CSS and YAML.
+    oxc:
+      enabled: false
+    eslint:
+      enabled: false
+    biome:
+      enabled: false
+    stylelint:
+      enabled: false
+    yamllint:
+      enabled: false
+    # Semgrep runs only with a Semgrep config file, which this repo does not have; OpenGrep above runs the same kind
+    # of rules without one. The rest overlap with the tools above (ruff, hadolint, osvScanner).
+    semgrep:
+      enabled: false
+    pylint:
+      enabled: false
+    flake8:
+      enabled: false
+    checkov:
+      enabled: false
+    trivy:
+      enabled: false
+    # Noisy here. The prose linters fight the house style, sqlfluff and squawk do not speak SQLite without a config,
+    # and the rest look at generated or mockup files that are filtered out.
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+    vale:
+      enabled: false
+    sqlfluff:
+      enabled: false
+    squawk:
+      enabled: false
+    htmlhint:
+      enabled: false
+    reactDoctor:
+      enabled: false
+    clang:
+      enabled: false
+    cppcheck:
+      enabled: false
+    fbinfer:
+      enabled: false
+    pmd:
+      enabled: false
+    presidio:
+      enabled: false
+    skillspector:
+      enabled: false
+    shellcheck:
+      enabled: false
+    dotenvLint:
+      enabled: false
+    # Languages and platforms this repo does not use.
+    phpstan:
+      enabled: false
+    phpmd:
+      enabled: false
+    phpcs:
+      enabled: false
+    golangci-lint:
+      enabled: false
+    rubocop:
+      enabled: false
+    brakeman:
+      enabled: false
+    clippy:
+      enabled: false
+    buf:
+      enabled: false
+    regal:
+      enabled: false
+    tflint:
+      enabled: false
+    circleci:
+      enabled: false
+    prismaLint:
+      enabled: false
+    checkmake:
+      enabled: false
+    oasdiff:
+      enabled: false
+    luacheck:
+      enabled: false
+    blinter:
+      enabled: false
+    psscriptanalyzer:
+      enabled: false
+    verilator:
+      enabled: false
+    fortitudeLint:
+      enabled: false
+    shopifyThemeCheck:
+      enabled: false
+    smartyLint:
+      enabled: false
+    emberTemplateLint:
+      enabled: false
+
+chat:
+  # CodeRabbit answers only when someone mentions @coderabbitai, so people can talk on a pull request without it.
+  auto_reply: false
+  art: false
+
+knowledge_base:
+  # AGENTS.md and CLAUDE.md are read by default. CONTRIBUTING.md and the approved design add the rules and the
+  # behaviour every review checks against. A guideline covers only its own folder unless applyTo widens it.
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - 'CONTRIBUTING.md'
+      - files: 'docs/designs/torq.md'
+        applyTo: '**'
+  # What CodeRabbit learns from replies stays with this repo.
+  learnings:
+    scope: local
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
+
+issue_enrichment:
+  # No comments, plans or labels on issues. People file and triage issues themselves.
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: false
+    auto_planning:
+      enabled: false
+  labeling:
+    auto_apply_labels: false
