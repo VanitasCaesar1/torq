@@ -2,7 +2,8 @@ name: docs
 
 # Builds the docs site (apps/docs, a static Next.js export) and deploys it to https://torq.vestapowered.in, an
 # assets-only Worker (apps/docs/wrangler.jsonc). Pull requests build it too, so a page that breaks the build can't reach
-# main; only main deploys. The changelog page is built from CHANGELOG.md, so a change to that file deploys it too.
+# main; only main deploys. The site reads some facts from the repo (CHANGELOG.md, e2e/RESULTS.md, the packages'
+# package.json files and the CLI's NitroUI range, see apps/docs/lib), so a change to one of those deploys it too.
 # GitHub Pages, the site's old home at https://vanitascaesar1.github.io/torq/, now only sends each old address to the
 # same page on the new domain (apps/docs/pages-redirect).
 on:
@@ -12,12 +13,18 @@ on:
       - "apps/docs/**"
       - "CHANGELOG.md"
       - "bun.lock"
+      - "packages/*/package.json"
+      - "packages/torq-cli/src/bundle/resolve.ts"
+      - "e2e/RESULTS.md"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "apps/docs/**"
       - "CHANGELOG.md"
       - "bun.lock"
+      - "packages/*/package.json"
+      - "packages/torq-cli/src/bundle/resolve.ts"
+      - "e2e/RESULTS.md"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 

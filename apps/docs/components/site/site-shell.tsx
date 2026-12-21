@@ -3,6 +3,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { Logo } from '@/components/logo'
 import { repositoryUrl } from '@/lib/site'
+import { loadSupportFacts } from '@/lib/support'
 import { SiteHeader } from './site-header'
 import styles from './site.module.css'
 
@@ -60,9 +61,11 @@ function SiteFooter() {
           <Link href="/docs/cli-reference">CLI reference</Link>
         </FooterColumn>
         <FooterColumn title="Packages">
-          <a href="https://www.npmjs.com/package/torq-cli">torq-cli</a>
-          <a href="https://www.npmjs.com/package/nitro-ui-torq">nitro-ui-torq</a>
-          <a href="https://www.npmjs.com/package/react-native-torq">react-native-torq</a>
+          {loadSupportFacts().packages.map((pack) => (
+            <a key={pack.name} href={`https://www.npmjs.com/package/${pack.name}`}>
+              {pack.name}
+            </a>
+          ))}
         </FooterColumn>
         <FooterColumn title="Project">
           <a href={repositoryUrl}>GitHub</a>
