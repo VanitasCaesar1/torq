@@ -975,8 +975,9 @@ designs this amends".
 *   `bun run typecheck`, `bun run lint`, `bun run test`, `bun run --cwd packages/torq-server test:bun-target`, and
     `bun run --cwd packages/torq-server size` on each PR.
 *   `bun run e2e` gains a scenario: 2,000 fixed install ids launch against a 50/50 experiment at 20%; each arm gets
-    200 ± 45 devices (about 3.5 standard deviations) and the rest stay outside; one arm fails its health window on
-    purpose and its devices go to the outside release, none to the other arm; `torq rollback` ends the experiment and
+    200 ± 70 devices (about 5 standard deviations; #304 widened it from ± 45, which failed by chance about once in
+    160 runs) and the rest stay outside; one arm fails its health window on purpose and its devices go to the outside
+    release, none to the other arm; `torq rollback` ends the experiment and
     every device returns; a second experiment ends with a winner, the losing arm's devices move to it, and devices
     outside stay outside. The same scenario with `--target docker`.
 *   On the example app in a simulator: publish two stopped arms with visibly different text, start, check that a fresh
