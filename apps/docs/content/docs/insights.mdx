@@ -168,6 +168,8 @@ All counts are lower bounds. A device that crashes and is never reopened never r
 
 A launch counts as healthy when the root component has committed and no uncaught JavaScript error has reached Torq in the first 5 seconds. Torq captures errors with an error boundary, guards on timers, `requestAnimationFrame` and microtasks, and unhandled-rejection tracking. It does not wrap `console.error`, so errors your app or NitroUI already handled and logged do not count. Errors your own boundary catches count only if the boundary calls [`Torq.reportError`](/docs/client-setup#report-errors-from-your-error-boundaries).
 
+A React Native app differs in two ways. An unhandled promise rejection is sent as a `js_error` event and never fails the update ([Error reporting](/docs/react-native#error-reporting)). A launch that shows no screen, such as one a silent push starts, neither confirms nor fails the update, and its errors are only reported ([Launches with no screen](/docs/react-native#launches-with-no-screen)).
+
 ## Failure reasons
 
 | Reason | Meaning |
