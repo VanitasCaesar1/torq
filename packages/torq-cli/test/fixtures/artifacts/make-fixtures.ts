@@ -105,6 +105,7 @@ export type ManifestFixture =
   | 'float-value'
   | 'debuggable'
   | 'debuggable-reference'
+  | 'sim'
 
 export interface IosOptions {
   plist?: PlistFixture | Uint8Array

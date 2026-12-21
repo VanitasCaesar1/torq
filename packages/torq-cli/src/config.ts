@@ -25,6 +25,8 @@ export interface TorqConfig {
   bundle?: { ios?: BundleSettings; android?: BundleSettings }
   /** Lines of `<keyId>:<base64 SPKI DER>`, the primary key first. `torq init` writes them for Expo apps. */
   publicKeys?: string[]
+  /** What `torq sim build` signs with, when not the debug keystore. The passwords come from the environment. */
+  sim?: { keystore?: string; alias?: string }
 }
 
 export type Framework = 'nitro-ui' | 'react-native'
@@ -181,7 +183,7 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
   if (!(await file.exists())) throw new CliError('torq.json not found. Run `torq init` first')
   const raw = (await file.json()) as Record<string, unknown>
   const { appId, channel, server, workerName, console: consoleUrl, target, signedAnswers, minStatementSeq } = raw
-  const { framework, nativeSalt, bundle, publicKeys } = raw
+  const { framework, nativeSalt, bundle, publicKeys, sim } = raw
   if (typeof appId !== 'string' || !SLUG.test(appId)) throw new CliError('torq.json: appId must match [a-z0-9-]{1,64}')
   if (typeof channel !== 'string' || !SLUG.test(channel)) {
     throw new CliError('torq.json: channel must match [a-z0-9-]{1,64}')
@@ -227,7 +229,26 @@ export async function readTorqConfig(root: string): Promise<TorqConfig> {
     ...(nativeSalt !== undefined ? { nativeSalt } : {}),
     ...(bundle !== undefined ? { bundle: parseBundle(bundle) } : {}),
     ...(publicKeys !== undefined ? { publicKeys: parsePublicKeys(publicKeys) } : {}),
+    ...(sim !== undefined ? { sim: parseSim(sim) } : {}),
   }
+}
+
+/** `"sim": { "keystore": "<file>", "alias": "<name>" }`: both or neither, and no password. */
+function parseSim(value: unknown): NonNullable<TorqConfig['sim']> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CliError('torq.json: sim must be an object')
+  }
+  const settings = value as Record<string, unknown>
+  for (const key of Object.keys(settings)) {
+    if (key !== 'keystore' && key !== 'alias') throw new CliError(`torq.json: sim: unknown setting "${key}"`)
+    if (typeof settings[key] !== 'string' || settings[key] === '') {
+      throw new CliError(`torq.json: sim.${key} must be a non-empty string`)
+    }
+  }
+  if ((settings.keystore === undefined) !== (settings.alias === undefined)) {
+    throw new CliError('torq.json: sim needs both keystore and alias, or neither')
+  }
+  return settings as NonNullable<TorqConfig['sim']>
 }
 
 const BUNDLE_KEYS = ['entryFile', 'config', 'extraArgs', 'hermesFlags']

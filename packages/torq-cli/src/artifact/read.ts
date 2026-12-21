@@ -21,7 +21,15 @@ export interface ArtifactInfo {
   bundleId: string
   /** What the device reports, for example `2.4.0/45`. */
   binaryVersion: string
-  config: { appId: string; channel: string; signedAnswers: boolean }
+  config: {
+    appId: string
+    channel: string
+    signedAnswers: boolean
+    /** `dev.torq.SIM` is there: a `torq sim build`, which no user may get. */
+    sim: boolean
+    server: string
+    publicKeys: string[]
+  }
   /** The `versionCodeMajor` of an Android build, 0 for the rest. Devices below API 28 ignore a nonzero one. */
   versionCodeMajor: number
   /** The embedded bundle: Hermes bytecode. */
@@ -34,6 +42,13 @@ export interface ArtifactInfo {
   frameworkId?: string
   engine?: string
   sources?: Source[]
+}
+
+export const SIM_BUILD_REFUSED = "This is a sim build. It trusts a throwaway key and can't be registered or uploaded."
+
+/** `register`, `submit` and `build` call this right after `readArtifact`. */
+export function refuseSimBuild(info: ArtifactInfo): void {
+  if (info.config.sim) throw new CliError(SIM_BUILD_REFUSED)
 }
 
 const BINARY_VERSION_LIMIT = 64
@@ -313,7 +328,15 @@ function iosFacts(plist: PlistDict): Facts {
       .slice(0, BINARY_VERSION_LIMIT)
       .map((part) => part.segment)
       .join(''),
-    config: { appId, channel, signedAnswers: torq?.['SignedAnswers'] === true },
+    config: {
+      appId,
+      channel,
+      signedAnswers: torq?.['SignedAnswers'] === true,
+      // `torq sim build` is Android only.
+      sim: false,
+      server,
+      publicKeys: Array.isArray(torq?.['PublicKeys']) ? torq['PublicKeys'].filter((k) => typeof k === 'string') : [],
+    },
     versionCodeMajor: 0,
   }
 }
@@ -362,7 +385,17 @@ function androidFacts(manifest: AndroidManifest): Facts {
     bundleId: manifest.package ?? '',
     // Kotlin's `take(64)` counts UTF-16 code units, as `slice` does.
     binaryVersion: version.slice(0, BINARY_VERSION_LIMIT),
-    config: { appId, channel, signedAnswers: texts.get('dev.torq.SIGNED_ANSWERS') === 'true' },
+    config: {
+      appId,
+      channel,
+      signedAnswers: texts.get('dev.torq.SIGNED_ANSWERS') === 'true',
+      sim: texts.has('dev.torq.SIM'),
+      server,
+      publicKeys: (texts.get('dev.torq.PUBLIC_KEYS') ?? '')
+        .split(',')
+        .map((key) => key.trim())
+        .filter((key) => key !== ''),
+    },
     versionCodeMajor: major,
   }
 }

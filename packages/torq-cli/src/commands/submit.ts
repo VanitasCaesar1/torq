@@ -3,8 +3,8 @@ import { basename, resolve } from 'node:path'
 import { sha256Hex, type StoreUpload } from 'torq-protocol'
 import { BinariesApi, ShipApi } from '../api'
 import { intOption, platformOption, stringOption, type ParsedCommand } from '../args'
-import { readArtifact, readIpaInfoPlist, type ArtifactInfo } from '../artifact/read'
-import { detectFramework, readCredential, readTorqConfig } from '../config'
+import { readArtifact, readIpaInfoPlist, refuseSimBuild, type ArtifactInfo } from '../artifact/read'
+import { detectFramework, findAppRoot, readCredential, readTorqConfig } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
@@ -115,12 +115,15 @@ async function upload(ctx: Context, parsed: ParsedCommand, sleep: Sleep): Promis
 export async function uploadFile(ctx: Context, file: string, options: UploadOptions, sleep: Sleep): Promise<number> {
   const { json, force, track, noWait, waitMinutes } = options
 
+  // The file first: a sim build is refused before the console, a credential or the server is read.
+  const info = await readArtifact(file, undefined, detectFramework(findAppRoot(ctx.cwd)).framework)
+  refuseSimBuild(info)
+
   const { root, url } = await consoleUrl(ctx)
   const config = await readTorqConfig(root)
   const token = await readCredential(root, ctx)
   await requireShipServer(ctx, url)
 
-  const info = await readArtifact(file, undefined, detectFramework(root).framework)
   if (info.kind !== 'aab' && info.kind !== 'ipa') {
     throw new CliError(
       info.platform === 'ios'

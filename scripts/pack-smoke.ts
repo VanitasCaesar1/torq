@@ -6,6 +6,7 @@
  *
  *   bun scripts/pack-smoke.ts [--packs <dir>] [--work <dir>] [--no-pack] [--native ios|android]
  *                             [--framework nitro-ui|react-native] [--expo 58|59] [--rn 0.88] [--assets]
+ *                             [--abi x86_64|arm64-v8a]
  *
  * With `--framework react-native` it installs `react-native-torq` and `torq-cli` into a fresh React Native 0.89 app (the
  * community template) and bundles it with Metro, which checks that the package's TypeScript and its imports resolve.
@@ -51,9 +52,14 @@
  * `--expo-notifications` (Expo only) the app also installs `expo-notifications`, so Torq is in `external` mode: its
  * messaging service must be in neither the manifest nor the APK, and the app delegate has no Torq push call.
  *
+ * `--abi` (with `--native android`) is the one ABI every Android step builds, `arm64-v8a` unless given.
+ *
  * With `--native android` (NitroUI, React Native and Expo), it also runs `torq build --platform
  * android` on the app, in addition to the Gradle calls above (ship.md, "PR 8"): a keystore made here with `keytool` is
  * imported with `torq credentials import-android`, and the build must be signed with it and registered on the local server.
+ *
+ * It then runs `torq sim build` (simulators.md, "PR 2"): the framework id must equal the one `torq doctor` prints, the
+ * APK must hold the overlay's values, no tracked file may change, and a second run must build nothing. No emulator boots.
  *
  * Without --no-pack it first runs scripts/pack.ts into --packs (default dist/packs).
  * Needs bun 1.4 and network access to the npm registry (create-nitro-ui@0.3.0 and its dependencies).
@@ -81,6 +87,7 @@ const { values } = parseArgs({
     assets: { type: 'boolean' },
     notifications: { type: 'boolean' },
     'expo-notifications': { type: 'boolean' },
+    abi: { type: 'string' },
   },
 })
 const FRAMEWORK = values.framework
@@ -95,6 +102,10 @@ if (RN !== undefined && FRAMEWORK !== 'react-native') throw new Error('--rn need
 if (RN !== undefined && EXPO !== undefined) throw new Error('--rn and --expo cannot be used together')
 const NATIVE = values.native
 if (NATIVE !== undefined && NATIVE !== 'ios' && NATIVE !== 'android') throw new Error('--native must be ios or android')
+if (values.abi !== undefined && NATIVE !== 'android') throw new Error('--abi needs --native android')
+/** The one ABI the Android steps build: it keeps them short, and the generated code compiles the same for each. */
+const ABI = values.abi ?? 'arm64-v8a'
+if (ABI !== 'x86_64' && ABI !== 'arm64-v8a') throw new Error('--abi must be x86_64 or arm64-v8a')
 const ASSETS = values.assets === true
 if (ASSETS && (NATIVE !== 'ios' || FRAMEWORK !== 'nitro-ui'))
   throw new Error('--assets needs --native ios, for a NitroUI app')
@@ -426,8 +437,8 @@ async function reactNativeSmoke(
   await sh('unpack the template', ['tar', '-xzf', join(templates, archive), '-C', templates])
   await mkdir(APP, { recursive: true })
   await sh('copy template/', ['cp', '-R', `${join(templates, expo ? 'package' : 'package/template')}/.`, APP])
-  // npm does not pack a `.gitignore`; `expo init` renames this file.
-  if (expo) await rename(join(APP, 'gitignore'), join(APP, '.gitignore'))
+  // npm does not pack a `.gitignore`; the tools that make an app rename this file.
+  await rename(join(APP, expo ? 'gitignore' : '_gitignore'), join(APP, '.gitignore'))
 
   await sh('npm install', ['npm', 'install', '--no-audit', '--no-fund'], { cwd: APP })
   await sh(
@@ -611,6 +622,15 @@ async function reactNativeApp(
   if (native === 'android') {
     await reactNativeAndroidBuild(expo !== undefined)
     await shipAndroidBuild(local.url, local.token)
+    await simAndroidBuild(async () => {
+      const doctor = await sh('torq doctor android before the sim build', [torq, 'doctor', '--platform', 'android'], {
+        cwd: APP,
+        env,
+      })
+      const id = /^android: fingerprint ([0-9a-f]{64})$/m.exec(doctor)?.[1]
+      assert(id, 'doctor printed the Android fingerprint')
+      return id
+    })
   }
   if (native === 'ios') await reactNativeIosBuilds(expo !== undefined, local.token)
 }
@@ -794,10 +814,9 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
 
   // Push (notifications.md, section 7): a bare app makes the edits `torq notify setup` prints; an Expo app has them from prebuild.
   if (NOTIFICATIONS && !expo) await androidPushSetup({ plugin: true, property: true })
-  // One ABI keeps the native build short; the generated binding compiles the same for each.
   const out = await sh(
     'gradlew assembleRelease',
-    ['./gradlew', 'assembleRelease', '-PreactNativeArchitectures=arm64-v8a'],
+    ['./gradlew', 'assembleRelease', `-PreactNativeArchitectures=${ABI}`],
     {
       cwd: join(APP, 'android'),
     },
@@ -806,7 +825,7 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
   // The library's minSdk is 24: lint fails the run on a call that needs a newer API (NewApi is an error in its build.gradle).
   const lint = await sh(
     'gradlew :react-native-torq:lintRelease',
-    ['./gradlew', ':react-native-torq:lintRelease', '-PreactNativeArchitectures=arm64-v8a'],
+    ['./gradlew', ':react-native-torq:lintRelease', `-PreactNativeArchitectures=${ABI}`],
     {
       cwd: join(APP, 'android'),
     },
@@ -817,7 +836,7 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
   assert(existsSync(apk), 'the release APK exists')
   const listing = await sh('list the APK', ['unzip', '-Z1', apk])
   assert(listing.split('\n').includes('assets/torq-binary.json'), 'the APK holds assets/torq-binary.json')
-  assert(listing.split('\n').includes('lib/arm64-v8a/libReactNativeTorq.so'), 'the APK holds libReactNativeTorq.so')
+  assert(listing.split('\n').includes(`lib/${ABI}/libReactNativeTorq.so`), 'the APK holds libReactNativeTorq.so')
   const assetIndex = JSON.parse(await sh('read torq-assets.json', ['unzip', '-p', apk, 'assets/torq-assets.json'])) as {
     files: Record<string, string>
   }
@@ -1122,7 +1141,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     )
     const out = await sh(
       'nitro-ui android --build-only --release',
-      ['bun', 'run', 'nitro-ui', 'android', '--build-only', '--release', '--abi', 'arm64-v8a'],
+      ['bun', 'run', 'nitro-ui', 'android', '--build-only', '--release', '--abi', ABI],
       { cwd: APP },
     )
     assert(out.includes('BUILD SUCCESSFUL'), 'Gradle reported BUILD SUCCESSFUL')
@@ -1133,7 +1152,7 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     // Parity (binary-registration.md, item 8): `register` proves the .apk and the .aab against this checkout's build.
     const doctorId = await frameworkIdOf('android')
     await registerDryRun('.apk', apk, 'android', doctorId)
-    await sh('gradlew :app:bundleRelease', ['./gradlew', ':app:bundleRelease', '-PnitroUIAbis=arm64-v8a'], {
+    await sh('gradlew :app:bundleRelease', ['./gradlew', ':app:bundleRelease', `-PnitroUIAbis=${ABI}`], {
       cwd: join(APP, 'android'),
     })
     const aab = join(APP, 'android/app/build/outputs/bundle/release/app-release.aab')
@@ -1142,13 +1161,14 @@ async function nativeBuild(platform: 'ios' | 'android', certifyOutput: string): 
     await registerDryRun('.aab', aab, 'android', doctorId)
     assert(server, 'the local server is running')
     await shipAndroidBuild(server.consoleUrl, server.token)
+    await simAndroidBuild(() => frameworkIdOf('android'))
   }
 }
 
 /**
  * `torq build --platform android` (ship.md, "PR 8") on the smoke app, against the local server: a keystore made here is
  * imported, the build must be signed with it (never the debug key) and registered, and its versionCode must be the number
- * the server handed out. One ABI keeps the native build short, as in the other Android steps.
+ * the server handed out. It builds one ABI, as the other Android steps do.
  */
 async function shipAndroidBuild(consoleAddress: string, token: string): Promise<void> {
   const torq = join(APP, 'node_modules/.bin/torq')
@@ -1157,7 +1177,7 @@ async function shipAndroidBuild(consoleAddress: string, token: string): Promise<
   const env = {
     TORQ_ADMIN_TOKEN: token,
     SMOKE_KEYSTORE_PASSWORD: 'torq-smoke-keystore',
-    ORG_GRADLE_PROJECT_reactNativeArchitectures: 'arm64-v8a',
+    ORG_GRADLE_PROJECT_reactNativeArchitectures: ABI,
   }
   // `torq build` registers on the console, which a NitroUI app's torq.json names only when a step needs it.
   const configPath = join(APP, 'torq.json')
@@ -1248,6 +1268,66 @@ async function shipAndroidBuild(consoleAddress: string, token: string): Promise<
       answer.binary.binaryVersion === `${report.version}/${report.buildNumber}`,
     'the registered row is the one torq build reported',
   )
+}
+
+/**
+ * `torq sim build` (simulators.md, "PR 2") on the smoke app, after the other Android builds. The framework id must be the
+ * one `torq doctor` prints for the same checkout, the APK must hold the overlay's values, Torq must change no tracked
+ * file, and a second run must build nothing. No emulator runs here.
+ */
+async function simAndroidBuild(doctorFrameworkId: () => Promise<string>): Promise<void> {
+  const torq = join(APP, 'node_modules/.bin/torq')
+  const simBuild = (label: string, ...args: string[]) =>
+    sh(label, [torq, 'sim', 'build', '--abi', ABI, ...args], { cwd: APP, env: { TORQ_EXPERIMENTAL_SIM: '1' } })
+  // Committed first, so `git diff` after the build shows only what the build changed.
+  await commitAll('before the sim build')
+  const id = await doctorFrameworkId()
+  const key = await simBuild('torq sim build --key-only', '--key-only')
+  assert(new RegExp(`^${id}-${ABI}$`, 'm').test(key), `--key-only prints doctor's framework id and the ABI\n${key}`)
+
+  const out = await simBuild('torq sim build')
+  assert(out.includes('Built the sim build in '), `torq sim build built one\n${out.slice(-1500)}`)
+  await sh('git diff (torq sim build changed no tracked file)', ['git', 'diff', 'HEAD', '--exit-code', '--stat'], {
+    cwd: APP,
+  })
+  const dir = join(APP, '.torq/sim/builds', `${id.slice(0, 12)}-${ABI}`)
+  const sim = JSON.parse(await readFile(join(dir, 'sim.json'), 'utf8')) as {
+    frameworkId: string
+    abi: string
+    publicKey: string
+    privateKey: string
+  }
+  assert(sim.frameworkId === id && sim.abi === ABI, 'sim.json names the framework id and the ABI')
+  // In GitHub Actions the CLI also tells the runner what to hide, one `::add-mask::` line for each line of the key.
+  const printed = out.replace(/^::add-mask::.*$/gm, '')
+  const secretLine = sim.privateKey.split('\n')[1]
+  assert(secretLine && !printed.includes(secretLine), 'the private key is not in the output')
+
+  // Read from the APK itself, not from what the command says about it.
+  const { readArtifact } = await import('../packages/torq-cli/src/artifact/read')
+  const apk = join(dir, 'app.apk')
+  const info = await readArtifact(apk)
+  const { appId } = JSON.parse(await readFile(join(APP, 'torq.json'), 'utf8')) as { appId: string }
+  const config = info.config
+  assert(
+    config.sim &&
+      config.appId === appId &&
+      config.channel === 'torq-sim' &&
+      config.server === 'http://127.0.0.1:47187' &&
+      !config.signedAnswers &&
+      config.publicKeys.length === 1 &&
+      config.publicKeys[0] === sim.publicKey,
+    `the sim APK holds the overlay's values: ${JSON.stringify(config)}`,
+  )
+  if (FRAMEWORK === 'react-native') assert(info.frameworkId === id, "the sim APK's framework id is doctor's")
+  const listing = await sh('list the sim APK', ['unzip', '-Z1', apk])
+  assert(
+    listing.split('\n').some((name) => name.startsWith(`lib/${ABI}/`)),
+    `the sim APK has native libraries for ${ABI}`,
+  )
+
+  const again = await simBuild('torq sim build (again)')
+  assert(again.includes('already exists, so nothing was built'), `the second torq sim build reused it\n${again}`)
 }
 
 /**

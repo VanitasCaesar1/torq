@@ -11,7 +11,7 @@ import {
 } from 'torq-protocol'
 import { BinariesApi, ShipApi } from '../api'
 import { intOption, platformOption, stringOption, type ParsedCommand } from '../args'
-import { readArtifact, type ArtifactInfo } from '../artifact/read'
+import { readArtifact, refuseSimBuild, type ArtifactInfo } from '../artifact/read'
 import { diffSources, type Source } from 'torq-rn-fingerprint'
 import { buildBundle, type BuildDeps } from '../bundle/build'
 import { firstDifference } from '../bundle/compare'
@@ -84,11 +84,14 @@ export async function proveArtifact(
     /** Set for a React Native checkout. */
     rn?: RnProofInput
     progress?: (line: string) => void
+    /** Only `torq sim build` sets this: it proves its own sim build. Every other caller refuses one. */
+    allowSim?: boolean
   },
   deps: Pick<BuildDeps, 'split' | 'compile'>,
 ): Promise<Proof> {
   const { root, artifact, appId, rn } = input
   const info = await readArtifact(artifact, undefined, rn ? 'react-native' : 'nitro-ui')
+  if (input.allowSim !== true) refuseSimBuild(info)
   if (info.config.appId !== appId) {
     throw new CliError(
       `this build's Torq config block names app "${info.config.appId}", but torq.json has appId "${appId}"; register the build of this app`,
