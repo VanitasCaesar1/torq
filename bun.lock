@@ -36,14 +36,14 @@
     },
     "e2e": {
       "name": "torq-e2e",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "devDependencies": {
         "torq-protocol": "workspace:*",
       },
     },
     "packages/nitro-ui-torq": {
       "name": "nitro-ui-torq",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "devDependencies": {
         "@types/react": "19.2.2",
         "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
@@ -58,7 +58,7 @@
     },
     "packages/react-native-torq": {
       "name": "react-native-torq",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "devDependencies": {
         "@types/react": "19.2.2",
         "expo": "59.0.0",
@@ -80,7 +80,7 @@
     },
     "packages/torq-cli": {
       "name": "torq-cli",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "bin": {
         "torq": "dist/bin.js",
       },
@@ -96,7 +96,7 @@
     },
     "packages/torq-dashboard": {
       "name": "torq-dashboard",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "dependencies": {
         "@jridgewell/trace-mapping": "0.3.31",
         "@simplewebauthn/browser": "13.3.0",
@@ -129,7 +129,7 @@
     },
     "packages/torq-native-core": {
       "name": "torq-native-core",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "devDependencies": {
         "@types/react": "19.2.2",
         "react": "19.2.0",
@@ -138,14 +138,14 @@
     },
     "packages/torq-protocol": {
       "name": "torq-protocol",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "devDependencies": {
         "@jridgewell/trace-mapping": "0.3.31",
       },
     },
     "packages/torq-rn-fingerprint": {
       "name": "torq-rn-fingerprint",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "dependencies": {
         "@expo/fingerprint": "0.22.0",
       },
@@ -158,7 +158,7 @@
     },
     "packages/torq-server": {
       "name": "torq-server",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "dependencies": {
         "@simplewebauthn/server": "13.3.2",
         "liquidjs": "10.31.0",
