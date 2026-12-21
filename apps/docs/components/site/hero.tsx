@@ -8,20 +8,8 @@ import { ArrowIcon } from './icons'
 import styles from './site.module.css'
 import { TintedVideo } from './tinted-video'
 
-/** The command that installs Torq in a NitroUI app and its tooling. React Native apps follow `ReactNativeNote`. */
-export const installCommand = 'bun add nitro-ui-torq && bun add -d torq-cli'
-
-/** The line under each install command: the command above is NitroUI's, so React Native and Expo get their page. */
-export function ReactNativeNote() {
-  return (
-    <p className={styles.frameworkNote}>
-      React Native or Expo?{' '}
-      <Link className={styles.textLink} href="/docs/react-native">
-        Install react-native-torq
-      </Link>
-    </p>
-  )
-}
+/** The command that sets Torq up in an app: it installs the packages for NitroUI, React Native or Expo. */
+export const installCommand = 'bunx torq-cli init'
 
 export const headline = 'Over-the-air updates for NitroUI and React Native.'
 export const lede =
@@ -67,7 +55,6 @@ export function Hero() {
               Read the docs
             </Link>
           </div>
-          <ReactNativeNote />
         </div>
       </div>
     </section>

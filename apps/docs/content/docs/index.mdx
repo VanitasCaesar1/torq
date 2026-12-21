@@ -17,23 +17,13 @@ Torq ships JavaScript-only updates to NitroUI apps without a store release, and 
 <Steps>
 <Step>
 
-### Install the packages
+### Install the packages and create the config
 
 ```sh
-bun add nitro-ui-torq
-bun add -d torq-cli
+bunx torq-cli init
 ```
 
-</Step>
-<Step>
-
-### Create the config and signing key
-
-```sh
-bunx torq init
-```
-
-This writes `torq.json` and two P-256 signing keys in `.torq/`, a primary and a backup, and adds `.torq/` to `.gitignore`. Back both up or keep them in your CI secrets: updates can only be signed with them.
+This installs `nitro-ui-torq` and, as a dev dependency, `torq-cli` with your package manager (so the later `bunx torq ...` commands run the project's copy). It writes `torq.json` and two P-256 signing keys in `.torq/`, a primary and a backup, and adds `.torq/` to `.gitignore`. Back both up or keep them in your CI secrets: updates can only be signed with them. `bunx torq-cli init --no-install` prints the install commands instead of running them.
 
 </Step>
 <Step>

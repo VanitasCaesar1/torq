@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { generateKeyPair } from 'torq-protocol'
 import { stringOption, type ParsedCommand } from '../args'
@@ -18,11 +19,23 @@ import {
 import type { Context } from '../context'
 import { parseServerUrl } from '../docker'
 import { CliError } from '../errors'
+import { installCommands, runInstall, runInstallCommand, shellLine, type InstallRunner } from '../install'
 import { rnCheckPhaseScript, rnGradleLine, rnMainApplicationEdit, rnSceneDelegateEdit } from '../native-blocks'
 import { writePin } from './pin'
 
+/** What `torq init` starts or makes: the package manager, and the key pairs. Tests give fakes. */
+export interface InitDeps {
+  install: InstallRunner
+  /** Makes each signing key pair. Defaults to torq-protocol's. */
+  keyPair?: typeof generateKeyPair
+}
+
+export const realInitDeps: InitDeps = { install: runInstallCommand }
+
 export interface InitOptions {
   noPin?: boolean
+  /** Install nothing; print the commands to run instead. */
+  noInstall?: boolean
   target?: DeployTarget
   /** The Docker server's address. Only with `target: "docker"`. */
   serverUrl?: string
@@ -33,7 +46,12 @@ export function initOptions(parsed: ParsedCommand): InitOptions {
   if (target !== undefined && target !== 'cloudflare' && target !== 'docker') {
     throw new CliError('--target must be "cloudflare" or "docker"')
   }
-  return { noPin: parsed.values['no-pin'] === true, target, serverUrl: stringOption(parsed.values['server-url']) }
+  return {
+    noPin: parsed.values['no-pin'] === true,
+    noInstall: parsed.values['no-install'] === true,
+    target,
+    serverUrl: stringOption(parsed.values['server-url']),
+  }
 }
 
 /** The app's name for a React Native appId: `expo.slug`, else the `name` of `app.json`, else of `package.json`. */
@@ -79,6 +97,17 @@ async function refuseRn(root: string): Promise<void> {
   }
 }
 
+/** Refuses when torq.json or a key exists. `again` is the check after the install, where a parallel init may have run. */
+async function refuseExisting(root: string, again: boolean): Promise<void> {
+  const note = again ? ' (another `torq init` may have run meanwhile)' : ''
+  if (await Bun.file(torqJsonPath(root)).exists())
+    throw new CliError(`torq.json already exists; init does nothing${note}`)
+  if (await Bun.file(join(root, '.torq/private-key.pem')).exists())
+    throw new CliError(`.torq/private-key.pem already exists; init does not overwrite keys${note}`)
+  if (await Bun.file(join(root, '.torq/backup-private-key.pem')).exists())
+    throw new CliError(`.torq/backup-private-key.pem already exists; init does not overwrite keys${note}`)
+}
+
 /** The first file under `root` matching `glob` whose text holds `needle` (any file without one); null when none does. */
 async function findFile(root: string, glob: string, needle?: string): Promise<string | null> {
   for await (const file of new Bun.Glob(glob).scan({ cwd: root })) {
@@ -88,19 +117,65 @@ async function findFile(root: string, glob: string, needle?: string): Promise<st
   return null
 }
 
+/** 'dynamic' when an app.config file exists (it decides the plugins); else whether app.json lists the plugin. */
+async function expoPluginState(root: string): Promise<'present' | 'dynamic' | 'missing'> {
+  if (
+    ['app.config.js', 'app.config.ts', 'app.config.mjs', 'app.config.cjs'].some((file) => existsSync(join(root, file)))
+  )
+    return 'dynamic'
+  try {
+    const raw: unknown = JSON.parse(await readFile(join(root, 'app.json'), 'utf8'))
+    if (raw !== null && typeof raw === 'object') {
+      const record = raw as Record<string, unknown>
+      const expo =
+        record.expo !== null && typeof record.expo === 'object' ? (record.expo as Record<string, unknown>) : record
+      const plugins = Array.isArray(expo.plugins) ? (expo.plugins as unknown[]) : []
+      const listed = (entry: unknown): boolean => {
+        const name = Array.isArray(entry) ? entry[0] : entry
+        return name === 'react-native-torq' || (typeof name === 'string' && name.startsWith('react-native-torq/'))
+      }
+      if (plugins.some(listed)) return 'present'
+    }
+  } catch {
+    // No static app.json, or one that does not parse: treat the plugin as not listed.
+  }
+  return 'missing'
+}
+
 /** What to do next in a React Native project: the plugin for Expo, the edits `native-blocks.ts` holds for a bare app. */
-async function rnNextSteps(ctx: Context, root: string, expo: boolean): Promise<void> {
+async function rnNextSteps(
+  ctx: Context,
+  root: string,
+  expo: boolean,
+  installed: boolean,
+  noInstall: boolean,
+): Promise<void> {
   if (expo) {
-    ctx.out('Next, add the plugin and the packages:')
-    ctx.out('  npx expo install react-native-torq react-native-nitro-modules')
-    ctx.out('  in app.json (or app.config.js): "plugins": ["react-native-torq"]')
+    if (noInstall && !installed) {
+      ctx.out('First run the install commands printed above.')
+      ctx.out('`npx expo install` adds the plugin to a static app.json itself; add it by hand only if it did not.')
+    }
+    const plugin = await expoPluginState(root)
+    if (plugin === 'present') {
+      ctx.out('The "react-native-torq" plugin is already in app.json. Next:')
+    } else if (plugin === 'dynamic') {
+      ctx.out('Next, make sure your app.config includes "react-native-torq" in "plugins", then:')
+    } else {
+      ctx.out(
+        'Next, add "react-native-torq" to "plugins" in app.json, for example "plugins": ["react-native-torq"], then:',
+      )
+    }
     ctx.out('  npx expo prebuild')
     ctx.out('torq.json holds publicKeys: commit it, so an EAS or CI prebuild has the keys.')
     return
   }
   const swift = (await findFile(root, 'ios/**/*.swift', 'override func bundleURL()')) ?? 'ios/<App>/AppDelegate.swift'
   const kotlin = (await findFile(root, 'android/app/src/main/**/MainApplication.kt')) ?? 'MainApplication.kt'
-  ctx.out('Next, install react-native-torq and react-native-nitro-modules, run `pod install`, and make these edits.')
+  ctx.out(
+    installed
+      ? 'Next, run `pod install` in ios/, and make these edits.'
+      : 'Next, install react-native-torq and react-native-nitro-modules, run `pod install` in ios/, and make these edits.',
+  )
   ctx.out(`\nIn ${swift} (it holds \`override func bundleURL()\`):\n`)
   ctx.out(rnSceneDelegateEdit())
   ctx.out(`\nIn ${kotlin}:\n`)
@@ -112,8 +187,8 @@ async function rnNextSteps(ctx: Context, root: string, expo: boolean): Promise<v
   ctx.out('Then run `torq deploy`, which prints the Info.plist and AndroidManifest.xml blocks to add.')
 }
 
-export async function runInit(ctx: Context, options: InitOptions = {}): Promise<void> {
-  const { noPin = false, target } = options
+export async function runInit(ctx: Context, options: InitOptions = {}, deps: InitDeps = realInitDeps): Promise<void> {
+  const { noPin = false, noInstall = false, target } = options
   // Checked before anything is written, so a bad address leaves no torq.json behind.
   let server: string | null = null
   if (target === 'docker') {
@@ -128,13 +203,9 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
   const rn = framework === 'react-native'
   if (rn) await refuseRn(root)
   const app = rn ? null : await readAppJson(root)
-  if (await Bun.file(torqJsonPath(root)).exists()) throw new CliError('torq.json already exists; init does nothing')
+  await refuseExisting(root, false)
   const privateKeyPath = join(root, '.torq/private-key.pem')
-  if (await Bun.file(privateKeyPath).exists())
-    throw new CliError('.torq/private-key.pem already exists; init does not overwrite keys')
   const backupPath = join(root, '.torq/backup-private-key.pem')
-  if (await Bun.file(backupPath).exists())
-    throw new CliError('.torq/backup-private-key.pem already exists; init does not overwrite keys')
 
   const name = app === null ? await rnAppName(root) : app.name
   const appId = app === null ? rnAppId(name) : name.toLowerCase()
@@ -145,8 +216,21 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
         : `app.json name "${name}" does not make a valid appId`,
     )
   }
-  const keys = await generateKeyPair()
-  const backup = await generateKeyPair()
+  // After every refusal and before the first write: a failed install writes no torq.json or keys, so a rerun works.
+  const commands = installCommands(root, framework, expo)
+  if (commands.length === 0) {
+    ctx.out('The Torq packages are already in package.json; nothing to install.')
+  } else if (noInstall) {
+    ctx.out('Skipped the install (--no-install). Run:')
+    for (const { argv } of commands) ctx.out(`  ${shellLine(argv)}`)
+  } else {
+    await runInstall(commands, root, ctx.env, deps.install, ctx.out)
+  }
+  // The install can take a while: look again, so a torq.json or key another `torq init` wrote meanwhile is kept.
+  await refuseExisting(root, true)
+  const keyPair = deps.keyPair ?? generateKeyPair
+  const keys = await keyPair()
+  const backup = await keyPair()
   // The default target is not written, so a Cloudflare project's torq.json stays as it was. An Expo app also gets its
   // public keys (not secret), because an EAS or CI prebuild starts from a checkout without `.torq/`.
   const config: TorqConfig = {
@@ -162,12 +246,29 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
       ? { publicKeys: [`${keys.keyId}:${keys.publicSpkiBase64}`, `${backup.keyId}:${backup.publicSpkiBase64}`] }
       : {}),
   }
-  await writeTorqConfig(root, config)
-  await mkdir(join(root, '.torq'), { recursive: true })
-  // Bun.write ignores `mode`, so node:fs writes the keys owner-only.
-  await writeFile(privateKeyPath, keys.privatePem, { mode: 0o600 })
-  await Bun.write(join(root, '.torq/public-key.txt'), `${keys.keyId}:${keys.publicSpkiBase64}\n`)
-  await writeFile(backupPath, backup.privatePem, { mode: 0o600 })
+  // Exclusive create (`wx`), so a file that appears between the check and the write is never overwritten.
+  // A write that loses the race removes what this run already wrote, so no torq.json is left without its keys.
+  const created: string[] = []
+  try {
+    await writeTorqConfig(root, config, true)
+    created.push(torqJsonPath(root))
+    await mkdir(join(root, '.torq'), { recursive: true })
+    // Bun.write ignores `mode`, so node:fs writes the keys owner-only.
+    await writeFile(privateKeyPath, keys.privatePem, { mode: 0o600, flag: 'wx' })
+    created.push(privateKeyPath)
+    const publicPath = join(root, '.torq/public-key.txt')
+    await Bun.write(publicPath, `${keys.keyId}:${keys.publicSpkiBase64}\n`)
+    created.push(publicPath)
+    await writeFile(backupPath, backup.privatePem, { mode: 0o600, flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      for (const file of created) await rm(file, { force: true })
+      throw new CliError(
+        'torq.json or a key already exists; init does not overwrite them (another `torq init` may have run meanwhile)',
+      )
+    }
+    throw error
+  }
   await Bun.write(join(root, '.torq/backup-public-key.txt'), `${backup.keyId}:${backup.publicSpkiBase64}\n`)
 
   await ensureGitignored(root)
@@ -182,7 +283,7 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
       'Keep .torq/backup-public-key.txt: `torq deploy` prints both public keys.',
   )
   if (rn) {
-    await rnNextSteps(ctx, root, expo)
+    await rnNextSteps(ctx, root, expo, !noInstall || commands.length === 0, noInstall)
   } else if (noPin)
     ctx.out('Skipped the framework pin (--no-pin). Run `torq pin` later; see the docs on framework id stability.')
   else {

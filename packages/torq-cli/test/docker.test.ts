@@ -37,7 +37,7 @@ async function dockerApp(serverUrl = SERVER) {
   const root = await makeApp({ name: 'MyApp' })
   const { ctx, lines } = makeContext(root)
   ctx.fetch = nothingAnswers
-  await runInit(ctx, { noPin: true, target: 'docker', serverUrl })
+  await runInit(ctx, { noInstall: true, noPin: true, target: 'docker', serverUrl })
   return { root, ctx, lines }
 }
 
@@ -347,6 +347,11 @@ test('torq init --target docker, then torq deploy, through the command line', as
   ctx.fetch = nothingAnswers
   const deps: CliDeps = {
     ...realCliDeps,
+    init: {
+      install: async () => {
+        throw new Error('--no-install must not run a package manager')
+      },
+    },
     deploy: () => {
       throw new Error('the bundled server must not be looked up for Docker')
     },
@@ -354,7 +359,9 @@ test('torq init --target docker, then torq deploy, through the command line', as
       throw new Error('wrangler must not run for Docker')
     },
   }
-  expect(await runCli(['init', '--no-pin', '--target', 'docker', '--server-url', SERVER], ctx, deps)).toBe(0)
+  expect(
+    await runCli(['init', '--no-pin', '--no-install', '--target', 'docker', '--server-url', SERVER], ctx, deps),
+  ).toBe(0)
   expect(await runCli(['deploy'], ctx, deps)).toBe(0)
   expect((await readTorqConfig(root)).target).toBe('docker')
   expect((await envOf(root)).get('TORQ_PUBLIC_URL')).toBe(SERVER)
@@ -363,25 +370,27 @@ test('torq init --target docker, then torq deploy, through the command line', as
 
 test('init: Docker needs a server address, and a server address needs Docker', async () => {
   const a = await makeApp()
-  await expect(runInit(makeContext(a).ctx, { noPin: true, target: 'docker' })).rejects.toThrow(/needs --server-url/)
+  await expect(runInit(makeContext(a).ctx, { noInstall: true, noPin: true, target: 'docker' })).rejects.toThrow(
+    /needs --server-url/,
+  )
   await expect(
-    runInit(makeContext(a).ctx, { noPin: true, target: 'docker', serverUrl: 'http://x.test' }),
+    runInit(makeContext(a).ctx, { noInstall: true, noPin: true, target: 'docker', serverUrl: 'http://x.test' }),
   ).rejects.toThrow(/not a server address for Docker/)
   // Nothing was written by the refusals.
   expect(await Bun.file(join(a, 'torq.json')).exists()).toBe(false)
   expect(await Bun.file(join(a, '.torq/private-key.pem')).exists()).toBe(false)
 
-  await expect(runInit(makeContext(a).ctx, { noPin: true, serverUrl: SERVER })).rejects.toThrow(
+  await expect(runInit(makeContext(a).ctx, { noInstall: true, noPin: true, serverUrl: SERVER })).rejects.toThrow(
     /only for --target docker/,
   )
-  await expect(runInit(makeContext(a).ctx, { noPin: true, target: 'cloudflare', serverUrl: SERVER })).rejects.toThrow(
-    /only for --target docker/,
-  )
+  await expect(
+    runInit(makeContext(a).ctx, { noInstall: true, noPin: true, target: 'cloudflare', serverUrl: SERVER }),
+  ).rejects.toThrow(/only for --target docker/)
 })
 
 test('init --target cloudflare is the default and writes no target', async () => {
   const root = await makeApp()
-  await runInit(makeContext(root).ctx, { noPin: true, target: 'cloudflare' })
+  await runInit(makeContext(root).ctx, { noInstall: true, noPin: true, target: 'cloudflare' })
   expect(await Bun.file(join(root, 'torq.json')).json()).toEqual({
     appId: 'myapp',
     channel: 'production',

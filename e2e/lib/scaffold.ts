@@ -65,7 +65,7 @@ export async function prepareApp(): Promise<AppSource> {
  * `.torq/server-key.pub`, and runs `torq keys certify`, so that `publish` and `doctor` find a statement for the app.
  */
 export async function initTorq(root: string, server: LocalServer): Promise<string> {
-  const out = await must(['bun', CLI_BIN, 'init'], { cwd: root })
+  const out = await must(['bun', CLI_BIN, 'init', '--no-install'], { cwd: root })
   const path = join(root, 'torq.json')
   const config = JSON.parse(await Bun.file(path).text()) as Record<string, unknown>
   await Bun.write(path, `${JSON.stringify({ ...config, server: server.url, console: server.consoleUrl }, null, 2)}\n`)

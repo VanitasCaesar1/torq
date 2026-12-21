@@ -7,7 +7,7 @@ import { CodeCard } from './code-sample'
 import sample from './code-sample.module.css'
 import { CopyCommand } from './copy-command'
 import { Dither } from './dither'
-import { Hero, installCommand, ReactNativeNote } from './hero'
+import { Hero, installCommand } from './hero'
 import { trailsArt } from './hero-art'
 import { OneUpdate } from './how-it-works'
 import { ArrowIcon, ReasonIcon } from './icons'
@@ -195,7 +195,6 @@ function Closing() {
               Read the docs
             </Link>
           </div>
-          <ReactNativeNote />
         </div>
       </div>
     </section>
