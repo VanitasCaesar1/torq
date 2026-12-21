@@ -3666,6 +3666,9 @@ async function movePath(
       name: `move-${app.appId}-${name}-${platform}`,
       signedAnswers: true,
       minStatementSeq: app.minSeq,
+      // The address is only known to this process (`mapFetch`), so the launch and the bundle go through the JavaScript
+      // `fetch`; a native download would look the name up on the network.
+      noNativeDownloads: true,
       ...patch,
     })
     devices.push(device)

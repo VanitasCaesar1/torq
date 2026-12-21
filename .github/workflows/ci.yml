@@ -60,6 +60,8 @@ jobs:
           cache: gradle
       - run: bun install --frozen-lockfile
       - run: bun run e2e
+      # `torq move`: its own Workers and Docker servers, so it takes no `--target`. About a minute.
+      - run: bun run e2e --only=move
   changes:
     # Decides whether the console jobs run. A pull request is compared with its base through the API; a push to main
     # with the commit before it. The list is what the console's tests read: the dashboard, the console Worker the
