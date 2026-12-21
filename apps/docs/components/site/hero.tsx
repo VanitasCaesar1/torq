@@ -8,12 +8,12 @@ import { ArrowIcon } from './icons'
 import styles from './site.module.css'
 import { TintedVideo } from './tinted-video'
 
-/** The command that installs Torq in an app and its tooling. */
-export const installCommand = 'bun add nitro-ui-torq && bun add -d torq-cli'
+/** The command that sets Torq up in an app: it installs the packages for NitroUI, React Native or Expo. */
+export const installCommand = 'bunx torq-cli init'
 
-export const headline = 'Over-the-air updates for NitroUI apps.'
+export const headline = 'Over-the-air updates for NitroUI and React Native.'
 export const lede =
-  'Torq ships JavaScript fixes to NitroUI apps without a store release, and counts how each update does on devices.'
+  'Torq ships JavaScript fixes to NitroUI, React Native and Expo apps without a store release, and counts how each update does on devices.'
 
 /** The room the "what's new" link takes above the headline: its height in site.module.css plus the copy's gap. */
 const whatsNewSpace = 48

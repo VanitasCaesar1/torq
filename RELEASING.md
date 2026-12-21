@@ -35,6 +35,13 @@ bun run typecheck
 bun run test
 bun run e2e
 
+# 3b. The docs-facts test passes (it runs in `bun run test`: it fails when a README or docs page states a supported
+#     version, an end-to-end count or a package that the repository does not). Then read the landing page
+#     (apps/docs/components/site) and Getting started against the CHANGELOG section being released, and update any
+#     claim the release changes: a feature worth a card, a proof claim, a supported version. The package list, the
+#     latest release and the end-to-end figure on the site come from the repo; supported versions are read from the
+#     peer ranges, and the test lists each hand-written line to update when a range changes.
+
 # 4. Build and pack. --release fails if the OWNER placeholder is still in a package.json or README.
 bun run pack -- --release         # writes dist/packs/nitro-ui-torq-0.1.0.tgz and torq-cli-0.1.0.tgz
 
@@ -77,7 +84,7 @@ For a pre-release use `--tag next` in step 6 (and a version such as `0.2.0-rc.1`
 
 ## Notifications and the NitroUI release
 
-`MIN_SILENT_NITRO_IOS` in `packages/torq-server/src/notifications/payload.ts` (now `0.7.0`) is the first `nitro-ui-torq`
+`MIN_SILENT_NITRO_IOS` in `packages/torq-server/src/notifications/payload.ts` (now `0.8.0`) is the first `nitro-ui-torq`
 release whose iOS code counts only a launch that shows a screen, which is the NitroUI part of notifications' PR 2. The
 release that carries that part must be at least this version, or the constant moves with it in the same change. Until
 then the server skips every silent push to a NitroUI iOS install below it, because a background launch could fail a

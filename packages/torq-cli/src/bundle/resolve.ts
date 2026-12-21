@@ -42,6 +42,12 @@ const NITRO_UI_03 = '>=0.3.0 <0.4.0'
  */
 const NITRO_UI_PROVIDER = '>=0.7.0 <0.8.0'
 
+/**
+ * The `nitro-ui-cli` versions Torq works with: `NITRO_UI_03` and `NITRO_UI_PROVIDER`, written out because the docs site
+ * reads this line (apps/docs/lib/support.ts).
+ */
+export const NITRO_UI_SUPPORTED_RANGE = '>=0.3.0 <0.4.0 || >=0.7.0 <0.8.0'
+
 function satisfies(version: string, range: string): boolean {
   try {
     return Bun.semver.satisfies(version, range)
@@ -52,7 +58,7 @@ function satisfies(version: string, range: string): boolean {
 
 /** True for 0.3.x and for 0.7.x, the two NitroUI lines Torq publishes for. */
 export function isSupportedNitroUIVersion(version: string): boolean {
-  return satisfies(version, NITRO_UI_03) || satisfies(version, NITRO_UI_PROVIDER)
+  return satisfies(version, NITRO_UI_SUPPORTED_RANGE)
 }
 
 /**

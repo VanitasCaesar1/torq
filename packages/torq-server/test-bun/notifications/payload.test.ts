@@ -119,8 +119,9 @@ describe('the payload builders', () => {
     expect(Object.keys(built.message.data).sort()).toEqual(['ok', 'torq_m', 'torq_u'])
   })
 
-  test('olderThan compares numerically and the floor is 0.7.0', () => {
-    expect(MIN_SILENT_NITRO_IOS).toBe('0.7.0')
+  test('olderThan compares numerically and the floor is 0.8.0', () => {
+    expect(MIN_SILENT_NITRO_IOS).toBe('0.8.0')
+    expect(olderThan('0.7.9', '0.8.0')).toBe(true)
     expect(olderThan('0.6.9', '0.7.0')).toBe(true)
     expect(olderThan('0.7.0', '0.7.0')).toBe(false)
     expect(olderThan('0.10.0', '0.7.0')).toBe(false)
@@ -159,12 +160,12 @@ describe('pushes through the engine', () => {
     expect(bytes(run.apns.requests[0]?.body as string)).toBeLessThanOrEqual(4096)
   })
 
-  test('a silent push to a NitroUI iOS install on 0.6.0 is skipped sdk_too_old and on 0.7.0 is sent as background', async () => {
+  test('a silent push to a NitroUI iOS install on 0.7.0 is skipped sdk_too_old and on 0.8.0 is sent as background', async () => {
     const run = await startPush()
     await uploadApns(run.server)
     const db = rawDb(run.config)
-    const old = await pushableInstall(run.server, { sdkVersion: '0.6.0' })
-    const current = await pushableInstall(run.server, { sdkVersion: '0.7.0' })
+    const old = await pushableInstall(run.server, { sdkVersion: '0.7.0' })
+    const current = await pushableInstall(run.server, { sdkVersion: '0.8.0' })
     const skipped = await silentPush(run, db, old.installId, new Date())
     expect(run.apns.requests).toHaveLength(0)
     expect(await row(run.server, 'SELECT status, reason FROM notify_messages WHERE id = ?', skipped)).toEqual({

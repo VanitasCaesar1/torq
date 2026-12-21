@@ -23,6 +23,10 @@ Amended by [react-native.md](react-native.md): the "Framework id" term is the fi
 Amended by [update-assets.md](update-assets.md): a release that changes files costs a device extra requests (see "Cost
 model").
 
+Amended by [notifications.md](notifications.md): Torq has a fifth part, Torq Notifications: push notifications,
+workflows and an in-app inbox, sent from the team's own server. It runs only on the Docker target and is off on
+Cloudflare.
+
 Torq ships JavaScript-only updates to NitroUI apps without a store release, and
 counts how each update behaves on devices. It provides a subset of Expo's EAS
 Update and Update Insights: JavaScript updates, percentage rollouts, rollbacks,
@@ -138,6 +142,10 @@ source maps.
 Amended by [update-assets.md](update-assets.md): the Non-Goal on shipping images, fonts and SVGs is narrowed.
 
 Amended by [ship.md](ship.md): native builds, signing and uploads to testers are no longer Non-Goals.
+
+Amended by [notifications.md](notifications.md): on a Docker server that runs notifications, the team's APNs key and FCM
+service account are stored encrypted on the server (its Non-Functional Requirements, "Security"). Update and store
+signing credentials stay off it.
 
 *   Signing credentials on the Torq server, and production store releases.
 *   A hosted Torq service, billing, or several teams on one deployment; member
@@ -1613,7 +1621,10 @@ confirmed update check at startup, as before. Held feedback and the reply refres
 follow the check, so they also come after the window. A report sent and replies read
 while the window is open (`Torq.sendFeedback`, `useTorqFeedbackReplies()` mounted on
 the first screen) wait for its end too, through the update store's
-`afterFirstRunWindow()`; a flush with an empty queue does not wait.
+`afterFirstRunWindow()`; a flush with an empty queue does not wait. The notification
+registrations the code makes by itself (at launch, on a new push token, before it
+reports a tap) wait the same way. Calls the app makes, and the inbox and preference
+reads a screen starts as it mounts, do not yet.
 
 `Torq.reload()` restarts the runtime at once, except when the running bundle is an
 update on its first run (`current` is the running update and is not confirmed).
@@ -1643,8 +1654,12 @@ running, the error has frames in the update's own file, and `errorFrames` is on
 (the default), the reason is `js_error@<frames>` instead of `js_error`, on the
 failure and on the event after `markHealthy` (error-reports.md, E11). The
 embedded bundle sends plain reasons. It does nothing
-outside Release builds and before `TorqProvider` has installed capture. It is
-JavaScript only: no native, server or cost change.
+outside Release builds and before `TorqProvider` has installed capture. In a
+NitroUI app that includes a callback scheduled before capture was installed (a
+`setTimeout` at module scope), because only callbacks scheduled through the
+wrapped functions are guarded; React Native routes timer errors to the global
+handler, so it has no such gap. It is JavaScript only: no native, server or
+cost change.
 
 In Release builds (`NitroModulesProxy.buildType === 'release'`), `TorqProvider`
 does this once per JavaScript runtime:
@@ -1935,8 +1950,25 @@ statement the app signed, 0 before the first (protocol v2; see
 [protocol-v2.md](protocol-v2.md), "CLI"). Both are committed with the app, and
 an app set up before 0.2 has neither.
 
-*   `torq init [--no-pin] [--target cloudflare|docker --server-url <url>]`: runs
-    without prompts. Writes `torq.json` (`appId` from
+*   `torq init [--no-pin] [--no-install] [--target cloudflare|docker --server-url <url>]`: runs
+    without prompts. After every refusal and before Torq writes `torq.json` or the keys, it installs what
+    the app lacks (`nitro-ui-torq`, or `react-native-torq` and
+    `react-native-nitro-modules`, and `torq-cli` as a dev dependency) with the package manager of the `packageManager` field,
+    else the nearest lockfile, else Bun (an Expo app's SDK goes through
+    `npx expo install` with the same manager's flag). The lockfiles it reads are
+    `bun.lock`, `bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`,
+    `npm-shrinkwrap.json` and `package-lock.json`, in the app folder or above it.
+    At a Yarn Classic workspace root (a `workspaces` field, `packageManager`
+    `yarn@1.x` or no Berry marker: no `.yarnrc.yml`, and a `yarn.lock` without `__metadata:`) the add gets `-W`, and at a pnpm workspace
+    root (`pnpm-workspace.yaml`) `-w`; Yarn Berry and child workspaces get
+    neither. `react-native-nitro-modules` takes `react-native-torq`'s peer range
+    (read at build time), while the SDKs and `torq-cli` take `^<CLI version>`.
+    The package manager is a child process started without Torq's secrets. A
+    failure throws a CliError that names the command, and Torq writes no
+    torq.json or keys (the package manager may already have changed
+    package.json and the lockfile). Torq checks again after the install that
+    torq.json and the keys still do not exist, and creates them without
+    overwriting. `--no-install` prints the commands instead. Then writes `torq.json` (`appId` from
     `app.json` `name` in lowercase, `channel: "production"`, `server: null`,
     `workerName: "torq"`, `signedAnswers: true`, `minStatementSeq: 0`).
     Generates two P-256 key pairs: the primary into
@@ -2458,6 +2490,12 @@ Amended by [ship.md](ship.md): the store-credentials row.
 ## Non-Functional Requirements
 
 Amended by [error-reports.md](error-reports.md): "Security" gains what error reports store.
+
+Amended by [notifications.md](notifications.md): on a Docker server with notifications on, "Security" no longer says
+the install id is not stored. The server then stores per registered install a device token, the install id, a hash of
+its install secret, its SDK version, locale and time zone, and the updates that failed on it. Once the app identifies a
+user, it also stores the team's user id, the properties the team sends, preferences, inbox messages and message
+history (owner approval 1). A deployment that does not run notifications keeps the rule as written.
 
 *   **Security**: see Native verification and Risks. The server uses the random
     install id only to compute rollout membership and does not store it. It

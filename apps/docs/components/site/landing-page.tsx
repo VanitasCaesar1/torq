@@ -12,6 +12,7 @@ import { trailsArt } from './hero-art'
 import { OneUpdate } from './how-it-works'
 import { ArrowIcon, ReasonIcon } from './icons'
 import styles from './site.module.css'
+import { loadE2eTotals } from '@/lib/e2e-results'
 
 export function LandingPage() {
   return (
@@ -38,7 +39,7 @@ function Why() {
       icon: 'rollout',
       title: 'Rollouts you control',
       detail:
-        'Start at 10%, raise it, pause it, stop it. Raising only adds devices, and a CI step can fail the build when a release turns unhealthy.',
+        'Start at 10%, then raise, pause or stop. Or set a ramp such as 1, 5, 25, 100%, and the checks raise it a step at a time while it stays healthy.',
     },
     {
       icon: 'signed',
@@ -53,10 +54,28 @@ function Why() {
         'A device whose update fails goes back to its last good bundle on its own, and tells your server why it failed.',
     },
     {
+      icon: 'store',
+      title: 'Store builds and uploads',
+      detail:
+        'torq build signs iOS and Android store builds and can send them to TestFlight or Google Play’s internal track. Your signing credentials stay on your machine or in CI.',
+    },
+    {
+      icon: 'errors',
+      title: 'Errors you can read',
+      detail:
+        'Each release keeps its source map on your server, so error groups in the console and the CLI point to your own files and lines.',
+    },
+    {
       icon: 'health',
       title: 'A console for your team',
       detail:
         'Sign in with a passkey to see each release, its health and its alerts, and pause or roll back. Checks notify Slack, Discord, a webhook or email.',
+    },
+    {
+      icon: 'bell',
+      title: 'Push and an in-app inbox',
+      detail:
+        'Send push notifications and keep an inbox of messages inside your app. For React Native apps on a Torq server in Docker.',
     },
     {
       icon: 'cloud',
@@ -71,7 +90,8 @@ function Why() {
         <div className={styles.featureHead}>
           <h2>Everything a release needs</h2>
           <p>
-            Signing, staged rollouts, rollback and a console for your team, on your own Cloudflare account or server.
+            Signing, staged rollouts, rollback, store builds, error reports, notifications and a console for your team,
+            on your own Cloudflare account or server.
           </p>
         </div>
         <div className={`${styles.ruled} ${styles.three}`}>
@@ -92,18 +112,20 @@ const repo = 'https://github.com/VanitasCaesar1/torq'
 
 /** What has been checked, with the numbers, and where to read the results. */
 function Proof() {
+  // Read from e2e/RESULTS.md at build time, so a new tracked run updates the figure.
+  const e2e = loadE2eTotals()
   const facts = [
     {
-      figure: '206/206',
-      title: 'End-to-end checks pass',
+      figure: `${e2e.passed}/${e2e.total}`,
+      title: e2e.passed === e2e.total ? 'End-to-end checks pass' : 'End-to-end checks',
       detail:
-        'The built Worker, the real torq CLI on a fresh NitroUI app, and the Swift and Kotlin code that runs on devices.',
+        'The built Worker, the real torq CLI on a fresh NitroUI app, React Native launches (headless and native fatals), and the Swift and Kotlin code that runs on devices.',
     },
     {
-      figure: 'iOS + Android',
-      title: 'Release builds, real server',
+      figure: 'Simulators to phones',
+      title: 'Release builds on devices',
       detail:
-        'Updates, crash fallbacks and rollbacks ran on the iOS Simulator (0.3) and the Android Emulator (0.1) against a real Cloudflare server.',
+        'NitroUI updates and rollbacks ran on the iOS Simulator (0.3) and Android Emulator (0.1) against Cloudflare, and React Native ones on both against a local server. Expo store builds from torq build updated testers’ phones.',
     },
     {
       figure: 'MIT',
@@ -145,7 +167,7 @@ function CodeSample() {
       <div className={`${styles.col} ${sample.landing}`}>
         <div className={styles.heading}>
           <h2>One provider, then publish</h2>
-          <p>Wrap your app in TorqProvider, then ship with one command.</p>
+          <p>Wrap your app in TorqProvider from nitro-ui-torq or react-native-torq, then ship with one command.</p>
           <Link className={`${styles.btn} ${styles.outline} ${hover.outlined}`} href="/docs/client-setup">
             Set up the client
             <ArrowIcon />

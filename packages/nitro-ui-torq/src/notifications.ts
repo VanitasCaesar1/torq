@@ -113,6 +113,12 @@ export interface NotificationsDeps {
    * `configure`.
    */
   checkModeAtStart?: boolean
+  /**
+   * Resolves once requests to the server are safe for the health window: at once, except on an update's first run, then
+   * when its window ends. The registrations the core makes by itself (at launch, on a new token, on a tap) wait for it;
+   * the ones an app asks for by calling the API do not. Absent: no wait.
+   */
+  afterFirstRunWindow?: () => Promise<void>
 }
 
 export class TorqNotificationsError extends Error {
@@ -614,6 +620,30 @@ export function createTorqNotifications(deps: NotificationsDeps): TorqNotificati
     })
   }
 
+  /** Bumped by `dispose`: a registration that was waiting for the health window then finds its listeners gone. */
+  let generation = 0
+
+  /**
+   * A registration the core makes by itself. On an update's first run it waits for the health window to end, so that a
+   * large answer from the server cannot get the app killed inside it and fail a good update. It holds no timer: if the
+   * gate's reload replaces the runtime, the wait never ends and the new runtime registers.
+   */
+  function autoRegister(): Promise<void> {
+    const mine = generation
+    const wait = deps.afterFirstRunWindow
+    if (wait === undefined) return register()
+    let window: Promise<void>
+    try {
+      window = wait()
+    } catch {
+      window = Promise.resolve()
+    }
+    return window.then(
+      () => (mine === generation ? register() : undefined),
+      () => (mine === generation ? register() : undefined),
+    )
+  }
+
   function keepSecret(answer: Answer): void {
     if (typeof answer.body.installSecret === 'string' && answer.body.installSecret !== '') {
       native.setInstallSecret(answer.body.installSecret)
@@ -706,17 +736,20 @@ export function createTorqNotifications(deps: NotificationsDeps): TorqNotificati
   /** A tap, from native or from another library: tell the server, then hand it to the app. */
   function handleOpen(message: PushMessage): void {
     // Registers first: a tap that launched the app comes before anything else has made the install known to the server.
-    void register()
-      .then(() =>
-        serial(async () => {
+    const mine = generation
+    void autoRegister()
+      .then(() => {
+        // Dropped while it waited for the health window: the listeners are gone, so the report is not sent either.
+        if (mine !== generation) return undefined
+        return serial(async () => {
           const state = readState()
           const answer = await send('POST', '/v1/notify/opened', {
             body: { appId: state.config.appId, installId: state.installId, messageId: message.messageId },
             secret: state.installSecret,
           })
           if (answer.status >= 400) throw failure(answer)
-        }),
-      )
+        })
+      })
       .catch(() => {
         // The tap still opens the link: a lost report is not worth a dead link.
       })
@@ -743,7 +776,7 @@ export function createTorqNotifications(deps: NotificationsDeps): TorqNotificati
     const same = token !== null && token.token === next.token && token.kind === next.kind
     token = next
     endTokenWait()
-    if (!same) void register().catch(() => {})
+    if (!same) void autoRegister().catch(() => {})
   }
 
   function start(): void {
@@ -787,15 +820,15 @@ export function createTorqNotifications(deps: NotificationsDeps): TorqNotificati
           if (next !== null) adoptToken(next)
           else {
             endTokenWait()
-            return register()
+            return autoRegister()
           }
         })
         .catch(() => {
           endTokenWait()
-          return register().catch(() => {})
+          return autoRegister().catch(() => {})
         })
     } else if (optedIn || token !== null) {
-      void register().catch(() => {})
+      void autoRegister().catch(() => {})
     }
   }
 
@@ -823,6 +856,7 @@ export function createTorqNotifications(deps: NotificationsDeps): TorqNotificati
   function dispose(): void {
     for (const remove of unsubscribers.splice(0)) remove()
     started = false
+    generation += 1
     receivedListening = false
     if (openTimer !== null) clearTimer(openTimer)
     openTimer = null

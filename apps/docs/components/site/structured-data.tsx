@@ -34,7 +34,7 @@ export function HomeStructuredData() {
             description: siteDescription,
             url: `${siteUrl}/`,
             codeRepository: repositoryUrl,
-            programmingLanguage: ['TypeScript'],
+            programmingLanguage: ['TypeScript', 'Swift', 'Kotlin'],
             runtimePlatform: ['iOS', 'Android'],
           },
         ],

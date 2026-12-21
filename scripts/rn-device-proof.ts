@@ -425,7 +425,7 @@ async function createApp(): Promise<void> {
   await writeBehavior('embedded')
   await edit(join(APP, 'index.js'), (text) => `import 'react-native-torq';\n${text}`)
 
-  await sh('torq init', [torqBin, 'init'], { cwd: APP })
+  await sh('torq init', [torqBin, 'init', '--no-install'], { cwd: APP })
   const config = await readConfig()
   assert(config.framework === 'react-native', 'torq init wrote framework react-native')
   await writeConfig({ ...config, server: SERVER_URL, console: SERVER_URL })
