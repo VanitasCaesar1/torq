@@ -102,7 +102,12 @@ export function createTorqCore(runtime: TorqRuntime): TorqCore {
   function notifications(): TorqNotifications {
     if (notificationsCore) return notificationsCore
     if (runtime.notifications === undefined) throw new Error('Torq: this build has no notifications')
-    notificationsCore = createTorqNotifications({ ...runtime.notifications(), fetch: runtime.launchOptions().fetch })
+    notificationsCore = createTorqNotifications({
+      ...runtime.notifications(),
+      fetch: runtime.launchOptions().fetch,
+      // The registrations the core makes by itself wait for an update's first-run health window, as the launch check does.
+      afterFirstRunWindow: () => updateStore().afterFirstRunWindow(),
+    })
     return notificationsCore
   }
 

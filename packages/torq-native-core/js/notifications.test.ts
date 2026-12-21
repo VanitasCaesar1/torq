@@ -247,6 +247,7 @@ function setup(
     openUrl?: (url: string) => void
     locale?: string
     checkModeAtStart?: boolean
+    afterFirstRunWindow?: () => Promise<void>
   } = {},
 ) {
   const native = options.native ?? new FakeNative()
@@ -272,6 +273,7 @@ function setup(
     clearTimer: timers.clear,
     locale: () => options.locale ?? 'en-GB',
     checkModeAtStart: options.checkModeAtStart,
+    afterFirstRunWindow: options.afterFirstRunWindow,
     timezone: () => 'Europe/London',
     openGraceMs: 100,
   })
@@ -344,6 +346,74 @@ describe('registration', () => {
     await flush()
     const body = server.requests.find((r) => r.path === '/v1/notify/installs')!.body
     expect(body).toMatchObject({ deviceToken: 'ab01', tokenKind: 'token', apnsEnvironment: 'sandbox' })
+  })
+
+  test('on a first run the registration at start waits for the health window, then goes out', async () => {
+    let end: () => void = () => {}
+    const window = new Promise<void>((resolve) => (end = resolve))
+    const { native, server, notifications } = setup({ afterFirstRunWindow: () => window })
+    native.pushOptIn = true
+    notifications.start()
+    await flush()
+    expect(server.requests.filter((r) => r.path === '/v1/notify/installs')).toHaveLength(0)
+    end()
+    await flush()
+    expect(server.requests.filter((r) => r.path === '/v1/notify/installs')).toHaveLength(1)
+  })
+
+  test('a token that arrives inside the window is registered after it', async () => {
+    let end: () => void = () => {}
+    const window = new Promise<void>((resolve) => (end = resolve))
+    const { native, server, notifications } = setup({ afterFirstRunWindow: () => window })
+    notifications.start()
+    native.emit(
+      'token',
+      JSON.stringify({ provider: 'apns', kind: 'token', token: 'aa', apnsEnvironment: 'production' }),
+    )
+    await flush()
+    expect(server.requests).toHaveLength(0)
+    end()
+    await flush()
+    expect(server.requests.map((r) => r.path)).toEqual(['/v1/notify/installs'])
+  })
+
+  test('a call the app makes registers at once, inside the window', async () => {
+    const { server, notifications } = setup({ afterFirstRunWindow: () => new Promise<void>(() => {}) })
+    await notifications.requestPermission()
+    expect(server.requests.some((r) => r.path === '/v1/notify/installs')).toBe(true)
+  })
+
+  test('a registration that waits for the window is dropped by dispose, and a restart registers once', async () => {
+    let end: () => void = () => {}
+    const window = new Promise<void>((resolve) => (end = resolve))
+    const { native, server, notifications } = setup({ afterFirstRunWindow: () => window })
+    // No install secret in the answer, so a second identical registration would not be skipped as already sent.
+    server.reply('POST /v1/notify/installs', { body: {} })
+    native.pushOptIn = true
+    notifications.start()
+    await flush()
+    notifications.dispose()
+    notifications.start()
+    await flush()
+    end()
+    await flush()
+    expect(server.requests.filter((r) => r.path === '/v1/notify/installs')).toHaveLength(1)
+  })
+
+  test('a tap that waited for the window, then lost its listeners, reports nothing', async () => {
+    let end: () => void = () => {}
+    const window = new Promise<void>((resolve) => (end = resolve))
+    const { native, server, notifications } = setup({ afterFirstRunWindow: () => window })
+    notifications.start()
+    native.emit(
+      'opened',
+      JSON.stringify({ messageId: 'm1', title: 'Hi', body: null, url: null, data: {}, silent: false }),
+    )
+    await flush()
+    notifications.dispose()
+    end()
+    await flush()
+    expect(server.requests).toHaveLength(0)
   })
 
   test('on Android a Firebase Installation ID is sent as kind fid and there is no APNs environment', async () => {
