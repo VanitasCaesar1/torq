@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+## 0.6.2 - 2026-12-21
+
+One command to start, bytecode warnings when publishing, and safer notification registrations on an update's first run. `bunx torq-cli init` now installs the Torq packages itself, so it is the whole first step for NitroUI, React Native and Expo apps. `torq publish`, `publish --check` and `torq doctor` warn when devices reported another Hermes bytecode version. react-native-torq's own notification registrations wait for the 5-second health window to end. No new migration since 0.6.1: `torq deploy` brings the console's Binaries change and the raised silent-push threshold for NitroUI iOS, but nothing breaks without it.
+
 ### Added
 
 - CLI: `torq init` installs the Torq packages itself, so `bunx torq-cli init` is the whole first step for NitroUI, React Native and Expo apps. It installs `nitro-ui-torq`, or `react-native-torq` and `react-native-nitro-modules` (through `npx expo install` for an Expo app), and `torq-cli` as a dev dependency, skipping any package already listed in `package.json`. It uses the package manager of the `packageManager` field, else of the nearest lockfile, else Bun, and pins the SDKs and the CLI to the running CLI's version (`react-native-nitro-modules` takes `react-native-torq`'s peer range). The install runs after every refusal and before Torq writes `torq.json` or the keys, so a failed install writes neither (the package manager may already have changed `package.json` and the lockfile), names the command to run, and a rerun skips the packages already added. Lockfiles include `npm-shrinkwrap.json`, and at a Yarn Classic or pnpm workspace root the add gets `-W` or `-w`. `torq init` checks again after the install, and creates `torq.json` and the private keys without overwriting, so a parallel `torq init` is never overwritten. For Expo it reads the static `app.json` and says whether the plugin is set. A missing package manager gets its own message. In an Expo app both commands use the detected package manager. `--no-install` installs nothing and prints the commands (#337)
@@ -14,6 +18,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 ### Fixed
 
 - react-native-torq: on an update's first run, the registrations the notification code makes by itself (at launch, on a new push token, and before it reports a tap) wait for the 5-second health window to end, as the update check does. A large answer from the server inside the window could otherwise get the app killed and fail a good update. Calls the app makes, and the inbox and preference reads a screen starts as it mounts, still go out at once (#323)
+
+### Internal
+
+- Server: silent pushes to NitroUI iOS installs stay off below nitro-ui-torq 0.8.0 (was 0.7.0), because NitroUI's launch rule (#274) is on hold. No published nitro-ui-torq is affected (#329)
 
 ## 0.6.1 - 2026-12-20
 
