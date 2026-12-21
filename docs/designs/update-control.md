@@ -1,7 +1,8 @@
 # Update control from the app
 
 *   **Author:** VanitasCaesar1
-*   **Status:** Approved. The owner approved the design and its review on 2026-12-08; r5 resolves the review findings.
+*   **Status:** Implemented. Shipped in 0.3.0: #97, #98 and #99 (release #100). The owner approved the design and its
+    review on 2026-12-08; r5 resolves the review findings.
 *   **Version:** r5
 *   **Date:** 2026-12-08
 *   **Amends:** [`docs/designs/torq.md`](torq.md): "JavaScript (`nitro-ui-torq`)", "Bundle format", "Cost model" and

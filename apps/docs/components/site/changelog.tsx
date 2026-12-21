@@ -1,12 +1,16 @@
+import { Fragment } from 'react'
 import { loadChangelog, orderedSections } from '@/lib/changelog'
 import type { ChangelogItem, ChangelogRelease, ChangelogSection } from '@/lib/changelog'
 import { repositoryUrl } from '@/lib/site'
+import { joinList, loadSupportFacts } from '@/lib/support'
 import css from './changelog.module.css'
 import styles from './site.module.css'
 
 export const changelogTitle = 'Changelog'
-export const changelogDescription =
-  'What changed in each version of torq-cli and nitro-ui-torq, from the repository CHANGELOG.md.'
+const packageNames = () => loadSupportFacts().packages.map((pack) => pack.name)
+
+/** Read when the module loads, so a new published package appears without an edit here. */
+export const changelogDescription = `What changed in each version of ${joinList(packageNames())}, from the repository CHANGELOG.md.`
 
 /** The page body: a heading, then each release newest first. It reads CHANGELOG.md when the site is built. */
 export function ChangelogPage() {
@@ -18,7 +22,14 @@ export function ChangelogPage() {
           <div className={css.head}>
             <h1>{changelogTitle}</h1>
             <p>
-              What changed in each version of <code>torq-cli</code> and <code>nitro-ui-torq</code>.
+              What changed in each version of{' '}
+              {packageNames().map((name, index, names) => (
+                <Fragment key={name}>
+                  {index === 0 ? '' : index === names.length - 1 ? ' and ' : ', '}
+                  <code>{name}</code>
+                </Fragment>
+              ))}
+              .
             </p>
             <p>
               <a className={styles.textLink} href={`${repositoryUrl}/releases`}>

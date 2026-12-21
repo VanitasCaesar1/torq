@@ -176,8 +176,10 @@ A second copy for RN would drift.
     second loading and error path would double the native work for apps the templates no longer make.
 *   **Other React Native versions.** v1 supports 0.88 and 0.89 and their Expo SDKs; each new minor is added with its own
     `smoke:pack` run.
-*   **A banner, feedback sheet or announcements UI.** v1 is headless: `useTorq`, `checkForUpdate`, `applyUpdate`,
-    `reload`, `reportError`, `getLastInstallReport` and `<TorqProvider>`, which renders nothing of its own.
+*   **A banner, feedback sheet or announcements UI.** Amended by [notifications.md](notifications.md): the SDK gains
+    notification hooks (`useTorqInbox`, `useTorqPreferences`, `useTorqNotificationPermission`), still no UI. v1 is
+    headless: `useTorq`, `checkForUpdate`, `applyUpdate`, `reload`, `reportError`, `getLastInstallReport` and
+    `<TorqProvider>`, which renders nothing of its own.
 *   **Expo Go and Debug builds.** In Debug the app loads from Metro and Torq changes nothing, as for NitroUI.
 *   **Running beside another update system** (`expo-updates`, CodePush and its forks, hot-updater, Pushy,
     `react-native-ota-hot-update`; R16). Two systems would fight over the bundle URL. Torq's plugin, `torq init` and
@@ -1813,6 +1815,10 @@ Each PR builds and passes the checks, updates the docs pages of the behaviour it
 
 ### The `sync-core` table
 
+Amended by [notifications.md](notifications.md): the table gains rows for the notification files
+(`TorqNotifications`, `TorqPushPayload`, the `notifications` Kotlin folder and `js/notifications.ts`), copied into the
+folders that design names (section 7, PR 9).
+
 `scripts/sync-core.ts` holds this table. Each copy starts with the line
 `// Generated from packages/torq-native-core/<path>. Edit it there.` The NitroUI folders are
 `packages/nitro-ui-torq/ios/`, `packages/nitro-ui-torq/android/src/main/java/com/margelo/nitro/torq/` and
@@ -2893,7 +2899,9 @@ Commit subject `E2E: React Native devices, CI jobs and the device proof`.
         download), but its `downloaded` and `failed` counts read 2 each. The likely cause, not yet traced on the device:
         an update that fails as it starts ends its process before the launch request's answer drops the sent events,
         so the next launch sends them again. That is the known double count of torq.md's risks, made routine for this
-        failure on Android; it needs an owner decision (server deduplication by event id was declined for its cost).
+        failure on Android; it needed an owner decision (server deduplication by event id was declined for its cost).
+        Fixed in #299 (0.6.0), which shares the store code across platforms; the fix was seen on the iOS proof and not
+        re-run on Android.
 *   Notes from the iOS device proof (2026-12-13, simulator, not a phone; iOS 26.5, React Native 0.89.0, Release):
     *   Steps 1, 2, 4 and 5 passed as written. Step 3 rolled the update back in place, then the app aborted 10 ms
         later in `-[RCTNetworking prioritizedHandlers]`: React Native builds that list on the instance's first request,

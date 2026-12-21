@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Context } from './context'
 import { CliError } from './errors'
@@ -283,8 +284,15 @@ function parsePublicKeys(value: unknown): string[] {
   return value as string[]
 }
 
-export async function writeTorqConfig(root: string, config: TorqConfig): Promise<void> {
-  await Bun.write(torqJsonPath(root), `${JSON.stringify(config, null, 2)}\n`)
+export async function writeTorqConfig(
+  root: string,
+  config: TorqConfig,
+  /** Create the file only if it does not exist: an existing torq.json (from a parallel `torq init`) throws EEXIST. */
+  exclusive = false,
+): Promise<void> {
+  const text = `${JSON.stringify(config, null, 2)}\n`
+  if (exclusive) await writeFile(torqJsonPath(root), text, { flag: 'wx' })
+  else await Bun.write(torqJsonPath(root), text)
 }
 
 /** The first non-empty value of the variables, then the first non-empty file. Nothing found gives null. */

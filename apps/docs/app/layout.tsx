@@ -8,7 +8,7 @@ import './global.css'
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: { default: `${siteName}: over-the-air updates for NitroUI`, template: `%s | ${siteName}` },
+  title: { default: `${siteName}: over-the-air updates for NitroUI and React Native`, template: `%s | ${siteName}` },
   description: siteDescription,
   applicationName: siteName,
 }

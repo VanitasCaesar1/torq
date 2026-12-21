@@ -374,7 +374,8 @@
   }
 }
 .headline {
-  max-width: 19ch;
+  /* Two lines on a desktop: "Over-the-air updates for / NitroUI and React Native." */
+  max-width: 24ch;
   font-size: clamp(44px, 7.4vw, 76px);
   line-height: 1;
   font-weight: 650;
@@ -387,8 +388,9 @@
   line-height: 1.45;
 }
 @media (max-width: 767px) {
+  /* 600px: the four-line headline and the install command, with room below. */
   .hero .col {
-    height: 560px;
+    height: 600px;
   }
   .heroCopy {
     padding-top: 48px;
@@ -530,6 +532,10 @@
   .three {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* With two columns, an odd last cell spans the row, so the rule color never shows through an empty cell. */
+  .three > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 @media (min-width: 768px) {
   .ruled {
@@ -542,6 +548,9 @@
 @media (min-width: 1024px) {
   .three {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .three > :last-child:nth-child(odd) {
+    grid-column: auto;
   }
 }
 .lesson {

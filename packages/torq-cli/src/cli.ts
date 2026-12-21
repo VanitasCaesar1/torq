@@ -19,7 +19,7 @@ import {
   type DeployDeps,
   type WranglerRunner,
 } from './commands/deploy'
-import { initOptions, runInit } from './commands/init'
+import { initOptions, realInitDeps, runInit, type InitDeps } from './commands/init'
 import { runLogin, runLogout } from './commands/login'
 import { realMoveDeps, runMove, type MoveDeps } from './commands/move'
 import { runNotify } from './commands/notify'
@@ -52,6 +52,8 @@ export interface CliDeps {
   open: (url: string) => Promise<void>
   /** Runs wrangler, for the commands that change a Worker's secrets. */
   wrangler: WranglerRunner
+  /** What `torq init` starts: the package manager. */
+  init: InitDeps
   /** What reads a project's build numbers: Expo's config and `xcodebuild`. */
   numbers: NumberDeps
   /** Waits between retries of a store's 429 and 5xx answers. */
@@ -69,6 +71,7 @@ export const realCliDeps: CliDeps = {
   move: realMoveDeps,
   open: openInBrowser,
   wrangler: runWrangler,
+  init: realInitDeps,
   numbers: realNumberDeps,
   sleep: realSleep,
   ship: realShipBuildDeps,
@@ -104,7 +107,7 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
     }
     switch (parsed.command) {
       case 'init':
-        await runInit(ctx, initOptions(parsed))
+        await runInit(ctx, initOptions(parsed), deps.init)
         break
       case 'pin':
         await runPin(ctx)

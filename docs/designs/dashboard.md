@@ -123,7 +123,9 @@ Each goal can be checked by the CUJ named.
 
 *   AI features.
 *   A Torq-run hosted service, billing, or several teams on one deployment. One deployment is one team.
-*   Per-device rows, a device list or device search. Torq keeps aggregate counts only.
+*   Per-device rows, a device list or device search. Torq keeps aggregate counts only. Amended by
+    [notifications.md](notifications.md): on a Docker server with notifications on, Torq keeps a row per registered
+    install, and the console's Notifications → Installs tab searches them by install or user (owner approval 2).
 *   Lowering a rollout percentage.
 *   Signing in the browser. The signing key never leaves the developer's machine.
 *   Checks that stop a release or roll back on their own. The only automatic action is an opt-in pause.
@@ -472,6 +474,11 @@ Amended by [error-reports.md](error-reports.md): D12's list of checks gains `new
 
 Amended by [binary-registration.md](binary-registration.md): the two binary writes use `release.upload`.
 
+Amended by [notifications.md](notifications.md): service tokens gain a third role, `notifier`, which holds only the
+notification actions. A row's service roles become an explicit list, and the `notify.read`, `notify.send`,
+`notify.workflows`, `notify.users` and `notify.admin` rows are added (section 9 of that design). Only a Docker
+deployment that runs notifications can create a `notifier` token.
+
 `packages/torq-server/src/permissions.ts` holds this table. Each handler names its row, and the tests walk the table.
 
 | Action | Viewer | Releaser | Owner | Admin token | Service token | Session only |
@@ -620,6 +627,13 @@ Amended by [error-reports.md](error-reports.md): the frames limit on the device 
 #### Personal data
 
 Amended by [error-reports.md](error-reports.md): what error reports store.
+
+Amended by [notifications.md](notifications.md): on a Docker server with notifications on, the server also stores, per
+registered install, a device token, an install secret hash, its SDK version, locale and time zone, the updates that
+failed on it and, once identified, the team's user id; per user, the properties the team sends, preferences, inbox
+messages and message history. Push payloads go to Apple and Google; webhook events go to the team's own URLs. Erasure
+(notifications.md section 10) deletes a user's or an install's rows; copies made before migrations keep them until they
+rotate out (owner approvals 1 and 2).
 
 *   **Feedback** can hold an app user's words, an email address they choose to type, and a screenshot. It is stored
     only on the developer's server.
@@ -1037,7 +1051,7 @@ All types live in `packages/torq-protocol/src/console.ts`.
 | `POST /v1/dash/announcements`, `POST /v1/dash/announcements/:id/end` | releaser | The fields under "Validation when publishing"; end |
 | `GET /v1/dash/members`, `PATCH`/`DELETE /v1/dash/members/:id` | owner, session | `GET` returns `{ members: [{ id, name, role, passkeys, lastSeenAt }] }`. `passkeys` is a count, and `lastSeenAt` is the member's newest session refresh. `PATCH` takes `{ role }`. |
 | `GET`/`POST /v1/dash/invites`, `DELETE /v1/dash/invites/:id` | owner, session | `POST { role }` returns `{ id, url, expiresAt }`, and the `url` is shown once |
-| `GET`/`POST /v1/dash/alert-targets`, `PATCH`/`DELETE /v1/dash/alert-targets/:id`, `POST /v1/dash/alert-targets/:id/test`, `POST /v1/dash/alert-targets/:id/resend` | owner, session | `POST` returns the webhook secret once. Each target has `undelivered`, a count (see Notifications → Delivery). `PATCH` takes `{ enabled?, severities? }` (`severities` is a non-empty subset of `alert` and `report`), returns the target, and writes `alert_target.updated`. Nothing else about a target can be edited. A `PATCH` that changes nothing returns 200 and writes no audit row. `resend` is Send again: it takes no body (an empty object is fine, any field is refused), answers `{ queued: n }`, 404 for no such target and 409 `conflict` ("switch the target on first") for one that is off, and writes `alert_target.resent`. It sends nothing itself. |
+| `GET`/`POST /v1/dash/alert-targets`, `PATCH`/`DELETE /v1/dash/alert-targets/:id`, `POST /v1/dash/alert-targets/:id/test`, `POST /v1/dash/alert-targets/:id/resend` | owner, session | `POST` returns the webhook secret once. Each target has `undelivered`, a count (see Alerts → Delivery). `PATCH` takes `{ enabled?, severities? }` (`severities` is a non-empty subset of `alert` and `report`), returns the target, and writes `alert_target.updated`. Nothing else about a target can be edited. A `PATCH` that changes nothing returns 200 and writes no audit row. `resend` is Send again: it takes no body (an empty object is fine, any field is refused), answers `{ queued: n }`, 404 for no such target and 409 `conflict` ("switch the target on first") for one that is off, and writes `alert_target.resent`. It sends nothing itself. |
 | `GET`/`PUT /v1/dash/check-settings` | owner, session | `[{ kind, enabled, threshold, minSample, autoPause }]` |
 | `GET`/`PATCH /v1/dash/settings` | owner, session | `GET` returns `{ name, retentionDays, emailFrom, feedbackDailyReports, feedbackDailyBytes, errorDaily, launchNewBinaries, launchNewEmbeddedRows }` (`errorDaily`: new or replaced error groups a UTC day for the deployment, 2,000 by default, 0 to 50,000, 0 stops new groups; `launchNewBinaries`: new builds a launch may record a UTC day, 1,000 by default, 1 to 100,000; `launchNewEmbeddedRows`: new embedded count rows a launch may add a UTC day, 5,000 by default, 1 to 1,000,000). `PATCH` takes any subset of those keys and writes `settings.changed` with the changed keys. |
 | `GET`/`POST`/`DELETE /v1/dash/tokens` | session (own personal tokens); owner (service tokens) | `POST { kind, label, role? }` returns `{ token }` once |
@@ -1325,9 +1339,14 @@ Amended by [guarded-rollouts.md](guarded-rollouts.md): the `ramp_held` and `ramp
     exception: its `item.opened` row follows the insert and finds the row by its fingerprint and the `acted_by` and
     `acted_at` the insert set. A member's reopen clears `quiet_until`, keeps `first_at`, and doesn't notify.
 
-#### Notifications
+#### Alerts
 
 Amended by [labels-check-reports.md](labels-check-reports.md): alert and notification text and webhook items carry the release label.
+
+Amended by [notifications.md](notifications.md): this section was "Notifications". The team messages it describes
+(Slack, Discord, webhook and email) are renamed Alerts, and their behaviour does not change. "Notifications" now names
+push and the inbox. A broken push credential opens a check item of kind `push_credential`, which check runs leave open
+and the alert outbox sends.
 
 *   **When a notification goes out:**
     *   an alert, when it opens or a check reopens it (a member's reopen doesn't notify), and again every 24 h while
@@ -1439,7 +1458,9 @@ A rough map of the main screens. The exact design is in the subsections below an
 *   **Feedback.** The inbox filtered to reports. Owners also get "Erase this install" and "Export".
 *   **Announcements.** A list and a form: title, body, link, platform, channel, minimum binary version, start and
     end. A preview shows the SDK's default banner.
-*   **Settings.** A member sees only the sections their role can open (D23):
+*   **Settings.** Amended by [notifications.md](notifications.md): the Notifications section is renamed Alerts
+    (`/settings/notifications` redirects to `/settings/alerts`); push and the inbox are a separate top-bar page. A member
+    sees only the sections their role can open (D23):
     *   Projects (name, feedback on/off): owner
     *   Members and invites: owner
     *   Notifications (targets, with Send test, on/off and what each sends): owner
@@ -3662,6 +3683,10 @@ static getSentFeedback(): string
     `scripts/pack.ts` `MUST_HAVE` stays valid.
 
 ### Docker
+
+Amended by [notifications.md](notifications.md): Docker is the only target that runs notifications (push, workflows and
+the inbox): the engine, the senders and the inbox socket run in the same process, and the Cloudflare Workers contain no
+notification code.
 
 #### Server
 

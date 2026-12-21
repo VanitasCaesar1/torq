@@ -3,7 +3,7 @@ title: Getting started
 description: "Deploy the Torq server to your Cloudflare account and prepare an existing NitroUI app. React Native apps start on their own page."
 ---
 
-Torq ships JavaScript-only updates to NitroUI apps without a store release, and counts how each update behaves on devices. It targets apps built with NitroUI 0.3.x. React Native and Expo apps use the same server and CLI with `react-native-torq`, which is not released yet; start with [React Native and Expo](/docs/react-native). To build and sign store apps and upload them to TestFlight or Google Play too, see [Builds and store uploads](/docs/builds).
+Torq ships JavaScript-only updates to NitroUI apps without a store release, and counts how each update behaves on devices. It targets apps built with NitroUI 0.3.x. React Native and Expo apps use the same server and CLI with `react-native-torq`; start with [React Native and Expo](/docs/react-native). To build and sign store apps and upload them to TestFlight or Google Play too, see [Builds and store uploads](/docs/builds).
 
 ## Before you start
 
@@ -17,23 +17,13 @@ Torq ships JavaScript-only updates to NitroUI apps without a store release, and 
 <Steps>
 <Step>
 
-### Install the packages
+### Install the packages and create the config
 
 ```sh
-bun add nitro-ui-torq
-bun add -d torq-cli
+bunx torq-cli init
 ```
 
-</Step>
-<Step>
-
-### Create the config and signing key
-
-```sh
-bunx torq init
-```
-
-This writes `torq.json` and two P-256 signing keys in `.torq/`, a primary and a backup, and adds `.torq/` to `.gitignore`. Back both up or keep them in your CI secrets: updates can only be signed with them.
+This installs `nitro-ui-torq` and, as a dev dependency, `torq-cli` with your package manager (so the later `bunx torq ...` commands run the project's copy). It writes `torq.json` and two P-256 signing keys in `.torq/`, a primary and a backup, and adds `.torq/` to `.gitignore`. Back both up or keep them in your CI secrets: updates can only be signed with them. `bunx torq-cli init --no-install` prints the install commands instead of running them.
 
 </Step>
 <Step>
@@ -66,7 +56,7 @@ Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, and wrap t
 
 ### Ship a store build
 
-Updates need a binary that contains Torq. Release the app as you normally do.
+Updates need a binary that contains Torq. Release the app as you normally do, or run `bunx torq build --platform ios|android --submit` to build, sign and upload it to TestFlight or the internal track of Google Play for testers (see [Builds](/docs/builds)). A build made another way can be registered with `bunx torq binaries register`, so its devices get updates from their first launch.
 
 </Step>
 </Steps>
@@ -74,7 +64,7 @@ Updates need a binary that contains Torq. Release the app as you normally do.
 ## Check the setup
 
 - `GET <server>/v1/health` answers `{ "ok": true, "version": "..." }`.
-- After the store build has launched on a device, `bunx torq doctor` lists the build's framework id as seen on devices.
+- After the store build has launched on a device, or once `torq build` or `torq binaries register` has registered it, `bunx torq doctor` lists the build's framework id under `known to the server`, as reported by devices or registered.
 
 ## Ship a fix
 

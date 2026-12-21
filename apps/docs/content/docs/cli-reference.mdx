@@ -32,20 +32,27 @@ Text that came from a device or the server (failure reasons, feedback, labels) i
 
 ### torq init
 
-Writes `torq.json` (the `appId` is the lowercase `name` from `app.json`, the channel is `production`, and `signedAnswers` is `true`) and generates a P-256 signing key pair in `.torq/private-key.pem` and `.torq/public-key.txt`, plus a backup pair in `.torq/backup-private-key.pem` and `.torq/backup-public-key.txt`. Move the backup private key offline and delete the local copy; `torq deploy` lists both public keys so the app trusts either. It refuses to run if keys already exist. Adds `.torq/` to `.gitignore`. It asks no questions.
+First it installs what the app lacks, with the app's package manager (the `packageManager` field of `package.json`, else the first lockfile in the app folder or above it, else Bun): `nitro-ui-torq` for a NitroUI app, or `react-native-torq` and `react-native-nitro-modules` for a React Native app (through `npx expo install` for an Expo app), and `torq-cli` as a dev dependency. A package already in `dependencies` or `devDependencies` is skipped. The SDKs and the CLI are released together, so each is pinned to `^<the CLI's version>`. The install runs after every refusal below and before Torq writes `torq.json` or the keys: when it fails, `torq init` names the command to run and writes neither, so a rerun works (it skips the packages already added). The package manager may already have changed `package.json` and the lockfile by then. `npx expo install` gets the same package manager flag as the `torq-cli` install. At a Yarn Classic or pnpm workspace root, the add gets `-W` or `-w`, which Yarn Classic and older pnpm require. If another `torq init` wrote `torq.json` or a key while the install ran, this one refuses and leaves them as they are.
+
+Then it writes `torq.json` (the `appId` is the lowercase `name` from `app.json`, the channel is `production`, and `signedAnswers` is `true`) and generates a P-256 signing key pair in `.torq/private-key.pem` and `.torq/public-key.txt`, plus a backup pair in `.torq/backup-private-key.pem` and `.torq/backup-public-key.txt`. Move the backup private key offline and delete the local copy; `torq deploy` lists both public keys so the app trusts either. It refuses to run if keys already exist. Adds `.torq/` to `.gitignore`. It asks no questions.
 
 It then runs [`torq pin`](#torq-pin) so the app entry imports the framework pin. `torq init --no-pin` skips that. If the dependencies are not installed yet, it prints a note and you run `torq pin` later.
 
 ```text
-torq init [--no-pin] [--target cloudflare|docker --server-url <url>]
+torq init [--no-pin] [--no-install] [--target cloudflare|docker --server-url <url>]
 ```
 
-In a React Native project, `torq init` writes `"framework": "react-native"` and pins nothing, because React Native uses a [fingerprint](/docs/react-native#the-fingerprint). The `appId` is `expo.slug`, or the `name` of `app.json`, lowercased with characters outside `a-z`, `0-9` and `-` dropped. For an Expo app it also writes `publicKeys` into `torq.json` (the primary key, then the backup), so an EAS or CI prebuild can run without `.torq/`. For a bare app it prints the edits to `SceneDelegate.swift` (or whichever Swift file holds `override func bundleURL()`) and `MainApplication.kt`, and the build phase "Torq: check identity resource". It refuses, before writing anything:
+In a React Native project, `torq init` writes `"framework": "react-native"` and pins nothing, because React Native uses a [fingerprint](/docs/react-native#the-fingerprint). The `appId` is `expo.slug`, or the `name` of `app.json`, lowercased with characters outside `a-z`, `0-9` and `-` dropped. For an Expo app it also writes `publicKeys` into `torq.json` (the primary key, then the backup), so an EAS or CI prebuild can run without `.torq/`. For a bare app it asks you to run `pod install` in `ios/` and prints the edits to `SceneDelegate.swift` (or whichever Swift file holds `override func bundleURL()`) and `MainApplication.kt`, and the build phase "Torq: check identity resource". It refuses, before writing anything:
 
 - a project that uses another update system: `torq init: this project uses <package>. Remove it first: two update systems would both choose the bundle.`
 - a React Native version other than 0.88 and 0.89: `torq init: React Native <version> is not supported. Torq supports 0.88 and 0.89.`
 - `newArchEnabled=false` in `android/gradle.properties`: `torq init: the new architecture is off (newArchEnabled=false in android/gradle.properties). Torq needs it.`
 
+For an Expo app, the next steps read the static `app.json`: they say when `react-native-torq` is already in `plugins`, tell you to add it when it is not, and tell you to make sure your config includes it when the app has an `app.config.js` or `app.config.ts`. Then run `npx expo prebuild`.
+
+Options:
+
+- `--no-install`: install no package; print the command or commands to run instead. For a React Native or Expo app, the next steps then tell you to run those printed commands first.
 - `--target <t>`: where the server runs. `cloudflare` is the default and writes no `target`. `docker` writes `"target": "docker"`, and `torq deploy` then writes the Docker folder.
 - `--server-url <url>`: with `--target docker`, required: the address the server will have, such as `https://torq.example.com`. It must be `https://` and a host name, with no port and no path. It is saved as `server` and `console`. `torq init` refuses it without `--target docker`.
 
@@ -101,7 +108,7 @@ torq move abort [--account-id <id>]
 torq move finish [--now]
 ```
 
-**Not released yet.** Moves a live Cloudflare server on your own domain to Docker at the same address, with no store build. A `workers.dev` server is refused. The full walk-through is [Move a server to Docker](/docs/move-to-docker).
+Moves a live Cloudflare server on your own domain to Docker at the same address, with no store build. A `workers.dev` server is refused. The full walk-through is [Move a server to Docker](/docs/move-to-docker).
 
 - `prepare`: checks the server, makes the new server key, signs this app's statements, writes the Docker folder and copies the R2 objects. It changes nothing on Cloudflare. It asks for an R2 access key id and secret.
 - `sign`: signs another app's statements from the `sign-input.json` that `prepare` wrote. Run it in that app's checkout.
