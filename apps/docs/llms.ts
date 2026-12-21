@@ -44,6 +44,11 @@ const sourceLinks = [
     'https://www.npmjs.com/package/nitro-ui-torq',
     'The native module and TorqProvider for NitroUI apps.',
   ],
+  [
+    'react-native-torq on npm',
+    'https://www.npmjs.com/package/react-native-torq',
+    'The native module, TorqProvider and Expo plugin for React Native and Expo apps.',
+  ],
 ]
 
 /** The index of the docs in the llms.txt format. */

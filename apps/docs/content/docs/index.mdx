@@ -66,7 +66,7 @@ Paste both blocks, add `registerTorqLoader()` to `AppDelegate.swift`, change `Ma
 
 ### Ship a store build
 
-Updates need a binary that contains Torq. Release the app as you normally do.
+Updates need a binary that contains Torq. Release the app as you normally do, or run `bunx torq build --platform ios|android --submit` to build, sign and upload it to TestFlight or the internal track of Google Play for testers (see [Builds](/docs/builds)). A build made another way can be registered with `bunx torq binaries register`, so its devices get updates from their first launch.
 
 </Step>
 </Steps>
@@ -74,7 +74,7 @@ Updates need a binary that contains Torq. Release the app as you normally do.
 ## Check the setup
 
 - `GET <server>/v1/health` answers `{ "ok": true, "version": "..." }`.
-- After the store build has launched on a device, `bunx torq doctor` lists the build's framework id as seen on devices.
+- After the store build has launched on a device, or once `torq build` or `torq binaries register` has registered it, `bunx torq doctor` lists the build's framework id under `known to the server`, as reported by devices or registered.
 
 ## Ship a fix
 
