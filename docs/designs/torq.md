@@ -1596,8 +1596,12 @@ running, the error has frames in the update's own file, and `errorFrames` is on
 (the default), the reason is `js_error@<frames>` instead of `js_error`, on the
 failure and on the event after `markHealthy` (error-reports.md, E11). The
 embedded bundle sends plain reasons. It does nothing
-outside Release builds and before `TorqProvider` has installed capture. It is
-JavaScript only: no native, server or cost change.
+outside Release builds and before `TorqProvider` has installed capture. In a
+NitroUI app that includes a callback scheduled before capture was installed (a
+`setTimeout` at module scope), because only callbacks scheduled through the
+wrapped functions are guarded; React Native routes timer errors to the global
+handler, so it has no such gap. It is JavaScript only: no native, server or
+cost change.
 
 In Release builds (`NitroModulesProxy.buildType === 'release'`), `TorqProvider`
 does this once per JavaScript runtime:
