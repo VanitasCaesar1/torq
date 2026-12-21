@@ -3,8 +3,6 @@ title: Move a server to Docker
 description: "Move a live Torq server from Cloudflare to Docker at the same address, with no store build, using torq move."
 ---
 
-**Not released yet.** `torq move` is in the repository and is not in a published `torq-cli`. This page says what it will do.
-
 A server on Cloudflare can move to Docker and keep its address. Devices keep asking `https://torq.example.com`, so no store build is needed. The move takes a few hours of work and a short stretch, in the middle of it, when no device gets an update.
 
 It works only for a server on your own domain (`torq deploy --domain torq.example.com`). A `workers.dev` address belongs to Cloudflare and can never point at another host. See [A `workers.dev` server](#a-workersdev-server).
