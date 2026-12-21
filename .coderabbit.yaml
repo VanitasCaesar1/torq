@@ -277,7 +277,14 @@ reviews:
         console), the matching page in apps/docs/content/docs must change in the same pull request. Changes to the
         protocol, signing, verification, server API or rollback behaviour must also update docs/designs/torq.md, the
         source of truth, in the same pull request. The rules that protect users in AGENTS.md are never relaxed
-        without an owner-approved design change.
+        without an owner-approved design change. A new feature, CLI flag or supported version belongs on the landing
+        page (apps/docs/components/site), in README.md and in packages/*/README.md, not only in the docs pages.
+    - path: 'packages/*/package.json'
+      instructions: >-
+        A change to a supported version range (peerDependencies here, or NITRO_UI_SUPPORTED_RANGE in
+        packages/torq-cli/src/bundle/resolve.ts) must also check the landing page (apps/docs/components/site),
+        README.md, packages/*/README.md and the docs pages. The site reads versions from the repo, and
+        apps/docs/lib/docs-facts.test.ts checks the hand-written text.
     - path: 'docs/designs/**/*.md'
       instructions: >-
         Approved designs; torq.md is the source of truth for behaviour. Call out any edit that weakens a rule that

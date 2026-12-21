@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { loadE2eTotals, parseE2eTotals } from './e2e-results'
+import { loadE2eTotals, parseDockerE2eTotals, parseE2eTotals } from './e2e-results'
 
 describe('parseE2eTotals', () => {
   test('reads the first Checks line', () => {
@@ -22,5 +22,15 @@ describe('parseE2eTotals', () => {
     const totals = loadE2eTotals()
     expect(totals.total).toBeGreaterThan(0)
     expect(totals.passed).toBeLessThanOrEqual(totals.total)
+  })
+})
+
+describe('parseDockerE2eTotals', () => {
+  test('reads the Docker section only, up to the next top-level heading', () => {
+    const text = '## Checks: 310 of 310 passed\n\n# Docker target\n\n## Checks: 308 of 308 passed\n'
+    expect(parseDockerE2eTotals(text)).toEqual({ passed: 308, total: 308 })
+    const later =
+      '## Checks: 310 of 310 passed\n\n# Docker target\n\n## Results\n\n# Another target\n\n## Checks: 5 of 6 passed\n'
+    expect(parseDockerE2eTotals(later)).toBeUndefined()
   })
 })

@@ -32,10 +32,13 @@ function requirePackageDir(name: string, from: string, why: string): string {
   return dir
 }
 
-/** True when `version` satisfies `>=0.3.0 <0.4.0`. */
+/** The `nitro-ui-cli` versions Torq works with. The docs site reads this line (apps/docs/lib/support.ts). */
+export const NITRO_UI_SUPPORTED_RANGE = '>=0.3.0 <0.4.0'
+
+/** True when `version` satisfies `NITRO_UI_SUPPORTED_RANGE`. */
 export function isSupportedNitroUIVersion(version: string): boolean {
   try {
-    return Bun.semver.satisfies(version, '>=0.3.0 <0.4.0')
+    return Bun.semver.satisfies(version, NITRO_UI_SUPPORTED_RANGE)
   } catch {
     return false
   }
@@ -49,7 +52,9 @@ export async function resolveNitroUI(appRoot: string): Promise<NitroUI> {
   const pkg = (await Bun.file(join(cliDir, 'package.json')).json()) as { version?: string }
   const cliVersion = pkg.version ?? ''
   if (!isSupportedNitroUIVersion(cliVersion)) {
-    throw new CliError(`nitro-ui-cli ${cliVersion || '(unknown version)'} is not supported; Torq needs >=0.3.0 <0.4.0`)
+    throw new CliError(
+      `nitro-ui-cli ${cliVersion || '(unknown version)'} is not supported; Torq needs ${NITRO_UI_SUPPORTED_RANGE}`,
+    )
   }
   return { cliDir, bundlerDir, hermesDir, cliVersion }
 }

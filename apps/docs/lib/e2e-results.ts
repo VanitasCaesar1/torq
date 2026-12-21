@@ -18,6 +18,14 @@ export function parseE2eTotals(text: string): E2eTotals | undefined {
   return { passed: Number(found[1]), total: Number(found[2]) }
 }
 
+/** The Docker target's totals, or undefined when the file has no `# Docker target` section with a `## Checks:` line. */
+export function parseDockerE2eTotals(text: string): E2eTotals | undefined {
+  const docker = text.split(/^# Docker target$/m)[1]?.split(/^# /m)[0]
+  const found = docker === undefined ? null : /^## Checks: (\d+) of (\d+) passed$/m.exec(docker)
+  if (found === null) return undefined
+  return { passed: Number(found[1]), total: Number(found[2]) }
+}
+
 /** The Workers target's totals from e2e/RESULTS.md. Throws, failing the build, when the file has none. */
 export function loadE2eTotals(): E2eTotals {
   const totals = parseE2eTotals(readFileSync(join(process.cwd(), '..', '..', 'e2e', 'RESULTS.md'), 'utf8'))
