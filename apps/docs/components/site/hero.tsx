@@ -8,12 +8,24 @@ import { ArrowIcon } from './icons'
 import styles from './site.module.css'
 import { TintedVideo } from './tinted-video'
 
-/** The command that installs Torq in an app and its tooling. */
+/** The command that installs Torq in a NitroUI app and its tooling. React Native apps follow `ReactNativeNote`. */
 export const installCommand = 'bun add nitro-ui-torq && bun add -d torq-cli'
 
-export const headline = 'Over-the-air updates for NitroUI apps.'
+/** The line under each install command: the command above is NitroUI's, so React Native and Expo get their page. */
+export function ReactNativeNote() {
+  return (
+    <p className={styles.frameworkNote}>
+      React Native or Expo?{' '}
+      <Link className={styles.textLink} href="/docs/react-native">
+        Install react-native-torq
+      </Link>
+    </p>
+  )
+}
+
+export const headline = 'Over-the-air updates for NitroUI and React Native.'
 export const lede =
-  'Torq ships JavaScript fixes to NitroUI apps without a store release, and counts how each update does on devices.'
+  'Torq ships JavaScript fixes to NitroUI, React Native and Expo apps without a store release, and counts how each update does on devices.'
 
 /** The room the "what's new" link takes above the headline: its height in site.module.css plus the copy's gap. */
 const whatsNewSpace = 48
@@ -55,6 +67,7 @@ export function Hero() {
               Read the docs
             </Link>
           </div>
+          <ReactNativeNote />
         </div>
       </div>
     </section>
