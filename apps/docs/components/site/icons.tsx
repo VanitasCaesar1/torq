@@ -1,6 +1,6 @@
 // Adapted from the NitroUI docs site (MIT, Margelo); see apps/docs/THIRD_PARTY_NOTICES.md.
 // The micro icons and the GitHub mark are copied from there (Nucleo Micro Bold, drawn by hand for the GitHub mark).
-// The three Why icons are drawn here in the same two-tone 18px fill style. No icon package is installed.
+// The Why icons are drawn here in the same two-tone 18px fill style. No icon package is installed.
 import type { ReactNode } from 'react'
 
 /** A Nucleo Micro Bold icon on its 20px grid, in its outline style. CSS sets the size. */
@@ -103,6 +103,21 @@ const reasonPaths = {
   cloud: [
     'M9 2.5a4.25 4.25 0 0 0-4.07 3.04A3.5 3.5 0 0 0 5.5 12.5h7a3.75 3.75 0 0 0 .56-7.46A4.25 4.25 0 0 0 9 2.5Z',
     'M5.5 14.25h7a.75.75 0 0 1 0 1.5h-7a.75.75 0 0 1 0-1.5Z',
+  ],
+  // A shop awning over a counter, for store builds and uploads.
+  store: [
+    'M3.4 2.5h11.2c.4 0 .76.25.9.63l1 3.37A1.5 1.5 0 0 1 15 8H3a1.5 1.5 0 0 1-1.5-1.5l1-3.37c.14-.38.5-.63.9-.63Z',
+    'M2.5 9.5h13v3.75a2.25 2.25 0 0 1-2.25 2.25h-8.5A2.25 2.25 0 0 1 2.5 13.25V9.5Z',
+  ],
+  // An exclamation mark on a triangle, for errors you can read.
+  errors: [
+    'M9 6a.75.75 0 0 1 .75.75v2.75a.75.75 0 0 1-1.5 0V6.75A.75.75 0 0 1 9 6ZM9 11.1a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z',
+    'M9 2.2c.5 0 .98.27 1.24.72l5.5 9.6a1.43 1.43 0 0 1-1.24 2.08h-11a1.43 1.43 0 0 1-1.24-2.08l5.5-9.6C8.02 2.47 8.5 2.2 9 2.2Z',
+  ],
+  // A bell with its clapper, for push notifications.
+  bell: [
+    'M7 14h4a2 2 0 0 1-4 0Z',
+    'M9 2a4.5 4.5 0 0 0-4.5 4.5v2.3c0 .6-.2 1.17-.57 1.64L3 11.6c-.5.62-.06 1.4.75 1.4h10.5c.8 0 1.25-.78.75-1.4l-.93-1.16a2.6 2.6 0 0 1-.57-1.64V6.5A4.5 4.5 0 0 0 9 2Z',
   ],
 } as const
 

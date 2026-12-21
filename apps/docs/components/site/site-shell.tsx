@@ -62,6 +62,7 @@ function SiteFooter() {
         <FooterColumn title="Packages">
           <a href="https://www.npmjs.com/package/torq-cli">torq-cli</a>
           <a href="https://www.npmjs.com/package/nitro-ui-torq">nitro-ui-torq</a>
+          <a href="https://www.npmjs.com/package/react-native-torq">react-native-torq</a>
         </FooterColumn>
         <FooterColumn title="Project">
           <a href={repositoryUrl}>GitHub</a>

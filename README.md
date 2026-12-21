@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <strong>Over-the-air JavaScript updates for <a href="https://github.com/margelo/nitro-ui">NitroUI</a> apps.</strong><br>
-  Signed, staged, counted and rolled back automatically, on your own Cloudflare account.<br>
-  React Native and Expo apps are supported through <code>react-native-torq</code>: see
+  <strong>Over-the-air JavaScript updates for <a href="https://github.com/margelo/nitro-ui">NitroUI</a>, React Native and Expo apps.</strong><br>
+  Signed, staged, counted and rolled back automatically, on your own Cloudflare account or server.<br>
+  React Native and Expo apps use <code>react-native-torq</code>: see
   <a href="https://torq.vestapowered.in/docs/react-native/">React Native and Expo</a>.
 </p>
 
@@ -16,7 +16,7 @@
   <a href="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml"><img src="https://github.com/VanitasCaesar1/torq/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/package/torq-cli"><img src="https://img.shields.io/npm/v/torq-cli?label=torq-cli" alt="torq-cli on npm"></a>
   <a href="https://www.npmjs.com/package/nitro-ui-torq"><img src="https://img.shields.io/npm/v/nitro-ui-torq?label=nitro-ui-torq" alt="nitro-ui-torq on npm"></a>
-  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-306%2F306%20passing-brightgreen" alt="End-to-end checks: 306 of 306 passing"></a>
+  <a href="e2e/RESULTS.md"><img src="https://img.shields.io/badge/e2e-310%2F310%20passing-brightgreen" alt="End-to-end checks: 310 of 310 passing"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -76,16 +76,21 @@ sequenceDiagram
     Dev->>W: torq insights / rollout / rollback
 ```
 
-Five packages, one repo:
+Eight packages, one repo:
 
 - [`nitro-ui-torq`](packages/nitro-ui-torq): the NitroUI native module (Swift and Kotlin) and `<TorqProvider>`. It
   verifies and stores updates, loads the right bundle at launch and falls back when an update fails.
 - [`react-native-torq`](packages/react-native-torq): the same for React Native and Expo apps, with an Expo config plugin.
   See [React Native and Expo](https://torq.vestapowered.in/docs/react-native/).
 - [`torq-cli`](packages/torq-cli) (command `torq`): deploys the server, builds, signs and publishes updates, and runs
-  rollouts, rollbacks and insights.
-- [`torq-server`](packages/torq-server): the device and console Workers, bundled into the CLI.
+  rollouts, rollbacks and insights. It also builds and uploads store apps, sends notifications, and moves a
+  Cloudflare server to Docker.
+- [`torq-server`](packages/torq-server): the device and console Workers, bundled into the CLI, and the Docker image.
 - [`torq-protocol`](packages/torq-protocol): the manifest format, signing and shared types.
+- [`torq-native-core`](packages/torq-native-core): the Swift and Kotlin device code both SDKs share. Private.
+- [`torq-rn-fingerprint`](packages/torq-rn-fingerprint): a React Native project's native fingerprint, which is its
+  framework id. Private, bundled into the CLI.
+- [`torq-dashboard`](packages/torq-dashboard): the web app the console Worker serves. Private, shipped inside the CLI.
 
 ## Set up an existing app
 
@@ -112,19 +117,25 @@ step in full.
 Version 0.6.1 is on npm as [`torq-cli`](https://www.npmjs.com/package/torq-cli),
 [`nitro-ui-torq`](https://www.npmjs.com/package/nitro-ui-torq) and
 [`react-native-torq`](https://www.npmjs.com/package/react-native-torq). Avoid 0.2.0, whose iOS module does not compile in
-an app ([#86](https://github.com/VanitasCaesar1/torq/pull/86)). The tests, the end-to-end harness, the pack
-smoke and a Release build of an Android app with the packed module run in CI on every change.
+an app ([#86](https://github.com/VanitasCaesar1/torq/pull/86)). The tests, the end-to-end harness and the pack
+smoke run in CI on every change. The native, store-test (Swift and Kotlin), React Native and console jobs run when the code they cover changes.
 
-- Unit tests for `torq-protocol`, `torq-server` (on the Workers runtime and on Bun), `torq-cli`, the console and
-  `nitro-ui-torq`, plus the Swift (XCTest) and Kotlin (JVM) tests of the native store and verification code.
-- The end-to-end harness (`bun run e2e`): 306 of 306 checks against the built Workers under `wrangler dev --local`,
+- Unit tests (`bun run test`) for `torq-protocol`, `torq-server` (on the Workers runtime and on Bun), `torq-cli`, the
+  console, `nitro-ui-torq`, `react-native-torq`, `torq-rn-fingerprint` and `torq-native-core`.
+- The Swift (XCTest) and Kotlin (JVM) tests of the native store and verification code.
+- The end-to-end harness (`bun run e2e`): 310 of 310 checks against the built Workers under `wrangler dev --local`,
   the real `torq` CLI on a fresh `create-nitro-ui@0.3.0` app, and the Swift and Kotlin native code driven by the
   client's launch JavaScript. See [e2e/RESULTS.md](e2e/RESULTS.md). It models the app host and lifecycle; it is not a
   phone.
-- Packing: `bun run smoke:pack` installs both tarballs into a fresh NitroUI app and runs typecheck,
+- Packing: `bun run smoke:pack` installs the tarballs into a fresh NitroUI app and runs typecheck,
   `nitro-ui prepare`, `torq init`, `doctor`, `publish --dry-run` for both platforms and the Docker deploy target.
   `--native ios|android` also makes the client-setup changes and compiles a Release build; CI runs Android, and the
-  iOS build is a release step on a Mac with Xcode 27.
+  iOS build is a release step on a Mac with Xcode 27. `--framework react-native` installs the packs into a fresh
+  React Native app, bundles it with Metro and runs `torq init`, `keys certify`, `doctor` and `publish --dry-run`
+  (`--rn 0.88` for the oldest supported version, `--expo 58|59` for the Expo plugin).
+- CI also runs `rn-smoke` (Android, React Native 0.89 and 0.88), `rn-ios`, `rn-expo-builds` (Expo 58 and 59, each on
+  iOS and Android), `bun-target` (the server suite on Bun) and `docker` (the image). The `native` job covers NitroUI
+  only.
 
 On 9 December 2026, with the 0.3.0 packages on an app store build made with `nitro-ui-torq@0.2.1` from npm (iOS
 Simulator, Release build, against a fresh `torq deploy` of the 0.3.0 server on Cloudflare):
@@ -163,12 +174,19 @@ On 8 December 2026, with the 0.2.0 packages from npm and the iOS fix that 0.2.1 
 With 0.1.0, an Android Emulator (API 36, arm64) Release APK against a real Cloudflare server ran an update, fell back
 from a crashing one (counted as `js_error`), and followed `rollback --to` and `rollback --embedded`.
 
-Not verified yet: a physical iPhone or Android phone, and the 0.2 and 0.3 Android runs on an emulator.
+On 19 December 2026, Expo 58 store builds of an app already on both stores were made with `torq build --submit`,
+reached TestFlight and the Google Play internal track, and a tester's phone on each platform downloaded and applied
+a published update (release v3, no failure). See `packages/torq-cli/src/ship/PROVEN.md`. A React Native device proof
+ran on a simulator and an emulator on 13 December against a local `wrangler dev` server.
+
+Not verified yet: a NitroUI build on a physical iPhone or Android phone, and the 0.2 and 0.3 Android runs on an
+emulator.
 
 ## What Torq does not do
 
 It never ships native code. A React Native update can also ship new images and fonts; a NitroUI update can ship fonts
-but not a new image or SVG. It supports NitroUI 0.3.x, and its server runs on Cloudflare or in Docker.
+but not a new image or SVG. It supports NitroUI 0.3.x, React Native 0.88 and 0.89, and Expo SDK 58 and 59 (through `react-native-torq`), and
+its server runs on Cloudflare or in Docker.
 Launch answers are signed only for binaries built with signed answers; older binaries trust whoever can intercept
 the connection to stop updates or send devices back to the embedded bundle, though never to run unsigned code. Every limit and risk is listed in
 [Limitations](https://torq.vestapowered.in/docs/limitations/), because you should know them before you rely
@@ -176,15 +194,16 @@ on it.
 
 ## Documentation
 
-- [Website and docs](https://torq.vestapowered.in/): getting started, client setup, publishing, framework
-  pin, rollouts and rollbacks, insights, the console, checks and alerts, feedback, self-hosting and costs,
-  self-hosting on Docker, how it works, CLI reference and limitations. Also as
-  [llms.txt](https://torq.vestapowered.in/llms.txt) for coding agents.
+- [Website and docs](https://torq.vestapowered.in/): getting started, client setup, React Native and Expo,
+  publishing, builds and store uploads, update assets, framework pin, rollouts and rollbacks, guarded rollouts,
+  experiments, insights, errors and source maps, the console, checks and alerts, Knock, notifications, feedback,
+  self-hosting and costs, self-hosting on Docker, moving to Docker, how it works, CLI reference and limitations.
+  Also as [llms.txt](https://torq.vestapowered.in/llms.txt) for coding agents.
 - [docs/designs/torq.md](docs/designs/torq.md): the design, with the verification plan.
 - [e2e/README.md](e2e/README.md) and [e2e/RESULTS.md](e2e/RESULTS.md): the end-to-end harness and its latest results.
 - [docs/upstream/nitro-ui-bundle-hooks.md](docs/upstream/nitro-ui-bundle-hooks.md): a proposal for bundle hooks in
   NitroUI that would remove Torq's two workarounds.
-- [RELEASING.md](RELEASING.md): how the owner publishes both packages to npm.
+- [RELEASING.md](RELEASING.md): how the owner publishes all three packages to npm.
 
 ## Contributing
 
