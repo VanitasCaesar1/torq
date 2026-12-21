@@ -79,12 +79,17 @@ export function parseNitroUiRange(source: string): string {
   return found[1] ?? ''
 }
 
-/** Reads `>=0.A.0 <0.B.0` as the minor `0.A`; throws for a range that spans more than one minor. */
-export function nitroUiMinor(range: string): string {
-  const { versions } = parseSupportRange(range)
-  if (versions.length !== 1)
-    throw new Error(`NitroUI range "${range}" spans ${versions.length} minors; the site says "0.x.x"`)
-  return versions[0] ?? ''
+/**
+ * Reads `>=0.A.0 <0.B.0`, or several such ranges joined by `||`, as their minors (`['0.3', '0.7']`). Throws for a part
+ * that spans more than one minor, since the site says "0.A.x".
+ */
+export function nitroUiMinors(range: string): string[] {
+  return range.split('||').map((part) => {
+    const { versions } = parseSupportRange(part)
+    if (versions.length !== 1)
+      throw new Error(`NitroUI range "${part.trim()}" spans ${versions.length} minors; the site says "0.x.x"`)
+    return versions[0] ?? ''
+  })
 }
 
 export interface SupportFacts {
@@ -92,15 +97,15 @@ export interface SupportFacts {
   reactNative: string[]
   /** `['58', '59']` */
   expo: string[]
-  /** `0.3` */
-  nitroUiMinor: string
-  /** `>=0.3.0 <0.4.0` */
+  /** `['0.3', '0.7']` */
+  nitroUiMinors: string[]
+  /** `>=0.3.0 <0.4.0 || >=0.7.0 <0.8.0` */
   nitroUiRange: string
   /** `React Native 0.88 and 0.89` */
   reactNativeText: string
   /** `Expo SDK 58 and 59` */
   expoText: string
-  /** `NitroUI 0.3.x` */
+  /** `NitroUI 0.3.x and 0.7.x` */
   nitroUiText: string
   packages: PublishedPackage[]
 }
@@ -114,15 +119,15 @@ export function buildSupportFacts(input: {
 }): SupportFacts {
   const reactNative = parseSupportRange(input.reactNativeRange).versions
   const expo = parseSupportRange(input.expoRange).versions
-  const minor = nitroUiMinor(input.nitroUiRange)
+  const nitroUi = nitroUiMinors(input.nitroUiRange)
   return {
     reactNative,
     expo,
-    nitroUiMinor: minor,
+    nitroUiMinors: nitroUi,
     nitroUiRange: input.nitroUiRange,
     reactNativeText: `React Native ${joinList(reactNative)}`,
     expoText: `Expo SDK ${joinList(expo)}`,
-    nitroUiText: `NitroUI ${minor}.x`,
+    nitroUiText: `NitroUI ${joinList(nitroUi.map((minor) => `${minor}.x`))}`,
     packages: publishedPackagesFrom(input.manifests),
   }
 }

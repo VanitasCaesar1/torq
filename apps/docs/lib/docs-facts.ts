@@ -213,7 +213,8 @@ export function findSupportDrift(file: string, text: string, facts: SupportFacts
   const nitroFix =
     'NITRO_UI_SUPPORTED_RANGE in packages/torq-cli/src/bundle/resolve.ts is the source; fix this text, or change the range.'
   for (const hit of [...hits(text, /NitroUI (\d+\.\d+)\.x\b/g), ...hits(text, /NitroUI (\d+\.\d+) app\b/g)]) {
-    check(hit, [hit.groups[0] ?? ''], [facts.nitroUiMinor], 'NitroUI', nitroFix)
+    if (facts.nitroUiMinors.includes(hit.groups[0] ?? '')) continue
+    check(hit, [hit.groups[0] ?? ''], facts.nitroUiMinors, 'NitroUI', nitroFix)
   }
   return findings.sort((a, b) => a.line - b.line)
 }

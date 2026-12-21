@@ -38,7 +38,9 @@ test.skipIf(!example)(
     const bundlerDir = cliDir && findPackageDir('nitro-ui-bundler', cliDir)
     const hermesDir = bundlerDir && findPackageDir('nitro-hermes', bundlerDir)
     if (!cliDir || !bundlerDir || !hermesDir) throw new Error('NitroUI is not installed in NITRO_UI_EXAMPLE')
-    const nitro = { cliDir, bundlerDir, hermesDir, cliVersion: 'unchecked' }
+    // The real version, so a release with the provider gets the plugins and env file options as `torq publish` passes them.
+    const { version } = (await Bun.file(join(cliDir, 'package.json')).json()) as { version: string }
+    const nitro = { cliDir, bundlerDir, hermesDir, cliVersion: version }
 
     const work = await mkdtemp(join(tmpdir(), 'torq-real-'))
     try {

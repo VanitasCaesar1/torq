@@ -34,8 +34,13 @@ export function projectSteps(
   expo: boolean,
   platform: Platform,
   env: Env,
+  /** NitroUI 0.7's env file, absolute: `prepare --env-file` records it for Xcode (the xcconfig) and Gradle (packages.json). */
+  nitroEnvFile?: string,
 ): ProjectStep[] {
-  if (framework === 'nitro-ui') return [{ label: 'nitro-ui prepare', argv: [nitroUiBinary(root), 'prepare'] }]
+  if (framework === 'nitro-ui') {
+    const flags = nitroEnvFile === undefined ? [] : ['--env-file', nitroEnvFile]
+    return [{ label: 'nitro-ui prepare', argv: [nitroUiBinary(root), 'prepare', ...flags] }]
+  }
   const steps: ProjectStep[] = []
   if (expo) {
     steps.push({
@@ -62,11 +67,12 @@ export async function prepareProject(input: {
   expo: boolean
   platform: Platform
   env: Env
+  nitroEnvFile?: string
   run: StreamRunner
   log: (line: string) => void
 }): Promise<void> {
   const { root, platform, log } = input
-  for (const step of projectSteps(root, input.framework, input.expo, platform, input.env)) {
+  for (const step of projectSteps(root, input.framework, input.expo, platform, input.env, input.nitroEnvFile)) {
     log(`Running ${step.label}`)
     // `CI=1` keeps Expo from asking questions: nobody is at its standard input.
     const env = { ...childEnv(input.env), ...(input.expo ? { CI: '1' } : {}) }

@@ -79,6 +79,12 @@ The rest of this section is the state on 2026-12-18, when the plan was written.
     release. The Kotlin shim and NitroUI PR #1101 (open since 2026-12-04, no reviews) are no longer needed.
 *   **No pull request before P4.** The loader-check PR planned in r5 is dropped: on a newer `create-nitro-ui` the smoke
     test stops at `torq doctor`'s refusal, which is the intended behaviour.
+*   **As built (P1, #276).** The CLI accepts `nitro-ui-cli` `>=0.3.0 <0.4.0` or `>=0.7.0 <0.8.0`. For 0.4.0 to 0.6.1 the
+    refusal says to upgrade NitroUI to 0.7.x or to stay on 0.3.x with `nitro-ui-torq` 0.6.x, and 0.8 and later are
+    refused until Torq has been checked against them. The split call and the bundler options were checked against the
+    published 0.7.0 `nitro-ui-bundler` and `nitro-ui-cli`. The env file
+    is read the way NitroUI reads it: `NITRO_ENV_FILE`, else what `prepare --env-file` recorded (the xcconfig on iOS,
+    `packages.json` on Android), else the `.env` files. `torq build` passes it to `prepare`.
 *   **Issue draft:** section 10.
 
 ### P2. The launch rule may count a background scene connect (React Native today)

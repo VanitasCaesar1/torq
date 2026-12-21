@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { generateKeyPairSync } from 'node:crypto'
 import {
   existsSync,
@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import type { DashBinary, RegisterBinaryRequest } from 'torq-protocol'
 import { ENGINE, type Source } from 'torq-rn-fingerprint'
 import type { BuildDeps } from '../src/bundle/build'
+import type { SplitRequest } from '../src/bundle/split'
 import { realCliDeps, runCli, type CliDeps } from '../src/cli'
 import type { ShipBuildDeps } from '../src/commands/build'
 import type { Context } from '../src/context'
@@ -24,7 +25,8 @@ import { prepareProject, projectSteps } from '../src/ship/project'
 import { sessionsDir } from '../src/ship/session'
 import { packStore, writeStore } from '../src/ship/store'
 import { ACCESS_TOKEN, fakePlay } from './play-fake'
-import { rnHermes, rnResource, zipOf } from './fixtures/artifacts/make-fixtures'
+import { hermesBundle, rnHermes, rnResource, zipOf } from './fixtures/artifacts/make-fixtures'
+import { sampleAppCode } from './helpers'
 import { fakeRnDeps, installTorqPackage, makeRnApp, RENDERS_PROVIDER_CODE, RN_ID } from './rn-helpers'
 
 const APP_ID = 'dev-example-app'
@@ -58,6 +60,11 @@ async function aabBytes(): Promise<Uint8Array> {
   const manifest = Buffer.from(readFileSync(join(import.meta.dir, 'fixtures/artifacts/manifests/release.pb')))
   // The manifest is protobuf, where a string carries its length: a replacement of the same length keeps it valid.
   Buffer.from(APP_ID).copy(manifest, manifest.lastIndexOf(Buffer.from('dev.example.app')))
+  if (nitroBundle !== null)
+    return zipOf([
+      { name: 'base/manifest/AndroidManifest.xml', data: new Uint8Array(manifest) },
+      { name: 'base/assets/main.js', data: nitroBundle },
+    ])
   return zipOf([
     { name: 'base/manifest/AndroidManifest.xml', data: new Uint8Array(manifest) },
     { name: 'base/assets/torq-binary.json', data: await rnResource('android') },
@@ -131,6 +138,8 @@ let toolCalls: string[][] = []
 let signerText: () => string
 let javaVersion: string
 let gradleExit = 0
+/** Set for a NitroUI build: the Hermes bytecode Gradle's bundle holds in `assets/main.js`. */
+let nitroBundle: Uint8Array | null = null
 
 const printcert = (owner: string, sha256 = SIGNER_COLONS) =>
   `Signer #1:\n\nSignature:\n\nOwner: ${owner}\nIssuer: ${owner}\nCertificate fingerprints:\n\t SHA1: 00\n\t SHA256: ${sha256}\n`
@@ -388,6 +397,121 @@ describe('torq build --platform android', () => {
     expectNoSecret(run.printed, run.sent)
     expect(sessionRecords(p)).toEqual([])
     expect(sessionFolders(p)).toEqual([])
+  })
+
+  describe('a NitroUI app', () => {
+    const nitro07 = { cliDir: '/cli', bundlerDir: '/bundler', hermesDir: '/hermes', cliVersion: '0.7.0' }
+
+    /** A NitroUI checkout: torq.json names the framework, and app.json is the one given. */
+    async function nitroProject(appJson: object) {
+      const p = await project()
+      const file = join(p.root, 'torq.json')
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), framework: 'nitro-ui' }))
+      writeFileSync(join(p.root, 'app.json'), JSON.stringify(appJson))
+      return p
+    }
+
+    afterEach(() => {
+      nitroBundle = null
+    })
+
+    test('an app with ota.enabled is refused before any native step or number', async () => {
+      const p = await nitroProject({ name: 'App', ota: { enabled: true } })
+      const nitroRun = { ...deps(), build: { ...nitroDeps, resolve: async () => nitro07 } }
+      const run = await torq(p, ['build', '--platform', 'android'], { deps: nitroRun })
+      expect(run.code).toBe(1)
+      expect(run.err.join('\n')).toContain('ota.enabled')
+      expect(stepCalls).toEqual([])
+      expect(toolCalls).toEqual([])
+      expect(numberRequests).toEqual([])
+      expect(gradleCalls).toEqual([])
+      expect(registered).toEqual([])
+    })
+
+    const envDirs: string[] = []
+    afterEach(() => {
+      for (const dir of envDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+    })
+    function envFileOnDisk(): string {
+      const dir = mkdtempSync(join(tmpdir(), 'torq-envfile-'))
+      envDirs.push(dir)
+      writeFileSync(join(dir, '.env.staging'), 'API=staging\n')
+      return join(dir, '.env.staging')
+    }
+
+    /** A NitroUI 0.7 build with a fake `nitro-ui prepare`; `record` is what it writes into packages.json. */
+    async function envFileBuild(env: Record<string, string>, record: boolean) {
+      const p = await nitroProject({ name: 'App' })
+      mkdirSync(join(p.root, 'node_modules/.bin'), { recursive: true })
+      writeFileSync(join(p.root, 'node_modules/.bin/nitro-ui'), '#!/bin/sh\n', { mode: 0o755 })
+      const bytecode = await hermesBundle()
+      nitroBundle = bytecode
+      const requests: SplitRequest[] = []
+      const nitroRun = {
+        ...deps({
+          run: async (argv, options) => {
+            const at = argv.indexOf('--env-file')
+            if (argv[1] === 'prepare' && record) {
+              mkdirSync(join(p.root, '.nitro/android'), { recursive: true })
+              writeFileSync(
+                join(p.root, '.nitro/android/packages.json'),
+                JSON.stringify({ envFile: at === -1 ? null : argv[at + 1] }),
+              )
+            }
+            return ship.run(argv, options)
+          },
+        }),
+        build: {
+          ...nitroDeps,
+          resolve: async () => nitro07,
+          split: async (request: SplitRequest) => {
+            requests.push(request)
+            return { app: sampleAppCode(), fonts: [] }
+          },
+          compile: async () => ({ bytecode: new Uint8Array(bytecode) as Uint8Array<ArrayBuffer> }),
+        },
+      }
+      return {
+        p,
+        requests,
+        run: await torq(p, ['build', '--platform', 'android'], { deps: nitroRun, env: { ...p.env, ...env } }),
+      }
+    }
+
+    test('a NITRO_ENV_FILE that does not exist stops the build before any step', async () => {
+      const { requests, run } = await envFileBuild({ NITRO_ENV_FILE: '.env.missing' }, true)
+      expect(run.code, run.printed).toBe(1)
+      expect(run.err.join('\n')).toContain('does not exist')
+      expect(stepCalls).toEqual([])
+      expect(requests).toEqual([])
+    })
+
+    test('with the env file present, prepare gets --env-file and the proof reads the recorded file', async () => {
+      const file = envFileOnDisk()
+      const { requests, run } = await envFileBuild({ NITRO_ENV_FILE: file }, true)
+      expect(run.code, run.printed).toBe(0)
+      const prepare = stepCalls.find((c) => c.argv[1] === 'prepare')
+      expect(prepare?.argv.slice(1)).toEqual(['prepare', '--env-file', file])
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.envFile).toBe(file)
+      expect(registered[0]).toMatchObject({ framework: 'nitro-ui', engine: 'nitro-ui@0.7.0' })
+    })
+
+    test('without NITRO_ENV_FILE, prepare gets no flag and the proof uses the .env files', async () => {
+      const { requests, run } = await envFileBuild({}, true)
+      expect(run.code, run.printed).toBe(0)
+      expect(stepCalls.find((c) => c.argv[1] === 'prepare')?.argv.slice(1)).toEqual(['prepare'])
+      expect(requests[0]?.envFile).toBeUndefined()
+    })
+
+    test('a prepare that did not record the file stops the build before Gradle', async () => {
+      const file = envFileOnDisk()
+      const { run } = await envFileBuild({ NITRO_ENV_FILE: file }, false)
+      expect(run.code).toBe(1)
+      expect(run.err.join('\n')).toContain('did not record NITRO_ENV_FILE')
+      expect(gradleCalls).toEqual([])
+      expect(registered).toEqual([])
+    })
   })
 
   test('--json prints one object with the documented fields and no secret', async () => {
@@ -671,6 +795,11 @@ describe('the native project step', () => {
     expect(projectSteps(root, 'nitro-ui', false, 'android', {})[0]?.argv).toEqual([
       join(root, 'node_modules/.bin/nitro-ui'),
       'prepare',
+    ])
+    expect(projectSteps(root, 'nitro-ui', false, 'android', {}, '/e/.env.staging')[0]?.argv.slice(1)).toEqual([
+      'prepare',
+      '--env-file',
+      '/e/.env.staging',
     ])
     expect(projectSteps(root, 'react-native', false, 'android', {})).toEqual([])
     const failing = prepareProject({

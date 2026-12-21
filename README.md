@@ -183,7 +183,7 @@ emulator.
 ## What Torq does not do
 
 It never ships native code. A React Native update can also ship new images and fonts; a NitroUI update can ship fonts
-but not a new image or SVG. It supports NitroUI 0.3.x, React Native 0.88 and 0.89, and Expo SDK 58 and 59 (through `react-native-torq`), and
+but not a new image or SVG. It supports NitroUI 0.3.x and 0.7.x, React Native 0.88 and 0.89, and Expo SDK 58 and 59 (through `react-native-torq`), and
 its server runs on Cloudflare or in Docker.
 Launch answers are signed only for binaries built with signed answers; older binaries trust whoever can intercept
 the connection to stop updates or send devices back to the embedded bundle, though never to run unsigned code. Every limit and risk is listed in

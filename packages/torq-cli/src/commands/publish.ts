@@ -27,6 +27,7 @@ import {
 } from '../assets/collect'
 import { intOption, platformOption, platformsOf, stringOption, type ParsedCommand } from '../args'
 import { buildBundle, type BuildDeps, type BuildResult } from '../bundle/build'
+import { nitroOtaWarning, resolveEnvFile } from '../bundle/nitro-config'
 import {
   buildRnBundle,
   NO_CLIENT,
@@ -38,7 +39,7 @@ import {
   type RnIdentity,
 } from '../bundle/rn/build'
 import { firstImportWarning, podfileLockWarning, bundleSettingsWarnings, setupWarnings } from '../bundle/rn/setup'
-import { findPackageDir } from '../bundle/resolve'
+import { findPackageDir, hasProviderBundler } from '../bundle/resolve'
 import {
   detectFramework,
   findAppRoot,
@@ -755,8 +756,18 @@ async function collectFindings(
       result = { frameworkId: identity.frameworkId, requires: NO_REQUIREMENTS, bytecode: new Uint8Array(0), fonts: [] }
     } else {
       const { app, nitro: resolved, deps } = nitro as NitroSetup
+      const envFile = hasProviderBundler(resolved.cliVersion) ? resolveEnvFile(root, platform, ctx.env) : null
+      if (envFile?.warning) options.note(`warning: ${envFile.warning}`)
       result = await buildBundle(
-        { root, app, platform, nitro: resolved, releaseId, sourceMap: options.sourceMap },
+        {
+          root,
+          app,
+          platform,
+          nitro: resolved,
+          releaseId,
+          sourceMap: options.sourceMap,
+          envFile: envFile?.file,
+        },
         deps,
       )
     }
@@ -1935,6 +1946,8 @@ async function publishRun(
       for (const line of await rnSetupLines(root, rn.expo, built, config, rn.deps)) ctx.out(line)
     } else {
       for (const line of await describePin(root)) ctx.out(line)
+      const otaWarning = nitroOtaWarning(root)
+      if (otaWarning !== null) ctx.out(otaWarning)
     }
     if (rn === null || hasConfig) for (const line of await describeSigningKey(root, ctx)) ctx.out(line)
     // Ship's checks: warnings only, and only for a project that has a credential store. `publish` never runs them.

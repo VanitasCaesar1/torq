@@ -43,6 +43,10 @@ export interface AppJson {
   entry: string
   reactCompiler: boolean
   iosProject: string
+  /** `ota.enabled` is true: NitroUI's own OTA build, in a NitroUI release that has one. Unset means false. */
+  otaEnabled?: boolean
+  /** `bundler.plugins` as written; `parseBundlerPlugins` checks it. Unset means none. */
+  bundlerPlugins?: unknown
 }
 
 const SLUG = /^[a-z0-9-]{1,64}$/
@@ -118,6 +122,11 @@ export function otherUpdateSystem(root: string): string | null {
   return OTHER_UPDATE_SYSTEMS.find((name) => dependsOn(pkg, name)) ?? null
 }
 
+/** True when `package.json` depends on NitroUI's own OTA library. It sets the provider itself and replaces Torq's. */
+export function usesNitroOta(root: string): boolean {
+  return dependsOn(readJsonFile(join(root, 'package.json')), 'nitro-ota')
+}
+
 /** `this project uses <package>. Remove it first: two update systems would both choose the bundle.` */
 export const otherUpdateSystemMessage = (name: string): string =>
   `this project uses ${name}. Remove it first: two update systems would both choose the bundle.`
@@ -142,6 +151,8 @@ export async function readAppJson(root: string): Promise<AppJson> {
     entry: typeof raw.entry === 'string' && raw.entry ? raw.entry : 'src/index.tsx',
     reactCompiler: typeof raw.reactCompiler === 'boolean' ? raw.reactCompiler : true,
     iosProject: typeof ios.project === 'string' && ios.project ? ios.project : 'ios/NitroUI.xcodeproj',
+    otaEnabled: (raw.ota as { enabled?: unknown } | null | undefined)?.enabled === true,
+    bundlerPlugins: (raw.bundler as { plugins?: unknown } | null | undefined)?.plugins,
   }
 }
 

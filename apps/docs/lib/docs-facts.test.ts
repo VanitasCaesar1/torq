@@ -93,7 +93,7 @@ describe('the facts', () => {
   test('the peer ranges render as text', () => {
     expect(facts.reactNativeText).toMatch(/^React Native 0\.\d+/)
     expect(facts.expoText).toMatch(/^Expo SDK \d+/)
-    expect(facts.nitroUiText).toMatch(/^NitroUI 0\.\d+\.x$/)
+    expect(facts.nitroUiText).toMatch(/^NitroUI 0\.\d+\.x( and 0\.\d+\.x)?$/)
   })
 
   test('the published packages leave out the private ones', () => {
@@ -214,6 +214,21 @@ describe('drift is caught', () => {
       fixtureFacts,
     )
     expect(findings.map((finding) => finding.found)).toEqual(['NitroUI 0.4.x', 'NitroUI 0.2 app'])
+  })
+
+  test('with two NitroUI lines, either one is fine and any other minor is not', () => {
+    const twoLines = buildSupportFacts({
+      reactNativeRange: '>=0.88.0 <0.90.0',
+      expoRange: '>=58.0.0 <60.0.0',
+      nitroUiRange: '>=0.3.0 <0.4.0 || >=0.7.0 <0.8.0',
+      manifests: [],
+    })
+    const findings = findSupportDrift(
+      'doc.md',
+      'A NitroUI 0.3.x app. A NitroUI 0.7 app. A NitroUI 0.5.x app.',
+      twoLines,
+    )
+    expect(findings.map((finding) => finding.found)).toEqual(['NitroUI 0.5.x'])
   })
 
   test('a package count that is not the folders or the published packages', () => {

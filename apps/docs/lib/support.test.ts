@@ -3,7 +3,7 @@ import {
   buildSupportFacts,
   joinList,
   loadSupportFacts,
-  nitroUiMinor,
+  nitroUiMinors,
   parseNitroUiRange,
   parseSupportRange,
   readManifests,
@@ -71,9 +71,21 @@ describe('NitroUI range', () => {
     expect(() => parseNitroUiRange('const x = 1')).toThrow(/NITRO_UI_SUPPORTED_RANGE/)
   })
 
-  test('must stay inside one minor', () => {
-    expect(nitroUiMinor('>=0.3.0 <0.4.0')).toBe('0.3')
-    expect(() => nitroUiMinor('>=0.3.0 <0.5.0')).toThrow(/spans 2 minors/)
+  test('each part must stay inside one minor', () => {
+    expect(nitroUiMinors('>=0.3.0 <0.4.0')).toEqual(['0.3'])
+    expect(nitroUiMinors('>=0.3.0 <0.4.0 || >=0.7.0 <0.8.0')).toEqual(['0.3', '0.7'])
+    expect(() => nitroUiMinors('>=0.3.0 <0.5.0')).toThrow(/spans 2 minors/)
+    expect(() => nitroUiMinors('>=0.3.0 <0.4.0 || >=0.7.0 <0.9.0')).toThrow(/spans 2 minors/)
+  })
+
+  test('two lines render as one sentence', () => {
+    const facts = buildSupportFacts({
+      reactNativeRange: '>=0.88.0 <0.90.0',
+      expoRange: '>=58.0.0 <60.0.0',
+      nitroUiRange: '>=0.3.0 <0.4.0 || >=0.7.0 <0.8.0',
+      manifests: [],
+    })
+    expect(facts.nitroUiText).toBe('NitroUI 0.3.x and 0.7.x')
   })
 })
 

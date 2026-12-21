@@ -265,7 +265,7 @@ torq build --platform android --submit   # also uploads it to the internal track
 In order, it:
 
 1. for a React Native or Expo app, bundles its JavaScript and refuses it when it never imports `react-native-torq` or never renders `<TorqProvider>`, the checks of `torq doctor`: a store build without them never takes an update. This takes a minute, not the length of a native build;
-2. prepares the native project: `expo prebuild --clean --no-install --platform android` for an Expo app, `nitro-ui prepare` for NitroUI, nothing for a bare React Native app;
+2. prepares the native project: `expo prebuild --clean --no-install --platform android` for an Expo app, `nitro-ui prepare` for NitroUI (with `--env-file` when `NITRO_ENV_FILE` is set, on NitroUI 0.7.x), nothing for a bare React Native app;
 3. checks the toolchain and the stored upload key. With `--submit` it also checks that a Play key is stored, that the app exists and that the key can release to it;
 4. takes the build number from your Torq server. Nothing before this step uses a number, so a refused build leaves none behind;
 5. runs `./gradlew :app:bundleRelease --no-daemon` with a Gradle init script that signs the release build with the upload key and sets its `versionCode` to that number. Your `android/` files are not changed. The keystore, alias and number go to Gradle as project properties (`-PtorqUploadStoreFile` and so on) and the keystore passwords in its environment (`ORG_GRADLE_PROJECT_torqUploadStorePassword` and `…KeyPassword`), never in its arguments or the script; Gradle does not get any other `TORQ_*` variable;
