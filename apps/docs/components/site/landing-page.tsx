@@ -12,6 +12,7 @@ import { trailsArt } from './hero-art'
 import { OneUpdate } from './how-it-works'
 import { ArrowIcon, ReasonIcon } from './icons'
 import styles from './site.module.css'
+import { loadE2eTotals } from '@/lib/e2e-results'
 
 export function LandingPage() {
   return (
@@ -92,10 +93,12 @@ const repo = 'https://github.com/VanitasCaesar1/torq'
 
 /** What has been checked, with the numbers, and where to read the results. */
 function Proof() {
+  // Read from e2e/RESULTS.md at build time, so a new tracked run updates the figure.
+  const e2e = loadE2eTotals()
   const facts = [
     {
-      figure: '206/206',
-      title: 'End-to-end checks pass',
+      figure: `${e2e.passed}/${e2e.total}`,
+      title: e2e.passed === e2e.total ? 'End-to-end checks pass' : 'End-to-end checks',
       detail:
         'The built Worker, the real torq CLI on fresh NitroUI and React Native apps, and the Swift and Kotlin code that runs on devices.',
     },
