@@ -1,0 +1,426 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { saveHost } from '../src/sim/host/hosts'
+import {
+  dropSession,
+  keepTunnel,
+  listTunnels,
+  openTunnel,
+  realTunnelDeps,
+  runKeeper,
+  sshArgs,
+  type TunnelDeps,
+} from '../src/sim/host/tunnel'
+import { makeApp } from './helpers'
+
+const TOKEN = `torq_sim_${'t'.repeat(43)}`
+const TARGET = 'me@vps'
+const stops: (() => void)[] = []
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop()
+})
+
+interface World {
+  deps: TunnelDeps
+  /** The `ssh` processes started, each with the port it forwards. */
+  ssh: { pid: number; port: number; argv: string[]; running: boolean; end: (code?: number) => void }[]
+  keepers: Promise<void>[]
+  /** pid to start time: the processes that run. */
+  table: Map<number, string>
+  /** What the gate says its sessions are. */
+  sessions: { id: string; state: string }[]
+  answers: boolean
+  /** Health fails; everything else is answered. */
+  unhealthy: boolean
+  /** An `ssh` that is started ends at once, as with a login the server refuses. */
+  refuses: boolean
+  /** What `exit` was called with. */
+  exits: number[]
+  /** The time of the keeper that was started last. */
+  keeperTime: () => number
+  /** How much time one sleep of a keeper passes for, beside its own length. */
+  scale: number
+  asked: number
+}
+
+/** `ssh` is a stand-in: a server on the forwarded port, which answers as the gate does. */
+function world(): World {
+  let pid = 1000
+  let keeper = 5000
+  let time = 0
+  const made = { ssh: [], keepers: [], table: new Map([[process.pid, 'torq']]) } as unknown as World
+  Object.assign(made, { sessions: [], answers: true, unhealthy: false, refuses: false, exits: [], scale: 1, asked: 0 })
+  const freePort = () => {
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() })
+    const { port } = server
+    void server.stop(true)
+    return Promise.resolve(port as number)
+  }
+  const deps: TunnelDeps = {
+    ssh: (argv) => {
+      const port = Number(/^127\.0\.0\.1:(\d+):127\.0\.0\.1:7788$/.exec(argv[3] as string)?.[1])
+      const server = Bun.serve({
+        hostname: '127.0.0.1',
+        port,
+        fetch: (request) => {
+          if (!made.answers) return new Response('no', { status: 502 })
+          if (new URL(request.url).pathname === '/v1/health')
+            return made.unhealthy ? new Response('no', { status: 502 }) : Response.json({ protocol: 1, version: 't' })
+          if (request.headers.get('authorization') !== `Bearer ${TOKEN}`) return new Response('', { status: 401 })
+          made.asked++
+          return Response.json(made.sessions)
+        },
+      })
+      const own = pid++
+      let done: (code: number) => void = () => {}
+      const exited = new Promise<number>((resolve) => (done = resolve))
+      const one = {
+        ...{ pid: own, port, argv, running: true },
+        end: (code = 255) => {
+          one.running = false
+          made.table.delete(own)
+          void server.stop(true)
+          done(code)
+        },
+      }
+      made.table.set(own, `ssh-${own}`)
+      made.ssh.push(one)
+      stops.push(() => one.end())
+      if (made.refuses) one.end()
+      return { pid: own, exited, kill: () => one.end(0) }
+    },
+    keeper: (file) => {
+      const own = keeper++
+      made.table.set(own, `keeper-${own}`)
+      let clock = time
+      made.keeperTime = () => clock
+      const mine: TunnelDeps = {
+        ...deps,
+        pid: own,
+        // A killed keeper starts no ssh.
+        ssh: (argv, env) =>
+          made.table.has(own) ? deps.ssh(argv, env) : { pid: 1, exited: new Promise<number>(() => {}), kill: () => {} },
+        now: () => clock,
+        sleep: async (ms) => {
+          clock += ms * made.scale
+          // A killed keeper does nothing more.
+          if (!made.table.has(own)) await new Promise(() => {})
+          await Bun.sleep(2)
+        },
+      }
+      made.keepers.push(runKeeper(file, {}, mine).then(() => void made.table.delete(own)))
+      return { pid: own, unref: () => {} }
+    },
+    freePort,
+    healthy: (url) =>
+      fetch(`${url}/v1/health`).then(
+        (response) => response.ok,
+        () => false,
+      ),
+    processStart: async (of) => made.table.get(of) ?? null,
+    kill: (of) => {
+      made.table.delete(of)
+      made.ssh.find((one) => one.pid === of)?.end(143)
+    },
+    fetch: globalThis.fetch,
+    exit: (code) => void made.exits.push(code),
+    sleep: async (ms) => {
+      time += ms
+      await Bun.sleep(2)
+    },
+    now: () => time,
+    pid: process.pid,
+  }
+  made.deps = deps
+  stops.push(() => made.table.clear())
+  return made
+}
+
+async function app(): Promise<string> {
+  const root = await makeApp()
+  await saveHost(root, 'vps', { ssh: TARGET, dir: 'torq', token: TOKEN, tokenName: null })
+  return root
+}
+
+const keep = (on: World, root: string, session: string) =>
+  keepTunnel({ root, host: 'vps', target: TARGET, session, env: {} }, on.deps)
+
+const until = async (done: () => boolean | Promise<boolean>) => {
+  for (let tries = 0; !(await done()); tries++) {
+    if (tries > 2000) throw new Error('it did not happen')
+    await Bun.sleep(2)
+  }
+}
+
+test('a process is told by its start time, and one that is gone has none', async () => {
+  const { processStart } = realTunnelDeps
+  const mine = await processStart(process.pid)
+  expect(mine).toBeString()
+  expect(await processStart(process.pid)).toBe(mine)
+  const child = Bun.spawn(['true'])
+  await child.exited
+  expect(await processStart(child.pid)).toBeNull()
+})
+
+test.skipIf(process.platform === 'linux')('the start reads the same in any language and time zone', async () => {
+  const { TZ, LC_ALL } = process.env
+  const under = async (zone: string, locale: string) => {
+    Object.assign(process.env, { TZ: zone, LC_ALL: locale })
+    return realTunnelDeps.processStart(process.pid)
+  }
+  try {
+    const first = await under('Asia/Kolkata', 'de_DE.UTF-8')
+    expect(await under('America/New_York', 'C')).toBe(first as string)
+  } finally {
+    for (const [name, value] of Object.entries({ TZ, LC_ALL }))
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+  }
+})
+
+/** Counts what a keeper sends, also to a port where nothing listens. */
+function sent(on: World): () => number {
+  let count = 0
+  const send = on.deps.fetch
+  on.deps.fetch = ((input: string, init?: RequestInit) => {
+    count++
+    return send(input, init)
+  }) as typeof fetch
+  return () => count
+}
+
+/** The handlers that `run` added for a signal. */
+async function added(signal: 'SIGTERM' | 'SIGHUP', run: () => Promise<unknown>): Promise<(() => void)[]> {
+  const before = new Set(process.listeners(signal))
+  await run()
+  return process.listeners(signal).filter((one) => !before.has(one)) as (() => void)[]
+}
+
+describe('a tunnel of one command', () => {
+  test.each([
+    ['SIGTERM', 143],
+    ['SIGHUP', 129],
+  ] as const)('ends its ssh when Torq gets %s, until it is closed', async (signal, code) => {
+    const on = world()
+    let tunnel: Awaited<ReturnType<typeof openTunnel>> | undefined
+    const [handler, ...others] = await added(signal, async () => (tunnel = await openTunnel(TARGET, {}, on.deps)))
+    expect(others).toEqual([])
+    handler?.()
+    expect(on.ssh[0]?.running).toBe(false)
+    expect(on.exits).toEqual([code])
+    tunnel?.close()
+    expect(process.listeners(signal)).not.toContain(handler as () => void)
+  })
+
+  test("is ssh with the design's arguments and the target after --", () => {
+    expect(sshArgs('me@vps', 4000)).toEqual([
+      ...['ssh', '-N', '-L', '127.0.0.1:4000:127.0.0.1:7788'],
+      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '--', 'me@vps'],
+    ])
+    expect(() => sshArgs('-oProxyCommand=x', 4000)).toThrow('not an SSH target')
+  })
+
+  test('is ready when health answers, starts again on the same port, and ends when closed', async () => {
+    const on = world()
+    const tunnel = await openTunnel(TARGET, {}, on.deps)
+    expect((await fetch(`${tunnel.url}/v1/health`)).ok).toBe(true)
+    on.ssh[0]?.end()
+    await Bun.sleep(0)
+    await tunnel.ensure()
+    expect(on.ssh.map((one) => one.port)).toEqual([tunnel.port, tunnel.port])
+    await tunnel.ensure()
+    expect(on.ssh).toHaveLength(2)
+    tunnel.close()
+    expect(on.ssh[1]?.running).toBe(false)
+  })
+
+  test('says so when ssh ends first, and when no gate answers in time', async () => {
+    const on = world()
+    const ssh = on.deps.ssh
+    on.deps.ssh = (argv, env) => {
+      const child = ssh(argv, env)
+      child.kill()
+      return child
+    }
+    on.answers = false
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('ssh to me@vps ended (exit 0)')
+    on.deps.ssh = ssh
+    on.deps.sleep = async () => {}
+    let time = 0
+    on.deps.now = () => (time += 10_000)
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
+    expect(on.ssh.every((one) => !one.running)).toBe(true)
+  })
+})
+
+describe('the tunnel that stays', () => {
+  test('is one for each host, and keeps its port when ssh starts again', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [
+      { id: 'aaaa', state: 'open' },
+      { id: 'bbbb', state: 'open' },
+    ]
+    await keep(on, root, 'aaaa')
+    await keep(on, root, 'bbbb')
+    expect(on.keepers).toHaveLength(1)
+    const [record] = await listTunnels(root, on.deps)
+    expect(record).toMatchObject({ host: 'vps', target: TARGET, sessions: ['aaaa', 'bbbb'] })
+    on.ssh[0]?.end()
+    await until(() => on.ssh.length === 2 && on.ssh[1]?.running === true)
+    expect(on.ssh[1]?.port).toBe(record?.port as number)
+    // The token is in hosts.json only.
+    const written = await Bun.file(join(root, '.torq/sim/tunnels/vps.json')).text()
+    expect(written).not.toContain(TOKEN)
+    expect(on.ssh.flatMap((one) => one.argv).join(' ')).not.toContain(TOKEN)
+  })
+
+  test('ends when every session it is kept for has ended, and not before', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    on.scale = 20
+    await keep(on, root, 'aaaa')
+    await until(() => on.asked > 1)
+    expect(await listTunnels(root, on.deps)).toHaveLength(1)
+    on.sessions = [{ id: 'aaaa', state: 'ended' }]
+    await on.keepers[0]
+    expect(on.ssh.every((one) => !one.running)).toBe(true)
+    expect(readdirSync(join(root, '.torq/sim/tunnels'))).toEqual([])
+  })
+
+  test('ends two hours after the gate last answered', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    await keep(on, root, 'aaaa')
+    on.answers = false
+    on.scale = 600
+    await on.keepers[0]
+    expect(on.ssh[0]?.running).toBe(false)
+    expect(existsSync(join(root, '.torq/sim/tunnels/vps.json'))).toBe(false)
+  })
+
+  test('ends its ssh when the keeper gets SIGTERM', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    const [handler] = await added('SIGTERM', () => keep(on, root, 'aaaa'))
+    handler?.()
+    expect(on.ssh[0]?.running).toBe(false)
+    expect(on.exits).toEqual([143])
+    await dropSession(root, 'vps', 'aaaa', on.deps)
+  })
+
+  test('gives up after three logins that fail while the command waits, and asks ssh not to prompt', async () => {
+    const on = world()
+    const root = await app()
+    on.refuses = true
+    await expect(keep(on, root, 'aaaa')).rejects.toThrow('ssh-add')
+    await on.keepers[0]
+    expect(on.ssh).toHaveLength(3)
+    expect(on.ssh[0]?.argv).toContain('BatchMode=yes')
+  })
+
+  test('waits longer each time ssh ends before the gate answers, and sends no request until it has', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    const at: number[] = []
+    const ssh = on.deps.ssh
+    on.deps.ssh = (argv, env) => {
+      at.push(on.keeperTime())
+      return ssh(argv, env)
+    }
+    const requests = sent(on)
+    await keep(on, root, 'aaaa')
+    await until(() => existsSync(join(root, '.torq/sim/tunnels/vps.ssh')))
+    await Bun.sleep(20)
+    on.refuses = true
+    on.ssh[0]?.end()
+    await until(() => on.ssh.length >= 6)
+    const before = requests()
+    const gaps = at.slice(2, 6).map((start, index) => start - (at[index + 1] as number))
+    for (const [index, wait] of [1000, 2000, 5000, 15_000].entries()) expect(gaps[index]).toBeGreaterThanOrEqual(wait)
+    // Nothing runs `ssh`, so another program may hold the port: it gets no request.
+    await Bun.sleep(100)
+    expect(requests()).toBe(before)
+    await dropSession(root, 'vps', 'aaaa', on.deps)
+  })
+
+  test('sends no request while a new ssh has not answered health', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    await keep(on, root, 'aaaa')
+    // Only now: a keeper whose time flies gives up before it has its record.
+    on.scale = 100
+    await until(() => on.asked > 1)
+    // The port answers, but not health.
+    on.unhealthy = true
+    on.ssh[0]?.end()
+    await until(() => on.ssh.length === 2)
+    const before = on.asked
+    await Bun.sleep(100)
+    expect(on.asked).toBe(before)
+    await dropSession(root, 'vps', 'aaaa', on.deps)
+  })
+
+  test('leaves the record of a command that kept a tunnel at the same moment', async () => {
+    const on = world()
+    const root = await app()
+    const file = join(root, '.torq/sim/tunnels/vps.json')
+    const other = { v: 1, root, host: 'vps', target: TARGET, port: 4000, sessions: ['bbbb'], pid: 777, start: 'other' }
+    on.table.set(600, 'mine').set(777, 'other').set(778, 'other-ssh')
+    on.deps.keeper = () => ({ pid: 600, unref: () => {} })
+    // While this command waits for its tunnel, the other one saves its record over this one's.
+    on.deps.healthy = async () => {
+      writeFileSync(file, JSON.stringify(other))
+      writeFileSync(file.replace('.json', '.ssh'), JSON.stringify({ pid: 778, start: 'other-ssh' }))
+      on.table.delete(600)
+      return false
+    }
+    await expect(keep(on, root, 'aaaa')).rejects.toThrow('stayed')
+    expect(await listTunnels(root, on.deps)).toMatchObject([{ pid: 777, sessions: ['bbbb'] }])
+    expect([...on.table.keys()]).toEqual([process.pid, 777, 778])
+  })
+
+  test('ends with its last session when torq sim stop takes it off', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    await keep(on, root, 'aaaa')
+    await keep(on, root, 'bbbb')
+    await dropSession(root, 'vps', 'aaaa', on.deps)
+    expect((await listTunnels(root, on.deps))[0]?.sessions).toEqual(['bbbb'])
+    await until(() => existsSync(join(root, '.torq/sim/tunnels/vps.ssh')))
+    await dropSession(root, 'vps', 'bbbb', on.deps)
+    expect(await listTunnels(root, on.deps)).toEqual([])
+    expect(on.ssh[0]?.running).toBe(false)
+    // Only the test's own process is left.
+    expect([...on.table.keys()]).toEqual([process.pid])
+  })
+
+  test('a killed one is cleaned up by the next command, its ssh too, and a reused pid is not mistaken', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    await keep(on, root, 'aaaa')
+    await until(() => existsSync(join(root, '.torq/sim/tunnels/vps.ssh')))
+    const [record] = await listTunnels(root, on.deps)
+    // Another process has the keeper's pid now.
+    on.table.set(record?.pid as number, 'someone else')
+    expect(await listTunnels(root, on.deps)).toEqual([])
+    expect(on.ssh[0]?.running).toBe(false)
+    expect(on.table.get(record?.pid as number)).toBe('someone else')
+  })
+
+  test('says what to do when no tunnel stays, and leaves no record', async () => {
+    const on = world()
+    const root = await app()
+    on.deps.keeper = () => ({ pid: 999_999, unref: () => {} })
+    await expect(keep(on, root, 'aaaa')).rejects.toThrow('ssh-add')
+    expect(existsSync(join(root, '.torq/sim/tunnels/vps.json'))).toBe(false)
+  })
+})

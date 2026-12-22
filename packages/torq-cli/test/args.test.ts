@@ -354,3 +354,37 @@ describe('Ship commands', () => {
     })
   })
 })
+
+describe('the sim host commands', () => {
+  const on = { experimental: true }
+
+  test('sim-host is hidden like sim', () => {
+    expect(() => parseCommand(['sim-host', 'list'])).toThrow(/unknown command "sim-host"/)
+    expect(topLevelHelp()).not.toContain('sim-host')
+  })
+
+  test('parse with the switch', () => {
+    const cases: [string[], object][] = [
+      [['sim-host', 'init', '--domain', 'sims.example.com', '--out', 'x'], { subcommand: 'init' }],
+      [['sim-host', 'add', 'vps', 'me@server', '--dir', 'sims'], { positionals: ['vps', 'me@server'] }],
+      [['sim-host', 'token', 'vps', '--agent', '--expires', '7'], { values: { agent: true, expires: '7' } }],
+      [['sim', 'check', '--host', 'vps', '--wait', '5', '--keep'], { values: { host: 'vps', wait: '5' } }],
+      [['sim', 'stop', 'vps/7f3k', '--delete'], { values: { delete: true } }],
+      [['sim', 'files', '7f3k', '--out', 'x'], { positionals: ['7f3k'] }],
+      [['sim', 'doctor', '--host', 'vps'], { values: { host: 'vps' } }],
+    ]
+    for (const [argv, expected] of cases) expect(parseCommand(argv, on)).toMatchObject(expected)
+    // Not in this release.
+    expect(() => parseCommand(['sim', 'stop', 'vps/7f3k', '--force'], on)).toThrow(/Usage/)
+  })
+
+  test('every command and option has help', () => {
+    for (const sub of ['init', 'add', 'remove', 'list', 'token']) {
+      const help = commandHelp('sim-host', sub, on)
+      expect(help).toContain(`torq sim-host ${sub}`)
+      for (const flag of help.match(/--[a-z-]+/g) ?? []) expect(help).toContain(flag)
+    }
+    expect(commandHelp('sim', 'check')).toContain('--wait <minutes>')
+    expect(commandHelp('sim', 'files')).toContain('--out <dir>')
+  })
+})
