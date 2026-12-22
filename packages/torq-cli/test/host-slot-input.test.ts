@@ -541,6 +541,15 @@ describe('what Android shows of a paste', () => {
     expect(did).toEqual(['hide', 'paste', 'show'])
   })
 
+  test('comes back when the stream starts again while it is being hidden, and nothing more is pasted', async () => {
+    const { input, did, pass, text } = shown(200)
+    text('é')
+    await pass(50)
+    input.restarted()
+    await pass(8000)
+    expect(did).toEqual(['hide', 'show'])
+  })
+
   test('that can not be hidden holds no paste up, and is said in the log', async () => {
     const { android, log, pass, text } = shown(200, false)
     text('é')

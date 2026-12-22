@@ -220,8 +220,8 @@ export class SlotInput {
   }
 
   /**
-   * Lifts every finger where it last was, and drops what waits: whoever sent it may not have the sim any more. Without a
-   * stream the fingers stay, for the next one. A paste whose key is pressed stays pending, so that the next one can't
+   * Lifts every finger where it last was, and drops what waits: whoever sent it may not have the sim any more. Without
+   * a stream the fingers stay, for the next one. A paste whose key is pressed stays pending, so that the next one can't
    * replace its clipboard. One whose key is not pressed yet is dropped too.
    */
   lift(): void {
@@ -245,11 +245,7 @@ export class SlotInput {
     this.tellLost()
     this.lift()
     const paste = this.paste
-    if (paste === null) return
-    if (!paste.pressed) {
-      this.paste = null
-      return this.preview?.rest()
-    }
+    if (paste === null || !paste.pressed) return
     // Its paste key may still wait in Android, and the answers to it went with the stream before. The new server's copy
     // key comes after it.
     paste.set = true
