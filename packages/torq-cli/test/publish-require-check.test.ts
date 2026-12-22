@@ -57,7 +57,7 @@ async function run(
     answer?: (url: URL, method: string) => Response | undefined
   } = {},
 ): Promise<Ran> {
-  const env = options.env ?? { TORQ_ADMIN_TOKEN: ADMIN_TOKEN, TORQ_EXPERIMENTAL_SIM: '1' }
+  const env = options.env ?? { TORQ_ADMIN_TOKEN: ADMIN_TOKEN }
   const { ctx, lines } = makeContext(root, env)
   const requests: string[] = []
   const doFetch = ((input: string | URL | Request, init?: RequestInit) => {
@@ -396,15 +396,8 @@ describe('publish --require-check and other options', () => {
     expect(ran.error).toContain("Unknown option '--require-check'")
   })
 
-  test('without the switch it is an unknown option, and is in no help', async () => {
+  test('publish --help lists it', async () => {
     const root = await app()
-    await save(root, await resultOf())
-    const env = { TORQ_ADMIN_TOKEN: ADMIN_TOKEN }
-    const ran = await run(root, ['publish', ...GUARD], { env })
-    expect(ran.code).toBe(1)
-    expect(ran.error).toContain("Unknown option '--require-check'")
-    expect(ran.requests).toEqual([])
-    expect((await run(root, ['publish', '--help'], { env })).out).not.toContain('require-check')
     expect((await run(root, ['publish', '--help'])).out).toContain('--require-check <result.json>')
   })
 })

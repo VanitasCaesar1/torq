@@ -204,7 +204,6 @@ async function project(
     root,
     tmp,
     env: {
-      TORQ_EXPERIMENTAL_SIM: '1',
       TORQ_SECRET_TOKEN: TORQ_SECRET,
       PATH: '/usr/bin',
       HOME: tmp,
@@ -416,14 +415,6 @@ describe('torq sim build', () => {
     const got = await torq(p, ['sim', 'build', '--abi', 'armeabi-v7a'])
     expect(got.code).toBe(1)
     expect(got.err).toContain('--abi must be x86_64 or arm64-v8a')
-    expect(gradleCalls).toEqual([])
-  })
-
-  test('without the switch the group is an unknown command', async () => {
-    const p = await project()
-    const got = await torq(p, ['sim', 'build'], { ...p.env, TORQ_EXPERIMENTAL_SIM: undefined })
-    expect(got.code).toBe(1)
-    expect(got.err).toBe('torq: unknown command "sim". Run `torq --help`')
     expect(gradleCalls).toEqual([])
   })
 
