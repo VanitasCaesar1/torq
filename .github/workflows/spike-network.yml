@@ -2,7 +2,7 @@
 name: spike-network
 on:
   push:
-    branches: [spike/sims]
+    branches: [spike/network]
     paths: ['packages/torq-cli/test/zz-network.ts', '.github/workflows/spike-network.yml']
 concurrency:
   group: spike-network
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [plain, long, all, kick]
+        kind: [plain, off, all, kick]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -32,7 +32,7 @@ jobs:
         working-directory: packages/torq-cli
         env:
           TORQ_EXPERIMENTAL_SIM: "1"
-      - run: bun test/zz-network.ts ${{ matrix.kind }} 9
+      - run: bun test/zz-network.ts ${{ matrix.kind }} 7
         working-directory: packages/torq-cli
         env:
           TORQ_EXPERIMENTAL_SIM: "1"
