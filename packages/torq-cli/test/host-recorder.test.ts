@@ -1,14 +1,15 @@
 // The gate's recorder, with the pictures of a real stream (test/fixtures/sim/turned.scrcpy).
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny'
-import { readFileSync, statSync } from 'node:fs'
-import { chmod, mkdtemp, rm } from 'node:fs/promises'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
+import { chmod, mkdtemp, open as openFile, rm, type FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readVideos } from '../src/sim/host/gate/evidence'
 import { finishLeftover, openRecorder, type Recorder, type RecorderOptions } from '../src/sim/host/gate/recorder'
 import type { Picture, StreamSettings } from '../src/sim/host/protocol'
 import { StreamReader } from '../src/sim/scrcpy/packets'
+import { settle, until } from './host-gate-fake'
 
 /** The two sizes of the fixture: 24 pictures upright, then 6 turned. */
 function streams(): { settings: StreamSettings; pictures: Picture[] }[] {
@@ -178,6 +179,50 @@ describe('a problem ends the recording and is told once', () => {
     expect(problems).toHaveLength(1)
   })
 
+  test('a disk that is full in the middle of a video, whose first minutes stay', async () => {
+    const handle = await openFile(join(folder, 'any'), 'w')
+    const proto = Object.getPrototypeOf(handle) as FileHandle
+    await handle.close()
+    const append = proto.appendFile
+    let full = false
+    const spy = spyOn(proto, 'appendFile').mockImplementation(function (this: FileHandle, ...given) {
+      return full ? Promise.reject(new Error('no space left')) : append.apply(this, given)
+    })
+    try {
+      const recorder = open()
+      recorder.settings(upright.settings)
+      const later = (round: number) =>
+        upright.pictures.map((picture) => ({ ...picture, ptsUs: picture.ptsUs + round * 1e9 }))
+      for (const round of [0, 1, 2]) play(recorder, later(round))
+      await until(() => recorder.bytes() > 1000)
+      await settle()
+      full = true
+      // It is told while the session goes on, not when it ends.
+      play(recorder, later(3).slice(0, 1))
+      await settle()
+      play(recorder, later(3).slice(1, 3))
+      await until(() => problems.length > 0)
+      // And what there is can be played from then on, should the gate be killed.
+      expect(readVideos(folder)).toMatchObject([{ name: 'check/video.mp4', seconds: expect.any(Number) }])
+      full = false
+      const videos = await recorder.end()
+      expect(videos).toMatchObject([{ name: 'check/video.mp4' }])
+      expect((await read('check/video.mp4')).packets).toBeGreaterThan(40)
+      expect(problems).toEqual(['the recording stopped: no space left'])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  test('tiny pictures count too, so that they fill no memory', async () => {
+    const recorder = open()
+    recorder.settings(upright.settings)
+    const tiny = { key: false, data: new Uint8Array(1) }
+    for (let ptsUs = 1; ptsUs <= 65_537; ptsUs++) recorder.picture({ ...tiny, ptsUs })
+    expect(problems).toEqual(['the recording stopped: more than 64 MB waits to be written'])
+    await recorder.end()
+  })
+
   test('more waiting than it can write, and what was written stays', async () => {
     const recorder = open()
     recorder.settings(upright.settings)
@@ -189,6 +234,23 @@ describe('a problem ends the recording and is told once', () => {
     expect(problems).toEqual(['the recording stopped: more than 64 MB waits to be written'])
     expect((await recorder.end()).map((video) => video.name)).toEqual(['check/video.mp4'])
   })
+})
+
+test('a video that a killed gate left stays when it can not be written again', async () => {
+  const recorder = open()
+  recorder.settings(upright.settings)
+  play(recorder, upright.pictures)
+  play(
+    recorder,
+    upright.pictures.map((picture) => ({ ...picture, ptsUs: picture.ptsUs + 1e9 })),
+  )
+  await Bun.sleep(100)
+  // A folder where the new file should go stands in for a full disk.
+  mkdirSync(join(folder, 'check/video.mp4.part/x'), { recursive: true })
+  const [video] = await finishLeftover(folder, () => 7)
+  expect(video).toMatchObject({ name: 'check/video.mp4', offsetMs: 7, seconds: expect.any(Number) })
+  expect((await read('check/video.mp4')).packets).toBeGreaterThan(20)
+  await recorder.end()
 })
 
 test('a video that is being written is not listed, and a gate that was killed finishes it', async () => {

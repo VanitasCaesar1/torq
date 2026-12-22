@@ -15,6 +15,7 @@ import {
   type RefusedInput,
   type StreamSettings,
 } from '../protocol'
+import { PICTURE_BYTES } from '../../record'
 import type { Caller } from './auth'
 
 export interface LiveData {
@@ -147,7 +148,10 @@ export function openLive(options: {
     const { data } = socket
     const hello = data.caller === null ? null : options.hello(data.session, data.caller)
     if (hello === null) return socket.close(CLOSE.noSession, 'No such session')
-    socket.send(JSON.stringify(hello))
+    const text = JSON.stringify(hello)
+    // It has 400 lines of the log, which must not count as falling behind: the next `hello` would be as long.
+    data.shown = Buffer.byteLength(text)
+    socket.send(text)
     if (hello.session.state === 'ended') socket.close(1000)
   }
 
@@ -299,7 +303,8 @@ export function openLive(options: {
       const whole = picture.key || stream.kept.length > 0
       if (whole) {
         stream.kept.push(message)
-        stream.bytes += message.length
+        // The smallest picture has its cost too.
+        stream.bytes += Math.max(PICTURE_BYTES, message.length)
         if (stream.bytes > KEPT_BYTES) Object.assign(stream, { kept: [], bytes: 0 })
       }
       for (const socket of rooms.get(session) ?? []) {

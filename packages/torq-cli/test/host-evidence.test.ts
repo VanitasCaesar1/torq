@@ -249,7 +249,7 @@ describe('videos and reports', () => {
   })
 
   test('a picture that is no file goes out as evidence does', async () => {
-    const answer = recorded().picture(PNG)
+    const answer = recorded().picture(new Blob([PNG]))
     expect(answer.headers.get('content-type')).toBe('image/png')
     expect(answer.headers.get('content-security-policy')).toBe('sandbox')
     expect(answer.headers.get('cache-control')).toBe('no-store')

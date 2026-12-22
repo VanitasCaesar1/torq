@@ -10,7 +10,6 @@ import {
   decodeSettings,
   encodePicture,
   LIMITS,
-  type LiveMessage,
   type Picture,
   type StreamSettings,
 } from '../src/sim/host/protocol'
@@ -137,7 +136,12 @@ describe('a viewer', () => {
 })
 
 /** A viewer over a bare connection, which can stop reading. */
-function slowViewer(cookie: string): { socket: Socket; frames: () => Uint8Array[]; bytes: () => number } {
+function slowViewer(cookie: string): {
+  socket: Socket
+  frames: () => Uint8Array[]
+  bytes: () => number
+  text: () => string
+} {
   const { hostname, port } = new URL(gate.url)
   const socket = connect(Number(port), hostname)
   const chunks: Buffer[] = []
@@ -154,6 +158,7 @@ function slowViewer(cookie: string): { socket: Socket; frames: () => Uint8Array[
   return {
     socket,
     bytes: () => bytes,
+    text: () => Buffer.concat(chunks).toString('latin1'),
     frames() {
       const all = Buffer.concat(chunks)
       const found: Uint8Array[] = []
@@ -207,6 +212,103 @@ describe('a slow viewer', () => {
   })
 })
 
+test('a slow viewer is right again as soon as it reads, without waiting for the next tick', async () => {
+  await gate.stop()
+  slot = fakeSlot()
+  gate = await testGate({ slots: [slot], gate: { tickMs: 1e6 } })
+  person = await gate.token('person', 'owner')
+  id = (await gate.claim(person, { update: null })).session.id
+  await ordered(slot)
+  slot.settings(upright.settings)
+  for (let round = 0; round < 6; round++) {
+    const slow = slowViewer(await watching())
+    await until(() => slow.bytes() > 200)
+    slow.socket.pause()
+    const last = round * 200 + 199
+    for (let ptsUs = round * 200; ptsUs <= last; ptsUs++)
+      slot.picture({ key: ptsUs % 20 === 0, ptsUs, data: new Uint8Array(100_000).fill(ptsUs & 255) })
+    await settle()
+    slow.socket.resume()
+    await until(() => {
+      const frame = slow.frames().at(-1)
+      return frame?.[0] === BINARY.picture && decodePicture(frame).ptsUs === last
+    })
+    slow.socket.destroy()
+  }
+})
+
+test('many who ask for the picture and read nothing cost the gate one picture', async () => {
+  slot.send({ t: 'opened' })
+  await gate.reaches(person, id, 'open')
+  const png = new Uint8Array(8 * 1024 * 1024)
+  crypto.getRandomValues(png.subarray(0, 65_536))
+  png.set(PNG)
+  slot.screen.png = png
+  const answer = await gate.call(`/v1/sessions/${id}/picture`, person)
+  expect((await answer.bytes()).length).toBe(png.length)
+  Bun.gc(true)
+  const before = process.memoryUsage().rss
+  const { hostname, port } = new URL(gate.url)
+  const sockets = await Promise.all(
+    Array.from({ length: 60 }, async () => {
+      const socket = connect(Number(port), hostname)
+      let answered = false
+      socket.once('data', () => {
+        answered = true
+        socket.pause()
+      })
+      socket.write(
+        `GET /v1/sessions/${id}/picture HTTP/1.1\r\nHost: ${hostname}:${port}\r\nAuthorization: Bearer ${person}\r\n\r\n`,
+      )
+      await until(() => answered)
+      return socket
+    }),
+  )
+  // A copy for each would take 480 MB.
+  expect(process.memoryUsage().rss - before).toBeLessThan(200 * 1024 * 1024)
+  for (const socket of sockets) socket.destroy()
+})
+
+test('a long log in the first message does not count as falling behind', async () => {
+  const early = gate.live(person, id, '?pictures=0')
+  await until(() => early.messages.length > 0)
+  const lines = (): number => early.messages.reduce((sum, one) => sum + (one.t === 'log' ? one.lines.length : 0), 0)
+  for (let count = 10; count <= 400; count += 10) {
+    slot.send({ t: 'log', lines: Array.from({ length: 10 }, () => '死'.repeat(4000)) })
+    await until(() => lines() === count)
+  }
+  const slow = slowViewer(await gate.enter(person, id, 'p'))
+  slow.socket.pause()
+  await settle()
+  const said = (text: string): number => slow.text().split(text).length - 1
+  slot.send({ t: 'log', lines: ['the line after'] })
+  await until(() => lines() === 401)
+  slow.socket.resume()
+  await until(() => said('the line after') === 1)
+  await settle()
+  expect(said('"t":"hello"')).toBe(1)
+  slow.socket.destroy()
+})
+
+test('one that reads nothing is gone at once when its token is revoked', async () => {
+  const slow = slowViewer(await gate.enter(await gate.token('person', 'other'), id, 'w'))
+  await until(async () => (await watchers()) === 1)
+  slow.socket.pause()
+  slot.settings(upright.settings)
+  for (let ptsUs = 0; ptsUs < 40; ptsUs++) slot.picture({ key: true, ptsUs, data: new Uint8Array(200_000) })
+  await settle()
+  let refused = false
+  slow.socket.on('error', () => (refused = true))
+  await gate.command(['--revoke', 'other'])
+  await until(async () => (await watchers()) === 0)
+  // It never reads why. A connection that was only closed would stay, with all that waits for it.
+  await until(() => {
+    slow.socket.write('x')
+    return refused
+  })
+  slow.socket.destroy()
+})
+
 test('a viewer that reads nothing for 45 seconds is let go, whatever it answers', async () => {
   const slow = slowViewer(await watching())
   await until(() => slow.bytes() > 200)
@@ -241,6 +343,24 @@ describe('a slot that sends too much', () => {
     expect(late.pictures).toEqual([])
     slot.picture({ key: true, ptsUs: 5, data: new Uint8Array(10) })
     await until(() => late.pictures.length === 2)
+  })
+
+  test('of tiny pictures fills no memory either', async () => {
+    const early = gate.live(person, id, '?pictures=0')
+    await until(() => early.messages.length > 0)
+    slot.settings(upright.settings)
+    slot.picture({ key: true, ptsUs: 0, data: new Uint8Array(1) })
+    for (let ptsUs = 1; ptsUs < 8192 + 1; ptsUs++) {
+      slot.picture({ key: false, ptsUs, data: new Uint8Array(1) })
+      // Slower than what makes the gate drop the slot.
+      if (ptsUs % 4000 === 0) await Bun.sleep(1000)
+    }
+    slot.send({ t: 'log', lines: ['after the pictures'] })
+    await until(() => early.messages.some(({ t }) => t === 'log'))
+    const late = gate.page(await watching(), id)
+    await until(() => late.messages.length > 0)
+    await settle()
+    expect(late.pictures).toEqual([])
   })
 
   test('or something else is not listened to', async () => {
@@ -295,8 +415,7 @@ describe('who watches', () => {
     expect(await watchers()).toBe(10)
     ;(pages[9] as LiveSocket).close()
     await until(async () => (await watchers()) === 9)
-    const told = opens.messages.filter((message) => message.t === 'session') as Extract<LiveMessage, { t: 'session' }>[]
-    expect(told.at(-1)?.session.watchers).toBe(9)
+    await until(() => opens.messages.some((message) => message.t === 'session' && message.session.watchers === 9))
     const next = gate.page(await watching(), id)
     await until(() => next.messages.length > 0)
   })

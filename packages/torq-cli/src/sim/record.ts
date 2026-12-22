@@ -35,6 +35,9 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024
  * sends none for this long ends its file.
  */
 const MAX_HELD_BYTES = 32 * 1024 * 1024
+/** What a picture counts at least where they are kept in memory. Millions of tiny ones would fill it too. */
+export const PICTURE_BYTES = 1024
+const cost = ({ data }: { data: Uint8Array }): number => Math.max(PICTURE_BYTES, data.length)
 
 /** Shown for the last picture when nothing followed it at once. */
 const MIN_SECONDS = 0.1
@@ -99,7 +102,7 @@ class Mp4 {
         }),
       ),
     })
-    this.taken = this.held = first.data.length
+    this.taken = this.held = cost(first)
     this.output.addVideoTrack(this.source)
     this.file = { name, startedAt: first.arrivedAt, seconds: 0 }
     this.firstUs = first.ptsUs
@@ -121,8 +124,8 @@ class Mp4 {
     await this.write(seconds)
     if (this.failed !== null) throw this.failed
     this.waiting = next
-    this.taken += next.data.length
-    this.held = next.key ? next.data.length : this.held + next.data.length
+    this.taken += cost(next)
+    this.held = next.key ? cost(next) : this.held + cost(next)
   }
 
   async close(now: number): Promise<void> {
@@ -179,7 +182,7 @@ export class Mp4Writer {
     const { name: naming = defaultName, maxFileBytes = MAX_FILE_BYTES } = this.options
     const full = this.mp4 !== null && item.key && this.mp4.taken >= maxFileBytes
     if (this.mp4 !== null && !full && same(this.mp4.config, this.config)) {
-      if (item.key || this.mp4.held + item.data.length <= MAX_HELD_BYTES) return this.mp4.add(picture)
+      if (item.key || this.mp4.held + cost(item) <= MAX_HELD_BYTES) return this.mp4.add(picture)
       return this.closeFile(arrivedAt)
     }
     if (!item.key) return
@@ -205,6 +208,16 @@ export class Mp4Writer {
 
 const defaultName = (index: number): string => (index === 0 ? 'video.mp4' : `video-${index + 1}.mp4`)
 
+/** The recording is whole, and could not be written again with its index. */
+export class NoIndexError extends Error {
+  constructor(
+    readonly seconds: number,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+  }
+}
+
 /**
  * Writes a finished recording again with its index in front. A file made of fragments has no length in it, so some
  * players can't show or seek in it. Returns the length in seconds, or null when the file holds no picture.
@@ -229,13 +242,15 @@ export async function withIndex(path: string): Promise<number | null> {
     }
     if (seconds === 0) return null
     await output.finalize()
-    await writeFile(`${path}.part`, new Uint8Array(target.buffer as ArrayBuffer), { mode: 0o600 })
-    await rename(`${path}.part`, path)
+    try {
+      await writeFile(`${path}.part`, new Uint8Array(target.buffer as ArrayBuffer), { mode: 0o600 })
+      await rename(`${path}.part`, path)
+    } catch (error) {
+      // A full disk leaves half a file, which takes room that others need.
+      await rm(`${path}.part`, { force: true }).catch(() => undefined)
+      throw new NoIndexError(seconds, error)
+    }
     return seconds
-  } catch (error) {
-    // A full disk leaves half a file, which takes room that others need.
-    await rm(`${path}.part`, { force: true })
-    throw error
   } finally {
     input.dispose()
   }

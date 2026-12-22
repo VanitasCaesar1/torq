@@ -7,7 +7,7 @@ import { sha256Hex } from 'torq-protocol'
 import { realCliDeps } from '../src/cli'
 import { checkFileName, evidenceFileName, follow, HostClient } from '../src/sim/host/client'
 import { readHosts, saveHost } from '../src/sim/host/hosts'
-import { parseStartOrder, type Mark, type Session, type StartOrder } from '../src/sim/host/protocol'
+import { LIMITS, parseStartOrder, type Mark, type Session, type StartOrder } from '../src/sim/host/protocol'
 import type { SimResult } from '../src/sim/types'
 import { PACKAGE, project, TOKEN, torq, world, type World } from './host-cli-helpers'
 import { makeRnApp } from './rn-helpers'
@@ -647,6 +647,33 @@ describe('the client', () => {
       signal: new AbortController().signal,
     })
     await expect(following).rejects.toThrow('lost the host')
+  })
+
+  test('keeps the name that it asked for, whatever the host calls the session', async () => {
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => Response.json({ ...session('s001', null), state: 'ended', id: 'no-id' }),
+    })
+    stops.push(() => void server.stop(true))
+    const ended = await follow(new HostClient(`http://127.0.0.1:${server.port}`, TOKEN), 's001', {
+      onMark: () => {},
+      sleep: async () => {},
+      now: () => 0,
+      ensure: async () => {},
+      signal: new AbortController().signal,
+    })
+    expect(ended.id).toBe('s001')
+  })
+
+  test('takes a whole crash record in any script', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'torq-download-'))
+    stops.push(() => rmSync(dir, { recursive: true, force: true }))
+    // The gate takes this many letters, which have 3 bytes each.
+    const text = '死'.repeat(LIMITS.crashBytes)
+    const size = LIMITS.crashBytes * 3
+    await sends(() => text).download('s001', { name: 'crash.txt', size }, join(dir, 'crash.txt'))
+    expect(statSync(join(dir, 'crash.txt'))).toMatchObject({ size })
   })
 
   test('takes only the names that evidence has', () => {

@@ -75,7 +75,7 @@ export interface Evidence {
   /** The same for the report's own address, where the two reports may run their script. Only they and the videos. */
   page: (id: string, name: string, range: string | null) => Response
   /** A screen that is not a file, sent as evidence is. */
-  picture: (png: Uint8Array) => Response
+  picture: (png: Blob) => Response
   remove: (id: string) => void
 }
 
@@ -185,7 +185,7 @@ export function openEvidence(dataDir: string): Evidence {
       if (!PAGES.includes(name) && !isVideo(id, name)) throw notFound()
       return send(id, name, range, 'sandbox allow-scripts')
     },
-    picture: (png) => new Response(new Uint8Array(png), { headers: guarded(TYPES.png as string) }),
+    picture: (png) => new Response(png, { headers: guarded(TYPES.png as string) }),
     remove: (id) => rmSync(folder(id), { recursive: true, force: true }),
   }
 }

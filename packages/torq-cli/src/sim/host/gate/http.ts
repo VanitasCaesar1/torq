@@ -160,7 +160,7 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
       return evidence.serve(id, `check/shots/${name}.png`, null)
     }
     if (name !== undefined) throw notFound()
-    if (rest === 'picture' && method === 'GET') return evidence.picture(await sessions.picture(id))
+    if (rest === 'picture' && method === 'GET') return sessions.picture(id)
     if (rest === 'report' && method === 'POST') {
       if (!opens) throw no
       if (sessions.get(caller, id).state !== 'ended')

@@ -63,7 +63,7 @@ export interface Sessions {
   get: (caller: Caller, id: string) => Session
   stop: (caller: Caller, id: string, options: { evidence: boolean; force: boolean }) => Promise<Session>
   /** The sim's screen, at most a second old. */
-  picture: (id: string) => Promise<Uint8Array<ArrayBuffer>>
+  picture: (id: string) => Promise<Response>
   hello: (id: string, caller: Caller) => Hello | null
   /** What a person's page sent. Says why it is refused, or null. */
   page: (id: string, view: string, message: PageMessage) => RefusedInput | null
@@ -98,7 +98,7 @@ interface Active {
   recorder: Recorder
   settings: Settings
   /** The last picture asked for over HTTP. */
-  screen: { at: number; png: Promise<Uint8Array<ArrayBuffer>> } | null
+  screen: { at: number; png: Promise<Blob> } | null
   /** The check's screenshots, in the order they came. */
   shots: string[]
   /** When the slot's clock for the check began, on the gate's. */
@@ -112,6 +112,10 @@ interface Active {
   ending: Promise<void> | null
   /** What it is now could not be written, for a disk that is full. It is tried again every tick. */
   unsaved: boolean
+  /** Writes the session's report, until that has worked. */
+  report: (() => Promise<void>) | null
+  reporting: boolean
+  reportTries: number
 }
 
 interface Row {
@@ -134,6 +138,8 @@ const SCREEN_MS = 1000
 const LAST_BYTES = 512 * 1024 * 1024
 /** The lines of the log a new viewer gets. */
 const TAIL = 400
+/** How often a report that could not be written is tried again, once the session itself could be. */
+const REPORT_TRIES = 10
 /** Four of them make an id. No look-alikes. */
 const ID_LETTERS = '23456789abcdefghjkmnpqrstuvwxyz'
 const ROW = 'id, token, slot, state, start_order, claimed_at, ended_at, bytes'
@@ -184,6 +190,7 @@ export function openSessions(options: SessionsOptions): Sessions {
   function store(active: Active): void {
     const session = describe(active)
     try {
+      active.tape.flush()
       evidence.save(session)
       // Only `recover` needs the order, which may be 2 MB, and only until the session has ended.
       db.query(
@@ -306,9 +313,11 @@ export function openSessions(options: SessionsOptions): Sessions {
       ? readFileSync(join(folder, 'crash.txt'), 'utf8').trimEnd()
       : null
     const input = { session: ended, marks: active.tape.marks, videos, crash, log: active.log }
-    await writeSessionReport(folder, input).catch((error) =>
-      complain(`Session ${session.id}: its report was not written`, error),
-    )
+    active.report = () => writeSessionReport(folder, input)
+    await active
+      .report()
+      .then(() => (active.report = null))
+      .catch((error) => complain(`Session ${session.id}: its report was not written`, error))
     // From here on nothing waits, so nobody meets a session that has half ended.
     Object.assign(session, ended)
     store(active)
@@ -319,14 +328,34 @@ export function openSessions(options: SessionsOptions): Sessions {
   /** A session that has ended and is saved is on the disk alone. */
   function leave(active: Active): void {
     if (active.unsaved) return
+    // The disk may have been full when the report was written. It has room again: the session was saved.
+    if (active.report !== null && active.reportTries < REPORT_TRIES) {
+      if (active.reporting) return
+      active.reporting = true
+      active.reportTries++
+      void active
+        .report()
+        .then(() => {
+          active.report = null
+          store(active)
+        })
+        .catch(() => undefined)
+        .finally(() => (active.reporting = false))
+      return
+    }
     live.delete(active.session.id)
     sweepEvidence()
   }
 
-  function removeEvidence(id: string): void {
+  /** Deletes what a session left. `session` when the database may not know yet that it has ended. */
+  function removeEvidence(id: string, session: Session | null = null): void {
+    live.delete(id)
     evidence.remove(id)
     // The row stays: it is what keeps a used start of a slot from getting a second session.
-    db.query("UPDATE sessions SET bytes = -1, result = NULL, start_order = '' WHERE id = ?").run(id)
+    db.query(
+      `UPDATE sessions SET bytes = -1, result = NULL, start_order = '', state = 'ended',
+         ended_at = coalesce(ended_at, ?), ended_by = coalesce(ended_by, ?) WHERE id = ?`,
+    ).run(session === null ? null : Date.parse(session.endedAt ?? iso(now())), session?.endedBy ?? null, id)
   }
 
   /** What is too old goes, then the oldest until the rest fits. Never a session that has not ended. */
@@ -446,6 +475,9 @@ export function openSessions(options: SessionsOptions): Sessions {
       writing: null,
       ending: null,
       unsaved: false,
+      report: null,
+      reporting: false,
+      reportTries: 0,
     }
     return active
   }
@@ -585,20 +617,21 @@ export function openSessions(options: SessionsOptions): Sessions {
   }
 
   /** The sim's screen. During a check nothing may touch the sim, so it is the newest of the check's screenshots. */
-  async function picture(id: string): Promise<Uint8Array<ArrayBuffer>> {
+  async function picture(id: string): Promise<Response> {
     const active = live.get(id)
     if (active === undefined) throw new Refusal(409, 'ended', 'The session has ended')
     active.usedAt = now()
     if (active.session.state !== 'open') {
       const newest = active.shots.at(-1)
       if (newest === undefined) throw notFound()
-      return new Uint8Array(readFileSync(join(evidence.folder(id), 'check', 'shots', `${newest}.png`)))
+      return evidence.serve(id, `check/shots/${newest}.png`, null)
     }
-    // Every viewer without a decoder asks once a second. They share one answer.
+    // Every viewer without a decoder asks once a second. They share one answer, whose bytes are in memory once, however
+    // many ask and never read it.
     if (active.screen === null || now() - active.screen.at >= SCREEN_MS)
-      active.screen = { at: now(), png: (active.slot as Slot).screen() }
+      active.screen = { at: now(), png: (active.slot as Slot).screen().then((png) => new Blob([png])) }
     try {
-      return await active.screen.png
+      return evidence.picture(await active.screen.png)
     } catch (error) {
       complain(`Session ${id}`, error)
       throw new Refusal(503, 'no_sim', 'The sim gave no picture')
@@ -753,7 +786,7 @@ export function openSessions(options: SessionsOptions): Sessions {
         await end(active, 'stopped')
       }
       const session = get(caller, id)
-      if (withEvidence) removeEvidence(id)
+      if (withEvidence) removeEvidence(id, session)
       return session
     },
     picture,
@@ -797,10 +830,8 @@ export function openSessions(options: SessionsOptions): Sessions {
       for (const slot of options.slots()) slot.tick(hearing(slot) !== null)
       const full = live.size > 0 && options.freeBytes() < LAST_BYTES
       for (const active of live.values()) {
-        if (active.unsaved) {
-          store(active)
-          if (active.session.state === 'ended') leave(active)
-        }
+        if (active.unsaved) store(active)
+        if (active.session.state === 'ended') leave(active)
         if (active.ending !== null) continue
         if (full) {
           void end(active, 'failed', 'The disk of the host is full')
@@ -827,7 +858,7 @@ export function openSessions(options: SessionsOptions): Sessions {
           else if (now() - active.usedAt >= options.idleMs) void end(active, 'idle')
         }
       }
-      if (now() - sweptAt >= SWEEP_MS) {
+      if (Math.abs(now() - sweptAt) >= SWEEP_MS) {
         sweptAt = now()
         sweep()
       }
@@ -844,6 +875,8 @@ export function openSessions(options: SessionsOptions): Sessions {
             'gate_restarted',
             row.id,
           )
+          // Nobody can ask for what is there.
+          evidence.remove(row.id)
           continue
         }
         const folder = evidence.folder(row.id)
@@ -861,6 +894,8 @@ export function openSessions(options: SessionsOptions): Sessions {
           // The steps that were received are on the tape.
           steps: marks
             .filter((entry) => entry.kind === 'step')
+            // Not all are the check's own.
+            .slice(0, LIMITS.steps)
             .map((entry) => ({ at: Math.max(0, entry.at - since), what: entry.text, detail: null })),
         })
         active.checkBegan = checkBegan
@@ -876,7 +911,10 @@ export function openSessions(options: SessionsOptions): Sessions {
     },
     async settled() {
       closing = true
-      for (const active of live.values()) active.abort.abort()
+      for (const active of live.values()) {
+        active.doings.flush()
+        active.abort.abort()
+      }
       // The videos are finished here, while their pictures are in memory. The rest is for the next gate.
       await Promise.all(
         [...live.values()].map(

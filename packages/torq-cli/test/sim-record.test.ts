@@ -101,6 +101,18 @@ describe('Mp4Writer', () => {
     expect(writer.files.map((file) => file.name)).toEqual(['video.mp4', 'video-2.mp4'])
   })
 
+  test('and counts tiny ones too', async () => {
+    const writer = new Mp4Writer(folder, () => 0)
+    const [size, config, key, delta] = new StreamReader().feed(stream)
+    for (const item of [size!, config!]) await writer.write(item, 0)
+    await writer.write({ ...key!, ptsUs: 0 } as StreamItem, 0)
+    const tiny = { ...delta!, data: Uint8Array.of(0, 0, 0, 1, 0x41) } as StreamItem
+    for (let ptsUs = 1; ptsUs <= 33_000; ptsUs++) await writer.write({ ...tiny, ptsUs } as StreamItem, 0)
+    await writer.write({ ...key!, ptsUs: 40_000 } as StreamItem, 0)
+    await writer.closeFile()
+    expect(writer.files).toHaveLength(2)
+  })
+
   test('a killed run keeps everything up to the last whole picture', async () => {
     const writer = new Mp4Writer(folder, () => 0)
     const [size, config, key, ...others] = new StreamReader().feed(stream)

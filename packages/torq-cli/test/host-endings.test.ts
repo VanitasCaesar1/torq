@@ -2,7 +2,7 @@
 // write, a gate that is killed or restarted. A folder where a file should go stands in for the full disk.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readTape } from '../src/sim/host/gate/tape'
 import type { LiveMessage } from '../src/sim/host/protocol'
@@ -108,6 +108,40 @@ describe('a disk that takes no write', () => {
     await until(() => row().state === 'open')
   })
 
+  test('and the end of a session loses neither its last mark nor its report', async () => {
+    await opened()
+    const page = gate.page(await gate.enter(person, id, 'p'), id)
+    await until(() => page.messages.length > 0)
+    if (existsSync(path('tape.jsonl'))) renameSync(path('tape.jsonl'), path('before.jsonl'))
+    // What is written while the session ends: the tape, its report and what it is.
+    for (const name of ['tape.jsonl', 'session/report.html', 'session.json.new'])
+      mkdirSync(path(name), { recursive: true })
+    page.send(JSON.stringify({ t: 'take' }))
+    await until(() => page.messages.some((one) => one.t === 'mark' && one.mark.text === 'A person took over'))
+    await stop('?force=1')
+    await settle()
+    expect(row().ended_at).toBeNull()
+    for (const name of ['tape.jsonl', 'session.json.new', 'session/report.html']) rmdirSync(path(name))
+    await until(() => row().ended_at !== null)
+    await until(() => existsSync(path('session', 'report.html')))
+    expect(report()).toContain('A person took over')
+    expect(readTape(path('tape.jsonl')).map((mark) => mark.text)).toContain('A person took over')
+  })
+
+  test('deletes the evidence of a session that it could not save', async () => {
+    await opened()
+    mkdirSync(path('session.json.new'))
+    await stop()
+    expect(row().ended_at).toBeNull()
+    expect((await stop('?evidence=1')).status).toBe(200)
+    expect(existsSync(path())).toBe(false)
+    expect(row()).toMatchObject({ state: 'ended', ended_by: 'stopped', ended_at: gate.now() })
+    await settle()
+    expect((await gate.call(`/v1/sessions/${id}`, person)).status).toBe(404)
+    await gate.restart()
+    expect((await gate.call(`/v1/sessions/${id}`, person)).status).toBe(404)
+  })
+
   test('that is almost full ends the sessions while there is room to say so', async () => {
     await opened()
     gate.freeBytes(400 * 1024 ** 2)
@@ -140,6 +174,42 @@ describe('a gate that is killed or restarted', () => {
     expect(report()).toContain('what the app said')
   })
 
+  test('keeps what a person just typed on the tape', async () => {
+    await opened()
+    const page = gate.page(await gate.enter(person, id, 'p'), id)
+    await until(() => page.messages.length > 0)
+    page.send(JSON.stringify({ t: 'take' }))
+    await until(() => page.messages.some((one) => one.t === 'control' && one.you && !one.stopping))
+    page.send(JSON.stringify({ t: 'text', text: 'hi' }))
+    await until(() => slot.got.some((one) => one.t === 'input'))
+    await gate.restart()
+    expect(readTape(path('tape.jsonl')).filter((mark) => mark.kind === 'person')).toHaveLength(1)
+  })
+
+  test('leaves nothing of a session that nobody can read any more', async () => {
+    await opened()
+    writeFileSync(path('session.json'), '{')
+    const db = new Database(join(gate.dataDir, 'gate.db'))
+    await gate.stop()
+    db.query("UPDATE sessions SET state = 'open', ended_at = NULL, ended_by = NULL").run()
+    db.close()
+    writeFileSync(path('session.json'), '{')
+    await gate.restart()
+    expect(existsSync(path())).toBe(false)
+    expect((await gate.call(`/v1/sessions/${id}`, person)).status).toBe(404)
+  })
+
+  test('in the middle of a check with more steps than a result can have still tells what it had', async () => {
+    await begin('check')
+    slot.send({ t: 'step', at: 0, what: 'Installed the sim build', detail: null })
+    await gate.reaches(person, id, 'checking')
+    const mark = readTape(path('tape.jsonl')).at(-1)
+    const more = Array.from({ length: 510 }, (_, index) => JSON.stringify({ ...mark, n: index + 2 }))
+    appendFileSync(path('tape.jsonl'), `${more.join('\n')}\n`)
+    await gate.restart()
+    expect((await gate.session(person, id)).result?.steps).toHaveLength(500)
+  })
+
   test('in the middle of a check keeps its steps and its video on one clock', async () => {
     await begin('check')
     gate.advance(90_000)
@@ -155,6 +225,13 @@ describe('a gate that is killed or restarted', () => {
     const files = (await (await gate.call(`/v1/sessions/${id}/files`, person)).json()) as { offsetMs?: number }[]
     expect(files.find((file) => file.offsetMs !== undefined)?.offsetMs).toBe(5000)
   })
+})
+
+test('a mark that was written twice, once in half, is read once', async () => {
+  await opened()
+  const mark = (n: number) => JSON.stringify({ n, at: n, kind: 'step', text: `${n}`, tone: null })
+  writeFileSync(path('tape.jsonl'), [1, 2, 3, 2, 3, 4].map(mark).join('\n'))
+  expect(readTape(path('tape.jsonl')).map(({ n }) => n)).toEqual([1, 2, 3, 4])
 })
 
 test('a session ends once, also when its last mark is one too many', async () => {

@@ -3,7 +3,7 @@
 // was killed knows them. A recording explains a session and never changes one, so it never slows or fails its caller.
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { Mp4Writer, withIndex } from '../../record'
+import { Mp4Writer, NoIndexError, PICTURE_BYTES, withIndex } from '../../record'
 import type { Picture, StreamSettings } from '../protocol'
 import { finishedVideos, readVideos, writeVideos, type StoredVideo } from './evidence'
 
@@ -153,7 +153,8 @@ export function openRecorder(options: RecorderOptions): Recorder {
     picture({ key, ptsUs, data }) {
       if (broken || ending !== null || asked === null) return
       const at = now()
-      waiting += data.length
+      const cost = Math.max(PICTURE_BYTES, data.length)
+      waiting += cost
       if (waiting > WAITING_BYTES) {
         fail(new Error('more than 64 MB waits to be written'))
         queue = queue.then(salvage)
@@ -161,7 +162,7 @@ export function openRecorder(options: RecorderOptions): Recorder {
       }
       add(async () => {
         await writer.write({ kind: 'packet', config: false, key, ptsUs, data }, at)
-        waiting -= data.length
+        waiting -= cost
         await keep(1)
       })
     },
@@ -191,7 +192,10 @@ export async function finishLeftover(folder: string, offset: Offset): Promise<Vi
       videos.push(video)
       continue
     }
-    const seconds = await withIndex(join(folder, video.name)).catch(() => null)
+    // One that could only not be written again plays as it is.
+    const seconds = await withIndex(join(folder, video.name)).catch((error: unknown) =>
+      error instanceof NoIndexError ? error.seconds : null,
+    )
     if (seconds !== null) videos.push({ ...video, offsetMs: offset(partOf(video.name), video.startedAt), seconds })
   }
   if (videos.length > 0) writeVideos(folder, videos)

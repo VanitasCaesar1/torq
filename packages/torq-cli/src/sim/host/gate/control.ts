@@ -107,7 +107,7 @@ export function openControl(options: {
     },
     tick() {
       if (holder.by !== 'person') return true
-      if (holder.stopping && now() - tookAt >= STOP_MS) return false
+      if (holder.stopping && Math.abs(now() - tookAt) >= STOP_MS) return false
       // The clock of a server can be set back. Then nobody waits until it has caught up.
       if (Math.abs(now() - heardAt) >= GONE_MS) release('left')
       else if (Math.abs(now() - inputAt) >= IDLE_MS) release('idle')

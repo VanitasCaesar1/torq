@@ -66,6 +66,10 @@ const BROKEN_STARTS = 4
 const LINGER_MS = 10_000
 /** A screenshot with its name before it. */
 const BINARY_BYTES = LIMITS.shotBytes + 257
+/** A slot sends some 30 pictures a second and what the app logs. One that sends this many messages wants to stop the gate. */
+const MESSAGES_A_SECOND = 5000
+/** It says `hello` when its state changes, which it does three times. */
+const HELLOS = 100
 /** Refusals of one connection that are written to the gate's log. A slot can send any number. */
 const LOGGED = 5
 const SCREEN_MS = 10_000
@@ -92,6 +96,8 @@ export function openSlot(
   /** Since when the slot has not said `hello` on a connection. */
   let downSince = now()
   let refused = 0
+  let hellos = 0
+  let second = { since: 0, count: 0 }
   let failedStarts = 0
   let counted: string | null = null
   /** The starts the gate ended, and those that got to `ready`: neither is one that failed. */
@@ -112,6 +118,12 @@ export function openSlot(
   }
 
   function received(data: string | ArrayBuffer): void {
+    // Real time: what counts is how fast they come, not what the clock says.
+    if (performance.now() - second.since >= 1000) second = { since: performance.now(), count: 0 }
+    if (++second.count > MESSAGES_A_SECOND) {
+      refuse('there are too many')
+      return drop()
+    }
     if (data instanceof ArrayBuffer ? data.byteLength > BINARY_BYTES : data.length > LIMITS.messageBytes) {
       refuse('it is too long')
       return drop()
@@ -132,6 +144,10 @@ export function openSlot(
       }
       if (message.protocol !== PROTOCOL) {
         refuse(`the slot speaks protocol ${message.protocol}, the gate ${PROTOCOL}. Update both to one image`)
+        return drop()
+      }
+      if (++hellos > HELLOS) {
+        refuse('it says hello too often')
         return drop()
       }
       hello = message
@@ -169,6 +185,7 @@ export function openSlot(
     const next = new WebSocket(`${spec.url.replace(/^http/, 'ws')}/socket`, { headers: auth })
     socket = next
     refused = 0
+    hellos = 0
     pinged = { at: now(), unanswered: 0 }
     // Bun's, which the standard type does not know.
     next.addEventListener('pong' as never, () => (pinged.unanswered = 0))

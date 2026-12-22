@@ -38,7 +38,8 @@ const IDLE_MS = 60_000
 /** The most a file of the evidence may be, by its kind. The size the host lists is a stranger's too. */
 const FILE_BYTES: [RegExp, number][] = [
   [/\.png$/, LIMITS.shotBytes],
-  [/crash\.txt$/, LIMITS.crashBytes + 1024],
+  // The gate counts its letters, which have 3 bytes at most.
+  [/crash\.txt$/, LIMITS.crashBytes * 3 + 1024],
   [/\.(log|jsonl)$/, LIMITS.logBytes + 1024],
   // A recording begins a new file at 100 MB.
   [/\.mp4$/, 200 * 1024 * 1024],
@@ -328,12 +329,13 @@ export async function follow(client: HostClient, id: string, options: FollowOpti
     const told = last as Session | null
     // A sim that boots says nothing for minutes. The host was there until the connection ended.
     if (told !== null) heard = now()
-    if (told !== null && over(told)) return told
+    // The name is the one that was asked for: it goes into addresses, onto the disk and into what is printed.
+    if (told !== null && over(told)) return { ...told, id }
 
     try {
       const session = await client.session(id)
       heard = now()
-      if (over(session)) return session
+      if (over(session)) return { ...session, id }
     } catch (error) {
       // The gate answered and refused: asking again would not help.
       if (!mayPass(error)) throw error
