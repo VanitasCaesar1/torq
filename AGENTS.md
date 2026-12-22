@@ -79,6 +79,9 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   server, prints it, logs it or puts it in `--json` output, and child processes Torq starts run without Torq's own
   secrets in their environment. The one exception is `torq credentials export --ci`, which writes only to a pipe or
   a file, never to a terminal.
+- A sim build (docs/designs/simulators.md, not built yet) trusts only the throwaway key made for it and asks only
+  `127.0.0.1` for updates. `torq binaries register`, `torq submit upload` and `torq build` refuse one. Its key may
+  travel with it; no `torq sim` command reads the developer's signing key or the admin token of their Torq server.
 
 ## Conventions
 

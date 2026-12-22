@@ -129,11 +129,13 @@ archive, sign or make `.aab` files, so the builders in this design are new code.
 *   **Apps without Torq's updates.** Ship needs the Torq config block in the build to register it (D2). An app on
     `expo-updates` moves its updates to Torq first.
 *   **Several build profiles.** One build configuration per app and platform: Release, with the channel the Torq config
-    block names. Staging variants and per-profile environments (EAS's `eas.json` profiles) are a later design.
+    block names. Staging variants and per-profile environments (EAS's `eas.json` profiles) are a later design. Amended
+    by [simulators.md](simulators.md): a sim build is a second kind of build, for checks only.
 *   **Build machines run by Torq.** Torq runs builds only where its command runs. No hosted builders, ssh runners or
     build queue.
 *   **Build extras ShipDeck has.** Build caches, failure-triage rules, MCP agent tools, release notes from commits,
-    ad-hoc device registration, and store listing metadata.
+    ad-hoc device registration, and store listing metadata. Amended by [simulators.md](simulators.md): agents drive a
+    sim through agent-device's own tools.
 *   **Storing store builds on the server.** The `.ipa` or `.aab` stays where it was built; the server records its
     hash and size.
 *   **A console page for builds.** Upload records are readable through the API and `torq submit list`.

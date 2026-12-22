@@ -27,6 +27,9 @@ Amended by [notifications.md](notifications.md): Torq has a fifth part, Torq Not
 workflows and an in-app inbox, sent from the team's own server. It runs only on the Docker target and is off on
 Cloudflare.
 
+Amended by [simulators.md](simulators.md): `torq sim` checks an update on a real Android build, on the developer's own
+machines, before it is published.
+
 Torq ships JavaScript-only updates to NitroUI apps without a store release, and
 counts how each update behaves on devices. It provides a subset of Expo's EAS
 Update and Update Insights: JavaScript updates, percentage rollouts, rollbacks,
@@ -156,7 +159,9 @@ signing credentials stay off it.
     that needs one.
 *   Crash reports or stack traces. Torq counts errors; it does not collect
     messages or stack text. It does store a source map for each release, and
-    (error-reports.md) records where errors were thrown as numbers.
+    (error-reports.md) records where errors were thrown as numbers. Logs that
+    `torq sim` saves stay on the machine that ran it and are never sent to the
+    server (simulators.md).
 *   Changes to NitroUI. Torq works with NitroUI 0.3.x as published. An upstream
     proposal is written separately and is not required.
 *   Debug builds. In Debug, NitroUI loads from its dev server and Torq does not
@@ -2408,6 +2413,8 @@ Amended by [react-native.md](react-native.md): the row on iOS background launche
 
 Amended by [ship.md](ship.md): the store-credentials row.
 
+Amended by [simulators.md](simulators.md): the sim-build row.
+
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | App changes or upgrades alter the framework id. Without the pin, 6 of 14 realistic app-only changes did (a newly imported React or NitroUI export, turning the React Compiler off). With the pin, 0 of 14 did; what remains is a React or NitroUI upgrade, a changed lockfile layout or a moved `node_modules`. | Those fixes need a store build. | `torq init` pins by default; `torq publish` refuses with the id and the reason; `torq doctor` warns when the pin is missing or stale; docs explain what changes the id and the pin's cost (about 0.15 to 0.18 MB more framework code in a 22 MB binary, 2.4 KB more per update). The e2e run measures both columns. |
@@ -2438,6 +2445,7 @@ Amended by [ship.md](ship.md): the store-credentials row.
 | App Store and Play policies on downloaded code. | Store rejection. | Updates contain only JavaScript bytecode run by the app's own engine, the same model as EAS Update; docs link the relevant guideline sections (Apple 2.5.2 and 4.7). |
 | R2 must be enabled in the Cloudflare dashboard. | `torq deploy` fails. | `deploy` detects the error and prints the fix. |
 | Store credentials (iOS certificate and profiles, Android upload keystore, App Store Connect and Play keys) leak. | Whoever holds them can sign and upload a store build, including one that trusts their own update keys, to testers. | They stay on the machine that builds ([ship.md](ship.md)): no Torq command sends one to the Torq server, prints it, logs it or puts it in `--json` output; child processes run without Torq's own secrets. `torq credentials export --ci` writes only to a pipe or file. A server compromise therefore cannot reach them. |
+| A sim build (simulators.md) reaches users. | Its users get no updates: it asks only `127.0.0.1` for them. | `torq binaries register`, `torq submit upload` and `torq build` refuse a build with `dev.torq.SIM`. |
 
 ## Non-Functional Requirements
 
