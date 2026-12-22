@@ -1280,7 +1280,7 @@ async function shipAndroidBuild(consoleAddress: string, token: string): Promise<
 async function simAndroidBuild(doctorFrameworkId: () => Promise<string>): Promise<void> {
   const torq = join(APP, 'node_modules/.bin/torq')
   const simBuild = (label: string, ...args: string[]) =>
-    sh(label, [torq, 'sim', 'build', '--abi', ABI, ...args], { cwd: APP, env: { TORQ_EXPERIMENTAL_SIM: '1' } })
+    sh(label, [torq, 'sim', 'build', '--abi', ABI, ...args], { cwd: APP })
   // Committed first, so `git diff` after the build shows only what the build changed.
   await commitAll('before the sim build')
   const id = await doctorFrameworkId()
