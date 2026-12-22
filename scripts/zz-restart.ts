@@ -294,9 +294,33 @@ await Bun.sleep(8000)
 const good = (await picture()).length
 await writeFile(join(RESULTS, 'good.png'), await picture())
 console.log('a drawn screen has', good, 'bytes;', activity)
-const TRICKS = ['plain', 'twice', 'webview', 'turn', 'home', 'plain-old'] as const
+const LEVEL = Number(API)
+type Trick =
+  | 'plain'
+  | 'twice'
+  | 'webview'
+  | 'turn'
+  | 'home'
+  | 'plain-old'
+  | 'pinned'
+  | 'over-lock'
+  | 'over-lock-old'
+  | 'kiosk'
+  | 'kiosk-old'
+const PHASES: Trick[][] = [
+  [
+    'plain',
+    'twice',
+    'webview',
+    'turn',
+    'home',
+    'plain-old',
+    'pinned',
+    ...(LEVEL >= 29 ? (['over-lock', 'over-lock-old'] as const) : []),
+  ],
+  ['kiosk', 'kiosk-old'],
+]
 const rows = new Map<string, { all: number; bad: number }>()
-const until = Date.now() + MINUTES * 60_000
 const drawn = async (): Promise<boolean> => {
   for (let look = 0; look < 6; look++) {
     if ((await picture()).length >= good * 0.7) return true
@@ -305,68 +329,109 @@ const drawn = async (): Promise<boolean> => {
   return false
 }
 await dev('settings put system accelerometer_rotation 0')
-for (let round = 0; Date.now() < until; round++) {
-  const trick = TRICKS[round % TRICKS.length]!
-  await dev(`am force-stop ${APP}`)
-  await dev('input keyevent HOME')
-  await Bun.sleep(700)
-  const files = `/data/data/${APP}/files`
-  await dev(
-    trick === 'webview'
-      ? `touch ${files}/spike-webview; chmod 666 ${files}/spike-webview`
-      : `rm -f ${files}/spike-webview`,
-  )
-  await dev('logcat -c')
-  const delay = 300 + ((round * 337) % 2500)
-  const film = raw(['shell', 'screenrecord --time-limit 15 --size 606x1280 /sdcard/spike.mp4'], 60_000)
-  await dev(
-    `am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${trick === 'plain-old' ? 0 : 7} --ei spikeTwice ${trick === 'twice' ? 1 : 0}`,
-  )
-  if (trick === 'turn') {
-    await Bun.sleep(delay + 150)
-    await dev('settings put system user_rotation 1')
-    await Bun.sleep(3000)
-    await dev('settings put system user_rotation 0')
+const lockState = async () =>
+  /mLockTaskModeState=(\w+)/.exec(await dev('dumpsys activity activities'))?.[1] ?? 'unknown'
+for (const [phase, TRICKS] of PHASES.entries()) {
+  if (phase === 1) {
+    await dev(`am force-stop ${APP}`)
+    console.log(
+      'device owner:',
+      (await dev(`dpm set-device-owner ${APP}/com.margelo.nitro.torq.reactnative.SpikeAdmin`)).slice(0, 200),
+    )
   }
-  if (trick === 'home') {
-    await Bun.sleep(delay + 50)
+  const until = Date.now() + (phase === 0 ? MINUTES : 5) * 60_000
+  for (let round = phase * 1000; Date.now() < until; round++) {
+    const trick = TRICKS[round % TRICKS.length]!
+    await dev(`am force-stop ${APP}`)
     await dev('input keyevent HOME')
-    await Bun.sleep(5000)
-    await dev(`am start -n ${activity}`)
+    await Bun.sleep(700)
+    const files = `/data/data/${APP}/files`
+    await dev(
+      trick === 'webview'
+        ? `touch ${files}/spike-webview; chmod 666 ${files}/spike-webview`
+        : `rm -f ${files}/spike-webview`,
+    )
+    const over = trick.startsWith('over-lock')
+    const kiosk = trick.startsWith('kiosk')
+    if (kiosk) {
+      await dev('am task lock stop')
+      await dev(`kill -9 $(pidof ${APP})`)
+      await Bun.sleep(1000)
+    }
+    await dev(over ? `touch ${files}/spike-show; chmod 666 ${files}/spike-show` : `rm -f ${files}/spike-show`)
+    if (over) {
+      await dev('locksettings set-pin 1111')
+      await dev('input keyevent SLEEP')
+      await Bun.sleep(1500)
+      await dev('input keyevent WAKEUP')
+      await Bun.sleep(1000)
+    }
+    await dev('logcat -c')
+    const delay = trick === 'pinned' ? 4000 : (kiosk || over ? 1800 : 300) + ((round * 337) % 2500)
+    const film = raw(['shell', 'screenrecord --time-limit 15 --size 606x1280 /sdcard/spike.mp4'], 60_000)
+    await dev(
+      `am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${trick.endsWith('-old') ? 0 : 7} --ei spikeTwice ${trick === 'twice' ? 1 : 0} --ei spikeKiosk ${kiosk ? 1 : 0}${kiosk ? ' --activity-clear-task' : ''}`,
+    )
+    if (trick === 'pinned') {
+      await Bun.sleep(1500)
+      const task = /#(\d+)[^\n]*com\.helloworld/.exec(
+        await dev('dumpsys activity activities | grep -E "Task|ActivityRecord"'),
+      )?.[1]
+      await dev(`am task lock ${task}`)
+      await Bun.sleep(3000)
+    }
+    if (trick === 'turn') {
+      await Bun.sleep(delay + 150)
+      await dev('settings put system user_rotation 1')
+      await Bun.sleep(3000)
+      await dev('settings put system user_rotation 0')
+    }
+    if (trick === 'home') {
+      await Bun.sleep(delay + 50)
+      await dev('input keyevent HOME')
+      await Bun.sleep(5000)
+      await dev(`am start -n ${activity}`)
+    }
+    await Bun.sleep(trick === 'twice' ? delay + 7000 : 5000)
+    const seen = await drawn()
+    await Bun.sleep(1500)
+    const log = await dev('logcat -d -v threadtime')
+    const starts = log.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
+    const fatal = log
+      .split('\n')
+      .filter((line) => /FATAL EXCEPTION|AndroidRuntime: java|Using WebView from more/.test(line))
+    const left = (await dev('dumpsys activity activities'))
+      .split('\n')
+      .filter((line) => /\* ?Hist .*TorqRestart/.test(line))
+    const problems: string[] = []
+    if (!seen) problems.push('not drawn')
+    const state = trick === 'pinned' || kiosk ? await lockState() : ''
+    if (kiosk && state !== 'LOCKED') problems.push(`the kiosk lock is ${state}`)
+    if (trick === 'pinned' && !(log.includes('spike refused') && starts === 1))
+      problems.push(`pinned ${state}, starts ${starts}`)
+    if (trick === 'pinned') await dev('am task lock stop')
+    if (over) await dev('locksettings clear --old 1111; wm dismiss-keyguard')
+    if (trick === 'home' ? starts < 2 || starts > 3 : starts !== (trick === 'twice' ? 3 : trick === 'pinned' ? 1 : 2))
+      problems.push(`${starts} starts`)
+    if (fatal.length > 0) problems.push(fatal[0]!)
+    if (left.length > 0) problems.push(`left behind ${left[0]!.trim()}`)
+    const row = rows.get(trick) ?? { all: 0, bad: 0 }
+    rows.set(trick, row)
+    row.all++
+    await dev('pkill -INT screenrecord')
+    await film
+    if (row.all === 1 || problems.length > 0)
+      await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `${trick}-${round}.mp4`)])
+    if (problems.length === 0) continue
+    row.bad++
+    console.log(`round ${round}, ${trick}, after ${delay} ms: ${problems.join('; ')}`)
+    await writeFile(join(RESULTS, `${trick}-${round}.png`), await picture())
+    await writeFile(join(RESULTS, `${trick}-${round}.log.txt`), log)
+    await writeFile(
+      join(RESULTS, `${trick}-${round}.windows.txt`),
+      await dev('dumpsys activity activities; dumpsys window windows'),
+    )
   }
-  await Bun.sleep(trick === 'twice' ? delay + 7000 : 5000)
-  const seen = await drawn()
-  await Bun.sleep(1500)
-  const log = await dev('logcat -d -v threadtime')
-  const starts = log.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
-  const fatal = log
-    .split('\n')
-    .filter((line) => /FATAL EXCEPTION|AndroidRuntime: java|Using WebView from more/.test(line))
-  const left = (await dev('dumpsys activity activities'))
-    .split('\n')
-    .filter((line) => /\* ?Hist .*TorqRestart/.test(line))
-  const problems = []
-  if (!seen) problems.push('not drawn')
-  if (trick === 'home' ? starts < 2 || starts > 3 : starts !== (trick === 'twice' ? 3 : 2))
-    problems.push(`${starts} starts`)
-  if (fatal.length > 0) problems.push(fatal[0]!)
-  if (left.length > 0) problems.push(`left behind ${left[0]!.trim()}`)
-  const row = rows.get(trick) ?? { all: 0, bad: 0 }
-  rows.set(trick, row)
-  row.all++
-  await dev('pkill -INT screenrecord')
-  await film
-  if (row.all === 1 || problems.length > 0)
-    await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `${trick}-${round}.mp4`)])
-  if (problems.length === 0) continue
-  row.bad++
-  console.log(`round ${round}, ${trick}, after ${delay} ms: ${problems.join('; ')}`)
-  await writeFile(join(RESULTS, `${trick}-${round}.png`), await picture())
-  await writeFile(join(RESULTS, `${trick}-${round}.log.txt`), log)
-  await writeFile(
-    join(RESULTS, `${trick}-${round}.windows.txt`),
-    await dev('dumpsys activity activities; dumpsys window windows'),
-  )
 }
 for (const [key, row] of rows) console.log(`RESULT API ${API} ${key}: ${row.bad} bad of ${row.all}`)
 await emulator.stop()

@@ -22,6 +22,8 @@ class TorqInitProvider : ContentProvider() {
           override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {
             val delay = activity.intent?.getIntExtra("spikeDelay", -1) ?: -1
             val mode = activity.intent?.getIntExtra("spikeMode", 0) ?: 0
+            if (java.io.File(activity.filesDir, "spike-show").exists() && android.os.Build.VERSION.SDK_INT >= 27)
+              activity.setShowWhenLocked(true)
             val twice = java.io.File(activity.filesDir, "spike-twice")
             if (delay < 0 && twice.delete()) Thread {
                 Thread.sleep(1500)
@@ -31,12 +33,22 @@ class TorqInitProvider : ContentProvider() {
             if (activity.intent?.getIntExtra("spikeTwice", 0) == 1) twice.writeText("1")
             if (delay >= 0) Thread {
                 Thread.sleep(delay.toLong())
-                if (mode == 7) TorqRestartNew.start(it, TorqLaunchGate.resumedActivity) else TorqRestartActivity.start(it, mode)
+                try {
+                  if (mode == 7) TorqRestartNew.start(it, TorqLaunchGate.resumedActivity) else TorqRestartActivity.start(it, mode)
+                } catch (error: Exception) {
+                  android.util.Log.w("Torq", "spike refused: ${error.message}")
+                }
               }
               .start()
           }
           override fun onActivityStarted(activity: android.app.Activity) {}
-          override fun onActivityResumed(activity: android.app.Activity) {}
+          override fun onActivityResumed(activity: android.app.Activity) {
+            if (activity.intent?.getIntExtra("spikeKiosk", 0) != 1) return
+            val admin = android.content.ComponentName(activity, SpikeAdmin::class.java)
+            val policy = activity.getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+            policy.setLockTaskPackages(admin, arrayOf(activity.packageName))
+            activity.startLockTask()
+          }
           override fun onActivityPaused(activity: android.app.Activity) {}
           override fun onActivityStopped(activity: android.app.Activity) {}
           override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) {}

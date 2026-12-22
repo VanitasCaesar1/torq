@@ -21,6 +21,7 @@
       android:excludeFromRecents="true"
       android:taskAffinity=""
       android:allowTaskReparenting="false"
+      android:showWhenLocked="true"
       android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment" />
     <!-- Keeps the restart's process off the app's WebView folder. -->
     <provider
@@ -28,6 +29,13 @@
       android:authorities="${applicationId}.torq-restart"
       android:process=":torq_restart"
       android:exported="false" />
+    <receiver
+      android:name=".SpikeAdmin"
+      android:exported="true"
+      android:permission="android.permission.BIND_DEVICE_ADMIN">
+      <meta-data android:name="android.app.device_admin" android:resource="@xml/spike_admin" />
+      <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+    </receiver>
     <!-- Registers the launch gate before Application.onCreate (R9). Do not remove it. -->
     <provider
       android:name=".TorqInitProvider"
