@@ -27,6 +27,8 @@ RUN useradd --uid 2001 --no-create-home --shell /usr/sbin/nologin emu \
 WORKDIR /app
 COPY dist/sim-host.js ./sim-host.js
 COPY dist/scrcpy-server-v5.1 ./scrcpy-server-v5.1
+# The live page.
+COPY dist/sim-page/ ./sim-page/
 # The local Torq server of a check.
 COPY dist/server/bun.js ./server/bun.js
 COPY dist/server/assets/ ./server/assets/
