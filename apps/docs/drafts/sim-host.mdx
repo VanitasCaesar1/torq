@@ -10,7 +10,7 @@ a checkout on the server and tag it with the `TORQ_SIM_VERSION` of `.env`: `bun 
 
 A sim host is a Linux server of yours that runs an Android emulator for you. You run [`torq sim check`](/docs/sims) on your own computer, and the update is tried on the server. It is for you when your computer can't run an emulator, such as a Mac or a small laptop, or when the agent that checks your updates runs on such a machine.
 
-You get the result, the report, the screenshots and a video of the check. You can also [watch the sim live and use it yourself](#watch-and-use-the-sim) in a browser, on a phone too.
+You get the result, the report, the screenshots and a video of the check. You can also [watch the sim live and use it yourself](#watch-and-use-the-sim) in a browser, on a phone too, or [let an agent use it](/docs/sims-for-agents).
 
 The sim build and the update are still made on your computer. So it needs what [`torq sim build`](/docs/sims#the-sim-build) needs, JDK 17 and the Android SDK, unless you pass a sim build with `--build`.
 
@@ -224,7 +224,7 @@ A new token is printed once. Give it to the other machine as `TORQ_SIM_TOKEN`, o
 | Kind | What it may do |
 | --- | --- |
 | person | Everything, on every session. `torq sim-host add vps user@server` makes one. |
-| agent (`--agent`) | Start checks, and see, download, share and end its own sessions. It can't delete evidence or open a page that uses the sim. |
+| agent (`--agent`) | Start checks, and see, use, download, share and end its own sessions. It can't delete evidence or open a page that uses the sim. |
 
 Give an agent its own `agent` token. An agent that works in your checkout uses your `person` token.
 

@@ -32,6 +32,7 @@ import {
   type SlotMessage,
   type StartOrder,
 } from '../protocol'
+import { daemonStarter, SlotAgent, type StartDaemon } from './agent'
 import { SlotInput } from './input'
 import { bootAndroid, hostImage, runOrder, SERIAL, watchProcess } from './run'
 import { Screen } from './screen'
@@ -63,6 +64,8 @@ export interface SlotOptions {
   startServer: StartServer
   /** Starts scrcpy's stream. A test replaces it. */
   startVideo: typeof startVideo
+  /** Starts agent-device's daemon. A test replaces it. */
+  startDaemon: StartDaemon
   clock: Clock
   log: (line: string) => void
 }
@@ -155,6 +158,9 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
   })
   const input = new SlotInput(() => screen.target)
   const setting = settingsQueue(new Adb(SERIAL, adb.run), log)
+  const agent = new SlotAgent({ startDaemon: options.startDaemon, adb, clock, lift: () => input.lift(), send, log })
+  /** The app of the order, which is the only one an agent may open. */
+  let applicationId: string | null = null
 
   /** What the gate says. It passes input only from the person who drives. */
   const take = (message: GateMessage): void => {
@@ -164,11 +170,15 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
         if (!opened) return
         if (message.input.t === 'setting') return void setting(message.input)
         return input.apply(message.input)
+      case 'start-agent':
+        // The daemon can't start during a check.
+        if (!opened || applicationId === null) return
+        return agent.start(message.session, applicationId)
       case 'stop-agent':
         input.lift()
-        // No agent runs here yet, so nothing of one is left to end.
-        return send({ t: 'stopped', turn: message.turn, daemonEnded: false })
+        return void agent.stop(message.turn)
       case 'free-agent':
+        agent.free()
         return input.lift()
       case 'end':
         return void end()
@@ -180,7 +190,11 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
     over = true
     socket?.close(1000)
     void server.stop()
-    await Promise.all([screen.close(), ...servers.splice(0).map((one) => one.stop().catch(() => undefined))])
+    await Promise.all([
+      agent.close(),
+      screen.close(),
+      ...servers.splice(0).map((one) => one.stop().catch(() => undefined)),
+    ])
     ended.resolve()
   }
 
@@ -271,6 +285,7 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
     if (wrong !== null) return wrong
     used = true
     started = true
+    applicationId = order.build.applicationId
     work = (booting as Promise<number>)
       .then((bootMs) => {
         const { files, startServer } = options
@@ -319,6 +334,11 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
         return putFile(request, pathname.slice('/files/'.length))
       if (request.method === 'POST' && pathname === '/start') return start(request)
       if (request.method === 'GET' && pathname === '/picture') return picture()
+      if (pathname.startsWith('/agent-device/')) {
+        // Commands can be long and quiet. The gate says when to give up.
+        self.timeout(request, 0)
+        return agent.handle(request, pathname.slice('/agent-device/'.length))
+      }
       return refuse(404, 'not_found', 'no such route')
     },
     error: (error) => {
@@ -417,6 +437,16 @@ export async function runSlot(env: Record<string, string | undefined>): Promise<
     files: { bunFile: server('bun.js'), migrationsDir: server('migrations'), assetsDir: server('assets') },
     startServer: realStartServer,
     startVideo,
+    startDaemon: daemonStarter({
+      dir,
+      clock: realClock,
+      env: {
+        ...rest,
+        PATH: `/sdk/tools:${rest.PATH ?? ''}`,
+        ADB_SERVER_SOCKET: `localfilesystem:${dir}/adb.sock`,
+        ADB_VENDOR_KEYS: `${dir}/adbkey`,
+      },
+    }),
     clock: realClock,
     log: (line) => console.log(`slot: ${line}`),
   })

@@ -1105,7 +1105,7 @@ export const COMMANDS = {
     },
   },
   sim: {
-    usage: 'torq sim <build|check|open|share|setup|doctor|list|stop|files>',
+    usage: 'torq sim <build|check|open|share|setup|doctor|list|stop|files|agent>',
     summary: 'Check an update on a real Android build (experimental)',
     hidden: true,
     options: {},
@@ -1240,6 +1240,17 @@ export const COMMANDS = {
           '--out <dir>      where the files go (default .torq/sim/runs/<host>-<id>). A file that is there is not replaced',
         ],
         options: { out: { type: 'string' } },
+        positionals: 1,
+      },
+      agent: {
+        usage: 'torq sim agent <session> [--json]',
+        summary: "Let an AI agent use a session's sim, with agent-device",
+        notes: [
+          '<session> is <host>/<id>, or the <id> alone when this checkout knows one host.',
+          'It prints a token that reaches this one session and ends with it, and what to run with it.',
+          '--json           print the same as JSON, with an entry for an MCP client',
+        ],
+        options: { json: { type: 'boolean' } },
         positionals: 1,
       },
     },

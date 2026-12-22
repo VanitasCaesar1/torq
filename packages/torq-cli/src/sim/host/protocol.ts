@@ -286,6 +286,8 @@ export type SlotMessage =
   | { t: 'result'; result: SimResult; crash: string | null }
   /** The app is open, and the first picture of the live stream is sent. */
   | { t: 'opened' }
+  /** Where agent-device said it tapped, from 0 to 1. */
+  | { t: 'touch'; x: number; y: number }
   /** Nothing that an agent started touches the sim any more. `turn` is the one of `stop-agent`. */
   | { t: 'stopped'; turn: number; daemonEnded: boolean }
   | { t: 'failed'; message: string }
@@ -294,6 +296,8 @@ export type SlotMessage =
 export type GateMessage =
   /** Already allowed: it comes from the person who drives. */
   | { t: 'input'; input: Input }
+  /** Start agent-device's daemon for this session. Sent once, when the session is open and an agent wants it. */
+  | { t: 'start-agent'; session: string }
   | { t: 'stop-agent'; turn: number }
   /** A person has given up control. */
   | { t: 'free-agent' }
@@ -325,6 +329,18 @@ export type LiveMessage =
   | { t: 'refused'; what: PageMessage['t']; why: RefusedInput }
   /** Goes with every ping, which a page cannot see: a page that hears nothing knows that its connection broke. */
   | { t: 'beat' }
+
+/** The answer to `POST /v1/sessions/:id/agent`. */
+export interface AgentAccess {
+  /** A `session` token: it reaches this session's agent-device routes and nothing else. */
+  token: string
+  baseUrl: string
+  /** The name of agent-device's session. */
+  session: string
+  applicationId: string
+  /** agent-device's version. */
+  version: string
+}
 
 /** Why the gate closes a page's connection. The page does not try again after any of them. */
 export const CLOSE = { viewEnded: 4401, noSession: 4404, tooMany: 4408, oldPage: 4409 } as const
@@ -588,6 +604,7 @@ const slotMessages: { [T in SlotMessage['t']]: Parser<Extract<SlotMessage, { t: 
     crash: orNull(text(LIMITS.crashBytes)),
   }),
   opened: object<Extract<SlotMessage, { t: 'opened' }>>({ t: oneOf(['opened'] as const) }),
+  touch: object<Extract<SlotMessage, { t: 'touch' }>>({ t: oneOf(['touch'] as const), x: amount(1), y: amount(1) }),
   stopped: object<Extract<SlotMessage, { t: 'stopped' }>>({
     t: oneOf(['stopped'] as const),
     turn: whole(1, 1_000_000_000),
@@ -644,6 +661,10 @@ const pageMessages: { [T in PageMessage['t']]: Parser<Extract<PageMessage, { t: 
 
 const gateMessages: { [T in GateMessage['t']]: Parser<Extract<GateMessage, { t: T }>> } = {
   input: object<Extract<GateMessage, { t: 'input' }>>({ t: oneOf(['input'] as const), input }),
+  'start-agent': object<Extract<GateMessage, { t: 'start-agent' }>>({
+    t: oneOf(['start-agent'] as const),
+    session: text(4, /^[0-9a-z]{4}$/),
+  }),
   'stop-agent': object<Extract<GateMessage, { t: 'stop-agent' }>>({
     t: oneOf(['stop-agent'] as const),
     turn: whole(1, 1_000_000_000),
@@ -699,6 +720,17 @@ export const tapeMark = object<Mark>({
 export const parseSlotMessage = (raw: string): SlotMessage => message<SlotMessage>(slotMessages, raw)
 export const parseGateMessage = (raw: string): GateMessage => message<GateMessage>(gateMessages, raw)
 export const parsePageMessage = (raw: string): PageMessage => message<PageMessage>(pageMessages, raw)
+
+/** An answer a CLI prints into commands, so each field has its own shape. */
+export function parseAgentAccess(value: unknown): AgentAccess {
+  return object<AgentAccess>({
+    token: text(52, /^torq_sim_[A-Za-z0-9_-]{43}$/),
+    baseUrl: text(300),
+    session: text(9, /^torq-[0-9a-z]{4}$/),
+    applicationId: APPLICATION_ID,
+    version: text(20, /^\d+\.\d+\.\d+$/),
+  })(value, '')
+}
 
 /** What a stream's decoder needs: `config` is its SPS and PPS as Annex B. */
 export interface StreamSettings {

@@ -187,6 +187,7 @@ async function slot(
     files: { bunFile: 'unused', migrationsDir: join(SERVER, 'migrations'), assetsDir: SERVER },
     startServer,
     startVideo: streams.start,
+    startDaemon: () => Promise.reject(new Error('no agent-device here')),
     clock: sim.clock,
     log: (line) => made.lines.push(line),
     ...options.over,
@@ -527,6 +528,31 @@ describe('a check on a slot', () => {
     const again = made.streams.made[1]!
     again.send(session(576, 1280), config)
     expect(again.written.map((bytes) => bytes[1])).toEqual([1])
+  })
+
+  test('starts agent-device for the gate only once the session is open', async () => {
+    let started = 0
+    const startDaemon = () => {
+      started++
+      return Promise.reject(new Error('no agent-device here'))
+    }
+    const made = await slot({ over: { startDaemon } })
+    made.streams.first = () => []
+    const gate = await connect(made)
+    await ready(gate)
+    await send(made, await orderFor({ update: null }))
+    const startAgent = '{"t":"start-agent","session":"abcd"}'
+    while (made.streams.made.length === 0) await Bun.sleep(2)
+    // During a check, and until the sim is open, the daemon can't start.
+    gate.socket.send(startAgent)
+    gate.socket.send('{"t":"stop-agent","turn":1}')
+    await gate.next('stopped')
+    expect(started).toBe(0)
+    made.streams.made[0]!.send(session(576, 1280), config)
+    made.streams.made[0]!.send(picture())
+    await gate.next('opened')
+    gate.socket.send(startAgent)
+    while (started === 0) await Bun.sleep(2)
   })
 
   test('fails the session when the live stream cannot be kept up', async () => {
