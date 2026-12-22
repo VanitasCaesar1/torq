@@ -1060,6 +1060,10 @@ beside it. When `ssh` says that it can not make Torq's socket, Torq ends it and 
 Torq waits up to 2 minutes for the socket to accept, and then 15 seconds for `/v1/health` through it. SIGINT, SIGTERM
 and SIGHUP end `ssh` with the command, except a Ctrl+C that the command uses to end its session first.
 
+The commands Torq runs on the server (`torq-sim token`, `SIM_BLOCK`) go through `ssh -T -o IgnoreUnknown=*
+-o ForkAfterAuthentication=no -o RemoteCommand=none -o ClearAllForwardings=yes <target> <command>`: with a
+`RemoteCommand` in the user's config, or a forward whose port is taken, `ssh` would refuse them.
+
 Requests to `127.0.0.1` go past the proxy that `http_proxy` names, which would read the token: at its start Torq adds
 `127.0.0.1` to `no_proxy` and `NO_PROXY` for itself and what it starts.
 

@@ -146,8 +146,18 @@ const tail = (text: string): string => text.trim().split('\n').slice(-5).join('\
 export const revokeOverSsh = (host: { ssh: string; dir: string }, token: string): string =>
   `ssh ${host.ssh} ${quote(inFolder(host.dir, `docker compose exec -T gate torq-sim token --revoke ${quote(token)}`))}`
 
+/**
+ * `ssh` with one command. The user's config may hold a `RemoteCommand`, with which `ssh` takes no other command, a
+ * terminal, which mixes its errors into the answer, forwards, whose ports another `ssh` may hold, or
+ * `ForkAfterAuthentication`, which hides how the command ended. `IgnoreUnknown` as in tunnel.ts.
+ */
+export const remoteArgs = (target: string, command: string): string[] => [
+  ...['ssh', '-T', '-o', 'IgnoreUnknown=*', '-o', 'ForkAfterAuthentication=no'],
+  ...['-o', 'RemoteCommand=none', '-o', 'ClearAllForwardings=yes', '--', checkTarget(target), command],
+]
+
 async function remote(deps: SshDeps, env: Env, target: string, command: string) {
-  return deps.run(['ssh', '--', checkTarget(target), command], env)
+  return deps.run(remoteArgs(target, command), env)
 }
 
 /**
