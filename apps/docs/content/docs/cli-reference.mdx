@@ -124,6 +124,7 @@ The tokens are held in memory and never written. State is in `.torq/move/`, whic
 ```text
 torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>]
              [--message <m>] [--critical] [--source-map paths|none] [--require-source-map] [--no-assets] [--force] [--dry-run]
+             [--require-check <result.json>]
 torq publish --ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]
              [--platform ios|android|all] [--channel <c>] [--message <m>] [--critical] [--dry-run]
 torq publish --stopped [--platform ios|android|all] [--channel <c>] [--message <m>] [--critical]
@@ -147,6 +148,8 @@ Builds, signs and uploads an update. See [Publishing](/docs/publishing). For eac
 `--no-assets` is for NitroUI: it publishes without an asset list, so a device requires every font from its store build, as in 0.4. It makes a server that predates assets usable. With React Native it exits 1 (`--no-assets is for NitroUI; a React Native release always lists its assets.`), before anything is built. Without it, a release that ships files uploads them four at a time (each retried twice on a network error, a 5xx or a 400 `hash_mismatch`), then the list, and prints `ios: Assets: 214 files, 3.1 MB. Uploaded 6 files (412 KB) and the list; 208 files already stored.` It exits 1 before uploading when the server is older than assets, a file's path breaks the key rule, the list has more than 10,000 files, the release ships more than 100 MiB of distinct files, `torq.json` has no `console`, or the JavaScript lacks `__torqAssets`. It warns for a file over 25 MiB, more than 4 MiB of NitroUI fonts and a free-plan estimate above 50,000 requests. See [Images and fonts in updates](/docs/assets).
 
 `--critical` marks the release as critical in its signed manifest (see [Critical releases](/docs/publishing#critical-releases)). It needs a server upgraded with `torq deploy`: an older server refuses the upload, and the CLI says so. `--dry-run` prints `critical: yes` for each platform when it is set.
+
+`--require-check <result.json>` publishes only when that [`torq sim check`](#torq-sim) result passed and was of exactly the Android update being published: its app id, code, assets and framework id. It is refused before anything is signed or sent, also with `--force`, and cannot be used with `--platform ios`, `--check` or `--dry-run`. With `--platform all`, iOS is published unchecked. It guards against mistakes, not against someone who edits the file. See [Publish only what passed](/docs/sims#publish-only-what-passed).
 
 ### torq binaries
 
@@ -231,6 +234,107 @@ Stores the keys and signing credentials for store builds. They stay in `.torq/st
 - `list`: lists what is stored (subjects, teams, serials, expiry, fingerprints and profile bundle ids), never a secret.
 - `export`: prints the value for the CI secret `TORQ_STORE_IOS` or `TORQ_STORE_ANDROID`. It writes only to a pipe or a file, never to a terminal.
 - `remove`: deletes one stored credential.
+
+### torq sim
+
+```text
+torq sim build [--abi x86_64|arm64-v8a] [--out <dir>] [--key-only]
+torq sim check [--serial <id> | --host <name>] [--build <dir>] [--keep] [--wait <minutes>] [--out <dir>]
+               [--replace-app] [--no-assets] [--also <names>] [--then <command>] [--no-video] [--json]
+torq sim setup [--image google_apis|plain] [--accept-android-licenses]
+torq sim doctor [--host <name>]
+torq sim list
+torq sim stop <serial|local|session> [--delete] [--force]
+torq sim files <session> [--out <dir>]
+torq sim open <session> | --host <name> [--build <dir>] [--wait <minutes>] [--print]
+torq sim share <session> [--for <time> | --revoke]
+torq sim agent <session> [--json]
+```
+
+Tries an update on a real Android build, on an emulator or a phone. Android only. See [Simulators](/docs/sims). A `<session>` is `<host>/<id>` on a [sim host](/docs/sim-host), or the `<id>` alone when this checkout knows one host.
+
+`build` makes a [sim build](/docs/sims#the-sim-build), or says that a matching one exists: a Release APK that trusts only a key made for it and asks only `127.0.0.1` for updates. It needs a JDK, the Android SDK and Gradle. It changes no tracked file of the project itself; `expo prebuild` and `nitro-ui prepare` may rewrite what they generate. It is kept in `.torq/sim/builds/<first 12 characters of the framework id>-<abi>/` (`app.apk` and `sim.json`) and reused until the native code changes.
+
+- `--abi <abi>`: `x86_64` (the default, for an emulator) or `arm64-v8a` (for a phone).
+- `--out <dir>`: also put `app.apk` and `sim.json` in `<dir>`.
+- `--key-only`: print the build's cache key, `<framework id>-<abi>`, and build nothing.
+- `torq.json` may name a keystore, `"sim": { "keystore": "...", "alias": "..." }`, with its passwords in `TORQ_SIM_STORE_PASSWORD` and `TORQ_SIM_KEY_PASSWORD`. Else the project's debug keystore signs it. The upload key is never used.
+
+`check` builds the update as `torq publish` does, puts a sim build on the emulator or phone, publishes the update on a server of its own, and opens the app until the app says what became of it. Your Torq server is not asked and nothing is published there.
+
+- `--serial <id>`: an emulator that runs or a phone, as `adb devices` lists it. Without it, Torq starts an emulator of its own and stops it at the end.
+- `--host <name>`: run it on a sim host that `torq sim-host add` saved. The update is built and signed here, and the signing key stays here. Not with `--serial`, `--then` or `--replace-app`, and not in GitHub Actions.
+- `--build <dir>`: a sim build made earlier, for example from the commit users have. Without it, one is made or reused.
+- `--keep`: leave the emulator running with the app on it. `torq sim stop local` ends it. With `--serial`, the sim build stays installed. On a host, the sim stays open until `torq sim stop <host>/<id>`.
+- `--wait <minutes>`: with `--host`, when the sim is taken, ask again every 10 seconds for this long.
+- `--out <dir>`: where the result and the screenshots go. The default is `.torq/sim/runs/<id>`.
+- `--replace-app`: go on when the app is installed and is not a sim build. Its data on that phone is lost.
+- `--no-assets`: as for `torq publish`, for NitroUI.
+- `--also <names>`: after a healthy result also try, with commas between them: `safety-net` (a broken update, which the app must leave by itself), `looks` (dark mode, large text, landscape) and `offline`. The last two are for emulators only.
+- `--then <command>`: after a healthy result, run this command while the app is open, with `ANDROID_SERIAL` and `TORQ_SIM_RESULT` set. When it fails, the check exits with 5.
+- `--no-video`: take no video.
+- `--json`: print the result as JSON.
+
+Exit codes of `check`: 0 healthy, 2 rolled back or refused, 3 no answer, 4 the app was broken before the update, 5 healthy but something asked for on top failed, 10 needs a store build, 1 an error. Only 0 means go on. See [Results](/docs/sims#results).
+
+`setup` is for x86_64 Linux. It runs `torq sim doctor` first, shows Google's Android SDK licence and asks, then downloads the emulator, platform-tools and one image into `~/.torq/sim/sdk/`.
+
+- `--image <name>`: `google_apis` (the default, with Google Play services, 1.7 GB) or `plain` (0.8 GB).
+- `--accept-android-licenses`: accept Google's Android SDK licence without being asked.
+
+`doctor` says whether this machine can run a sim and how to fix what stops it. It exits 0 when a sim can run and 1 when not. `--host <name>` looks at a sim host instead.
+
+`list` lists the emulators on this machine, and the sessions on the hosts this checkout knows.
+
+`stop` stops an emulator that Torq started, or ends a session on a sim host. `<serial>` is one that `torq sim list` shows, and `local` stops every one that `check --keep` left.
+
+- `--delete`: also delete the evidence of the session on the host. It needs a person token.
+- `--force`: end a session while a person drives it. It needs a person token.
+
+`files` downloads a session's evidence from a sim host. `--out <dir>` says where; the default is `.torq/sim/runs/<host>-<id>`, where files are written again. With `--out`, the command refuses a folder that already has one of them.
+
+`open` opens the live page of a sim on a host, where you can take over. It needs a person token. See [Watch and use the sim](/docs/sim-host#watch-and-use-the-sim).
+
+- `--host <name>`: start a new session on this host, with the app as built and no check.
+- `--build <dir>`: with `--host`, a sim build made earlier. Without it, one is made or reused.
+- `--wait <minutes>`: with `--host`, when the sim is taken, ask again every 10 seconds for this long.
+- `--print`: print the link and open no browser. It works once, within 10 minutes, and on a phone only when the host was saved by its `https` address.
+
+`share` prints a link with which others can watch a session. They see the screen, what happened and the result. They can't use the sim or read its log.
+
+- `--for <time>`: such as `30m` or `2h`, 24h at most. Without it, the link lasts until the session ends.
+- `--revoke`: end every link that watches this session, and the pages opened with them.
+
+`agent` lets an AI agent use a session's sim with agent-device. It prints a token that reaches this one session and ends with it, and what to run with it. `--json` prints the same as JSON, with an entry for an MCP client. See [Sims for agents](/docs/sims-for-agents).
+
+### torq sim-host
+
+```text
+torq sim-host init [--domain <name> | --origin <url>] [--out <dir>]
+torq sim-host add <name> <ssh target | https url> [--dir <folder>]
+torq sim-host remove <name>
+torq sim-host list
+torq sim-host token <name> [--agent] [--expires <days>] [--list] [--revoke <token name>]
+```
+
+Sets up and reaches a [sim host](/docs/sim-host), a Linux server of your own that runs the emulator.
+
+`init` writes the host's folder: the compose file and its secrets. The host runs on a machine of its own with KVM and Docker, not on the one that runs your Torq server or database. Running it again keeps the secrets and the settings you added to `.env`.
+
+- `--domain <name>`: add Caddy, which serves the host over HTTPS at this name.
+- `--origin <url>`: the `https` address of a proxy the server already has.
+- `--out <dir>`: where the folder goes. The default is `.torq/sim-host`.
+
+`add` saves a host and a token for this checkout. With an SSH target, such as `user@server`, it makes a person token on the server, saves it in `.torq/sim/hosts.json`, and adds the address it connected to to `SIM_BLOCK` there. With an `https` URL it asks for a token at a hidden prompt, or reads `TORQ_SIM_TOKEN`. `--dir <folder>` is the host's folder on the server, for an SSH target (default `torq-sim`).
+
+`remove` forgets a host in this checkout, and `list` lists the hosts it knows.
+
+`token` makes, lists or ends a host's tokens, over SSH. It makes a person token and prints it once.
+
+- `--agent`: a token for an agent. It sees and ends only the sessions it started.
+- `--expires <days>`: how long it works (default 90).
+- `--list`: the tokens' names, kinds and expiry.
+- `--revoke <name>`: end a token, and with it its sessions.
 
 ### torq doctor
 
@@ -516,6 +620,10 @@ Every launch asks the server whether there is an update. With signed answers, a 
 | `TORQ_TOKEN` or `.torq/token` | calls to the server | A personal or service token, tried before the admin token. Both Workers accept them within the token's role. `torq login` writes `.torq/token`; a service token for CI goes in `TORQ_TOKEN`. |
 | `TORQ_PRIVATE_KEY` or `.torq/private-key.pem` | publish | The signing key. |
 | `TORQ_STORE_IOS`, `TORQ_STORE_ANDROID` or `.torq/store/` | `torq build`, `torq submit`, `torq credentials`, `torq doctor` | The store credentials of a platform. The variable, made by `torq credentials export --ci`, wins over the folder. |
+| `TORQ_SIM_STORE_PASSWORD`, `TORQ_SIM_KEY_PASSWORD` | `torq sim build`, `torq sim check` | The passwords of the keystore that `sim` in `torq.json` names. |
+| `TORQ_SIM_TOKEN` | `torq sim-host add` | The token for a host saved with an `https` URL, instead of the prompt. |
+| `.torq/sim/` | `torq sim`, `torq sim-host` | Sim builds with their throwaway keys, the results of checks, and `hosts.json` with the host tokens. Private. |
+| `.torq/sim-host/` | `torq sim-host init` | The sim host's folder. Its `.env` holds secrets. |
 | `TORQ_ASC_ADMIN_P8`, `TORQ_ASC_ADMIN_KEY_ID`, `TORQ_ASC_ADMIN_ISSUER_ID` | `torq credentials ios-setup` | The Admin App Store Connect key, instead of its flags. Never stored. |
 | `.torq/builds/` | `torq build` | The `.aab` and `.ipa` files it makes. |
 | `.torq/public-key.txt` | deploy | The public key written into the config blocks. |

@@ -9,6 +9,8 @@ bunx torq publish
 
 `torq publish` runs for each platform. `--platform` defaults to `all`, and `--channel` defaults to the `channel` in `torq.json`.
 
+To try an update on a real Android build before you publish it, run [`torq sim check`](/docs/sims). It publishes nothing. With [`--require-check`](/docs/sims#publish-only-what-passed), `torq publish` publishes the Android update only when it passed; iOS is not checked.
+
 ## What publish does
 
 1. Reads `torq.json`, `app.json` and your private key (`TORQ_PRIVATE_KEY` or `.torq/private-key.pem`), and refuses a `--channel` that is not lowercase letters, digits and `-` (1 to 64), or a key that is not a PKCS#8 P-256 key, before building anything.
@@ -87,6 +89,7 @@ It warns, and publishes, when a file is over 25 MiB (listed as `binary`), when a
 | `--require-source-map` | Stop before creating any release when a map is not stored. Without it, a failed map upload is kept in `.torq/maps/` and the publish goes on. |
 | `--no-assets` | NitroUI only: publish without an asset list, so a device requires every font from its store build, as in 0.4. React Native refuses it. See [Images and fonts in updates](/docs/assets#--no-assets). |
 | `--force` | Publish even if no device has reported the framework id and no build is registered for it. No device gets such a release. It also skips the [ancestry check](#old-code-and-a-registered-build), and publishes when the console cannot be read. |
+| `--require-check <result.json>` | Publish only when this `torq sim check` result passed and was of the Android update being published. It cannot be combined with `--platform ios`, `--check` or `--dry-run`, and `--force` does not pass the check. With `--platform all`, iOS is published unchecked. See [Publish only what passed](/docs/sims#publish-only-what-passed). |
 | `--dry-run` | Stop after the server check and print the id, the requirements, what the server knows of it and the size of the source map it built. With `--critical` it also prints `critical: yes`. |
 
 `torq doctor` is `torq publish --dry-run`. Besides the framework id, it prints `known to the server` for each platform: `reported since 8 Dec`, `registered 11 Dec, not launched yet`, `no`, or `not checked (<reason>)` when the console cannot be read (it never exits 1 for that). Under it comes one line per registered build no device has launched, with what the ancestry check says, then the [reach line](#check-before-you-publish) naming the builds on other framework ids that will not get the update. It also prints the signing keyId (computed from your private key) and whether `.torq/public-key.txt` has the same keyId. If it says NO, devices would reject your signatures: fix the key before you publish. Also compare the keyId with the `PublicKeys` in the binaries you have shipped.
