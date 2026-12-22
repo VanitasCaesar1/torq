@@ -9,6 +9,7 @@ import {
   fakeSlot,
   hashOf,
   ordered,
+  rawRequest,
   sampleFiles,
   sampleOrder,
   sampleResult,
@@ -566,6 +567,9 @@ describe('a gate that restarts', () => {
     expect(ended).toMatchObject({ state: 'ended', endedBy: 'gate_restarted', android: '15' })
     expect(ended.result).toMatchObject({ result: 'inconclusive', reason: 'sim_died' })
     expect(ended.result?.steps).toEqual([{ at: 0, what: 'Installed the sim build: 1.0 (1)', detail: null }])
+    // A slot had it, so its reports are written.
+    expect(existsSync(join(gate.dataDir, 'evidence', session.id, 'session', 'report.html'))).toBe(true)
+    expect(existsSync(join(gate.dataDir, 'evidence', session.id, 'check', 'report.html'))).toBe(true)
   })
 
   test('keeps the result of an open session', async () => {
@@ -637,4 +641,94 @@ test('the settings of the gate’s container are read by name, and a secret is n
     expect(problem).toContain(name)
     if (value !== undefined && name === 'SIM_SECRET_2') expect(problem).not.toContain(value)
   }
+})
+
+describe('a body that is not a file', () => {
+  test('to enter is refused as soon as it says, or shows, that it is over 1 KB', async () => {
+    const { gate } = await start()
+    const announced = await rawRequest(gate.url, '/v1/enter', { 'content-length': '2000' }, '')
+    expect(await announced.status()).toBe(413)
+    announced.close()
+    const chunk = `${(1100).toString(16)}\r\n${'a'.repeat(1100)}\r\n`
+    const chunked = await rawRequest(gate.url, '/v1/enter', { 'transfer-encoding': 'chunked' }, chunk)
+    expect(await chunked.status()).toBe(413)
+    chunked.close()
+  })
+
+  test('is read for 8 requests of a token at once, and a ninth is told to try again', async () => {
+    const { gate, person } = await start()
+    const other = await gate.token('person', 'other')
+    const { session } = await gate.claim(person)
+    const headers = { authorization: `Bearer ${person}`, 'content-length': '2' }
+    const held = await Promise.all(Array.from({ length: 8 }, () => rawRequest(gate.url, '/v1/sessions', headers, '{')))
+    await settle()
+    const post = (token: string) => gate.call('/v1/sessions', token, { method: 'POST', body: '{}' })
+    expect(await refusal(await post(person))).toMatchObject({ status: 429, code: 'too_many' })
+    // A link's order is one of them.
+    const link = await gate.call(`/v1/sessions/${session.id}/links`, person, { method: 'POST', body: '{}' })
+    expect(await refusal(link)).toMatchObject({ status: 429, code: 'too_many' })
+    expect((await post(other)).status).toBe(400)
+    for (const one of held) one.send('}')
+    expect(await Promise.all(held.map((one) => one.status()))).toEqual(Array(8).fill(400))
+    expect((await post(person)).status).toBe(400)
+    for (const one of held) one.close()
+  })
+})
+
+describe('an agent that starts and stops in a loop', () => {
+  test('leaves only session.json of a session that no slot took', async () => {
+    const { gate, person } = await start({ slots: [fakeSlot('sim-1', 'booting')] })
+    const { session } = await gate.claim(person)
+    await gate.call(`/v1/sessions/${session.id}`, person, { method: 'DELETE' })
+    const folder = join(gate.dataDir, 'evidence', session.id)
+    const left = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((name) => name.includes('.'))
+    expect(left).toEqual(['session.json'])
+    // A command that waits for the check still hears how it ended.
+    expect((await gate.session(person, session.id)).result?.result).toBe('inconclusive')
+    // Said, so that the live page offers none.
+    expect((await gate.session(person, session.id)).report).toBe(false)
+    const report = await gate.call(`/v1/sessions/${session.id}/report`, person, { method: 'POST' })
+    expect(await refusal(report)).toMatchObject({ status: 404, message: 'This session has no report' })
+  })
+
+  test('starts 30 sessions in an hour at most, also over a restart of the gate', async () => {
+    const { gate, person } = await start({ slots: [fakeSlot('sim-1', 'booting')] })
+    const agent = await gate.token('agent')
+    const round = async (token: string): Promise<void> => {
+      const { session } = await gate.claim(token, { update: null })
+      await gate.call(`/v1/sessions/${session.id}`, token, { method: 'DELETE' })
+    }
+    for (let done = 0; done < 30; done++) await round(agent)
+    await gate.restart()
+    gate.advance(50 * MINUTE)
+    expect(await refusal(await gate.order(agent, { update: null }))).toMatchObject({
+      status: 429,
+      code: 'too_many',
+      message: 'An agent token starts at most 30 sessions in an hour. Try again in 10 min',
+    })
+    // A person's token has no such limit.
+    for (let done = 0; done < 31; done++) await round(person)
+    gate.advance(10 * MINUTE)
+    await round(agent)
+  })
+})
+
+test('a busy host says when the other session ends at the latest, not when it would end unused', async () => {
+  const { gate, person, slot } = await start()
+  const agent = await gate.token('agent')
+  const { session } = await gate.claim(person, { update: null })
+  await ordered(slot)
+  slot.send({ t: 'opened' })
+  const opened = await gate.reaches(person, session.id, 'open')
+  expect(opened.endsAt).toBe(new Date(gate.now() + 30 * MINUTE).toISOString())
+  expect(await refusal(await gate.order(agent))).toMatchObject({
+    code: 'busy',
+    freeAt: new Date(gate.now() + 120 * MINUTE).toISOString(),
+  })
+})
+
+test('the host says which kind of token asked', async () => {
+  const { gate, person } = await start()
+  expect((await host(gate, person)).tokenKind).toBe('person')
+  expect((await host(gate, await gate.token('agent'))).tokenKind).toBe('agent')
 })

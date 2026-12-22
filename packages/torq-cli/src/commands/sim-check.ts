@@ -641,7 +641,7 @@ async function startWhenFree(
   const until = deps.clock.now() + (wait ?? 0) * 60_000
   /** An order's answer was lost: the session may be there. */
   let lost = false
-  for (let told = false; ;) {
+  for (const told = new Set<string>(); ;) {
     try {
       const releaseId = order.update?.releaseId
       // An order without an update has nothing to be known by. Sent again, it takes the place of its own session.
@@ -655,14 +655,18 @@ async function startWhenFree(
       const refusal = error instanceof HostError ? error : null
       if (refusal?.code === 'no_sim')
         throw new CliError(`${refusal.message}. \`torq sim doctor --host ${name}\` says more`)
-      if (refusal?.code === 'busy') {
-        const taken = `${name} is busy: another session has the sim${
-          refusal.freeAt === null ? '' : ` until ${at(refusal.freeAt)} at the latest`
-        }`
-        if (wait === undefined) throw new CliError(`${taken}. Try again then, or pass --wait <minutes>`)
-        if (deps.clock.now() + WAIT_MS > until) throw new CliError(`${taken}. Waited ${wait} min`)
-        if (!told) ctx.err(`${taken}. Waiting`)
-        told = true
+      // A limit on requests or on starts passes too, so --wait waits it out as it does a taken sim.
+      if (refusal?.code === 'busy' || (refusal?.code === 'too_many' && wait !== undefined)) {
+        const why =
+          refusal.code === 'too_many'
+            ? refusal.message.replace(/\.$/, '')
+            : `${name} is busy: another session has the sim${
+                refusal.freeAt === null ? '' : ` until ${at(refusal.freeAt)} at the latest`
+              }`
+        if (wait === undefined) throw new CliError(`${why}. Try again then, or pass --wait <minutes>`)
+        if (deps.clock.now() + WAIT_MS > until) throw new CliError(`${why}. Waited ${wait} min`)
+        if (!told.has(refusal.code)) ctx.err(`${why}. Waiting`)
+        told.add(refusal.code)
       } else {
         // While it waits, a host that is away for a moment is one more round.
         if (!mayPass(error) || deps.clock.now() + WAIT_MS > until) throw error

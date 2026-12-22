@@ -32,6 +32,8 @@ interface Gate {
   sessions: Map<string, Session>
   /** Refusals of `POST /v1/sessions` before one is taken. */
   busy: number
+  /** Orders refused as too many before that. */
+  tooMany: number
   replaced: string | null
   noSim: boolean
   /** What the check comes to. Null leaves the session checking. */
@@ -121,7 +123,7 @@ const session = (id: string, order: StartOrder | null, more: Partial<Session> = 
 
 function fakeGate(): Gate {
   const gate: Gate = {
-    ...{ url: '', protocol: 1, asked: [], origins: [], orders: [], busy: 0, replaced: null, noSim: false },
+    ...{ url: '', protocol: 1, asked: [], origins: [], orders: [], busy: 0, tooMany: 0, replaced: null, noSim: false },
     ...{
       drop: false,
       lose: false,
@@ -187,6 +189,10 @@ function fakeGate(): Gate {
       }
       if (pathname === '/v1/sessions' && request.method === 'POST') {
         if (gate.noSim) return refuse(503, 'no_sim', 'This host has no sim that can be used (no_sdk)')
+        if (gate.tooMany > 0) {
+          gate.tooMany--
+          return refuse(429, 'too_many', 'Too many requests at once. Try again in a few seconds.')
+        }
         if (gate.busy > 0) {
           gate.busy--
           return refuse(409, 'busy', 'Every sim of this host is in use', { freeAt: '2026-12-22T15:00:00.000Z' })
@@ -497,6 +503,25 @@ describe('torq sim check --host', () => {
     const late = await check(await project(gate), ['--wait', '1'])
     expect(late.code).toBe(1)
     expect(late.err).toContain('Waited 1 min')
+  })
+
+  test('--wait waits out a limit on starts too, and says so once', async () => {
+    const gate = fakeGate()
+    gate.tooMany = 2
+    const on = world()
+    const ran = await check(await project(gate), ['--wait', '1'], on)
+    expect(ran.code).toBe(0)
+    expect(on.slept).toEqual([10_000, 10_000])
+    expect(ran.err.match(/Too many requests at once\. Try again in a few seconds\. Waiting/g)).toHaveLength(1)
+
+    gate.tooMany = 100
+    const late = await check(await project(gate), ['--wait', '1'])
+    expect(late.code).toBe(1)
+    expect(late.err).toContain('Waited 1 min')
+
+    // Without --wait it is the end.
+    gate.tooMany = 1
+    expect((await check(await project(gate))).code).toBe(1)
   })
 
   test('a host without a sim names the doctor', async () => {

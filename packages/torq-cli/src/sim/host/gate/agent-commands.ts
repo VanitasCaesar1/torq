@@ -224,8 +224,9 @@ export const COMMANDS: Record<string, Command> = {
     screenshotScreenMask: one('black'),
     screenshotFullscreen: flag,
     screenshotScale: real,
-    screenshotNoStabilize: flag,
-    screenshotNormalizeStatusBar: flag,
+    // Without it a screenshot turns on the status bar's demo mode, which changes the sim. A read may not.
+    screenshotNoStabilize: (value) => value === true,
+    screenshotNormalizeStatusBar: (value) => value === false,
   }),
   get: read((p) => p.length === 2 && (p[0] === 'text' || p[0] === 'attrs'), { ...SNAPSHOT, record: flag }),
   is: read(between(2, 3), { ...SNAPSHOT, record: flag }),

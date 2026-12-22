@@ -238,7 +238,14 @@ first file. Until then a closed connection leaves the session `starting`; if the
 `not_started`. A slot whose session has ended counts as `booting` at once, before its connection closes.
 
 In every other case the answer to a claim is 409 `busy` with `freeAt`, and `--wait <minutes>` makes the CLI ask again
-every 10 seconds, as simulators.md has it.
+every 10 seconds, as simulators.md has it. It does the same after a 429 `too_many` (the limits on requests and on
+starts), and without `--wait` that one is the end. `freeAt` is when a busy session reaches `SIM_MAX_MINUTES`, the first of
+them: the idle limit moves while a session is used, so it says nothing "at the latest".
+
+**An `agent` token starts 30 sessions in an hour at most.** Each round of a claim and a stop can leave evidence, and
+`SIM_KEEP_GB` drops the oldest of all, so a loop would push out what others did. The 31st claim is answered 429
+`too_many` with the minutes until the next one. The count is taken from the sessions in the database, so it holds over
+a restart. It is checked before the slot, so a refused order ends no session.
 
 The gate tries the address of each slot without a connection every second. A slot whose last four starts ended by
 themselves before `ready` is `broken` until one gets there, and `torq sim doctor --host` shows the last lines it sent.
@@ -285,7 +292,8 @@ which leaves that one value unmasked. Nothing else calls it, and a test holds th
 *   `w` links watch: many uses, until the session ends, `--for` passes or they are revoked. A session has 10 watchers
     at most; the page tells the next one "10 people are watching already". They are counted by view, so a page that
     reconnects is not counted twice, and a person's view is never refused for this. `Session.watchers` counts the same
-    views. A session's `w` links make 500 views at most, which a person's link does not count towards.
+    views. Each `w` link makes 500 views at most, so who uses one up does not keep others out of a new one. A person's
+    link does not count towards it.
 *   A person who opens a `w` link in the browser that has their own view keeps that view: they are trying the link.
 *   `p` links are the one `torq sim open` makes and prints: one use, 10 minutes, a person's view. On an HTTPS host it
     also works on a phone. `torq sim open vps/7f3k` makes one for a session that is already running, an agent's too,
@@ -299,9 +307,9 @@ stores their SHA-256.
 A view belongs to one session. A watcher's ends with the session. A person's can still open the report for 24 hours
 after the end. On an SSH host that works while a tunnel is open; after that, `torq sim files` downloads it.
 
-Links, views and `session` tokens remember the token they came from. When that one is revoked or has expired, they end
-too. Revoking a token also ends its sessions. The gate looks again at every open connection with each ping, so a
-revoked token's page closes within 15 seconds.
+Links, views, `session` tokens and a report's address remember the token they came from. When that one is revoked
+or has expired, they end too. Revoking a token also ends its sessions. The gate looks again at every open connection
+with each ping, so a revoked token's page closes within 15 seconds.
 
 Browsers don't separate cookies by port. On an SSH host, another program on the developer's own machine that they open
 in the same browser therefore receives a view's cookie, and could use the tunnel with it while the view lasts. Such a
@@ -399,7 +407,7 @@ at all times, with "This host does not allow <command>".
 
 | | Commands |
 |---|---|
-| Read | `snapshot`, `screenshot`, `get`, `is`, `find` with `exists`, `list`, `wait`, `get text` or `get attrs`, `wait`, `diff`, `appstate`, `apps`, `doctor`, `logs` to read, `devices`, `capabilities`, `session_list`, `artifacts`, `lease_heartbeat` |
+| Read | `snapshot`, `screenshot` (without demo mode: `screenshotNoStabilize` only as true, `screenshotNormalizeStatusBar` only as false: otherwise both change the sim), `get`, `is`, `find` with `exists`, `list`, `wait`, `get text` or `get attrs`, `wait`, `diff`, `appstate`, `apps`, `doctor`, `logs` to read, `devices`, `capabilities`, `session_list`, `artifacts`, `lease_heartbeat` |
 | Change | `open` for the session's app, also with an address (a deep link), and `close`, `press`, `click`, `longpress`, `swipe`, `scroll`, `gesture`, `type`, `fill`, `focus`, `back`, `home`, `app-switcher`, `orientation`, `keyboard`, `alert`, `find` with any other action or none, which clicks, `settings` for the names the page has, `lease_allocate`, `lease_release`, `logs` to start, stop, clear or mark (one text of 200 characters at most: it writes to the host's disk) |
 | Refused | `install`, `boot` and all that installs or removes apps or starts or stops the sim; `record` and `trace`, because the gate records already and a second encoder slows the sim; `batch`, `replay` and `test`, which hide other commands; `clipboard`, `push`, `events`, `network`, `perf`, until somebody needs them; uploads; and everything new |
 
@@ -432,10 +440,10 @@ sends input. A person's view may do what its column says, for its own session on
 | Route | Agent token | Watcher's view | Person's view | Answer |
 |---|---|---|---|---|
 | `GET /v1/health` | yes | yes | yes | `{ protocol: 1, version }`. Needs no token or view |
-| `GET /v1/host` | yes | no | no | Slots with state and reason, CPUs, memory, disk, emulator version, origin |
+| `GET /v1/host` | yes | no | no | Slots with state and reason, CPUs, memory, disk, emulator version, origin, and `tokenKind`, `person` or `agent`, of the token that asked |
 | `PUT /v1/files/:sha256` | yes | no | no | The body is stored if its SHA-256 is right. 204; 507 `disk_full` |
 | `HEAD /v1/files/:sha256` | yes | no | no | 204 when this token stored it before, else 404 |
-| `POST /v1/sessions` | yes | no | no | The start order, below → 201 `{ session, replaced }`, `replaced` being the id of the session that made room, or null; 409 `busy` with `freeAt`; 503 `no_sim` with the reason; 507 `disk_full` |
+| `POST /v1/sessions` | yes | no | no | The start order, below → 201 `{ session, replaced }`, `replaced` being the id of the session that made room, or null; 409 `busy` with `freeAt`; 429 `too_many`; 503 `no_sim` with the reason; 507 `disk_full` |
 | `GET /v1/sessions` | own | no | no | `Session[]`, newest first |
 | `GET /v1/sessions/:id` | own | yes | yes | `Session` |
 | `GET /v1/sessions/:id/live` | own, reading only | yes, reading only | yes, with input | WebSocket: "The live connection" |
@@ -443,7 +451,7 @@ sends input. A person's view may do what its column says, for its own session on
 | `GET /v1/sessions/:id/files/*` | own | no | no | One file, with `Range` |
 | `GET /v1/sessions/:id/shots/:name` | own | yes | yes | A screenshot of the check, for the tape |
 | `GET /v1/sessions/:id/picture` | own | yes | yes | The screen as a PNG, at most one second old. During a check the newest of its own screenshots, because nothing may touch the sim then |
-| `POST /v1/sessions/:id/report` | own | no | yes | `{ url }`: "Evidence". 409 until the session has ended |
+| `POST /v1/sessions/:id/report` | own | no | yes | `{ url }`: "Evidence". 409 until the session has ended, 404 when it has no report |
 | `POST /v1/sessions/:id/links` | own, `w` only | no | yes, `w` only | `{ for?, kind }` → `{ url }` |
 | `DELETE /v1/sessions/:id/links` | own | no | yes | Ends the `w` links and the views made from them, never a person's |
 | `POST /v1/sessions/:id/agent` | own | no | no | `{ token, baseUrl, session, applicationId, version }` |
@@ -470,6 +478,7 @@ interface Session {
   message: string | null        // why it `failed`
   result: SimResult | null      // simulators.md, "Evidence"
   evidenceUntil: string
+  report?: false                // only on a session that ended before it got the sim
 }
 ```
 
@@ -509,9 +518,12 @@ start that fails to boot does not end the session. Limits: 500 MB for the APK, 1
 GB and 20,000 stored files per token, and 24 hours since a file's last use.
 
 Bun ends a request body at 128 MB and a quiet request after 10 seconds unless told otherwise. The gate sets
-`maxRequestBodySize` to 500 MB, and reads every other body with its own, smaller limit. It sets `idleTimeout` to 255
-seconds, so an upload that stalls on home Wi-Fi is not cut off, and sets it off for agent-device's requests, which can
-be long and quiet.
+`maxRequestBodySize` to 500 MB, and reads every other body with its own, smaller limit: 1 KB for `POST /v1/enter`, which
+needs no token, 2 MB for the other JSON bodies and 1 MB for agent-device's. One that announces more is refused before it
+is read. At most 8 bodies of one token are read at once, counted before reading, and those of a session token count as
+its parent token's; a ninth is answered 429 (`too_many`, or `busy` on agent-device's routes), so slow senders can't fill
+the gate's memory. It sets `idleTimeout` to 255 seconds, so an upload that stalls on home Wi-Fi is not cut off, and sets
+it off for agent-device's requests, which can be long and quiet.
 
 ## Between gate and slot
 
@@ -715,6 +727,9 @@ before it connected it uses the check's screenshots. Where it has neither, the s
 *   File names come from this list, or are `shots/` and one of the names in `sim/report/data.ts`. Anything else a slot
     sends is dropped and logged. `result.files` in a slot's result is thrown away and made anew from what the gate
     wrote, because the report reads the files it names.
+*   A session that ends before its slot took it, with no file sent to it, ran nothing: it leaves only `session.json`,
+    which has the result of a check, and no report. The session says `report: false`, so the live page offers none and
+    says nothing of one. `torq sim files` still makes one on the developer's machine from what there is.
 *   The gate writes `check/report.html` with the CLI's own `writeReports`, when the result arrives. When the session
     ends it writes `session/report.html`, the same page for the whole session. `torq sim files` makes both again on
     the developer's machine and never saves the host's, which a stranger could have made. In the session's report, its

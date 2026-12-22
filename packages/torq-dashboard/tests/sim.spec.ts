@@ -269,6 +269,17 @@ test('a full host and an ended session say so, and the report opens', async ({ p
   await page.waitForURL('**/v1/health')
 })
 
+test('an ended session without a report offers none', async ({ page }) => {
+  await open(page, 'shrt', 'Nobody is driving')
+  const endedAt = new Date().toISOString()
+  const session = { id: 'shrt', state: 'ended', kind: 'check', app: { name: 'Tidewater' }, endedBy: 'stopped' }
+  const rest = { result: null, createdAt: endedAt, endedAt, evidenceUntil: endedAt, watchers: 0, report: false }
+  await tell(page, { t: 'session', session: { ...session, ...rest } })
+  await expect(heading(page, 'This session has ended')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open the report' })).toHaveCount(0)
+  await expect(page.getByText('The report is kept until')).toHaveCount(0)
+})
+
 test('the time left shows near the end, and a stop can be taken back for 5 seconds', async ({ page }) => {
   await page.clock.install()
   await open(page, 'shrt', 'Nobody is driving')

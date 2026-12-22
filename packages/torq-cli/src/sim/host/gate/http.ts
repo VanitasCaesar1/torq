@@ -16,8 +16,19 @@ import {
   type Link,
 } from '../protocol'
 import type { openAgentRoutes } from './agent'
-import { AGENT_BODY_BYTES, readLimited } from './agent-commands'
-import { hostAllowed, isSecure, notFound, originAllowed, Refusal, tokenOf, type Caller, type Token } from './auth'
+import { AGENT_BODY_BYTES, agentRefusal, readLimited } from './agent-commands'
+import {
+  hostAllowed,
+  isSecure,
+  notFound,
+  originAllowed,
+  Refusal,
+  stillGood,
+  tokenById,
+  tokenOf,
+  type Caller,
+  type Token,
+} from './auth'
 import type { Evidence } from './evidence'
 import type { Files } from './files'
 import type { Links } from './links'
@@ -46,12 +57,15 @@ export interface Routes {
 }
 
 /** A body that is not a file, read no further than its limit. */
-async function readJson(request: Request): Promise<unknown> {
+async function readJson(request: Request, limit: number): Promise<unknown> {
+  const tooLarge = new Refusal(413, 'too_large', 'The body is too large')
+  // One that says it is too large is not waited for.
+  if (Number(request.headers.get('content-length')) > limit) throw tooLarge
   const parts: Uint8Array[] = []
   let length = 0
   for await (const part of (request.body ?? []) as AsyncIterable<Uint8Array>) {
     length += part.byteLength
-    if (length > LIMITS.jsonBytes) throw new Refusal(413, 'too_large', 'The body is too large')
+    if (length > limit) throw tooLarge
     parts.push(part)
   }
   try {
@@ -62,8 +76,12 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 /** The body, as `parse` takes it. */
-async function readBody<T>(request: Request, parse: (value: unknown) => T): Promise<T> {
-  const body = await readJson(request)
+async function readBody<T>(
+  request: Request,
+  parse: (value: unknown) => T,
+  limit: number = LIMITS.jsonBytes,
+): Promise<T> {
+  const body = await readJson(request, limit)
   try {
     return parse(body)
   } catch (error) {
@@ -77,6 +95,11 @@ const SESSION_ROUTE =
 const AGENT_DEVICE_ROUTE = /^\/v1\/sessions\/([0-9a-z]{4})\/agent-device\/(.{1,500})$/
 /** How long a report's address works. */
 const REPORT_MS = 3600_000
+/**
+ * Bodies of one token that are read at once. Each is in memory until it has ended. agent-device sends four. A `session`
+ * token's count as those of the token that asked for it, or each new one would bring its own.
+ */
+const BODIES = 8
 
 const cookieName = (session: string, secure: boolean): string =>
   secure ? `__Host-torq-sim-${session}` : `torq-sim-${session}`
@@ -92,7 +115,29 @@ function cookieOf(request: Request, name: string): string | null {
 export function handler(routes: Routes): (request: Request, server: Server<LiveData>) => Promise<Response | undefined> {
   const { db, files, evidence, sessions, links, live, agents, origin, now } = routes
   /** The reports that have an address now, by the secret in it. */
-  const reports = new Map<string, { session: string; until: number }>()
+  const reports = new Map<string, { session: string; token: number; until: number }>()
+  /** The bodies being read now, by token. */
+  const bodies = new Map<number, number>()
+
+  /** Reads a body of this token's, unless too many are on the way: then it is not started, and the answer is null. */
+  async function counted<T>(token: number, read: () => Promise<T>): Promise<{ body: T } | null> {
+    const before = bodies.get(token) ?? 0
+    if (before >= BODIES) return null
+    bodies.set(token, before + 1)
+    try {
+      return { body: await read() }
+    } finally {
+      const left = (bodies.get(token) as number) - 1
+      if (left === 0) bodies.delete(token)
+      else bodies.set(token, left)
+    }
+  }
+
+  async function tokenBody<T>(token: number, request: Request, parse: (value: unknown) => T): Promise<T> {
+    const read = await counted(token, () => readBody(request, parse))
+    if (read === null) throw new Refusal(429, 'too_many', 'Too many requests at once. Try again in a few seconds.')
+    return read.body
+  }
 
   /** What only a token may ask. */
   async function forToken(token: Token, request: Request, pathname: string): Promise<Response> {
@@ -108,6 +153,8 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
         memoryBytes: totalmem(),
         diskFreeBytes: routes.freeBytes(),
         emulator: routes.emulator,
+        // A `session` token never comes this far.
+        tokenKind: token.kind as 'person' | 'agent',
       } satisfies HostInfo)
 
     const file = /^\/v1\/files\/([0-9a-f]{64})$/.exec(pathname)?.[1]
@@ -122,13 +169,13 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
     }
     if (pathname === '/v1/sessions' && method === 'GET') return Response.json(sessions.list(token))
     if (pathname === '/v1/sessions' && method === 'POST')
-      return Response.json(sessions.claim(token, await readBody(request, parseStartOrder)), { status: 201 })
+      return Response.json(sessions.claim(token, await tokenBody(token.id, request, parseStartOrder)), { status: 201 })
     throw notFound()
   }
 
   /** `POST /v1/enter`: a link's secret for a view's cookie. */
   async function enter(request: Request, secure: boolean): Promise<Response> {
-    const order = await readBody(request, parseEnter)
+    const order = await readBody(request, parseEnter, LIMITS.enterBytes)
     const { session: id } = order
     const name = cookieName(id, secure)
     // A person who opens a link that watches stays a person: they are trying the link they made.
@@ -177,14 +224,16 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
       if (!opens) throw no
       if (sessions.get(caller, id).state !== 'ended')
         throw new Refusal(409, 'not_ended', 'The report is there when the session has ended')
+      if (!evidence.list(id).some((file) => file.name === 'session/report.html'))
+        throw new Refusal(404, 'not_found', 'This session has no report')
       for (const [secret, { until }] of reports) if (until <= now()) reports.delete(secret)
       const secret = Buffer.from(routes.random(32)).toString('base64url')
-      reports.set(secret, { session: id, until: now() + REPORT_MS })
+      reports.set(secret, { session: id, token, until: now() + REPORT_MS })
       return Response.json({ url: `${base}/e/${secret}/session/report.html` })
     }
     if (rest === 'links' && method === 'POST') {
       if (!opens) throw no
-      const order = await readBody(request, parseLinkOrder)
+      const order = await tokenBody(token, request, parseLinkOrder)
       if (order.kind === 'p' && (caller.kind === 'view' || caller.token.kind !== 'person')) throw no
       if (sessions.get(caller, id).state === 'ended') throw new Refusal(409, 'ended', 'The session has ended')
       const { secret, expiresAt } = links.make(id, order, token)
@@ -221,7 +270,9 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
     const page = /^\/e\/([A-Za-z0-9_-]{43})\/([A-Za-z0-9./-]{1,100})$/.exec(pathname)
     if (method === 'GET' && page !== null) {
       const report = reports.get(page[1] as string)
-      if (report === undefined || report.until <= now()) throw notFound()
+      // It ends with the token that asked for it, as links and views do.
+      if (report === undefined || report.until <= now() || !stillGood(tokenById(db, report.token), now()))
+        throw notFound()
       return evidence.page(report.session, page[2] as string, request.headers.get('range'))
     }
 
@@ -240,15 +291,22 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
             ? // It was made for this session, which whoever asked for it could see.
               { kind: 'token', token: { ...token, kind: 'person' } }
             : { kind: 'token', token }
-        return { token: token.id, session: sessions.get(caller, agentSession) }
+        return { token: token.id, payer: token.parent ?? token.id, session: sessions.get(caller, agentSession) }
       }
-      allowed()
-      const body = method === 'POST' ? await readLimited(request.body, AGENT_BODY_BYTES) : new Uint8Array()
+      const { payer } = allowed()
+      const read =
+        method !== 'POST'
+          ? { body: new Uint8Array() }
+          : // One that says it is too large is not waited for.
+            Number(request.headers.get('content-length')) > AGENT_BODY_BYTES
+            ? { body: null }
+            : await counted(payer, () => readLimited(request.body, AGENT_BODY_BYTES))
+      if (read === null) return agentRefusal('busy', null)
       // Commands can be long and quiet. Only now: a body that is held back keeps the server's limit.
       server.timeout(request, 0)
       // Asked again: the token or the session may have ended while the body came.
       const { token, session } = allowed()
-      return agents.route(request, token, session, agentPath as string, body)
+      return agents.route(request, token, session, agentPath as string, read.body)
     }
     const token = tokenOf(db, authorization, now())
     const [, id, rest, name] = SESSION_ROUTE.exec(pathname) ?? []
