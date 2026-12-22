@@ -1,10 +1,13 @@
-// The report of a check as one HTML file that opens without a network (docs/designs/simulators.md, "Evidence"). Colours,
+// The report of a check as one HTML file that opens without a network (docs/designs/simulators.md, "Evidence"), and a
+// sim host's report of a whole session, which looks the same (docs/designs/sim-host.md, "Evidence"). Colours,
 // type and motion are the console's tokens (packages/torq-dashboard/src/styles/tokens.css). Everything from the app or the
 // project passes through `escapeHtml`, and the page's own policy lets it load nothing and run only the script below.
 import { createHash } from 'node:crypto'
 import logoFile from '../../../../../assets/logo.svg' with { type: 'text' }
+import type { EndedBy, Mark } from '../host/protocol'
 import { HEADLINES, limitsOf, ranMore } from '../text'
-import { clockTime, facts, shotsOf, shotTitle, type ReportInput } from './data'
+import type { SimResult } from '../types'
+import { clockTime, facts, shotsOf, shotTitle, type ReportInput, type SessionReportInput } from './data'
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => ESCAPES[char] as string)
@@ -42,11 +45,15 @@ p{margin:8px 0 0;max-width:64ch;text-wrap:pretty}
 .good{--tone:var(--good);--tint:var(--good-tint)}
 .warn{--tone:var(--warn);--tint:var(--warn-tint)}
 .crit{--tone:var(--crit);--tint:var(--crit-tint)}
+.plain{--tone:var(--fg);--tint:var(--card);border:1px solid var(--border)}
 code,pre,.mono{font-family:var(--mono);font-size:12px;letter-spacing:-.01em}
 ol,ul{list-style:none;margin:0;padding:0}
 .step{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;width:100%;padding:8px 12px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:left}
 .step time{color:var(--muted);font-variant-numeric:tabular-nums}
 ol{margin:0 -12px}
+.tape .step{grid-template-columns:48px minmax(0,1fr)}
+.tape .good span,.tape .crit span{color:var(--tone)}
+.who{margin-right:8px;font-weight:600;color:var(--muted)}
 .step small{display:block;font-size:12px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}
 button.step{cursor:pointer;transition:background-color .1s cubic-bezier(0,0,.58,1),transform .1s cubic-bezier(.22,1,.36,1)}
 button.step:hover{background:var(--raised)}
@@ -100,36 +107,42 @@ const POLICY = [
   "form-action 'none'",
 ].join('; ')
 
-/** `source` gives the address of a file of the evidence: a `data:` one, or its name when it is too large to hold. */
-export function reportHtml(input: ReportInput, source: (file: string) => string): string {
-  const limits = limitsOf(input.result)
-  const { result, videos, crash, log } = input
-  const shots = shotsOf(result)
-  const tone = TONES[result.result] as string
-  const title = `${HEADLINES[result.result]}: ${result.appId} ${result.build.versionName}`
-  const src = (file: string): string => escapeHtml(source(file))
+/** Gives the address of a file of the evidence as it stands in the page, escaped. */
+type Address = (file: string) => string
 
-  // A closed video is a black box. The last screenshot shows how it ended.
-  const poster = shots.length === 0 ? '' : ` poster="${src(shots.at(-1) as string)}"`
-  const screen =
-    videos.length > 0
-      ? videos
-          .map(
-            ({ name, offsetMs }, index) =>
-              `<video controls muted playsinline preload="metadata" data-offset="${Math.round(offsetMs)}" src="${src(name)}"${index === 0 ? poster : ' hidden'}></video>`,
-          )
-          .join('') + STILL
-      : shots.length > 0
-        ? `<img src="${src(shots.at(-1) as string)}" alt="${escapeHtml(shotTitle(shots.at(-1) as string))}">`
-        : '<div class="none">No sim was started for this check.</div>'
+const addressOf =
+  (source: (file: string) => string): Address =>
+  (file) =>
+    escapeHtml(source(file))
 
-  const step = ({ at, what, detail }: (typeof result.steps)[number]): string => {
-    const text = `<time>${clockTime(at)}</time><span>${escapeHtml(what)}${detail === null ? '' : `<small>${escapeHtml(detail)}</small>`}</span>`
-    return videos.length > 0
-      ? `<li><button type="button" class="step" data-at="${Math.round(at)}">${text}</button></li>`
-      : `<li class="step">${text}</li>`
+/** The videos, or the last screenshot when there is none. */
+function screenOf(videos: ReportInput['videos'], shots: string[], src: Address, none: string): string {
+  const last = shots.at(-1)
+  if (videos.length > 0) {
+    // A closed video is a black box. The last screenshot shows how it ended.
+    const poster = last === undefined ? '' : ` poster="${src(last)}"`
+    const clips = videos.map(
+      ({ name, offsetMs }, index) =>
+        `<video controls muted playsinline preload="metadata" data-offset="${Math.round(offsetMs)}" src="${src(name)}"${index === 0 ? poster : ' hidden'}></video>`,
+    )
+    return clips.join('') + STILL
   }
-  const section = (heading: string, body: string): string => (body === '' ? '' : `<h2>${heading}</h2>${body}`)
+  return last === undefined
+    ? `<div class="none">${none}</div>`
+    : `<img src="${src(last)}" alt="${escapeHtml(shotTitle(last))}">`
+}
+
+/** A line of the timeline. With a video it is a button that shows its moment. `inner` is escaped already. */
+function line(at: number, inner: string, video: boolean, tone = ''): string {
+  const text = `<time>${clockTime(at)}</time><span>${inner}</span>`
+  return video
+    ? `<li><button type="button" class="step${tone}" data-at="${Math.round(at)}">${text}</button></li>`
+    : `<li class="step${tone}">${text}</li>`
+}
+
+const section = (heading: string, body: string): string => (body === '' ? '' : `<h2>${heading}</h2>${body}`)
+
+function checksSection(result: SimResult): string {
   const checks = [
     ...result.extras.map(({ name, passed, detail }) => ({ name, passed, detail })),
     ...(result.then === null
@@ -142,13 +155,55 @@ export function reportHtml(input: ReportInput, source: (file: string) => string)
           },
         ]),
   ]
+  const rows = checks.map(
+    ({ name, passed, detail }) =>
+      `<li class="extra"><b class="${passed ? 'good' : 'crit'}">${passed ? 'Passed' : 'Failed'}</b><span>${escapeHtml(name)}${detail === null ? '' : `<small class="muted"> ${escapeHtml(detail)}</small>`}</span></li>`,
+  )
+  return section('Extra checks', rows.length === 0 ? '' : `<ul>${rows.join('')}</ul>`)
+}
+
+const crashSection = (crash: string | null): string =>
+  section('Crash', crash === null ? '' : `<pre>${escapeHtml(crash)}</pre>`)
+
+function shotsSection(shots: string[], src: Address): string {
+  const figures = shots.map(
+    (file) =>
+      `<figure><button type="button" aria-label="Show ${escapeHtml(shotTitle(file))}"><img src="${src(file)}" alt=""></button><figcaption>${escapeHtml(shotTitle(file))}</figcaption></figure>`,
+  )
+  return section('Screenshots', figures.length === 0 ? '' : `<div class="shots">${figures.join('')}</div>`)
+}
+
+const detailsSection = (rows: [string, string][]): string =>
+  section(
+    'Details',
+    `<dl>${rows.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>`,
+  )
+
+const logSection = (log: string[]): string =>
+  log.length === 0 ? '' : `<details><summary>App log</summary><pre>${escapeHtml(log.join('\n'))}</pre></details>`
+
+/** The verdict of a check's result, and what it does not cover. */
+function verdict(result: SimResult): string {
+  const limits = limitsOf(result)
   const attempts =
     result.attempts.length < 2
       ? ''
       : `<p>It ${ranMore(result.attempts.length)}: ${result.attempts
           .map((attempt) => escapeHtml([HEADLINES[attempt.result], attempt.reason].filter(Boolean).join(', ')))
           .join('; then ')}.</p>`
+  return `<div class="verdict ${TONES[result.result] as string}"><h1>${escapeHtml(HEADLINES[result.result])}</h1><p>${escapeHtml(result.explanation)}</p>${attempts}</div>
+${limits === null ? '' : `<p class="muted">${escapeHtml(limits)}</p>`}`
+}
 
+interface Page {
+  title: string
+  appId: string
+  screen: string
+  top: string
+  rest: string[]
+}
+
+function pageOf({ title, appId, screen, top, rest }: Page): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -159,49 +214,115 @@ export function reportHtml(input: ReportInput, source: (file: string) => string)
 <style>${STYLE}</style>
 </head>
 <body>
-<header>${LOGO}<span>${escapeHtml(result.appId)}</span></header>
+<header>${LOGO}<span>${escapeHtml(appId)}</span></header>
 <main>
 <div class="screen">${screen}</div>
 <div class="top">
-<div class="verdict ${tone}"><h1>${escapeHtml(HEADLINES[result.result])}</h1><p>${escapeHtml(result.explanation)}</p>${attempts}</div>
-${limits === null ? '' : `<p class="muted">${escapeHtml(limits)}</p>`}
+${top}
 </div>
 <div class="rest">
-${section('Timeline', result.steps.length === 0 ? '' : `<ol>${result.steps.map(step).join('')}</ol>`)}
-${section(
-  'Extra checks',
-  checks.length === 0
-    ? ''
-    : `<ul>${checks
-        .map(
-          ({ name, passed, detail }) =>
-            `<li class="extra"><b class="${passed ? 'good' : 'crit'}">${passed ? 'Passed' : 'Failed'}</b><span>${escapeHtml(name)}${detail === null ? '' : `<small class="muted"> ${escapeHtml(detail)}</small>`}</span></li>`,
-        )
-        .join('')}</ul>`,
-)}
-${section('Crash', crash === null ? '' : `<pre>${escapeHtml(crash)}</pre>`)}
-${section(
-  'Screenshots',
-  shots.length === 0
-    ? ''
-    : `<div class="shots">${shots
-        .map(
-          (file) =>
-            `<figure><button type="button" aria-label="Show ${escapeHtml(shotTitle(file))}"><img src="${src(file)}" alt=""></button><figcaption>${escapeHtml(shotTitle(file))}</figcaption></figure>`,
-        )
-        .join('')}</div>`,
-)}
-${section(
-  'Details',
-  `<dl>${facts(result)
-    .map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`)
-    .join('')}</dl>`,
-)}
-${log.length === 0 ? '' : `<details><summary>App log</summary><pre>${escapeHtml(log.join('\n'))}</pre></details>`}
+${rest.join('\n')}
 </div>
 </main>
 <script>${SCRIPT}</script>
 </body>
 </html>
 `
+}
+
+/** `source` gives the address of a file of the evidence: a `data:` one, or its name when it is too large to hold. */
+export function reportHtml(input: ReportInput, source: (file: string) => string): string {
+  const { result, videos, crash, log } = input
+  const shots = shotsOf(result)
+  const src = addressOf(source)
+  const steps = result.steps.map(({ at, what, detail }) =>
+    line(at, `${escapeHtml(what)}${detail === null ? '' : `<small>${escapeHtml(detail)}</small>`}`, videos.length > 0),
+  )
+  return pageOf({
+    title: `${HEADLINES[result.result]}: ${result.appId} ${result.build.versionName}`,
+    appId: result.appId,
+    screen: screenOf(videos, shots, src, 'No sim was started for this check.'),
+    top: verdict(result),
+    rest: [
+      section('Timeline', steps.length === 0 ? '' : `<ol>${steps.join('')}</ol>`),
+      checksSection(result),
+      crashSection(crash),
+      shotsSection(shots, src),
+      detailsSection(facts(result)),
+      logSection(log),
+    ],
+  })
+}
+
+const ENDINGS: Record<EndedBy, string> = {
+  finished: 'The check finished',
+  stopped: 'Stopped',
+  idle: 'Ended because nobody used it',
+  too_long: 'Ended at its limit',
+  revoked: 'Ended because its token was revoked',
+  failed: 'Failed',
+  replaced: 'Ended to make room for a newer session',
+  not_started: 'The sim did not start',
+  slot_died: 'The sim stopped answering',
+  gate_restarted: 'Ended because the host restarted',
+}
+
+/** Who did what a mark says. The other kinds are nobody's. */
+const WHO: Partial<Record<Mark['kind'], string>> = { agent: 'Agent', person: 'Person' }
+const MARK_TONES = { good: ' good', bad: ' crit' }
+
+/** The same page for a whole session of a sim host. `shots` are the check's, as `shots/<name>.png`. */
+export function sessionReportHtml(
+  input: SessionReportInput,
+  shots: string[],
+  source: (file: string) => string,
+): string {
+  const { session, marks, crash, log } = input
+  const endedAt = new Date(input.endedAt).toISOString()
+  // On the clock of the marks. A check's own offsets count from the check.
+  const videos = input.videos
+    .map(({ name, startedAt, seconds }) => ({ name, offsetMs: startedAt - input.claimedAt, seconds }))
+    .sort((a, b) => a.offsetMs - b.offsetMs)
+  const { result, app } = session
+  const src = addressOf(source)
+  const failure = session.endedBy === 'failed' ? session.message : null
+  const headline =
+    result !== null ? HEADLINES[result.result] : failure === null ? 'No check in this session' : 'The session failed'
+  const top =
+    result !== null
+      ? verdict(result)
+      : `<div class="verdict ${failure === null ? 'plain' : 'crit'}"><h1>${headline}</h1>${failure === null ? '' : `<p>${escapeHtml(failure)}</p>`}</div>`
+  const ended = `${session.endedBy === null ? 'Ended' : ENDINGS[session.endedBy]}, ${endedAt.slice(0, 16).replace('T', ' ')} UTC`
+  const tape = marks.map(({ at, kind, text, tone }) => {
+    const who = WHO[kind]
+    const inner = `${who === undefined ? '' : `<b class="who">${who}</b>`}${escapeHtml(text)}`
+    return line(at, inner, videos.length > 0, tone === null ? '' : MARK_TONES[tone])
+  })
+  const update = session.update?.commit
+  const rows: [string, string][] = [
+    ['Session', `${session.host}/${session.id}`],
+    ['Started by', session.startedBy],
+    // A check's facts name the build and the update already.
+    ...(result === null
+      ? ([
+          ['App', `${app.name} ${app.versionName}, ${app.framework}`],
+          ...(update === undefined || update === null ? [] : [['Update', update.slice(0, 12)]]),
+          ...(session.android === null ? [] : [['Ran on', `Android ${session.android}`]]),
+        ] as [string, string][])
+      : facts(result)),
+  ]
+  return pageOf({
+    title: `${headline}: ${app.applicationId} ${app.versionName}`,
+    appId: app.applicationId,
+    screen: screenOf(videos, shots, src, 'No video of this session.'),
+    top: `${top}\n<p class="muted">${escapeHtml(ended)}</p>`,
+    rest: [
+      section('Timeline', tape.length === 0 ? '' : `<ol class="tape">${tape.join('')}</ol>`),
+      result === null ? '' : checksSection(result),
+      crashSection(crash),
+      shotsSection(shots, src),
+      detailsSection(rows),
+      logSection(log),
+    ],
+  })
 }

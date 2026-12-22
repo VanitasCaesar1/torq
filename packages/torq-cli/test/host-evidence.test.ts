@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { rangeOf } from '../src/sim/host/gate/evidence'
+import { openEvidence, rangeOf, writeVideos } from '../src/sim/host/gate/evidence'
 import type { ErrorBody, EvidenceFile, LiveMessage, Mark, Session } from '../src/sim/host/protocol'
 import {
   fakeSlot,
@@ -53,6 +54,7 @@ async function checked(options: Parameters<typeof testGate>[0] = {}) {
   session.slot.shot('baseline')
   session.slot.send({ t: 'log', lines: ['the first line', 'the second line'] })
   session.slot.send({ t: 'result', result: sampleResult(), crash: 'a crash' })
+  session.slot.send({ t: 'opened' })
   await session.gate.reaches(session.person, session.id, 'open')
   return session
 }
@@ -131,6 +133,7 @@ describe('the files of a session', () => {
       result: sampleResult({ files: ['../../gate.db', '/etc/passwd'], explanation: `got ${slot.secret}` }),
       crash: `crash with ${slot.secret}`,
     })
+    slot.send({ t: 'opened' })
     const session = await gate.reaches(person, id, 'open')
     expect(session.result?.files).toEqual(['app.log', 'result.json', 'report.html', 'summary.md', 'crash.txt'])
     expect(session.result?.explanation).toBe('got ***')
@@ -148,6 +151,7 @@ describe('the files of a session', () => {
     for (let message = 0; message < 60; message++) slot.send({ t: 'log', lines })
     for (let junk = 0; junk < 50; junk++) slot.sendRaw('{"t":"nothing"}')
     slot.send({ t: 'result', result: sampleResult({ result: 'rolled_back', exitCode: 2 }), crash: null })
+    slot.send({ t: 'opened' })
     await gate.reaches(person, id, 'open')
     const folder = join(gate.dataDir, 'evidence', id)
     expect(statSync(join(folder, 'app.log')).size).toBeLessThanOrEqual(20 * 1024 * 1024)
@@ -172,6 +176,87 @@ describe('the files of a session', () => {
   })
 })
 
+describe('videos and reports', () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  /** A session with two finished videos, one that is being written and both reports. */
+  function recorded() {
+    const dir = mkdtempSync(join(tmpdir(), 'torq-evidence-'))
+    dirs.push(dir)
+    const evidence = openEvidence(dir)
+    evidence.create('abcd')
+    const folder = evidence.folder('abcd')
+    const names = ['check/video.mp4', 'check/video-2.mp4', 'session/video-1.mp4']
+    for (const name of [...names, 'check/report.html', 'session/report.html', 'app.log', 'videos.json.new'])
+      writeFileSync(join(folder, name), 'content')
+    writeVideos(folder, [
+      { name: 'check/video.mp4', startedAt: 1, offsetMs: 400.4, seconds: 60 },
+      { name: 'check/video-2.mp4', startedAt: 2 },
+      { name: 'session/video-1.mp4', startedAt: 3, offsetMs: 90_000, seconds: 5 },
+    ])
+    return evidence
+  }
+
+  const status = (answer: () => Response): number => {
+    try {
+      return answer().status
+    } catch (error) {
+      return (error as { status: number }).status
+    }
+  }
+
+  test('a finished video is listed with its moment and length, and served as a video, in parts too', async () => {
+    const evidence = recorded()
+    expect(evidence.list('abcd')).toEqual([
+      { name: 'app.log', size: 7 },
+      { name: 'check/report.html', size: 7 },
+      { name: 'session/report.html', size: 7 },
+      { name: 'check/video.mp4', size: 7, offsetMs: 400, seconds: 60 },
+      { name: 'session/video-1.mp4', size: 7, offsetMs: 90_000, seconds: 5 },
+    ])
+    const part = evidence.serve('abcd', 'session/video-1.mp4', 'bytes=0-2')
+    expect([part.status, part.headers.get('content-type'), await part.text()]).toEqual([206, 'video/mp4', 'con'])
+    expect(part.headers.get('content-security-policy')).toBe('sandbox')
+    expect(part.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(part.headers.get('cache-control')).toBe('no-store')
+    for (const name of [
+      'check/video-2.mp4',
+      'check/video-1.mp4',
+      'session/video-1000.mp4',
+      'session/video.mp4',
+      'videos.json',
+      'videos.json.new',
+      'session/../check/video.mp4',
+    ])
+      expect([name, status(() => evidence.serve('abcd', name, null))]).toEqual([name, 404])
+  })
+
+  test('the report’s address serves the reports and videos only, where their script may run', async () => {
+    const evidence = recorded()
+    for (const name of ['session/report.html', 'check/report.html', 'check/video.mp4']) {
+      const answer = evidence.page('abcd', name, null)
+      expect(answer.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
+      expect(answer.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
+      expect(answer.headers.get('cache-control')).toBe('no-store')
+    }
+    expect(evidence.page('abcd', 'check/video.mp4', 'bytes=1-').status).toBe(206)
+    for (const name of ['app.log', 'session.json', 'check/video-2.mp4', 'videos.json', '../abcd/app.log'])
+      expect([name, status(() => evidence.page('abcd', name, null))]).toEqual([name, 404])
+  })
+
+  test('a picture that is no file goes out as evidence does', async () => {
+    const answer = recorded().picture(PNG)
+    expect(answer.headers.get('content-type')).toBe('image/png')
+    expect(answer.headers.get('content-security-policy')).toBe('sandbox')
+    expect(answer.headers.get('cache-control')).toBe('no-store')
+    expect(new Uint8Array(await answer.arrayBuffer())).toEqual(PNG)
+  })
+})
+
 describe('the live connection', () => {
   test('sends the session, the marks and the log, and a late viewer gets them in hello', async () => {
     const { gate, person, slot, id } = await running()
@@ -181,6 +266,7 @@ describe('the live connection', () => {
     slot.shot('baseline')
     slot.send({ t: 'log', lines: ['a line'] })
     slot.send({ t: 'result', result: sampleResult(), crash: null })
+    slot.send({ t: 'opened' })
     await gate.reaches(person, id, 'open')
     await until(() => early.messages.some((message) => message.t === 'session' && message.session.state === 'open'))
     expect(marks(early.messages).map(({ n, kind, text, tone }) => [n, kind, text, tone])).toEqual([

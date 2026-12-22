@@ -52,3 +52,19 @@ jobs:
           path: |
             ${{ runner.temp }}/sim-host-proof/logs
             ${{ runner.temp }}/sim-host-proof/results
+  report:
+    # The session's report in the two browser engines a Mac's test tools don't have here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium firefox
+        working-directory: packages/torq-dashboard
+      - run: bun test/zz-report-browser.ts chromium firefox
+        working-directory: packages/torq-cli

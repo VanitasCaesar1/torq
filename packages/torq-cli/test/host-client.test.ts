@@ -40,6 +40,8 @@ interface Gate {
   /** Close the live connection after the first mark, once. */
   drop: boolean
   files: Map<string, string | Uint8Array>
+  /** What the host's list says about a video, which may be anything. */
+  moments: Map<string, object>
   /** How many of the next requests for a `METHOD path` get a 502. */
   fail: Map<string, number>
   /** The next order is taken and its answer is lost. */
@@ -119,6 +121,7 @@ function fakeGate(): Gate {
       drop: false,
       lose: false,
       fail: new Map(),
+      moments: new Map(),
       sockets: 0,
       stored: new Map(),
       sessions: new Map(),
@@ -200,7 +203,10 @@ function fakeGate(): Gate {
       if (found === undefined) return refuse(404, 'not_found', 'There is nothing here')
       if (rest === '/live')
         return serving.upgrade(request, { data: { id } }) ? undefined : new Response('', { status: 400 })
-      if (rest === '/files') return Response.json([...gate.files].map(([name, body]) => ({ name, size: body.length })))
+      if (rest === '/files')
+        return Response.json(
+          [...gate.files].map(([name, body]) => ({ name, size: body.length, ...gate.moments.get(name) })),
+        )
       if (rest?.startsWith('/files/')) return new Response(gate.files.get(rest.slice(7)) ?? 'missing')
       if (request.method === 'DELETE') {
         Object.assign(found, { state: 'ended', endedBy: 'stopped' })
@@ -342,6 +348,37 @@ describe('torq sim check --host', () => {
     expect(ran.code).toBe(1)
     expect(ran.err).toContain('another update than the one it was sent')
     expect(JSON.parse(evidence(p.root, 'result.json'))).toMatchObject({ error: {} })
+  })
+
+  test('downloads the check’s videos, and takes their moments from the list only when they are sound', async () => {
+    const gate = fakeGate()
+    const videos: [string, object][] = [
+      ['check/video.mp4', { offsetMs: 400, seconds: 60 }],
+      ['check/video-2.mp4', { offsetMs: '0" autoplay="', seconds: 1e99 }],
+      ['session/video-1.mp4', { offsetMs: 90_000, seconds: 5 }],
+    ]
+    for (const [name, moment] of videos) {
+      gate.files.set(name, 'MP4')
+      gate.moments.set(name, moment)
+    }
+    const p = await project(gate)
+    const ran = await check(p, ['--json'])
+    expect(ran.code).toBe(0)
+    const result = JSON.parse(ran.out) as SimResult
+    expect(result.files).toContain('video.mp4')
+    expect(result.files).toContain('video-2.mp4')
+    expect(existsSync(join(p.root, 'evidence/video-2.mp4'))).toBe(true)
+    expect(existsSync(join(p.root, 'evidence/session'))).toBe(false)
+    const report = evidence(p.root, 'report.html')
+    expect(report).toContain(`data-offset="400" src="data:video/mp4;base64,${btoa('MP4')}"`)
+    expect(report.match(/<video /g)).toHaveLength(1)
+    expect(report).not.toContain('autoplay="')
+
+    const all = await torq(p.root, ['sim', 'files', 's001'])
+    expect(all.code).toBe(0)
+    const dir = join(p.root, '.torq/sim/runs/vps-s001')
+    expect(existsSync(join(dir, 'session/video-1.mp4'))).toBe(true)
+    expect(readFileSync(join(dir, 'check/report.html'), 'utf8')).toContain('data-offset="400"')
   })
 
   test('tries a download again when the host is away for a moment', async () => {

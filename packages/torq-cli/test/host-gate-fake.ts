@@ -6,13 +6,19 @@ import { join } from 'node:path'
 import type { ServerWebSocket } from 'bun'
 import { runToken, startGate, type Gate, type GateOptions } from '../src/sim/host/gate/main'
 import {
+  encodePicture,
+  encodeSettings,
   encodeShot,
   PROTOCOL,
+  type GateMessage,
+  type Link,
   type LiveMessage,
+  type Picture,
   type Session,
   type SlotMessage,
   type Started,
   type StartOrder,
+  type StreamSettings,
 } from '../src/sim/host/protocol'
 import type { SimResult } from '../src/sim/types'
 
@@ -44,10 +50,18 @@ export interface FakeSlot {
   order: () => StartOrder | null
   /** `end` messages, of all starts. */
   ends: () => number
+  /** What else the gate sent, of all starts. */
+  got: Exclude<GateMessage, { t: 'end' }>[]
+  /** Whether it answers `stop-agent` at once. */
+  obeys: boolean
+  /** The answer to `GET /picture`, and how often it was asked. */
+  screen: { png: Uint8Array<ArrayBuffer>; asked: number }
   connected: () => boolean
   send: (message: SlotMessage | Record<string, unknown>) => void
   sendRaw: (data: string | Uint8Array<ArrayBuffer>) => void
   shot: (name: string, png?: Uint8Array) => void
+  settings: (settings: StreamSettings) => void
+  picture: (picture: Picture) => void
   /** Says `hello` again with this state. */
   say: (state: 'no_sdk' | 'booting' | 'ready') => void
   /** As Docker does it: the connection closes, and the next one is a new start. */
@@ -82,6 +96,8 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
     }
     socket?.send(JSON.stringify(message))
   }
+  const got: FakeSlot['got'] = []
+  const screen: FakeSlot['screen'] = { png: PNG, asked: 0 }
   const refuse: FakeSlot['refuse'] = { files: false, start: false, redirect: null }
   const server = Bun.serve<undefined>({
     hostname: '127.0.0.1',
@@ -107,6 +123,10 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
         order = (await request.json()) as StartOrder
         return new Response(null, { status: 204 })
       }
+      if (request.method === 'GET' && path === '/picture') {
+        screen.asked++
+        return new Response(screen.png)
+      }
       return new Response(null, { status: 404 })
     },
     websocket: {
@@ -117,16 +137,23 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
         hello()
       },
       message(_, data) {
-        if ((JSON.parse(String(data)) as { t: string }).t === 'end') ends++
+        const message = JSON.parse(String(data)) as GateMessage
+        if (message.t === 'end') return void ends++
+        got.push(message)
+        if (message.t === 'stop-agent' && self.obeys)
+          self.send({ t: 'stopped', turn: message.turn, daemonEnded: false })
       },
       close(closed) {
         if (socket === closed) socket = null
       },
     },
   })
-  return {
+  const self: FakeSlot = {
     name,
     secret,
+    got,
+    obeys: true,
+    screen,
     url: `http://127.0.0.1:${server.port}`,
     boot,
     files,
@@ -137,6 +164,8 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
     send: (message) => void socket?.send(JSON.stringify(message)),
     sendRaw: (data) => void socket?.send(data),
     shot: (shot, png = PNG) => void socket?.send(encodeShot(shot, png)),
+    settings: (settings) => void socket?.send(encodeSettings(settings)),
+    picture: (picture) => void socket?.send(encodePicture(picture)),
     say(next) {
       state = next
       hello()
@@ -159,6 +188,7 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
     },
     stop: () => server.stop(true),
   }
+  return self
 }
 
 export interface SampleFiles {
@@ -272,6 +302,10 @@ export interface TestGate {
   /** Waits until the session is in this state. */
   reaches: (token: string, id: string, state: Session['state']) => Promise<Session>
   live: (token: string, id: string) => LiveSocket
+  /** A browser's connection: a cookie, and the `Origin` that a browser sends. `query` is `?v=1` and such. */
+  page: (cookie: string | null, id: string, query?: string) => LiveSocket
+  /** Goes through a link as the page does it, and returns the cookie. */
+  enter: (token: string, id: string, kind: 'w' | 'p') => Promise<string>
   /** Stops the gate and starts another on the same data. */
   restart: () => Promise<void>
   stop: () => Promise<void>
@@ -279,6 +313,8 @@ export interface TestGate {
 
 export interface LiveSocket {
   messages: LiveMessage[]
+  /** The binary ones. */
+  pictures: Uint8Array[]
   closed: () => number | null
   send: (text: string) => void
   close: () => void
@@ -313,6 +349,26 @@ export async function testGate(options: { slots?: FakeSlot[]; gate?: Partial<Gat
   }
   let gate: Gate = await startGate(settings)
   const sockets: WebSocket[] = []
+  const connect = (id: string, query: string, headers: Record<string, string>): LiveSocket => {
+    const socket = new WebSocket(`${test.url.replace('http', 'ws')}/v1/sessions/${id}/live${query}`, { headers })
+    socket.binaryType = 'arraybuffer'
+    sockets.push(socket)
+    const messages: LiveMessage[] = []
+    const pictures: Uint8Array[] = []
+    let closed: number | null = null
+    socket.onmessage = ({ data }) => {
+      if (data instanceof ArrayBuffer) pictures.push(new Uint8Array(data))
+      else messages.push(JSON.parse(String(data)) as LiveMessage)
+    }
+    socket.onclose = (event) => void (closed = event.code)
+    return {
+      messages,
+      pictures,
+      closed: () => closed,
+      send: (text) => socket.send(text),
+      close: () => socket.close(),
+    }
+  }
 
   const test: TestGate = {
     url: `http://127.0.0.1:${gate.port}`,
@@ -355,21 +411,19 @@ export async function testGate(options: { slots?: FakeSlot[]; gate?: Partial<Gat
         const session = await test.session(token, id)
         return session.state === state ? session : null
       }, `the session to be ${state}`),
-    live(token, id) {
-      const socket = new WebSocket(`${test.url.replace('http', 'ws')}/v1/sessions/${id}/live`, {
-        headers: { authorization: `Bearer ${token}` },
+    live: (token, id) => connect(id, '', { authorization: `Bearer ${token}` }),
+    page: (cookie, id, query = '') => connect(id, query, { origin: test.url, ...(cookie === null ? {} : { cookie }) }),
+    async enter(token, id, kind) {
+      const made = await test.call(`/v1/sessions/${id}/links`, token, {
+        method: 'POST',
+        body: JSON.stringify({ kind }),
       })
-      sockets.push(socket)
-      const messages: LiveMessage[] = []
-      let closed: number | null = null
-      socket.onmessage = (event) => void messages.push(JSON.parse(String(event.data)) as LiveMessage)
-      socket.onclose = (event) => void (closed = event.code)
-      return {
-        messages,
-        closed: () => closed,
-        send: (text) => socket.send(text),
-        close: () => socket.close(),
-      }
+      const { url } = (await made.json()) as Link
+      const body = JSON.stringify({ session: id, secret: new URL(url).hash.slice(1) })
+      const answer = await test.call('/v1/enter', null, { method: 'POST', body, headers: { origin: test.url } })
+      const cookie = answer.headers.get('set-cookie')?.split(';')[0]
+      if (cookie === undefined) throw new Error(`the link was refused: ${answer.status} ${await answer.text()}`)
+      return cookie
     },
     async restart() {
       await gate.stop()

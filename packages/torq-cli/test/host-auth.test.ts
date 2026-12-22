@@ -216,7 +216,7 @@ describe('torq-sim token', () => {
     await gate.command(['--kind', 'agent', '--name', 'short', '--expires', '2'])
     const db = new Database(join(gate.dataDir, 'gate.db'), { readonly: true })
     expect(db.query('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' })
-    expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+    expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: 2 })
     db.close()
     for (const name of readdirSync(gate.dataDir)) {
       const file = join(gate.dataDir, name)

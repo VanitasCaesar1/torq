@@ -1,4 +1,5 @@
 // What a report shows, beside the result itself (docs/designs/simulators.md, "Evidence").
+import type { Mark, Session } from '../host/protocol'
 import type { SimResult } from '../types'
 
 export interface ReportVideo {
@@ -15,6 +16,19 @@ export interface ReportInput {
   /** Android's crash record, masked. */
   crash: string | null
   /** The last lines of the app's log, masked. */
+  log: string[]
+}
+
+/** What a sim host's report of a whole session shows. */
+export interface SessionReportInput {
+  session: Session
+  /** When it got its slot and when it ended, on the clock of `now`. Marks count from the claim. */
+  claimedAt: number
+  endedAt: number
+  marks: Mark[]
+  /** Every video under its name in the evidence (`check/video.mp4`), with `now()` at its first picture. */
+  videos: { name: string; startedAt: number; seconds: number }[]
+  crash: string | null
   log: string[]
 }
 

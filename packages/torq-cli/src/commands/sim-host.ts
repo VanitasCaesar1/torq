@@ -315,7 +315,7 @@ export async function simFiles(ctx: Context, parsed: ParsedCommand, deps: HostDe
     if (result !== null && written.length > 0) {
       const check = join(out, 'check')
       await mkdir(check, { recursive: true })
-      const evidence = await hostEvidence(result, check, out)
+      const evidence = await hostEvidence(result, check, out, written)
       await writeReports(check, { result, ...evidence }, {})
       ctx.out(`  ${relative(ctx.cwd, check) || '.'}/report.html`)
     }

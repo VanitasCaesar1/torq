@@ -68,6 +68,20 @@ describe('Mp4Writer', () => {
     expect(writer.files[1]!.seconds).toBeGreaterThan(1)
   })
 
+  test('takes its names from its caller, and begins a new file at a picture that stands alone once one is full', async () => {
+    const writer = new Mp4Writer(folder, () => 0, { name: (index) => `part-${index}.mp4`, maxFileBytes: 1 })
+    const [size, config, key, ...others] = new StreamReader().feed(stream)
+    const pictures = [key!, ...others.slice(0, 11), key!, ...others.slice(12, 23)]
+    let at = 0
+    for (const item of [size!, config!, ...pictures])
+      await writer.write(item.kind === 'packet' && !item.config ? { ...item, ptsUs: (at += 200_000) } : item, 0)
+    await writer.closeFile()
+    expect(writer.files.map((file) => file.name)).toEqual(['part-0.mp4', 'part-1.mp4'])
+    expect(await read('part-0.mp4')).toMatchObject({ packets: 12 })
+    expect(await read('part-1.mp4')).toMatchObject({ packets: 12 })
+    expect(writer.bytes).toBeGreaterThan(1000)
+  })
+
   test('a killed run keeps everything up to the last whole picture', async () => {
     const writer = new Mp4Writer(folder, () => 0)
     const [size, config, key, ...others] = new StreamReader().feed(stream)

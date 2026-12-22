@@ -12,7 +12,8 @@ export interface Tape {
 const TEXT_LENGTH = 300
 
 export function openTape(file: string): Tape {
-  const marks: Mark[] = []
+  // Those of a session that a stopped gate left.
+  const marks = readTape(file)
   return {
     marks,
     add(at, kind, text, tone = null) {

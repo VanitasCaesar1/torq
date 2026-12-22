@@ -242,8 +242,9 @@ export class HostClient {
   }
 }
 
-/** A session that has its result, or will not get one. */
-const over = (session: Session): boolean => session.result !== null || session.state === 'ended'
+/** A session that has its result and, when it was asked to stay, stays open. Or one that has ended. */
+const over = (session: Session): boolean =>
+  session.state === 'ended' || (session.state === 'open' && session.result !== null)
 
 export interface AwayOptions {
   sleep: (ms: number) => Promise<void>
@@ -362,7 +363,10 @@ export function evidenceFileName(name: string): string | null {
   return SESSION_FILE.test(name) || takes(local) ? name : null
 }
 
-/** Downloads the files that `place` gives a name for into `out`, and returns those names. */
+/**
+ * Downloads the files that `place` gives a name for into `out`. Returns them as the host listed them, under those
+ * names. `written` gets each as it arrives, for a caller that goes on after a download failed.
+ */
 export async function downloadEvidence(
   client: HostClient,
   id: string,
@@ -370,13 +374,13 @@ export async function downloadEvidence(
   place: (name: string) => string | null,
   log: (line: string) => void,
   attempt: <T>(run: () => Promise<T>) => Promise<T> = (run) => run(),
-): Promise<string[]> {
-  const written: string[] = []
+  written: EvidenceFile[] = [],
+): Promise<EvidenceFile[]> {
   for (const file of await attempt(() => client.files(id))) {
     const local = place(file.name)
     if (local === null) continue
     await attempt(() => client.download(id, file, join(out, local)))
-    written.push(local)
+    written.push({ ...file, name: local })
   }
   if (written.length === 0) log('The host has no evidence of this session')
   return written
@@ -396,19 +400,41 @@ export function sessionResult(session: Session): SimResult {
   }
 }
 
+/** A number a host says about a video. It is a stranger's. */
+const inRange = (value: unknown, max: number): value is number =>
+  typeof value === 'number' && value >= 0 && value <= max
+
+/** Ten hours, which no session reaches. */
+const LONGEST_MS = 36_000_000
+
 /**
- * What a report of a host's check shows beside its result, from the files here: the screenshots in `check`, and the
- * log and the crash record in `beside`. `result.files` is made anew, and names only what is on the disk.
+ * What a report of a host's check shows beside its result, from the files here: the screenshots and videos in `check`,
+ * and the log and the crash record in `beside`. `downloaded` is what was written this time. `result.files` is made
+ * anew, and names only what is on the disk.
  */
 export async function hostEvidence(
   result: SimResult,
   check: string,
   beside: string,
+  downloaded: EvidenceFile[],
 ): Promise<Omit<ReportInput, 'result'>> {
-  const shots = SHOT_NAMES.map((name) => `shots/${name}.png`)
-  result.files = [...[...shots, 'app.log'].filter((file) => existsSync(join(check, file))), 'result.json']
+  const shots = SHOT_NAMES.map((name) => `shots/${name}.png`).filter((file) => existsSync(join(check, file)))
+  const clips = downloaded.flatMap((file) => {
+    const name = file.name.replace(/^check\//, '')
+    return /^video(-\d{1,3})?\.mp4$/.test(name) ? [{ ...file, name }] : []
+  })
+  const log = existsSync(join(check, 'app.log')) ? ['app.log'] : []
+  result.files = [...shots, ...clips.map((clip) => clip.name), ...log, 'result.json']
+  // A video whose moment is unknown would stand at a wrong one on the timeline.
+  const videos = clips.flatMap(({ name, offsetMs, seconds }) =>
+    inRange(offsetMs, LONGEST_MS) && inRange(seconds, LONGEST_MS / 1000) ? [{ name, offsetMs, seconds }] : [],
+  )
   const text = (name: string) => readFile(join(beside, name), 'utf8').catch(() => null)
-  const [crash, log] = await Promise.all([text('crash.txt'), text('app.log')])
-  // The last lines, as many as the gate's own report shows.
-  return { videos: [], crash: crash?.replace(/\n$/, '') ?? null, log: log?.trimEnd().split('\n').slice(-400) ?? [] }
+  const [crash, lines] = await Promise.all([text('crash.txt'), text('app.log')])
+  return {
+    videos: videos.sort((a, b) => a.offsetMs - b.offsetMs),
+    crash: crash?.replace(/\n$/, '') ?? null,
+    // The last lines, as many as the gate's own report shows.
+    log: lines?.trimEnd().split('\n').slice(-400) ?? [],
+  }
 }

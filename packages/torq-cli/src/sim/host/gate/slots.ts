@@ -2,15 +2,21 @@
 // open, what state the slot is in, and the files and the order it sends. The slot is a stranger: what it says goes
 // through the parsers of `protocol.ts`, and what they refuse is dropped.
 import {
+  BINARY,
+  decodePicture,
+  decodeSettings,
   decodeShot,
   LIMITS,
   parseSlotMessage,
   PROTOCOL,
+  isPng,
   ProtocolError,
   type GateMessage,
   type OffReason,
+  type Picture,
   type SlotMessage,
   type StartOrder,
+  type StreamSettings,
 } from '../protocol'
 
 export interface SlotSpec {
@@ -26,6 +32,8 @@ export interface SlotEvents {
   hello: (slot: Slot) => void
   message: (slot: Slot, message: Exclude<SlotMessage, Hello>) => void
   shot: (slot: Slot, name: string, png: Uint8Array) => void
+  settings: (slot: Slot, settings: StreamSettings) => void
+  picture: (slot: Slot, picture: Picture) => void
   closed: (slot: Slot) => void
 }
 
@@ -38,6 +46,9 @@ export interface Slot {
   lines: () => string[]
   /** What the slot is when no session has it. */
   condition: () => { state: 'booting' | 'ready' | 'off'; reason: OffReason | null }
+  send: (message: GateMessage) => void
+  /** The sim's screen as a PNG. Fails when the slot gives none. */
+  screen: () => Promise<Uint8Array<ArrayBuffer>>
   /** Tells the slot that its session is over. It exits. */
   end: () => void
   put: (sha256: string, file: string, signal: AbortSignal) => Promise<Response>
@@ -57,6 +68,7 @@ const LINGER_MS = 10_000
 const BINARY_BYTES = LIMITS.shotBytes + 257
 /** Refusals of one connection that are written to the gate's log. A slot can send any number. */
 const LOGGED = 5
+const SCREEN_MS = 10_000
 
 export function openSlot(
   spec: SlotSpec,
@@ -102,8 +114,11 @@ export function openSlot(
     }
     try {
       if (data instanceof ArrayBuffer) {
-        if (hello === null) return refuse('a screenshot before hello')
-        const shot = decodeShot(new Uint8Array(data))
+        if (hello === null) return refuse('a picture before hello')
+        const bytes = new Uint8Array(data)
+        if (bytes[0] === BINARY.settings) return events.settings(self, decodeSettings(bytes))
+        if (bytes[0] === BINARY.picture) return events.picture(self, decodePicture(bytes))
+        const shot = decodeShot(bytes)
         return events.shot(self, shot.name, shot.png)
       }
       const message = parseSlotMessage(data)
@@ -169,10 +184,29 @@ export function openSlot(
           : { state: 'booting', reason: null }
       return { state: hello.state === 'ready' && !used(hello.boot) ? 'ready' : 'booting', reason: null }
     },
+    send: (message) => void socket?.send(JSON.stringify(message)),
+    async screen() {
+      const answer = await fetch(`${spec.url}/picture`, {
+        headers: auth,
+        redirect: 'error',
+        signal: AbortSignal.timeout(SCREEN_MS),
+      })
+      const parts: Uint8Array[] = []
+      let length = 0
+      for await (const part of (answer.body ?? []) as AsyncIterable<Uint8Array>) {
+        length += part.byteLength
+        if (length > LIMITS.shotBytes) break
+        parts.push(part)
+      }
+      const png = Buffer.concat(parts)
+      if (!answer.ok || length > LIMITS.shotBytes || !isPng(png))
+        throw new Error('the sim gave no picture of its screen')
+      return new Uint8Array(png)
+    },
     end() {
       if (hello === null) return
       spared.add(hello.boot)
-      socket?.send(JSON.stringify({ t: 'end' } satisfies GateMessage))
+      self.send({ t: 'end' })
     },
     // A slot that was taken over could answer with an address the gate can reach and the slot can't.
     put: (sha256, file, signal) =>
