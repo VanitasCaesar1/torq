@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Tidewater · live sim</title>
+    <link rel="stylesheet" href="../../../packages/torq-dashboard/src/styles/tokens.css" />
+    <link rel="stylesheet" href="../../../packages/torq-dashboard/src/styles/fonts.css" />
+    <link rel="stylesheet" href="../../../packages/torq-dashboard/src/styles/logo.css" />
+    <link rel="stylesheet" href="live.css" />
+    <script>
+      const query = new URLSearchParams(location.search)
+      if (query.get('theme') === 'dark') document.documentElement.dataset.theme = 'dark'
+    </script>
+  </head>
+  <body>
+    <div id="page"></div>
+    <script src="art.js"></script>
+    <script src="live.js"></script>
+  </body>
+</html>
