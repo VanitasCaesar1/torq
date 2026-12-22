@@ -1026,6 +1026,8 @@ As in simulators.md, with these additions:
     0600, `.torq/sim/open-<random>.html`, which leads to the link, as Jupyter does. The file is not in `/tmp`, which a
     Firefox from Snap can not read, and is removed after 2 minutes, or by the next `open`. In WSL, on a Chromebook, under
     VS Code on another machine and on Windows the browser may not see that file, so the link itself is the argument.
+    The command waits for the opener, not for the browser: 3 seconds at most, as `xdg-open` runs a browser in its own
+    foreground where it knows no desktop. A Ctrl+C or a terminal that closes ends neither.
 *   Ctrl+C before a session is `open` ends it. After a `--keep` check has its result the command returns, and the
     session goes on.
 *   The CLI finds a session by `vps/7f3k`, or by `7f3k` when the checkout knows one host.
