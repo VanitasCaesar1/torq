@@ -6,7 +6,7 @@ const emulator = await startEmulator({ env: process.env, image: 'google_apis', l
 const adb = spawnAdb(emulator.adb, emulator.env)
 const sh = async (command: string, ms = 20_000): Promise<string> => {
   const { code, stdout, stderr } = await adb(['-s', emulator.serial, 'shell', command], ms)
-  return `${stdout}${code === 0 ? '' : ` [${code}] ${stderr}`}`.trim()
+  return `${new TextDecoder().decode(stdout)}${code === 0 ? '' : ` [${code}] ${stderr}`}`.trim()
 }
 const online = async (): Promise<boolean> =>
   (await sh(`(printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 2) | timeout 5 toybox nc -w 3 1.1.1.1 80 2>/dev/null | grep -c HTTP`)) .startsWith('1')
