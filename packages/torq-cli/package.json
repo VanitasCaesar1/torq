@@ -34,6 +34,7 @@
     "dist/pin-child.js",
     "dist/server",
     "dist/ExpoConfigLoader.js",
+    "dist/scrcpy-server-v5.1",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
@@ -53,6 +54,7 @@
     "@jridgewell/remapping": "2.3.5",
     "@jridgewell/trace-mapping": "0.3.31",
     "liquidjs": "10.31.0",
+    "mediabunny": "1.66.8",
     "torq-protocol": "workspace:*",
     "torq-rn-fingerprint": "workspace:*",
     "torq-server": "workspace:*"

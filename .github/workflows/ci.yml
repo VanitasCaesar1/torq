@@ -169,6 +169,7 @@ jobs:
               - '.github/workflows/ci.yml'
             sim:
               - 'packages/torq-cli/src/**'
+              - 'packages/torq-cli/vendor/**'
               - 'packages/torq-cli/build.ts'
               - 'packages/torq-cli/package.json'
               - 'packages/torq-rn-fingerprint/**'

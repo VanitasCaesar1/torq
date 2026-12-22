@@ -140,6 +140,9 @@ interface Own {
   started: { keep: boolean | undefined; stopped: number; kept?: true }[]
 }
 
+/** What `--then` ran, with whether the app was still on the sim. */
+const thens: { command: string; env: Record<string, string>; installed: boolean; saved: SimResult }[] = []
+
 async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): Promise<Ran> {
   const out: string[] = []
   const err: string[] = []
@@ -170,10 +173,10 @@ async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): P
         },
       }).deps,
       simCheck: {
-        adb: () => on.adb,
+        adb: () => on.program,
         emulator: {
           ready: own?.ready ?? (async () => undefined),
-          adb: () => on.adb,
+          adb: () => on.program,
           start: async ({ keep }) => {
             const one: Own['started'][number] = { keep, stopped: 0 }
             own?.started.push(one)
@@ -181,7 +184,7 @@ async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): P
             writeFileSync(logFile, 'what the emulator said')
             return {
               ...{ id: on.serial, serial: on.serial, image: 'google_apis' as const, dir: work, logFile },
-              ...{ adb: 'adb', env: {}, bootSeconds: 25 },
+              ...{ adb: 'adb', env: { ANDROID_HOME: 'torqs', ANDROID_AVD_HOME: 'theirs' }, bootSeconds: 25 },
               keep: async () => void (one.kept = true),
               stop: async () => void one.stopped++,
             }
@@ -190,6 +193,13 @@ async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): P
         files: () => ({ bunFile: 'unused', migrationsDir: join(SERVER, 'migrations'), assetsDir: SERVER }),
         startServer: startFromSource,
         clock: on.clock,
+        recorder: () => 'no such file',
+        then: async (command, options) => {
+          const saved = JSON.parse(readFileSync(options.env.TORQ_SIM_RESULT as string, 'utf8')) as SimResult
+          thens.push({ command, env: options.env, installed: on.installed !== null, saved })
+          if (command === 'stopped') throw new Error('stopped')
+          return command === 'false' ? 1 : 0
+        },
       },
     },
   )
@@ -201,7 +211,7 @@ async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): P
 function expectClean(on: FakeSim): void {
   expect(on.installed).toBeNull()
   expect(on.reversed.size).toBe(0)
-  expect(on.settings.stayAwake).toBe('0')
+  expect(on.settings.stay_on_while_plugged_in).toBe('0')
 }
 
 // ---- Results ------------------------------------------------------------------------------------------------------
@@ -269,7 +279,9 @@ describe('the result of an update', () => {
     const p = await project()
     // A place in the compiled code says nothing in a sentence, so it is a step.
     const threw = (await check(p, sim({ update: 'throws' }))).result
-    expect(threw.explanation).toBe('The update threw an error, and Torq went back to the code before it.')
+    expect(threw.explanation).toBe(
+      'The update threw an error, and Torq went back to the code before it. (Error: no price for the cart)',
+    )
     expect(threw.steps.map((step) => step.detail)).toContain('App.js:12:3')
     expect((await check(p, sim({ update: 'crashes' }))).result.explanation).toContain('(signal 6 (SIGABRT))')
     expect((await check(p, sim({ update: 'killed' }))).result.explanation).toContain("(Android's reason: LOW_MEMORY)")
@@ -278,7 +290,11 @@ describe('the result of an update', () => {
     expect(unknown.result.explanation).not.toContain('reason')
     const hung = await check(p, sim({ update: 'hangs' }))
     expect(hung.result.explanation).toContain('(the app hung)')
-    expect(hung.result.files).toEqual(['shots/baseline.png', 'shots/hung.png', 'shots/rolled-back.png', 'result.json'])
+    expect(hung.result.files.filter((file) => file.startsWith('shots/'))).toEqual([
+      'shots/baseline.png',
+      'shots/hung.png',
+      'shots/rolled-back.png',
+    ])
   })
 })
 
@@ -312,7 +328,7 @@ describe('the sim', () => {
   test('a phone that refuses the uninstall gets its settings back all the same', async () => {
     const on = sim({}, (made) => (made.uninstallFails = true))
     await check(await project(), on)
-    expect(on.settings.stayAwake).toBe('0')
+    expect(on.settings.stay_on_while_plugged_in).toBe('0')
   })
 
   test('two checks do not share a sim, and a killed one does not keep it', async () => {
@@ -325,7 +341,7 @@ describe('the sim', () => {
     const on = sim()
     const refused = await check(p, on)
     expect((refused.result as unknown as SimError).error.message).toContain(`(process ${process.ppid}) is using`)
-    expect(on.installs).toBe(0)
+    expect(on.changes).toEqual([])
     writeFileSync(lock, '999999999')
     expect((await check(p, on)).code).toBe(0)
     expect(existsSync(lock)).toBe(false)
@@ -355,7 +371,7 @@ describe('the sim', () => {
     expect(refused.code).toBe(1)
     expect((refused.result as unknown as SimError).error.message).toContain('Pass --replace-app')
     expect(on.installed).toBe(own)
-    expect(on.settings.stayAwake).toBe('0')
+    expect(on.settings.stay_on_while_plugged_in).toBe('0')
     expect((await check(p, on, ['--replace-app'])).code).toBe(0)
   })
 
@@ -374,10 +390,14 @@ describe('the sim', () => {
     // For every project on this machine, since the sim is not the project's.
     const dir = join(work, '.torq/sim/borrowed')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, `${PHONE}.json`), JSON.stringify({ v: 1, applicationId: PACKAGE, stayAwake: null }))
-    const on = sim({}, (made) => (made.settings.stayAwake = '15'))
+    writeFileSync(
+      join(dir, `${PHONE}.json`),
+      JSON.stringify({ v: 1, applicationId: PACKAGE, settings: { stayAwake: null, night: 'auto' } }),
+    )
+    const on = sim({}, (made) => (made.settings.stay_on_while_plugged_in = '15'))
     expect((await check(p, on)).code).toBe(0)
-    expect(on.settings.stayAwake).toBeNull()
+    expect(on.settings.stay_on_while_plugged_in).toBeUndefined()
+    expect(on.settings.night).toBe('auto')
     expect(readdirSync(dir)).toEqual([])
   })
 })
@@ -445,13 +465,120 @@ describe("Torq's own emulator", () => {
   })
 })
 
-describe('the command', () => {
-  test('--keep leaves the app on a phone, and puts its settings back', async () => {
+describe('--also and --then', () => {
+  const extra = (ran: Ran) => ran.result.extras.map(({ name, passed, detail }) => [name, passed, detail])
+
+  test('all of them pass, in one order, and every setting is as before', async () => {
     const on = sim()
-    expect((await check(await project(), on, ['--keep'])).err).toContain(`The app stays on ${PHONE}`)
-    expect(on.installed).not.toBeNull()
-    expect(on.reversed.size).toBe(0)
-    expect(on.settings.stayAwake).toBe('0')
+    const ran = await check(await project(), on, ['--also', 'offline,looks,safety-net'])
+    expect(extra(ran)).toEqual([
+      ['safety-net', true, null],
+      ['looks', true, null],
+      ['offline', true, null],
+    ])
+    expect(ran.code).toBe(0)
+    expect(ran.result.files).toEqual(
+      expect.arrayContaining(['shots/dark.png', 'shots/large-text.png', 'shots/landscape.png', 'shots/offline.png']),
+    )
+    expect(on.changes).toEqual([
+      'stay_on_while_plugged_in=15',
+      ...['night=yes', 'night=no'],
+      ...['font_scale=1.5', 'font_scale=null'],
+      ...['accelerometer_rotation=0', 'user_rotation=1', 'user_rotation=null', 'accelerometer_rotation=null'],
+      ...['airplane_mode_on=1', 'airplane_mode_on=0'],
+      'stay_on_while_plugged_in=0',
+    ])
+    expectClean(on)
+  })
+
+  test('a safety net that does not catch: the result stays healthy and the exit code is 5', async () => {
+    const ran = await check(await project(), sim({ next: 'ok' }), ['--also', 'safety-net'])
+    expect(extra(ran)).toEqual([['safety-net', false, 'the broken update ended as healthy, not rolled_back']])
+    expect(ran.result.result).toBe('healthy')
+    expect(ran.code).toBe(5)
+  })
+
+  test('an app that dies in dark mode is named, and the setting is put back', async () => {
+    const on = sim({}, (made) => (made.survives = (settings) => settings.night !== 'yes'))
+    const ran = await check(await project(), on, ['--also', 'looks,offline'])
+    expect(extra(ran)).toEqual([
+      ['looks', false, expect.stringMatching(/^dark mode: the app closed by itself/)],
+      ['offline', true, null],
+    ])
+    expect(ran.code).toBe(5)
+    expect(on.settings.night).toBe('no')
+  })
+
+  test('a sim that stops in an extra does not take the healthy result away', async () => {
+    const on = sim({}, (made) => {
+      made.survives = (settings) => {
+        if (settings.night === 'yes') made.diesAfter = 0
+        return true
+      }
+    })
+    const ran = await check(await project(), on, ['--also', 'looks,offline'])
+    expect(ran.result.result).toBe('healthy')
+    expect(ran.result.extras.map((one) => one.passed)).toEqual([false, false])
+    expect(ran.result.extras[1]!.detail).toBe('the sim stopped')
+  })
+
+  test('errors of the app as built do not fail the safety net', async () => {
+    const p = await project({ framework: 'nitro-ui' })
+    const ran = await check(p, sim({ embedded: 'js_error' }), ['--also', 'safety-net'])
+    expect(extra(ran)).toEqual([['safety-net', true, null]])
+  })
+
+  test('extras do not run after a bad update, and are refused on a phone or by a wrong name', async () => {
+    const bad = await check(await project(), sim({ update: 'throws' }), ['--also', 'looks', '--then', 'true'])
+    expect({ extras: bad.result.extras, then: bad.result.then }).toEqual({ extras: [], then: null })
+    const phone = sim({}, (made) => (made.emulator = false))
+    const refused = await check(await project(), phone, ['--also', 'safety-net,offline'])
+    expect((refused.result as unknown as SimError).error.message).toContain('--also offline')
+    expect(phone.changes).toEqual([])
+    const wrong = await check(await project(), sim(), ['--also', 'dark'])
+    expect((wrong.result as unknown as SimError).error.message).toContain('safety-net, looks, offline')
+  })
+
+  test('--then runs while the app is there, without Torq secrets, and its failure is exit code 5', async () => {
+    const p = await project()
+    thens.length = 0
+    const own: Own = { started: [], env: { TORQ_ADMIN_TOKEN: 'a-secret' } }
+    const ran = await check(p, sim(), ['--then', 'false'], own)
+    expect(ran.result.then).toEqual({ command: 'false', exitCode: 1 })
+    expect({ result: ran.result.result, code: ran.code }).toEqual({ result: 'healthy', code: 5 })
+    const { env, installed } = thens[0]!
+    expect(installed).toBe(true)
+    expect(env).toMatchObject({ ANDROID_SERIAL: PHONE, TORQ_SIM_RESULT: join(p.root, 'evidence/result.json') })
+    expect(Object.keys(env).filter((name) => name.startsWith('TORQ_'))).toEqual(['TORQ_SIM_RESULT'])
+    expect((await check(p, sim(), ['--then', 'true'])).code).toBe(0)
+  })
+
+  test('while --then runs, the result on disk does not say "go on"', async () => {
+    const p = await project()
+    thens.length = 0
+    await check(p, sim(), ['--then', 'stopped'])
+    expect(thens[0]!.saved).toMatchObject({ result: 'healthy', exitCode: 5, then: { exitCode: null } })
+    // Stopped there, that is what stays.
+    const left = JSON.parse(readFileSync(join(p.root, 'evidence/result.json'), 'utf8')) as SimResult
+    expect(left).toEqual(thens[0]!.saved)
+  })
+
+  test("--then keeps a person's own Android SDK", async () => {
+    thens.length = 0
+    const own: Own = { started: [], env: { ANDROID_HOME: '/opt/android' } }
+    await check(await project(), sim(), ['--then', 'true'], own)
+    expect(thens[0]!.env).toMatchObject({ ANDROID_HOME: '/opt/android', ANDROID_AVD_HOME: 'theirs' })
+  })
+})
+
+describe('the evidence', () => {
+  test('a token in an error reaches no file', async () => {
+    const p = await project()
+    const error = 'the server said 401 to Bearer abcdefgh12345678'
+    const ran = await check(p, sim({ update: 'throws', error }))
+    expect(ran.result.explanation).toContain('401 to Bearer ***')
+    for (const name of ['result.json', 'report.html', 'summary.md', 'app.log'])
+      expect(readFileSync(join(p.root, 'evidence', name), 'utf8')).not.toContain('abcdefgh12345678')
   })
 
   test("a folder with a person's own files of the same names is refused, and nothing in it is touched", async () => {
@@ -475,6 +602,46 @@ describe('the command', () => {
     expect((await check(p, sim())).code).toBe(0)
   })
 
+  test("the app's own lines are kept, masked, and other apps' lines are not", async () => {
+    const p = await project()
+    const ran = await check(p, sim({ update: 'crashes' }))
+    const read = (name: string) => readFileSync(join(p.root, 'evidence', name), 'utf8')
+    expect(read('app.log')).toContain('Running "Shop"')
+    for (const name of ['app.log', 'report.html', 'summary.md', 'crash.txt', 'result.json'])
+      expect(read(name)).not.toContain('torq_pat_0123')
+    expect(read('app.log')).not.toContain('another app')
+    expect(read('crash.txt')).toContain('SIGABRT')
+    expect(read('report.html')).toContain('SIGABRT')
+    expect(ran.result.files).toContain('crash.txt')
+  })
+
+  test('a recorder that does not start is a step, not a failure, and --no-video does not try it', async () => {
+    const p = await project()
+    const steps = async (argv: string[]) => (await check(p, sim(), argv)).result.steps.map((step) => step.what)
+    expect(await steps([])).toContain('No video')
+    expect(await steps(['--no-video'])).not.toContain('No video')
+  })
+
+  test("a folder used before shows nothing of the check before, and keeps the person's own files", async () => {
+    const p = await project()
+    const dir = join(p.root, 'evidence')
+    await check(p, sim({ update: 'crashes' }))
+    writeFileSync(join(dir, 'notes.txt'), 'mine')
+    await check(p, sim())
+    expect(existsSync(join(dir, 'crash.txt'))).toBe(false)
+    expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('mine')
+  })
+})
+
+describe('the command', () => {
+  test('--keep leaves the app on a phone, and puts its settings back', async () => {
+    const on = sim()
+    expect((await check(await project(), on, ['--keep'])).err).toContain(`The app stays on ${PHONE}`)
+    expect(on.installed).not.toBeNull()
+    expect(on.reversed.size).toBe(0)
+    expect(on.settings.stay_on_while_plugged_in).toBe('0')
+  })
+
   test('a build of other native code needs a store build, and the sim is left alone', async () => {
     const p = await project({ frameworkId: 'e'.repeat(64) })
     const on = sim()
@@ -490,7 +657,14 @@ describe('the command', () => {
     const dir = join(p.root, 'evidence')
     const written = readFileSync(join(dir, 'result.json'), 'utf8')
     expect(JSON.parse(written)).toEqual(ran.result)
-    expect(ran.result.files).toEqual(['shots/baseline.png', 'shots/after-update.png', 'result.json'])
+    expect(ran.result.files).toEqual([
+      'shots/baseline.png',
+      'shots/after-update.png',
+      'app.log',
+      'result.json',
+      'report.html',
+      'summary.md',
+    ])
     for (const file of ran.result.files) expect(existsSync(join(dir, file))).toBe(true)
     expect(ran.result).toMatchObject({
       v: 1,

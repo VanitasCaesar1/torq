@@ -9,7 +9,7 @@
  * is private and bundled into torq-cli's dist/bin.js, so nothing in a tarball depends on it.
  * `--release` also refuses a package.json or README.md that still has the OWNER placeholder in a URL.
  */
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -73,6 +73,7 @@ const MUST_HAVE: Record<string, string[]> = {
     'package/dist/split-child.js',
     'package/dist/pin-child.js',
     'package/dist/ExpoConfigLoader.js',
+    'package/dist/scrcpy-server-v5.1',
     'package/dist/server/worker.js',
     'package/dist/server/console.js',
     'package/dist/server/assets/index.html',
@@ -81,6 +82,11 @@ const MUST_HAVE: Record<string, string[]> = {
     'package/dist/server/migrations/0004_accounts.sql',
   ],
 }
+/**
+ * What `bunx torq-cli` may make a user download: 0.6.2 was 1.33 MB, and the screen recorder of `torq sim check` may add
+ * 2.5 MB (docs/designs/simulators.md, "Pull requests").
+ */
+const MAX_BYTES: Record<string, number> = { 'torq-cli': 3_830_000 }
 const MUST_NOT_HAVE = [
   'package/test/',
   'package/tests/',
@@ -164,7 +170,11 @@ try {
     const extra = listing.filter((path) => MUST_NOT_HAVE.some((bad) => path.startsWith(bad)))
     if (missing.length || extra.length)
       throw new Error(`${name}: tarball is missing ${JSON.stringify(missing)} or has unwanted ${JSON.stringify(extra)}`)
-    console.log(`packed ${tarball} (${listing.length} files)`)
+    const { size } = await stat(tarball)
+    const limit = MAX_BYTES[name]
+    if (limit !== undefined && size > limit)
+      throw new Error(`${name}: the tarball is ${size} bytes, more than its limit of ${limit}`)
+    console.log(`packed ${tarball} (${listing.length} files, ${(size / 1e6).toFixed(2)} MB)`)
   }
 } finally {
   await rm(scratch, { recursive: true, force: true })

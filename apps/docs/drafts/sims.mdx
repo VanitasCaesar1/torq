@@ -30,6 +30,7 @@ It builds the update as `torq publish` does, installs a [sim build](#the-sim-bui
 | `refused` | This build can't run the update, for example because it lacks native code the update needs. | 2 |
 | `inconclusive` | The check could not decide. The reason says why: a locked phone, a window over the app, a machine that is too slow, an update that fails in one run and not in the next. | 3 |
 | `broken_before_update` | The app as built does not work, so the update can't be judged. Torq tries twice before it says so. | 4 |
+| `healthy`, but something you asked for on top failed | An extra try or your `--then` command. | 5 |
 | `needs_store_build` | Only with `--build`: the native code of your checkout differs from that build. Users need a store build. | 10 |
 
 An error, such as a wrong option, exits 1. In a script, only 0 means go on.
@@ -43,10 +44,54 @@ A healthy result says that the update starts and passes its health window. It do
 | `--serial <id>` | An emulator that already runs, or a phone, as `adb devices` lists it. Without it, Torq starts an emulator of its own. |
 | `--build <dir>` | A sim build you made earlier. The best one is from the commit your users have, because its built-in code is older than the update, as on their phones. Without it, Torq uses the one for your native code or makes it. |
 | `--keep` | Leaves the emulator running with the app on it, so you can look around. `torq sim stop local` ends it. GitHub Actions refuses it. |
-| `--out <dir>` | Where the result and the screenshots go. The default is `.torq/sim/runs/<id>/`. A folder that an earlier check filled is emptied first; one with files of your own that have the same names is refused. |
+| `--out <dir>` | Where the [evidence](#what-you-get) goes. The default is `.torq/sim/runs/<id>/`. A folder that an earlier check filled is emptied first; one with files of your own that have the same names is refused. |
 | `--replace-app` | Goes on when the app is installed on that phone and is not a sim build. Its data there is deleted. |
 | `--no-assets` | As for `torq publish`, for NitroUI. |
+| `--also <names>` | [Extra tries](#extra-tries) after a healthy result. |
+| `--then <command>` | A [command of your own](#your-own-command) after a healthy result. |
+| `--no-video` | Takes no video. |
 | `--json` | Prints the result as JSON on standard output. |
+
+### What you get
+
+Every check fills one folder. Open `report.html` first: it is one file that works offline, so you can send it to someone.
+
+| File | What is in it |
+| --- | --- |
+| `report.html` | The result, the video, the screenshots, what happened when, and the app's last log lines. |
+| `summary.md` | The same in Markdown. In GitHub Actions it is also added to the job summary. |
+| `video.mp4` | The screen during the whole check. When the screen turns, a second file starts. |
+| `shots/` | Screenshots: the app as built, then with the update, or after Torq went back. |
+| `app.log`, `crash.txt` | The app's own log lines, and Android's crash record if there is one. |
+| `result.json` | What `--json` prints. |
+
+These stay on your machine. Torq masks tokens in the log, but a video can't be masked, so use a test account.
+
+### Extra tries
+
+`--also` tries more than the start, with commas between the names:
+
+```sh
+TORQ_EXPERIMENTAL_SIM=1 torq sim check --also safety-net,looks,offline
+```
+
+| Name | What it does |
+| --- | --- |
+| `safety-net` | Publishes the same update again, broken on purpose, on the local server. The app must go back to the good one by itself. |
+| `looks` | Opens the app in dark mode, with large text and in landscape, and takes a screenshot of each. |
+| `offline` | Opens the app without a network. |
+
+A failed one leaves the result `healthy` and makes the exit code 5. `looks` and `offline` change settings of the whole device, so they run on emulators only. Torq puts the settings back.
+
+### Your own command
+
+`--then` runs a command after a healthy result, while the app is still open. Use it for your own UI tests:
+
+```sh
+TORQ_EXPERIMENTAL_SIM=1 torq sim check --then "maestro test flows/"
+```
+
+The command gets `ANDROID_SERIAL` and `TORQ_SIM_RESULT`, the path of `result.json`, and none of your other `TORQ_` variables. When it fails, the check exits with 5. While it runs, `then.exitCode` in that file is `null` and `exitCode` is 5, so a check that is stopped half way lets nothing through.
 
 ### On a phone
 

@@ -49,6 +49,8 @@ const result = await runCheck(
     borrowed: true,
     keep: false,
     replaceApp: false,
+    also: [],
+    broken: null,
   },
   { files: input.files, startServer: realStartServer, clock, log: (line) => console.error(line) },
 )

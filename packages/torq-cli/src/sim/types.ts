@@ -52,7 +52,8 @@ export interface SimResult {
   }
   steps: { at: number; what: string; detail: string | null }[]
   extras: SimExtra[]
-  then: { command: string; exitCode: number } | null
+  /** `exitCode` is null while the command runs, so the result it reads is not yet one that says "go on". */
+  then: { command: string; exitCode: number | null } | null
   files: string[]
   session: { host: string; id: string; watchUrl: string | null } | null
   startedAt: string
