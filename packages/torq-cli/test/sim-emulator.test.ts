@@ -204,26 +204,6 @@ describe('startEmulator', () => {
     expect(lines).toEqual(['Starting the emulator emulator-5554', 'Android started in 2 s'])
   })
 
-  test.each(['works', 'fails'])(
-    'turns off the Bluetooth it has no hardware for, once Android is up: that %s',
-    async (how) => {
-      const on = machine()
-      const { adb } = on.deps
-      on.deps.adb = (file, env) => {
-        const run = adb(file, env)
-        return async (args, timeoutMs) => {
-          const answer = await run(args, timeoutMs)
-          if (how === 'fails' && args.includes('svc bluetooth disable')) throw new Error('no answer')
-          return answer
-        }
-      }
-
-      await start(on)
-
-      expect(on.adbCalls.at(-1)).toEqual(['-s', 'emulator-5554', 'shell', 'svc bluetooth disable'])
-    },
-  )
-
   test.each([
     ['darwin', 'arm64'],
     ['linux', 'arm64'],

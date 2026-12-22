@@ -576,7 +576,15 @@ session ends, because the app goes on asking it.
 The slot adds input, settings and the agent's daemon. The emulator is started by `start.sh`, not by `sim/emulator.ts`,
 because it must be another user's process. `torq-sim avd`, run as that user, writes the two files of `sim/sdk/avd.ts`
 for the image in `/sdk`, and the emulator's flags, which come from one function in `sim/emulator.ts` with
-`-dns-server` added.
+`-dns-server` and `-feature` added.
+
+**A slot has no Bluetooth.** `netsimd`, a program next to the emulator, emulates it, and the firewall keeps the emulator
+from every other program. Left as it is, the emulator waits 8 seconds for it at each start, and Android's Bluetooth app
+finds no hardware, crashes twice, and Android puts a "keeps stopping" window over the app under test. So `-feature`
+turns off what `netsimd` does, and the slot disables Android's Bluetooth app (`pm disable-user`) as soon as Android's
+package manager answers, before Android is up. Measured on 2026-12-22 without `netsimd`, two starts each: as it was, 2
+and 3 crashes; with `svc bluetooth disable` after the start, 2 and 2; with the app disabled, none, also after airplane
+mode, and Wi-Fi comes back. Torq's emulator on a developer's own machine has `netsimd` and keeps its Bluetooth.
 
 ## Video
 

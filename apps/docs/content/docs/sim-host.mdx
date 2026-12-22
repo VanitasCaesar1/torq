@@ -250,7 +250,7 @@ The host reads these from `.env` in its folder on the server. After a change, ru
 
 Two containers do the work: `gate` and `sim-1`. The gate is all that you and your agents talk to. `sim-1` runs the emulator and can't open a connection to the gate. No Docker socket is mounted, neither is privileged, and the host holds none of your Torq or store credentials. The sim is wiped between sessions.
 
-The app on the sim reaches the public internet, over IPv4. It can't reach private networks, the gate, the addresses cloud providers use for machine details, or anything in `SIM_BLOCK`.
+The app on the sim reaches the public internet, over IPv4. It can't reach private networks, the gate, the addresses cloud providers use for machine details, or anything in `SIM_BLOCK`. The sim has no Bluetooth.
 
 What this is not:
 

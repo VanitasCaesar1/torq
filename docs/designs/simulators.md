@@ -791,9 +791,7 @@ needs.
     services and is the default. `--image plain` (0.8 GB, 1.8 GB on disk) has none; it is for CI, where the disk is 14
     GB. A check uses the one that is installed, and `google_apis` when both are.
 *   **Start:** no window, sound, boot animation, snapshot or metrics; `-accel on -gpu software -memory 4096 -cores 2`;
-    its own port and a new data folder. S2 confirms the renderer. Once Android is up, Torq turns its Bluetooth off: the
-    emulator has no hardware for it, and when Android's own Bluetooth app crashed over that, the window about it stood
-    over the app.
+    its own port and a new data folder. S2 confirms the renderer.
 *   **Needs:** x86_64 Linux, readable `/dev/kvm`, 4 vCPU, 8 GB of memory and 12 GB of free disk for one sim. `torq sim
     doctor` checks each and says how to fix it, before anything is downloaded. It says plainly when a server can't do
     it (no nested virtualization, as on Hetzner Cloud and Hostinger).

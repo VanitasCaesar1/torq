@@ -643,13 +643,17 @@ describe('a check on a slot', () => {
 // ---- Android and the SDK folder -----------------------------------------------------------------------------------
 
 describe('bootAndroid', () => {
-  const machine = (ups: { listensAt?: number; bootsAt?: number }) => {
+  const machine = (ups: { listensAt?: number; packagesAt?: number; disablesAt?: number; bootsAt?: number }) => {
     let time = 0
+    const at = (when: number | undefined, out: string) => (time >= (when ?? 0) ? out : '')
     const calls: string[] = []
     const adb: AdbRunner = async (args) => {
       calls.push(args.join(' '))
-      const booted = time >= (ups.bootsAt ?? Number.POSITIVE_INFINITY)
-      const out = args.includes('getprop') ? (booted ? '1\n' : '') : args.includes('pm') ? 'package:/x.apk\n' : ''
+      const out = args.includes('getprop')
+        ? at(ups.bootsAt ?? Number.POSITIVE_INFINITY, '1\n')
+        : args.includes('disable-user')
+          ? at(ups.disablesAt, `Package ${args.at(-1)} new state: disabled-user\n`)
+          : at(ups.packagesAt, 'package:/x.apk\n')
       return { code: 0, stdout: new TextEncoder().encode(out), stderr: '' }
     }
     const boot = bootAndroid({
@@ -665,10 +669,25 @@ describe('bootAndroid', () => {
     const on = machine({ listensAt: 3000, bootsAt: 9000 })
     await on.boot
     expect(on.calls.slice(0, 2)).toEqual(['go', 'start-server'])
-    expect(on.calls[2]).toBe(`-s ${SERIAL} shell getprop sys.boot_completed`)
+    expect(on.calls[2]).toBe(`-s ${SERIAL} shell pm path android`)
+    expect(on.calls.at(-1)).toBe(`-s ${SERIAL} shell getprop sys.boot_completed`)
     expect(on.at()).toBe(9000)
-    // Android's own Bluetooth app may crash here, and its window would stand over the app.
-    expect(on.calls.at(-1)).toBe(`-s ${SERIAL} shell svc bluetooth disable`)
+  })
+
+  // A slot has no Bluetooth hardware, and Android's app for it crashes over the app under test.
+  test("ends Android's Bluetooth app before Android is up, and asks again until that worked", async () => {
+    const on = machine({ listensAt: 0, packagesAt: 4000, disablesAt: 6000, bootsAt: 9000 })
+    await on.boot
+    const asked = on.calls.filter((call) => call.includes('disable-user'))
+    expect(asked.length).toBe(6)
+    expect(new Set(asked)).toEqual(
+      new Set(
+        ['com.google.android.bluetooth', 'com.android.bluetooth'].map(
+          (app) => `-s ${SERIAL} shell pm disable-user --user 0 ${app}`,
+        ),
+      ),
+    )
+    expect(on.at()).toBe(9000)
   })
 
   for (const [name, ups] of [
@@ -726,11 +745,13 @@ describe("the slot's SDK folder", () => {
     const command = await hostAvd({ HOME: home, SIM_DNS: '9.9.9.9' }, sdk)
     expect(command[0]).toBe(join(sdk, 'android/emulator/emulator'))
     expect(command.slice(1, 5)).toEqual(['-avd', 'torq', '-port', '5554'])
-    expect(command.slice(-2)).toEqual(['-dns-server', '9.9.9.9'])
+    expect(command.slice(-4, -2)).toEqual(['-dns-server', '9.9.9.9'])
+    // The program that emulates these is behind the slot's firewall, and the emulator would wait for it.
+    expect(command.slice(-2)).toEqual(['-feature', '-BluetoothEmulation,-WiFiPacketStream'])
     expect(await Bun.file(join(home, 'avd/torq.avd/config.ini')).text()).toContain(
       // Under the SDK folder that `start.sh` makes for the emulator, which has no `android/` in it.
       'image.sysdir.1=system-images/android-35/default/x86_64/\n',
     )
-    expect((await hostAvd({ HOME: home }, sdk)).slice(-2)).toEqual(['-dns-server', '1.1.1.1'])
+    expect((await hostAvd({ HOME: home }, sdk)).slice(-4, -2)).toEqual(['-dns-server', '1.1.1.1'])
   })
 })

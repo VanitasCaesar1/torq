@@ -11,7 +11,7 @@ import { maskAll } from '../../../ship/redact'
 import { Adb, type AdbProgram, type AdbRunner } from '../../adb'
 import { SIM_SERVER } from '../../build'
 import { runCheck, type Clock } from '../../check'
-import { emulatorArgs, quietBluetooth } from '../../emulator'
+import { emulatorArgs } from '../../emulator'
 import { startLocalServer, type LocalServer, type LocalServerFiles } from '../../local-server'
 import { writeAvd } from '../../sdk/avd'
 import { hostPins, installedPackages, HOST_SDK } from '../../sdk/install'
@@ -27,6 +27,14 @@ export const SERIAL = `emulator-${EMULATOR_PORT}`
 const BOOT_TIMEOUT_MS = 300_000
 const POLL_MS = 1000
 const ADB_TIMEOUT_MS = 10_000
+
+/**
+ * What a slot's emulator starts without. A program next to the emulator emulates these, and the slot's firewall keeps
+ * the emulator from every other program, so it would wait 8 seconds for it in vain at each start.
+ */
+const FEATURES_OFF = '-BluetoothEmulation,-WiFiPacketStream'
+/** Android's Bluetooth app, by its name in each image. */
+const BLUETOOTH = ['com.google.android.bluetooth', 'com.android.bluetooth']
 
 /** The image in the SDK folder, or null while the folder lacks a package. */
 export async function hostImage(sdk: string = HOST_SDK, pins: Pins = PINS): Promise<SimImage | null> {
@@ -47,7 +55,12 @@ export async function hostAvd(
   if (image === null) return []
   await writeAvd(env.HOME as string, pins.images[image])
   const dnsServer = env.SIM_DNS || '1.1.1.1'
-  return [join(sdk, 'android', 'emulator', 'emulator'), ...emulatorArgs({ port: EMULATOR_PORT, dnsServer })]
+  return [
+    join(sdk, 'android', 'emulator', 'emulator'),
+    ...emulatorArgs({ port: EMULATOR_PORT, dnsServer }),
+    '-feature',
+    FEATURES_OFF,
+  ]
 }
 
 /**
@@ -77,11 +90,16 @@ export async function bootAndroid(deps: {
     const { stdout } = await adb(['-s', SERIAL, 'shell', ...command], ADB_TIMEOUT_MS)
     return new TextDecoder().decode(stdout).trim()
   }
-  while (!(
-    (await ask('getprop', 'sys.boot_completed')) === '1' && (await ask('pm', 'path', 'android')).includes('package:')
-  ))
+  // Without the hardware Android's Bluetooth app crashes at every start, and the window about it covers the app.
+  // Turning Bluetooth off is too late, since the app has started by then. So the app goes, before Android is up.
+  let quiet = false
+  for (;;) {
+    const answers = (await ask('pm', 'path', 'android')).includes('package:')
+    for (const app of answers && !quiet ? BLUETOOTH : [])
+      if ((await ask('pm', 'disable-user', '--user', '0', app)).includes('disabled-user')) quiet = true
+    if (answers && (await ask('getprop', 'sys.boot_completed')) === '1') return
     await wait()
-  await quietBluetooth(adb, SERIAL)
+  }
 }
 
 /** Resolves when the process that `pidFile` names is gone. `start.sh` writes it: that process becomes the emulator. */

@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        bluetooth: ["off", "on"]
+        bluetooth: ["one", "two"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -47,7 +47,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       # Without the fix, to see whether the crash comes back.
-      - if: matrix.bluetooth == 'on'
+      - if: false
         run: |
           sed -i 's/^  await quietBluetooth(adb, SERIAL)$/  void quietBluetooth/' packages/torq-cli/src/sim/host/slot/run.ts
           grep -n quietBluetooth packages/torq-cli/src/sim/host/slot/run.ts
