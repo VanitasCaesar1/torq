@@ -241,11 +241,7 @@ export class SlotInput {
     this.tellLost()
     this.lift()
     const paste = this.paste
-    if (paste === null) return
-    if (!paste.pressed) {
-      this.paste = null
-      return this.preview?.rest()
-    }
+    if (paste === null || !paste.pressed) return
     // Its paste key may still wait in Android, and the answers to it went with the stream before. The new server's copy
     // key comes after it.
     paste.set = true
