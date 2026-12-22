@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { EventEmitter } from 'node:events'
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { accepts, holdPort, socketFolder } from '../src/sim/host/forward'
 import { saveHost } from '../src/sim/host/hosts'
+import { pidSpace } from '../src/sim/host/pid-space'
 import {
   dropSession,
   endTunnel,
@@ -171,6 +172,7 @@ function world(): World {
     },
     now: () => time,
     pid: process.pid,
+    space: '',
   }
   made.deps = deps
   stops.push(() => made.table.clear())
@@ -802,6 +804,72 @@ describe("the port is Torq's own", () => {
   })
 })
 
+describe('a sandbox with pids of its own, on the same checkout', () => {
+  /** What is seen from inside: none of the processes outside. */
+  const sandbox = () => {
+    const inside = world()
+    inside.deps.space = 'pid-7'
+    return inside
+  }
+
+  test("leaves the machine's tunnel and its lock alone, and gets its own", async () => {
+    const [on, inside] = [world(), sandbox()]
+    const root = await app()
+    on.sessions = inside.sessions = [{ id: 'aaaa', state: 'open' }]
+    const url = await keep(on, root, 'aaaa')
+    const lock = join(root, '.torq/sim/tunnels/vps.lock')
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, start: 'torq' }))
+    inside.table.set(process.pid, 'someone else')
+
+    expect(await listTunnels(root, inside.deps)).toEqual([])
+    const own = await keep(inside, root, 'aaaa')
+    expect(own).not.toBe(url)
+    expect(await listTunnels(root, inside.deps)).toMatchObject([{ port: Number(new URL(own).port) }])
+    await dropSession(root, 'vps', 'aaaa', inside.deps)
+    expect(await listTunnels(root, inside.deps)).toEqual([])
+    await endTunnel(root, 'vps', inside.deps)
+
+    expect(existsSync(lock)).toBe(true)
+    await rm(lock)
+    expect(await listTunnels(root, on.deps)).toMatchObject([{ port: Number(new URL(url).port) }])
+    expect(on.ssh.map((one) => one.running)).toEqual([true])
+    await dropSession(root, 'vps', 'aaaa', on.deps)
+  })
+
+  test('is forgotten days after its last sign of life, which a tunnel gives every minute', async () => {
+    const [on, inside] = [world(), sandbox()]
+    const root = await app()
+    inside.sessions = [{ id: 'aaaa', state: 'open' }]
+    await keep(inside, root, 'aaaa')
+    const folder = join(root, '.torq/sim/tunnels/pid-7')
+    const age = () => {
+      const past = new Date(Date.now() - 4 * 24 * 3600_000)
+      utimesSync(folder, past, past)
+    }
+    age()
+    inside.scale = 20
+    await until(() => Date.now() - statSync(folder).mtimeMs < 60_000)
+    await listTunnels(root, on.deps)
+    expect(readdirSync(folder)).toContain('vps.json')
+    // The sandbox ends, and its processes with it.
+    inside.table.clear()
+    await Bun.sleep(20)
+    age()
+    await listTunnels(root, on.deps)
+    expect(existsSync(folder)).toBe(false)
+  })
+
+  test('is told by its number', () => {
+    expect(pidSpace('linux', () => 'pid:[4026531836]')).toBe('')
+    expect(pidSpace('linux', () => 'pid:[4026532201]')).toBe('pid-4026532201')
+    expect(pidSpace('darwin')).toBe('')
+    const none = () => {
+      throw new Error('no /proc')
+    }
+    expect(pidSpace('linux', none)).toBe('pid-unknown')
+  })
+})
+
 describe('the socket folder', () => {
   test("is this account's alone, under the temporary folder", () => {
     const made = socketFolder()
@@ -852,6 +920,21 @@ describe('what a killed command left', () => {
     expect(await left.exited).not.toBe(0)
     expect(used.exitCode).toBeNull()
     expect([gone, mine, fresh].map((folder) => existsSync(folder))).toEqual([false, true, true])
+    await rm(base, { recursive: true })
+  })
+
+  test('in another pid space nothing is ended, and its folder stays for days', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'torq-sweep-'))
+    const theirs = sleeper()
+    const folder = await made(base, theirs.pid, { pid: process.pid, start: 'before' })
+    await sweepFolders(base, 'pid-7')
+    expect(existsSync(folder)).toBe(true)
+    const past = new Date(Date.now() - 4 * 24 * 3600_000)
+    utimesSync(folder, past, past)
+    await sweepFolders(base, 'pid-7')
+    expect(existsSync(folder)).toBe(false)
+    await Bun.sleep(50)
+    expect(theirs.exitCode).toBeNull()
     await rm(base, { recursive: true })
   })
 

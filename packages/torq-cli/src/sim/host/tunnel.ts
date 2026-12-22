@@ -4,7 +4,7 @@
 // need it have ended. Its record in `.torq/sim/tunnels/` names it by pid and start time, so a killed one is cleaned up
 // and a reused pid is not mistaken for it. Commands and the process change a record under its lock (lock.ts).
 import { existsSync } from 'node:fs'
-import { link, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CliError, HttpError } from '../../errors'
@@ -14,6 +14,7 @@ import { HostClient } from './client'
 import { accepts, holdPort, ownedFolders, removeSocketFolder, socketFolder, writeOwner, type Front } from './forward'
 import { checkTarget, readHosts, SESSION_ID, writePrivate } from './hosts'
 import { withLock } from './lock'
+import { LEFT_MS, PID_SPACE, pidSpace } from './pid-space'
 import { GATE_PORT } from './protocol'
 
 type Env = Record<string, string | undefined>
@@ -65,6 +66,8 @@ export interface TunnelDeps {
   now: () => number
   /** This process. */
   pid: number
+  /** The pids it can see (pid-space.ts). */
+  space: string
 }
 
 /** `/proc` on Linux; elsewhere `ps`, which says the start to the second. */
@@ -125,8 +128,12 @@ const killProcess = (pid: number): void => {
 }
 
 /** A command that got SIGKILL, as from an agent that waits no longer, could not end its `ssh`, which would go on. */
-export async function sweepFolders(base?: string): Promise<void> {
-  for (const { folder, owner } of await ownedFolders(base)) {
+export async function sweepFolders(base?: string, space = pidSpace()): Promise<void> {
+  for (const { folder, owner, touched } of await ownedFolders(base)) {
+    if (owner.space !== space) {
+      if (Date.now() - touched > LEFT_MS) removeSocketFolder(folder)
+      continue
+    }
     const [torq, ssh] = await Promise.all([processStart(owner.torq.pid), processStart(owner.ssh.pid)])
     if (torq === owner.torq.start) continue
     if (ssh !== null && ssh === owner.ssh.start) killProcess(owner.ssh.pid)
@@ -154,7 +161,8 @@ export const realTunnelDeps: TunnelDeps = {
   own: async (folder, ssh) => {
     const [mine, its] = await Promise.all([processStart(process.pid), processStart(ssh)])
     if (mine === null || its === null) return
-    writeOwner(folder, { torq: { pid: process.pid, start: mine }, ssh: { pid: ssh, start: its } })
+    const space = pidSpace()
+    writeOwner(folder, { torq: { pid: process.pid, start: mine }, ssh: { pid: ssh, start: its }, space })
   },
   sweep: () => sweepFolders(),
   fetch: globalThis.fetch,
@@ -162,6 +170,7 @@ export const realTunnelDeps: TunnelDeps = {
   sleep: (ms) => Bun.sleep(ms),
   now: Date.now,
   pid: process.pid,
+  space: pidSpace(),
 }
 
 /**
@@ -348,8 +357,13 @@ export interface TunnelRecord {
   startedAt: number
 }
 
-const tunnelsDir = (root: string): string => join(root, '.torq', 'sim', 'tunnels')
-const recordFile = (root: string, host: string): string => join(tunnelsDir(root), `${host}.json`)
+/**
+ * The records of the tunnels whose processes this one can see. A container or a sandbox with pids of its own has its
+ * own folder, or it would take the machine's live tunnel for a dead one, and its lock too.
+ */
+const tunnelsDir = (root: string, { space }: TunnelDeps): string => join(root, '.torq', 'sim', 'tunnels', space)
+const recordFile = (root: string, host: string, deps: TunnelDeps): string =>
+  join(tunnelsDir(root, deps), `${host}.json`)
 /** The keeper's `ssh` and its socket's folder, which are left when the keeper is killed. Only the keeper writes it. */
 const sshFile = (file: string): string => file.replace(/\.json$/, '.ssh')
 /**
@@ -415,12 +429,24 @@ async function remove(file: string, record: TunnelRecord | null, deps: TunnelDep
   await rm(file, { force: true })
 }
 
+/** Removes the records of containers and sandboxes that are long gone. */
+async function forgetSpaces(root: string, deps: TunnelDeps): Promise<void> {
+  const all = join(root, '.torq', 'sim', 'tunnels')
+  for (const name of await readdir(all).catch(() => [] as string[])) {
+    if (!PID_SPACE.test(name) || name === deps.space) continue
+    const folder = join(all, name)
+    const { mtimeMs } = await stat(folder).catch(() => ({ mtimeMs: Infinity }))
+    if (Date.now() - mtimeMs > LEFT_MS) await rm(folder, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
 /** The tunnels that stay for this checkout, after removing what killed ones left. */
 export async function listTunnels(root: string, deps: TunnelDeps = realTunnelDeps): Promise<TunnelRecord[]> {
-  const names = await readdir(tunnelsDir(root)).catch(() => [] as string[])
+  await forgetSpaces(root, deps)
+  const names = await readdir(tunnelsDir(root, deps)).catch(() => [] as string[])
   const found: TunnelRecord[] = []
   for (const name of names.filter((item) => item.endsWith('.json')).sort()) {
-    const file = join(tunnelsDir(root), name)
+    const file = join(tunnelsDir(root, deps), name)
     const record = await readRecord(file)
     if (record !== null && (await running(record, deps))) found.push(record)
     else
@@ -464,7 +490,7 @@ interface Kept {
 
 /** Keeps a tunnel to the host until the session has ended: the one that is there, or a new one. Returns its address. */
 export async function keepTunnel(input: Kept, deps: TunnelDeps = realTunnelDeps): Promise<string> {
-  const file = recordFile(input.root, input.host)
+  const file = recordFile(input.root, input.host, deps)
   for (let round = 0; round < ROUNDS; round++) {
     const there = (await listTunnels(input.root, deps)).find((record) => record.host === input.host)
     if (there !== undefined && there.target !== input.target) await locked(file, deps, () => remove(file, there, deps))
@@ -529,7 +555,7 @@ export async function dropSession(
   session: string,
   deps: TunnelDeps = realTunnelDeps,
 ): Promise<void> {
-  const file = recordFile(root, host)
+  const file = recordFile(root, host, deps)
   if (!existsSync(file)) return
   await locked(file, deps, async () => {
     const record = await readRecord(file)
@@ -541,7 +567,7 @@ export async function dropSession(
 }
 
 export async function endTunnel(root: string, host: string, deps: TunnelDeps = realTunnelDeps): Promise<void> {
-  const file = recordFile(root, host)
+  const file = recordFile(root, host, deps)
   if (existsSync(file)) await locked(file, deps, async () => remove(file, await readRecord(file), deps))
 }
 
@@ -590,6 +616,7 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
   let retryAt: number | null = null
   let answered = deps.now()
   let asked = deps.now()
+  let touched = deps.now()
   const off = onEnd(() => ssh?.kill(), deps)
   try {
     // The one write of the port. Commands wait for it before they add a session.
@@ -619,6 +646,12 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       await deps.sleep(KEEP_POLL_MS)
       record = await mine()
       if (record === null) return
+      // For those who can not see this process, that it runs.
+      if (deps.now() - touched >= ASK_MS) {
+        touched = deps.now()
+        const at = new Date()
+        for (const folder of [dirname(file), ssh.folder]) await utimes(folder, at, at).catch(() => undefined)
+      }
       // Whatever cleans the temporary folder took its socket. `ssh` does not notice, and nothing reaches it any more.
       if (up && ssh.exit === null && !existsSync(ssh.socket)) ssh.kill()
       if (!up && ssh.exit === null) {
