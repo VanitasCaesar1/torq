@@ -52,7 +52,7 @@ describe('torq sim open', () => {
     const id = await opened()
     const printed = await run(['open', `vps/${id}`, '--print'])
     expect(on.opened).toEqual([])
-    expect(printed.err).toContain('works once, within 10 minutes')
+    expect(printed.err).toBe('The link works once, within 10 minutes')
     on.deps.open = () => Promise.reject(new Error('no browser'))
     const ran = await run(['open', id])
     expect(ran.code).toBe(0)
@@ -93,15 +93,35 @@ describe('torq sim open', () => {
     expect((await sessions())[0]).toMatchObject({ state: 'ended', endedBy: 'stopped' })
   })
 
-  test('is refused for an agent’s token, and leaves no session behind', async () => {
-    const mine = await opened()
-    await gate.call(`/v1/sessions/${mine}`, person, { method: 'DELETE' })
-    slot.restart()
-    await saveHost(p.root, 'vps', { url: gate.url, token: await gate.token('agent', 'ci'), tokenName: 'ci' })
-    const ran = await run(['open', '--host', 'vps', '--build', 'simbuild', '--wait', '1'])
+  test('is refused for an agent’s token before anything starts, and its open session stays', async () => {
+    const agent = await gate.token('agent', 'ci')
+    const mine = await opened(agent)
+    await saveHost(p.root, 'vps', { url: gate.url, token: agent, tokenName: 'ci' })
+    // A build that is not there: the refusal comes first.
+    const ran = await run(['open', '--host', 'vps', '--build', 'nothing'])
     expect(ran.code).toBe(1)
-    expect(ran.err).toContain("is an agent's, and only a person gets a page with control. `torq sim share vps/")
+    expect(ran.err).toContain(
+      "is an agent's, and only a person gets a page with control. `torq sim check --host vps --keep` gives you a sim",
+    )
     expect(on.opened).toEqual([])
+    expect((await sessions()).map(({ id, state }) => [id, state])).toEqual([[mine, 'open']])
+  })
+
+  test('with a host that does not say the kind of the token, is refused once the session is there', async () => {
+    await saveHost(p.root, 'vps', { url: gate.url, token: await gate.token('agent', 'ci'), tokenName: 'ci' })
+    const real = globalThis.fetch
+    globalThis.fetch = (async (input: string, init?: RequestInit) => {
+      const response = await real(input, init)
+      if (!String(input).endsWith('/v1/host')) return response
+      const { tokenKind: _, ...older } = (await response.json()) as Record<string, unknown>
+      return Response.json(older)
+    }) as typeof fetch
+    try {
+      const ran = await run(['open', '--host', 'vps', '--build', 'simbuild'])
+      expect(ran.err).toContain('`torq sim share vps/')
+    } finally {
+      globalThis.fetch = real
+    }
     expect((await sessions()).filter(({ state }) => state !== 'ended')).toEqual([])
   })
 
@@ -135,7 +155,15 @@ describe('torq sim open', () => {
     expect(ran.code).toBe(0)
     expect(keepers).toBe(1)
     expect((await enter(ran.out)).status).toBe(200)
-    expect((await run(['share', id])).err).toContain('vps has no address that others can open')
+    expect((await run(['open', id, '--print'])).err).toBe(
+      'The link works once, within 10 minutes, on this computer only',
+    )
+    expect((await run(['share', `vps/${id}`])).err).toContain('vps has no address that others can open')
+    // Another host saved by its address may be the same server.
+    await saveHost(p.root, 'web', { url: gate.url, token: person, tokenName: null })
+    expect((await run(['share', `vps/${id}`])).err).toContain(
+      `vps is reached over SSH, so nobody else can open a link of it. If web is the same server, share it as \`web/${id}\``,
+    )
   })
 })
 
@@ -145,7 +173,10 @@ describe('torq sim share', () => {
     const ran = await run(['share', id])
     expect(ran.out).toMatch(new RegExp(`^${gate.url}/s/${id}#w\\.[\\w-]{43}$`))
     expect((await enter(ran.out)).status).toBe(200)
-    const short = (await run(['share', id, '--for', '2h'])).out
+    expect(ran.err).toContain('can watch the sim until the session ends.')
+    const limited = await run(['share', id, '--for', '2h'])
+    expect(limited.err).toContain('can watch the sim for 2h, or until the session ends if that is sooner.')
+    const short = limited.out
     gate.advance(29 * 60_000)
     expect((await enter(short)).status).toBe(200)
     expect((await run(['share', id, '--revoke'])).out).toBe(`Nobody can watch vps/${id} by link any more`)

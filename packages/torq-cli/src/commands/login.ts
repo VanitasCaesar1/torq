@@ -59,7 +59,10 @@ export async function runLogin(ctx: Context, parsed: ParsedCommand, deps: LoginD
       ctx.out(`Could not open a browser. Open ${page} yourself.`)
     }
     ctx.out('Make a personal token there, copy it, and paste it below. What you type is not shown.')
-    entered = await ctx.readSecret('Token: ')
+    entered = await ctx.readSecret(
+      'Token: ',
+      'Pipe the token in instead, for example: pbpaste | torq login --token-stdin',
+    )
   }
   const token = entered.trim()
   if (token === '') throw new CliError('no token entered. Nothing was saved')
