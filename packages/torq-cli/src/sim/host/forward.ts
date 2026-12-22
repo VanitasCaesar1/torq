@@ -64,6 +64,8 @@ function pipeBoth(one: Socket, other: Socket): void {
 
 export interface Front {
   port: number
+  /** Something has been answered through the port. */
+  answered: boolean
   /** Closes the connections that are open: what an `ssh` that ended carried. A kept one would never be answered. */
   drop(): void
   close(): void
@@ -75,6 +77,7 @@ export interface Front {
  */
 export function holdPort(to: () => string | null): Promise<Front> {
   const open = new Set<Socket>()
+  const front: Front = { port: 0, answered: false, drop: () => {}, close: () => {} }
   const track = (socket: Socket) => {
     open.add(socket)
     socket.once('close', () => open.delete(socket))
@@ -93,6 +96,7 @@ export function holdPort(to: () => string | null): Promise<Front> {
       // It may have hung up meanwhile, and says so only once.
       if (near.destroyed) return void far.destroy()
       pipeBoth(near, far)
+      far.once('data', () => (front.answered = true))
     })
   })
   return new Promise((done, fail) => {
@@ -106,7 +110,7 @@ export function holdPort(to: () => string | null): Promise<Front> {
         server.close()
         drop()
       }
-      done({ port: (server.address() as { port: number }).port, drop, close })
+      done(Object.assign(front, { port: (server.address() as { port: number }).port, drop, close }))
     })
   })
 }
