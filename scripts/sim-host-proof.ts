@@ -1,7 +1,7 @@
 /**
  * Proves a sim host on a real machine (docs/designs/sim-host.md, "Verification"): packs and installs the CLI into a
  * proof app, builds the host's image from this checkout, starts the folder `torq sim-host init` writes, and runs checks
- * on it. Then it tries the walls of the slot and looks at what a session leaves behind.
+ * on it. Then it drives the sim through a page's link, tries the walls of the slot and looks at what a session leaves.
  *
  *   bun scripts/sim-host-proof.ts [--framework react-native|nitro-ui] [--work <dir>]
  *
@@ -24,6 +24,7 @@ import { SIM_IMAGE } from '../packages/torq-cli/src/sim/host/compose'
 import { saveHost } from '../packages/torq-cli/src/sim/host/hosts'
 import { GATE_PORT, SLOT_PORT } from '../packages/torq-cli/src/sim/host/protocol'
 import type { SimResult } from '../packages/torq-cli/src/sim/types'
+import { openViewer } from './lib/live-viewer'
 import { createProofApp, type ProofCode, type ProofFramework } from './lib/proof-app'
 
 const { values } = parseArgs({
@@ -323,6 +324,10 @@ async function walls(image: string, applicationId: string): Promise<Outcome> {
   if (uid === undefined) throw new Error(`the sim has no app ${applicationId}`)
   // Android may keep an app that is not in front off the network.
   await sh('bring the app to the front', adb('shell', 'monkey', '-p', applicationId, '1'), { cwd: HOST })
+  // The case before may have taken the sim offline, and Android needs a while to come back.
+  const ask = "(printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 2) | timeout 5 toybox nc -w 3 example.com 80 2>/dev/null"
+  const wait = `for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ${ask} | grep -q HTTP && exit 0; sleep 1; done; exit 1`
+  await sh('wait for the network of the sim', adb('shell', wait), { cwd: HOST })
 
   const [control, app, box, other] = await Promise.all([
     run('the walls, open', [
@@ -379,6 +384,161 @@ async function rights(): Promise<Outcome> {
   for (const uid of ['2001', '2002'])
     if (!processes.some((one) => one[0] === uid)) problems.push(`no process of uid ${uid} was seen`)
   return { got: `${processes.length} processes, none of root and none with a capability`, problems }
+}
+
+// ---- A person at the sim ------------------------------------------------------------------------------------------
+
+interface Spot {
+  x: number
+  y: number
+}
+
+/** The texts on the screen, each with the middle of its place, from 0 to 1. */
+async function onScreen(): Promise<Map<string, Spot>> {
+  const [dump, size] = await Promise.all([
+    sh('what the screen shows', adb('exec-out', 'uiautomator', 'dump', '/dev/tty'), { cwd: HOST }),
+    sh('the size of the screen', adb('shell', 'wm', 'size'), { cwd: HOST }),
+  ])
+  const [, width, height] = /(\d+)x(\d+)/.exec(size) ?? []
+  const found = new Map<string, Spot>()
+  for (const [, text, ...edges] of dump.matchAll(/ text="([^"]+)"[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)) {
+    const [left, top, right, bottom] = edges.map(Number) as [number, number, number, number]
+    found.set(text as string, { x: (left + right) / 2 / Number(width), y: (top + bottom) / 2 / Number(height) })
+  }
+  return found
+}
+
+async function shows(text: string): Promise<Spot> {
+  let seen: string[] = []
+  for (let look = 0; look < 6; look++) {
+    const screen = await onScreen().catch(() => new Map<string, Spot>())
+    const spot = screen.get(text)
+    if (spot !== undefined) return spot
+    seen = [...screen.keys()]
+  }
+  throw new Error(`the screen does not show "${text}", but: ${seen.join(', ')}`)
+}
+
+const TAPS = 5
+
+/** The links, the video and the input, on a session that is open. The app is React Native's, which has the button. */
+async function drives(token: string, session: string): Promise<Outcome> {
+  const problems: string[] = []
+  const page = await openViewer(URL_OF_GATE, token, session, 'p')
+  await page.sees('the first picture', () => page.pictures > 0)
+  page.send({ t: 'take' })
+  await page.sees('that it drives', () =>
+    page.messages.some((one) => one.t === 'control' && one.you && one.by === 'person'),
+  )
+
+  // Android's own dump of the screen is slow, so the place is asked once and what the taps did once.
+  const button = await shows('Tapped 0')
+  const answers: number[] = []
+  for (let tap = 0; tap < TAPS; tap++) {
+    // Long enough for the pictures that follow the last tap to have ended.
+    await Bun.sleep(1500)
+    const before = page.pictures
+    const at = performance.now()
+    page.send({ t: 'touch', phase: 'down', id: 1, ...button })
+    page.send({ t: 'touch', phase: 'up', id: 1, ...button })
+    await page.sees('a picture after a tap', () => page.pictures > before)
+    answers.push(Math.round(performance.now() - at))
+  }
+  await shows(`Tapped ${TAPS}`)
+
+  const field = await shows('Type here')
+  page.send({ t: 'touch', phase: 'down', id: 1, ...field })
+  page.send({ t: 'touch', phase: 'up', id: 1, ...field })
+  await Bun.sleep(1500)
+  page.send({ t: 'text', text: 'torq 1' })
+  // A keyboard has no such letter, so it is pasted.
+  page.send({ t: 'text', text: ' é' })
+  await shows('torq 1 é')
+
+  // One who comes late, and only watches.
+  const watcher = await openViewer(URL_OF_GATE, token, session, 'w')
+  await watcher.sees('the first picture', () => watcher.pictures > 0)
+  watcher.send({ t: 'take' })
+  watcher.send({ t: 'key', key: 'home' })
+  await Bun.sleep(500)
+  if (watcher.messages.some((one) => one.t === 'control' && one.you)) problems.push('a watcher drives')
+  await shows('torq 1 é')
+
+  const on = async (what: string, args: string[], want: RegExp): Promise<void> => {
+    let said = ''
+    for (let look = 0; look < 10; look++) {
+      said = await sh(`the setting: ${what}`, adb('shell', ...args), { cwd: HOST })
+      if (want.test(said.trim())) return
+      await Bun.sleep(500)
+    }
+    problems.push(`${what} is ${said.trim()}`)
+  }
+  page.send({ t: 'setting', name: 'night', value: 'on' })
+  page.send({ t: 'setting', name: 'text', value: 'large' })
+  page.send({ t: 'setting', name: 'network', value: 'offline' })
+  page.send({ t: 'setting', name: 'rotate', value: 'landscape' })
+  await Promise.all([
+    on('night', ['cmd', 'uimode', 'night'], /yes$/),
+    on('text', ['settings', 'get', 'system', 'font_scale'], /^1\.5$/),
+    on('network', ['settings', 'get', 'global', 'airplane_mode_on'], /^1$/),
+  ])
+  const turned = () => {
+    const size = page.sizes.at(-1)
+    return size !== undefined && size.width > size.height
+  }
+  await page.sees('the turned picture', turned)
+  await watcher.sees('the same setting', () =>
+    watcher.messages.some((one) => one.t === 'setting' && one.name === 'rotate' && one.value === 'landscape'),
+  )
+  page.send({ t: 'setting', name: 'rotate', value: 'portrait' })
+  page.send({ t: 'setting', name: 'network', value: 'normal' })
+  page.send({ t: 'setting', name: 'text', value: 'default' })
+  page.send({ t: 'setting', name: 'night', value: 'off' })
+  await page.sees('the upright picture', () => !turned())
+  await on('network', ['settings', 'get', 'global', 'airplane_mode_on'], /^0$/)
+
+  const still = await fetch(`${URL_OF_GATE}/v1/sessions/${session}/picture`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  if (still.headers.get('content-type') !== 'image/png') problems.push(`no picture of the screen: ${still.status}`)
+  else await writeFile(join(RESULTS, 'screen.png'), new Uint8Array(await still.arrayBuffer()))
+
+  page.send({ t: 'give' })
+  await page.sees('that nobody drives', () => {
+    const last = page.messages.filter((one) => one.t === 'control').at(-1)
+    return last?.by === 'nobody'
+  })
+  page.close()
+  watcher.close()
+  const middle = answers.toSorted((a, b) => a - b)[Math.floor(TAPS / 2)]
+  return {
+    got: `first picture after ${page.firstPictureMs} ms, for a late viewer ${watcher.firstPictureMs} ms, a tap to a picture ${middle} ms`,
+    problems,
+  }
+}
+
+/** What an ended session leaves: its own report, which has the videos and says what the person did. */
+async function leaves(client: HostClient, token: string, session: string): Promise<Outcome> {
+  const problems: string[] = []
+  const files = await client.files(session)
+  const videos = files.filter((file) => file.name.startsWith('session/video-'))
+  const seconds = videos.reduce((all, one) => all + (one.seconds ?? 0), 0)
+  // The turned screen starts files of its own.
+  if (videos.length < 3 || seconds < 20) problems.push(`${videos.length} videos of ${seconds} s`)
+  for (const video of videos) await client.download(session, video, join(RESULTS, 'session', video.name.slice(8)))
+  const answer = await fetch(`${URL_OF_GATE}/v1/sessions/${session}/report`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+  })
+  const { url } = (await answer.json()) as { url: string }
+  const report = await (await fetch(url)).text()
+  for (const text of ['Tapped', 'Typed 8 characters', 'Turned the sim to landscape', 'video-1.mp4'])
+    if (!report.includes(text)) problems.push(`the report does not have "${text}"`)
+  await writeFile(join(RESULTS, 'session', 'report.html'), report)
+  const part = await fetch(new URL('video-1.mp4', url), { headers: { range: 'bytes=0-99' } })
+  if (part.status !== 206 || part.headers.get('content-type') !== 'video/mp4')
+    problems.push(`the report's video answers ${part.status}`)
+  return { got: `a report and ${videos.length} videos of ${Math.round(seconds)} s`, problems }
 }
 
 // ---- The run ------------------------------------------------------------------------------------------------------
@@ -497,7 +657,7 @@ try {
     first = one.session
     const { out, problems, result } = one
     const size = (name: string) => statSync(join(out, name), { throwIfNoEntry: false })?.size ?? 0
-    for (const name of ['result.json', 'report.html', 'summary.md', 'app.log'])
+    for (const name of ['result.json', 'report.html', 'summary.md', 'app.log', 'video.mp4'])
       if (size(name) === 0) problems.push(`the folder has no ${name}`)
     const shots = await readdir(join(out, 'shots')).catch(() => [] as string[])
     if (shots.length === 0) problems.push('the folder has no screenshot')
@@ -521,12 +681,18 @@ try {
     return one
   })
 
-  /** What the last three cases need: the second check's session, still open. */
+  /** What the last cases need: the second check's session, still open. */
   const openSession = async (): Promise<string> => {
     if (second === null || (await client.session(second)).state !== 'open')
       throw new Error('there is no open session to try it on')
     return second
   }
+
+  // First of them: the walls bring the app to the front again.
+  if (FRAMEWORK === 'react-native')
+    await proves('L1', 'a person drives the sim through a link, and another watches', async () =>
+      drives(token, await openSession()),
+    )
 
   // Before the walls, whose own servers in the slot are started by Docker with more rights than the slot's processes.
   await proves('H4', 'no process of root is left, and no capability', async () => {
@@ -582,6 +748,12 @@ try {
     return { got: 'no file and no app of the last session', problems }
   })
 
+  if (FRAMEWORK === 'react-native')
+    await proves('L2', 'an ended session leaves its report and its videos', async () => {
+      if (second === null) throw new Error('there is no second session')
+      return leaves(client, token, second)
+    })
+
   await proves('H6', 'torq sim stop --delete removes the evidence', async () => {
     if (first === null || second === null) throw new Error('there are no two sessions')
     const ran = await torq('torq sim stop --delete', ['stop', `vps/${first}`, '--delete'])
@@ -617,5 +789,6 @@ console.log(table)
 if (process.env.GITHUB_STEP_SUMMARY)
   await writeFile(process.env.GITHUB_STEP_SUMMARY, `### sim host, ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
 if (failure !== undefined) console.error(failure)
-// Seven cases: a run that stopped early is not a pass.
-process.exit(failure === undefined && rows.length === 7 && rows.every((row) => row.passed) ? 0 : 1)
+// A run that stopped early is not a pass.
+const cases = FRAMEWORK === 'react-native' ? 9 : 7
+process.exit(failure === undefined && rows.length === cases && rows.every((row) => row.passed) ? 0 : 1)
