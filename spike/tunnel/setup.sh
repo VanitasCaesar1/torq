@@ -11,7 +11,7 @@ sudo chown "$USER" $OPT /srv/app
 sudo install -m 755 "$(readlink -f "$(command -v bun)")" /usr/local/bin/bun
 bun build packages/torq-cli/src/bin.ts --target=bun --outfile $OPT/bin.js > /dev/null
 bun build spike/tunnel/gate.ts --target=bun --outfile $OPT/gate.js > /dev/null
-cp spike/tunnel/eve.py spike/tunnel/pty.py $OPT/
+cp spike/tunnel/eve.py spike/tunnel/terminal.py $OPT/
 chmod -R go+rX $OPT
 for name in srv eve; do sudo useradd -m -s /bin/bash $name; sudo usermod -p '*' $name; done
 sudo chown srv /srv/sim
