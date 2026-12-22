@@ -104,10 +104,7 @@ describe('input', () => {
     const made = sim()
     const texts = ['hello', 'नमस्ते', 'ok 👍', 'two\nlines']
     for (const text of texts) made.input.apply({ t: 'text', text } satisfies Input)
-    expect(made.written).toEqual([
-      textMessage('hello'),
-      clipboardMessage({ sequence: 1n, paste: false, text: 'नमस्ते' }),
-    ])
+    expect(made.written).toEqual([textMessage('hello'), clipboardMessage({ sequence: 1n, paste: false, text: 'नमस्ते' })])
     // The other two wait for the app to read that one.
     made.input.close()
   })
