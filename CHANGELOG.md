@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Changed
+
+- `nitro-ui-torq`: loads updates through NitroUI's `OTABundleProvider` on iOS and Android, so `MainActivity` extends `NitroActivity` again (`TorqActivity` stays for one release, empty) and an Android update that throws while it loads or mounts is rolled back in the same launch with `load_error`, as on iOS. Needs NitroUI 0.7.x, which has the provider, and adds a `nitro-ui-runtime` peer dependency (`>=0.7.0 <0.8.0`). `torq publish` still refuses NitroUI 0.7 until the CLI change that accepts it (#237)
+
 ## 0.6.2 - 2026-12-21
 
 One command to start, bytecode warnings when publishing, and safer notification registrations on an update's first run. `bunx torq-cli init` now installs the Torq packages itself, so it is the whole first step for NitroUI, React Native and Expo apps. `torq publish`, `publish --check` and `torq doctor` warn when devices reported another Hermes bytecode version. react-native-torq's own notification registrations wait for the 5-second health window to end. No new migration since 0.6.1: `torq deploy` brings the console's Binaries change and the raised silent-push threshold for NitroUI iOS, but nothing breaks without it.

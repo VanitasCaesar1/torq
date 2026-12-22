@@ -7,7 +7,7 @@ This page is for NitroUI apps. For a React Native or Expo app, see [React Native
 
 `nitro-ui-torq` is a NitroUI native module. In Debug builds NitroUI loads from its dev server and Torq does not change which bundle loads. Everything below applies to Release builds.
 
-A NitroUI 0.3 app builds for iOS with Xcode 27: the Swift package NitroUI generates uses Swift tools 6.4, and Xcode 26 stops with `package 'app' is using Swift tools version 6.4.0`.
+A NitroUI app builds for iOS with Xcode 27: the Swift package NitroUI generates uses Swift tools 6.4, and Xcode 26 stops with `package 'app' is using Swift tools version 6.4.0`.
 
 ## Install
 
@@ -76,25 +76,39 @@ Without these two lines the app checks no answer, as before Torq 0.2. The upgrad
 
 `torq doctor` and `torq publish` refuse when the server cannot sign for the app's binaries, so you find out before a build ships, not after. A binary with signed answers that meets a server that cannot sign for it ignores every answer: it keeps its bundle and gets no update or rollback until the server signs again. The console's `server_keys` check names the app when that happens. A proxy that changes the response body (some captive portals do) has the same effect for the time it is in the way.
 
+## NitroUI version
+
+`nitro-ui-torq` 0.7.0 needs NitroUI 0.7.x, which has `OTABundleProvider` (a peer dependency on `nitro-ui-runtime`, `>=0.7.0 <0.8.0`). `nitro-ui-torq` 0.6.x stays for apps on NitroUI 0.3.x. See [Limitations](/docs/limitations).
+
 ## iOS: register the loader
 
-Call `registerTorqLoader()` from `AppDelegate.swift` before `super.application(_:didFinishLaunchingWithOptions:)`, after the starter's `registerDevLoader()`. It only acts in Release builds.
+Call `registerTorqLoader()` from `AppDelegate.swift` before `super.application(_:didFinishLaunchingWithOptions:)`, after the starter's `registerDevLoader()`. It only acts in Release builds. The rest of the `AppDelegate` stays as `create-nitro-ui` 0.7 makes it: it overrides `runtimeModules` and no longer calls `nitroUIRegisterAppModules()`.
 
 ```swift
+import NitroUIApp
+import NitroUIDev
+import NitroUIRuntime
 import Torq
+import UIKit
 
-override func application(
-  _ application: UIApplication,
-  didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
-) -> Bool {
-  nitroUIRegisterAppModules()
-  registerDevLoader()
-  registerTorqLoader()
-  return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+@main
+final class AppDelegate: NitroUIAppDelegate {
+  override var runtimeModules: [RuntimeModule] {
+    return .app + .installed
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    registerDevLoader()
+    registerTorqLoader()
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
 }
 ```
 
-The call sets `NitroUIAppDelegate.devLoader`, a public NitroUI protocol meant for dev tools. When it is set, NitroUI sends the cold launch and every `reloadRuntime()` through Torq's loader.
+The call sets `NitroUIAppDelegate.otaBundleProvider`, NitroUI's provider for over-the-air updates. NitroUI asks it which bundle to run on the cold launch and on every `reloadRuntime()`, and tells it when a bundle fails to load or mount, so Torq can load the previous one in the same launch.
 
 ### iOS background launches
 
@@ -102,17 +116,13 @@ Torq counts a launch attempt in `beginLaunch()`, before any JavaScript runs. If 
 
 A background launch before the device's first unlock after a restart cannot read Torq's saved state. Torq then stays off for that process: the embedded bundle runs, nothing is deleted, and no update check runs. In a React Native app a later reload, after the unlock, starts Torq again; in a NitroUI app the next launch does. Launches after the first unlock work as described above, including when the device has locked again.
 
-## Android: extend TorqActivity
+## Android: nothing to change
 
-```kotlin
-import com.margelo.nitro.torq.TorqActivity
+`MainActivity` keeps extending `NitroActivity`. NitroUI's CLI finds `TorqInitializer` in `nitro-ui-torq`'s `package.json` and calls it from `NitroActivity.onCreate`, which gives NitroUI the Torq provider. If your `MainActivity` still extends `TorqActivity`, it keeps compiling for one more release, but the class does nothing now: change it to `NitroActivity`.
 
-class MainActivity : TorqActivity()
-```
+Declare your `NitroActivity` in a single process (the default, the main process). `beginLaunch()` runs only where a `NitroActivity` starts a `JSRuntime`. Other processes (services, receivers) never call it, so they cannot touch the attempt counter. A process started with no Activity, such as an FCM or WorkManager job, loads nothing and counts no attempt.
 
-Declare `TorqActivity` in a single process (the default, the main process). `beginLaunch()` runs only where `TorqActivity` starts a `JSRuntime`. Other processes (services, receivers) never call it, so they cannot touch the attempt counter. A process started with no Activity, such as an FCM or WorkManager job, loads nothing and counts no attempt.
-
-`TorqActivity` extends `NitroActivity`. It depends on the order in which `NitroActivity` copies and evaluates its bundle, so a NitroUI release can break it. If that happens the embedded bundle loads, the update is not applied and nothing is marked failed. See [Limitations](/docs/limitations).
+If your app already installs another `OTABundleProvider`, Torq leaves it in place and updates do not load: use one.
 
 ## Wrap the root component
 

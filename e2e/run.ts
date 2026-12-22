@@ -465,21 +465,13 @@ async function platformFlow(platform: Platform): Promise<void> {
 
   let r3 = ''
   await check(
-    platform === 'ios'
-      ? 'update that throws at startup: in-process fallback to the previous release, failed/load_error recorded'
-      : 'update that crashes the process: next launch rolls back, failed/not_marked recorded',
+    'update that throws at startup: in-process fallback to the previous release, failed/load_error recorded',
     async () => {
       r3 = await world.publish(platform, { message: 'e2e r3 (throws at startup)' })
       d.behaviors.set(r3, 'startup_throw')
       assertEqual(await d.foreground(), ['update'], 'offered')
       const first = await d.coldLaunch()
-      if (platform === 'ios') {
-        assertEqual([first.crashed, first.ran], [false, r2], 'iOS falls back in the same launch')
-      } else {
-        assertEqual(first.crashed, true, 'Android loses the process')
-        const second = await d.coldLaunch()
-        assertEqual(second.ran, r2, 'Android second launch runs the previous release')
-      }
+      assertEqual([first.crashed, first.ran], [false, r2], `${platform} falls back in the same launch`)
       const s = d.state()
       assertEqual([s.current?.id, s.pending], [r2, null], 'back on r2')
       assert(s.failed.includes(r3), 'r3 in failedUpdateIds')
@@ -3161,11 +3153,7 @@ async function insightsScenario(
       assertEqual([sumRows(rows, ids.r1, 'downloaded'), sumRows(rows, ids.r1, 'applied')], [1, 1], 'r1')
       assertEqual([sumRows(rows, ids.r2, 'downloaded'), sumRows(rows, ids.r2, 'applied')], [2, 2], 'r2')
       assertEqual(sumRows(rows, ids.r3, 'downloaded'), 1, 'r3 downloaded')
-      assertEqual(
-        sumRows(rows, ids.r3, 'failed', platform === 'ios' ? 'load_error' : 'not_marked'),
-        1,
-        'r3 failed reason',
-      )
+      assertEqual(sumRows(rows, ids.r3, 'failed', 'load_error'), 1, 'r3 failed reason')
       assertEqual(sumRows(rows, ids.r3b, 'failed', 'js_error'), 1, 'r3b failed js_error')
       assertEqual(
         sumRows(rows, `embedded:${world.appId}:${platform}:${world.channel}`, 'active') >= 1,
@@ -3184,10 +3172,7 @@ async function insightsScenario(
       const row = block.split('\n').find((l) => l.startsWith(utcToday())) ?? ''
       const cols = row.trim().split(/\s+/)
       assertEqual(cols.slice(1, 6), ['1', '1', '0', '0', '0'], 'r1 day row: downloaded applied active failed js_error')
-      assert(
-        new RegExp(`${ids.r3}[\\s\\S]*${platform === 'ios' ? 'load_error' : 'not_marked'}:1`).test(out),
-        'r3 failure reason printed',
-      )
+      assert(new RegExp(`${ids.r3}[\\s\\S]*load_error:1`).test(out), 'r3 failure reason printed')
     })
     await check('a release is named by its label in torq releases, insights and rollout', async () => {
       const releases = (await cli.mustTorq(['releases', '--platform', platform, '--limit', '100'])).stdout

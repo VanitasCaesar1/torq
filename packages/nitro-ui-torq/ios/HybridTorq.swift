@@ -8,7 +8,12 @@ final class HybridTorq: HybridTorqSpec {
   }
 
   static func markHealthy(ranUpdateId: String?, frameworkId: String) throws {
-    MainActor.assumeIsolated { _ = TorqRuntime.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId) }
+    MainActor.assumeIsolated {
+      // Once the store has confirmed the running update, a later load failure is not the update's own.
+      if TorqRuntime.store?.markHealthy(ranUpdateId: ranUpdateId, frameworkId: frameworkId) == true {
+        TorqBundleProvider.shared.updateConfirmed(ranUpdateId)
+      }
+    }
   }
 
   static func reportFailure(reason: String) throws {

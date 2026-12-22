@@ -24,7 +24,7 @@ import org.json.JSONObject
 internal object TorqScreen {
   private var current: WeakReference<Activity>? = null
 
-  /** `TorqActivity` says which activity is in front. The reference is weak, so a screenshot never keeps one alive. */
+  /** `TorqInitializer` says which activity is in front. The reference is weak, so a screenshot never keeps one alive. */
   fun resumed(activity: Activity) {
     current = WeakReference(activity)
   }

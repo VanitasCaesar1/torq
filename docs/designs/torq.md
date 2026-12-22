@@ -1457,6 +1457,43 @@ changes no other state.
 
 #### iOS loader
 
+Amended 2026-12-18: from `nitro-ui-torq` 0.7.0, `registerTorqLoader()`
+sets `NitroUIAppDelegate.otaBundleProvider` to a `TorqBundleProvider` instead of
+`devLoader`. NitroUI asks it for the bundle on a cold launch and every
+`reloadRuntime()` (`resolveBundle` runs `beginLaunch()`), and tells it when a
+load fails (`handleLaunchFailure` runs the `load_error` fallback below and
+answers the next file or nil). A failure of the embedded bundle still ends the
+app, as NitroUI's own `fatalError`.
+
+NitroUI also calls `handleLaunchFailure` when a scene that connects later fails
+to mount (a second iPad window, or a scene the system discarded and restored).
+The 5-second health window of this launch runs from the first foreground
+activation of the runtime, at the first of two signals: NitroUI's
+`notifyForegroundLaunch` (once per runtime boot, never for a background launch
+such as a silent push, and never in a prewarmed process, where NitroUI's
+`ActivePrewarm` variable stays set for the life of the process), or a
+`UIScene.didActivateNotification` for a scene whose `activationState` is
+`foregroundActive`, which the provider observes for the process. When a runtime
+starts while a scene is already foreground active (a reload, a fallback), the
+provider checks the scenes once after NitroUI mounts it. A mount that fails
+before any activation is the launch's own, however late: it runs `load_error`.
+A fallback starts its own runtime and gets its own window. Only a failure
+within the window runs `load_error`, and none once `markHealthy` has confirmed
+the running update in this runtime (the uptime clock stops while the device
+sleeps, so the clock alone could not tell). A later one fails nothing: the store queues
+a `js_error` event for the update, sets `loaded` to nil and makes the load
+uncounted (`loadIgnored`), and the provider answers nil. NitroUI then runs the
+embedded bundle in every scene for the rest of the process, and the embedded
+bundle's `markHealthy` neither confirms nor fails the update. A confirmed update
+is left alone and loads again at the next launch. An unconfirmed one has
+`attempts` 1 and never finished its health window, so the next `beginLaunch()`
+fails it as `not_marked`. Rule: outside its health window an error never fails
+an update in that process, and an update that did not finish the window is
+judged by the next launch.
+Android calls the provider only when the activity starts the bundle, so it has
+no such case. The text below describes the earlier
+`DevLoader` loader.
+
 `registerTorqLoader()`, called from the app's `AppDelegate` in Release builds
 only, sets `NitroUIAppDelegate.devLoader = TorqLoader.shared`. `DevLoader` is a
 public NitroUI protocol meant for dev tools, with four members
@@ -1487,6 +1524,16 @@ Risk: NitroUI may rename or restrict `DevLoader`. Torq declares the NitroUI
 versions it supports and `torq publish` checks them.
 
 #### Android activity
+
+Amended 2026-12-18: from `nitro-ui-torq` 0.7.0, a `TorqInitializer`
+that NitroUI's CLI lists from `nitroUI.android.activityInitializer` in
+`package.json` creates the store and sets `NitroActivity.otaBundleProvider`.
+`resolveBundle` runs `beginLaunch()` and returns the update's file, and
+`handleLaunchFailure` runs the same `load_error` fallback as on iOS, so an
+update that throws while evaluating is rolled back in the same launch. The call
+order hook, `TorqLoadHook` and the `bundleAsset` override are gone, and
+`MainActivity` extends `NitroActivity`; `TorqActivity` stays for one release as
+an empty subclass. The text below describes the earlier hook.
 
 `NitroActivity.startBundled()` is private. It reads the `bundleAsset` property
 twice, copies the asset `main.js` to `filesDir/main.js`, creates a `JSRuntime`,
@@ -2271,7 +2318,8 @@ data).
 *   **Cons**: depends on Margelo's review, with no existing relationship.
 *   **Reason for Rejection**: it would block the first release on a third party.
     The proposal is written (`docs/upstream/nitro-ui-bundle-hooks.md`) and can
-    replace the workaround later.
+    replace the workaround later. Amended 2026-12-18: NitroUI 0.7.0 has
+    `OTABundleProvider`, and `nitro-ui-torq` uses it (peer range `>=0.7.0 <0.8.0`).
 
 ### Alternative D: Android `ResourcesLoader` overlay
 
