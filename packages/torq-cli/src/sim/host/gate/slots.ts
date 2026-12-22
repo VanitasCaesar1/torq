@@ -49,6 +49,8 @@ export interface Slot {
   send: (message: GateMessage) => void
   /** The sim's screen as a PNG. Fails when the slot gives none. */
   screen: () => Promise<Uint8Array<ArrayBuffer>>
+  /** A request of agent-device's, which the gate has read and written again. `route` has no leading slash. */
+  agent: (route: string, init: RequestInit) => Promise<Response>
   /** Tells the slot that its session is over. It exits. */
   end: () => void
   put: (sha256: string, file: string, signal: AbortSignal) => Promise<Response>
@@ -226,6 +228,13 @@ export function openSlot(
       if (!answer.ok || length > LIMITS.shotBytes || !isPng(png))
         throw new Error('the sim gave no picture of its screen')
       return new Uint8Array(png)
+    },
+    agent: (route, init) => {
+      const headers = new Headers(init.headers)
+      headers.set('authorization', auth.authorization)
+      // Bun gives up after 5 minutes unless told not to. The caller's signal says when to stop.
+      const options = { ...init, headers, redirect: 'error' as const, timeout: false }
+      return fetch(`${spec.url}/agent-device/${route}`, options)
     },
     end() {
       if (hello === null) return
