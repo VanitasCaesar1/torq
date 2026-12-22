@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { generateKeyPairSync } from 'node:crypto'
-import { createMasker } from '../src/ship/redact'
+import { createMasker, maskAll } from '../src/ship/redact'
 
 const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
   type: 'pkcs8',
@@ -89,6 +89,13 @@ test("masks bearer tokens and Torq's own tokens that nobody added", () => {
   expect(mask('Authorization: Bearer eyJhbGciOi.J9_x-1==, next')).toBe('Authorization: Bearer ***, next')
   expect(mask('use torq_pat_abc123DEF and torq_svc_zz-99_aa.')).toBe('use *** and ***.')
   expect(mask('the bearer of news, torq_pat_ and torq publish')).toBe('the bearer of news, torq_pat_ and torq publish')
+})
+
+test('leaves the word after "bearer" alone in what Torq prints, and masks it in what an app prints', () => {
+  const text = 'The standard bearer illustration is cut off'
+  expect(createMasker({}, () => undefined).mask(text)).toBe(text)
+  expect(createMasker({}, () => undefined).mask(`bearer ${'abcdefghij'.repeat(2)} x`)).toBe('bearer *** x')
+  expect(maskAll('Bearer hunterhunter', [])).toBe('Bearer ***')
 })
 
 test("masks a sim host's token, and leaves a file of the sim build readable", () => {

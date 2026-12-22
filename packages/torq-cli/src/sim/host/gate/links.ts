@@ -25,7 +25,7 @@ export interface Links {
 const DAY_MS = 24 * 3600_000
 /** A person's link works this long. */
 const PERSON_LINK_MS = 600_000
-/** A link that watches has many uses, and each makes a view. */
+/** A link that watches has many uses, and each makes a view. This is how many one link makes. */
 const VIEWS = 500
 
 const hashOf = (secret: string): Buffer => createHash('sha256').update(secret).digest()
@@ -100,9 +100,10 @@ export function openLinks(options: {
           if (over) throw refusal
           const spent = db.query('UPDATE links SET used_at = ? WHERE hash = ? AND (opens = 0 OR used_at IS NULL)')
           if (spent.run(at, hash).changes === 0) throw refusal
-          const { count } = db
-            .query('SELECT count(*) AS count FROM views WHERE session = ? AND opens = 0')
-            .get(session) as { count: number }
+          // Of this link alone, so who used one up does not keep others out of a new one.
+          const { count } = db.query('SELECT count(*) AS count FROM views WHERE link = ?').get(hash) as {
+            count: number
+          }
           // Never a person's: those who watch must not be able to shut them out.
           if (link.opens === 0 && count >= VIEWS) throw new Refusal(409, 'busy', 'Too many browsers opened this page')
           const cookie = secretOf()

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import type { EventEmitter } from 'node:events'
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { connect, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { accepts, holdPort, socketFolder } from '../src/sim/host/forward'
 import { saveHost } from '../src/sim/host/hosts'
 import {
   dropSession,
@@ -23,8 +28,15 @@ afterEach(() => {
 
 interface World {
   deps: TunnelDeps
-  /** The `ssh` processes started, each with the port it forwards. */
-  ssh: { pid: number; port: number; argv: string[]; running: boolean; end: (code?: number) => void }[]
+  /** The `ssh` processes started, each with the socket it is to make. */
+  ssh: {
+    pid: number
+    socket: string
+    argv: string[]
+    running: boolean
+    signIn: () => void
+    end: (code?: number) => void
+  }[]
   keepers: Promise<void>[]
   /** pid to start time: the processes that run. */
   table: Map<number, string>
@@ -33,6 +45,8 @@ interface World {
   answers: boolean
   /** Health fails; everything else is answered. */
   unhealthy: boolean
+  /** An `ssh` that is started is still signing in: it has made no socket. */
+  signsIn: boolean
   /** An `ssh` that is started ends at once, as with a login the server refuses. */
   refuses: boolean
   /** What `exit` was called with. */
@@ -51,19 +65,14 @@ function world(): World {
   let time = 0
   const made = { ssh: [], keepers: [], table: new Map([[process.pid, 'torq']]) } as unknown as World
   Object.assign(made, { sessions: [], answers: true, unhealthy: false, refuses: false, exits: [], scale: 1, asked: 0 })
-  const freePort = () => {
-    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() })
-    const { port } = server
-    void server.stop(true)
-    return Promise.resolve(port as number)
-  }
+  made.signsIn = false
   const deps: TunnelDeps = {
     ssh: (argv) => {
-      const port = Number(/^127\.0\.0\.1:(\d+):127\.0\.0\.1:7788$/.exec(argv[3] as string)?.[1])
-      const server = Bun.serve({
-        hostname: '127.0.0.1',
-        port,
-        fetch: (request) => {
+      const socket = /^(.+):127\.0\.0\.1:7788$/.exec(argv[3] as string)?.[1] as string
+      let server: ReturnType<typeof Bun.serve> | null = null
+      const gate = {
+        unix: socket,
+        fetch: (request: Request) => {
           if (!made.answers) return new Response('no', { status: 502 })
           if (new URL(request.url).pathname === '/v1/health')
             return made.unhealthy ? new Response('no', { status: 502 }) : Response.json({ protocol: 1, version: 't' })
@@ -71,19 +80,21 @@ function world(): World {
           made.asked++
           return Response.json(made.sessions)
         },
-      })
+      }
+      const signIn = () => void (server ??= Bun.serve(gate))
       const own = pid++
       let done: (code: number) => void = () => {}
       const exited = new Promise<number>((resolve) => (done = resolve))
       const one = {
-        ...{ pid: own, port, argv, running: true },
+        ...{ pid: own, socket, argv, running: true, signIn },
         end: (code = 255) => {
           one.running = false
           made.table.delete(own)
-          void server.stop(true)
+          void server?.stop(true)
           done(code)
         },
       }
+      if (!made.signsIn) signIn()
       made.table.set(own, `ssh-${own}`)
       made.ssh.push(one)
       stops.push(() => one.end())
@@ -117,7 +128,6 @@ function world(): World {
       )
       return { pid: own, unref: () => {} }
     },
-    freePort,
     healthy: (url) =>
       fetch(`${url}/v1/health`).then(
         (response) => response.ok,
@@ -219,11 +229,13 @@ describe('a tunnel of one command', () => {
   })
 
   test("is ssh with the design's arguments and the target after --", () => {
-    expect(sshArgs('me@vps', 4000)).toEqual([
-      ...['ssh', '-N', '-L', '127.0.0.1:4000:127.0.0.1:7788'],
-      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '--', 'me@vps'],
+    expect(sshArgs('me@vps', '/tmp/x/s')).toEqual([
+      ...['ssh', '-N', '-L', '/tmp/x/s:127.0.0.1:7788'],
+      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ClearAllForwardings=no'],
+      ...['-o', 'ControlMaster=no', '-o', 'ControlPath=none'],
+      ...['-o', 'ServerAliveInterval=15', '--', 'me@vps'],
     ])
-    expect(() => sshArgs('-oProxyCommand=x', 4000)).toThrow('not an SSH target')
+    expect(() => sshArgs('-oProxyCommand=x', '/tmp/x/s')).toThrow('not an SSH target')
   })
 
   test('is ready when health answers, starts again on the same port, and ends when closed', async () => {
@@ -233,11 +245,15 @@ describe('a tunnel of one command', () => {
     on.ssh[0]?.end()
     await Bun.sleep(0)
     await tunnel.ensure()
-    expect(on.ssh.map((one) => one.port)).toEqual([tunnel.port, tunnel.port])
+    // The same address, through the new `ssh` and its new socket.
+    expect((await fetch(`${tunnel.url}/v1/health`)).ok).toBe(true)
+    expect(on.ssh[1]?.socket).not.toBe(on.ssh[0]?.socket)
     await tunnel.ensure()
     expect(on.ssh).toHaveLength(2)
     tunnel.close()
     expect(on.ssh[1]?.running).toBe(false)
+    expect(existsSync(dirname(on.ssh[1]?.socket as string))).toBe(false)
+    expect(await takes(tunnel.port)).toBe(true)
   })
 
   test('says so when ssh ends first, and when no gate answers in time', async () => {
@@ -274,7 +290,7 @@ describe('the tunnel that stays', () => {
     expect(record).toMatchObject({ host: 'vps', target: TARGET, sessions: ['aaaa', 'bbbb'] })
     on.ssh[0]?.end()
     await until(() => on.ssh.length === 2 && on.ssh[1]?.running === true)
-    expect(on.ssh[1]?.port).toBe(record?.port as number)
+    expect((await fetch(`http://127.0.0.1:${record?.port}/v1/health`)).ok).toBe(true)
     // The token is in hosts.json only.
     const written = await Bun.file(join(root, '.torq/sim/tunnels/vps.json')).text()
     expect(written).not.toContain(TOKEN)
@@ -380,15 +396,31 @@ describe('the tunnel that stays', () => {
     on.table.set(600, 'mine').set(777, 'other').set(778, 'other-ssh')
     on.deps.keeper = () => ({ pid: 600, unref: () => {} })
     // While this command waits for its tunnel, the other one saves its record over this one's.
-    on.deps.healthy = async () => {
+    on.deps.sleep = async () => {
       writeFileSync(file, JSON.stringify(other))
       writeFileSync(file.replace('.json', '.ssh'), JSON.stringify({ pid: 778, start: 'other-ssh' }))
       on.table.delete(600)
-      return false
     }
     await expect(keep(on, root, 'aaaa')).rejects.toThrow('stayed')
     expect(await listTunnels(root, on.deps)).toMatchObject([{ pid: 777, sessions: ['bbbb'] }])
     expect([...on.table.keys()]).toEqual([process.pid, 777, 778])
+  })
+
+  test("takes the other's tunnel when its record came first, and ends its own keeper", async () => {
+    const on = world()
+    const root = await app()
+    const file = join(root, '.torq/sim/tunnels/vps.json')
+    const other = { v: 1, root, host: 'vps', target: TARGET, port: 4000, sessions: ['bbbb'], pid: 777, start: 'other' }
+    on.table.set(600, 'mine').set(777, 'other')
+    on.deps.healthy = async () => true
+    await mkdir(dirname(file), { recursive: true })
+    on.deps.keeper = () => {
+      writeFileSync(file, JSON.stringify(other))
+      return { pid: 600, unref: () => {} }
+    }
+    expect(await keep(on, root, 'aaaa')).toBe('http://127.0.0.1:4000')
+    expect(await listTunnels(root, on.deps)).toMatchObject([{ pid: 777, sessions: ['bbbb', 'aaaa'] }])
+    expect(on.table.has(600)).toBe(false)
   })
 
   test('ends with its last session when torq sim stop takes it off', async () => {
@@ -427,5 +459,199 @@ describe('the tunnel that stays', () => {
     on.deps.keeper = () => ({ pid: 999_999, unref: () => {} })
     await expect(keep(on, root, 'aaaa')).rejects.toThrow('ssh-add')
     expect(existsSync(join(root, '.torq/sim/tunnels/vps.json'))).toBe(false)
+  })
+})
+
+/** True when this program can listen on the port: what another account on the machine would try. */
+const takes = (port: number): Promise<boolean> =>
+  new Promise((done) => {
+    const server = createServer()
+    ;(server as unknown as EventEmitter).on('error', () => done(false))
+    server.listen(port, '127.0.0.1', () => {
+      server.close()
+      done(true)
+    })
+  })
+
+/** What a connection that sends a request gets back before it is closed. */
+const hears = (port: number): Promise<string> =>
+  new Promise((done) => {
+    let heard = ''
+    const socket = connect({ port, host: '127.0.0.1' })
+    socket.on('data', (data) => (heard += String(data)))
+    socket.on('error', () => {})
+    socket.once('close', () => done(heard))
+    socket.write('GET /v1/sessions HTTP/1.1\r\nhost: x\r\nconnection: close\r\nauthorization: Bearer secret\r\n\r\n')
+  })
+
+/** A clock for the command that passes fast enough to reach its time limits. */
+const hurry = (on: World) => {
+  let time = 0
+  on.deps.now = () => (time += 500)
+}
+
+describe("the port is Torq's own", () => {
+  test('a command holds it while its ssh signs in and after it ends, and answers nothing', async () => {
+    const on = world()
+    const tunnel = await openTunnel(TARGET, {}, on.deps)
+    on.ssh[0]?.end()
+    await Bun.sleep(0)
+    expect(await takes(tunnel.port)).toBe(false)
+    expect(await hears(tunnel.port)).toBe('')
+    on.signsIn = true
+    let asked = 0
+    const healthy = on.deps.healthy
+    on.deps.healthy = (url) => (asked++, healthy(url))
+    const again = tunnel.ensure()
+    await until(() => on.ssh.length === 2)
+    expect(statSync(dirname(on.ssh[1]?.socket as string)).mode & 0o777).toBe(0o700)
+    await Bun.sleep(20)
+    expect(await takes(tunnel.port)).toBe(false)
+    expect(await hears(tunnel.port)).toBe('')
+    // Nothing to ask until there is a socket.
+    expect(asked).toBe(0)
+    on.ssh[1]?.signIn()
+    await again
+    expect(await hears(tunnel.port)).toContain('401')
+    tunnel.close()
+  })
+
+  test.each(['SIGTERM', 'SIGHUP'] as const)("removes the socket's folder on %s while ssh signs in", async (signal) => {
+    const on = world()
+    on.signsIn = true
+    on.deps.exit = () => {}
+    const before = new Set(process.listeners(signal))
+    const opening = openTunnel(TARGET, {}, on.deps).catch(() => null)
+    await until(() => on.ssh.length === 1)
+    const folder = dirname(on.ssh[0]?.socket as string)
+    const [handler] = process.listeners(signal).filter((one) => !before.has(one)) as (() => void)[]
+    handler?.()
+    expect(existsSync(folder)).toBe(false)
+    await opening
+  })
+
+  test('the keeper holds it while ssh is away, and it works again after', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    const url = await keep(on, root, 'aaaa')
+    const port = Number(new URL(url).port)
+    on.signsIn = true
+    on.ssh[0]?.end()
+    await until(() => on.ssh.length === 2)
+    expect(await takes(port)).toBe(false)
+    expect(await hears(port)).toBe('')
+    hurry(on)
+    await expect(keep(on, root, 'bbbb')).rejects.toThrow('is down')
+    // It stays, for the sessions that need it.
+    expect((await listTunnels(root, on.deps))[0]?.sessions).toEqual(['aaaa', 'bbbb'])
+    on.ssh[1]?.signIn()
+    expect(await keep(on, root, 'aaaa')).toBe(url)
+    // It ends with its sessions, and only then is the port free.
+    on.scale = 100
+    on.sessions = [{ id: 'aaaa', state: 'ended' }]
+    await on.keepers[0]
+    expect(await takes(port)).toBe(true)
+  })
+
+  test('a command waits in vain for a new tunnel while ssh signs in, and leaves no record', async () => {
+    const on = world()
+    const root = await app()
+    on.signsIn = true
+    await expect(keep(on, root, 'aaaa')).rejects.toThrow('stayed')
+    expect(existsSync(join(root, '.torq/sim/tunnels/vps.json'))).toBe(false)
+  })
+})
+
+describe('the socket folder', () => {
+  test("is this account's alone, under the temporary folder", () => {
+    const made = socketFolder()
+    expect(made.socket).toBe(join(made.folder, 's'))
+    expect(dirname(made.folder)).toBe(tmpdir().replace(/\/$/, ''))
+    expect(statSync(made.folder).mode & 0o777).toBe(0o700)
+    made.remove()
+    expect(existsSync(made.folder)).toBe(false)
+  })
+
+  test.each([`/tmp/${'long'.repeat(30)}`, '/tmp/a:b', '/tmp/a b', '/tmp/100%', '/tmp/${HOME}', "/tmp/o'brien"])(
+    'is under /tmp when the temporary folder is %s, which ssh or a socket cannot take',
+    (base) => {
+      const made = socketFolder(base)
+      expect(dirname(made.folder)).toBe('/tmp')
+      made.remove()
+    },
+  )
+})
+
+describe('the held port', () => {
+  test('sends a half-closed stream both ways, whole, and closes with no socket to go to', async () => {
+    const folder = socketFolder()
+    const server = createServer({ allowHalfOpen: true }, (socket) => socket.pipe(socket))
+    server.listen(folder.socket)
+    let to: string | null = folder.socket
+    const front = await holdPort(() => to)
+    await until(() => accepts(folder.socket))
+    const sent = Buffer.alloc(8 * 1024 * 1024, 7)
+    const back = await new Promise<number>((done) => {
+      let length = 0
+      const socket = connect({ port: front.port, host: '127.0.0.1', allowHalfOpen: true })
+      socket.on('data', (data) => (length += data.length))
+      socket.once('end', () => done(length))
+      socket.end(sent)
+    })
+    expect(back).toBe(sent.length)
+    for (const nowhere of [null, join(folder.folder, 'none')]) {
+      to = nowhere
+      expect(await hears(front.port)).toBe('')
+    }
+    front.close()
+    server.close()
+    folder.remove()
+  })
+})
+
+test('what ssh says is passed on, without its note on each connection', async () => {
+  const said: string[] = []
+  const write = process.stderr.write
+  process.stderr.write = ((text: string) => said.push(text) > 0) as typeof process.stderr.write
+  try {
+    const lines = 'setsockopt TCP_NODELAY: Operation not supported on socket\\r\\nPermission denied (publickey).\\r\\n'
+    const child = realTunnelDeps.ssh(['sh', '-c', `printf '${lines}' >&2; exit 255`], process.env)
+    expect(await child.exited).toBe(255)
+  } finally {
+    process.stderr.write = write
+  }
+  expect(said.join('')).toBe('Permission denied (publickey).\r\n')
+})
+
+describe('with the real ssh', () => {
+  test.skipIf(Bun.which('ssh') === null)('takes the socket, whatever the config says', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'torq-ssh-config-'))
+    const config = join(folder, 'config')
+    writeFileSync(config, 'Host *\n  ClearAllForwardings yes\n  ControlMaster auto\n  ControlPath /tmp/m-%C\n')
+    const made = socketFolder()
+    const [, ...args] = sshArgs('me@vps', made.socket)
+    const child = Bun.spawn(['ssh', '-G', '-F', config, ...args], { stdout: 'pipe', stderr: 'ignore' })
+    const said = (await new Response(child.stdout).text()).split('\n')
+    expect(said).toContain(`localforward ${made.socket} [127.0.0.1]:7788`)
+    expect(said).toContain('exitonforwardfailure yes')
+    expect(said).toContain('clearallforwardings no')
+    expect(said).toContain('controlmaster false')
+    expect(said.some((line) => line.startsWith('controlpath') && line !== 'controlpath none')).toBe(false)
+    made.remove()
+    await rm(folder, { recursive: true, force: true })
+  })
+
+  test.skipIf(Bun.which('ssh') === null)('makes no socket while the server has not signed anybody in', async () => {
+    const silent = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
+    const made = socketFolder()
+    const [, ...args] = sshArgs('nobody@127.0.0.1', made.socket, true)
+    const child = Bun.spawn(['ssh', '-F', '/dev/null', '-p', String(silent.port), ...args], { stderr: 'ignore' })
+    await Bun.sleep(1500)
+    expect(child.exitCode).toBeNull()
+    expect(existsSync(made.socket)).toBe(false)
+    child.kill()
+    silent.stop(true)
+    made.remove()
   })
 })

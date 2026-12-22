@@ -1,23 +1,26 @@
-// The way to an SSH host: `ssh -L` to the gate's port (docs/designs/sim-host.md, "Commands"). A command ends its own.
-// `check --keep` leaves one behind for each host: a process of Torq's that holds `ssh`, starts it again on the same
-// port when it ends, and stops when the sessions that need it have ended. Its record in `.torq/sim/tunnels/` names it
-// by pid and start time, so a killed one is cleaned up and a reused pid is not mistaken for it.
+// The way to an SSH host: `ssh -L` to the gate's port, behind a port that Torq holds itself (forward.ts;
+// docs/designs/sim-host.md, "Commands"). A command ends its own. `check --keep` leaves one behind for each host: a
+// process of Torq's that holds the port and `ssh`, starts `ssh` again when it ends, and stops when the sessions that
+// need it have ended. Its record in `.torq/sim/tunnels/` names it by pid and start time, so a killed one is cleaned up
+// and a reused pid is not mistaken for it.
 import { existsSync } from 'node:fs'
-import { readdir, readFile, rm } from 'node:fs/promises'
-import { createServer } from 'node:net'
-import { join } from 'node:path'
+import { link, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CliError, HttpError } from '../../errors'
 import { childEnv } from '../../ship/env'
 import { processStart as linuxProcessStart } from '../emulator'
 import { HostClient } from './client'
+import { accepts, holdPort, socketFolder, type Front } from './forward'
 import { checkTarget, findHost, SESSION_ID, writePrivate } from './hosts'
 import { GATE_PORT } from './protocol'
 
 type Env = Record<string, string | undefined>
 
-/** A person may have to type a passphrase. */
+/** For `ssh` to sign in. A person may have to type a passphrase. */
 const READY_MS = 120_000
+/** For the gate to answer, once `ssh` has signed in. */
+const GATE_MS = 15_000
 const READY_POLL_MS = 200
 const KEEP_POLL_MS = 1000
 /** How often a tunnel that stays asks the gate, and how long it lives without an answer. */
@@ -41,7 +44,6 @@ export interface TunnelDeps {
   ssh: (argv: string[], env: Env) => SshProcess
   /** Starts the process that holds a tunnel after the command has returned. */
   keeper: (file: string, env: Env) => { pid: number; unref(): void }
-  freePort: () => Promise<number>
   /** True when a gate answers at the address. */
   healthy: (url: string) => Promise<boolean>
   /** When the process started, in a form that differs for another process with the same pid. Null when it is gone. */
@@ -78,8 +80,32 @@ function binPath(): string {
 
 export const KEEPER_COMMAND = 'sim-tunnel'
 
+/**
+ * What `ssh` says of each connection to a unix socket, as if it were a TCP one (OpenSSH 10.5 on macOS). It means
+ * nothing, and no option stops it without hiding errors too.
+ */
+const NOISE = /^[gs]etsockopt TCP_NODELAY: [^\n]*\n/gm
+
+/** `ssh`, with what it says passed on without the noise. It has ended once all it said is out. */
+function spawnSsh(argv: string[], env: Env): SshProcess {
+  const child = Bun.spawn(argv, { env: childEnv(env), stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
+  const said = child.stderr.getReader()
+  const passed = (async () => {
+    // `ssh` writes a line at once, so none is cut in two.
+    for (let part = await said.read(); !part.done; part = await said.read())
+      process.stderr.write(new TextDecoder().decode(part.value).replace(NOISE, ''))
+  })().catch(() => undefined)
+  const exited = child.exited.then(async (code) => {
+    // A `ProxyCommand` that stays behind would keep the pipe open.
+    await Promise.race([passed, Bun.sleep(200)])
+    void said.cancel()
+    return code
+  })
+  return { pid: child.pid, exited, kill: () => child.kill() }
+}
+
 export const realTunnelDeps: TunnelDeps = {
-  ssh: (argv, env) => Bun.spawn(argv, { env: childEnv(env), stdin: 'ignore', stdout: 'ignore', stderr: 'inherit' }),
+  ssh: spawnSsh,
   keeper: (file, env) =>
     Bun.spawn([process.execPath, binPath(), KEEPER_COMMAND, file], {
       env: childEnv(env),
@@ -87,14 +113,6 @@ export const realTunnelDeps: TunnelDeps = {
       stdout: 'ignore',
       stderr: 'ignore',
       detached: true,
-    }),
-  freePort: () =>
-    new Promise((done, fail) => {
-      const server = createServer()
-      server.listen(0, '127.0.0.1', () => {
-        const { port } = server.address() as { port: number }
-        server.close((error) => (error ? fail(error) : done(port)))
-      })
     }),
   healthy: (url) =>
     fetch(`${url}/v1/health`, { signal: AbortSignal.timeout(2000) }).then(
@@ -116,14 +134,25 @@ export const realTunnelDeps: TunnelDeps = {
   pid: process.pid,
 }
 
-/** `batch` is for an `ssh` without a terminal: it fails where it would ask. */
-export const sshArgs = (target: string, port: number, batch = false): string[] => [
+/**
+ * `ssh` forwards a unix socket, not a port. The settings of the user's config that would leave the socket unmade, or
+ * hand it to another `ssh` (a `ControlMaster`), are set here. Who may open the socket is the folder's matter: `ssh`
+ * takes `StreamLocalBindMask` from the config even over the command line.
+ * `batch` is for an `ssh` without a terminal: it fails where it would ask.
+ */
+export const sshArgs = (target: string, socket: string, batch = false): string[] => [
   'ssh',
   '-N',
   '-L',
-  `127.0.0.1:${port}:127.0.0.1:${GATE_PORT}`,
+  `${socket}:127.0.0.1:${GATE_PORT}`,
   '-o',
   'ExitOnForwardFailure=yes',
+  '-o',
+  'ClearAllForwardings=no',
+  '-o',
+  'ControlMaster=no',
+  '-o',
+  'ControlPath=none',
   '-o',
   'ServerAliveInterval=15',
   ...(batch ? ['-o', 'BatchMode=yes'] : []),
@@ -131,13 +160,36 @@ export const sshArgs = (target: string, port: number, batch = false): string[] =
   checkTarget(target),
 ]
 
-/** An `ssh` that is running, and whether it has ended. */
-function startSsh(target: string, port: number, env: Env, deps: TunnelDeps, batch = false) {
-  const child = deps.ssh(sshArgs(target, port, batch), env)
-  const state = { child, exit: null as number | null }
-  void child.exited.then((code) => (state.exit = code))
+/** An `ssh` that is running, the socket it is to make, and whether it has ended. */
+function startSsh(target: string, env: Env, deps: TunnelDeps, front: Front, batch = false) {
+  const { socket, remove } = socketFolder()
+  let child: SshProcess
+  try {
+    child = deps.ssh(sshArgs(target, socket, batch), env)
+  } catch (error) {
+    remove()
+    throw error
+  }
+  const state = {
+    child,
+    socket,
+    exit: null as number | null,
+    kill() {
+      child.kill()
+      remove()
+    },
+  }
+  void child.exited.then((code) => {
+    state.exit = code
+    remove()
+    front.drop()
+  })
   return state
 }
+
+/** Where connections to the held port go: to the socket of an `ssh` that runs. */
+const through = (ssh: ReturnType<typeof startSsh> | null): string | null =>
+  ssh !== null && ssh.exit === null ? ssh.socket : null
 
 /**
  * Ends this process on SIGTERM or SIGHUP, and `end` first, so no `ssh` is left running. Returns what takes it off.
@@ -157,32 +209,36 @@ function onEnd(end: () => void, deps: TunnelDeps): () => void {
 export interface Tunnel {
   url: string
   port: number
-  /** Starts `ssh` again, on the same port, when it has ended. */
+  /** Starts `ssh` again, behind the same port, when it has ended. */
   ensure(): Promise<void>
   close(): void
 }
 
 /** Opens a tunnel and waits until the gate answers through it. */
 export async function openTunnel(target: string, env: Env, deps: TunnelDeps = realTunnelDeps): Promise<Tunnel> {
-  const port = await deps.freePort()
-  const url = `http://127.0.0.1:${port}`
   let ssh: ReturnType<typeof startSsh> | null = null
-  const end = () => ssh?.child.kill()
+  const front = await holdPort(() => through(ssh))
+  const url = `http://127.0.0.1:${front.port}`
+  const end = () => ssh?.kill()
   const off = onEnd(end, deps)
   const close = () => {
     off()
     end()
+    front.close()
   }
-  const ensure = async () => {
+  const start = async () => {
     if (ssh !== null && ssh.exit === null) return
-    const started = (ssh = startSsh(target, port, env, deps))
-    const until = deps.now() + READY_MS
+    const started = (ssh = startSsh(target, env, deps, front))
+    let until = deps.now() + READY_MS
+    let signedIn = false
     for (;;) {
       if (started.exit !== null)
         throw new CliError(`ssh to ${target} ended (exit ${started.exit}). Check that \`ssh ${target}\` works`)
-      // Anything on the port that answers counts, though `ssh` may still be signing in. That is accepted: another account
-      // on the developer's own machine would have to take the port in the moment before `ssh` binds it.
-      if (await deps.healthy(url)) return
+      if (!signedIn && (await accepts(started.socket))) {
+        signedIn = true
+        until = deps.now() + GATE_MS
+      }
+      if (signedIn && (await deps.healthy(url))) return
       if (deps.now() >= until) {
         end()
         throw new CliError(
@@ -192,11 +248,13 @@ export async function openTunnel(target: string, env: Env, deps: TunnelDeps = re
       await deps.sleep(READY_POLL_MS)
     }
   }
+  let starting: Promise<void> | null = null
+  const ensure = () => (starting ??= start().finally(() => (starting = null)))
   await ensure().catch((error: unknown) => {
     close()
     throw error
   })
-  return { url, port, ensure, close }
+  return { url, port: front.port, ensure, close }
 }
 
 // ---- The tunnels that stay ------------------------------------------------------------------------------------------
@@ -207,6 +265,7 @@ export interface TunnelRecord {
   root: string
   host: string
   target: string
+  /** 0 until the process that holds the tunnel has its port. */
   port: number
   /** The sessions that need the tunnel. */
   sessions: string[]
@@ -239,6 +298,23 @@ async function readRecord(file: string): Promise<TunnelRecord | null> {
 }
 
 const save = (file: string, record: TunnelRecord): Promise<void> => writePrivate(file, JSON.stringify(record))
+
+/** Writes a record where there is none. False when another command's is there. */
+async function create(file: string, record: TunnelRecord): Promise<boolean> {
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+  const next = `${file}.${record.pid}.new`
+  await writeFile(next, JSON.stringify(record), { mode: 0o600 })
+  try {
+    // Unlike a rename, a link takes nobody's place.
+    await link(next, file)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    return false
+  } finally {
+    await rm(next, { force: true })
+  }
+}
 
 const running = async (pid: number, start: string, deps: TunnelDeps): Promise<boolean> =>
   (await deps.processStart(pid)) === start
@@ -273,6 +349,27 @@ export async function listTunnels(root: string, deps: TunnelDeps = realTunnelDep
   return found
 }
 
+/**
+ * Waits until the keeper `pid` has written its port and, with `healthy`, until the gate answers through it. While the
+ * keeper runs the port is its own, so what answers there came through its `ssh`. Returns the record, or null when the
+ * keeper ended or the time ran out.
+ */
+async function comesUp(
+  file: string,
+  keeper: { pid: number; start: string },
+  deps: TunnelDeps,
+  healthy: boolean,
+): Promise<TunnelRecord | null> {
+  const until = deps.now() + RECORD_MS * 3
+  for (;;) {
+    const record = await readRecord(file)
+    if (record?.pid === keeper.pid && record.start === keeper.start && record.port > 0)
+      if (!healthy || (await deps.healthy(`http://127.0.0.1:${record.port}`))) return record
+    if (deps.now() >= until || !(await running(keeper.pid, keeper.start, deps))) return null
+    await deps.sleep(READY_POLL_MS)
+  }
+}
+
 /** Keeps a tunnel to the host until the session has ended: the one that is there, or a new one. Returns its address. */
 export async function keepTunnel(
   input: { root: string; host: string; target: string; session: string; env: Env },
@@ -280,14 +377,20 @@ export async function keepTunnel(
 ): Promise<string> {
   const { root, host, target, session, env } = input
   const file = recordFile(root, host)
+  const down = () =>
+    new CliError(`the tunnel to ${target} is down and did not come back. It is still tried: run this again`)
   const there = (await listTunnels(root, deps)).find((record) => record.host === host)
   if (there?.target === target) {
-    await save(file, { ...there, sessions: [...new Set([...there.sessions, session])] })
-    return `http://127.0.0.1:${there.port}`
+    // One that another command has just started has no port yet, and writes it over whatever is saved now.
+    const held = await comesUp(file, there, deps, false)
+    if (held === null) throw down()
+    await save(file, { ...held, sessions: [...new Set([...held.sessions, session])] })
+    // Its `ssh` may be away: a laptop slept, or changed its network.
+    if ((await comesUp(file, there, deps, true)) === null) throw down()
+    return `http://127.0.0.1:${held.port}`
   }
   if (there !== undefined) await remove(file, there, deps)
 
-  const port = await deps.freePort()
   const child = deps.keeper(file, env)
   const start = await deps.processStart(child.pid)
   const failed = new CliError(
@@ -295,21 +398,21 @@ export async function keepTunnel(
   )
   if (start === null) throw failed
   const record: TunnelRecord = {
-    ...{ v: 1, root, host, target, port, sessions: [session] },
+    ...{ v: 1, root, host, target, port: 0, sessions: [session] },
     ...{ pid: child.pid, start, startedAt: deps.now() },
   }
-  await save(file, record)
-  child.unref()
-  const until = deps.now() + RECORD_MS * 3
-  const url = `http://127.0.0.1:${port}`
-  while (!(await deps.healthy(url))) {
-    if (deps.now() >= until || !(await running(child.pid, start, deps))) {
-      await remove(file, record, deps)
-      throw failed
-    }
-    await deps.sleep(READY_POLL_MS)
+  // Another command was first: a keeper whose record was taken would give up a port that may be handed out.
+  if (!(await create(file, record))) {
+    deps.kill(child.pid)
+    return keepTunnel(input, deps)
   }
-  return url
+  child.unref()
+  const up = await comesUp(file, record, deps, true)
+  if (up === null) {
+    await remove(file, record, deps)
+    throw failed
+  }
+  return `http://127.0.0.1:${up.port}`
 }
 
 /** Takes a session off the host's tunnel, and ends the tunnel with its last one. */
@@ -358,9 +461,12 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
     record = await mine()
   }
   const { token } = await findHost(record.root, record.host)
-  const client = new HostClient(`http://127.0.0.1:${record.port}`, token, deps.fetch)
   let ssh: ReturnType<typeof startSsh> | null = null
-  /** The gate has answered through this `ssh`. Before that, another program may hold the port. */
+  // Held until this process ends, also while `ssh` is away.
+  const front = await holdPort(() => through(ssh))
+  const url = `http://127.0.0.1:${front.port}`
+  const client = new HostClient(url, token, deps.fetch)
+  /** The gate has answered through this `ssh`. */
   let up = false
   let everUp = false
   /** Starts in a row that ended before the gate answered, and when the next is due. */
@@ -368,8 +474,12 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
   let retryAt: number | null = null
   let answered = deps.now()
   let asked = deps.now()
-  const off = onEnd(() => ssh?.child.kill(), deps)
+  const off = onEnd(() => ssh?.kill(), deps)
   try {
+    // The one write of the port. Commands leave a record without one alone.
+    const unbound = await mine()
+    if (unbound === null) return
+    await save(file, { ...unbound, port: front.port })
     for (;;) {
       if (ssh !== null && ssh.exit !== null && retryAt === null) {
         failed = up ? 0 : failed + 1
@@ -380,7 +490,7 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       }
       if (ssh === null || (retryAt !== null && deps.now() >= retryAt)) {
         retryAt = null
-        ssh = startSsh(record.target, record.port, env, deps, true)
+        ssh = startSsh(record.target, env, deps, front, true)
         const start = await deps.processStart(ssh.child.pid)
         if (start !== null) await writePrivate(sshFile(file), JSON.stringify({ pid: ssh.child.pid, start }))
       }
@@ -388,10 +498,10 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       record = await mine()
       if (record === null) return
       if (!up && ssh.exit === null) {
-        up = (await deps.healthy(`http://127.0.0.1:${record.port}`)) && ssh.exit === null
+        up = (await deps.healthy(url)) && ssh.exit === null
         everUp ||= up
       }
-      // The token goes only through an `ssh` that runs and that the gate has answered through.
+      // Nothing is asked while no `ssh` runs: the connection would only be closed.
       if (up && ssh.exit === null && deps.now() - asked >= ASK_MS) {
         asked = deps.now()
         const ended = await allEnded(record, client).catch(() => null)
@@ -405,6 +515,7 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
     await remove(file, record, deps)
   } finally {
     off()
-    ssh?.child.kill()
+    ssh?.kill()
+    front.close()
   }
 }
