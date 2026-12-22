@@ -8,7 +8,7 @@ import type { StartServer } from '../commands/move-server'
 import { CliError } from '../errors'
 import { maskAll } from '../ship/redact'
 import { Adb, crashSummary, InstallFailed, SimGone, type AdbProgram, type ExitRecord } from './adb'
-import { SIM_SERVER, type SimBuild } from './build'
+import { SIM_SERVER, type CheckedBuild, type SimBuild } from './build'
 import {
   BASELINE_MS,
   baselineStep,
@@ -45,7 +45,8 @@ export interface CheckInput {
   borrowedDir: string
   /** The folder for the evidence. */
   out: string
-  build: SimBuild
+  /** A host's slot has the build without its key. */
+  build: SimBuild | CheckedBuild
   update: SignedPackage
   /** The checkout the update was built from. */
   git: { commit: string | null; dirty: boolean }
@@ -73,8 +74,19 @@ export interface CheckDeps {
   clock: Clock
   /** Progress, for standard error. */
   log: (line: string) => void
-  /** The `adb` that records and follows the log, and the recorder's file. Without it only screenshots are taken. */
-  evidence?: { program: AdbProgram; recorder: string | null; secrets: string[] }
+  /**
+   * The `adb` that records and follows the log, and the recorder's file. Without it only screenshots are taken.
+   * `onLine` sees each line of the log as it is written, masked.
+   */
+  evidence?: { program: AdbProgram; recorder: string | null; secrets: string[]; onLine?: (line: string) => void }
+  /** Each step as it happens. A sim host sends them on as they come, and the screenshots too. */
+  onStep?: (step: SimResult['steps'][number]) => void
+  onShot?: (name: string, png: Uint8Array) => void
+  /**
+   * With `keep`, takes each local server instead of it being stopped, so the app can go on asking it. The last one is
+   * the one the sim reaches. The caller stops them.
+   */
+  keepServer?: (server: LocalServer) => void
   /**
    * Called with the result before the sim is put back: it writes the files, and runs `--then`, which needs the app on
    * the sim. It may change the result.
@@ -104,14 +116,18 @@ export async function runCheck(input: CheckInput, deps: CheckDeps): Promise<SimR
   const steps: SimResult['steps'] = []
   const files: string[] = []
   const step = (what: string, detail: string | null = null): void => {
-    steps.push({ at: clock.now() - began, what, detail })
+    const taken = { at: clock.now() - began, what, detail }
+    steps.push(taken)
+    deps.onStep?.(taken)
     deps.log(detail === null ? what : `${what}: ${detail}`)
   }
   await mkdir(join(out, 'shots'), { recursive: true })
   /** A screenshot explains a result and never changes one. */
   const shot = async (name: string): Promise<void> => {
     try {
-      await writeFile(join(out, 'shots', `${name}.png`), await adb.screencap())
+      const png = await adb.screencap()
+      await writeFile(join(out, 'shots', `${name}.png`), png)
+      deps.onShot?.(name, png)
       if (!files.includes(`shots/${name}.png`)) files.push(`shots/${name}.png`)
     } catch (error) {
       if (error instanceof SimGone) throw error
@@ -184,7 +200,7 @@ export async function runCheck(input: CheckInput, deps: CheckDeps): Promise<SimR
         startedAt: new Date(began).toISOString(),
         finishedAt: new Date(clock.now()).toISOString(),
       },
-      [build.info.privateKey],
+      build.info.privateKey === undefined ? [] : [build.info.privateKey],
     )
     await deps.finish?.(result, collected ?? { videos: [], crash: null, log: [], files: [] })
     return result
@@ -204,7 +220,7 @@ const updateFacts = (update: SignedPackage, git: CheckInput['git']): SimResult['
   frameworkId: update.frameworkId,
 })
 
-function buildFacts({ info }: SimBuild): SimResult['build'] {
+function buildFacts({ info }: CheckedBuild): SimResult['build'] {
   const { commit, codeSha256, frameworkId, abi, apkSha256, versionName, versionCode } = info
   return { commit, codeSha256, frameworkId, abi, apkSha256, versionName, versionCode }
 }
@@ -323,8 +339,11 @@ async function attempt(run: Run): Promise<Outcome> {
     if (outcome.reason === 'not_in_front') await shot('not-in-front')
     return outcome
   } finally {
-    await adb.unreverse(port).catch(() => undefined)
-    await server.stop()
+    if (input.keep && deps.keepServer !== undefined) deps.keepServer(server)
+    else {
+      await adb.unreverse(port).catch(() => undefined)
+      await server.stop()
+    }
   }
 }
 

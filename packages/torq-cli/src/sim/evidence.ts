@@ -33,6 +33,7 @@ export interface EvidenceOptions {
   /** Values that must not reach a file. */
   secrets: string[]
   step: (what: string, detail?: string | null) => void
+  onLine?: (line: string) => void
 }
 
 export interface Collected {
@@ -70,13 +71,14 @@ export class Evidence {
 
   /** Follows the app's log from now on. Each install gives the app another uid, so each one calls this. */
   async followLog(applicationId: string): Promise<void> {
-    const { adb, program, out, secrets, step } = this.options
+    const { adb, program, out, secrets, step, onLine } = this.options
     this.logcat?.kill()
     const uid = await adb.uid(applicationId)
     if (uid === null) return step('No log', "Android did not say which lines are the app's")
     const log = (this.log ??= openAppLog(join(out, 'app.log'), secrets, (line) => {
       const error = jsErrorOf(line)
       if (error !== null) this.errors.push(error)
+      onLine?.(line)
     }))
     this.logcat = program.background(['-s', adb.serial, ...logcatArgs(await adb.clock())], (text) =>
       log.feed(text, uid),

@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '../src/context'
-import { installedPackages, installSdk, realInstallDeps, sdkDir, type InstallDeps } from '../src/sim/sdk/install'
+import {
+  hostPins,
+  installedPackages,
+  installSdk,
+  realInstallDeps,
+  sdkDir,
+  type InstallDeps,
+} from '../src/sim/sdk/install'
 import { PINS } from '../src/sim/sdk/pins'
 import { zipOf } from './fixtures/artifacts/make-fixtures'
 import { makeContext } from './helpers'
@@ -84,6 +91,23 @@ describe('installSdk', () => {
       images: ['google_apis'],
     })
     expect(errors).toContain(`Downloading ${host.pins.emulator.title} (0 MB)`)
+  })
+
+  test("lays a sim host's folder out so the emulator finds no adb in it", async () => {
+    const dir = join(home, 'sdk-volume')
+    const pins = hostPins(host.pins)
+    await installSdk(context(), { image: 'google_apis', accept: true, dir }, deps({ pins }))
+
+    expect(existsSync(join(dir, 'android', 'emulator', 'emulator'))).toBe(true)
+    expect(existsSync(join(dir, 'android', 'system-images', 'android-35', 'google_apis', 'x86_64'))).toBe(true)
+    expect(existsSync(join(dir, 'tools', 'adb'))).toBe(true)
+    expect(existsSync(join(dir, 'android', 'platform-tools'))).toBe(false)
+    expect(await installedPackages({}, pins, dir)).toEqual({
+      emulator: true,
+      platformTools: true,
+      images: ['google_apis'],
+    })
+    expect(existsSync(sdk())).toBe(false)
   })
 
   test('a second run downloads nothing and asks nothing', async () => {
@@ -239,13 +263,16 @@ await installSdk(ctx as never, { image: 'google_apis', accept: true }, { ...real
     expect(host.requests.filter((path) => path === '/tools.zip')).toHaveLength(1)
   })
 
-  test('a live run keeps its work folder', async () => {
+  test('a live run keeps its work folder, and one of process 1 is from a container that was killed', async () => {
     const other = inSdk(`.setup-${process.pid}-abc`)
     mkdirSync(other, { recursive: true })
+    const old = inSdk('.setup-1-abc')
+    mkdirSync(old, { recursive: true })
 
     await install()
 
     expect(existsSync(other)).toBe(true)
+    expect(existsSync(old)).toBe(false)
   })
 
   test('an unzip that fails leaves nothing behind', async () => {
