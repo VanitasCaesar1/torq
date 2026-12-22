@@ -38,7 +38,7 @@ async function works(name: string, config: string, extra?: () => Promise<[boolea
   T.result('4', now.keepers.length === 0 && now.ssh.length === 0 && now.folders.length === 0, `${name}: nothing is left after sim stop`, now)
 }
 /** `ssh -J` starts an `ssh` of its own, which knows `IgnoreUnknown` only from a line above the hosts. */
-const IGNORES = 'IgnoreUnknown UseKeychain,NotAWord\n'
+const IGNORES = 'IgnoreUnknown UseKeychain,NotAWord,ForkAfterAuthentication\n'
 const with_ = (...lines: string[]) => T.PLAIN + lines.map((line) => `  ${line}\n`).join('')
 
 const FORWARDS = ['LocalForward 15432 localhost:5432', 'LocalForward [::1]:15432 localhost:5432']
