@@ -654,6 +654,9 @@ async function staysOut(typist: Typist): Promise<string[]> {
   await freshNote(typist)
   // A paste for each letter, and a key between two, so that they can't be joined: that takes 6 seconds and more.
   await typist.type('é\nü\nñ\n你\n好\n₹\nа\nб\n', 0)
+  // In the middle: the first of them has arrived.
+  const until = Date.now() + 10_000
+  while ((await noteNow()).length === 0 && Date.now() < until) await Bun.sleep(100)
   await typist.handBack()
   // What was on its way as they handed back.
   await Bun.sleep(1500)
