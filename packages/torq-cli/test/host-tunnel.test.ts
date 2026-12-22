@@ -468,6 +468,29 @@ describe('the tunnel that stays', () => {
     expect(on.ssh[0]?.argv).toContain('BatchMode=yes')
   })
 
+  test('stays when its command had an answer, though ssh ended before the keeper asked for one', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    // The keeper has not heard the gate yet. The command has.
+    const { healthy, keeper } = on.deps
+    let heard = false
+    on.deps.healthy = async (url) => heard && healthy(url)
+    on.deps.keeper = (...args) => {
+      const child = keeper(...args)
+      on.deps.healthy = healthy
+      return child
+    }
+    const url = await keep(on, root, 'aaaa')
+    on.refuses = true
+    on.ssh[0]?.end()
+    await until(() => on.ssh.length >= 5)
+    heard = true
+    on.refuses = false
+    await until(async () => (await fetch(`${url}/v1/health`).catch(() => null))?.ok === true)
+    await dropSession(root, 'vps', 'aaaa', on.deps)
+  })
+
   test('waits longer each time ssh ends before the gate answers, and sends no request until it has', async () => {
     const on = world()
     const root = await app()
