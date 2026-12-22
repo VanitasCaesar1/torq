@@ -55,6 +55,7 @@ interface Gate {
   links: boolean
   /** A person drives, so a session ends only with `force`. */
   driven: boolean
+  memoryBytes?: number
   /** What `/v1/host` says the token is. An older host says nothing. */
   tokenKind?: 'person' | 'agent'
 }
@@ -188,7 +189,7 @@ function fakeGate(): Gate {
       if (pathname === '/v1/host')
         return Response.json({
           ...{ protocol: 1, version: 'test', name: 'gate', origin: null, cpus: 8, emulator: '37.3.10' },
-          memoryBytes: 16e9,
+          memoryBytes: gate.memoryBytes ?? 16e9,
           diskFreeBytes: 100e9,
           tokenKind: gate.tokenKind,
           slots: [{ name: 'sim-1', state: 'ready', reason: null, android: '15', lines: [] }],
@@ -956,7 +957,31 @@ describe('sessions on a host', () => {
     const ran = await torq(p.root, ['sim', 'doctor', '--host', 'vps'])
     expect(ran.out).toContain('ok  sim-1 is ready, Android 15')
     expect(ran.out).toContain('A sim can run on this host.')
+    expect(ran.out).not.toContain('Warning')
     expect(ran.code).toBe(0)
+  })
+
+  test.each([6.2e9, 5.5e9])('doctor --host warns and exits 0 with %d bytes of memory', async (memoryBytes) => {
+    const gate = fakeGate()
+    gate.memoryBytes = memoryBytes
+    const p = await project(gate)
+    const ran = await torq(p.root, ['sim', 'doctor', '--host', 'vps'])
+    expect(ran.out).toContain(`ok  ${(memoryBytes / 1e9).toFixed(1)} GB of memory`)
+    expect(ran.out).toContain('under the 10 GB it should have. A sim may be slow, or be ended for lack of memory')
+    expect(ran.out).toContain('A sim can run on this host.')
+    expect(ran.code).toBe(0)
+  })
+
+  test('doctor --host refuses a host with too little memory for a sim', async () => {
+    const gate = fakeGate()
+    gate.memoryBytes = 4.1e9
+    const p = await project(gate)
+    const ran = await torq(p.root, ['sim', 'doctor', '--host', 'vps'])
+    expect(ran.out).toContain('no  4.1 GB of memory')
+    expect(ran.out).toContain('Fix: a sim needs 5.5 GB')
+    expect(ran.out).not.toContain('Warning')
+    expect(ran.out).toContain('A sim can not run on this host yet.')
+    expect(ran.code).toBe(1)
   })
 })
 
