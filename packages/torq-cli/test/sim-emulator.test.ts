@@ -208,12 +208,14 @@ describe('startEmulator', () => {
     ['darwin', 'arm64'],
     ['linux', 'arm64'],
     ['win32', 'x64'],
-  ])('refuses %s %s and names --serial', async (platform, arch) => {
+  ])('refuses %s %s and names --serial and --host', async (platform, arch) => {
     const on = machine()
     on.deps.platform = platform
     on.deps.arch = arch
 
-    await expect(start(on)).rejects.toThrow('it uses one that is running, or a phone, through `--serial`')
+    await expect(start(on)).rejects.toThrow(
+      `Torq starts an emulator only on x86_64 Linux, and this is ${platform} ${arch}. Use one that is running, or a phone, with \`torq sim check --serial\`, or a sim host with \`torq sim check --host\` (\`torq sim-host init\` sets one up)`,
+    )
     expect(on.spawned).toEqual([])
   })
 

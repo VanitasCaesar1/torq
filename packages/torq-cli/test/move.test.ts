@@ -193,7 +193,12 @@ interface Fixture {
   appId: string
   /** The bundle the one release points at. */
   bundle: Uint8Array
-  run: (argv: string[], secret?: string | string[], confirmation?: boolean) => Promise<string[]>
+  run: (
+    argv: string[],
+    secret?: string | string[],
+    confirmation?: boolean,
+    env?: Record<string, string>,
+  ) => Promise<string[]>
 }
 
 interface SetupOptions {
@@ -407,8 +412,8 @@ async function setup(options: SetupOptions = {}): Promise<Fixture> {
     k1,
     appId,
     bundle,
-    run: async (argv, secret = [R2_KEY, R2_SECRET], confirmation) => {
-      const made = makeContext(root, { CLOUDFLARE_ACCOUNT_ID: ACCOUNT }, undefined, secret, confirmation, [], prompts)
+    run: async (argv, secret = [R2_KEY, R2_SECRET], confirmation, env = { CLOUDFLARE_ACCOUNT_ID: ACCOUNT }) => {
+      const made = makeContext(root, env, undefined, secret, confirmation, [], prompts)
       const ctx = { ...made.ctx, fetch: answer, registerSecret: (value: string) => void secrets.push(value) }
       const parsed = parseCommand(argv) as ParsedCommand
       try {
@@ -495,6 +500,18 @@ test('prepare prompts for the R2 key id then its secret, and writes neither', as
   expect(torqFiles(f.root)).not.toContain(R2_SECRET)
   expect(torqFiles(f.root)).not.toContain(R2_KEY)
   expect(f.lines.join('\n')).not.toContain(R2_SECRET)
+})
+
+test('a move without a terminal does not send the person to torq login', async () => {
+  const f = await setup()
+  await expect(f.run(['move', 'prepare'], [])).rejects.toThrow('Run this command in a terminal')
+})
+
+test('a move without a terminal says how to give the account id', async () => {
+  const f = await setup()
+  await expect(f.run(['move', 'prepare'], [], undefined, {})).rejects.toThrow(
+    'Pass --account-id or set CLOUDFLARE_ACCOUNT_ID instead',
+  )
 })
 
 test("a second prepare keeps K2 and the Docker folder's other secrets", async () => {

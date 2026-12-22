@@ -155,6 +155,9 @@ export const sshArgs = (target: string, socket: string, batch = false): string[]
   'ControlPath=none',
   '-o',
   'ServerAliveInterval=15',
+  // Without it `ssh` prints a line for each try while no gate listens. A login it refuses still shows.
+  '-o',
+  'LogLevel=ERROR',
   ...(batch ? ['-o', 'BatchMode=yes'] : []),
   '--',
   checkTarget(target),

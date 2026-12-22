@@ -21,8 +21,11 @@ export interface Context {
   mask?: (text: string) => string
   /** Everything piped to the command's standard input. Refuses when standard input is a terminal. */
   readStdin: () => Promise<string>
-  /** Asks a person at the keyboard for a secret, without showing what they type. Refuses when standard input is a pipe. */
-  readSecret: (prompt: string) => Promise<string>
+  /**
+   * Asks a person at the keyboard for a secret, without showing what they type. Refuses when standard input is a pipe,
+   * and `instead` says what to do then.
+   */
+  readSecret: (prompt: string, instead: string) => Promise<string>
   /** Asks a person at the keyboard a yes or no question. Refuses when standard input is a pipe. */
   confirm?: (question: string) => Promise<boolean>
 }
@@ -39,12 +42,10 @@ async function readPipedStdin(): Promise<string> {
  * still shows it. Enter ends the line, Backspace edits it, Ctrl-C and Ctrl-D (on an empty line) cancel, and escape
  * sequences such as the arrow keys are skipped.
  */
-async function promptHidden(prompt: string): Promise<string> {
+async function promptHidden(prompt: string, instead: string): Promise<string> {
   const stdin = process.stdin
   if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') {
-    throw new CliError(
-      'standard input is not a terminal. Pipe the token in instead, for example: pbpaste | torq login --token-stdin',
-    )
+    throw new CliError(`standard input is not a terminal. ${instead}`)
   }
   return new Promise((resolve, reject) => {
     let value = ''

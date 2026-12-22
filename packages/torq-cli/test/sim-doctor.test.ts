@@ -52,12 +52,12 @@ describe('doctorChecks', () => {
     ])
   })
 
-  test.each(['darwin', 'win32'])('%s gets one line, about --serial', (platform) => {
+  test.each(['darwin', 'win32'])('%s gets one line, about --serial and --host', (platform) => {
     const checks = doctorChecks({ ...GOOD, platform, arch: 'arm64' })
 
     expect(doctorLines(checks)).toEqual([
       `no  Torq starts an emulator only on x86_64 Linux, and this is ${platform} arm64`,
-      '    Fix: On macOS Torq does not start an emulator; it uses one that is running, or a phone, through `--serial`',
+      '    Fix: Use one that is running, or a phone, with `torq sim check --serial`, or a sim host with `torq sim check --host` (`torq sim-host init` sets one up)',
     ])
   })
 
