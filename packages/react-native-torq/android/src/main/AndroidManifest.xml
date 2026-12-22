@@ -58,6 +58,28 @@
       android:theme="@style/TorqRestart"
       android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment" />
     <activity
+      android:name=".TorqRestartKeepLock"
+      android:process=":torq_restart"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:allowTaskReparenting="false"
+      android:showWhenLocked="true"
+      android:screenOrientation="locked"
+      android:theme="@style/TorqRestart"
+      android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment" />
+    <activity
+      android:name=".TorqRestartDrawFirst"
+      android:process=":torq_restart"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:allowTaskReparenting="false"
+      android:showWhenLocked="true"
+      android:screenOrientation="locked"
+      android:theme="@style/TorqRestart"
+      android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment" />
+    <activity
       android:name=".TorqRestartOld"
       android:process=":torq_restart"
       android:exported="false"

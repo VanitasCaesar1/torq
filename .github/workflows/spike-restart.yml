@@ -11,7 +11,7 @@ permissions:
 jobs:
   restart:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +55,7 @@ jobs:
       - run: bun scripts/zz-restart.ts --work "$RUNNER_TEMP/restart"
         env:
           API: ${{ matrix.api }}
-          MINUTES: "26"
+          MINUTES: "32"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

@@ -7,7 +7,9 @@
  *   API=34 bun scripts/zz-restart.ts --work <dir>
  *
  * Modes: 0 before any fix, 7 the shipped fix (47f10ce4, unchanged files), 8 the version before it (a5dcda09), 9 the fix
- * without screenOrientation="locked", 10 the fix with the app's theme set before super.onCreate.
+ * without screenOrientation="locked", 10 the fix with the app's theme set before super.onCreate. Two ideas on top of the
+ * fix: 11 starts the app without CLEAR_TASK in a locked task before Android 9, 12 ends the old app after the page's first
+ * frame.
  */
 import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -23,7 +25,7 @@ const RESULTS = join(WORK, 'results')
 const APP = 'com.helloworld'
 const API = Number(process.env.API!)
 const HOME = process.env.ANDROID_HOME!
-const MINUTES = Number(process.env.MINUTES ?? '26')
+const MINUTES = Number(process.env.MINUTES ?? '32')
 
 const env = { ...process.env, TORQ_EXPERIMENTAL_SIM: '1', GITHUB_ACTIONS: undefined }
 let step = 0
@@ -116,6 +118,10 @@ await dev('settings put global hide_error_dialogs 1')
 await dev('settings put system screen_off_timeout 1800000')
 await dev('settings put system accelerometer_rotation 0; settings put system user_rotation 0')
 await dev('logcat -G 16M')
+// Android 10's emulator goes to a sleep with the screen from which adb does not come back.
+await dev('echo torqspike > /sys/power/wake_lock')
+// Without a lock screen: a round behind one proves nothing.
+console.log('lock screen off:', await dev('locksettings set-disabled true; svc power stayon true; wm dismiss-keyguard'))
 console.log(
   'freezer:',
   (await dev('dumpsys activity | grep -iE "use_freezer|freeze_debounce|useFreezer"')).slice(0, 400),
@@ -155,12 +161,24 @@ const topActivity = async (): Promise<string> =>
   /(?:mResumedActivity|topResumedActivity|ResumedActivity)[:=] ?ActivityRecord\{\S+ \S+ (\S+)/.exec(
     await dev('dumpsys activity activities'),
   )?.[1] ?? 'none'
-/** Waits until the app is drawn. The milliseconds it took, or null. */
-const drawn = async (within: number): Promise<{ after: number; seen: Picture } | null> => {
+/** What is in front: the window with the focus, and whether a lock screen shows. A pass needs both to be right. */
+const front = async (): Promise<{ ok: boolean; text: string }> => {
+  const focus = /mCurrentFocus=Window\{\S+ (?:\S+ )?(\S+)\}/.exec(
+    await dev("dumpsys window | grep mCurrentFocus | grep -v '=null'"),
+  )?.[1]
+  const lock = /[kK]eyguardShowing=(\w+)/.exec(await dev('dumpsys activity activities'))?.[1]
+  const top = await topActivity()
+  return {
+    ok: focus === `${APP}/${APP}.MainActivity` && lock !== 'true' && top.includes('.MainActivity'),
+    text: `focus ${focus ?? 'none'}, lock screen ${lock ?? 'unknown'}, top ${top}`,
+  }
+}
+/** Waits until the app is drawn and in front. The milliseconds it took, or null. */
+const drawn = async (within: number, wide = false): Promise<{ after: number; seen: Picture } | null> => {
   const started = Date.now()
   do {
     const seen = await picture()
-    if (seen !== null && isApp(seen) && (await topActivity()).includes('.MainActivity'))
+    if (seen !== null && isApp(seen) && (!wide || seen.width > seen.height) && (await front()).ok)
       return { after: Date.now() - started, seen }
     await Bun.sleep(400)
   } while (Date.now() - started < within)
@@ -218,18 +236,32 @@ async function homeInFilm(film: string): Promise<{ note: string; seen: boolean |
   }
 }
 
-type Trick = 'landscape' | 'translucent' | 'late-second' | 'kiosk-sleep'
-const freezes = API >= 31
-const PLAN: [Variant, Trick, number, number][] = [
+type Trick = 'plain' | 'landscape' | 'translucent' | 'late-second' | 'kiosk' | 'kiosk-sleep'
+type Step = [Variant, Trick, number, number]
+const old = (steps: Step[]): Step[] => (API < 30 ? steps : [])
+const freezes = (steps: Step[]): Step[] => (API >= 31 ? steps : [])
+const PLAN: Step[] = [
   ['landscape', 'landscape', 7, 5],
-  ['landscape', 'landscape', 9, 5],
-  ['translucent', 'translucent', 7, 5],
-  ['translucent', 'translucent', 0, 3],
-  ...(API < 30 ? ([['translucent', 'translucent', 10, 3]] as [Variant, Trick, number, number][]) : []),
-  ['plain', 'late-second', 7, freezes ? 4 : 2],
-  ...(freezes ? ([['plain', 'late-second', 8, 4]] as [Variant, Trick, number, number][]) : []),
+  ['landscape', 'landscape', 9, 3],
+  ['translucent', 'translucent', 7, 3],
+  ['translucent', 'translucent', 0, 2],
+  ...old([
+    ['translucent', 'translucent', 12, 3],
+    ['translucent', 'translucent', 10, 1],
+  ]),
+  ['plain', 'plain', 7, 3],
+  ['plain', 'plain', 0, 2],
+  ...old([['plain', 'plain', 12, 3]]),
+  ...freezes([
+    ['plain', 'late-second', 7, 4],
+    ['plain', 'late-second', 8, 4],
+  ]),
+  ['plain', 'kiosk', 7, 4],
+  ['plain', 'kiosk', 0, 4],
+  ...old([['plain', 'kiosk', 11, 4]]),
   ['plain', 'kiosk-sleep', 7, 5],
   ['plain', 'kiosk-sleep', 8, 5],
+  ...old([['plain', 'kiosk-sleep', 11, 4]]),
 ]
 const rows = new Map<string, { all: number; bad: number; missed: number }>()
 const until = Date.now() + MINUTES * 60_000
@@ -246,7 +278,7 @@ for (const [variant, trick, mode, times] of PLAN) {
     console.log(`install ${variant}:`, new TextDecoder().decode(stdout).trim(), stderr.trim())
     installed = variant
   }
-  const kiosk = trick === 'kiosk-sleep'
+  const kiosk = trick.startsWith('kiosk')
   if (kiosk && !owner) {
     owner = true
     await dev(`am force-stop ${APP}`)
@@ -267,18 +299,18 @@ for (const [variant, trick, mode, times] of PLAN) {
       await dev('am task lock stop')
       for (const one of [APP, `${APP}:torq_restart`]) await dev(`kill -9 ${(await pidOf(one)) || 99999}`)
     } else await dev(`am force-stop ${APP}`)
-    await dev('input keyevent HOME')
+    await dev('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME')
     await Bun.sleep(1500)
     await dev('logcat -b all -c; logcat -b events -c; logcat -c')
-    const films = trick === 'translucent' || (trick === 'landscape' && round === 1)
+    const films = trick === 'translucent' || trick === 'plain' || (trick === 'landscape' && round === 1)
     const film = films
       ? raw(['shell', 'screenrecord --time-limit 60 --size 606x1280 /sdcard/spike.mp4'], 90_000)
       : undefined
     if (films) await Bun.sleep(1500)
     await dev(`am start -n ${activity}${kiosk ? ' --activity-clear-task' : ''}`)
     let restarts = 1
-    const before = await drawn(40_000)
-    if (before === null) missed.push('the app was not drawn before the restart')
+    const before = await drawn(40_000, trick === 'landscape')
+    if (before === null) missed.push(`the app was not drawn before the restart: ${(await front()).text}`)
     await Bun.sleep(1500)
 
     if (trick === 'landscape') {
@@ -289,9 +321,10 @@ for (const [variant, trick, mode, times] of PLAN) {
       if (after === null) problems.push('not drawn')
       else if (after.seen.width < after.seen.height) problems.push('drawn in portrait')
       await mark('app drawn again')
+      await Bun.sleep(2000)
     }
 
-    if (trick === 'translucent') {
+    if (trick === 'translucent' || trick === 'plain') {
       await restart(mode)
       await Bun.sleep(2500)
       const after = await drawn(15_000)
@@ -326,6 +359,16 @@ for (const [variant, trick, mode, times] of PLAN) {
       await dev('am broadcast -a dev.torq.spike.LOCK -p com.helloworld')
       await Bun.sleep(2500)
       if ((await lockState()) !== 'LOCKED') missed.push(`the lock was ${await lockState()} before the restart`)
+    }
+    if (trick === 'kiosk') {
+      await restart(mode)
+      await Bun.sleep(2500)
+      if ((await drawn(15_000)) === null) problems.push('not drawn')
+      const state = await lockState()
+      if (state !== 'LOCKED') problems.push(`the lock is ${state}`)
+      await Bun.sleep(3000)
+    }
+    if (trick === 'kiosk-sleep') {
       const pid = await pidOf(APP)
       const sleep = dev(
         `n=0; while [ -d /proc/${pid} ] && [ $n -lt 2000 ]; do sleep 0.01; n=$((n+1)); done; log -t TorqSpike "old process gone, looks=$n"; input keyevent SLEEP; log -t TorqSpike "sleep sent"`,
@@ -338,14 +381,17 @@ for (const [variant, trick, mode, times] of PLAN) {
       await mark('wake')
       await dev('input keyevent WAKEUP')
       const after = await drawn(10_000)
-      if (after === null) problems.push(`not drawn 10 s after waking, in front: ${await topActivity()}`)
+      if (after === null) problems.push(`not drawn 10 s after waking, ${(await front()).text}`)
       else notes.push(`drawn ${after.after} ms after waking`)
       const state = await lockState()
       if (state !== 'LOCKED') problems.push(`the lock is ${state}`)
       await Bun.sleep(4000)
     }
 
+    // The end of every round: the app itself is in front, whatever the trick saw before.
+    const at = await front()
     const end = await picture()
+    if (!isApp(end) || !at.ok) problems.push(`at the end: ${isApp(end) ? 'app' : 'other'} picture, ${at.text}`)
     const log = await dev('logcat -d -b all -v threadtime')
     const lines = log.split('\n')
     const find = (pattern: RegExp, from = 0): number => {
@@ -368,10 +414,18 @@ for (const [variant, trick, mode, times] of PLAN) {
       const ours = what.some((one) => one.includes(`Process: ${APP}`))
       ;(ours ? problems : notes).push(`crash: ${what.join(' / ').slice(0, 300)}`)
     }
-    const left = (await dev('dumpsys activity activities'))
-      .split('\n')
-      .filter((line) => /Hist .*TorqRestart/.test(line))
-    if (left.length > 0) problems.push(`the page is still there: ${left[0]!.trim()}`)
+    const pagesLeft = async () =>
+      (await dev('dumpsys activity activities')).split('\n').filter((line) => /Hist .*TorqRestart/.test(line))
+    // A page is often still closing at the first look.
+    if ((await pagesLeft()).length > 0) await Bun.sleep(3000)
+    const left = await pagesLeft()
+    if (left.length > 0 && !kiosk) {
+      await dev('input keyevent HOME')
+      await Bun.sleep(3000)
+      notes.push(`after HOME ${(await pagesLeft()).length} pages`)
+    }
+    // Mode 11 keeps its page under the app: Android does not close the first activity of a locked task.
+    if (left.length > 0) (mode === 11 ? notes : problems).push(`the page is still there: ${left[0]!.trim()}`)
 
     if (trick === 'landscape' && asked >= 0) {
       const turns = lines
@@ -385,7 +439,7 @@ for (const [variant, trick, mode, times] of PLAN) {
       if (!turns.some((one) => one[1] === 'page')) missed.push('the page logged no rotation')
       if (turns.some((one) => one[2] === '0' || one[2] === '2')) problems.push('the screen turned to portrait')
     }
-    if (trick === 'translucent' && !/translucent=true/.test(log) && mode !== 10)
+    if (trick === 'translucent' && !/translucent=true/.test(log) && ![0, 10].includes(mode))
       missed.push('the page did not have a translucent theme')
     if (trick === 'late-second' && asked >= 0) {
       const second = find(/TorqSpike: restart asked/, asked + 1)
@@ -395,7 +449,7 @@ for (const [variant, trick, mode, times] of PLAN) {
       notes.push(`frozen ${froze.length}, thawed ${thawed.length} before the second restart`)
       if (!notes.some((note) => note.endsWith('cgroup.freeze 1'))) missed.push('the page process was not frozen')
     }
-    if (kiosk && asked >= 0) {
+    if (trick === 'kiosk-sleep' && asked >= 0) {
       const died = find(new RegExp(`am_proc_died.*\\b${oldPid}\\b|\\(pid ${oldPid}\\) has died`), asked)
       const off = find(/TorqSpike: hold over interactive=false/, asked)
       const launch = find(/START u0 .*cmp=com\.helloworld\/\.MainActivity/, asked + 1)
@@ -403,6 +457,8 @@ for (const [variant, trick, mode, times] of PLAN) {
       if (died < 0 || off < 0) missed.push(`old process died at line ${died}, screen off at ${off}`)
       else if (died > off) missed.push('the screen went off before the old process died')
       else if (launch >= 0 && launch < off) missed.push('the app was started before the screen went off')
+      else if (launch >= 0 && launch < wake)
+        missed.push('the app was started while the screen was off, so no page waited')
       notes.push(launch < 0 ? 'no start of the app' : launch < wake ? 'started while asleep' : 'started after waking')
     }
 
@@ -410,7 +466,7 @@ for (const [variant, trick, mode, times] of PLAN) {
       await dev('pkill -INT screenrecord')
       await film
       await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `${name}.mp4`)])
-      if (trick === 'translucent') {
+      if (trick !== 'landscape') {
         const home = await homeInFilm(join(RESULTS, `${name}.mp4`))
         notes.push(home.note)
         if (home.seen === true) problems.push('the home screen showed')

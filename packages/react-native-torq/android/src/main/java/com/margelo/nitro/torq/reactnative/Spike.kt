@@ -73,6 +73,8 @@ class SpikeProvider : SpikeNothing() {
                   8 -> TorqRestartBefore.start(app, activity)
                   9 -> TorqRestartUnlocked.start(app, activity)
                   10 -> TorqRestartEarlyTheme.start(app, activity)
+                  11 -> TorqRestartKeepLock.start(app, activity)
+                  12 -> TorqRestartDrawFirst.start(app, activity)
                 }
               } catch (error: Exception) {
                 Log.w(TAG, "restart refused: ${error.message}")
@@ -119,7 +121,8 @@ class SpikeRestartProvider : SpikeNothing() {
           val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
           val until = System.currentTimeMillis() + 8_000
           while (power.isInteractive && System.currentTimeMillis() < until) Thread.sleep(10)
-          Thread.sleep(150)
+          // Android 14 pauses the page 700 ms after the screen is off. The pause must be waiting when this ends.
+          Thread.sleep(1200)
           Log.i(TAG, "hold over interactive=${power.isInteractive}")
         }
 
