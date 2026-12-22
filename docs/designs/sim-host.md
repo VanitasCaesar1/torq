@@ -1035,8 +1035,8 @@ As in simulators.md, with these additions:
 *   A host with another `protocol` is refused, with the side to update named.
 
 **SSH** is the system's `ssh`, with the user's own configuration: `ssh -N -L <folder>/s:127.0.0.1:7788 -o
-ExitOnForwardFailure=yes -o ClearAllForwardings=no -o ControlMaster=no -o ControlPath=none -o ServerAliveInterval=15 -o
-LogLevel=ERROR <target>`.
+IgnoreUnknown=* -o ForkAfterAuthentication=no -o ExitOnForwardFailure=no -o ClearAllForwardings=no -o ControlMaster=no
+-o ControlPath=none -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o LogLevel=ERROR <target>`.
 
 Torq's own process holds the port on 127.0.0.1 from before `ssh` starts until the tunnel ends, and `ssh` forwards a
 unix socket instead of a port. So another account on the same machine can neither take the port, which would give it the
@@ -1045,8 +1045,14 @@ new folder of mode 0700 for its socket, in the temporary folder, or in `/tmp` wh
 socket or holds a character `ssh` reads as its own. Each connection to the port is passed on to the socket of the `ssh`
 that runs; with none, it is closed unread. Those that are open are closed when `ssh` ends. The options keep the user's
 config from dropping the forward or handing it to a `ControlMaster`'s process, so Torq's `ssh` signs in for itself.
+They keep it from going to the background too, where Torq could not end it. `ssh` before 8.7 does not know that option,
+and takes only the first `IgnoreUnknown` it reads, so Torq's names every word: with one word, a config that has its own
+`IgnoreUnknown` would no longer be read. `ExitOnForwardFailure` is off because it also counts the config's own
+`LocalForward`, whose port another `ssh` to the server may hold: the command's own, when a tunnel that stays starts
+beside it. When `ssh` says that it can not make Torq's socket, Torq ends it and says so.
 `ssh` writes a note about `TCP_NODELAY` for each connection to a socket, which Torq leaves out of what it passes on.
-Torq waits up to 2 minutes for the socket to accept, and then 15 seconds for `/v1/health` through it.
+Torq waits up to 2 minutes for the socket to accept, and then 15 seconds for `/v1/health` through it. SIGINT, SIGTERM
+and SIGHUP end `ssh` with the command, except a Ctrl+C that the command uses to end its session first.
 
 Requests to `127.0.0.1` go past the proxy that `http_proxy` names, which would read the token: at its start Torq adds
 `127.0.0.1` to `no_proxy` and `NO_PROXY` for itself and what it starts.
