@@ -47,6 +47,9 @@ jobs:
           S=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | tail -1)
           yes | $S/sdkmanager --licenses > /dev/null || true
           $S/sdkmanager emulator platform-tools "$I" > /dev/null
+          mkdir -p $HOME/.android/avd
+          echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> $GITHUB_ENV
+          export ANDROID_AVD_HOME=$HOME/.android/avd
           echo no | $S/avdmanager create avd -n spike -k "$I" -d pixel_5
       - run: bun scripts/zz-restart.ts --framework react-native --image google_apis --work "$RUNNER_TEMP/restart"
         env:

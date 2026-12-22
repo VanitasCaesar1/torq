@@ -282,6 +282,10 @@ const dev = async (command: string): Promise<string> => {
 const picture = async (): Promise<Uint8Array> => (await raw(['exec-out', 'screencap', '-p'])).stdout
 await raw(['wait-for-device'], 300_000)
 for (let look = 0; look < 150 && (await dev('getprop sys.boot_completed')) !== '1'; look++) await Bun.sleep(2000)
+if ((await dev('getprop sys.boot_completed')) !== '1') {
+  child.kill()
+  throw new Error('the emulator did not start')
+}
 await Bun.sleep(8000)
 console.log('Android', await dev('getprop ro.build.version.release'), 'API', await dev('getprop ro.build.version.sdk'))
 console.log(new TextDecoder().decode((await raw(['install', '-r', apk], 180_000)).stdout))
@@ -294,6 +298,7 @@ await Bun.sleep(8000)
 const good = (await picture()).length
 await writeFile(join(RESULTS, 'good.png'), await picture())
 console.log('a drawn screen has', good, 'bytes;', activity)
+if (good < 10_000) throw new Error('the app did not draw')
 const LEVEL = Number(API)
 type Trick =
   | 'plain'
