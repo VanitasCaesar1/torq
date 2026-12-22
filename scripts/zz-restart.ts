@@ -285,6 +285,13 @@ const watcher = Bun.spawn(
     env: { ...process.env, ...emulator.env } as Record<string, string>,
   },
 )
+const HOME_APP = (
+  await dev('cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN')
+)
+  .split('\n')
+  .at(-1)!
+  .split('/')[0]!
+console.log('the home screen is', HOME_APP)
 const OFFSETS = [0, 40, 80, 120, 160, 200, 250, 300, 350, 400, 500, 600, 750, 900]
 const count = new Map<
   string,
@@ -325,7 +332,9 @@ while (Date.now() < until) {
   round++
   if (busy) load = [1, 2, 3].map(() => Bun.spawn(['sh', '-c', 'while :; do :; done']))
   await dev(`am force-stop ${APP}`)
-  await Bun.sleep(700)
+  // A home screen that has just started has a panel to remove when an app opens; one that ran for minutes has none.
+  await dev(`am force-stop ${HOME_APP}; input keyevent HOME`)
+  await Bun.sleep(4000)
   await dev(`rm -f ${GO}`)
   // From the middle of the launch's animation to a screen that stands still.
   // The same moment for each way before the next one.
@@ -333,11 +342,22 @@ while (Date.now() < until) {
   const recording = raw(['shell', 'screenrecord --time-limit 12 --size 606x1280 /sdcard/spike.mp4'], 60_000)
   const since = `"${await dev("date '+%m-%d %H:%M:%S.000'")}"`
   await dev(`am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${mode}`)
-  await Bun.sleep(delay + (busy ? 8500 : 6500))
+  const startsIn = (text: string) =>
+    text.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
+  let log = ''
+  let restarted = false
+  // The app waits 9 s for the home screen. A restart that has begun gets 20 s to start the app again.
+  for (let waited = 0; waited < 30; waited++) {
+    await Bun.sleep(1000)
+    log = await dev(`logcat -d -v threadtime -T ${since}`)
+    restarted = log.includes('spike restart, mode')
+    if (!restarted && waited >= 11) break
+    if (restarted && startsIn(log) >= 2) break
+  }
+  await Bun.sleep(busy ? 5000 : 3500)
   for (const one of load) one.kill()
   load = []
-  const log = await dev(`logcat -d -v threadtime -T ${since}`)
-  const restarted = log.includes('torq_restart')
+  log = await dev(`logcat -d -v threadtime -T ${since}`)
   let png = await picture()
   // A slow start is not a black window.
   for (let look = 0; look < 4 && png.length < good * 0.7; look++) {
@@ -357,7 +377,7 @@ while (Date.now() < until) {
   // What went before the black window: Android sent the whole area of the apps to the back.
   if (/DefaultTaskDisplayArea[^{}]*\}\} m=TO_BACK/.test(log)) row.area++
   // One start by this script and one by the restart.
-  const starts = log.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
+  const starts = startsIn(log)
   if (starts !== 2) {
     row.starts++
     console.log(`round ${round}, ${key}: ${starts} starts of the app`)
@@ -365,6 +385,8 @@ while (Date.now() < until) {
   const left = (await dev('dumpsys activity activities'))
     .split('\n')
     .filter((line) => /\* Hist .*TorqRestart/.test(line))
+  if (starts !== 2 || left.length > 0)
+    await writeFile(join(RESULTS, `odd-${round}-mode${mode}.txt`), log + (await dev('dumpsys activity activities')))
   if (left.length > 0) {
     row.left++
     console.log(`round ${round}, ${key}: left behind: ${left[0]!.trim()}`)

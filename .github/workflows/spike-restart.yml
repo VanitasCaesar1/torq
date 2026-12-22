@@ -1,10 +1,10 @@
 # How often the app's window stays black after Torq restarts it. This branch is not merged.
-name: spike-restart
+name: spike-restart-aimed
 on:
   push:
-    branches: [spike/restart]
+    branches: [spike/restart-aimed]
 concurrency:
-  group: spike-restart-${{ github.sha }}
+  group: spike-restart-aimed-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -44,7 +44,7 @@ jobs:
       - run: bun scripts/zz-restart.ts --framework react-native --image google_apis --work "$RUNNER_TEMP/restart"
         env:
           MODES: "0,7"
-          MINUTES: "35"
+          MINUTES: "25"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
