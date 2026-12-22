@@ -1,8 +1,9 @@
 // What a person does with the sim, as scrcpy's control messages (docs/designs/sim-host.md, "The live connection"). It
 // remembers which fingers are down, so that none stays down when its owner is gone or the video starts again.
 //
-// The sim's clipboard is one value, and an app reads it when it gets to the paste key, not when the value is set. So one
-// paste goes at a time, and what comes after it waits in one queue, which keeps the order of text, keys and new touches.
+// The sim's clipboard is one value, and an app reads it when it gets to the paste key, not when the value is set. So
+// one paste goes at a time, and what comes after it waits in one queue, which keeps the order of text, keys and new
+// touches.
 import {
   ACTION,
   askClipboardMessage,
@@ -30,10 +31,18 @@ const TYPE_MS = 200
 /** Android drops what has waited longer. */
 const STALE_MS = 10_000
 /**
- * A web view reads the clipboard a moment after it has handled the paste key, and nothing says when. With 4 busy
- * programs beside it on a GitHub runner, a wait of 200 ms lost up to 4 pastes of 80, and one of 600 ms none.
+ * A web view reads the clipboard a moment after it has handled the paste key, and nothing says when. So this is a
+ * measured guess. On a GitHub runner it was read too late for none of 1,600 pastes at rest, and for 3 of 3,200 with 4
+ * busy programs beside the web view. Then the next text comes twice, this one is missing, and nobody is told. A native
+ * field lost none of 200.
  */
 const PASTE_SETTLE_MS = 600
+/**
+ * A web view keeps the clipboard it knows until Android tells its app of a new one, which can come after a paste key
+ * that is pressed at once: it then pastes the text before again. Without this wait that was 9 of 3,200 pastes beside 4
+ * busy programs, with it none of 8,000.
+ */
+const TOLD_MS = 100
 /** An app that does not answer holds nothing up for longer than this: Android has dropped the paste key by then. */
 const READ_MS = 12_000
 /** What may wait. A text that waits is joined to the one before it, so only the characters bound a long paste. */
@@ -70,6 +79,7 @@ const KEYCODES: Record<Key, number> = {
   left: 21,
   right: 22,
 }
+const PASTE_KEY = 279
 
 /** A place as the page sends it, from 0 to 1. */
 interface Spot {
@@ -110,10 +120,10 @@ export class SlotInput {
   /** Empty unless a paste is pending. */
   private queue: Waiting[] = []
   /**
-   * The paste that the app may not have read yet. `set` once the server has set its clipboard. With the sequence 0 it is
-   * not sent yet: it waits until Android will not show it.
+   * The paste that the app may not have read yet. `set` once the server has set its clipboard, `pressed` once the paste
+   * key is sent. With the sequence 0 it is not sent at all yet: it waits until Android will not show it.
    */
-  private paste: { sequence: bigint; set: boolean; cancel: () => void } | null = null
+  private paste: { sequence: bigint; set: boolean; pressed: boolean; cancel: () => void } | null = null
   private pastes = 0n
   /** When the sim has typed all it was given, keys too, by the slot's guess. */
   private typedUntil = 0
@@ -153,30 +163,57 @@ export class SlotInput {
   }
 
   /**
-   * The server sets the clipboard, says so, and then sends the one that was asked for, once the app has handled the
-   * paste key. An answer that is late, to the paste before, comes before this one's clipboard is set.
+   * The server sets the clipboard and says so, and the slot presses the paste key. Then the server sends the clipboard
+   * that was asked for, once the app has handled that key. An answer that is late, to the paste before, comes before
+   * this one's clipboard is set.
    */
   answered(answer: Answer): void {
     const paste = this.paste
     if (paste === null) return
-    if (answer.t === 'set') paste.set ||= answer.sequence === paste.sequence
-    else if (paste.set) {
-      paste.cancel()
+    if (answer.t === 'set') {
+      if (answer.sequence !== paste.sequence || paste.set) return
+      paste.set = true
+      if (!paste.pressed) this.after(TOLD_MS, () => this.press())
+    } else if (paste.set && paste.pressed) {
       // It has handled what was typed before that too.
       this.typedUntil = 0
-      this.settle(paste.sequence, PASTE_SETTLE_MS)
+      this.after(PASTE_SETTLE_MS, () => this.next())
     }
+  }
+
+  /** What the pending paste does next, in place of what it waited for. */
+  private after(ms: number, run: () => void): void {
+    if (this.paste === null) return
+    this.paste.cancel()
+    this.paste.cancel = this.timers.after(ms, run)
+  }
+
+  private press(): void {
+    const target = this.target()
+    if (this.paste === null) return
+    if (target === null) return this.next()
+    this.paste.pressed = true
+    for (const action of [ACTION.down, ACTION.up])
+      target.write(keyMessage({ action, keycode: PASTE_KEY, repeat: 0, metaState: 0 }))
+    target.write(askClipboardMessage())
+    this.after(READ_MS, () => this.next())
   }
 
   /**
    * Lifts every finger where it last was, and drops what waits: whoever sent it may not have the sim any more. Without a
-   * stream the fingers stay, for the next one. A paste that is pending stays pending, so that the next one can't replace
-   * its clipboard.
+   * stream the fingers stay, for the next one. A paste whose key is pressed stays pending, so that the next one can't
+   * replace its clipboard. One whose key is not pressed yet is dropped too.
    */
   lift(): void {
-    if (this.queue.length > 0) this.log('Input that waited behind a paste was not sent')
+    const unpressed = this.unpressed()
+    if (this.queue.length > 0 || unpressed) this.log('Input that waited behind a paste was not sent')
     this.queue = []
     this.full = false
+    if (unpressed) {
+      this.paste?.cancel()
+      this.paste = null
+      this.preview?.rest()
+    }
     const target = this.target()
     if (target === null) return
     for (const [id, spot] of this.down) finger(target, ACTION.up, id, spot)
@@ -202,7 +239,12 @@ export class SlotInput {
   }
 
   private tellLost(): void {
-    if (this.queue.some((one) => one.t === 'text')) this.dropped('lost')
+    if (this.unpressed() || this.queue.some((one) => one.t === 'text')) this.dropped('lost')
+  }
+
+  /** The clipboard of a paste is on its way, and its key is not pressed. */
+  private unpressed(): boolean {
+    return this.paste !== null && this.paste.sequence !== 0n && !this.paste.pressed
   }
 
   private wait(input: Waiting): void {
@@ -233,10 +275,6 @@ export class SlotInput {
     this.queue.push(input)
   }
 
-  private settle(sequence: bigint, ms: number): void {
-    this.paste = { sequence, set: false, cancel: this.timers.after(ms, () => this.next()) }
-  }
-
   /** When the sim has typed what it was given: now, when it has already. */
   private typing(): number {
     return Math.max(this.timers.now(), this.typedUntil)
@@ -244,12 +282,12 @@ export class SlotInput {
 
   /** Sends what waited, up to the next paste. */
   private next(): void {
-    this.paste = null
-    if (this.queue.length > 0 && this.target() === null) {
+    if (this.target() === null && (this.queue.length > 0 || this.unpressed())) {
       this.log('Input that waited behind a paste was not sent')
       this.tellLost()
       this.queue = []
     }
+    this.paste = null
     while (this.paste === null && this.queue.length > 0) this.send(this.queue.shift() as Waiting)
     if (this.queue.length > 0) return
     this.full = false
@@ -296,15 +334,16 @@ export class SlotInput {
     if (!hidden) {
       // The text waits in its place, so that a hand-back meanwhile drops it like the rest.
       this.queue.unshift({ t: 'text', text })
-      const paste = { sequence: 0n, set: false, cancel: () => undefined }
+      const paste = { sequence: 0n, set: false, pressed: false, cancel: () => undefined }
       this.paste = paste
       return void ready?.then(() => {
         if (this.paste === paste) this.next()
       })
     }
     const sequence = ++this.pastes
-    target.write(clipboardMessage({ sequence, paste: true, text }))
-    target.write(askClipboardMessage())
-    this.settle(sequence, READ_MS)
+    target.write(clipboardMessage({ sequence, paste: false, text }))
+    this.paste = { sequence, set: false, pressed: false, cancel: () => undefined }
+    // The server takes one message after another, so the key is right after the clipboard also when it says nothing.
+    this.after(READ_MS, () => this.press())
   }
 }
