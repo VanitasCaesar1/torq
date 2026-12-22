@@ -316,6 +316,16 @@ describe('a tunnel of one command', () => {
     expect(await takes(tunnel.port)).toBe(true)
   })
 
+  test('starts ssh again when its socket is gone, which ssh does not notice', async () => {
+    const on = world()
+    const tunnel = await openTunnel(TARGET, {}, on.deps)
+    await rm(dirname(on.ssh[0]?.socket as string), { recursive: true })
+    await tunnel.ensure()
+    expect((await fetch(`${tunnel.url}/v1/health`)).ok).toBe(true)
+    expect(on.ssh.map((one) => one.running)).toEqual([false, true])
+    tunnel.close()
+  })
+
   test('says so when ssh ends first, and when no gate answers in time', async () => {
     const on = world()
     const ssh = on.deps.ssh
@@ -412,6 +422,20 @@ describe('the tunnel that stays', () => {
     on.scale = 100
     await on.keepers[0]
     expect(on.keeperTime()).toBeLessThan(5 * 3600_000 + 2.2 * 3600_000)
+  })
+
+  test('starts ssh again when its socket is gone', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    const url = await keep(on, root, 'aaaa')
+    // By then the keeper has heard the gate.
+    await until(() => on.keeperTime() > 5000)
+    await rm(dirname(on.ssh[0]?.socket as string), { recursive: true })
+    await until(() => on.ssh.length === 2)
+    await until(async () => (await fetch(`${url}/v1/health`).catch(() => null))?.ok === true)
+    expect(on.ssh.map((one) => one.running)).toEqual([false, true])
+    await dropSession(root, 'vps', 'aaaa', on.deps)
   })
 
   test('starts ssh again when the new one never signs in', async () => {
