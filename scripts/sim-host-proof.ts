@@ -1,7 +1,8 @@
 /**
  * Proves a sim host on a real machine (docs/designs/sim-host.md, "Verification"): packs and installs the CLI into a
  * proof app, builds the host's image from this checkout, starts the folder `torq sim-host init` writes, and runs checks
- * on it. Then it drives the sim through a page's link, tries the walls of the slot and looks at what a session leaves.
+ * on it. Then it drives the sim through a page's link and with agent-device's own client, tries the walls of the slot and
+ * looks at what a session leaves.
  *
  *   bun scripts/sim-host-proof.ts [--framework react-native|nitro-ui] [--work <dir>]
  *
@@ -72,6 +73,8 @@ interface RunOptions {
   /** Its standard output is a secret, so it is not logged. */
   secret?: boolean
   minutes?: number
+  /** Its whole environment, instead of this run's. */
+  env?: Record<string, string | undefined>
 }
 
 let step = 0
@@ -83,7 +86,7 @@ async function run(label: string, cmd: string[], options: RunOptions = {}): Prom
   const started = Date.now()
   const proc = Bun.spawn(cmd, {
     cwd: options.cwd ?? WORK,
-    env,
+    env: options.env ?? env,
     stdout: 'pipe',
     stderr: 'pipe',
     stdin: options.input === undefined ? 'ignore' : new Blob([options.input]),
@@ -560,6 +563,141 @@ async function usesPage(client: HostClient, session: string): Promise<Outcome> {
   return { got, problems }
 }
 
+// ---- An agent at the sim ------------------------------------------------------------------------------------------
+
+/** Long enough at 200 ms a character that a person takes over in the middle of it. */
+const LONG = `torqagent ${'abcdefghij'.repeat(12)}`
+
+interface Access {
+  baseUrl: string
+  applicationId: string
+  mcp: { env: Record<string, string> }
+}
+
+/**
+ * agent-device's own client, as `torq sim agent` tells an agent to use it, and a person who takes over while it types
+ * and while it moves a finger. Its daemon's helpers hold Android's UiAutomation while they run, so the screen is read
+ * through the client, and by `uiautomator` only before its first command and after a take-over has ended them.
+ */
+async function agentDrives(app: string, torq: string, token: string, session: string): Promise<Outcome> {
+  const problems: string[] = []
+  const asked = await run('torq sim agent', [torq, 'sim', 'agent', `vps/${session}`, '--json'], {
+    cwd: app,
+    secret: true,
+  })
+  if (asked.code !== 0) throw new Error(`torq sim agent: ${asked.err}`)
+  const { baseUrl, applicationId, mcp } = JSON.parse(asked.out) as Access
+  const home = join(WORK, 'agent')
+  await rm(home, { recursive: true, force: true })
+  await mkdir(home, { recursive: true })
+  const bin = join(Bun.resolveSync('agent-device/package.json', CLI), '../bin/agent-device.mjs')
+  const agentEnv = {
+    PATH: process.env.PATH,
+    HOME: home,
+    AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1',
+    AGENT_DEVICE_DAEMON_AUTH_TOKEN: mcp.env.AGENT_DEVICE_DAEMON_AUTH_TOKEN,
+    AGENT_DEVICE_SESSION: mcp.env.AGENT_DEVICE_SESSION,
+  }
+  const client = async (...args: string[]) => {
+    const ran = await run(`agent-device ${args[0]}`, ['node', bin, ...args], { env: agentEnv, minutes: 3 })
+    return { code: ran.code, said: ran.out + ran.err }
+  }
+  const must = async (...args: string[]): Promise<string> => {
+    const { code, said } = await client(...args)
+    if (code !== 0) throw new Error(`agent-device ${args.join(' ')} failed: ${said.slice(-1500)}`)
+    return said
+  }
+  const snapshot = () => must('snapshot', '-i', '--force-full')
+  /** The ref of what shows this text. */
+  const refOf = async (text: string): Promise<string> => {
+    const said = await snapshot()
+    const line = said.split('\n').find((one) => one.includes(text))
+    const ref = /@e\d+/.exec(line ?? '')?.[0]
+    if (ref === undefined) throw new Error(`the snapshot has nothing with "${text}": ${said.slice(-1500)}`)
+    return ref
+  }
+  const open = async (): Promise<void> => void (await must('open', applicationId, '--platform', 'android'))
+
+  await must('connect', 'proxy', '--daemon-base-url', baseUrl)
+  // The person of the case before may still hold the sim, until the gate sees that their page is gone.
+  await until('the agent opening the app', 1, async () => (await client('open', applicationId, '--platform', 'android')).code === 0) // prettier-ignore
+  const before = Number(/Tapped (\d+)/.exec(await snapshot())?.[1])
+  await must('press', `label="Tapped ${before}"`)
+  if (!(await snapshot()).includes(`Tapped ${before + 1}`)) problems.push('the sim does not show the tap')
+
+  const page = await openViewer(URL_OF_GATE, token, session, 'p')
+  const control = () => page.messages.filter((one) => one.t === 'control').at(-1)
+  /** Takes over, and says how long the gate took to let the person drive. */
+  const takeOver = async (): Promise<number> => {
+    const at = performance.now()
+    page.send({ t: 'take' })
+    await page.sees('that a person drives', () => {
+      const last = control()
+      return last?.you === true && last.by === 'person' && !last.stopping
+    })
+    return Math.round(performance.now() - at)
+  }
+  const giveBack = async (): Promise<void> => {
+    page.send({ t: 'give' })
+    await page.sees('that nobody drives', () => control()?.by === 'nobody')
+  }
+  const refused = (what: string, ran: { code: number; said: string }): void => {
+    if (ran.code === 0 || !ran.said.includes('person_in_control'))
+      problems.push(`${what} was not refused: exit ${ran.code}, ${ran.said.slice(-500)}`)
+  }
+
+  await must('press', await refOf('"page"'))
+  const typing = client('type', LONG, '--delay-ms', '200')
+  await Bun.sleep(8000)
+  const typeStopMs = await takeOver()
+  refused('the typing that ran', await typing)
+  /** How much of the long text the field holds. */
+  const typed = async (): Promise<number> => {
+    // The first looks after a helper was ended may find nothing.
+    for (let tries = 0; tries < 6; tries++) {
+      const texts = [...(await onScreen()).keys()]
+      const found = /torqagent.*/.exec(texts.find((text) => text.includes('torqagent')) ?? '')?.[0]
+      if (found !== undefined) return found.length
+      await Bun.sleep(500)
+    }
+    return 0
+  }
+  const first = await typed()
+  await Bun.sleep(5000)
+  const later = await typed()
+  if (first === 0 || first >= LONG.length) problems.push(`the take-over was not in the middle: ${first} characters`)
+  if (later !== first) problems.push(`the text grew from ${first} to ${later} characters while a person drove`)
+
+  refused('a press while a person drives', await client('press', `label="Tapped ${before + 1}"`))
+  const read = await client('snapshot', '-i')
+  if (read.code !== 0 && !read.said.includes('open the app again'))
+    problems.push(`a snapshot while a person drives: ${read.said.slice(-500)}`)
+  await giveBack()
+  await open()
+  // The keyboard was put back for the person. The agent's next text has to arrive all the same.
+  await must('press', await refOf('torqagent'))
+  await must('type', 'zq9')
+  if (!(await must('get', 'text', await refOf('torqagent'))).includes('zq9'))
+    problems.push('after handing back, typed text does not arrive')
+
+  // The app has nothing to scroll, so a finger that moves for 9 seconds stands for a long scroll.
+  const moving = client('gesture', 'pan', '200', '300', '0', '300', '9000')
+  await Bun.sleep(3000)
+  const moveStopMs = await takeOver()
+  refused('the gesture that ran', await moving)
+  // The gate gives a command 5 seconds to finish. A gesture that ran made it wait for them.
+  if (moveStopMs < 4000) problems.push(`no gesture ran when the person took over: that took ${moveStopMs} ms`)
+  await giveBack()
+  await open()
+  await snapshot()
+  await must('close')
+  page.close()
+  return {
+    got: `a tap, and a person drove ${typeStopMs} ms after taking over from typing (${first} characters in), ${moveStopMs} ms from a gesture`,
+    problems,
+  }
+}
+
 /** What an ended session leaves: its own report, which has the videos and says what the person did. */
 async function leaves(client: HostClient, token: string, session: string): Promise<Outcome> {
   const problems: string[] = []
@@ -739,6 +877,10 @@ try {
     )
   if (FRAMEWORK === 'react-native')
     await proves('L3', 'the live page in a real browser', async () => usesPage(client, await openSession()))
+  if (FRAMEWORK === 'react-native')
+    await proves('A1', 'an agent drives the sim, and a person takes over from it', async () =>
+      agentDrives(app.root, app.torq, token, await openSession()),
+    )
 
   // Before the walls, whose own servers in the slot are started by Docker with more rights than the slot's processes.
   await proves('H4', 'no process of root is left, and no capability', async () => {
@@ -836,5 +978,5 @@ if (process.env.GITHUB_STEP_SUMMARY)
   await writeFile(process.env.GITHUB_STEP_SUMMARY, `### sim host, ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
 if (failure !== undefined) console.error(failure)
 // A run that stopped early is not a pass.
-const cases = FRAMEWORK === 'react-native' ? 10 : 7
+const cases = FRAMEWORK === 'react-native' ? 11 : 7
 process.exit(failure === undefined && rows.length === cases && rows.every((row) => row.passed) ? 0 : 1)
