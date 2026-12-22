@@ -151,7 +151,7 @@ async function keepLook(id: string): Promise<void> {
   const folder = join(RESULTS, `${id}-wrong`)
   await mkdir(folder, { recursive: true })
   const ask = (...args: string[]): string[] => ['timeout', '20', ...adb(...args)]
-  const picture = Bun.spawn(ask('exec-out', 'screencap', '-p'), { cwd: HOST, stdout: 'pipe', stderr: 'ignore' })
+  const picture = Bun.spawn(ask('exec-out', 'screencap', '-p'), { cwd: HOST, env, stdout: 'pipe', stderr: 'ignore' })
   await writeFile(join(folder, 'screen.png'), await new Response(picture.stdout).bytes())
   for (const [name, command] of [
     ['crashes', 'logcat -b crash -d'],
