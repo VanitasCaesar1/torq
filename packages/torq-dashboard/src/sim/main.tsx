@@ -120,6 +120,8 @@ function useSim() {
           const message = JSON.parse(data) as LiveMessage
           if (message.t === 'touch') return view.ring(message.x, message.y, message.by)
           dispatch({ type: 'message', message, at: Date.now() })
+          if (message.t === 'control') socket.current?.drives(message.you)
+          if (message.t === 'hello') socket.current?.drives(message.control.you)
           // The gate closes after the last message of a session, and there is nothing to connect to again.
           if ((message.t === 'hello' || message.t === 'session') && message.session.state === 'ended')
             socket.current?.stop()

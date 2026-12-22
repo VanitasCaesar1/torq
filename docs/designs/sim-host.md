@@ -656,7 +656,7 @@ Text, to the page:
 | `log` | `{ lines }`, not for watchers |
 | `touch` | `{ x, y, by }`: where a tap landed, for the ring |
 | `refused` | `{ what, why }`: the `t` of the message, and `not_open`, `not_driving`, `stopping` or `someone_drives` |
-| `beat` | Nothing. It goes with every ping, which a page cannot see. A page that got nothing at all for 30 seconds takes its connection as lost and connects again |
+| `beat` | Nothing. It goes with every ping, which a page cannot see. A page that got nothing at all for 35 seconds, or for 12 while its person drives, takes its connection as lost and connects again |
 
 Text, from the page. Only a person's view may send any; from a watcher's view and from tokens, the CLI's included,
 they are dropped and counted, and 20 in a minute close the connection.
@@ -1000,7 +1000,10 @@ how many people watch, not who: a link has no name. This section adds what a pic
 *   **Rings:** a tap shows as a ring where it landed, blue for the agent and ink for a person, for 400 ms. With
     reduced motion it appears and disappears without growing.
 *   **Reconnecting:** at once, then after 1, 2, 4 and every 5 seconds. The last picture stays, dimmed, with its age. A
-    connection also counts as lost when nothing came for 30 seconds, and when the computer slept.
+    connection also counts as lost when the computer slept, and when nothing came for a while: each message starts the
+    wait again. It is 12 seconds while this person drives, whose beat comes every 5 to 6 seconds and whose control the
+    gate gives away after 15, and 35 seconds for one who watches, whose beat comes every 15 to 16. Then half a second
+    more, so that a timer that came late in a hidden tab lets waiting messages arrive first.
 *   **Titles** say who drives, in the browser's tab too: "You are driving · Tidewater", "The agent is driving",
     "Someone else is driving", "Stopping the agent", and "Nobody is driving", which is how a session opens.
 *   **The health window** is a band on the tape that ends at the mark "healthy" and begins 5 seconds before it.
