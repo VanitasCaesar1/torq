@@ -17,6 +17,8 @@ import {
   tapeMark,
   type ErrorBody,
   type EvidenceFile,
+  type Link,
+  type LinkOrder,
   type HostInfo,
   type LiveMessage,
   type Mark,
@@ -177,6 +179,24 @@ export class HostClient {
     })
   }
 
+  /** Makes a link to the live page. It leads to this host and this session, whatever the host says. */
+  async link(id: string, order: LinkOrder): Promise<string> {
+    const { url } = await this.json<Link>(`/v1/sessions/${id}/links`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(order),
+    })
+    const secret = typeof url === 'string' ? /#([wp]\.[A-Za-z0-9_-]{43})$/.exec(url)?.[1] : undefined
+    if (secret === undefined || !secret.startsWith(order.kind))
+      throw new CliError(`the host at ${this.url} gave no link Torq can read`)
+    return `${this.url}/s/${id}#${secret}`
+  }
+
+  /** Ends the session's links that watch, and the pages that were opened with them. */
+  async unlink(id: string): Promise<void> {
+    await this.request(`/v1/sessions/${id}/links`, { method: 'DELETE', signal: AbortSignal.timeout(REQUEST_MS) })
+  }
+
   files(id: string): Promise<EvidenceFile[]> {
     return this.json(`/v1/sessions/${id}/files`)
   }
@@ -249,9 +269,9 @@ export class HostClient {
   }
 }
 
-/** A session that has its result and, when it was asked to stay, stays open. Or one that has ended. */
+/** A session that has its result, or was asked for none, and stays open. Or one that has ended. */
 const over = (session: Session): boolean =>
-  session.state === 'ended' || (session.state === 'open' && session.result !== null)
+  session.state === 'ended' || (session.state === 'open' && (session.result !== null || session.kind === 'open'))
 
 export interface AwayOptions {
   sleep: (ms: number) => Promise<void>

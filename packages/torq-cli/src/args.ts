@@ -1105,7 +1105,7 @@ export const COMMANDS = {
     },
   },
   sim: {
-    usage: 'torq sim <build|check|setup|doctor|list|stop|files>',
+    usage: 'torq sim <build|check|open|share|setup|doctor|list|stop|files>',
     summary: 'Check an update on a real Android build (experimental)',
     hidden: true,
     options: {},
@@ -1160,6 +1160,38 @@ export const COMMANDS = {
           json: { type: 'boolean' },
         },
         positionals: 0,
+      },
+      open: {
+        usage: 'torq sim open <session> | --host <name> [--build <dir>] [--wait <minutes>] [--print]',
+        summary: 'Open the live page of a sim on a host, where you can take over',
+        notes: [
+          '<session> is <host>/<id>, or the <id> alone when this checkout knows one host.',
+          '--host <name>    start a new session on this host, with the app as built and no check',
+          '--build <dir>    with --host: a sim build made earlier. Without it, one is made or reused',
+          '--wait <minutes> with --host: when the sim is taken, ask again every 10 seconds for this long',
+          '--print          print the link and open no browser, for example to open it on a phone. It works once, within 10 minutes',
+          'It needs a person token. An agent gets a link to watch with `torq sim share`.',
+        ],
+        options: {
+          host: { type: 'string' },
+          build: { type: 'string' },
+          wait: { type: 'string' },
+          print: { type: 'boolean' },
+        },
+        positionals: 0,
+        optionalPositionals: 1,
+      },
+      share: {
+        usage: 'torq sim share <session> [--for <time> | --revoke]',
+        summary: 'Print a link with which others can watch a sim on a host',
+        notes: [
+          '<session> is <host>/<id>, or the <id> alone when this checkout knows one host.',
+          'Who has the link sees the screen, what happened and the result. They can not use the sim or read its log.',
+          '--for <time>     30m or 2h, for example, and 24h at most. Without it, the link lasts until the session ends',
+          '--revoke         end every link that watches this session, and the pages opened with them',
+        ],
+        options: { for: { type: 'string' }, revoke: { type: 'boolean' } },
+        positionals: 1,
       },
       setup: {
         usage: 'torq sim setup [--image google_apis|plain] [--accept-android-licenses]',

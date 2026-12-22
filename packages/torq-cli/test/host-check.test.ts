@@ -132,6 +132,7 @@ async function host(app: Partial<FakeApp> = {}) {
   const gate: Gate = await startGate({
     dataDir,
     name: 'vps',
+    pageDir: join(dataDir, 'no-page'),
     origin: null,
     slots: [{ name: 'sim-1', url: `http://127.0.0.1:${slot.port}`, secret: SECRET }],
     hostname: '127.0.0.1',
@@ -210,15 +211,24 @@ function expectSlotsResult(on: Host, result: SimResult): void {
   const said = on.heard.filter((message) => message.t === 'result').at(-1)
   if (said?.t !== 'result') throw new Error('the slot sent no result')
   const id = result.session?.id as string
-  expect(result).toEqual({ ...said.result, id, session: { host: 'vps', id, watchUrl: null }, files: result.files })
+  const session = { host: 'vps', id, watchUrl: expect.stringContaining(`/s/${id}#w.`) }
+  expect(result).toEqual({ ...said.result, id, session, files: result.files } as SimResult)
 }
+
+/** As the gate keeps it: without the link, whose secret is the developer's. */
+const kept = (result: SimResult): SimResult => ({
+  ...result,
+  session: result.session === null ? null : { ...result.session, watchUrl: null },
+})
 
 /** Standard error has the tape's marks, each once and in its order. */
 function expectMarks(on: Host, id: string, err: string): void {
   const marks = tapeOf(on, id).map((mark) => mark.text)
   expect(marks.length).toBeGreaterThan(3)
   const lines = err.split('\n')
-  const after = lines.slice(lines.indexOf(`Sim vps/${id}`) + 1)
+  const [name, link] = [lines.indexOf(`Sim vps/${id}`), lines.findIndex((line) => line.startsWith('Watch it: '))]
+  expect(link).toBe(name + 1)
+  const after = lines.slice(link + 1)
   expect(after.slice(0, marks.length)).toEqual(marks)
   for (const extra of after.slice(marks.length)) expect(marks).not.toContain(extra)
 }
@@ -240,7 +250,7 @@ describe('torq sim check --host, with a real gate and slot', () => {
 
     const out = join(dev.root, 'evidence')
     expect(JSON.parse(read(out, 'result.json'))).toEqual(result)
-    expect(await on.client.session(id)).toMatchObject({ state: 'ended', endedBy: 'finished', result })
+    expect(await on.client.session(id)).toMatchObject({ state: 'ended', endedBy: 'finished', result: kept(result) })
     for (const file of result.files) expect([file, existsSync(join(out, file))]).toEqual([file, true])
     for (const file of ['report.html', 'summary.md', 'app.log', 'shots/baseline.png', 'shots/after-update.png'])
       expect(result.files).toContain(file)
@@ -279,7 +289,7 @@ describe('torq sim check --host, with a real gate and slot', () => {
     expectSlotsResult(on, result)
     expectMarks(on, id, ran.err)
     expect(ran.err).toContain(`The sim stays open as vps/${id} until`)
-    expect(await on.client.session(id)).toMatchObject({ state: 'open', result })
+    expect(await on.client.session(id)).toMatchObject({ state: 'open', result: kept(result) })
     expect(on.slot.sims[0]?.installed).not.toBeNull()
 
     expect((await dev.sim('list')).out).toContain(`vps/${id}  open`)
@@ -288,11 +298,11 @@ describe('torq sim check --host, with a real gate and slot', () => {
     const dir = join(dev.root, `.torq/sim/runs/vps-${id}`)
     for (const file of ['session.json', 'tape.jsonl', 'app.log', 'check/report.html', 'check/shots/baseline.png'])
       expect([file, existsSync(join(dir, file))]).toEqual([file, true])
-    expect(JSON.parse(read(dir, 'check/result.json'))).toEqual(result)
+    expect(JSON.parse(read(dir, 'check/result.json'))).toEqual(kept(result))
 
     const stopped = await dev.sim('stop', `vps/${id}`)
     expect(stopped.out).toBe(`Stopped vps/${id}`)
-    expect(await on.client.session(id)).toMatchObject({ state: 'ended', endedBy: 'stopped', result })
+    expect(await on.client.session(id)).toMatchObject({ state: 'ended', endedBy: 'stopped', result: kept(result) })
     expect((await dev.sim('list')).out).toContain('vps  no open session')
     // The slot is another start after it.
     await until(() => on.slot.sims.length === 2, 'the slot to start again')
@@ -313,7 +323,7 @@ describe('torq sim check --host, with a real gate and slot', () => {
     expect(ran.err).toContain(`Your session vps/${old} made room`)
     expectSlotsResult(on, result)
     expectMarks(on, result.session?.id as string, ran.err)
-    expect(await on.client.session(old)).toMatchObject({ state: 'ended', endedBy: 'replaced', result: first })
+    expect(await on.client.session(old)).toMatchObject({ state: 'ended', endedBy: 'replaced', result: kept(first) })
     expect(on.slot.sims.filter((sim) => sim.installs > 0)).toHaveLength(2)
   })
 

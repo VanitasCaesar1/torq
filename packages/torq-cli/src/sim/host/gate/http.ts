@@ -20,6 +20,7 @@ import type { Evidence } from './evidence'
 import type { Files } from './files'
 import type { Links } from './links'
 import type { Live, LiveData } from './live'
+import type { Page } from './page'
 import type { Sessions } from './sessions'
 
 export interface Routes {
@@ -29,6 +30,7 @@ export interface Routes {
   sessions: Sessions
   links: Links
   live: Live
+  page: Page | null
   now: () => number
   random: (bytes: number) => Uint8Array
   name: string
@@ -202,6 +204,10 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
     if (method === 'GET' && pathname === '/v1/health')
       return Response.json({ protocol: PROTOCOL, version: routes.version })
     if (method === 'POST' && pathname === '/v1/enter') return enter(request, secure)
+    if (method === 'GET') {
+      const file = routes.page?.serve(pathname, request) ?? null
+      if (file !== null) return file
+    }
     const page = /^\/e\/([A-Za-z0-9_-]{43})\/([A-Za-z0-9./-]{1,100})$/.exec(pathname)
     if (method === 'GET' && page !== null) {
       const report = reports.get(page[1] as string)
@@ -226,8 +232,9 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
       const version = searchParams.get('v')
       const old = version !== null && version !== String(PROTOCOL)
       const gone = caller === null && links.gone(id as string, cookieOf(request, cookieName(id as string, secure)))
-      if (server.upgrade(request, { data: live.data(id as string, caller, { pictures: true, old, gone }) }))
-        return undefined
+      // A browser that can't decode the video asks for none, and shows still pictures.
+      const pictures = searchParams.get('pictures') !== '0'
+      if (server.upgrade(request, { data: live.data(id as string, caller, { pictures, old, gone }) })) return undefined
       throw new Refusal(400, 'bad_request', 'This route is a WebSocket')
     }
     if (caller === null) throw new Refusal(401, 'not_signed_in', 'This needs a token that is known and has not ended')
