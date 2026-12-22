@@ -35,6 +35,10 @@ class LaunchGateTests {
       calls.add("kill")
     }
 
+    override fun killLater() {
+      calls.add("killLater")
+    }
+
     override fun log(line: String) {
       calls.add("log")
     }
@@ -215,7 +219,7 @@ class LaunchGateTests {
     store.beginLaunch(gate.loadRequested())
     val actions = Actions(resumed = true)
     assertTrue(TorqRollback.onFatal(store, actions))
-    assertEquals(listOf("restart"), actions.calls)
+    assertEquals(listOf("restart", "killLater"), actions.calls)
     assertEquals("u0", currentId(store))
   }
 
@@ -285,7 +289,7 @@ class LaunchGateTests {
     assertEquals(listOf("log", "kill"), killed.calls)
     val restarted = Actions(resumed = true)
     assertTrue(TorqRollback.reload(store, restarted))
-    assertEquals(listOf("restart"), restarted.calls)
+    assertEquals(listOf("restart", "killLater"), restarted.calls)
   }
 
   @Test

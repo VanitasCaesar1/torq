@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Fixed
+
+- react-native-torq: on Android, the app's window could stay black after a rollback or `Torq.reload()` that came while the app was still opening, until the user closed the app. The restart now has a task of its own, waits for the old process to end, and stays on screen as an empty page in the app's background until the app covers it (docs/designs/react-native.md, "Reload"). It needs a new store build. After a rollback whose restart Android refuses, the old process ends itself after 10 seconds
+
 ### Internal
 
 - CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command (docs/designs/simulators.md)

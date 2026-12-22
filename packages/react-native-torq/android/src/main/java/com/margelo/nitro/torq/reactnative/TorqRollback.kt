@@ -14,6 +14,9 @@ internal interface TorqProcessActions {
   /** Ends the process with no relaunch. */
   fun kill()
 
+  /** Ends the process in 10 seconds, if it is still there. */
+  fun killLater()
+
   fun log(line: String)
 }
 
@@ -101,6 +104,8 @@ internal object TorqRollback {
     }
     try {
       actions.restart()
+      // Android can refuse a start without throwing. The failed update must not run on.
+      actions.killLater()
     } catch (error: Exception) {
       actions.log("rollback restart failed (${error.message}); ending the process")
       actions.kill()

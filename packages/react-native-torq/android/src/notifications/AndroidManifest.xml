@@ -1,12 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application>
-    <!-- Runs in its own process so it outlives the kill of the app's: it restarts the app (R8). -->
+    <!-- Runs in its own process so it outlives the kill of the app's: it restarts the app (R8). It has a task of its
+         own and the app's background, so it covers the home screen until the app is in front. An app that shows over the
+         lock screen restarts there too. -->
     <activity
       android:name=".TorqRestartActivity"
       android:process=":torq_restart"
       android:exported="false"
       android:excludeFromRecents="true"
-      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+      android:taskAffinity=""
+      android:allowTaskReparenting="false"
+      android:showWhenLocked="true"
+      android:theme="@style/TorqRestart"
+      android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment" />
+    <!-- Keeps the restart's process off the app's WebView folder. -->
+    <provider
+      android:name=".TorqRestartProvider"
+      android:authorities="${applicationId}.torq-restart"
+      android:process=":torq_restart"
+      android:exported="false" />
     <!-- Registers the launch gate before Application.onCreate (R9). Do not remove it. -->
     <provider
       android:name=".TorqInitProvider"
