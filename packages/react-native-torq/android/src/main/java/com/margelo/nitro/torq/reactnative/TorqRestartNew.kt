@@ -109,7 +109,7 @@ class TorqRestartNew : Activity() {
     if (id < 0) return
     try {
       manager.appTasks
-        .firstOrNull { (if (Build.VERSION.SDK_INT >= 29) it.taskInfo.taskId else it.taskInfo.persistentId) == id }
+        .firstOrNull { (if (Build.VERSION.SDK_INT >= 29) it.taskInfo?.taskId else it.taskInfo?.persistentId) == id }
         ?.finishAndRemoveTask()
     } catch (error: Exception) {
       // The start below clears the task instead.
