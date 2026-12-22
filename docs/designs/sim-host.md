@@ -1070,7 +1070,8 @@ Requests to `127.0.0.1` go past the proxy that `http_proxy` names, which would r
 use a command that never ends. So on an SSH host they leave one behind: a process of Torq's own that holds the `ssh`,
 one per host, with a record in `.torq/sim/tunnels/`. When a laptop slept or changed its network, it starts `ssh` again
 behind the same port, so the open page and the agent's address stay right. An `ssh` that has not signed in after 2
-minutes is ended and started again: one that lost its network meanwhile would wait for good. A command hands out an address once the gate
+minutes is ended and started again: one that lost its network meanwhile would wait for good. So is one whose socket
+something removed from the temporary folder, which `ssh` does not notice. A command hands out an address once the gate
 answers through it. It asks the gate every minute and ends when every session this checkout started or opened there has
 ended, or 2 hours after the gate last answered. The time a machine was asleep does not count. It asks with the token
 the checkout has at that moment, so adding the host again does not end it. The port is free again only when the process has ended, also when it was

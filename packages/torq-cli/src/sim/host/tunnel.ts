@@ -272,7 +272,7 @@ function onEnd(end: () => void, deps: TunnelDeps): () => void {
 export interface Tunnel {
   url: string
   port: number
-  /** Starts `ssh` again, behind the same port, when it has ended. */
+  /** Starts `ssh` again, behind the same port, when it has ended or its socket is gone. */
   ensure(): Promise<void>
   close(): void
 }
@@ -291,7 +291,10 @@ export async function openTunnel(target: string, env: Env, deps: TunnelDeps = re
     front.close()
   }
   const start = async () => {
-    if (ssh !== null && ssh.exit === null) return
+    if (ssh !== null && ssh.exit === null) {
+      if (existsSync(ssh.socket)) return
+      ssh.kill()
+    }
     const started = (ssh = startSsh(target, env, deps, front))
     let until = deps.now() + READY_MS
     let signedIn = false
@@ -616,6 +619,8 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       await deps.sleep(KEEP_POLL_MS)
       record = await mine()
       if (record === null) return
+      // Whatever cleans the temporary folder took its socket. `ssh` does not notice, and nothing reaches it any more.
+      if (up && ssh.exit === null && !existsSync(ssh.socket)) ssh.kill()
       if (!up && ssh.exit === null) {
         up = (await deps.healthy(url)) && ssh.exit === null
         // `ssh` has no limit of its own for signing in. A network that changed meanwhile leaves it waiting for good.
