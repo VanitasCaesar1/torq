@@ -183,8 +183,12 @@ export const copy = {
       const why = session.endedBy === 'failed' && session.message !== null ? ` ${session.message}` : ''
       return `It ran for ${count(minutes, 'minute')}${outcome}.${how}${why}`
     },
-    kept: (session: Session) => `The report is kept until ${date(session.evidenceUntil)}.`,
-    ask: 'Ask the person who sent the link for the report.',
+    /** What is said of the report. Nothing for a session that has none. */
+    then: (session: Session, controlling: boolean) => {
+      if (session.report === false) return ''
+      if (!controlling) return ' Ask the person who sent the link for the report.'
+      return ` The report is kept until ${date(session.evidenceUntil)}.`
+    },
     report: 'Open the report',
   },
   linkEnded: {

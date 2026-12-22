@@ -96,7 +96,7 @@ torq sim doctor --host vps
 
 ### Over SSH
 
-This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. An agent needs a key it can use without being asked.
+This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. Torq holds the local port itself, and `ssh` forwards to a socket that only your account can open. It turns connection sharing off for its own `ssh`, so a `ControlMaster` connection is not reused.
 
 ### With a domain
 
@@ -139,7 +139,7 @@ The host gets the sim build (your app, as an APK), the update's JavaScript and a
 | Option | What it does with `--host` |
 | --- | --- |
 | `--keep` | Leaves the sim open with the app on it after the result. `torq sim open vps/<id>` [shows it](#watch-and-use-the-sim), and `torq sim stop vps/<id>` ends it. Over SSH, a small tunnel process stays until then. |
-| `--wait <minutes>` | When the sim is taken, asks again every 10 seconds for this long. |
+| `--wait <minutes>` | When the sim is taken, or the host says there were too many requests or starts, asks again every 10 seconds for this long. |
 
 `--serial`, `--then` and `--replace-app` do not work with `--host`, and `--host` does not work in GitHub Actions. There, [run the check on the runner](/docs/sims#an-emulator-of-your-own).
 
@@ -205,7 +205,7 @@ torq sim stop vps/7f3k
 ```
 
 - `torq sim list` shows the sessions that have not ended on each host, and the tunnels that stay open.
-- `torq sim files` downloads a session's evidence again, to `.torq/sim/runs/<host>-<id>/`, or to `--out <dir>`, where it replaces no file. After a session has ended, that includes `session/report.html`: all that happened from its start to its end, with the videos of the time after the check.
+- `torq sim files` downloads a session's evidence again, to `.torq/sim/runs/<host>-<id>/`, or to `--out <dir>`, where it replaces no file. After a session has ended, that includes `session/report.html`: all that happened from its start to its end, with the videos of the time after the check. For a session that ended before it got the sim, the host has no report, so its live page offers none. `torq sim files` still makes one on your computer from what the host kept.
 - `torq sim stop` ends a session. With `--delete`, it also deletes the evidence on the host. A session that a person drives at that moment ends only with `--force`, which needs a person token.
 
 A session that was kept open ends after 30 minutes without use, and every session ends 2 hours after it got the sim. One session's evidence may take 2 GB, and a session that reaches that ends. The host keeps evidence for 7 days, and deletes the oldest sooner when all of it passes 10 GB.
@@ -235,7 +235,9 @@ torq sim-host token vps --list
 torq sim-host token vps --revoke agent-1
 ```
 
-`--list` shows names, kinds and expiry. `--revoke` ends a token and its sessions. `torq sim-host remove` only forgets a host in your checkout: the token still works until you revoke it.
+`--list` shows names, kinds and expiry. `--revoke` ends a token and its sessions. `torq sim-host remove` only forgets a host in your checkout: the token still works until you revoke it. So revoke first and remove after. A token of an HTTPS host is revoked through a host you added over SSH.
+
+An `agent` token starts 30 sessions in an hour at most. The next one is told when to try again.
 
 ## Settings
 

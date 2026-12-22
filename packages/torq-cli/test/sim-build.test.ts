@@ -292,6 +292,8 @@ describe('torq sim build', () => {
     expect(call.cwd).toBe(join(p.root, 'android'))
     expect(temporary).toStartWith(join(p.tmp, 'torq-session-'))
     expect(call.initScript).toBe(SIM_INIT_SCRIPT)
+    // Nothing stays where a release APK goes.
+    expect(readdirSync(join(p.root, 'android/app/build/outputs/apk/release'))).toEqual([])
     expect(call.env.ORG_GRADLE_PROJECT_torqSimStorePassword).toBe('android')
     expect(call.env.ORG_GRADLE_PROJECT_torqSimKeyPassword).toBe('android')
     for (const name of Object.keys(call.env)) expect(name).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/)

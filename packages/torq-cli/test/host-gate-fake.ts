@@ -321,6 +321,40 @@ export interface TestGate {
   stop: () => Promise<void>
 }
 
+export interface Raw {
+  /** The status of the answer, or 0 when none came within a second. */
+  status: () => Promise<number>
+  send: (text: string) => void
+  close: () => void
+}
+
+/** A request over a bare socket, so a test says how long its body is and holds back what it likes. */
+export async function rawRequest(
+  url: string,
+  path: string,
+  headers: Record<string, string>,
+  start: string,
+  method = 'POST',
+): Promise<Raw> {
+  const { hostname, port, host } = new URL(url)
+  const answered = Promise.withResolvers<number>()
+  const socket = await Bun.connect({
+    hostname,
+    port: Number(port),
+    socket: {
+      data: (_, data) => answered.resolve(Number(String(data).split(' ')[1])),
+      close: () => answered.resolve(0),
+    },
+  })
+  const head = Object.entries({ host, ...headers }).map(([key, value]) => `${key}: ${value}\r\n`)
+  socket.write(`${method} ${path} HTTP/1.1\r\n${head.join('')}\r\n${start}`)
+  return {
+    status: () => Promise.race([answered.promise, Bun.sleep(1000).then(() => 0)]),
+    send: (text) => void socket.write(text),
+    close: () => void socket.end(),
+  }
+}
+
 export interface LiveSocket {
   messages: LiveMessage[]
   /** The binary ones. */

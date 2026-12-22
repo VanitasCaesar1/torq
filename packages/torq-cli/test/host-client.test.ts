@@ -9,7 +9,7 @@ import { checkFileName, evidenceFileName, follow, HostClient } from '../src/sim/
 import { readHosts, saveHost } from '../src/sim/host/hosts'
 import { LIMITS, parseStartOrder, type Mark, type Session, type StartOrder } from '../src/sim/host/protocol'
 import type { SimResult } from '../src/sim/types'
-import { PACKAGE, project, TOKEN, torq, world, type World } from './host-cli-helpers'
+import { PACKAGE, project, TOKEN, torq, world, type World, forwards, keeperAt } from './host-cli-helpers'
 import { makeRnApp } from './rn-helpers'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -32,6 +32,9 @@ interface Gate {
   sessions: Map<string, Session>
   /** Refusals of `POST /v1/sessions` before one is taken. */
   busy: number
+  /** Orders refused as too many before that. */
+  tooMany: number
+  uploadsRefused: number
   replaced: string | null
   noSim: boolean
   /** What the check comes to. Null leaves the session checking. */
@@ -121,7 +124,18 @@ const session = (id: string, order: StartOrder | null, more: Partial<Session> = 
 
 function fakeGate(): Gate {
   const gate: Gate = {
-    ...{ url: '', protocol: 1, asked: [], origins: [], orders: [], busy: 0, replaced: null, noSim: false },
+    ...{
+      url: '',
+      protocol: 1,
+      asked: [],
+      origins: [],
+      orders: [],
+      busy: 0,
+      tooMany: 0,
+      uploadsRefused: 0,
+      replaced: null,
+      noSim: false,
+    },
     ...{
       drop: false,
       lose: false,
@@ -180,6 +194,10 @@ function fakeGate(): Gate {
       if (file !== undefined && request.method === 'HEAD')
         return new Response(null, { status: gate.stored.has(file) ? 204 : 404 })
       if (file !== undefined && request.method === 'PUT') {
+        if (gate.uploadsRefused > 0) {
+          gate.uploadsRefused--
+          return refuse(429, 'too_many', 'Too many requests at once. Try again in a few seconds.')
+        }
         const bytes = await request.bytes()
         if ((await sha256Hex(bytes)) !== file) return refuse(400, 'wrong_hash', 'wrong hash')
         gate.stored.set(file, bytes)
@@ -187,6 +205,10 @@ function fakeGate(): Gate {
       }
       if (pathname === '/v1/sessions' && request.method === 'POST') {
         if (gate.noSim) return refuse(503, 'no_sim', 'This host has no sim that can be used (no_sdk)')
+        if (gate.tooMany > 0) {
+          gate.tooMany--
+          return refuse(429, 'too_many', 'Too many requests at once. Try again in a few seconds.')
+        }
         if (gate.busy > 0) {
           gate.busy--
           return refuse(409, 'busy', 'Every sim of this host is in use', { freeAt: '2026-12-22T15:00:00.000Z' })
@@ -446,6 +468,20 @@ describe('torq sim check --host', () => {
     expect((await check(await project(gate))).code).toBe(1)
   })
 
+  test('--wait sends a file again that the host had too many of', async () => {
+    const gate = fakeGate()
+    gate.uploadsRefused = 2
+    const on = world()
+    expect((await check(await project(gate), ['--wait', '1'], on)).code).toBe(0)
+    expect(on.slept).toEqual([10_000, 10_000])
+    // Without --wait it is the end, with what the host said.
+    const other = fakeGate()
+    other.uploadsRefused = 1
+    const ran = await check(await project(other))
+    expect(ran.code).toBe(1)
+    expect(ran.err).toContain('Too many requests at once')
+  })
+
   test('--wait finds the session whose answer was lost, and orders no second one', async () => {
     const gate = fakeGate()
     gate.lose = true
@@ -497,6 +533,25 @@ describe('torq sim check --host', () => {
     const late = await check(await project(gate), ['--wait', '1'])
     expect(late.code).toBe(1)
     expect(late.err).toContain('Waited 1 min')
+  })
+
+  test('--wait waits out a limit on starts too, and says so once', async () => {
+    const gate = fakeGate()
+    gate.tooMany = 2
+    const on = world()
+    const ran = await check(await project(gate), ['--wait', '1'], on)
+    expect(ran.code).toBe(0)
+    expect(on.slept).toEqual([10_000, 10_000])
+    expect(ran.err.match(/Too many requests at once\. Try again in a few seconds\. Waiting/g)).toHaveLength(1)
+
+    gate.tooMany = 100
+    const late = await check(await project(gate), ['--wait', '1'])
+    expect(late.code).toBe(1)
+    expect(late.err).toContain('Waited 1 min')
+
+    // Without --wait it is the end.
+    gate.tooMany = 1
+    expect((await check(await project(gate))).code).toBe(1)
   })
 
   test('a host without a sim names the doctor', async () => {
@@ -578,12 +633,19 @@ describe('an SSH host', () => {
     const ran = { ssh: 0, ended: 0, keepers: 0 }
     on.deps.tunnel = {
       ...realCliDeps.simHost.tunnel,
-      freePort: async () => Number(new URL(gate.url).port),
-      ssh: () => {
+      ssh: (argv) => {
+        const stop = forwards(argv, Number(new URL(gate.url).port))
         ran.ssh++
-        return { pid: 4242, exited: new Promise<number>(() => {}), kill: () => void ran.ended++ }
+        const kill = () => {
+          stop()
+          ran.ended++
+        }
+        return { pid: 4242, exited: new Promise<number>(() => {}), kill }
       },
-      keeper: () => ({ pid: 4343, unref: () => void ran.keepers++ }),
+      keeper: (file) => {
+        keeperAt(file, Number(new URL(gate.url).port))
+        return { pid: 4343, unref: () => void ran.keepers++ }
+      },
       processStart: async () => 'then',
       kill: () => {},
     }
@@ -875,8 +937,10 @@ describe('torq sim-host', () => {
     const on = world(() => ({ stdout: `${block}\n` }))
     on.deps.tunnel = {
       ...realCliDeps.simHost.tunnel,
-      freePort: async () => Number(new URL(gate.url).port),
-      ssh: () => ({ pid: 4242, exited: new Promise<number>(() => {}), kill: () => {} }),
+      ssh: (argv) => {
+        const stop = forwards(argv, Number(new URL(gate.url).port))
+        return { pid: 4242, exited: new Promise<number>(() => {}), kill: stop }
+      },
     }
     const ran = await torq(p.root, ['sim', 'doctor', '--host', 'vps'], on)
     expect(ran.out.includes('SIM_BLOCK holds no public address')).toBe(warns)
