@@ -22,6 +22,7 @@
       android:taskAffinity=""
       android:allowTaskReparenting="false"
       android:showWhenLocked="true"
+      android:theme="@style/TorqRestart"
       android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment" />
     <!-- Keeps the restart's process off the app's WebView folder. -->
     <provider

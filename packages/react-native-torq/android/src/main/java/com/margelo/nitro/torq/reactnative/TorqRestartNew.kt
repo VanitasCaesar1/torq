@@ -35,6 +35,8 @@ class TorqRestartNew : Activity() {
   private var stopped = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // The app's background, so the page looks like the start of the app.
+    if (applicationInfo.theme != 0) setTheme(applicationInfo.theme)
     requestWindowFeature(Window.FEATURE_NO_TITLE)
     super.onCreate(savedInstanceState)
     alive += 1
@@ -151,9 +153,13 @@ class TorqRestartNew : Activity() {
       val launch =
         context.packageManager.getLaunchIntentForPackage(context.packageName)
           ?: throw IllegalStateException("the app has no launch intent")
-      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+      launch.addFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+      )
       val restart =
         Intent(context, TorqRestartNew::class.java)
+          // Two pages would slide in otherwise, this one and the app.
+          .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
           .putExtra(EXTRA_LAUNCH, launch)
           .putExtra(EXTRA_PID, Process.myPid())
           .putExtra(EXTRA_TASK, activity?.taskId ?: -1)
