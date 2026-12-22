@@ -2,7 +2,14 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { AdbRunner } from '../src/sim/adb'
-import { clipboardMessage, keyMessage, scrollMessage, textMessage, touchMessage } from '../src/sim/scrcpy/control'
+import {
+  AckReader,
+  clipboardMessage,
+  keyMessage,
+  scrollMessage,
+  textMessage,
+  touchMessage,
+} from '../src/sim/scrcpy/control'
 import { serverCommand, startVideo } from '../src/sim/scrcpy/server'
 
 // The expected bytes are those of app/tests/test_control_msg_serialize.c of github.com/Genymobile/scrcpy at tag v5.1.
@@ -55,6 +62,24 @@ describe("the control messages are scrcpy's own", () => {
   })
 })
 
+/** An answer of the server: its type and a u64 (DeviceMessageWriter.java). */
+const ack = (sequence: number): number[] => [1, 0, 0, 0, 0, 0, 0, 0, sequence]
+
+describe("the server's answers", () => {
+  test('are read however they are cut, and a clipboard it sends is passed over', () => {
+    const reader = new AckReader()
+    const all = [...ack(1), 0, 0, 0, 0, 3, 1, 1, 1, ...ack(2)]
+    expect(all.flatMap((byte) => reader.feed(new Uint8Array([byte])))).toEqual([1n, 2n])
+    expect(new AckReader().feed(new Uint8Array(all))).toEqual([1n, 2n])
+  })
+
+  test('are read no more after a message that is not known, whose length nothing says', () => {
+    const reader = new AckReader()
+    expect(reader.feed(new Uint8Array([...ack(1), 7, ...ack(2)]))).toEqual([1n])
+    expect(reader.feed(new Uint8Array(ack(3)))).toEqual([])
+  })
+})
+
 describe('the stream with input', () => {
   let server: Server
   const sockets: Socket[] = []
@@ -66,6 +91,7 @@ describe('the stream with input', () => {
   async function start() {
     const got: Uint8Array[] = []
     const ended: (Error | null)[] = []
+    const acked: bigint[] = []
     let background = ''
     server = createServer((socket) => {
       sockets.push(socket)
@@ -74,7 +100,7 @@ describe('the stream with input', () => {
       if (sockets.length === 1) socket.write(new Uint8Array([0]))
       else {
         socket.on('data', (chunk) => got.push(new Uint8Array(chunk as Buffer)))
-        socket.write('what the server says about input')
+        socket.write(new Uint8Array(ack(5)))
       }
     })
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -94,9 +120,10 @@ describe('the stream with input', () => {
       jar: join(import.meta.dir, '../vendor/scrcpy-server-v5.1'),
       ...{ maxFps: 30, maxSize: 1280, bitRate: 4_000_000, control: true, answerMs: 500 },
       onItem: () => undefined,
+      onAck: (sequence) => void acked.push(sequence),
       onEnd: (error) => void ended.push(error),
     })
-    return { video, got, ended, background }
+    return { video, got, ended, acked, background }
   }
 
   const until = async (done: () => boolean): Promise<void> => {
@@ -104,11 +131,12 @@ describe('the stream with input', () => {
   }
 
   test('asks for input, writes on a second connection and stops', async () => {
-    const { video, got, ended, background } = await start()
+    const { video, got, ended, acked, background } = await start()
     for (const option of ['control=true', 'clipboard_autosync=false', 'power_on=false'])
       expect(background).toContain(option)
     video.write(textMessage('hi'))
-    await until(() => got.length > 0)
+    await until(() => got.length > 0 && acked.length > 0)
+    expect(acked).toEqual([5n])
     expect(sockets).toHaveLength(2)
     expect([...Buffer.concat(got)]).toEqual([...textMessage('hi')])
     await video.stop()

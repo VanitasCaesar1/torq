@@ -150,13 +150,14 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
     },
     onOpened: () => send({ t: 'opened' }),
     onStarted: () => input.lift(),
+    onAck: (sequence) => input.acked(sequence),
     onFailed: (message) => {
       const clean = masked(message).slice(0, 500)
       log(clean)
       send({ t: 'failed', message: clean })
     },
   })
-  const input = new SlotInput(() => screen.target)
+  const input = new SlotInput(() => screen.target, { log })
   const setting = settingsQueue(new Adb(SERIAL, adb.run), log)
   const agent = new SlotAgent({ startDaemon: options.startDaemon, adb, clock, lift: () => input.lift(), send, log })
   /** The app of the order, which is the only one an agent may open. */
@@ -188,6 +189,7 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
   const end = async (): Promise<void> => {
     if (over) return ended.promise
     over = true
+    input.close()
     socket?.close(1000)
     void server.stop()
     await Promise.all([
