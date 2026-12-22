@@ -32,10 +32,13 @@ export interface Token {
   expiresAt: number | null
   lastUsedAt: number | null
   revokedAt: number | null
+  /** For a `session` token: its session, and the token that asked for it. */
+  session: string | null
+  parent: number | null
 }
 
 const COLUMNS =
-  'id, name, kind, created_at AS createdAt, expires_at AS expiresAt, last_used_at AS lastUsedAt, revoked_at AS revokedAt'
+  'id, name, kind, created_at AS createdAt, expires_at AS expiresAt, last_used_at AS lastUsedAt, revoked_at AS revokedAt, session, parent'
 
 /** Only the hash is stored, and a token is found by it, so no comparison takes longer for a better guess. */
 const hashOf = (token: string): Buffer => createHash('sha256').update(token).digest()
@@ -69,6 +72,32 @@ export function createToken(db: Database, options: NewToken): { token: string; r
   return { token, record }
 }
 
+/** How many `session` tokens a session holds. The oldest makes room. */
+const SESSION_TOKENS = 20
+
+/**
+ * A token for one session's agent-device routes (docs/designs/sim-host.md, "Tokens"). It remembers the token that asked
+ * for it, and ends with that one or with the session.
+ */
+export function createSessionToken(
+  db: Database,
+  options: { session: string; parent: number; now: number; random: (bytes: number) => Uint8Array },
+): string {
+  const { session, parent, now } = options
+  const token = `${TOKEN_PREFIX}${Buffer.from(options.random(32)).toString('base64url')}`
+  db.transaction(() => {
+    db.query(
+      `DELETE FROM tokens WHERE kind = 'session' AND session = ?1 AND id NOT IN
+       (SELECT id FROM tokens WHERE kind = 'session' AND session = ?1 ORDER BY id DESC LIMIT ?2)`,
+    ).run(session, SESSION_TOKENS - 1)
+    const name = `session-${session}-${Buffer.from(options.random(6)).toString('base64url')}`
+    db.query(
+      `INSERT INTO tokens (name, kind, hash, session, parent, created_at) VALUES (?, 'session', ?, ?, ?, ?)`,
+    ).run(name, hashOf(token), session, parent, now)
+  }).immediate()
+  return token
+}
+
 /** The tokens made for people and agents, oldest first. */
 export const listTokens = (db: Database): Token[] =>
   db.query(`SELECT ${COLUMNS} FROM tokens WHERE kind != 'session' ORDER BY id`).all() as Token[]
@@ -83,12 +112,20 @@ export const tokenById = (db: Database, id: number): Token | null =>
 export const stillGood = (token: Token | null, now: number): token is Token =>
   token !== null && token.revokedAt === null && (token.expiresAt === null || token.expiresAt > now)
 
+/** Whether a token still works. A `session` token ends with the one that asked for it. */
+function lives(db: Database, token: Token | null, now: number): token is Token {
+  if (!stillGood(token, now)) return false
+  return token.kind !== 'session' || stillGood(tokenById(db, token.parent as number), now)
+}
+
+export const tokenLives = (db: Database, id: number, now: number): boolean => lives(db, tokenById(db, id), now)
+
 /** The token of an `Authorization` header, or null. A cookie is not looked at. */
 export function tokenOf(db: Database, authorization: string | null, now: number): Token | null {
   const secret = /^Bearer (torq_sim_[A-Za-z0-9_-]{43})$/.exec(authorization ?? '')?.[1]
   if (secret === undefined) return null
   const found = db.query(`SELECT ${COLUMNS} FROM tokens WHERE hash = ?`).get(hashOf(secret)) as Token | null
-  if (!stillGood(found, now)) return null
+  if (!lives(db, found, now)) return null
   // Once a minute is enough to see that a token is in use, and saves a write for every request.
   if (found.lastUsedAt === null || now - found.lastUsedAt >= 60_000)
     db.query('UPDATE tokens SET last_used_at = ? WHERE id = ?').run(now, found.id)

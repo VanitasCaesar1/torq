@@ -11,10 +11,12 @@ import { SESSION_ID } from './hosts'
 import {
   endedSession,
   LIMITS,
+  parseAgentAccess,
   PROTOCOL,
   ProtocolError,
   simResult,
   tapeMark,
+  type AgentAccess,
   type ErrorBody,
   type EvidenceFile,
   type Link,
@@ -165,6 +167,18 @@ export class HostClient {
 
   session(id: string): Promise<Session> {
     return this.json(`/v1/sessions/${id}`)
+  }
+
+  /** A token for the session's agent-device routes. */
+  async agent(id: string): Promise<AgentAccess> {
+    const answer = await this.json<unknown>(`/v1/sessions/${id}/agent`, { method: 'POST' })
+    try {
+      const access = parseAgentAccess(answer)
+      if (access.session === `torq-${id}`) return access
+    } catch (error) {
+      if (!(error instanceof ProtocolError)) throw error
+    }
+    throw new CliError(`the host at ${this.url} gave no answer Torq can read. Is it a sim host?`)
   }
 
   /**
