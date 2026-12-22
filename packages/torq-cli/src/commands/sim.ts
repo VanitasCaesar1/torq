@@ -11,6 +11,7 @@ import type { ShipBuildDeps } from './build'
 import { runSimCheck, type SimCheckDeps } from './sim-check'
 import { simFiles, type HostDeps } from './sim-host'
 import { simList, simStop } from './sim-list'
+import { simOpen, simShare } from './sim-open'
 import { hostDoctor, simDoctor, simSetup } from './sim-setup'
 
 export interface SimDeps {
@@ -76,6 +77,8 @@ export async function runSim(ctx: Context, parsed: ParsedCommand, deps: SimDeps)
     const { check, host } = deps
     return runSimCheck(ctx, parsed, { build: buildDeps(deps), check, host })
   }
+  if (parsed.subcommand === 'open') return simOpen(ctx, parsed, { build: buildDeps(deps), host: deps.host })
+  if (parsed.subcommand === 'share') return simShare(ctx, parsed, deps.host)
   if (parsed.subcommand === 'setup') return simSetup(ctx, parsed)
   if (parsed.subcommand === 'doctor') {
     const host = stringOption(parsed.values.host)
@@ -84,5 +87,5 @@ export async function runSim(ctx: Context, parsed: ParsedCommand, deps: SimDeps)
   if (parsed.subcommand === 'list') return simList(ctx, undefined, deps.host)
   if (parsed.subcommand === 'stop') return simStop(ctx, parsed, undefined, deps.host)
   if (parsed.subcommand === 'files') return simFiles(ctx, parsed, deps.host)
-  throw new CliError('expected a subcommand. Usage: torq sim <build|check|setup|doctor|list|stop|files>')
+  throw new CliError('expected a subcommand. Usage: torq sim <build|check|open|share|setup|doctor|list|stop|files>')
 }

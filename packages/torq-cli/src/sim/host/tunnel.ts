@@ -273,17 +273,17 @@ export async function listTunnels(root: string, deps: TunnelDeps = realTunnelDep
   return found
 }
 
-/** Keeps a tunnel to the host until the session has ended: the one that is there, or a new one. */
+/** Keeps a tunnel to the host until the session has ended: the one that is there, or a new one. Returns its address. */
 export async function keepTunnel(
   input: { root: string; host: string; target: string; session: string; env: Env },
   deps: TunnelDeps = realTunnelDeps,
-): Promise<void> {
+): Promise<string> {
   const { root, host, target, session, env } = input
   const file = recordFile(root, host)
   const there = (await listTunnels(root, deps)).find((record) => record.host === host)
   if (there?.target === target) {
     await save(file, { ...there, sessions: [...new Set([...there.sessions, session])] })
-    return
+    return `http://127.0.0.1:${there.port}`
   }
   if (there !== undefined) await remove(file, there, deps)
 
@@ -301,13 +301,15 @@ export async function keepTunnel(
   await save(file, record)
   child.unref()
   const until = deps.now() + RECORD_MS * 3
-  while (!(await deps.healthy(`http://127.0.0.1:${port}`))) {
+  const url = `http://127.0.0.1:${port}`
+  while (!(await deps.healthy(url))) {
     if (deps.now() >= until || !(await running(child.pid, start, deps))) {
       await remove(file, record, deps)
       throw failed
     }
     await deps.sleep(READY_POLL_MS)
   }
+  return url
 }
 
 /** Takes a session off the host's tunnel, and ends the tunnel with its last one. */

@@ -6,6 +6,7 @@ import { join, relative, resolve } from 'node:path'
 import { intOption, stringOption, type ParsedCommand } from '../args'
 import { ensureGitignored, findAppRoot } from '../config'
 import type { Context } from '../context'
+import { openInBrowser } from './console'
 import { cliVersion, parseServerUrl } from '../docker'
 import { CliError } from '../errors'
 import { realClock, type Clock } from '../sim/check'
@@ -43,6 +44,8 @@ export interface HostDeps {
   tunnel: TunnelDeps
   ssh: SshDeps
   clock: Clock
+  /** Opens an address in the default browser. */
+  open: (url: string) => Promise<void>
   /** Calls `handler` at the first Ctrl+C instead of ending Torq, until the returned function is called. */
   onInterrupt: (handler: () => void) => () => void
 }
@@ -51,6 +54,7 @@ export const realHostDeps: HostDeps = {
   tunnel: realTunnelDeps,
   ssh: realSshDeps,
   clock: realClock,
+  open: openInBrowser,
   onInterrupt: (handler) => {
     process.once('SIGINT', handler)
     return () => void process.off('SIGINT', handler)

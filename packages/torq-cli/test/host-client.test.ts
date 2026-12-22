@@ -48,6 +48,8 @@ interface Gate {
   lose: boolean
   /** Live sockets that are open. */
   sockets: number
+  /** Makes links. */
+  links: boolean
   /** A person drives, so a session ends only with `force`. */
   driven: boolean
 }
@@ -127,6 +129,7 @@ function fakeGate(): Gate {
       moments: new Map(),
       sockets: 0,
       driven: false,
+      links: true,
       stored: new Map(),
       sessions: new Map(),
       outcome: healthy,
@@ -207,6 +210,10 @@ function fakeGate(): Gate {
       if (found === undefined) return refuse(404, 'not_found', 'There is nothing here')
       if (rest === '/live')
         return serving.upgrade(request, { data: { id } }) ? undefined : new Response('', { status: 400 })
+      if (rest === '/links')
+        return gate.links
+          ? Response.json({ url: `https://elsewhere.example/s/${id}#w.${'s'.repeat(43)}`, expiresAt: '' })
+          : refuse(500, 'failed', 'The gate could not do this')
       if (rest === '/files')
         return Response.json(
           [...gate.files].map(([name, body]) => ({ name, size: body.length, ...gate.moments.get(name) })),
@@ -266,7 +273,10 @@ describe('torq sim check --host', () => {
     expect(ran.err).toContain('Healthy')
     expect(ran.code).toBe(0)
     const result = JSON.parse(ran.out) as SimResult
-    expect(result).toMatchObject({ result: 'healthy', session: { id: 's001', watchUrl: null } })
+    // The link leads to the host this checkout knows, whatever the host says.
+    const watchUrl = `${gate.url}/s/s001#w.${'s'.repeat(43)}`
+    expect(result).toMatchObject({ result: 'healthy', session: { id: 's001', watchUrl } })
+    expect(ran.err).toContain(`Watch it: ${watchUrl}`)
     expect(JSON.parse(evidence(p.root, 'result.json'))).toEqual(result)
     // The report is made here, and names what is on the disk.
     expect(evidence(p.root, 'report.html')).toStartWith('<!doctype html>')
@@ -314,6 +324,16 @@ describe('torq sim check --host', () => {
     expect(gate.orders[1]?.broken).not.toBeNull()
     expect(ran.out).toContain('Healthy')
     expect(ran.out).toContain('evidence/report.html')
+  })
+
+  test('goes on without a link to watch when the host makes none', async () => {
+    const gate = fakeGate()
+    gate.links = false
+    const p = await project(gate)
+    const ran = await check(p, ['--json'])
+    expect(ran.code).toBe(0)
+    expect(ran.err).toContain('No link to watch: The gate could not do this')
+    expect(JSON.parse(ran.out).session.watchUrl).toBeNull()
   })
 
   test('the exit code is the result', async () => {
@@ -454,7 +474,7 @@ describe('torq sim check --host', () => {
     expect(ran.err).toContain('vps/old1 made room')
     expect(ran.err).toContain('The sim stays open as vps/s001 until')
     expect(ran.err).toContain('torq sim stop vps/s001')
-    expect(ran.out + ran.err).not.toContain('http')
+    expect(ran.err).toContain('`torq sim open vps/s001` shows it')
     expect(gate.asked.some((one) => one.startsWith('DELETE'))).toBe(false)
   })
 
