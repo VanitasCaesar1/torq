@@ -15,7 +15,7 @@ type V4Range = [string, number]
 
 /** IPv4 ranges that are not the public internet: "this network", private, shared (CGNAT, Tailscale), loopback,
  * link-local (the cloud metadata address is 169.254.169.254), protocol and documentation ranges, multicast and reserved. */
-const V4_REFUSED: V4Range[] = [
+export const V4_REFUSED: V4Range[] = [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
   ['100.64.0.0', 10],

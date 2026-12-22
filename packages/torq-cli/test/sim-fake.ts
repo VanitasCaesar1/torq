@@ -312,7 +312,7 @@ ${stamp}  9001  9001 F DEBUG   : ${signal}, fault addr --------
         else this.reversed.set(Number(rest[1]?.slice(4)), Number(rest[2]?.slice(4)))
         return answer('')
       case 'exec-out':
-        return answer(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))
+        return answer(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
       case 'logcat':
         return answer(this.crashes)
       case 'shell':
@@ -348,6 +348,7 @@ ${stamp}  9001  9001 F DEBUG   : ${signal}, fault addr --------
   }
 
   private shell(command: string, applicationId: string): string {
+    if (command === 'getprop ro.build.version.release') return '15\n'
     if (command.startsWith('getprop')) return `${this.api}\n${this.abi}\n${this.emulator ? '1' : ''}\n`
     if (command.startsWith('input keyevent')) {
       const at = this.time + this.unlocksAfter

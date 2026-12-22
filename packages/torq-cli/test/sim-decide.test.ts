@@ -13,6 +13,7 @@ import {
   type BaselineFacts,
   type LaunchFacts,
 } from '../src/sim/decide'
+import { explain } from '../src/sim/text'
 import { exitCodeOf } from '../src/sim/types'
 
 const QUIET = 15_000
@@ -241,4 +242,8 @@ test('only 0 means go on', () => {
   expect(exitCodeOf('inconclusive')).toBe(3)
   expect(exitCodeOf('broken_before_update')).toBe(4)
   expect(exitCodeOf('needs_store_build')).toBe(10)
+})
+
+test('says that a check whose session was ended has no answer', () => {
+  expect(explain('inconclusive', 'stopped')).toBe('The session was ended before the update had a result.')
 })

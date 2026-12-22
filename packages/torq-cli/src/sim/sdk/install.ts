@@ -23,6 +23,23 @@ const LICENCE_TIMEOUT_MS = 60_000
 
 export const sdkDir = (env: Env): string => join(simDir(env), 'sdk')
 
+/** The SDK folder of a sim host's image. */
+export const HOST_SDK = '/sdk'
+
+/**
+ * The host's layout: `android/{emulator,system-images}` and `tools/adb`. An emulator that finds an `adb` in its SDK
+ * starts a second server with a port (sim-host.md, "How a slot starts").
+ */
+export function hostPins(pins: Pins = PINS): Pins {
+  const android = <P extends Package>(pin: P): P => ({ ...pin, path: `android/${pin.path}` })
+  return {
+    ...pins,
+    emulator: android(pins.emulator),
+    platformTools: { ...pins.platformTools, path: 'tools' },
+    images: { google_apis: android(pins.images.google_apis), plain: android(pins.images.plain) },
+  }
+}
+
 export interface InstallDeps {
   pins: Pins
   unzip: StreamRunner
@@ -48,8 +65,8 @@ export interface Installed {
   images: SimImage[]
 }
 
-async function isInstalled(env: Env, pin: Package): Promise<boolean> {
-  const text = await readFile(join(sdkDir(env), pin.path, MARKER), 'utf8').catch(() => '')
+async function isInstalled(sdk: string, pin: Package): Promise<boolean> {
+  const text = await readFile(join(sdk, pin.path, MARKER), 'utf8').catch(() => '')
   try {
     return (JSON.parse(text) as { sha1?: unknown }).sha1 === pin.sha1
   } catch {
@@ -58,12 +75,12 @@ async function isInstalled(env: Env, pin: Package): Promise<boolean> {
 }
 
 /** Which of the pinned packages are there. An older version of one does not count. */
-export async function installedPackages(env: Env, pins: Pins = PINS): Promise<Installed> {
+export async function installedPackages(env: Env, pins: Pins = PINS, dir = sdkDir(env)): Promise<Installed> {
   const images: SimImage[] = []
-  for (const image of SIM_IMAGES) if (await isInstalled(env, pins.images[image])) images.push(image)
+  for (const image of SIM_IMAGES) if (await isInstalled(dir, pins.images[image])) images.push(image)
   return {
-    emulator: await isInstalled(env, pins.emulator),
-    platformTools: await isInstalled(env, pins.platformTools),
+    emulator: await isInstalled(dir, pins.emulator),
+    platformTools: await isInstalled(dir, pins.platformTools),
     images,
   }
 }
@@ -174,8 +191,13 @@ async function download(ctx: Context, pin: Package, file: string, deps: InstallD
   }
 }
 
-async function installPackage(ctx: Context, pin: Package, unzip: string, deps: InstallDeps): Promise<void> {
-  const sdk = sdkDir(ctx.env)
+async function installPackage(
+  ctx: Context,
+  sdk: string,
+  pin: Package,
+  unzip: string,
+  deps: InstallDeps,
+): Promise<void> {
   const work = await mkdtemp(join(sdk, `${WORK_PREFIX}${process.pid}-`))
   try {
     const zip = join(work, 'package.zip')
@@ -202,7 +224,7 @@ async function installPackage(ctx: Context, pin: Package, unzip: string, deps: I
     })
     const target = join(sdk, pin.path)
     // Another setup may have finished meanwhile, and an emulator may run from what it put there.
-    if (await isInstalled(ctx.env, pin)) return
+    if (await isInstalled(sdk, pin)) return
     await mkdir(dirname(target), { recursive: true })
     // An older version moves into the work folder, which is removed below.
     await rename(target, join(work, 'old')).catch((error: NodeJS.ErrnoException) => {
@@ -210,7 +232,7 @@ async function installPackage(ctx: Context, pin: Package, unzip: string, deps: I
     })
     await rename(root, target).catch(async (error: unknown) => {
       // Another setup put the same package there first.
-      if (!(await isInstalled(ctx.env, pin))) throw error
+      if (!(await isInstalled(sdk, pin))) throw error
     })
   } finally {
     await rm(work, { recursive: true, force: true })
@@ -222,13 +244,15 @@ async function removeLeftovers(sdk: string): Promise<void> {
   for (const name of await readdir(sdk).catch(() => [] as string[])) {
     if (!name.startsWith(WORK_PREFIX)) continue
     const pid = Number.parseInt(name.slice(WORK_PREFIX.length), 10)
-    if (pid > 0 && !alive(pid)) await rm(join(sdk, name), { recursive: true, force: true })
+    // Process 1 is a setup only in a container, where every run is process 1. This one has made no folder yet.
+    if (pid === 1 || (pid > 0 && !alive(pid))) await rm(join(sdk, name), { recursive: true, force: true })
   }
 }
 
 /** A pin that moved to another Android version leaves the old image in a folder of its own. */
 async function removeOtherVersions(sdk: string, image: ImagePackage): Promise<void> {
-  const images = join(sdk, 'system-images')
+  // The image's path ends in `<android-version>/<tag>/<abi>`.
+  const images = join(sdk, image.path, '../../..')
   for (const version of await readdir(images).catch(() => [] as string[])) {
     if (version === `android-${image.api}`) continue
     await rm(join(images, version, image.tag), { recursive: true, force: true })
@@ -243,14 +267,14 @@ async function removeOtherVersions(sdk: string, image: ImagePackage): Promise<vo
  */
 export async function installSdk(
   ctx: Context,
-  { image, accept }: { image: SimImage; accept: boolean },
+  { image, accept, dir }: { image: SimImage; accept: boolean; dir?: string },
   deps: InstallDeps = realInstallDeps,
 ): Promise<string[]> {
-  const sdk = sdkDir(ctx.env)
+  const sdk = dir ?? sdkDir(ctx.env)
   await removeLeftovers(sdk)
   const { emulator, platformTools, images } = deps.pins
   const missing: Package[] = []
-  for (const pin of [emulator, platformTools, images[image]]) if (!(await isInstalled(ctx.env, pin))) missing.push(pin)
+  for (const pin of [emulator, platformTools, images[image]]) if (!(await isInstalled(sdk, pin))) missing.push(pin)
   if (missing.length === 0) return []
   const unzip = deps.which('unzip', ctx.env.PATH)
   if (unzip === null)
@@ -260,7 +284,7 @@ export async function installSdk(
   await agreeToLicence(ctx, accept, deps)
   // The emulator takes a folder for an SDK only when it has `platforms` in it.
   await mkdir(join(sdk, 'platforms'), { recursive: true })
-  for (const pin of missing) if (!(await isInstalled(ctx.env, pin))) await installPackage(ctx, pin, unzip, deps)
+  for (const pin of missing) if (!(await isInstalled(sdk, pin))) await installPackage(ctx, sdk, pin, unzip, deps)
   await removeOtherVersions(sdk, images[image])
   return missing.map((pin) => pin.title)
 }

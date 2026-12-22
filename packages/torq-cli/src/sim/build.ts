@@ -63,6 +63,12 @@ export interface SimBuildInfo {
   torqVersion: string
 }
 
+/** A sim build as a check needs it. A host's slot never gets the key, which stays on the developer's machine. */
+export interface CheckedBuild {
+  apk: string
+  info: Omit<SimBuildInfo, 'privateKey'> & { privateKey?: string }
+}
+
 export interface SimBuild {
   dir: string
   apk: string
