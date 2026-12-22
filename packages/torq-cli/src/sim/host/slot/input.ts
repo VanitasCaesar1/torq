@@ -13,6 +13,7 @@ import {
   touchMessage,
   type Answer,
 } from '../../scrcpy/control'
+import { readFileSync } from 'node:fs'
 import type { DroppedInput, Input, Key, SettingInput } from '../protocol'
 import type { PastePreview } from './preview'
 
@@ -34,6 +35,14 @@ const STALE_MS = 10_000
  * programs beside it on a GitHub runner, a wait of 200 ms lost up to 4 pastes of 80, and one of 600 ms none.
  */
 const PASTE_SETTLE_MS = 600
+const spike = (name: string, own: number): number => {
+  try {
+    const asked = Number.parseInt(readFileSync(`/data/box/${name}`, 'utf8'), 10)
+    return Number.isNaN(asked) ? own : asked
+  } catch {
+    return own
+  }
+}
 /**
  * A web view keeps the clipboard it knows until Android tells its app of a new one, which can come after a paste key
  * that is pressed at once: it then pastes the text before again.
@@ -181,6 +190,7 @@ export class SlotInput {
   answered(answer: Answer): void {
     const paste = this.paste
     if (paste === null) return
+    if (answer.t === 'set' || paste.set) console.log('SPIKE', answer.t === 'set' ? 'set' : 'read', Date.now())
     if (answer.t === 'set') {
       if (answer.sequence !== paste.sequence || paste.set) return
       paste.set = true
@@ -188,7 +198,7 @@ export class SlotInput {
     } else if (paste.set && paste.pressed) {
       // It has handled what was typed before that too.
       this.typedUntil = 0
-      this.after(PASTE_SETTLE_MS, () => this.next())
+      this.after(spike('settle', PASTE_SETTLE_MS), () => this.next())
     }
   }
 

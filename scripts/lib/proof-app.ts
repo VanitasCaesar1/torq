@@ -47,7 +47,7 @@ const EFFECT = `  useEffect(() => {
 `
 
 const RN_APP = `import React, { useEffect, useState } from 'react'
-import { Image, NativeModules, PermissionsAndroid, Text, TextInput, View } from 'react-native'
+import { Animated, Image, NativeModules, PermissionsAndroid, Text, TextInput, View } from 'react-native'
 import { TorqProvider } from 'react-native-torq'
 import { asks, behavior } from './proof'
 
@@ -61,7 +61,23 @@ function tell(text) {
   console.log(['Note', text.length, sum, JSON.stringify(text.slice(0, 1000))].join(' '))
 }
 
+function Bar() {
+  const x = React.useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1500, useNativeDriver: false }))
+    loop.start()
+    return () => loop.stop()
+  }, [x])
+  const move = x.interpolate({ inputRange: [0, 1], outputRange: [0, 100] })
+  return (
+    <Animated.View style={{ transform: [{ translateX: move }] }}>
+      <Text style={{ fontSize: 30 }}>▲◆●■</Text>
+    </Animated.View>
+  )
+}
+
 function Screen() {
+  const [moves, setMoves] = useState(false)
   const [taps, setTaps] = useState(0)
   const [note, setNote] = useState('')
   const write = (text) => {
@@ -81,6 +97,15 @@ ${EFFECT}  useEffect(() => {
         Tapped {taps}
       </Text>
       <TextInput placeholder="Type here" autoCorrect={false} style={{ fontSize: 24, width: 240 }} />
+      <View style={{ position: 'absolute', top: 60, right: 8, width: 180 }}>
+        <Text style={{ padding: 8 }} onPress={() => setMoves(!moves)}>
+          Move
+        </Text>
+        <Text style={{ padding: 8 }} onPress={() => NativeModules.CrashNow?.web()}>
+          Web
+        </Text>
+        {moves ? <Bar /> : null}
+      </View>
       {/* At the top, where Android's keyboard does not cover it, and beside the rest on a screen that lies. */}
       <View style={{ position: 'absolute', top: 60, left: 8, width: 160 }}>
         <Text style={{ fontSize: 18, padding: 8 }} onPress={() => write('')}>
@@ -148,8 +173,37 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
 
+private const val PAGE = """<!doctype html><meta name=viewport content='width=device-width'>
+<style>body{margin:0;background:#eef}textarea{position:absolute;top:10vh;left:5vw;width:90vw;height:20vh}
+button{position:absolute;top:34vh;left:5vw;width:90vw;height:8vh}</style>
+<textarea id=t></textarea><button id=b>Empty</button><script>
+const t=document.getElementById('t')
+const tell=()=>{let s=0;const v=t.value;for(let i=0;i<v.length;i++)s=(s*31+v.charCodeAt(i))|0
+console.log(['Note',v.length,s,JSON.stringify(v.slice(0,1000))].join(' '))}
+t.addEventListener('input',tell)
+document.getElementById('b').addEventListener('click',()=>{t.value='';tell()})
+</script>"""
+
 class CrashNowModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "CrashNow"
+
+  @ReactMethod
+  fun web() {
+    val activity = reactApplicationContext.currentActivity ?: return
+    activity.runOnUiThread {
+      val view = android.webkit.WebView(activity)
+      view.settings.javaScriptEnabled = true
+      view.webChromeClient = object : android.webkit.WebChromeClient() {
+        override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+          android.util.Log.i("ReactNativeJS", message.message())
+          return true
+        }
+      }
+      val size = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+      activity.addContentView(view, android.view.ViewGroup.LayoutParams(size, size))
+      view.loadDataWithBaseURL("https://page.example/", PAGE, "text/html", "utf-8", null)
+    }
+  }
 
   @ReactMethod
   fun abortNow() {

@@ -587,12 +587,12 @@ async function noteNow(): Promise<Note> {
 }
 
 /** Waits until the note holds this text, or until it no longer changes. Returns what it holds. */
-async function noteAfter(text: string): Promise<Note> {
+async function noteAfter(text: string, limit = 60_000, still = 6000): Promise<Note> {
   const want = noteOf(text)
-  const until = Date.now() + 60_000
+  const until = Date.now() + limit
   let before = await noteNow()
   let since = Date.now()
-  while (!sameNote(before, want) && Date.now() < until && Date.now() - since < 6000) {
+  while (!sameNote(before, want) && Date.now() < until && Date.now() - since < still) {
     await Bun.sleep(300)
     const now = await noteNow()
     if (!sameNote(now, before)) since = Date.now()
@@ -1001,6 +1001,210 @@ try {
     return one
   })
 
+  /** What the last cases need: the second check's session, still open. */
+  const openSession = async (): Promise<string> => {
+    if (second === null || (await client.session(second)).state !== 'open')
+      throw new Error('there is no open session to try it on')
+    return second
+  }
+
+  // ---- The spike: what text does on a real Android ---------------------------------------------------------------
+  if (process.env.MORE !== undefined && process.env.MORE !== 'proof') {
+    second = first
+    const session = await openSession()
+    const link = () => client.link(session, { kind: 'p', for: null })
+    const shell = async (what: string, command: string): Promise<string> => {
+      const at = performance.now()
+      const { out, err } = await run(what, adb('shell', command), { cwd: HOST })
+      console.log(`  $ ${command}  [${Math.round(performance.now() - at)} ms]\n    ${(out + err).trim().replaceAll('\n', '\n    ')}`)
+      return out
+    }
+    const shots = join(RESULTS, 'shots')
+    await mkdir(shots, { recursive: true })
+    const cap = async (name: string): Promise<void> => {
+      const picture = Bun.spawn(adb('exec-out', 'screencap', '-p'), { cwd: HOST, env, stdout: 'pipe', stderr: 'ignore' })
+      await writeFile(join(shots, `${name}.png`), await new Response(picture.stdout).bytes())
+    }
+    /** The page's own picture of the sim, many times a second. */
+    const film = async (typist: Typist, name: string, count: number, every: number): Promise<void> => {
+      const began = performance.now()
+      for (let n = 0; n < count; n++) {
+        const at = Math.round(performance.now() - began)
+        await typist.page.locator('.sim-screen').screenshot({ path: join(shots, `${name}-${String(n).padStart(2, '0')}-${at}ms.jpg`), type: 'jpeg', quality: 60 }) // prettier-ignore
+        const left = began + (n + 1) * every - performance.now()
+        if (left > 0) await Bun.sleep(left)
+      }
+    }
+    const clipLines = async (what: string): Promise<void> => {
+      const out = await sh('clipboard lines', adb('shell', 'logcat -d -v time | grep -iE "clipboard" | tail -15'), { cwd: HOST }).catch(String) // prettier-ignore
+      console.log(`  clipboard lines after ${what}:\n    ${out.trim().replaceAll('\n', '\n    ')}`)
+    }
+    const overlay = async (): Promise<string> => {
+      const { out } = await run('windows', adb('shell', 'dumpsys window windows | grep -E "Window #|Toast" '), { cwd: HOST })
+      return out.split('\n').map((line) => /Window\{\S+ \S+ ([^}]+)\}/.exec(line)?.[1]).filter((one) => one && /clip|toast/i.test(one)).join(', ') || 'none' // prettier-ignore
+    }
+    const settleAt = (ms: number) => sh('settle', inSlot(2002, 'sh', '-c', `echo ${ms} > /data/box/settle`), { cwd: HOST })
+
+    type Fresh = (tap: (spot: Spot) => void) => Promise<void>
+    // Asked for once: nothing says where things are while the app moves.
+    await shows('Move')
+    const spots = await onScreen()
+    const spot = (name: string): Spot => {
+      const found = spots.get(name)
+      if (found === undefined) throw new Error(`no ${name} among ${[...spots.keys()].join(', ')}`)
+      return found
+    }
+    const noteSpot = { x: 0.2, y: spot('Empty the note').y + 0.06 }
+    const inApp: Fresh = async (tap) => {
+      tap(spot('Empty the note'))
+      await noteAfter('')
+      tap(noteSpot)
+      await Bun.sleep(1000)
+    }
+    const inPage: Fresh = async (tap) => {
+      tap({ x: 0.5, y: 0.38 })
+      await noteAfter('')
+      tap({ x: 0.5, y: 0.2 })
+      await Bun.sleep(1000)
+    }
+    const driving = async () => {
+      const viewer = await openViewer(URL_OF_GATE, token, session, 'p')
+      await viewer.sees('pictures', () => viewer.pictures > 0)
+      viewer.send({ t: 'take' })
+      await viewer.sees('that it drives', () => viewer.messages.some((one) => one.t === 'control' && one.you && !one.stopping)) // prettier-ignore
+      const tap = (spot: Spot): void => {
+        viewer.send({ t: 'touch', phase: 'down', id: 1, ...spot })
+        viewer.send({ t: 'touch', phase: 'up', id: 1, ...spot })
+      }
+      return { viewer, tap }
+    }
+    let base = 0x4e00
+    /** `n` pastes with a key between each two. Counts what was lost, and when the app had it against both answers. */
+    const sweep = async (one: Awaited<ReturnType<typeof driving>>, fresh: Fresh, settle: number, n: number) => {
+      const { viewer, tap } = one
+      await settleAt(settle)
+      await fresh(tap)
+      const letters = Array.from({ length: n }, () => String.fromCharCode(base++))
+      const began = Date.now()
+      for (const letter of letters) {
+        viewer.send({ t: 'text', text: letter })
+        viewer.send({ t: 'key', key: 'enter' })
+      }
+      const got = await noteAfter(letters.map((letter) => `${letter}\n`).join(''), 300_000, 20_000)
+      const lost = letters.filter((letter) => !got.start.includes(letter)).length
+      const around = Date.now()
+      const clock = Number(await sh('clock', adb('shell', 'date', '+%s%3N'), { cwd: HOST }))
+      const skew = clock - (around + Date.now()) / 2
+      const said = await sh('times', adb('logcat', '-d', '-v', 'epoch', '-s', 'ReactNativeJS'), { cwd: HOST })
+      const slot = await sh('answers', compose('logs', '--no-color', '--no-log-prefix', 'sim-1'), { cwd: HOST })
+      const at = (what: string) => [...slot.matchAll(new RegExp(`SPIKE ${what} (\\d+)`, 'g'))].map((hit) => Number(hit[1])).filter((ms) => ms >= began) // prettier-ignore
+      const [sets, reads] = [at('set'), at('read')]
+      const lines = said.split('\n').filter((line) => line.includes('Note '))
+      const gaps = (from: (index: number, app: number) => number | undefined): string => {
+        const all = letters.flatMap((letter, index) => {
+          const app = Number(/^\s*([\d.]+)/.exec(lines.find((line) => line.includes(letter)) ?? '')?.[1]) * 1000 - skew
+          const gap = Number.isNaN(app) ? undefined : from(index, app)
+          return gap === undefined || Number.isNaN(gap) ? [] : [Math.round(gap)]
+        })
+        all.sort((a, b) => a - b)
+        const pick = (part: number) => all[Math.min(all.length - 1, Math.floor(all.length * part))]
+        return `least ${all[0]}, middle ${pick(0.5)}, 90% ${pick(0.9)}, most ${all.at(-1)}`
+      }
+      return `settle ${settle}: ${lost} of ${n} lost (${letters.flatMap((letter, index) => (got.start.includes(letter) ? [] : [index])).join(' ')}), ${sameNote(got, noteOf(letters.map((letter) => `${letter}\n`).join(''))) ? 'exact' : 'NOT exact'}; set to app ${gaps((index, app) => app - (sets[index] ?? NaN))}; app to read-answer ${gaps((index, app) => (reads[index] ?? NaN) - app)}; ${Math.round(((reads.at(-1) ?? 0) - began) / 1000)} s` // prettier-ignore
+    }
+    const burn = (count: number, seconds: number): void => {
+      for (let n = 0; n < count; n++)
+        Bun.spawn(inSlot(2002, 'timeout', String(seconds), 'sh', '-c', 'while :; do :; done'), { cwd: HOST, env, stdout: 'ignore', stderr: 'ignore' }) // prettier-ignore
+    }
+    const more = process.env.MORE
+    const settle = more.startsWith('busy-1000') ? 1000 : 600
+    if (more === 'fixes')
+      await proves('F', 'the fixes of the review', async () => {
+        const problems: string[] = []
+        const { viewer, tap } = await driving()
+        const huge = Array.from({ length: 60_000 }, (_, n) => String.fromCharCode(0x4e00 + (n % 20_000))).join('')
+        for (const gap of [0, 8, 9]) {
+          tap(spot('Empty the note'))
+          await Bun.sleep(1500)
+          tap(noteSpot)
+          await Bun.sleep(1500)
+          const refusals = viewer.messages.filter((one) => one.t === 'refused').length
+          const began = performance.now()
+          for (let n = 0; n < 200; n++) {
+            viewer.send({ t: 'text', text: huge.slice(n * 300, n * 300 + 300) })
+            while (performance.now() < began + (n + 1) * gap) await Bun.sleep(1)
+          }
+          viewer.send({ t: 'key', key: 'enter' })
+          const took = Math.round(performance.now() - began)
+          await Bun.sleep(15_000)
+          const held = await noteNow()
+          const clean = sameNote(held, noteOf(huge.slice(0, held.length)))
+          const said = viewer.messages.filter((one) => one.t === 'refused').slice(refusals)
+          console.log(`  F ${gap} ms between: ${held.length} of 60,000 in ${took} ms, ${clean ? 'a clean start' : 'NOT a clean start'}, told ${JSON.stringify(said)}`)
+          if (!clean || held.length === 0) problems.push(`${gap} ms: not a clean start`)
+          viewer.send({ t: 'text', text: 'ok' })
+          const after = await noteAfter(`${huge.slice(0, held.length)}ok`)
+          if (!sameNote(after, noteOf(`${huge.slice(0, held.length)}ok`))) problems.push(`${gap} ms: typing after it does not work: ${after.length}`)
+        }
+        for (const wait of [0, 20, 60, 150, 250, 400, 600]) {
+          tap(spot('Empty the note'))
+          await Bun.sleep(5000)
+          tap(noteSpot)
+          await Bun.sleep(1500)
+          const refusals = viewer.messages.filter((one) => one.t === 'refused').length
+          viewer.send({ t: 'text', text: 'é' })
+          await Bun.sleep(wait)
+          await run('end the stream', adb('shell', 'pkill -f [c]om.genymobile.scrcpy.Server'), { cwd: HOST })
+          for (let n = 0; n < 12; n++) {
+            viewer.send({ t: 'text', text: 'üöäñçß'[n % 6] as string })
+            await Bun.sleep(400)
+          }
+          await Bun.sleep(6000)
+          const { start } = await noteNow()
+          const said = viewer.messages.filter((one) => one.t === 'refused').slice(refusals).map((one) => (one as { why?: string }).why)
+          const { out } = await run('the right', adb('shell', 'cmd appops get com.android.systemui READ_CLIPBOARD; settings get secure clipboard_show_access_notifications'), { cwd: HOST })
+          console.log(`  F restart ${wait} ms after é: ${JSON.stringify(start)}, told ${JSON.stringify(said)}, ${out.trim().replaceAll('\n', ' | ')}`)
+          if (/(.)\1/u.test(start)) problems.push(`restart after ${wait} ms: a text twice, ${start}`)
+          if (!out.includes('allow') || !out.includes('null')) problems.push(`restart after ${wait} ms: the view stays off`)
+        }
+        viewer.send({ t: 'give' })
+        return { got: 'see the lines', problems }
+      })
+    else await proves('W', `pastes in a web view, ${more}`, async () => {
+      const total = { again: 0, early: 0, gone: 0, all: 0 }
+      const opening = await driving()
+      // So that the app has said something of its note.
+      opening.tap(spot('Empty the note'))
+      await Bun.sleep(3000)
+      opening.tap(spot('Web'))
+      await Bun.sleep(8000)
+      opening.viewer.send({ t: 'give' })
+      await Bun.sleep(1000)
+      if (more.startsWith('busy')) burn(4, 5400)
+      const until = Date.now() + 65 * 60_000
+      for (let round = 0; round < 32 && Date.now() < until; round++) {
+        const one = await driving()
+        const first = base
+        const text = await sweep(one, inPage, settle, 50).catch((error: Error) => `failed: ${error.message.slice(0, 200)}`)
+        const want = Array.from({ length: 50 }, (_, index) => String.fromCharCode(first + index))
+        const got = (await noteNow()).start.split('\n')
+        for (const [index, letter] of want.entries()) {
+          total.all++
+          if (got.includes(letter)) continue
+          if (index > 0 && got[index] === want[index - 1]) total.again++
+          else if (got[index] === want[index + 1]) total.early++
+          else total.gone++
+        }
+        console.log(`  W ${more}, round ${round}: ${text}; so far ${JSON.stringify(total)}`)
+        one.viewer.send({ t: 'give' })
+        await Bun.sleep(1000)
+        one.viewer.close()
+      }
+      return { got: JSON.stringify(total), problems: [] }
+    })
+    throw new Error('spike done')
+  }
+
   await proves('H2', 'a second check replaces the open session', async () => {
     const one = await check('H2', { behavior: 'throw-on-render' }, 'rolled_back/js_error', 2)
     second = one.session
@@ -1013,13 +1217,6 @@ try {
     }
     return one
   })
-
-  /** What the last cases need: the second check's session, still open. */
-  const openSession = async (): Promise<string> => {
-    if (second === null || (await client.session(second)).state !== 'open')
-      throw new Error('there is no open session to try it on')
-    return second
-  }
 
   // First of them: the walls bring the app to the front again.
   if (FRAMEWORK === 'react-native')
