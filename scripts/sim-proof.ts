@@ -1,0 +1,335 @@
+/**
+ * Proves `torq sim check` on a real emulator (docs/designs/simulators.md, "Verification Plan"): makes an app, packs and
+ * installs the CLI as a user would, and checks that each update gets the result it should.
+ *
+ *   bun scripts/sim-proof.ts --framework react-native|nitro-ui [--work <dir>] [--cases <id[:n],...>] [--image plain] [--count]
+ *
+ * It needs what `torq sim doctor` asks for: x86_64 Linux with KVM. It accepts Google's Android SDK licence, so run it
+ * only where that is yours to accept. `--cases G1:25,B2:5` runs those cases, that many times each; without it every case
+ * runs once. The first check starts Torq's own emulator with `--keep`; the others use it with `--serial`.
+ *
+ * `--count` ends well whatever the results are, for a caller that reads `results.json` (scripts/sim-count.ts).
+ *
+ * `--work` (default `<tmp>/torq-sim-proof-<framework>`) holds the app, `logs/`, and `results/` with a folder per check
+ * and `results.json`. Each run makes the app anew.
+ */
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import type { SimResult } from '../packages/torq-cli/src/sim/types'
+import { createProofApp, edit, type ProofCode, type ProofFramework } from './lib/proof-app'
+
+interface Case {
+  id: string
+  what: string
+  update: ProofCode
+  /** What the sim build itself does. Another one than the last case's is built first. */
+  build?: ProofCode
+  want: string
+  exitCode: number
+  only?: ProofFramework
+  /** Another app opens over this one while the update runs. */
+  cover?: boolean
+  /** The native code changes after the sim build is made. */
+  nativeChange?: boolean
+}
+
+const ok: ProofCode = { behavior: 'ok' }
+const broken = (behavior: string): ProofCode => ({ behavior })
+const RN = 'react-native'
+const ADB = join(homedir(), '.torq/sim/sdk/platform-tools/adb')
+const CASES: Case[] = [
+  { id: 'G1', what: 'a good update', update: ok, want: 'healthy', exitCode: 0 },
+  {
+    id: 'B1',
+    what: 'throws while loading',
+    update: broken('throw-on-load'),
+    want: 'rolled_back/js_error|rolled_back/not_marked',
+    exitCode: 2,
+  },
+  {
+    id: 'B2',
+    what: 'throws on render',
+    update: broken('throw-on-render'),
+    want: 'rolled_back/js_error',
+    exitCode: 2,
+  },
+  { id: 'B3', what: 'throws at 3 seconds', update: broken('throw-at-3s'), want: 'rolled_back/js_error', exitCode: 2 },
+  {
+    id: 'B4',
+    what: 'aborts in native code',
+    update: broken('abort-on-load'),
+    want: 'rolled_back/not_marked',
+    exitCode: 2,
+    only: RN,
+  },
+  { id: 'B5', what: 'hangs', update: broken('block-on-load'), want: 'rolled_back/not_marked', exitCode: 2 },
+  {
+    id: 'B6',
+    what: 'needs a native class the build lacks',
+    update: broken('missing-class'),
+    want: 'refused/incompatible',
+    exitCode: 2,
+    only: 'nitro-ui',
+  },
+  {
+    id: 'O1',
+    what: 'its process is killed',
+    update: broken('kill-on-load'),
+    want: 'rolled_back/not_marked',
+    exitCode: 2,
+    only: RN,
+  },
+  // NitroUI's timers go on under another app, so there the update still passes its health window.
+  { id: 'G5', what: 'good, under another app', update: ok, want: 'inconclusive/not_in_front', exitCode: 3, only: RN, cover: true }, // prettier-ignore
+  { id: 'G5', what: 'good, under another app', update: ok, want: 'healthy', exitCode: 0, only: 'nitro-ui', cover: true }, // prettier-ignore
+  {
+    id: 'G2',
+    what: 'good, in an app that waits for the check and asks for a permission',
+    update: { ...ok, asks: true },
+    build: { behavior: 'embedded', asks: true },
+    want: 'healthy',
+    exitCode: 0,
+    only: RN,
+  },
+  {
+    id: 'O3',
+    what: 'the build crashes by itself',
+    update: ok,
+    build: broken('throw-on-load'),
+    want: 'broken_before_update',
+    exitCode: 4,
+    only: RN,
+  },
+  {
+    id: 'O3',
+    what: 'the build and the update throw the same error',
+    update: broken('throw-on-render'),
+    build: broken('throw-on-render'),
+    want: 'broken_before_update',
+    exitCode: 4,
+    only: 'nitro-ui',
+  },
+  {
+    id: 'O2',
+    what: 'the native code changed since the build',
+    update: ok,
+    want: 'needs_store_build',
+    exitCode: 10,
+    only: RN,
+    nativeChange: true,
+  },
+]
+
+const { values } = parseArgs({
+  options: {
+    framework: { type: 'string' },
+    work: { type: 'string' },
+    cases: { type: 'string' },
+    image: { type: 'string', default: 'plain' },
+    count: { type: 'boolean', default: false },
+  },
+})
+const FRAMEWORK = values.framework as ProofFramework
+if (FRAMEWORK !== RN && FRAMEWORK !== 'nitro-ui') throw new Error('--framework must be react-native or nitro-ui')
+const REPO = resolve(import.meta.dir, '..')
+const WORK = resolve(values.work ?? join(tmpdir(), `torq-sim-proof-${FRAMEWORK}`))
+const LOGS = join(WORK, 'logs')
+const RESULTS = join(WORK, 'results')
+
+const mine = CASES.filter((one) => one.only === undefined || one.only === FRAMEWORK)
+const plan = (values.cases?.split(',') ?? mine.map((one) => one.id)).map((entry) => {
+  const [id, times = '1'] = entry.split(':')
+  const found = mine.find((one) => one.id === id)
+  if (found === undefined || !(Number(times) >= 1)) throw new Error(`--cases: "${entry}" is no case of ${FRAMEWORK}`)
+  return { ...found, times: Number(times) }
+})
+
+// The CLI refuses `--keep` in GitHub Actions, where a user would lose the emulator with the job. This script stops it.
+const env: Record<string, string | undefined> = {
+  ...process.env,
+  TORQ_EXPERIMENTAL_SIM: '1',
+  GITHUB_ACTIONS: undefined,
+}
+let step = 0
+
+interface Ran {
+  code: number
+  out: string
+  err: string
+}
+
+/** Runs a program to its end with its output in `logs/`. `onError` sees standard error as it comes. */
+async function run(label: string, cmd: string[], cwd: string, onError?: (text: string) => void): Promise<Ran> {
+  step += 1
+  const started = Date.now()
+  const proc = Bun.spawn(cmd, { cwd, env, stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' })
+  let err = ''
+  const readErrors = async () => {
+    const decoder = new TextDecoder()
+    for await (const chunk of proc.stderr) {
+      const text = decoder.decode(chunk, { stream: true })
+      err += text
+      onError?.(text)
+    }
+  }
+  const [out] = await Promise.all([new Response(proc.stdout).text(), readErrors()])
+  const code = await proc.exited
+  const name = `${String(step).padStart(3, '0')}-${label.replace(/[^a-z0-9]+/gi, '-')}.log`
+  await writeFile(join(LOGS, name), `$ ${cmd.join(' ')}\n${out}\n${err}\n[exit ${code}]\n`)
+  console.log(`${label}: exit ${code}, ${Math.round((Date.now() - started) / 1000)} s`)
+  return { code, out, err }
+}
+
+const sh = async (label: string, cmd: string[], options: { cwd?: string } = {}): Promise<string> => {
+  const { code, out, err } = await run(label, cmd, options.cwd ?? WORK)
+  if (code !== 0) throw new Error(`${label} failed (exit ${code})\n${(out + err).slice(-4000)}`)
+  return out + err
+}
+
+await mkdir(LOGS, { recursive: true })
+await rm(RESULTS, { recursive: true, force: true })
+await mkdir(RESULTS, { recursive: true })
+
+const packs = join(WORK, 'packs')
+await rm(packs, { recursive: true, force: true })
+await sh('pack the packages', ['bun', join(REPO, 'scripts/pack.ts'), '--out', packs], { cwd: REPO })
+const packed = await readdir(packs)
+const tarball = (name: string): string => {
+  const file = packed.find((entry) => entry.startsWith(`${name}-`) && entry.endsWith('.tgz'))
+  if (file === undefined) throw new Error(`no ${name} tarball in ${packs}`)
+  return join(packs, file)
+}
+const app = await createProofApp({ framework: FRAMEWORK, work: WORK, sh, tarball })
+const torq = (label: string, args: string[]) => sh(label, [app.torq, 'sim', ...args], { cwd: app.root })
+
+await torq('torq sim setup', ['setup', '--accept-android-licenses', '--image', values.image as string])
+console.log(await torq('torq sim doctor', ['doctor']))
+
+const embedded: ProofCode = { behavior: 'embedded' }
+/** The app the sim build holds, and the build. */
+let built = ''
+const buildDir = join(WORK, 'build')
+
+async function simBuild(code: ProofCode): Promise<void> {
+  if (built === JSON.stringify(code)) return
+  await app.write(code)
+  // A sim build is reused while the native code is the same, and only the JavaScript differs here.
+  await rm(join(app.root, '.torq/sim/builds'), { recursive: true, force: true })
+  await rm(buildDir, { recursive: true, force: true })
+  await torq(`torq sim build, ${code.behavior}`, ['build', '--abi', 'x86_64', '--out', buildDir])
+  built = JSON.stringify(code)
+}
+
+interface Row {
+  id: string
+  what: string
+  want: string
+  got: string
+  /** The result and the exit code are the expected ones. */
+  right: boolean
+  seconds: number
+  timings: SimResult['timings'] | null
+}
+const rows: Row[] = []
+let serial: string | null = null
+
+/** Torq's notes of the emulators it runs. */
+const running = () => readdir(join(homedir(), '.torq/sim/running')).catch(() => [] as string[])
+const before = await running()
+
+/** Stops the emulator this script started, and no other one. */
+async function stopOwn(): Promise<void> {
+  if (serial !== null && (await torq('torq sim list', ['list'])).includes(serial))
+    await torq(`torq sim stop ${serial}`, ['stop', serial])
+  serial = null
+}
+
+async function check(one: Case, n: number): Promise<void> {
+  await simBuild(one.build ?? embedded)
+  await app.write(one.update)
+  const native = join(app.root, 'android/gradle.properties')
+  if (one.nativeChange === true) await edit(native, (text) => `${text}\ntorqProofChange=1\n`)
+  const out = join(RESULTS, `${one.id}-${n}`)
+  const args = ['check', '--build', buildDir, '--out', out, '--json']
+  const started = Date.now()
+  let downloaded = false
+  let covered = false
+  const cover = (text: string) => {
+    // The launch after the download is the one that runs the update.
+    if (downloaded && !covered && text.includes('Opened the app')) {
+      covered = true
+      setTimeout(() => {
+        Bun.spawn(
+          [ADB, ...(serial === null ? [] : ['-s', serial]), 'shell', 'am', 'start', '-a', 'android.settings.SETTINGS'],
+          {
+            stdout: 'ignore',
+            stderr: 'ignore',
+          },
+        )
+      }, 1500)
+    }
+    if (text.includes('downloaded the update')) downloaded = true
+  }
+  const ran = await run(
+    `${one.id} ${n}`,
+    [app.torq, 'sim', ...args, ...(serial === null ? ['--keep'] : ['--serial', serial])],
+    app.root,
+    one.cover === true ? cover : undefined,
+  )
+  if (one.nativeChange === true) await edit(native, (text) => text.replace('\ntorqProofChange=1\n', ''))
+  let result: SimResult | null = null
+  let got: string
+  try {
+    result = JSON.parse(ran.out) as SimResult
+    got = result.result === undefined ? ran.out : `${result.result}${result.reason ? `/${result.reason}` : ''}`
+  } catch {
+    got = `no JSON: ${(ran.out + ran.err).slice(-500)}`
+  }
+  const right = one.want.split('|').some((want) => `${got}/`.startsWith(`${want}/`)) && ran.code === one.exitCode
+  rows.push({
+    id: one.id,
+    what: one.what,
+    want: one.want,
+    got: `${got}, exit ${ran.code}`,
+    right,
+    seconds: Math.round((Date.now() - started) / 1000),
+    timings: result?.timings ?? null,
+  })
+  console.log(
+    `${right ? 'ok  ' : 'WRONG'} ${one.id} ${n}: ${got}, exit ${ran.code} (wanted ${one.want}, ${one.exitCode})`,
+  )
+  if (!right) console.log(ran.err.slice(-3000))
+  await writeFile(join(RESULTS, 'results.json'), `${JSON.stringify(rows, null, 2)}\n`)
+  // The next check starts another emulator when this one died, or the rest would only say that it is gone.
+  if (result === null || result.result === undefined || result.reason === 'sim_died') await stopOwn()
+  else if (serial === null) {
+    serial = /^(emulator-\d+)\s/m.exec(await torq('torq sim list', ['list']))?.[1] ?? null
+    if (serial === null) console.log('The emulator is not running after the check, so the next one starts another.')
+  }
+}
+
+try {
+  for (const one of plan) for (let n = 1; n <= one.times; n++) await check(one, n)
+} finally {
+  await stopOwn()
+}
+const left = (await running()).filter((name) => !before.includes(name))
+if (left.length > 0) throw new Error(`torq sim stop left ${left.join(', ')}`)
+
+const ids = [...new Set(rows.map((row) => row.id))]
+const table = [
+  `| Case | Update | As expected | Results | Seconds |`,
+  '|---|---|---|---|---|',
+  ...ids.map((id) => {
+    const of = rows.filter((row) => row.id === id)
+    const took = of.map((row) => row.seconds)
+    const got = [...new Set(of.map((row) => row.got.split('\n')[0]))].join('<br>')
+    return `| ${id} | ${of[0]?.what} | ${of.filter((row) => row.right).length} of ${of.length} | ${got} | ${Math.min(...took)} to ${Math.max(...took)} |`
+  }),
+].join('\n')
+console.log(table)
+if (process.env.GITHUB_STEP_SUMMARY)
+  await writeFile(process.env.GITHUB_STEP_SUMMARY, `### ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
+if (values.count !== true && rows.some((row) => !row.right)) process.exit(1)
