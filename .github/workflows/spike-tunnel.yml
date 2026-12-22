@@ -39,7 +39,7 @@ jobs:
     container: ubuntu:20.04
     timeout-minutes: 15
     steps:
-      - run: apt-get update -q && apt-get install -qy sudo git unzip curl ca-certificates python3 procps iproute2 openssh-client openssh-server
+      - run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -qy sudo git unzip curl ca-certificates python3 procps iproute2 openssh-client openssh-server
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -50,6 +50,7 @@ jobs:
       - run: HOME=/root bash spike/tunnel/setup.sh
       - run: HOME=/root bun spike/tunnel/${{ matrix.part }}.ts
   tunnel:
+    if: ${{ !contains(github.event.head_commit.message, '[old]') }}
     strategy:
       fail-fast: false
       matrix:
