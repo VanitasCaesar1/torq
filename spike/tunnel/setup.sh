@@ -16,7 +16,7 @@ cp spike/tunnel/eve.py spike/tunnel/terminal.py $OPT/
 chmod -R go+rX $OPT
 for name in srv eve; do sudo useradd -m -s /bin/bash $name; sudo usermod -p '*' $name; done
 sudo chown srv /srv/sim
-printf '#!/bin/sh\nexec /usr/local/bin/bun %s/bin.js "$@"\n' $OPT | sudo tee /usr/local/bin/torq > /dev/null
+printf '#!/bin/sh\nexec /usr/local/bin/bun ${SPIKE_BIN:-%s/bin.js} "$@"\n' $OPT | sudo tee /usr/local/bin/torq > /dev/null
 # `docker compose` of the server's folder: `exec` runs the gate's own command, `up -d` has nothing to do.
 sudo tee /usr/local/bin/docker > /dev/null <<'D'
 #!/bin/sh

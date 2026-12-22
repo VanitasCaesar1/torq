@@ -7,7 +7,11 @@ if pid == 0:
     os.execvp(sys.argv[1], sys.argv[1:])
 said, answered = b'', 0
 end = time.time() + 150
+interrupt = time.time() + float(os.environ.get('CTRL_C_AFTER', '1000'))
 while time.time() < end:
+    if time.time() > interrupt:
+        interrupt = end
+        os.write(terminal, b'\x03')
     if select.select([terminal], [], [], 0.2)[0]:
         try:
             part = os.read(terminal, 4096)
