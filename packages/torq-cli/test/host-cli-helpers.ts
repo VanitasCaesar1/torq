@@ -65,6 +65,8 @@ export interface World {
   slept: number[]
   interrupt: () => void
   ssh: string[][]
+  /** What was opened in the browser. */
+  opened: string[]
   deps: HostDeps
   /** The fake Metro and compiler. Without it, a bundle with no assets. */
   rnBuild?: RnBuildDeps
@@ -74,7 +76,13 @@ export interface World {
 export function world(
   answer: (command: string) => { code?: number; stdout?: string; stderr?: string } = () => ({}),
 ): World {
-  const made = { time: 0, slept: [] as number[], ssh: [] as string[][], interrupt: () => {} } as World
+  const made = {
+    time: 0,
+    slept: [] as number[],
+    ssh: [] as string[][],
+    opened: [] as string[],
+    interrupt: () => {},
+  } as World
   const ssh: SshDeps = {
     run: async (argv) => {
       made.ssh.push(argv)
@@ -93,6 +101,7 @@ export function world(
         made.time += ms
       },
     },
+    open: async (url) => void made.opened.push(url),
     onInterrupt: (handler) => {
       made.interrupt = handler
       return () => void (made.interrupt = () => {})

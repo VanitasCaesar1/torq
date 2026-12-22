@@ -338,6 +338,7 @@ export function openLive(options: {
               data.unanswered++
               data.pingedAt = options.now()
               socket.ping()
+              send(socket, { t: 'beat' })
             }
           } else caughtUp(socket)
         }

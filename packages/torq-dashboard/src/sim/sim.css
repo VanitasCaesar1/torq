@@ -1,0 +1,975 @@
+/* The live page's layout, from the design's mock-ups. Every colour, duration and curve is a token of the console. */
+@import '../styles/index.css';
+
+@layer base {
+  html {
+    scrollbar-gutter: auto;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+}
+
+@layer components {
+  .sim-page {
+    height: var(--seen-height, 100dvh);
+    position: relative;
+    top: var(--seen-top, 0px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 56px minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  .phone-only {
+    display: none;
+  }
+
+  /* The header */
+  .sim-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .sim-header .mark {
+    height: 22px;
+    width: auto;
+    flex: none;
+  }
+  .sim-header .where {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    min-width: 0;
+    padding-left: 12px;
+    border-left: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .sim-header .where strong {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sim-header .right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sim-header .watchers {
+    margin-right: 8px;
+    white-space: nowrap;
+  }
+  .sim-tone.good {
+    color: var(--tq-good-icon);
+  }
+  .sim-tone.crit {
+    color: var(--tq-crit-icon);
+  }
+
+  /* The room: who drives, the sim, what is known */
+  .sim-room {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) auto minmax(300px, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 56px;
+    padding: 28px 28px 24px;
+    min-height: 0;
+    /* The sim's size is worked out from this room. */
+    container-type: size;
+  }
+  .sim-driver {
+    justify-self: end;
+    align-self: center;
+    width: 100%;
+    max-width: 320px;
+    max-height: 100%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    /* Room for the focus ring inside the scroller. */
+    padding: 4px;
+  }
+  .sim-driver h1 {
+    font-family: var(--font-display);
+    font-size: 40px;
+    line-height: 42px;
+    font-weight: 400;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+    margin: 0;
+  }
+  .sim-driver p {
+    margin: 0;
+  }
+  .sim-driver .say {
+    color: var(--muted-foreground);
+    text-wrap: pretty;
+    margin-top: 10px;
+  }
+  .sim-driver .now {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 14px;
+    min-width: 0;
+  }
+  .sim-driver .now span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sim-driver .note:not(:empty) {
+    margin-top: 10px;
+  }
+  .sim-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--primary);
+  }
+  .sim-dot.you {
+    background: var(--foreground);
+  }
+  .sim-driver .row,
+  .sim-keys .row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .sim-keys {
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    display: grid;
+    gap: 12px;
+  }
+  .sim-keys .line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+  }
+  .sim-keys button:active {
+    transform: scale(var(--press-scale));
+  }
+
+  /* The sim */
+  .sim-fit {
+    --ratio: calc(720 / 1520);
+    /* As wide as the room's height allows, and no wider than what the two sides leave. */
+    width: min(calc(100cqh * var(--ratio)), calc(100cqw - 672px), 760px);
+    height: 100%;
+    min-height: 0;
+    justify-self: center;
+    container-type: size;
+    display: grid;
+    place-content: center;
+  }
+  .sim-stage {
+    /* Exactly the picture's shape, whatever the room: taps are measured on this box. */
+    width: min(100cqw, calc(100cqh * var(--ratio)));
+    aspect-ratio: var(--ratio);
+    position: relative;
+  }
+  .sim-screen {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 26px;
+    corner-shape: squircle;
+    background: var(--tq-track);
+    box-shadow:
+      0 0 0 1px var(--tq-rule-strong),
+      var(--tq-shadow-menu);
+  }
+  .sim-screen.driving {
+    touch-action: none;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .sim-stage.mine .sim-screen {
+    box-shadow:
+      0 0 0 3px var(--background),
+      0 0 0 5px var(--foreground);
+  }
+  /* A field is focus-visible after a click too, and a click needs no ring. */
+  .sim-screen:not([data-pointer]):has(:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 8px;
+  }
+  .sim-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .sim-screen.off .sim-canvas {
+    opacity: 0.35;
+    filter: saturate(0.2);
+  }
+  .sim-typing {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    /* Smaller, and iOS zooms in when it gets the focus. */
+    font-size: 16px;
+    resize: none;
+    pointer-events: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .sim-rings {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .sim-ring {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    margin: -22px;
+    border-radius: 50%;
+    border: 3px solid var(--primary);
+    box-shadow: 0 0 0 2px var(--background);
+    animation: sim-ring var(--dur-slow) var(--ease-enter);
+  }
+  .sim-ring.person {
+    border-color: var(--foreground);
+  }
+  .sim-chip {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+    background: var(--tq-tip-bg);
+    color: var(--tq-tip-fg);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .sim-hint {
+    display: none;
+    top: 10px;
+    bottom: auto;
+    margin: 0;
+    pointer-events: none;
+  }
+  @media (pointer: fine) {
+    .sim-screen:focus-within ~ .sim-hint {
+      display: flex;
+    }
+  }
+  .sim-stopping {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  /* Kept in the page, so that it is told, and it takes no room. */
+  .sim-stopping:empty {
+    margin-left: -8px;
+  }
+
+  /* What is known */
+  .sim-facts {
+    justify-self: start;
+    width: 100%;
+    max-width: 380px;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 0 4px;
+  }
+  .sim-result {
+    display: grid;
+    gap: 8px;
+  }
+  .sim-result h2 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.017em;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    text-wrap: balance;
+  }
+  .sim-result h2.good {
+    color: var(--tq-good-text);
+  }
+  .sim-result h2.crit {
+    color: var(--tq-crit-text);
+  }
+  .sim-result p {
+    margin: 0;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .sim-facts dl,
+  .sim-sheet dl {
+    display: grid;
+    row-gap: 6px;
+    margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+    flex: none;
+  }
+  .sim-facts dl > div,
+  .sim-sheet dl > div {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+  }
+  .sim-facts dt,
+  .sim-sheet dt {
+    color: var(--muted-foreground);
+  }
+  .sim-facts dd,
+  .sim-sheet dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .sim-log {
+    min-height: 160px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  .sim-log .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .sim-log h2 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sim-log .find {
+    height: 28px;
+    width: 150px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-6);
+    background: var(--card);
+    color: var(--tq-subtle);
+    font-size: 12px;
+  }
+  .sim-log .find:hover {
+    border-color: var(--tq-input-hover);
+  }
+  .sim-log .find:focus-within {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .sim-log input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--foreground);
+  }
+  .sim-log .lines {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .sim-log .lines div {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 18px;
+    padding: 2px 6px;
+    border-radius: var(--r-4);
+    overflow-wrap: anywhere;
+  }
+  .sim-log .lines span {
+    color: var(--muted-foreground);
+  }
+  .sim-log .lines .bad,
+  .sim-log .lines .bad span {
+    background: var(--tq-crit-tint);
+    color: var(--tq-crit-text);
+  }
+  .sim-log .lines p {
+    margin: 0;
+  }
+
+  /* The tape */
+  .sim-tape {
+    border-top: 1px solid var(--border);
+    background: var(--card);
+    padding: 10px 20px calc(14px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) 92px;
+    column-gap: 16px;
+    align-items: end;
+  }
+  .sim-tape .rec,
+  .sim-tape .live {
+    display: grid;
+    gap: 2px;
+    padding-bottom: 14px;
+  }
+  .sim-tape .live {
+    justify-self: end;
+    text-align: right;
+  }
+  .sim-tape b {
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sim-tape .live b {
+    justify-content: flex-end;
+  }
+  .sim-tape .dim {
+    color: var(--muted-foreground);
+  }
+  .sim-tape .rec i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tq-crit-fill);
+  }
+  .sim-tape .film {
+    position: relative;
+    padding-top: 24px;
+  }
+  .sim-tape .frames {
+    display: block;
+    width: 100%;
+    height: 58px;
+    border-radius: var(--r-4);
+    background: var(--tq-track);
+  }
+  .sim-tape .lanes {
+    position: relative;
+    height: 6px;
+    margin-top: 4px;
+  }
+  .sim-tape .lanes span {
+    position: absolute;
+    top: 0;
+    height: 6px;
+    border-radius: 2px;
+    border-right: 2px solid var(--card);
+  }
+  .sim-tape .lanes .lock {
+    background: repeating-linear-gradient(var(--tq-hatch-angle), var(--tq-rule-strong) 0 2px, transparent 2px 5px);
+  }
+  .sim-tape .lanes .agent {
+    background: var(--primary);
+  }
+  .sim-tape .lanes .you {
+    background: var(--foreground);
+  }
+  .sim-tape .lanes .none {
+    background: var(--tq-track);
+  }
+  .sim-tape ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .sim-tape .mark-on {
+    position: absolute;
+    top: 0;
+    bottom: 10px;
+    width: 1px;
+    background: var(--tq-rule-strong);
+  }
+  .sim-tape .mark-on.good {
+    background: var(--tq-good-fill);
+  }
+  .sim-tape .mark-on.bad {
+    background: var(--tq-crit-fill);
+  }
+  .sim-tape li button {
+    cursor: pointer;
+    transition: transform var(--dur-base) var(--ease-enter);
+  }
+  .sim-tape .mark-on button {
+    position: absolute;
+    top: -2px;
+    left: 2px;
+    height: 20px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: var(--r-4);
+    /* Over the lines of the marks around it, which would strike the words through. */
+    z-index: 1;
+    background: var(--card);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+  .sim-tape .mark-on button.bare {
+    width: 12px;
+    padding: 0;
+    left: -6px;
+    z-index: 0;
+    background: none;
+  }
+  .sim-tape .mark-on.left button:not(.bare) {
+    left: auto;
+    right: 2px;
+  }
+  .sim-tape .mark-on.good button {
+    color: var(--tq-good-text);
+  }
+  .sim-tape .mark-on.bad button {
+    color: var(--tq-crit-text);
+  }
+  .sim-tape .mark-on button:hover {
+    background: var(--accent);
+  }
+  .sim-tape li button:active {
+    transform: scale(var(--press-scale));
+    background-color: var(--muted);
+  }
+  .sim-tape .tap {
+    position: absolute;
+    bottom: 21px;
+    width: 0;
+  }
+  .sim-tape .tap button {
+    display: block;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--card);
+    background: var(--primary);
+    box-shadow: 0 0 0 1px var(--tq-rule-strong);
+  }
+  .sim-tape .tap.person button {
+    background: var(--foreground);
+  }
+  .sim-tape .tap button:hover {
+    transform: scale(1.35);
+  }
+  /* The whole of what a mark says, on hover and focus. */
+  .sim-tape li button:is(:hover, :focus-visible)::after {
+    content: attr(data-full);
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    z-index: 1;
+    padding: 4px 8px;
+    border-radius: var(--r-8);
+    background: var(--tq-tip-bg);
+    color: var(--tq-tip-fg);
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .sim-tape .mark-on button:is(:hover, :focus-visible)::after {
+    bottom: auto;
+    top: calc(100% + 4px);
+  }
+  /* Near the end of the tape the words open to the left. */
+  .sim-tape li.left button::after {
+    left: auto;
+    right: 0;
+  }
+  .sim-tape .window {
+    position: absolute;
+    top: 24px;
+    height: 58px;
+    border: 1.5px solid var(--primary);
+    border-radius: 3px;
+    background: repeating-linear-gradient(var(--tq-hatch-angle), var(--tq-hatch) 0 2px, transparent 2px 6px);
+  }
+  .sim-tape .head {
+    position: absolute;
+    top: 18px;
+    bottom: 8px;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--foreground);
+    border-radius: 1px;
+  }
+
+  /* A whole page with nothing to show */
+  .sim-page.alone {
+    grid-template-rows: 56px minmax(0, 1fr);
+  }
+  .sim-alone {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+    gap: 10px;
+    padding: 24px;
+    overflow-y: auto;
+  }
+  .sim-alone h1:focus {
+    outline: none;
+  }
+  .sim-alone h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 32px;
+    line-height: 36px;
+    font-weight: 400;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .sim-alone p {
+    margin: 0;
+    color: var(--muted-foreground);
+    max-width: 42ch;
+    text-wrap: pretty;
+  }
+  .sim-alone .action {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .sim-alone .strip {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 18px;
+    padding: 6px;
+    border-radius: var(--r-10);
+    background: var(--tq-track);
+  }
+  .sim-alone canvas {
+    width: 54px;
+    height: 114px;
+    border-radius: 5px;
+    background: var(--muted);
+  }
+  .sim-alone canvas.blank {
+    background: repeating-linear-gradient(var(--tq-hatch-angle), var(--tq-rule-strong) 0 1.5px, transparent 1.5px 7px);
+  }
+
+  /* A link that could not be put on the clipboard */
+  .sim-link {
+    position: fixed;
+    top: 64px;
+    right: 20px;
+    z-index: 2;
+    width: min(420px, calc(100vw - 40px));
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+    padding: 12px;
+    border-radius: var(--r-10);
+    background: var(--popover);
+    box-shadow: var(--tq-shadow-menu);
+  }
+  .sim-link label {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .sim-link input {
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--input);
+    border-radius: var(--r-6);
+    background: var(--card);
+    color: var(--foreground);
+  }
+
+  /* The sheet of a narrow window */
+  .sim-sheet {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    height: 72dvh;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    border-radius: 20px 20px 0 0;
+    background: var(--popover);
+    color: var(--foreground);
+    box-shadow: var(--tq-shadow-dialog);
+    flex-direction: column;
+  }
+  .sim-sheet:focus {
+    outline: none;
+  }
+  .sim-sheet[open] {
+    display: flex;
+  }
+  .sim-sheet::backdrop {
+    background: var(--tq-scrim);
+  }
+  .sim-sheet[data-state='open']::backdrop {
+    animation: tq-scrim-in var(--dur-slow) var(--ease-fade);
+  }
+  .sim-sheet[data-state='closed']::backdrop {
+    animation: tq-scrim-out var(--dur-slow-exit) var(--ease-fade) forwards;
+  }
+  .sim-sheet .handle {
+    flex: none;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+  }
+  .sim-sheet .handle span {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--tq-rule-strong);
+  }
+  .sim-sheet .inside {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 4px 20px calc(24px + env(safe-area-inset-bottom));
+  }
+  .sim-sheet .sim-keys {
+    border: 0;
+    padding: 0;
+  }
+  .sim-sheet .sim-seg {
+    height: 44px;
+  }
+  .sim-sheet .sim-seg button {
+    height: 40px;
+  }
+  .sim-sheet .sim-log {
+    flex: none;
+    height: 220px;
+  }
+  .sim-sheet .sim-log .find {
+    height: 44px;
+    width: 160px;
+  }
+  .sim-sheet .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .sim-sheet .actions button:not([aria-label]) {
+    flex: 1;
+  }
+  .sim-sheet .actions p {
+    width: 100%;
+    margin: 0;
+  }
+  .sim-sheet .actions p:empty {
+    margin-top: -8px;
+  }
+  .sim-sheet .sim-link {
+    position: static;
+    width: 100%;
+    flex: none;
+  }
+  .sim-sheet .sim-link input {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  @media (max-width: 1180px) {
+    .sim-room {
+      gap: 32px;
+      grid-template-columns: minmax(220px, 1fr) auto minmax(260px, 1fr);
+    }
+    .sim-fit {
+      width: min(calc(100cqh * var(--ratio)), calc(100cqw - 544px), 760px);
+    }
+    .sim-driver h1 {
+      font-size: 32px;
+      line-height: 35px;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .wide-only {
+      display: none !important;
+    }
+    .sim-page {
+      grid-template-rows: 48px minmax(0, 1fr) auto;
+    }
+    .sim-header {
+      padding: 0 16px;
+      gap: 8px;
+      border: 0;
+    }
+    .sim-header .mark {
+      height: 18px;
+    }
+    .sim-header .where {
+      border: 0;
+      padding-left: 4px;
+    }
+    .sim-header .where strong {
+      min-width: 0;
+    }
+    .sim-header .right {
+      flex: none;
+    }
+    .sim-room {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 0 16px 12px;
+    }
+    .sim-driver {
+      max-width: none;
+      max-height: none;
+      overflow: visible;
+      align-self: stretch;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px 12px;
+      padding: 0;
+    }
+    .sim-driver h1 {
+      font-size: 24px;
+      line-height: 28px;
+    }
+    .sim-driver .say {
+      display: none;
+    }
+    .sim-driver .now {
+      margin-top: 2px;
+    }
+    .sim-driver .note:not(:empty) {
+      margin-top: 2px;
+    }
+    .sim-who {
+      min-width: 0;
+    }
+    .sim-driver .row {
+      flex-wrap: nowrap;
+    }
+    .sim-fit {
+      flex: 1;
+      width: auto;
+      height: auto;
+      align-self: stretch;
+    }
+    .sim-tape {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 8px 0 calc(10px + env(safe-area-inset-bottom)) 16px;
+    }
+    .sim-tape .rec,
+    .sim-tape .live {
+      display: none;
+    }
+    .sim-tape .reel {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .sim-tape .film {
+      width: 1000px;
+      margin-right: 20px;
+    }
+    .sim-alone h1 {
+      font-size: 26px;
+      line-height: 30px;
+    }
+  }
+
+  /* A phone held sideways: no tape, and who drives stands beside the sim. */
+  @media (max-height: 500px) {
+    .sim-page,
+    .sim-page.alone {
+      grid-template-rows: 48px minmax(0, 1fr);
+    }
+    .sim-room {
+      padding-block: 12px;
+    }
+    .sim-tape {
+      display: none;
+    }
+  }
+  @media (max-height: 500px) and (max-width: 860px) {
+    .sim-room {
+      flex-direction: row;
+      gap: 16px;
+    }
+    .sim-driver {
+      width: min(200px, 34vw);
+      flex: none;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: center;
+      align-self: center;
+      max-height: 100%;
+      overflow-y: auto;
+      padding: 4px;
+    }
+    .sim-driver .row {
+      flex-wrap: wrap;
+    }
+  }
+  /* While a phone's keyboard is up, the sim gets the tape's room. */
+  :root[data-keyboard] .sim-tape {
+    display: none;
+  }
+  :root[data-keyboard] .sim-page {
+    grid-template-rows: 48px minmax(0, 1fr);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sim-ring {
+      animation: none;
+    }
+    .sim-tape li button,
+    .sim-keys button:active {
+      transition: none;
+      transform: none;
+    }
+    .sim-tape li button:hover,
+    .sim-tape li button:active {
+      transform: none;
+    }
+  }
+}
+
+@keyframes sim-ring {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}

@@ -69,6 +69,15 @@ const watching = async (): Promise<string> => gate.enter(person, id, 'w')
 const watchers = async (): Promise<number> => (await gate.session(person, id)).watchers
 
 describe('a viewer', () => {
+  test('hears a beat within 20 seconds, however still the screen is', async () => {
+    const page = gate.page(await watching(), id)
+    await until(() => page.messages.length > 0)
+    const beats = (): number => page.messages.filter((message) => message.t === 'beat').length
+    for (let waited = 0; waited < 20_000; waited += 5000) gate.advance(5000)
+    await until(() => beats() > 0)
+    expect(beats()).toBe(1)
+  })
+
   test('gets the stream as the slot sent it', async () => {
     const page = gate.page(await watching(), id)
     await until(() => page.messages.length > 0)
@@ -118,6 +127,15 @@ describe('a viewer', () => {
     await until(() => page.pictures.length === 3)
     await settle()
     expect(kinds(page)).toBe('SKp')
+  })
+
+  test('in a browser that can not decode them gets no pictures', async () => {
+    const page = gate.page(await watching(), id, '?v=1&pictures=0')
+    await until(() => page.messages.length > 0)
+    play(upright)
+    slot.send({ t: 'opened' })
+    await until(() => page.messages.some((message) => message.t === 'session' && message.session.state === 'open'))
+    expect(page.pictures).toEqual([])
   })
 
   test('of the command line that wants no pictures gets none', async () => {
@@ -177,6 +195,22 @@ function slowViewer(cookie: string): {
     },
   }
 }
+
+/** 40 MB of pictures. Linux itself holds some 10 MB of them for a connection that nobody reads. */
+async function flood(): Promise<void> {
+  const quick = gate.live(person, id)
+  await until(() => quick.messages.length > 0)
+  slot.settings(upright.settings)
+  for (let count = 1; count <= 200; count++) {
+    slot.picture({ key: true, ptsUs: count, data: new Uint8Array(200_000) })
+    // So that it is never the slow one itself.
+    if (count % 2 === 0) await until(() => quick.pictures.length === count + 1)
+  }
+  quick.close()
+}
+
+/** The answer to a ping, as a browser frames it. */
+const PONG = Uint8Array.of(0x8a, 0x80, 0, 0, 0, 0)
 
 describe('a slow viewer', () => {
   test('skips pictures, ends on the newest one, and slows nobody', async () => {
@@ -294,9 +328,7 @@ test('one that reads nothing is gone at once when its token is revoked', async (
   const slow = slowViewer(await gate.enter(await gate.token('person', 'other'), id, 'w'))
   await until(async () => (await watchers()) === 1)
   slow.socket.pause()
-  slot.settings(upright.settings)
-  for (let ptsUs = 0; ptsUs < 40; ptsUs++) slot.picture({ key: true, ptsUs, data: new Uint8Array(200_000) })
-  await settle()
+  await flood()
   let refused = false
   slow.socket.on('error', () => (refused = true))
   await gate.command(['--revoke', 'other'])
@@ -312,18 +344,24 @@ test('one that reads nothing is gone at once when its token is revoked', async (
 test('a viewer that reads nothing for 45 seconds is let go, whatever it answers', async () => {
   const slow = slowViewer(await watching())
   await until(() => slow.bytes() > 200)
+  slow.socket.on('error', () => undefined)
   slow.socket.pause()
-  slot.settings(upright.settings)
-  for (let ptsUs = 0; ptsUs < 40; ptsUs++) slot.picture({ key: true, ptsUs, data: new Uint8Array(200_000) })
-  await until(async () => (await watchers()) === 1)
-  await settle()
-  gate.advance(44_000)
-  await settle()
-  expect(await watchers()).toBe(1)
-  gate.advance(2000)
-  await until(async () => (await watchers()) === 0)
+  await flood()
+  let waited = 0
+  // Linux takes a little more for it now and then, and the 45 seconds begin again.
+  while ((await watchers()) === 1 && waited < 240_000) {
+    slow.socket.write(PONG)
+    for (let count = 0; count < 20; count++)
+      slot.picture({ key: true, ptsUs: 1000 + waited + count, data: new Uint8Array(200_000) })
+    await settle()
+    gate.advance(5000)
+    waited += 5000
+    await settle()
+  }
+  expect(await watchers()).toBe(0)
+  expect(waited).toBeGreaterThanOrEqual(45_000)
   slow.socket.destroy()
-})
+}, 15_000)
 
 describe('a slot that sends too much', () => {
   test('of pictures without one that stands alone fills no memory: a late viewer waits for the next', async () => {

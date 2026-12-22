@@ -45,6 +45,10 @@ if (!host.success) {
   process.exit(1)
 }
 
+// The live page that the gate serves, for the image too. Its files have other names in every build.
+await rm('dist/sim-page', { recursive: true, force: true })
+await cp('../torq-dashboard/dist-sim', 'dist/sim-page', { recursive: true })
+
 // `torq notify workflows check` prints the path of this schema for editors.
 await cp('../torq-protocol/src/workflow.schema.json', 'dist/workflow.schema.json')
 

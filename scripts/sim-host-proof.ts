@@ -5,10 +5,10 @@
  *
  *   bun scripts/sim-host-proof.ts [--framework react-native|nitro-ui] [--work <dir>]
  *
- * It needs x86_64 Linux with KVM, Docker with compose, a JDK and an Android SDK for Gradle, 4 CPUs (the slot is tied to
- * CPUs 0 to 3) and 16 GB of memory, which GitHub's ubuntu-24.04 runners of a public repository have. It accepts
- * Google's Android SDK licence, so run it only where that is yours to accept. It serves nothing outside the machine,
- * and it removes the containers, networks and volumes it made.
+ * It needs x86_64 Linux with KVM, Docker with compose, a JDK and an Android SDK for Gradle, Google Chrome, 4 CPUs (the
+ * slot is tied to CPUs 0 to 3) and 16 GB of memory, which GitHub's ubuntu-24.04 runners of a public repository have. It
+ * accepts Google's Android SDK licence, so run it only where that is yours to accept. It serves nothing outside the
+ * machine, and it removes the containers, networks and volumes it made.
  *
  * `--work` (default `<tmp>/torq-sim-host-proof-<framework>`) holds the app, the host's folder (with its secrets),
  * `logs/`, and `results/` with the evidence and `results.json`.
@@ -24,6 +24,7 @@ import { SIM_IMAGE } from '../packages/torq-cli/src/sim/host/compose'
 import { saveHost } from '../packages/torq-cli/src/sim/host/hosts'
 import { GATE_PORT, SLOT_PORT } from '../packages/torq-cli/src/sim/host/protocol'
 import type { SimResult } from '../packages/torq-cli/src/sim/types'
+import { playReport, useLivePage } from '../packages/torq-dashboard/tests/live-page'
 import { openViewer } from './lib/live-viewer'
 import { createProofApp, type ProofCode, type ProofFramework } from './lib/proof-app'
 
@@ -517,6 +518,26 @@ async function drives(token: string, session: string): Promise<Outcome> {
   }
 }
 
+/** The live page itself in Chrome, which GitHub's machines have: a person takes over with a mouse and a keyboard. */
+async function usesPage(client: HostClient, session: string): Promise<Outcome> {
+  const [button, field] = [await shows(`Tapped ${TAPS}`), await shows('torq 1 é')]
+  const { got, problems } = await useLivePage({
+    drive: await client.link(session, { kind: 'p', for: null }),
+    watch: await client.link(session, { kind: 'w', for: null }),
+    taps: [button, field],
+    text: 'page',
+    folder: RESULTS,
+    launch: { channel: 'chrome' },
+  })
+  const seen = [...(await onScreen()).keys()]
+  for (const [what, found] of [
+    [`Tapped ${TAPS + 1}`, seen.includes(`Tapped ${TAPS + 1}`)],
+    ['"page" typed', seen.some((text) => text.includes('page'))],
+  ] as const)
+    if (!found) problems.push(`the sim does not show ${what}, but: ${seen.join(', ')}`)
+  return { got, problems }
+}
+
 /** What an ended session leaves: its own report, which has the videos and says what the person did. */
 async function leaves(client: HostClient, token: string, session: string): Promise<Outcome> {
   const problems: string[] = []
@@ -538,6 +559,7 @@ async function leaves(client: HostClient, token: string, session: string): Promi
   const part = await fetch(new URL('video-1.mp4', url), { headers: { range: 'bytes=0-99' } })
   if (part.status !== 206 || part.headers.get('content-type') !== 'video/mp4')
     problems.push(`the report's video answers ${part.status}`)
+  problems.push(...(await playReport({ url, folder: RESULTS, launch: { channel: 'chrome' } })))
   return { got: `a report and ${videos.length} videos of ${Math.round(seconds)} s`, problems }
 }
 
@@ -693,6 +715,8 @@ try {
     await proves('L1', 'a person drives the sim through a link, and another watches', async () =>
       drives(token, await openSession()),
     )
+  if (FRAMEWORK === 'react-native')
+    await proves('L3', 'the live page in a real browser', async () => usesPage(client, await openSession()))
 
   // Before the walls, whose own servers in the slot are started by Docker with more rights than the slot's processes.
   await proves('H4', 'no process of root is left, and no capability', async () => {

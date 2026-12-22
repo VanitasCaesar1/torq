@@ -68,3 +68,5 @@ jobs:
         working-directory: packages/torq-dashboard
       - run: bun test/zz-report-browser.ts chromium firefox
         working-directory: packages/torq-cli
+      - run: bunx playwright test --project=sim-chromium --workers=1
+        working-directory: packages/torq-dashboard
