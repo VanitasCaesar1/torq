@@ -150,7 +150,7 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
     },
     onOpened: () => send({ t: 'opened' }),
     onStarted: () => input.restarted(),
-    onAck: (sequence) => input.acked(sequence),
+    onAnswer: (answer) => input.answered(answer),
     onFailed: (message) => {
       const clean = masked(message).slice(0, 500)
       log(clean)

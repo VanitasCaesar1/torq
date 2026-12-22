@@ -8,9 +8,10 @@ function made() {
   const log: string[] = []
   const told: string[] = []
   let up = true
+  /** All but the question for the clipboard, which follows each paste. */
   const written: Uint8Array[] = []
   const write = (message: Uint8Array): void => {
-    written.push(message)
+    if (message[0] !== 8) written.push(message)
     android.write(message)
   }
   const input = new SlotInput((): Target | null => (up ? { width: 100, height: 200, write } : null), {
@@ -18,7 +19,7 @@ function made() {
     log: (line) => log.push(line),
     dropped: (why) => told.push(why),
   })
-  android.onAck = (sequence) => input.acked(sequence)
+  android.onAnswer = (answer) => input.answered(answer)
   const text = (value: string): void => input.apply({ t: 'text', text: value })
   const key = (value: 'enter' | 'backspace'): void => input.apply({ t: 'key', key: value })
   const touch = (phase: 'down' | 'move' | 'up', x = 0.5): void =>
@@ -75,6 +76,33 @@ describe('text that goes by the clipboard', () => {
     expect(android.field).toBe(lines.map((line) => `${line}\n`).join(''))
   })
 
+  test.each([19, 20, 21, 100])('%d ASCII characters that were typed at once arrive whole', (length) => {
+    const { android, types } = made()
+    types(long(length), 0)
+    android.pass(60_000)
+    expect(android.field).toBe(long(length))
+  })
+
+  test('an app that takes much longer than the slot thinks reads each text', () => {
+    const { android, text, key } = made()
+    android.pasteMs = 5000
+    for (const line of ['é', 'ü', 'ö']) {
+      text(line)
+      key('enter')
+    }
+    android.pass(60_000)
+    expect(android.field).toBe('é\nü\nö\n')
+  })
+
+  test('an app that reads the clipboard only after the paste key reads the right one', () => {
+    const { android, text } = made()
+    android.lateMs = 500
+    text('é')
+    text('ü')
+    android.pass(10_000)
+    expect(android.field).toBe('éü')
+  })
+
   test('a slow app still reads the right clipboard after what was typed before it', () => {
     const { android, text } = made()
     text('twenty characters!!!')
@@ -88,7 +116,7 @@ describe('text that goes by the clipboard', () => {
   test('a paste behind many keys is not replaced before the app gets to it', () => {
     const { android, text, key } = made()
     text('a'.repeat(20))
-    android.pass(1400)
+    android.pass(3600)
     for (let n = 0; n < 20; n++) key('backspace')
     text('é')
     text('ü')
@@ -108,20 +136,40 @@ describe('text that goes by the clipboard', () => {
     android.answers = false
     text('é')
     text('ü')
-    android.pass(1999)
+    android.pass(11_999)
     expect(android.pasted).toEqual(['é'])
     android.pass(1)
     expect(android.pasted).toEqual(['é', 'ü'])
   })
 
-  test('the next paste waits 600 ms after the answer', () => {
+  test.each([20, 400, 3000])('the next paste waits for an app that takes %d ms, and then 600 ms', (pasteMs) => {
     const { android, text } = made()
+    android.pasteMs = pasteMs
     text('é')
     text('ü')
-    android.pass(604)
+    // The server takes 5 ms to say that the app is done.
+    android.pass(pasteMs + 604)
     expect(android.pasted).toEqual(['é'])
     android.pass(1)
     expect(android.pasted).toEqual(['é', 'ü'])
+  })
+
+  test('a late answer to the paste before does not let the next one follow', () => {
+    const { android, input, text } = made()
+    android.answers = false
+    text('é')
+    text('ü')
+    android.pass(12_000)
+    text('ö')
+    input.answered({ t: 'clipboard' })
+    input.answered({ t: 'set', sequence: 1n })
+    input.answered({ t: 'clipboard' })
+    android.pass(1000)
+    expect(android.pasted).toEqual(['é', 'ü'])
+    input.answered({ t: 'set', sequence: 2n })
+    input.answered({ t: 'clipboard' })
+    android.pass(1000)
+    expect(android.pasted).toEqual(['é', 'ü', 'ö'])
   })
 })
 
@@ -236,14 +284,17 @@ describe('what waits and is not sent', () => {
   })
 
   test('is dropped when the stream starts again, and the person who drives is told', () => {
-    const { android, input, told, text } = made()
+    const { android, input, told, written, text } = made()
     text('é')
     input.restarted()
     expect(told).toEqual([])
+    // The answer to that one went with the stream, so the next one does not wait for it.
     text('ü')
+    expect(written.map((message) => message[0])).toEqual([9, 9])
+    text('ö')
     input.restarted()
-    android.pass(10_000)
-    expect(android.field).toBe('é')
+    android.pass(20_000)
+    expect(android.pasted).toEqual(['é', 'ü'])
     expect(told).toEqual(['lost'])
   })
 

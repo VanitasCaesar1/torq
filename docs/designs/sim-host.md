@@ -683,24 +683,26 @@ a new one, whichever comes first. So nobody's next tap meets somebody else's fin
 
 `touch`, `scroll` and `key` go to scrcpy's control socket. So does `text`, in one of two ways. Up to 20 characters of
 plain ASCII go as scrcpy's text message, which Android types key by key. Anything else goes as its clipboard message
-with the paste flag: scrcpy leaves out what it can't type (Hindi, emoji), and typing takes about 70 ms a character while
-Android drops input that has waited 10 seconds, so a long text would lose its end. Short texts that arrive faster than
-they can be typed are pasted too.
+with the paste flag: scrcpy leaves out what it can't type (Hindi, emoji), and typing takes 70 to 200 ms a character
+while Android drops input that has waited 10 seconds, so a long text would lose its end. Short texts that arrive faster
+than they can be typed are pasted too.
 
 The sim's clipboard is one value, and the app reads it when it gets to the paste key. So the slot pastes one text at a
-time. It asks the server to answer (a sequence other than 0), which the server does once the clipboard is set and the
-paste key is queued, and then gives the app 600 ms to read it, after the keys that were still being typed. A server that
-does not answer holds the next paste up for 2 seconds. Meanwhile texts, keys, scrolls and new touches wait in one
-queue, in order. Texts next to each other become one paste, and scrolls next to each other one scroll. A finger that is
-down already is not held back. The queue holds 200 entries and 20,000 characters; past that nothing more is taken until
-it is empty, so that no Enter follows half a text. What waits is dropped, never sent later, when control changes hands,
-when the video is started again and when the session ends. The slot's log says that something was dropped, and never
-what. A person who still drives is told on the page.
+time. No wait of a fixed length is right for this: on a GitHub runner an app got to the paste key after 50 ms, or after
+4 seconds of typed text. So with each paste the slot asks for the clipboard, with the copy key. The server presses that
+key and waits until the app has handled it, which is after the paste key, and answers then. A web view reads the
+clipboard a little later, and nothing says when, so the slot then waits another 600 ms. An app that does not answer
+holds the next paste up for 12 seconds: Android has dropped the paste key by then. Meanwhile texts, keys, scrolls and
+new touches wait in one queue, in order. Texts next to each other become one paste, and scrolls next to each other one
+scroll. A finger that is down already is not held back. The queue holds 200 entries and 20,000 characters; past that
+nothing more is taken until it is empty, so that no Enter follows half a text. What waits is dropped, never sent later,
+when control changes hands, when the video is started again and when the session ends. The slot's log says that
+something was dropped, and never what. A person who still drives is told on the page.
 
-The server does not send the sim's clipboard back (`clipboard_autosync=false`), the slot never asks for it, and of the
-server's messages it reads only those answers. An agent's `clipboard` command is refused. What was pasted does stay in
-the sim's clipboard until something else replaces it or the sim is gone: an app can read it, and whoever drives next
-can paste it.
+The server does not send the sim's clipboard by itself (`clipboard_autosync=false`). When the slot asks for it, as
+above, it passes over the text that comes back and keeps none of it: only that an answer came matters. An agent's
+`clipboard` command is refused. What was pasted does stay in the sim's clipboard until something else replaces it or the
+sim is gone: an app can read it, and whoever drives next can paste it.
 
 The settings go through `adb`, with the names `sim/adb.ts` already has. An agent may change the same four through
 agent-device's `settings`:

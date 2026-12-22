@@ -7,7 +7,7 @@ import { connect, type Socket } from 'node:net'
 import { sha256Hex } from 'torq-protocol'
 import { CliError } from '../../errors'
 import type { AdbProgram } from '../adb'
-import { AckReader } from './control'
+import { AnswerReader, type Answer } from './control'
 import { StreamReader, type StreamItem } from './packets'
 
 export const SCRCPY_VERSION = '5.1'
@@ -27,8 +27,8 @@ export interface VideoOptions {
   /** How long to wait for the server's first byte. A sim that freezes takes the connection and never answers. */
   answerMs?: number
   onItem: (item: StreamItem) => void
-  /** Called when the server has set a clipboard, with the sequence of the message that asked. */
-  onAck?: (sequence: bigint) => void
+  /** What the server says about input. */
+  onAnswer?: (answer: Answer) => void
   /** Called once when the stream ends by itself or breaks. Not called by `stop`. */
   onEnd: (error: Error | null) => void
 }
@@ -126,10 +126,9 @@ export async function startVideo(options: VideoOptions): Promise<Video> {
   })
   socket.on('error', (error) => end(error))
   socket.on('close', () => end(null))
-  // Of what the server says about input, only that a clipboard is set matters.
-  const acks = new AckReader()
+  const answers = new AnswerReader()
   control?.on('data', (chunk: Buffer) => {
-    for (const sequence of acks.feed(chunk)) if (!stopped) options.onAck?.(sequence)
+    for (const answer of answers.feed(chunk)) if (!stopped) options.onAnswer?.(answer)
   })
   control?.on('error', (error) => end(error))
   control?.on('close', () => end(null))
