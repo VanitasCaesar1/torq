@@ -243,7 +243,6 @@ async function simBuild(code: ProofCode): Promise<void> {
   built = JSON.stringify(code)
 }
 
-
 await simBuild({ behavior: 'embedded' })
 const MODES = (process.env.MODES ?? '0').split(',').map(Number)
 const MINUTES = Number(process.env.MINUTES ?? '15')
@@ -261,33 +260,62 @@ console.log(new TextDecoder().decode((await raw(['install', '-r', apk], 180_000)
 await raw(['root'])
 await Bun.sleep(4000)
 await raw(['wait-for-device'])
-const activity = (await dev(`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${APP}`)).split('\n').at(-1)!
+const activity = (await dev(`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${APP}`))
+  .split('\n')
+  .at(-1)!
 await dev(`am start -n ${activity}`)
 await Bun.sleep(8000)
 const good = (await picture()).length
 await writeFile(join(RESULTS, 'good.png'), await picture())
 console.log('a drawn screen has', good, 'bytes;', activity)
-const GAP = process.env.GAP ?? '30'
-const sdk = process.env.ANDROID_HOME!
-const newest = async (what: string) => (await readdir(join(sdk, what))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)!
-const jar = join(sdk, 'platforms', await newest('platforms'), 'android.jar')
-const dex = join(WORK, 'noise')
-await mkdir(dex, { recursive: true })
-await sh('compile the noise', ['javac', '-source', '8', '-target', '8', '-cp', jar, '-d', dex, join(REPO, 'scripts/noise/Noise.java')])
-await sh('dex the noise', [join(sdk, 'build-tools', await newest('build-tools'), 'd8'), '--output', join(dex, 'noise.jar'), '--lib', jar, join(dex, 'Noise.class')])
-await raw(['push', join(dex, 'noise.jar'), '/data/local/tmp/noise.jar'])
-const noise = (ms: number) => raw(['shell', `su 2000 sh -c "CLASSPATH=/data/local/tmp/noise.jar app_process / Noise ${GAP} ${ms}" 2>&1`], 60_000)
-{
-  await dev('logcat -c')
-  const said = await noise(2000)
-  console.log('the noise says:', new TextDecoder().decode(said.stdout).trim().slice(0, 1500))
-  const log = await dev('logcat -d')
-  console.log('transitions asked for:', log.split('\n').filter((line) => /type = CLOSE|type=CLOSE|Queueing/.test(line)).length)
-  console.log(log.split('\n').filter((line) => /Queueing|onTransitionReady|FATAL/.test(line)).slice(0, 6).join('\n'))
-}
-const count = new Map<string, { all: number; black: number; area: number; starts: number; left: number }>()
+// Makes the file the app waits for as soon as the home screen removes its panel, which begins its transitions.
+const GO = `/data/data/${APP}/files/spike-go`
+const watcher = Bun.spawn(
+  [
+    emulator.adb,
+    '-s',
+    emulator.serial,
+    'shell',
+    `logcat -T 1 -v raw -s ActivityTaskManager:D | while read -r line; do case "$line" in *deleteTaskFragment*) touch ${GO}; chmod 666 ${GO};; esac; done`,
+  ],
+  {
+    stdout: 'ignore',
+    stderr: 'ignore',
+    stdin: 'ignore',
+    env: { ...process.env, ...emulator.env } as Record<string, string>,
+  },
+)
+const OFFSETS = [0, 40, 80, 120, 160, 200, 250, 300, 350, 400, 500, 600, 750, 900]
+const count = new Map<
+  string,
+  { all: number; black: number; taken: number; area: number; starts: number; left: number }
+>()
 const kept = new Set<number>()
 const until = Date.now() + MINUTES * 60_000
+/** A transition of the home screen that existed when the restart's activity started and was sent after that. */
+function tookIn(log: string): boolean {
+  const clock = (text: string) => {
+    const [h, m, s] = text.split(':').map(Number)
+    return h! * 3600 + m! * 60 + s!
+  }
+  const lines = log.split('\n')
+  const start = lines.find((line) => /START u0 .*TorqRestart/.test(line))
+  if (start === undefined) return false
+  const at = clock(start.split(/\s+/)[1]!)
+  return lines.some((line) => {
+    const found = /Finish Transition \(#\d+\): created at \d\d-\d\d ([\d:.]+).* sent=([\d.]+)ms/.exec(line)
+    if (found === null) return false
+    const made = clock(found[1]!)
+    const id = /\(#(\d+)\)/.exec(line)![1]
+    const home = lines.some(
+      (one) =>
+        one.includes(`Sent Transition (#${id})`) &&
+        one.includes('triggerTask = null') &&
+        one.includes('RemoteTransition {'),
+    )
+    return home && made < at && made + Number(found[2]) / 1000 > at
+  })
+}
 let round = 0
 let load: ReturnType<typeof Bun.spawn>[] = []
 while (Date.now() < until) {
@@ -298,17 +326,17 @@ while (Date.now() < until) {
   if (busy) load = [1, 2, 3].map(() => Bun.spawn(['sh', '-c', 'while :; do :; done']))
   await dev(`am force-stop ${APP}`)
   await Bun.sleep(700)
-  await dev('logcat -c')
+  await dev(`rm -f ${GO}`)
   // From the middle of the launch's animation to a screen that stands still.
-  const delay = 100 + ((round * 137) % 2000)
-  const loud = noise(delay + 3500)
+  // The same moment for each way before the next one.
+  const delay = OFFSETS[Math.floor((round - 1) / MODES.length) % OFFSETS.length]!
   const recording = raw(['shell', 'screenrecord --time-limit 12 --size 606x1280 /sdcard/spike.mp4'], 60_000)
+  const since = `"${await dev("date '+%m-%d %H:%M:%S.000'")}"`
   await dev(`am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${mode}`)
-  await Bun.sleep(delay + (busy ? 6500 : 4500))
+  await Bun.sleep(delay + (busy ? 8500 : 6500))
   for (const one of load) one.kill()
   load = []
-  await loud
-  const log = await dev('logcat -d')
+  const log = await dev(`logcat -d -v threadtime -T ${since}`)
   const restarted = log.includes('torq_restart')
   let png = await picture()
   // A slow start is not a black window.
@@ -317,13 +345,15 @@ while (Date.now() < until) {
     png = await picture()
   }
   const key = `mode ${mode}${busy ? ', busy' : ''}`
-  const row = count.get(key) ?? { all: 0, black: 0, area: 0, starts: 0, left: 0 }
+  const row = count.get(key) ?? { all: 0, black: 0, taken: 0, area: 0, starts: 0, left: 0 }
   count.set(key, row)
   if (!restarted) {
     console.log(`round ${round}: no restart, after ${delay} ms`)
     continue
   }
   row.all++
+  // Whether the home screen's transition was still being put together when the restart began.
+  if (tookIn(log)) row.taken++
   // What went before the black window: Android sent the whole area of the apps to the back.
   if (/DefaultTaskDisplayArea[^{}]*\}\} m=TO_BACK/.test(log)) row.area++
   // One start by this script and one by the restart.
@@ -332,7 +362,9 @@ while (Date.now() < until) {
     row.starts++
     console.log(`round ${round}, ${key}: ${starts} starts of the app`)
   }
-  const left = (await dev('dumpsys activity activities')).split('\n').filter((line) => /\* Hist .*TorqRestart/.test(line))
+  const left = (await dev('dumpsys activity activities'))
+    .split('\n')
+    .filter((line) => /\* Hist .*TorqRestart/.test(line))
   if (left.length > 0) {
     row.left++
     console.log(`round ${round}, ${key}: left behind: ${left[0]!.trim()}`)
@@ -341,14 +373,16 @@ while (Date.now() < until) {
     await dev('pkill -INT screenrecord')
     await recording
     // One film of each way, to look at.
-    if (!busy && delay > 1200 && !kept.has(mode)) {
+    if (!busy && delay >= 400 && !kept.has(mode)) {
       kept.add(mode)
       await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `good-mode${mode}.mp4`)])
     }
     continue
   }
   row.black++
-  console.log(`round ${round}, ${key}: BLACK, ${png.length} bytes, restarted after ${delay} ms`)
+  console.log(
+    `round ${round}, ${key}: BLACK, taken in ${tookIn(log)}, ${png.length} bytes, restarted after ${delay} ms`,
+  )
   const name = `${round}-mode${mode}${busy ? '-busy' : ''}`
   await writeFile(join(RESULTS, `${name}.png`), png)
   for (const [what, command] of [
@@ -357,7 +391,8 @@ while (Date.now() < until) {
     ['activity', 'dumpsys activity activities'],
     ['sf', 'dumpsys SurfaceFlinger'],
     ['shell', 'dumpsys activity service SystemUIService WMShell'],
-  ] as const) await writeFile(join(RESULTS, `${name}.${what}.txt`), await dev(command))
+  ] as const)
+    await writeFile(join(RESULTS, `${name}.${what}.txt`), await dev(command))
   await recording
   await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `${name}.mp4`)])
   await Bun.sleep(8000)
@@ -381,9 +416,10 @@ while (Date.now() < until) {
     console.log('  closed, then opened:', (await picture()).length >= good * 0.7 ? 'drawn' : 'still black')
   }
 }
-for (const [key, row] of count) 
+for (const [key, row] of count)
   console.log(
-    `RESULT ${key}: ${row.black} black of ${row.all}; sent to the back ${row.area}, wrong starts ${row.starts}, left behind ${row.left}`,
+    `RESULT ${key}: ${row.black} black of ${row.all}; taken into the home screen's transition ${row.taken}, sent to the back ${row.area}, wrong starts ${row.starts}, left behind ${row.left}`,
   )
+watcher.kill()
 await emulator.stop()
 process.exit(0)

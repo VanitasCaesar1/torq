@@ -22,7 +22,15 @@ class TorqInitProvider : ContentProvider() {
             val delay = activity.intent?.getIntExtra("spikeDelay", -1) ?: -1
             val mode = activity.intent?.getIntExtra("spikeMode", 0) ?: 0
             if (delay >= 0) Thread {
+                // The script makes this file when the home screen starts its own transitions.
+                val go = java.io.File(activity.filesDir, "spike-go")
+                val until = android.os.SystemClock.uptimeMillis() + 9000
+                while (!go.exists()) {
+                  if (android.os.SystemClock.uptimeMillis() > until) return@Thread
+                  Thread.sleep(2)
+                }
                 Thread.sleep(delay.toLong())
+                android.util.Log.i("Torq", "spike restart, mode $mode")
                 if (mode == 7) TorqRestartNew.start(it, TorqLaunchGate.resumedActivity) else TorqRestartActivity.start(it, mode)
               }
               .start()
