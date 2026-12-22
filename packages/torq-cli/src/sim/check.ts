@@ -55,6 +55,8 @@ export interface CheckInput {
    * when it ends.
    */
   borrowed: boolean
+  /** The app stays on the sim, with the update it took. */
+  keep: boolean
   /** Install over a copy of the app that is not a sim build, which deletes its data. */
   replaceApp: boolean
 }
@@ -444,7 +446,7 @@ interface Borrowed {
 const recordFile = (input: CheckInput): string =>
   join(input.borrowedDir, `${encodeURIComponent(input.adb.serial)}.json`)
 
-/** Keeps the screen on. The function it returns puts a borrowed sim back: the setting, and the app is removed. */
+/** Keeps the screen on. The function it returns puts a borrowed sim back: the setting, and without `keep` the app is removed. */
 async function holdAwake(input: CheckInput): Promise<() => Promise<void>> {
   const { adb, build } = input
   const { applicationId } = build.info
@@ -466,7 +468,7 @@ async function putBack(input: CheckInput, record: Borrowed): Promise<void> {
   // The setting first: a phone that refuses the uninstall must still get it back.
   await adb.setStayAwake(record.stayAwake)
   await rm(recordFile(input), { force: true })
-  await adb.uninstall(record.applicationId)
+  if (!input.keep) await adb.uninstall(record.applicationId)
 }
 
 async function undoKilledRun(input: CheckInput): Promise<void> {

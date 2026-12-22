@@ -133,12 +133,19 @@ interface Ran {
   result: SimResult
 }
 
-async function check(p: Project, on: FakeSim, argv: string[] = []): Promise<Ran> {
+/** `own` lets the check start the sim itself, as Torq's emulator, instead of naming it with `--serial`. */
+interface Own {
+  ready?: () => Promise<void>
+  env?: Record<string, string>
+  started: { keep: boolean | undefined; stopped: number; kept?: true }[]
+}
+
+async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): Promise<Ran> {
   const out: string[] = []
   const err: string[] = []
   const ctx: Context = {
     cwd: p.root,
-    env: { TORQ_EXPERIMENTAL_SIM: '1', PATH: '/usr/bin', HOME: work },
+    env: { TORQ_EXPERIMENTAL_SIM: '1', PATH: '/usr/bin', HOME: work, ...own?.env },
     out: (line) => out.push(line),
     err: (line) => err.push(line),
     // The developer's own server is never asked.
@@ -147,7 +154,11 @@ async function check(p: Project, on: FakeSim, argv: string[] = []): Promise<Ran>
     readSecret: () => Promise.reject(new Error('no prompt')),
   }
   const code = await runCli(
-    ['sim', 'check', '--serial', PHONE, '--build', p.buildDir, '--out', join(p.root, 'evidence'), '--json', ...argv],
+    [
+      ...['sim', 'check', '--build', p.buildDir, '--out', join(p.root, 'evidence'), '--json'],
+      ...(own === undefined ? ['--serial', PHONE] : []),
+      ...argv,
+    ],
     ctx,
     {
       ...realCliDeps,
@@ -160,6 +171,22 @@ async function check(p: Project, on: FakeSim, argv: string[] = []): Promise<Ran>
       }).deps,
       simCheck: {
         adb: () => on.adb,
+        emulator: {
+          ready: own?.ready ?? (async () => undefined),
+          adb: () => on.adb,
+          start: async ({ keep }) => {
+            const one: Own['started'][number] = { keep, stopped: 0 }
+            own?.started.push(one)
+            const logFile = join(work, 'emulator.log')
+            writeFileSync(logFile, 'what the emulator said')
+            return {
+              ...{ id: on.serial, serial: on.serial, image: 'google_apis' as const, dir: work, logFile },
+              ...{ adb: 'adb', env: {}, bootSeconds: 25 },
+              keep: async () => void (one.kept = true),
+              stop: async () => void one.stopped++,
+            }
+          },
+        },
         files: () => ({ bunFile: 'unused', migrationsDir: join(SERVER, 'migrations'), assetsDir: SERVER }),
         startServer: startFromSource,
         clock: on.clock,
@@ -355,7 +382,78 @@ describe('the sim', () => {
   })
 })
 
+describe("Torq's own emulator", () => {
+  test('starts after the builds, is named in the result, and is stopped', async () => {
+    const own: Own = { started: [] }
+    const ran = await check(await project(), sim(), [], own)
+    expect(ran.code).toBe(0)
+    expect(own.started).toEqual([{ keep: false, stopped: 1 }])
+    expect(ran.result.sim).toMatchObject({ kind: 'emulator', image: 'google_apis', emulator: '37.3.10' })
+    expect(ran.result.timings.bootMs).toBe(25_000)
+    expect(ran.err.indexOf('Building the update')).toBeLessThan(ran.err.indexOf('Installed the sim build'))
+  })
+
+  test('is stopped after a bad update and after an error too', async () => {
+    const own: Own = { started: [] }
+    expect((await check(await project(), sim({ update: 'throws' }), [], own)).code).toBe(2)
+    const broken = sim({}, (made) => (made.app.applicationId = 'dev.example.other'))
+    await check(await project(), broken, [], own)
+    expect(own.started.map((one) => one.stopped)).toEqual([1, 1])
+  })
+
+  test('never starts when the machine can not run it, or a store build is needed', async () => {
+    const own: Own = { started: [], ready: () => Promise.reject(new Error('Run `torq sim setup`')) }
+    const refused = await check(await project(), sim(), [], own)
+    expect(refused.code).toBe(1)
+    expect((refused.result as unknown as SimError).error.message).toContain('torq sim setup')
+    expect(refused.err).not.toContain('Building the update')
+    const other: Own = { started: [] }
+    expect((await check(await project({ frameworkId: 'e'.repeat(64) }), sim(), [], other)).code).toBe(10)
+    expect([...own.started, ...other.started]).toEqual([])
+  })
+
+  test('--keep leaves it, and says how to end it', async () => {
+    const own: Own = { started: [] }
+    const on = sim()
+    const ran = await check(await project(), on, ['--keep'], own)
+    expect(ran.code).toBe(0)
+    expect(own.started).toEqual([{ keep: true, stopped: 0, kept: true }])
+    expect(ran.err).toContain(`The emulator ${PHONE} keeps running`)
+    expect(on.installed).not.toBeNull()
+  })
+
+  test('--keep is refused in GitHub Actions, where nobody could use it', async () => {
+    const own: Own = { started: [], env: { GITHUB_ACTIONS: 'true' } }
+    const ran = await check(await project(), sim(), ['--keep'], own)
+    expect((ran.result as unknown as SimError).error.message).toContain('GitHub Actions')
+    expect(own.started).toEqual([])
+  })
+
+  test('its own words are kept when it dies', async () => {
+    const own: Own = { started: [] }
+    const p = await project()
+    const ran = await check(
+      p,
+      sim({}, (made) => (made.diesAfter = 12)),
+      ['--keep'],
+      own,
+    )
+    expect(ran.result).toMatchObject({ result: 'inconclusive', reason: 'sim_died' })
+    expect(ran.result.files).toContain('emulator.log')
+    expect(readFileSync(join(p.root, 'evidence/emulator.log'), 'utf8')).toBe('what the emulator said')
+    expect(own.started[0]!.stopped).toBe(1)
+  })
+})
+
 describe('the command', () => {
+  test('--keep leaves the app on a phone, and puts its settings back', async () => {
+    const on = sim()
+    expect((await check(await project(), on, ['--keep'])).err).toContain(`The app stays on ${PHONE}`)
+    expect(on.installed).not.toBeNull()
+    expect(on.reversed.size).toBe(0)
+    expect(on.settings.stayAwake).toBe('0')
+  })
+
   test("a folder with a person's own files of the same names is refused, and nothing in it is touched", async () => {
     const p = await project()
     const mine = join(p.root, 'mine')

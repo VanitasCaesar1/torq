@@ -1,7 +1,7 @@
 // `torq sim check` (docs/designs/simulators.md, "How a check works"): makes the update and the sim build, runs the steps
 // on the sim, and writes the result. All heavy work ends before the sim is touched.
 import { randomBytes } from 'node:crypto'
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { stringOption, type ParsedCommand } from '../args'
 import { detectFramework, findAppRoot, readTorqConfig } from '../config'
@@ -11,9 +11,11 @@ import { headCommit } from '../git'
 import { Adb, findAdb, listDevices, spawnAdb, type AdbRunner } from '../sim/adb'
 import { makeSimBuild, readSimBuild, SIM_ABIS, type SimAbi, type SimBuild, type SimBuildDeps } from '../sim/build'
 import { needsStoreBuild, realClock, runCheck, type Clock } from '../sim/check'
+import { emulatorReady, startEmulator, type Emulator } from '../sim/emulator'
 import type { LocalServerFiles } from '../sim/local-server'
 import { borrowedDir, lockSim } from '../sim/lock'
 import { makeSignedPackage } from '../sim/package'
+import { EMULATOR_VERSION } from '../sim/sdk/pins'
 import { resultLines } from '../sim/text'
 import type { SimError, SimResult } from '../sim/types'
 import { findServerFiles } from './deploy'
@@ -22,6 +24,12 @@ import { realStartServer, type StartServer } from './move-server'
 /** What a check touches outside the project, replaced in tests. */
 export interface SimCheckDeps {
   adb: (env: Context['env']) => AdbRunner
+  /** Torq's own emulator. `ready` refuses a machine that can't start one. */
+  emulator: {
+    ready: (env: Context['env']) => Promise<void>
+    start: (options: Parameters<typeof startEmulator>[0]) => Promise<Emulator>
+    adb: (emulator: Emulator) => AdbRunner
+  }
   files: () => LocalServerFiles
   startServer: StartServer
   clock: Clock
@@ -29,6 +37,11 @@ export interface SimCheckDeps {
 
 export const realSimCheckDeps: SimCheckDeps = {
   adb: (env) => spawnAdb(findAdb(env), env),
+  emulator: {
+    ready: (env) => emulatorReady(env),
+    start: (options) => startEmulator(options),
+    adb: ({ adb, env }) => spawnAdb(adb, env),
+  },
   files: () => {
     const { bunFile, migrationsDir, assetsDir } = findServerFiles()
     return { bunFile, migrationsDir, assetsDir }
@@ -43,6 +56,7 @@ interface CheckOptions {
   out: string | undefined
   replaceApp: boolean
   noAssets: boolean
+  keep: boolean
 }
 
 /** `torq sim check`. Returns the exit code that goes with the result; a tool error is 1. */
@@ -54,7 +68,7 @@ export async function runSimCheck(
   const { values } = parsed
   const json = values.json === true
   try {
-    const { result, out } = await check(
+    const { result, out, kept } = await check(
       ctx,
       {
         buildDir: stringOption(values.build),
@@ -62,6 +76,7 @@ export async function runSimCheck(
         out: stringOption(values.out),
         replaceApp: values['replace-app'] === true,
         noAssets: values['no-assets'] === true,
+        keep: values.keep === true,
       },
       deps,
     )
@@ -70,6 +85,7 @@ export async function runSimCheck(
       for (const line of resultLines(result)) ctx.out(line)
       ctx.out(`  ${relative(ctx.cwd, out) || '.'}/result.json`)
     }
+    if (kept !== null) ctx.err(kept)
     return result.exitCode
   } catch (error) {
     if (!json) throw error
@@ -80,13 +96,13 @@ export async function runSimCheck(
 }
 
 /** What a check writes into its folder. */
-const OLD_FILES = /^(result\.json|shots)$/
+const OLD_FILES = /^(result\.json|emulator\.log|shots)$/
 
 async function check(
   ctx: Context,
   options: CheckOptions,
   deps: { build: SimBuildDeps; check: SimCheckDeps },
-): Promise<{ result: SimResult; out: string }> {
+): Promise<{ result: SimResult; out: string; kept: string | null }> {
   // Progress goes to standard error, so standard output holds the result only.
   const log = ctx.err
   const { clock } = deps.check
@@ -96,15 +112,23 @@ async function check(
   if (options.noAssets && checkout.framework !== 'nitro-ui')
     throw new CliError('--no-assets is for NitroUI apps. A React Native update always ships its assets')
 
-  // The sim is only looked at here, to know which build it takes.
-  const { adb, facts } = await findSim(deps.check.adb(ctx.env), options.serial)
+  if (options.keep && ctx.env.GITHUB_ACTIONS === 'true')
+    throw new CliError('--keep does not work in GitHub Actions, where the machine ends with the job. Use --then')
+
+  // A sim that is there is only looked at here, to know which build it takes. Torq's own starts after the builds.
+  const found = options.serial === undefined ? null : await findSim(deps.check.adb(ctx.env), options.serial)
+  if (found === null) {
+    if (options.replaceApp) throw new CliError('--replace-app goes with --serial')
+    await deps.check.emulator.ready(ctx.env)
+  }
+  const abi: SimAbi = found?.facts.abi ?? 'x86_64'
   const git = (await headCommit(root)) ?? { commit: null, dirty: false }
   const given = options.buildDir === undefined ? null : await givenBuild(resolve(ctx.cwd, options.buildDir))
-  if (given !== null && given.info.abi !== facts.abi)
+  if (given !== null && given.info.abi !== abi)
     throw new CliError(
-      `the sim build is for ${given.info.abi}, and ${adb.serial} needs ${facts.abi}. Make one with \`torq sim build --abi ${facts.abi}\``,
+      `the sim build is for ${given.info.abi}, and ${options.serial ?? "Torq's emulator"} needs ${abi}. Make one with \`torq sim build --abi ${abi}\``,
     )
-  const build = given ?? (await makeSimBuild(ctx, checkout, { abi: facts.abi }, deps.build, log)).build
+  const build = given ?? (await makeSimBuild(ctx, checkout, { abi }, deps.build, log)).build
   ctx.registerSecret?.(build.info.privateKey)
 
   log('Building the update')
@@ -119,13 +143,19 @@ async function check(
   await save({ v: 1, error: { message: 'the check did not finish' } })
 
   let result: SimResult
+  /** What to say about a sim that stays. */
+  let kept: string | null = null
   if (update.frameworkId !== build.info.frameworkId) {
     if (given === null) throw new CliError('the native code changed while the check was being prepared. Run it again')
     result = needsStoreBuild({ id, build, update, git, now: clock.now() })
   } else {
-    const { files, startServer } = deps.check
-    const unlock = await lockSim(borrowedDir(ctx.env), adb.serial)
+    const { files, startServer, emulator } = deps.check
+    const unlock = found === null ? null : await lockSim(borrowedDir(ctx.env), found.adb.serial)
+    let own: Emulator | null = null
     try {
+      own = found === null ? await emulator.start({ env: ctx.env, keep: options.keep, checkId: id, log }) : null
+      const adb = found?.adb ?? new Adb((own as Emulator).serial, emulator.adb(own as Emulator))
+      const facts = found?.facts ?? (await adb.facts())
       result = await runCheck(
         {
           id,
@@ -140,27 +170,43 @@ async function check(
             kind: facts.emulator ? 'emulator' : 'phone',
             api: facts.api,
             abi: facts.abi,
-            image: null,
-            emulator: null,
+            image: own?.image ?? null,
+            emulator: own === null ? null : EMULATOR_VERSION,
           },
-          bootMs: null,
-          borrowed: true,
+          bootMs: own === null ? null : own.bootSeconds * 1000,
+          borrowed: own === null,
+          keep: options.keep,
           replaceApp: options.replaceApp,
         },
         { files: files(), startServer, clock, log },
       )
+      // The app as built came from this checkout's older code, so a later fix must not be tried on it.
+      if (given === null && result.result === 'broken_before_update' && build.info.codeSha256 !== update.codeSha256) {
+        await rm(build.dir, { recursive: true, force: true })
+        result.explanation += ' The sim build held older code of this checkout, so the next check makes a new one.'
+      }
+      if (own !== null) {
+        if (result.reason === 'sim_died') {
+          // What the emulator printed is the only trace of why. Its folder goes when it is stopped.
+          await copyFile(own.logFile, join(out, 'emulator.log')).then(
+            () => result.files.push('emulator.log'),
+            () => undefined,
+          )
+        }
+        if (options.keep && result.reason !== 'sim_died') {
+          await own.keep()
+          kept = `The emulator ${own.serial} keeps running, with the app on it. \`torq sim stop local\` ends it`
+        }
+      }
     } finally {
-      await unlock()
+      if (own !== null && kept === null) await own.stop()
+      await unlock?.()
     }
-    // The app as built came from this checkout's older code, so a later fix must not be tried on it.
-    if (given === null && result.result === 'broken_before_update' && build.info.codeSha256 !== update.codeSha256) {
-      await rm(build.dir, { recursive: true, force: true })
-      result.explanation += ' The sim build held older code of this checkout, so the next check makes a new one.'
-    }
+    if (found !== null && options.keep) kept = `The app stays on ${found.adb.serial}`
   }
   result.files.push('result.json')
   await save(result)
-  return { result, out }
+  return { result, out, kept }
 }
 
 /**
@@ -188,9 +234,8 @@ async function givenBuild(dir: string): Promise<SimBuild> {
 
 async function findSim(
   run: AdbRunner,
-  serial: string | undefined,
+  serial: string,
 ): Promise<{ adb: Adb; facts: { api: number; abi: SimAbi; emulator: boolean } }> {
-  if (serial === undefined) throw new CliError('pass --serial with an emulator or a phone that `adb devices` lists')
   const devices = await listDevices(run)
   const device = devices.find((entry) => entry.serial === serial)
   if (device === undefined)
