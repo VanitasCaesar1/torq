@@ -3,13 +3,14 @@
 // what a killed one left, and `--keep`, `list` and `stop` can find one again.
 import type { EventEmitter } from 'node:events'
 import { closeSync, openSync } from 'node:fs'
-import { link, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { basename, dirname, join } from 'node:path'
+import { basename, join } from 'node:path'
 import { CliError } from '../errors'
 import { childEnv } from '../ship/env'
 import { spawnAdb, type AdbRunner } from './adb'
 import { OTHER_SIMS } from './doctor'
+import { LEFT_MS, PID_SPACE, pidSpace } from './host/pid-space'
 import { AVD_NAME, writeAvd } from './sdk/avd'
 import { simDir } from './lock'
 import { installedPackages, sdkDir } from './sdk/install'
@@ -43,6 +44,8 @@ export interface EmulatorDeps {
   adb: (file: string, env: Record<string, string>) => AdbRunner
   /** When the process started, in a form that differs for another process with the same pid. Null when it is gone. */
   processStart: (pid: number) => Promise<string | null>
+  /** Whose pids this process sees (host/pid-space.ts). */
+  space: () => string
   kill: (pid: number, signal: 'SIGTERM' | 'SIGKILL') => void
   portFree: (port: number) => Promise<boolean>
   sleep: (ms: number) => Promise<void>
@@ -85,6 +88,7 @@ export const realEmulatorDeps: EmulatorDeps = {
   },
   adb: spawnAdb,
   processStart,
+  space: pidSpace,
   kill: (pid, signal) => {
     try {
       process.kill(pid, signal)
@@ -118,6 +122,8 @@ export interface EmulatorRecord {
   /** The Torq process that started it, and the emulator. */
   owner: ProcessIdentity
   emulator: ProcessIdentity | null
+  /** Whose pids those two are: empty for the machine's own. An older Torq did not say. */
+  space?: string
 }
 
 const recordsDir = (env: Env): string => join(simDir(env), 'running')
@@ -133,10 +139,11 @@ function parseRecord(env: Env, text: string): EmulatorRecord | null {
   try {
     const value = JSON.parse(text) as EmulatorRecord
     if (!/^emulator-\d{4}$/.test(value.id) || value.serial !== value.id) return null
-    if (typeof value.dir !== 'string' || dirname(value.dir) !== runsDir(env) || !basename(value.dir).startsWith('run-'))
-      return null
+    if (typeof value.dir !== 'string' || !basename(value.dir).startsWith('run-')) return null
     if (!identity(value.owner) || (value.emulator !== null && !identity(value.emulator))) return null
-    return value
+    if (value.space !== undefined && value.space !== '' && !PID_SPACE.test(value.space)) return null
+    // A container may have the same home folder under another path.
+    return { ...value, dir: join(runsDir(env), basename(value.dir)) }
   } catch {
     return null
   }
@@ -172,6 +179,37 @@ async function saveRecord(env: Env, record: EmulatorRecord, onlyNew = false): Pr
 
 async function isRunning(identity: ProcessIdentity | null, deps: EmulatorDeps): Promise<boolean> {
   return identity !== null && (await deps.processStart(identity.pid)) === identity.start
+}
+
+/**
+ * True for a record of another container or sandbox that shares this home folder, or of the machine when this is one.
+ * Its processes look gone from here whether they run or not, so nothing of it is stopped. Its port stays taken: the
+ * network may be shared, and one `adb` server knows an emulator by its port alone.
+ */
+async function isForeign(record: EmulatorRecord, deps: EmulatorDeps): Promise<boolean> {
+  const own = deps.space()
+  if (record.space !== undefined && own !== 'pid-unknown') return record.space !== own
+  // One side did not say. A process that is the recorded one, down to its start time, answers it.
+  return own !== '' && !(await isRunning(record.owner, deps)) && !(await isRunning(record.emulator, deps))
+}
+
+/**
+ * True once nothing wrote to a record or to its run's folder for days. Android writes to its disk all the time, so an
+ * emulator that runs shows it there, also to those who can't see its process.
+ */
+async function isLeft(file: string, dir: string | null, deps: EmulatorDeps): Promise<boolean> {
+  const inside = dir === null ? [] : await readdir(dir, { recursive: true }).catch(() => [] as string[])
+  const all = dir === null ? [file] : [file, dir, ...inside.map((name) => join(dir, name))]
+  const times = await Promise.all(
+    all.map((one) =>
+      lstat(one).then(
+        (stat) => stat.mtimeMs,
+        () => 0,
+      ),
+    ),
+  )
+  const newest = Math.max(...times)
+  return newest > 0 && deps.now() - newest > LEFT_MS
 }
 
 async function ended(identity: ProcessIdentity, ms: number, deps: EmulatorDeps): Promise<boolean> {
@@ -218,13 +256,35 @@ async function end(env: Env, record: EmulatorRecord, deps: EmulatorDeps): Promis
   if (now?.dir === record.dir) await rm(recordFile(env, record.id), { force: true })
 }
 
+/** A container that ran as root may leave a record nobody here can read. It holds its port no longer than others do. */
+async function removeUnreadable(env: Env, deps: EmulatorDeps): Promise<void> {
+  const readable = new Set((await readRecords(env)).map((record) => `${record.id}.json`))
+  for (const name of await readdir(recordsDir(env)).catch(() => [] as string[])) {
+    if (!/^emulator-\d{4}\.json$/.test(name) || readable.has(name)) continue
+    const file = join(recordsDir(env), name)
+    if (await isLeft(file, null, deps)) await rm(file, { force: true }).catch(() => {})
+  }
+}
+
 /**
  * Removes what killed runs left. An emulator whose Torq process is alive is left alone, and so is one that was kept on
- * purpose and still runs. Returns the ids it removed.
+ * purpose and still runs. One of another container or sandbox goes only when nothing wrote to its files for days, and
+ * then no process is stopped for it. Returns the ids it removed.
  */
 export async function recoverEmulators(env: Env, deps: EmulatorDeps = realEmulatorDeps): Promise<string[]> {
   const removed: string[] = []
+  await removeUnreadable(env, deps)
   for (const record of await readRecords(env)) {
+    if (await isForeign(record, deps)) {
+      if (!(await isLeft(recordFile(env, record.id), record.dir, deps))) continue
+      // Files of another user may refuse to go. The port is free all the same.
+      await rm(record.dir, { recursive: true, force: true }).catch(() => {})
+      await rm(recordFile(env, record.id), { force: true }).then(
+        () => removed.push(record.id),
+        () => {},
+      )
+      continue
+    }
     if (await isRunning(record.owner, deps)) continue
     if (record.keep && (await isRunning(record.emulator, deps))) continue
     // One that would not end keeps its record, so the next run tries again.
@@ -236,16 +296,31 @@ export async function recoverEmulators(env: Env, deps: EmulatorDeps = realEmulat
   return removed
 }
 
-/** The emulators on this machine that run or are starting, after removing what killed runs left. */
-export async function listEmulators(env: Env, deps: EmulatorDeps = realEmulatorDeps): Promise<EmulatorRecord[]> {
-  await recoverEmulators(env, deps)
-  return readRecords(env)
+export interface ListedEmulator extends EmulatorRecord {
+  /** Where a foreign one was started. Whether it still runs can't be seen from here. */
+  elsewhere: string | null
 }
 
-/** Stops one, kept or not. False when there is none with this id. */
+const place = (record: EmulatorRecord): string =>
+  record.space ? 'in a container or sandbox of its own' : 'outside this container or sandbox'
+
+/** The emulators that run or are starting, after removing what killed runs left. */
+export async function listEmulators(env: Env, deps: EmulatorDeps = realEmulatorDeps): Promise<ListedEmulator[]> {
+  await recoverEmulators(env, deps)
+  const listed = []
+  for (const record of await readRecords(env))
+    listed.push({ ...record, elsewhere: (await isForeign(record, deps)) ? place(record) : null })
+  return listed
+}
+
+/** Stops one, kept or not. False when there is none with this id. Refuses one that can't be seen from here. */
 export async function stopEmulator(env: Env, id: string, deps: EmulatorDeps = realEmulatorDeps): Promise<boolean> {
   const record = (await readRecords(env)).find((item) => item.id === id)
   if (record === undefined) return false
+  if (await isForeign(record, deps))
+    throw new CliError(
+      `${id} was started ${place(record)}, and can't be stopped from here. Run \`torq sim stop ${id}\` there. If that place is gone, its record and files go by themselves ${LEFT_MS / 86_400_000} days after they were last written to`,
+    )
   await end(env, record, deps)
   return true
 }
@@ -403,6 +478,7 @@ export async function startEmulator(options: StartOptions, deps: EmulatorDeps = 
         keep: false,
         owner: { pid: process.pid, start },
         emulator: null,
+        space: deps.space(),
       },
       options.port,
       deps,

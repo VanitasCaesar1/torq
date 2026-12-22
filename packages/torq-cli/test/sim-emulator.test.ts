@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { createServer } from 'node:net'
@@ -106,6 +107,7 @@ function machine(): Machine {
     },
     portFree: async (port) => !state.busy.has(port),
     processStart: async (pid) => state.table.get(pid) ?? null,
+    space: () => '',
     kill: (pid, signal) => {
       state.signals.push([pid, signal])
       if (state.behaviour.obeys.includes(signal)) end(pid, 143)
@@ -199,6 +201,7 @@ describe('startEmulator', () => {
         keep: false,
         owner: { pid: process.pid, start: 'torq' },
         emulator: { pid: fake.pid, start: `start-${fake.pid}` },
+        space: '',
       },
     ])
     expect(lines).toEqual(['Starting the emulator emulator-5554', 'Android started in 2 s'])
@@ -453,6 +456,155 @@ describe('recoverEmulators', () => {
 
     expect(await recoverEmulators(env(), machine().deps)).toEqual([])
     expect(existsSync(precious)).toBe(true)
+  })
+})
+
+describe('a container or sandbox that shares the home folder', () => {
+  const DAY = 24 * 3600_000
+  /** The same files, seen by a Torq with pids of its own: none of the other's processes is there. */
+  const inside = (space = 'pid-4026532201'): Machine => {
+    const on = machine()
+    on.time = Date.now()
+    on.deps.space = () => space
+    return on
+  }
+  const record = (id = 'emulator-5554') => join(simDir({ HOME: home }), 'running', `${id}.json`)
+  const change = (fields: Partial<EmulatorRecord>, id?: string) =>
+    writeFileSync(record(id), JSON.stringify({ ...JSON.parse(readFileSync(record(id), 'utf8')), ...fields }))
+  /** Nothing wrote to the record or the run's folder since, apart from `but`. */
+  const untouched = (dir: string, days: number, but?: string) => {
+    const at = (Date.now() - days * DAY) / 1000
+    const files = readdirSync(dir, { recursive: true }).map((name) => join(dir, String(name)))
+    for (const file of [...files, dir, record()]) if (file !== but) utimesSync(file, at, at)
+  }
+  const run = async (command: 'list' | 'stop', on: Machine, ...positionals: string[]): Promise<string[]> => {
+    const lines: string[] = []
+    const ctx = { env: env(), out: (line: string) => lines.push(line) } as unknown as Context
+    const parsed = { values: {}, positionals } as unknown as ParsedCommand
+    await (command === 'list' ? simList(ctx, on.deps) : simStop(ctx, parsed, on.deps))
+    return lines
+  }
+
+  test.each([
+    ['', 'pid-4026532201', 'outside this container or sandbox'],
+    ['pid-4026532201', '', 'in a container or sandbox of its own'],
+    ['pid-4026532201', 'pid-4026532202', 'in a container or sandbox of its own'],
+    ['pid-unknown', '', 'in a container or sandbox of its own'],
+    ['pid-unknown', 'pid-unknown', 'in a container or sandbox of its own'],
+  ])('one started in "%s" is left alone from "%s"', async (there, here, place) => {
+    const on = inside(there)
+    const theirs = await start(on, { keep: true })
+    await theirs.keep()
+    const other = inside(here)
+    other.table.clear()
+    const before = readFileSync(record(), 'utf8')
+
+    expect(await recoverEmulators(env(), other.deps)).toEqual([])
+    expect(await run('list', other)).toEqual([
+      `emulator-5554  started less than a minute ago ${place}. Whether it still runs can't be seen from here`,
+    ])
+    await expect(run('stop', other, 'emulator-5554')).rejects.toThrow(
+      `emulator-5554 was started ${place}, and can't be stopped from here. Run \`torq sim stop emulator-5554\` there. If that place is gone, its record and files go by themselves 3 days after they were last written to`,
+    )
+    expect(await run('stop', other, 'local')).toEqual([
+      `Left emulator-5554 alone: it was started ${place}, and only a \`torq sim stop\` there can stop it`,
+    ])
+
+    expect(readFileSync(record(), 'utf8')).toBe(before)
+    expect(existsSync(theirs.logFile)).toBe(true)
+    expect(other.signals).toEqual([])
+    expect(other.adbCalls).toEqual([])
+    // Whoever started it still can stop it.
+    expect(await run('stop', on, 'emulator-5554')).toEqual(['Stopped emulator-5554'])
+    expect(runs()).toEqual([])
+  })
+
+  test('its port is taken, also when the network is not shared', async () => {
+    await start(machine())
+    const other = inside()
+
+    await expect(start(other, { port: 5554 })).rejects.toThrow('port 5554 or 5555 is taken')
+    expect((await start(other)).serial).toBe('emulator-5556')
+    expect(records().map((one) => one.space)).toEqual(['', 'pid-4026532201'])
+  })
+
+  test('its record and folder go once nothing wrote to them for 3 days, and no process is stopped', async () => {
+    const theirs = await start(machine())
+    const other = inside()
+    // A process here may have the pid by chance, even with the same start.
+    other.table.set((records()[0]?.emulator as { pid: number }).pid, 'start-40000')
+
+    untouched(theirs.dir, 2.9)
+    expect(await recoverEmulators(env(), other.deps)).toEqual([])
+    untouched(theirs.dir, 3.1)
+    expect(await recoverEmulators(env(), other.deps)).toEqual(['emulator-5554'])
+    expect(records()).toEqual([])
+    expect(runs()).toEqual([])
+    expect(other.signals).toEqual([])
+    expect(other.adbCalls).toEqual([])
+  })
+
+  test('one kept for weeks stays while Android writes to its disk', async () => {
+    const theirs = await start(machine(), { keep: true })
+    await theirs.keep()
+    const disk = join(theirs.dir, 'avd', 'torq.avd', 'userdata-qemu.img.qcow2')
+    writeFileSync(disk, 'data')
+    untouched(theirs.dir, 20, disk)
+
+    expect(await recoverEmulators(env(), inside().deps)).toEqual([])
+    expect(existsSync(disk)).toBe(true)
+  })
+
+  test('one from the same home folder under another path is found by its folder, and holds no port for ever', async () => {
+    const theirs = await start(machine())
+    change({ dir: join('/root/.torq/sim/runs', theirs.dir.split('/').at(-1) as string) })
+    const other = inside()
+
+    expect(await run('list', other)).toHaveLength(1)
+    untouched(theirs.dir, 4)
+    expect(await recoverEmulators(env(), other.deps)).toEqual(['emulator-5554'])
+    expect(runs()).toEqual([])
+  })
+
+  test('a record that nobody can read holds its port for 3 days', async () => {
+    const on = inside('')
+    mkdirSync(join(simDir({ HOME: home }), 'running'), { recursive: true })
+    writeFileSync(record(), '')
+
+    expect((await start(on)).serial).toBe('emulator-5556')
+    const at = (Date.now() - 4 * DAY) / 1000
+    utimesSync(record(), at, at)
+    expect((await start(on)).serial).toBe('emulator-5554')
+  })
+
+  describe('a record of an older Torq, which names no place', () => {
+    const old = async (on: Machine) => {
+      const one = await start(on, { keep: true })
+      await one.keep()
+      change({ space: undefined })
+      return one
+    }
+
+    test('is cleaned up on the machine itself as before', async () => {
+      const on = machine()
+      await old(on)
+      expect(await run('stop', on, 'local')).toEqual(['Stopped emulator-5554'])
+      await old(on)
+      on.spawned.at(-1)?.exit(0)
+      on.table.set(process.pid, 'another torq')
+      expect(await recoverEmulators(env(), on.deps)).toEqual(['emulator-5554'])
+    })
+
+    test('is known in the container that made it by its processes, and left alone in others', async () => {
+      const on = inside()
+      const one = await old(on)
+      const other = inside('pid-4026532202')
+      other.table.clear()
+
+      expect(await recoverEmulators(env(), other.deps)).toEqual([])
+      expect(existsSync(one.dir)).toBe(true)
+      expect(await run('stop', on, 'emulator-5554')).toEqual(['Stopped emulator-5554'])
+    })
   })
 })
 

@@ -51,10 +51,11 @@ export async function simList(
 ): Promise<number> {
   const all = await listEmulators(ctx.env, deps)
   if (all.length === 0) ctx.out('No emulator of Torq runs on this machine.')
-  for (const { id, startedAt, keep } of all)
-    ctx.out(
-      `${id}  started ${ago(deps.now() - startedAt)}, ${keep ? 'kept by a check that ended' : 'a check is using it'}`,
-    )
+  for (const { id, startedAt, keep, elsewhere } of all) {
+    const state = keep ? 'kept by a check that ended' : 'a check is using it'
+    const unseen = `${elsewhere}. Whether it still runs can't be seen from here`
+    ctx.out(`${id}  started ${ago(deps.now() - startedAt)}${elsewhere === null ? `, ${state}` : ` ${unseen}`}`)
+  }
   const here = await hostsHere(ctx)
   if (here === null) return 0
   for (const [name, host] of here.hosts) await listHost(ctx, name, host, hostDeps)
@@ -109,7 +110,11 @@ export async function simStop(
   }
   // One that a check is using is left alone: its own command stops it.
   const kept = (await listEmulators(ctx.env, deps)).filter((one) => one.keep)
-  for (const { id } of kept) {
+  for (const { id, elsewhere } of kept) {
+    if (elsewhere !== null) {
+      ctx.out(`Left ${id} alone: it was started ${elsewhere}, and only a \`torq sim stop\` there can stop it`)
+      continue
+    }
     await stopEmulator(ctx.env, id, deps)
     ctx.out(`Stopped ${id}`)
   }
