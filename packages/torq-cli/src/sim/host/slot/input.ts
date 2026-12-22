@@ -210,7 +210,12 @@ export class SlotInput {
     this.paste.pressed = true
     for (const action of [ACTION.down, ACTION.up])
       target.write(keyMessage({ action, keycode: PASTE_KEY, repeat: 0, metaState: 0 }))
-    target.write(askClipboardMessage())
+    this.ask()
+  }
+
+  /** Asks for the clipboard, whose answer lets the next paste go. */
+  private ask(): void {
+    this.target()?.write(askClipboardMessage())
     this.after(READ_MS, () => this.next())
   }
 
@@ -239,10 +244,16 @@ export class SlotInput {
   restarted(): void {
     this.tellLost()
     this.lift()
-    // The answers to it went with the stream before.
-    this.paste?.cancel()
-    this.paste = null
-    this.preview?.rest()
+    const paste = this.paste
+    if (paste === null) return
+    if (!paste.pressed) {
+      this.paste = null
+      return this.preview?.rest()
+    }
+    // Its paste key may still wait in Android, and the answers to it went with the stream before. The new server's copy
+    // key comes after it.
+    paste.set = true
+    this.ask()
   }
 
   /** The session is over: nothing more is sent. */

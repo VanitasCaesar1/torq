@@ -32,6 +32,7 @@ export class FakeAndroid {
   /** What the server has not taken yet, while it waits for the app. */
   private messages: Uint8Array[] = []
   private waiting = false
+  private server = 0
   private readonly waits = new Set<{ at: number; run: () => void }>()
 
   readonly timers: Timers = {
@@ -65,6 +66,13 @@ export class FakeAndroid {
     this.timers.after(this.freeAt - this.now, () => void run())
   }
 
+  /** The stream started again: what the old server had still to say or to take is gone, and what the app has not is not. */
+  newServer(): void {
+    this.messages = []
+    this.waiting = false
+    this.server++
+  }
+
   private pasteKey(): void {
     const paste = (): void => void (this.field += this.toldMs > 0 ? this.known : this.clipboard)
     const late = (): unknown => this.timers.after(this.lateMs, paste)
@@ -95,7 +103,9 @@ export class FakeAndroid {
       if (sequence !== 0n && this.answers) this.timers.after(ACK_MS, () => this.onAnswer({ t: 'set', sequence }))
     } else if (message[0] === 8) {
       this.waiting = true
+      const { server } = this
       this.timers.after(Math.max(this.now, this.freeAt) - this.now + ACK_MS, () => {
+        if (server !== this.server) return
         this.waiting = false
         if (this.answers) this.onAnswer({ t: 'clipboard' })
         this.take()
