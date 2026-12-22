@@ -18,6 +18,7 @@ import { hostPins, installedPackages, HOST_SDK } from '../../sdk/install'
 import { EMULATOR_VERSION, PINS, type Pins, type SimImage } from '../../sdk/pins'
 import type { SignedPackage, SimResult } from '../../types'
 import { LIMITS, type PackageOrder, type SlotMessage, type StartOrder } from '../protocol'
+import type { Screen } from './screen'
 
 /** The emulator of a slot has its network namespace to itself, so the port is always the first. */
 export const EMULATOR_PORT = 5554
@@ -111,6 +112,7 @@ export interface Work {
   log: (line: string) => void
   send: (message: SlotMessage) => void
   shot: (name: string, png: Uint8Array) => void
+  screen: Screen
   /** A local server that stays until the slot ends. */
   keepServer: (server: LocalServer) => void
 }
@@ -182,7 +184,10 @@ async function assetsOf(
   }
 }
 
-/** Runs the order's check, or opens its app. With `keep`, and without an update, ends with the app there: `opened`. */
+/**
+ * Runs the order's check, or opens its app. With `keep`, and without an update, ends with the app there and starts the
+ * live stream, whose first picture opens the session.
+ */
 export async function runOrder(order: StartOrder, work: Work): Promise<void> {
   const { clock, send, program } = work
   const { apk: apkHash, ...info } = order.build
@@ -194,7 +199,10 @@ export async function runOrder(order: StartOrder, work: Work): Promise<void> {
   const step = (taken: Step): void => {
     if (sent++ < LIMITS.steps) send({ t: 'step', ...fitStep(maskAll(taken, [])) })
   }
-  if (order.update === null) return openApp(adb, apk, info, work, step)
+  if (order.update === null) {
+    await openApp(adb, apk, info, work, step)
+    return work.screen.live()
+  }
 
   const update = await packageOf(order.update, work.uploads)
   const broken = order.broken === null ? null : await packageOf(order.broken, work.uploads)
@@ -204,6 +212,15 @@ export async function runOrder(order: StartOrder, work: Work): Promise<void> {
   const flush = (): void => {
     while (lines.length > 0) send({ t: 'log', lines: lines.splice(0, LIMITS.linesPerMessage) })
   }
+  /** When the check began, and what is told about its video. */
+  let began: number | null = null
+  const video: Step[] = []
+  await work.screen.check((what, detail) => {
+    const taken = { at: began === null ? 0 : clock.now() - began, what, detail }
+    video.push(taken)
+    step(taken)
+  })
+  began = clock.now()
   const result = await runCheck(
     {
       id: work.id,
@@ -242,12 +259,19 @@ export async function runOrder(order: StartOrder, work: Work): Promise<void> {
       },
       keepServer: work.keepServer,
       finish: async (result, { crash }) => {
+        // The result ends the check's video on the gate, so no picture of this stream may follow it.
+        await work.screen.stop()
         flush()
-        send({ t: 'result', result: fit(result), crash: cutOrNull(crash, LIMITS.crashBytes) })
+        const steps = [...maskAll(video, []), ...result.steps].sort((a, b) => a.at - b.at)
+        send({ t: 'result', result: fit({ ...result, steps }), crash: cutOrNull(crash, LIMITS.crashBytes) })
       },
     },
-  )
-  if (order.keep && result.reason !== 'sim_died') send({ t: 'opened' })
+  ).catch(async (error: unknown) => {
+    // A check that failed records nothing more either.
+    await work.screen.stop()
+    throw error
+  })
+  if (order.keep && result.reason !== 'sim_died') await work.screen.live()
 }
 
 /** `torq sim open`: the sim build on the sim, with a local server that has nothing to give. */
@@ -272,5 +296,4 @@ async function openApp(
   await adb.reverse(Number(new URL(SIM_SERVER).port), server.port)
   await adb.open(activity)
   step({ at: clock.now() - began, what: 'Opened the app', detail: null })
-  work.send({ t: 'opened' })
 }

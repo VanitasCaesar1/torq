@@ -1189,14 +1189,15 @@ export const COMMANDS = {
         positionals: 0,
       },
       stop: {
-        usage: 'torq sim stop <serial|local|session> [--delete]',
+        usage: 'torq sim stop <serial|local|session> [--delete] [--force]',
         summary: 'Stop an emulator that Torq started, or end a session on a sim host',
         notes: [
           '<serial> is one that `torq sim list` shows. `local` stops every one that `torq sim check --keep` left.',
           '<session> is <host>/<id>, or the <id> alone when this checkout knows one host.',
           '--delete         also delete the evidence of the session on the host. It needs a person token',
+          '--force          end a session on a host while a person drives it. It needs a person token',
         ],
-        options: { delete: { type: 'boolean' } },
+        options: { delete: { type: 'boolean' }, force: { type: 'boolean' } },
         positionals: 1,
       },
       files: {

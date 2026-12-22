@@ -16,6 +16,7 @@ import {
   hostEvidence,
   isReport,
   sessionResult,
+  sessionEvidence,
 } from '../sim/host/client'
 import { namesPublic, SIM_HOST_DIR, simCaddyfile, simCompose, simEnv } from '../sim/host/compose'
 import {
@@ -35,7 +36,7 @@ import {
   type SimHost,
   type SshDeps,
 } from '../sim/host/hosts'
-import { writeReports } from '../sim/report/write'
+import { writeReports, writeSessionReport } from '../sim/report/write'
 import { endTunnel, openTunnel, realTunnelDeps, type TunnelDeps } from '../sim/host/tunnel'
 
 export interface HostDeps {
@@ -303,7 +304,10 @@ export async function simFiles(ctx: Context, parsed: ParsedCommand, deps: HostDe
     const place = (file: string) => (isReport(file) ? null : evidenceFileName(file))
     // A folder of a person's own keeps its files. Torq's own folder is written again.
     if (asked !== undefined) {
-      const made = result === null ? [] : ['check/report.html', 'check/summary.md', 'check/crash.txt']
+      const made = [
+        ...(result === null ? [] : ['check/report.html', 'check/summary.md', 'check/crash.txt']),
+        ...(session.state === 'ended' ? ['session/report.html'] : []),
+      ]
       const there = [...(await connection.client.files(id)).map((file) => place(file.name)), ...made].find(
         (file) => file !== null && existsSync(join(out, file)),
       )
@@ -315,9 +319,14 @@ export async function simFiles(ctx: Context, parsed: ParsedCommand, deps: HostDe
     if (result !== null && written.length > 0) {
       const check = join(out, 'check')
       await mkdir(check, { recursive: true })
-      const evidence = await hostEvidence(result, check, out)
+      const evidence = await hostEvidence(result, check, out, written)
       await writeReports(check, { result, ...evidence }, {})
       ctx.out(`  ${relative(ctx.cwd, check) || '.'}/report.html`)
+    }
+    const whole = written.length === 0 ? null : await sessionEvidence(session, result, out, written)
+    if (whole !== null) {
+      await writeSessionReport(out, whole)
+      ctx.out(`  ${relative(ctx.cwd, join(out, 'session', 'report.html'))}`)
     }
     return 0
   } finally {
