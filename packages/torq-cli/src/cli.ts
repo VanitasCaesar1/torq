@@ -29,6 +29,7 @@ import { publishOptions, runPublish } from './commands/publish'
 import { runReleases } from './commands/releases'
 import { runRollback } from './commands/rollback'
 import { runRollout } from './commands/rollout'
+import { runSim } from './commands/sim'
 import { runSourceMap } from './commands/source-map'
 import { runSubmit } from './commands/submit'
 import { runSymbolicate } from './commands/symbolicate'
@@ -96,7 +97,8 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
       ctx.out(typeof __TORQ_CLI_VERSION__ === 'string' ? __TORQ_CLI_VERSION__ : 'dev')
       return 0
     }
-    const parsed = parseCommand(argv)
+    // Sims are built behind a switch until their last pull request (docs/designs/simulators.md, SD12).
+    const parsed = parseCommand(argv, { experimental: context.env.TORQ_EXPERIMENTAL_SIM === '1' })
     if (parsed.command === null) {
       ctx.out(topLevelHelp())
       return 0
@@ -175,6 +177,8 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
         return await runCredentials(ctx, parsed, { ship: deps.ship, sleep: deps.sleep })
       case 'submit':
         return await runSubmit(ctx, parsed, deps.numbers, deps.sleep)
+      case 'sim':
+        return await runSim(ctx, parsed, { build: deps.build, rnBuild: deps.rnBuild, ship: deps.ship })
       case 'announce':
         await runAnnounce(ctx, parsed)
         break

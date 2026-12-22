@@ -2,7 +2,8 @@ import { parseArgs } from 'node:util'
 import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
 import { CliError } from './errors'
 
-type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean; short?: string }
+/** `hidden`: an experimental option. It is left out of help, and without the switch it is unknown. */
+type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean; short?: string; hidden?: boolean }
 
 export interface CommandSpec {
   usage: string
@@ -17,6 +18,11 @@ export interface CommandSpec {
   subcommands?: Record<string, CommandSpec>
   /** The subcommand that runs when none is named (`torq inbox` lists). It also takes the options of its own. */
   defaultSubcommand?: string
+  /**
+   * An experimental command. It is left out of the list in `torq --help`, and without the switch (`parseCommand`'s
+   * `experimental`) it answers exactly as a command that does not exist.
+   */
+  hidden?: boolean
   /**
    * Set on a command that takes a secret on standard input. Any argument but `--help` is refused with this text, which
    * never repeats what was typed: the parser's own message would print a key that was passed by mistake.
@@ -1090,6 +1096,29 @@ export const COMMANDS = {
       },
     },
   },
+  sim: {
+    usage: 'torq sim <build>',
+    summary: 'Check an update on a real Android build (experimental)',
+    hidden: true,
+    options: {},
+    positionals: 0,
+    subcommands: {
+      build: {
+        usage: 'torq sim build [--abi x86_64|arm64-v8a] [--out <dir>] [--key-only]',
+        summary: 'Make a sim build, or say that a matching one exists',
+        notes: [
+          'A sim build is a Release APK that trusts only a key made for it and asks only 127.0.0.1 for updates. It needs a JDK, the Android SDK and Gradle. It changes no tracked file of the project itself; `expo prebuild` and `nitro-ui prepare` may rewrite what they generate.',
+          'It is kept in .torq/sim/builds/<framework id>-<abi>/ (app.apk and sim.json) and reused until the native code changes.',
+          '--abi <abi>    x86_64 (the default, for an emulator) or arm64-v8a (for a phone)',
+          '--out <dir>    also put app.apk and sim.json in <dir>',
+          "--key-only     print the build's cache key, <framework id>-<abi>, and build nothing",
+          'torq.json may name a keystore: "sim": { "keystore": "...", "alias": "..." }, with its passwords in TORQ_SIM_STORE_PASSWORD and TORQ_SIM_KEY_PASSWORD. Else the debug keystore of the project signs it. The upload key is never used.',
+        ],
+        options: { abi: { type: 'string' }, out: { type: 'string' }, 'key-only': { type: 'boolean' } },
+        positionals: 0,
+      },
+    },
+  },
 } as const satisfies Record<string, CommandSpec>
 
 export type CommandName = keyof typeof COMMANDS
@@ -1101,6 +1130,7 @@ export function isCommand(name: string): name is CommandName {
 export function topLevelHelp(): string {
   const lines = ['Usage: torq <command> [options]', '', 'Commands:']
   for (const [name, spec] of Object.entries<CommandSpec>(COMMANDS)) {
+    if (spec.hidden) continue
     lines.push(`  ${name.padEnd(10)} ${spec.summary}`)
   }
   lines.push('', "Run `torq <command> --help` for a command's options.")
@@ -1137,11 +1167,12 @@ export interface ParsedCommand {
   positionals: string[]
 }
 
-function parseWith(spec: CommandSpec, args: string[]) {
+function parseWith(spec: CommandSpec, args: string[], experimental: boolean) {
+  const own = Object.entries(spec.options).filter(([, option]) => experimental || option.hidden !== true)
   try {
     return parseArgs({
       args,
-      options: { ...spec.options, help: { type: 'boolean', short: 'h' } },
+      options: { ...Object.fromEntries(own), help: { type: 'boolean', short: 'h' } },
       allowPositionals: spec.positionals + (spec.optionalPositionals ?? 0) > 0,
       strict: true,
     })
@@ -1154,7 +1185,10 @@ function parseWith(spec: CommandSpec, args: string[]) {
  * Parses `argv` (without the program name). Throws `CliError` for unknown commands or options.
  * `torq help <command> [subcommand]` is the same as `torq <command> [subcommand] --help`.
  */
-export function parseCommand(argv: string[]): ParsedCommand | { help: true; command: null } {
+export function parseCommand(
+  argv: string[],
+  { experimental = false }: { experimental?: boolean } = {},
+): ParsedCommand | { help: true; command: null } {
   let [name, ...rest] = argv
   if (!name || name === '--help' || name === '-h') return { help: true, command: null }
   const asked = name === 'help'
@@ -1162,8 +1196,10 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
     ;[name, ...rest] = rest
     if (!name) return { help: true, command: null }
   }
-  if (!isCommand(name)) throw new CliError(`unknown command "${name}". Run \`torq --help\``)
+  const unknown = () => new CliError(`unknown command "${name}". Run \`torq --help\``)
+  if (!isCommand(name)) throw unknown()
   const top: CommandSpec = COMMANDS[name]
+  if (top.hidden && !experimental) throw unknown()
 
   let subcommand: string | null = null
   let spec = top
@@ -1196,7 +1232,7 @@ export function parseCommand(argv: string[]): ParsedCommand | { help: true; comm
   if (spec.noArguments !== undefined && rest.some((word) => !allowed.includes(word))) {
     throw new CliError(spec.noArguments)
   }
-  const parsed = parseWith(spec, rest)
+  const parsed = parseWith(spec, rest, experimental)
   const { help, ...values } = parsed.values
   const most = spec.positionals + (spec.optionalPositionals ?? 0)
   if (!asked && !help && (parsed.positionals.length < spec.positionals || parsed.positionals.length > most)) {

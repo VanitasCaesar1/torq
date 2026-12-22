@@ -54,8 +54,8 @@ const playAccount = JSON.stringify({
 })
 
 /** The fixture release bundle (versionName 2.4.0, versionCode 45) as a React Native build of `APP_ID`. */
-async function aabBytes(): Promise<Uint8Array> {
-  const manifest = Buffer.from(readFileSync(join(import.meta.dir, 'fixtures/artifacts/manifests/release.pb')))
+async function aabBytes(fixture: 'release' | 'sim' = 'release'): Promise<Uint8Array> {
+  const manifest = Buffer.from(readFileSync(join(import.meta.dir, `fixtures/artifacts/manifests/${fixture}.pb`)))
   // The manifest is protobuf, where a string carries its length: a replacement of the same length keeps it valid.
   Buffer.from(APP_ID).copy(manifest, manifest.lastIndexOf(Buffer.from('dev.example.app')))
   return zipOf([
@@ -131,6 +131,8 @@ let toolCalls: string[][] = []
 let signerText: () => string
 let javaVersion: string
 let gradleExit = 0
+/** The manifest the fake Gradle puts in the bundle. */
+let gradleManifest: 'release' | 'sim' = 'release'
 
 const printcert = (owner: string, sha256 = SIGNER_COLONS) =>
   `Signer #1:\n\nSignature:\n\nOwner: ${owner}\nIssuer: ${owner}\nCertificate fingerprints:\n\t SHA1: 00\n\t SHA256: ${sha256}\n`
@@ -174,7 +176,7 @@ const ship: ShipBuildDeps = {
     if (gradleExit !== 0) return gradleExit
     const dir = join(options.cwd, 'app/build/outputs/bundle/release')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'app-release.aab'), await aabBytes())
+    writeFileSync(join(dir, 'app-release.aab'), await aabBytes(gradleManifest))
     return 0
   },
   tool: async (argv): Promise<RunResult> => {
@@ -207,6 +209,7 @@ beforeEach(() => {
   signerText = () => printcert('CN=Torq Test')
   javaVersion = 'openjdk version "17.0.9" 2023-10-17'
   gradleExit = 0
+  gradleManifest = 'release'
 })
 
 interface Project {
@@ -319,6 +322,17 @@ const sessionRecords = (p: Project): string[] => {
 const sessionFolders = (p: Project): string[] => readdirSync(p.tmp).filter((name) => name.startsWith('torq-session-'))
 
 describe('torq build --platform android', () => {
+  test('a bundle that is a sim build is refused, and is not registered or kept', async () => {
+    const p = await project()
+    gradleManifest = 'sim'
+    const run = await torq(p, ['build', '--platform', 'android'])
+    expect(run.code).toBe(1)
+    expect(run.err.join('\n')).toContain("This is a sim build. It trusts a throwaway key and can't be registered")
+    expect(registered).toEqual([])
+    expect(existsSync(join(p.root, '.torq/builds'))).toBe(false)
+    expect(sessionFolders(p)).toEqual([])
+  })
+
   test('builds, checks, copies and registers the bundle, with exactly the documented Gradle call', async () => {
     const p = await project()
     const run = await torq(p, ['build', '--platform', 'android'])

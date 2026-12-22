@@ -1,66 +1,23 @@
-// The Android half of `torq build` (docs/designs/ship.md, D9, D10, D13): the toolchain checks, the upload key, the Gradle
-// run that signs and numbers the bundle, and the checks on the file it makes. Every process goes through a runner, so a
-// test can fake Gradle and keytool. The store passwords reach Gradle only through its environment, never its arguments.
-import { existsSync } from 'node:fs'
-import { readdir, rm, writeFile } from 'node:fs/promises'
+// The Android half of `torq build` (docs/designs/ship.md, D9, D10, D13): the upload key, the Gradle run that signs and
+// numbers the bundle, and the checks on the file it makes. Every process goes through a runner, so a test can fake
+// Gradle and keytool. The store passwords reach Gradle only through its environment, never its arguments.
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Framework } from 'torq-protocol'
 import { CliError } from '../errors'
 import { childEnvironment, type Runner } from './certs'
 import { childEnv } from './env'
+import { runGradleTask, type Toolchain } from './gradle'
 import { materialise, readStore } from './store'
 import type { Session } from './session'
 import type { StreamRunner } from './stream'
 
 type Env = Record<string, string | undefined>
 
-const MIN_JAVA = 17
 const KEYSTORE_FILE = 'upload.jks'
 const UPLOAD_FILE = 'upload.json'
 /** Where the Android Gradle Plugin writes a release bundle, under `android/`. */
 const BUNDLE_DIR = 'app/build/outputs/bundle/release'
-
-/** What the Android build needs from the machine. */
-export interface Toolchain {
-  androidDir: string
-}
-
-/** The major version in `java -version`'s first line: `"17.0.9"` is 17, and the old `"1.8.0_392"` is 8. */
-function javaMajor(text: string): number | null {
-  const match = /version "(\d+)(?:\.(\d+))?/.exec(text)
-  if (match === null) return null
-  const major = Number(match[1])
-  return major === 1 ? Number(match[2] ?? 0) : major
-}
-
-/** JDK 17 or later (`JAVA_HOME`, else `PATH`), the Android SDK (`ANDROID_HOME` or `ANDROID_SDK_ROOT`) and `android/gradlew`. */
-export async function checkToolchain(root: string, env: Env, tool: Runner): Promise<Toolchain> {
-  const home = env.JAVA_HOME?.trim()
-  const java = home ? join(home, 'bin', 'java') : 'java'
-  let version: string | null = null
-  try {
-    const result = await tool([java, '-version'], childEnvironment(env, {}))
-    if (result.code === 0) version = (result.stderr + result.stdout).split('\n')[0] ?? ''
-  } catch {
-    // Not found: the message below says what to do.
-  }
-  if (version === null)
-    throw new CliError(`Java was not found. Install JDK ${MIN_JAVA} or later and set JAVA_HOME, or put java on PATH`)
-  const major = javaMajor(version)
-  if (major === null || major < MIN_JAVA)
-    throw new CliError(
-      `Android builds need JDK ${MIN_JAVA} or later, and this is ${version.trim()}. Set JAVA_HOME to a newer JDK`,
-    )
-  const sdk = env.ANDROID_HOME?.trim() || env.ANDROID_SDK_ROOT?.trim()
-  if (!sdk || !existsSync(sdk))
-    throw new CliError('the Android SDK was not found. Set ANDROID_HOME (or ANDROID_SDK_ROOT) to its folder')
-  const androidDir = join(root, 'android')
-  if (!existsSync(join(androidDir, 'gradlew')))
-    throw new CliError(
-      'android/gradlew was not found. Run the build in a React Native or NitroUI app with an android/ folder',
-    )
-  return { androidDir }
-}
 
 /** The upload key: its keystore on disk (in the session's folder when it came from `TORQ_STORE_ANDROID`) and its facts. */
 export interface AndroidKey {
@@ -156,15 +113,12 @@ gradle.beforeProject { project ->
 `
 
 /**
- * The Gradle arguments: the init script, then the keystore, alias and number as project properties. No password. A
- * store build keeps every ABI the project builds, so NitroUI gets no `-PnitroUIAbis` (pack-smoke passes it only for
- * speed).
+ * The Gradle arguments after the task: the init script, then the keystore, alias and number as project properties. No
+ * password. A store build keeps every ABI the project builds, so NitroUI gets no `-PnitroUIAbis` (pack-smoke passes it
+ * only for speed).
  */
 export function gradleArguments(key: AndroidKey, buildNumber: number, initScript: string): string[] {
   return [
-    './gradlew',
-    ':app:bundleRelease',
-    '--no-daemon',
     '--init-script',
     initScript,
     `-P${GRADLE_PROPERTIES.storeFile}=${key.keystore}`,
@@ -193,23 +147,18 @@ export async function runGradle(input: {
   run: StreamRunner
   log: (line: string) => void
 }): Promise<string> {
-  const folder = join(input.toolchain.androidDir, BUNDLE_DIR)
-  for (const name of await readdir(folder).catch(() => [] as string[]))
-    if (name.endsWith('.aab')) await rm(join(folder, name), { force: true })
   const initScript = join(input.session.dir, RELEASE_SCRIPT)
   await writeFile(initScript, RELEASE_INIT_SCRIPT, { mode: 0o600 })
-  const code = await input.run(gradleArguments(input.key, input.buildNumber, initScript), {
-    cwd: input.toolchain.androidDir,
+  return runGradleTask({
+    toolchain: input.toolchain,
+    task: ':app:bundleRelease',
+    args: gradleArguments(input.key, input.buildNumber, initScript),
     env: gradleEnvironment(input.env, input.key),
-    onLine: input.log,
+    outputDir: BUNDLE_DIR,
+    extension: '.aab',
+    run: input.run,
+    log: input.log,
   })
-  if (code !== 0) throw new CliError(`Gradle failed (exit ${code}). Its output is above`)
-  const made = (await readdir(folder).catch(() => [] as string[])).filter((name) => name.endsWith('.aab'))
-  if (made.length !== 1)
-    throw new CliError(
-      `Gradle finished but ${made.length === 0 ? 'made no' : 'made more than one'} .aab in android/${BUNDLE_DIR}`,
-    )
-  return join(folder, made[0] as string)
 }
 
 /** A file name part from a version name: letters, digits and `._+-` only, so no name can leave `.torq/builds/`. */

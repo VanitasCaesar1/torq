@@ -180,8 +180,33 @@ describe('readArtifact', () => {
       await writeAab(await fresh(), { manifest: 'typed-values' }),
     ]) {
       const info = await readArtifact(path)
-      expect(info.config).toEqual({ appId: 'dev.example.app', channel: '2024', signedAnswers: true })
+      expect(info.config).toEqual({
+        appId: 'dev.example.app',
+        channel: '2024',
+        signedAnswers: true,
+        sim: false,
+        server: 'https://torq.example.com',
+        publicKeys: [],
+      })
     }
+  })
+
+  test('reads what marks a sim build: the SIM entry, its server and its key', async () => {
+    for (const path of [
+      await writeApk(await fresh(), { manifest: 'sim' }),
+      await writeAab(await fresh(), { manifest: 'sim' }),
+    ]) {
+      const info = await readArtifact(path)
+      expect(info.config).toEqual({
+        appId: 'dev.example.app',
+        channel: 'torq-sim',
+        signedAnswers: false,
+        sim: true,
+        server: 'http://127.0.0.1:47187',
+        publicKeys: ['0123abcd:c2ltLWtleQ=='],
+      })
+    }
+    for (const path of Object.values(await everyKind())) expect((await readArtifact(path)).config.sim).toBe(false)
   })
 
   test('binary versions are the ones a device computes', async () => {

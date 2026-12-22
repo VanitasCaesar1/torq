@@ -5,6 +5,38 @@ import { runRollout } from '../src/commands/rollout'
 import { CliError } from '../src/errors'
 import { makeContext } from './helpers'
 
+describe('the hidden sim group', () => {
+  const unknown = (name: string) => `unknown command "${name}". Run \`torq --help\``
+
+  test.each([
+    [['sim']],
+    [['sim', 'build']],
+    [['sim', '--help']],
+    [['help', 'sim']],
+    [['sim', 'build', '--key-only']],
+    [['sim', 'nonsense']],
+  ])('without the switch %p answers as an unknown command does', (argv) => {
+    expect(() => parseCommand(argv)).toThrow(unknown('sim'))
+    expect(() => parseCommand(argv.map((word) => (word === 'sim' ? 'simx' : word)))).toThrow(unknown('simx'))
+  })
+
+  test('it is not in the list of commands', () => {
+    expect(topLevelHelp()).not.toMatch(/\bsim\b/)
+  })
+
+  test('with the switch it parses, and only `build` exists', () => {
+    const on = { experimental: true }
+    expect(parseCommand(['sim', 'build', '--abi', 'arm64-v8a', '--out', 'x', '--key-only'], on)).toMatchObject({
+      command: 'sim',
+      subcommand: 'build',
+      values: { abi: 'arm64-v8a', out: 'x', 'key-only': true },
+    })
+    expect(() => parseCommand(['sim', 'check'], on)).toThrow(/unknown subcommand "check"/)
+    expect(() => parseCommand(['sim', 'build', '--serial', 'x'], on)).toThrow(/Usage: torq sim build/)
+    expect(commandHelp('sim', 'build')).toContain('--key-only')
+  })
+})
+
 describe('parseCommand', () => {
   test('publish flags', () => {
     const parsed = parseCommand([

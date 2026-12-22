@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { sha256Hex, type Platform } from 'torq-protocol'
 import { ShipApi } from '../api'
 import { platformOption, stringOption, type ParsedCommand } from '../args'
-import { readArtifact } from '../artifact/read'
+import { readArtifact, refuseSimBuild } from '../artifact/read'
 import type { BuildDeps } from '../bundle/build'
 import { checkRnJavaScript, NO_CLIENT, NO_PROVIDER, type RnBuildDeps } from '../bundle/rn/build'
 import { setupWarnings } from '../bundle/rn/setup'
@@ -12,7 +12,7 @@ import type { Context } from '../context'
 import { CliError } from '../errors'
 import { headCommit } from '../git'
 import { requireShipServer } from '../health'
-import { checkSigner, checkToolchain, readAndroidKey, runGradle, safeName } from '../ship/build-android'
+import { checkSigner, readAndroidKey, runGradle, safeName } from '../ship/build-android'
 import {
   answersEncryption,
   checkIpa,
@@ -24,6 +24,7 @@ import {
   runXcode,
 } from '../ship/build-ios'
 import { spawnRunner, type Runner } from '../ship/certs'
+import { checkToolchain } from '../ship/gradle'
 import {
   androidPackage,
   appleStoreHighest,
@@ -229,6 +230,7 @@ export async function runBuild(
 
     // 9, 10. The bundle's number and signer, then a copy in `.torq/builds/`.
     const info = await readArtifact(made, undefined, framework)
+    refuseSimBuild(info)
     const at = info.binaryVersion.lastIndexOf('/')
     const versionName = info.binaryVersion.slice(0, at)
     if (at < 0 || info.binaryVersion.slice(at + 1) !== String(buildNumber))

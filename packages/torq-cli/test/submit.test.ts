@@ -11,7 +11,14 @@ import type { Context } from '../src/context'
 import { writeStore } from '../src/ship/store'
 import { BUNDLE_ID, PART_HOST, PRESIGNED_QUERY, fakeApple } from './apple-fake'
 import { ACCESS_TOKEN, PACKAGE, fakePlay } from './play-fake'
-import { hermesBundle, writeApk, writeApp, writeIpa, zipOf } from './fixtures/artifacts/make-fixtures'
+import {
+  hermesBundle,
+  writeApk,
+  writeApp,
+  writeIpa,
+  zipOf,
+  writeAab as writeFixtureAab,
+} from './fixtures/artifacts/make-fixtures'
 
 /** The app id in torq.json: a slug, which the fixtures' `dev.example.app` is not. */
 const APP_ID = 'dev-example-app'
@@ -221,6 +228,21 @@ const storeCalls = (method?: string) =>
   requests.filter((r) => r.path.startsWith('/v1/dash/store-uploads') && (method === undefined || r.method === method))
 
 describe('torq submit upload', () => {
+  test('a sim build is refused before the console, a credential or the server is read', async () => {
+    const p = await project()
+    const artifact = await writeFixtureAab(join(p.root, '..'), { manifest: 'sim' })
+    // No console in torq.json, no token and no store: reading any of them first would give another message.
+    await writeTorqConfig(p.root, { appId: APP_ID, channel: 'production', server: null, workerName: 'torq' })
+    rmSync(join(p.root, '.torq'), { recursive: true, force: true })
+    const play = fakePlay()
+    const run = await torq(p.root, play, ['submit', 'upload', artifact])
+    expect(run.code).toBe(1)
+    expect(run.err.join('\n')).toBe(
+      "torq: This is a sim build. It trusts a throwaway key and can't be registered or uploaded.",
+    )
+    expect(run.sent).toBe('')
+  })
+
   test('uploads a registered build: the row goes uploading, then ready', async () => {
     const p = await project()
     p.registration.channel = 'production'

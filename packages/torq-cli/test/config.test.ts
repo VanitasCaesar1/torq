@@ -74,6 +74,26 @@ describe('findAppRoot', () => {
   })
 })
 
+describe('the sim block of torq.json', () => {
+  const read = async (sim: unknown) => (await readTorqConfig(await tree({ 'torq.json': { ...base, sim } }))).sim
+
+  test('names a keystore and its alias, or nothing', async () => {
+    expect(await read({ keystore: 'keys/sim.jks', alias: 'team' })).toEqual({ keystore: 'keys/sim.jks', alias: 'team' })
+    expect(await read({})).toEqual({})
+    expect((await readTorqConfig(await tree({ 'torq.json': base }))).sim).toBeUndefined()
+  })
+
+  test.each([
+    ['keystore', 'sim must be an object'],
+    [{ keystore: 'a.jks' }, 'sim needs both keystore and alias'],
+    [{ alias: 'team' }, 'sim needs both keystore and alias'],
+    [{ keystore: '', alias: 'team' }, 'sim.keystore must be a non-empty string'],
+    [{ keystore: 'a.jks', alias: 'team', password: 'x' }, 'unknown setting "password"'],
+  ])('refuses %p', async (sim, message) => {
+    await expect(read(sim)).rejects.toThrow(message)
+  })
+})
+
 describe('detectFramework', () => {
   test('NitroUI: an app.json and no react-native', async () => {
     const root = await tree({ 'app.json': { name: 'N' }, 'package.json': { dependencies: { react: '19.0.0' } } })

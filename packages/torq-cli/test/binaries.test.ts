@@ -130,6 +130,33 @@ const reset = async () => {
   bytecode = await hermesBundle()
 }
 
+describe('a sim build', () => {
+  beforeEach(reset)
+  const sim = async () => {
+    const dir = join(work, String(counter++))
+    await mkdir(dir, { recursive: true })
+    return writeApk(dir, { manifest: 'sim' })
+  }
+
+  test('is refused by register, with or without --dry-run, and nothing is sent', async () => {
+    const root = await app()
+    const artifact = await sim()
+    for (const argv of [[], ['--dry-run']]) {
+      const got = await run(root, ['binaries', 'register', artifact, ...argv])
+      expect(got.code).toBe(1)
+      expect(got.err).toContain("This is a sim build. It trusts a throwaway key and can't be registered or uploaded.")
+    }
+    expect(requests).toEqual([])
+  })
+
+  test('is proved only for the sim builder, which says so', async () => {
+    const root = await app()
+    const input = { root, artifact: await sim(), appId: 'dev.example.app', nitro }
+    await expect(proveArtifact(input, deps)).rejects.toThrow('This is a sim build')
+    expect((await proveArtifact({ ...input, allowSim: true }, deps)).frameworkId).toBe(FRAMEWORK_ID)
+  })
+})
+
 describe('torq binaries register', () => {
   beforeEach(reset)
 
