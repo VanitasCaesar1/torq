@@ -17,14 +17,22 @@ class TorqRestartActivity : Activity() {
   @Suppress("DEPRECATION")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    val launch = intent?.getParcelableExtra<Intent>(EXTRA_LAUNCH)
+    val launch =
+      intent?.getParcelableExtra<Intent>(EXTRA_LAUNCH)
+        ?: packageManager.getLaunchIntentForPackage(packageName)?.addFlags(
+          Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        )
     val pid = intent?.getIntExtra(EXTRA_PID, -1) ?: -1
     // Never kill this process's own pid, or a pid that was not passed.
     if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid)
     if (launch != null) startActivity(launch)
     finish()
     // This process has nothing left to do.
-    Runtime.getRuntime().exit(0)
+    when (intent?.getIntExtra("mode", 0)) {
+      1 -> return
+      2 -> android.os.Handler(mainLooper).postDelayed({ Runtime.getRuntime().exit(0) }, 3000)
+      else -> Runtime.getRuntime().exit(0)
+    }
   }
 
   companion object {
