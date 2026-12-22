@@ -9,6 +9,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   suite:
+    # Asked for in the commit's message: it has nothing to do with the scripts.
+    if: contains(github.event.head_commit.message, '[suite]')
     strategy:
       fail-fast: false
       matrix:

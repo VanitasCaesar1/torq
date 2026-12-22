@@ -1,7 +1,7 @@
 #!/bin/bash
 # Three accounts on one runner: this one (the developer), `srv` (the server's) and `eve` (someone else on the
 # developer's machine). Four sshd on 127.0.0.1 only. All keys are made here and end with the runner.
-set -euo pipefail
+set -xeuo pipefail
 cd "$(dirname "$0")/../.."
 OPT=/opt/spike
 command -v /usr/sbin/sshd > /dev/null || { sudo apt-get update -q; sudo apt-get install -qy openssh-server; }
