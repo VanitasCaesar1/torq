@@ -370,12 +370,17 @@ person's view.
     was on its way does not slip through. Gate and slot are one program with one list of commands.
 3.  A changing command that is running gets 5 seconds to finish. The slot knows of it, because every command passes
     through it. Reads go on.
-4.  If it has not ended by then, the slot ends the daemon with everything it started, reads included, stops
-    agent-device's helper apps on the sim and puts the normal keyboard back. Cancelling the request is not enough: in
+4.  If it has not ended by then, the slot ends the daemon with everything it started, reads included, and stops
+    agent-device's helper apps on the sim. It does the same when nothing runs but something may still move: a command
+    whose caller gave up, or one whose daemon died under it. Cancelling the request is not enough: in
     S9 a scroll then went on for 9 seconds, and typing for more than 12. Ending the daemon stopped both within 0.3
     seconds. A request that was running, and one that comes before the next step is done, gets the refusal below,
     never a broken connection.
-5.  The slot lifts every finger that is still down and says `stopped`, with the number. The gate ignores another
+5.  When the agent has used the sim, the slot puts the normal keyboard back, ended daemon or not: the one that
+    agent-device sets for its typing is not one a person can type on. The agent's next `open` sets it again. All that
+    step 4 and this one run on the sim runs at once, so a slow sim costs one limit of 5 seconds. If the keyboard alone
+    can't be put back beside a daemon that was left running, the slot logs it and goes on.
+6.  The slot lifts every finger that is still down and says `stopped`, with the number. The gate ignores another
     number. It clears `stopping`, the page says "You are driving", and only from here does the gate pass the person's
     input on. A list that the agent had flung may still glide for a second or two; that is Android's own motion.
 
@@ -394,9 +399,13 @@ at all times, with "This host does not allow <command>".
 
 | | Commands |
 |---|---|
-| Read | `snapshot`, `screenshot`, `get`, `is`, `find` with `exists`, `list`, `wait`, `get text` or `get attrs`, `wait`, `diff`, `appstate`, `apps`, `doctor`, `logs` to read or mark, `devices`, `capabilities`, `session_list`, `artifacts`, `lease_heartbeat` |
-| Change | `open` for the session's app, also with an address (a deep link), and `close`, `press`, `click`, `longpress`, `swipe`, `scroll`, `gesture`, `type`, `fill`, `focus`, `back`, `home`, `app-switcher`, `orientation`, `keyboard`, `alert`, `find` with any other action or none, which clicks, `settings` for the names the page has, `lease_allocate`, `lease_release`, `logs` to start, stop or clear |
+| Read | `snapshot`, `screenshot`, `get`, `is`, `find` with `exists`, `list`, `wait`, `get text` or `get attrs`, `wait`, `diff`, `appstate`, `apps`, `doctor`, `logs` to read, `devices`, `capabilities`, `session_list`, `artifacts`, `lease_heartbeat` |
+| Change | `open` for the session's app, also with an address (a deep link), and `close`, `press`, `click`, `longpress`, `swipe`, `scroll`, `gesture`, `type`, `fill`, `focus`, `back`, `home`, `app-switcher`, `orientation`, `keyboard`, `alert`, `find` with any other action or none, which clicks, `settings` for the names the page has, `lease_allocate`, `lease_release`, `logs` to start, stop, clear or mark (one text of 200 characters at most: it writes to the host's disk) |
 | Refused | `install`, `boot` and all that installs or removes apps or starts or stops the sim; `record` and `trace`, because the gate records already and a second encoder slows the sim; `batch`, `replay` and `test`, which hide other commands; `clipboard`, `push`, `events`, `network`, `perf`, until somebody needs them; uploads; and everything new |
+
+`open` always names the app: an address alone could be taken by any app of the sim. An address whose host is the sim
+or the slot itself (`localhost`, `127.0.0.0/8`, `0.0.0.0`, `::1`, however written) is refused, because agent-device
+forwards such a port of the sim to the slot, past the walls.
 
 Pull request 11 fixes the list against the pinned 0.22.8; a test fails when that version has a command the list does
 not name, or an option nobody has looked at. The refusal during a person's turn is agent-device's own answer, so its
@@ -405,7 +414,7 @@ of agent-device's calls:
 
 ```json
 { "jsonrpc": "2.0", "id": 7, "error": { "code": -32000, "message": "…", "data": { "code": "DEVICE_IN_USE",
-  "message": "A person is driving this sim (person_in_control). Reading still works. Try again in 30 seconds.",
+  "message": "A person is driving this sim (person_in_control). Reading still works. Try again in 30 seconds, and open the app again before you type.",
   "details": { "reason": "human_control_active" } } } }
 ```
 
@@ -896,24 +905,42 @@ there:
 
 The slot starts agent-device's daemon as `box`, on loopback, with a token made for this session and with its update
 check off, when the gate sends `start-agent`. A session nobody drives has none of its helper apps on the sim. In front
-of it, inside the slot's own Bun process, runs `@agent-device/proxy` 0.22.8 with `authenticate` giving every request
-the session's id as its tenant.
+of it, inside the slot's own Bun process, runs `@agent-device/proxy` 0.22.8, which asks for a random token that the
+slot alone holds. Not `authenticate`: it marks every request with a tenant, for which the daemon asks a lease that only
+agent-device's command line takes, so its MCP server and its JavaScript client would be refused. A slot has one session
+and one daemon, so there is no second tenant to keep apart.
 
 For each request the gate:
 
 1.  checks the token in the header; a cookie or a token in the body does not count;
-2.  lets through only `/health`, `/rpc`, `/rpc/checked`, `/artifacts` and request diagnostics; `/rpc/checked` is
+2.  lets through only `/health`, `/rpc`, `/rpc/checked`, `/artifacts` and request diagnostics, the last for the
+    session `torq-<id>` under any tenant or none, and passes them on as bytes, because they are lines of JSON;
+    `/rpc/checked` is
     `/rpc` with a check of versions first, and all that follows holds for both. agent-device's own headers
     (`x-agent-device-*`) pass in both directions, except its token: the client sends that twice, as `Authorization`
     and as `x-agent-device-token`, and the gate removes both and puts the slot's secret there;
 3.  answers `/health` itself, in the form of the pinned version and as reachable, while the session has not ended. The
     client asks for it before every first command, and would otherwise report a lost connection where it should read
     why it was refused. A command that comes while the daemon is starting waits for it, 10 seconds at most;
-4.  reads the body, 1 MB at most, refuses anything but one JSON-RPC object, and looks its command up in the list;
+4.  reads the body, 1 MB at most, and looks the token and the session up again, because either may have ended while
+    a slow body came; only from here on is the request without a time limit of the server's. It refuses anything but
+    one JSON-RPC object, and looks its command up in the list;
 5.  refuses every command, reading ones too, unless the session is `open`, and otherwise decides as in "Who is in
     control"; the slot does the same, so its daemon can't start during a check;
 6.  marks the tape, and sends the request it understood, written out again, not the bytes that came;
-7.  passes a cancelled request on, and returns the answer as "Evidence" says.
+7.  passes a cancelled request on, ends one whose token or session ends while it runs, and returns the answer as
+    "Evidence" says;
+8.  lets 4 requests of a session wait at once, because each may hold a large answer. A fifth gets 429 and is told to
+    try again.
+
+One agent uses a sim at a time. The command line takes a lease, so the daemon refuses a second one with
+`DEVICE_IN_USE`, and the gate puts into its message that another agent holds the sim until it runs `close`, or 5
+minutes pass. The MCP server and the JavaScript client take none: two of them share one session and are not kept
+apart, and one that goes away without `close` keeps the command line out until the session ends. The gate says that
+too.
+
+A request whose token is revoked ends at once, but what it started on the sim may go on, such as a long text. A person
+who takes over stops it, and so does the end of the session.
 
 `torq sim agent 7f3k` prints:
 
