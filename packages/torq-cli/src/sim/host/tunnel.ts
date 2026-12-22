@@ -557,7 +557,6 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
   const url = `http://127.0.0.1:${front.port}`
   /** The gate has answered through this `ssh`. */
   let up = false
-  let everUp = false
   /** Starts in a row that ended before the gate answered, and when the next is due. */
   let failed = 0
   let retryAt: number | null = null
@@ -576,8 +575,9 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       const began = deps.now()
       if (ssh !== null && ssh.exit !== null && retryAt === null) {
         failed = up ? 0 : failed + 1
-        // The command still waits for the first answer, and a server locks out whoever fails to sign in too often.
-        if (!everUp && failed >= FIRST_TRIES) break
+        // The command still waits for the first answer, and a server locks out whoever fails to sign in too often. Once
+        // it has its answer it gives the address out, maybe before this loop has asked: so it is the port that knows.
+        if (!front.answered && failed >= FIRST_TRIES) break
         retryAt = deps.now() + (failed === 0 ? 0 : (AGAIN_MS[Math.min(failed, AGAIN_MS.length) - 1] as number))
         up = false
       }
@@ -593,7 +593,6 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       if (record === null) return
       if (!up && ssh.exit === null) {
         up = (await deps.healthy(url)) && ssh.exit === null
-        everUp ||= up
         // `ssh` has no limit of its own for signing in. A network that changed meanwhile leaves it waiting for good.
         if (!up && deps.now() - ssh.startedAt >= READY_MS && !(await accepts(ssh.socket))) ssh.kill()
       }
