@@ -12,9 +12,11 @@ import { saveHost } from '../src/sim/host/hosts'
 import type { Mark, Session, SlotMessage, StartOrder } from '../src/sim/host/protocol'
 import { startSlot, type Slot } from '../src/sim/host/slot/main'
 import { SERIAL } from '../src/sim/host/slot/run'
+import { StreamReader } from '../src/sim/scrcpy/packets'
 import type { SimResult } from '../src/sim/types'
 import { APP_ID, PACKAGE, project, torq, world, type World } from './host-cli-helpers'
 import { until } from './host-gate-fake'
+import { FakeStreams } from './host-video-fake'
 import { fakeRnDeps, RN_ID } from './rn-helpers'
 import { FakeSim, type FakeApp } from './sim-fake'
 
@@ -50,6 +52,15 @@ afterEach(async () => {
 
 // ---- The host -------------------------------------------------------------------------------------------------------
 
+/** Streams that send real pictures of one size, which the gate can record. */
+function recorded(): FakeStreams {
+  const items = new StreamReader().feed(readFileSync(join(import.meta.dir, 'fixtures/sim/turned.scrcpy')))
+  const turn = items.findIndex((item, index) => index > 0 && item.kind === 'session')
+  const streams = new FakeStreams()
+  streams.first = () => items.slice(0, turn)
+  return streams
+}
+
 /** A slot that is started again when it ends, as Docker does it, with a new sim and an empty folder each time. */
 async function box(app: Partial<FakeApp>) {
   const root = mkdtempSync(join(tmpdir(), 'torq-host-box-'))
@@ -80,6 +91,7 @@ async function box(app: Partial<FakeApp>) {
       image: async () => 'google_apis',
       files: { bunFile: 'unused', migrationsDir: join(SERVER, 'migrations'), assetsDir: SERVER },
       startServer,
+      startVideo: recorded().start,
       clock: sim.clock,
       log: (line) => made.lines.push(line),
     })

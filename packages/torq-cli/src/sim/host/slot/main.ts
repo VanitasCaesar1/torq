@@ -11,7 +11,9 @@ import { maskAll } from '../../../ship/redact'
 import { Adb, adbProgram, type AdbProgram } from '../../adb'
 import { realClock, type Clock } from '../../check'
 import { processStart } from '../../emulator'
+import { recorderFile } from '../../evidence'
 import type { LocalServer, LocalServerFiles } from '../../local-server'
+import { startVideo } from '../../scrcpy/server'
 import type { SimImage } from '../../sdk/pins'
 import {
   encodeShot,
@@ -26,10 +28,14 @@ import {
   SLOT_PORT,
   type ErrorBody,
   type ErrorCode,
+  type GateMessage,
   type SlotMessage,
   type StartOrder,
 } from '../protocol'
+import { SlotInput } from './input'
 import { bootAndroid, hostImage, runOrder, SERIAL, watchProcess } from './run'
+import { Screen } from './screen'
+import { settingsQueue } from './settings'
 
 declare const __TORQ_CLI_VERSION__: string
 
@@ -55,6 +61,8 @@ export interface SlotOptions {
   image: () => Promise<SimImage | null>
   files: LocalServerFiles
   startServer: StartServer
+  /** Starts scrcpy's stream. A test replaces it. */
+  startVideo: typeof startVideo
   clock: Clock
   log: (line: string) => void
 }
@@ -132,12 +140,47 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
       gone || over ? { kill: () => undefined, exited: Promise.resolve() } : options.adb.background(args, onText),
   }
 
+  const screen = new Screen({
+    ...{ serial: SERIAL, adb, jar: recorderFile(), startVideo: options.startVideo },
+    send: (message) => {
+      if (!over) socket?.send(message)
+    },
+    onOpened: () => send({ t: 'opened' }),
+    onStarted: () => input.lift(),
+    onFailed: (message) => {
+      const clean = masked(message).slice(0, 500)
+      log(clean)
+      send({ t: 'failed', message: clean })
+    },
+  })
+  const input = new SlotInput(() => screen.target)
+  const setting = settingsQueue(new Adb(SERIAL, adb.run), log)
+
+  /** What the gate says. It passes input only from the person who drives. */
+  const take = (message: GateMessage): void => {
+    switch (message.t) {
+      case 'input':
+        // Nothing of a person's touches the sim during a check.
+        if (!opened) return
+        if (message.input.t === 'setting') return void setting(message.input)
+        return input.apply(message.input)
+      case 'stop-agent':
+        input.lift()
+        // No agent runs here yet, so nothing of one is left to end.
+        return send({ t: 'stopped', turn: message.turn, daemonEnded: false })
+      case 'free-agent':
+        return input.lift()
+      case 'end':
+        return void end()
+    }
+  }
+
   const end = async (): Promise<void> => {
     if (over) return ended.promise
     over = true
     socket?.close(1000)
     void server.stop()
-    await Promise.all(servers.splice(0).map((one) => one.stop().catch(() => undefined)))
+    await Promise.all([screen.close(), ...servers.splice(0).map((one) => one.stop().catch(() => undefined))])
     ended.resolve()
   }
 
@@ -148,6 +191,8 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
     void options.emulatorEnded().then(async () => {
       if (over) return
       gone = true
+      // A stream that ends with the sim is not started again.
+      void screen.close()
       log('The emulator ended')
       // A check that runs has its own result for this. It goes out first. Without one, the gate sees the slot end.
       await work
@@ -230,7 +275,7 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
       .then((bootMs) => {
         const { files, startServer } = options
         return runOrder(order, {
-          ...{ dir, uploads, id: boot, program: adb, image, bootMs, files, startServer, clock, log, send },
+          ...{ dir, uploads, id: boot, program: adb, image, bootMs, files, startServer, clock, log, send, screen },
           shot: (name, png) => {
             if (!over) socket?.send(encodeShot(name, png))
           },
@@ -299,7 +344,7 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
       },
       message(_ws, raw) {
         try {
-          if (parseGateMessage(String(raw)).t === 'end') void end()
+          take(parseGateMessage(String(raw)))
         } catch (error) {
           log(`The gate sent what the slot does not read: ${(error as Error).message}`)
         }
@@ -371,6 +416,7 @@ export async function runSlot(env: Record<string, string | undefined>): Promise<
     image: () => hostImage(),
     files: { bunFile: server('bun.js'), migrationsDir: server('migrations'), assetsDir: server('assets') },
     startServer: realStartServer,
+    startVideo,
     clock: realClock,
     log: (line) => console.log(`slot: ${line}`),
   })

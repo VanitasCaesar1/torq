@@ -8,6 +8,9 @@ import type { MoveServerConfig, RunningMoveServer, StartServer } from '../src/co
 import type { AdbProgram, AdbRunner } from '../src/sim/adb'
 import type { Clock } from '../src/sim/check'
 import {
+  BINARY,
+  decodePicture,
+  decodeSettings,
   decodeShot,
   parseSlotMessage,
   type PackageOrder,
@@ -20,6 +23,7 @@ import { makeSignedPackage } from '../src/sim/package'
 import { hostPins } from '../src/sim/sdk/install'
 import { PINS } from '../src/sim/sdk/pins'
 import type { SignedPackage } from '../src/sim/types'
+import { config, FakeStreams, picture, session } from './host-video-fake'
 import { fakeRnDeps, installTorqPackage, makeRnApp, RN_ID } from './rn-helpers'
 import { FakeSim, type FakeApp } from './sim-fake'
 
@@ -148,6 +152,7 @@ interface Made {
   dir: string
   lines: string[]
   booted: number
+  streams: FakeStreams
   /** Ends the emulator's process. */
   emulatorEnds: () => void
   call: (path: string, init?: RequestInit, secret?: string) => Promise<Response>
@@ -167,7 +172,8 @@ async function slot(
   const dir = mkdtempSync(join(work, 'box-'))
   const gone = Promise.withResolvers<void>()
   const program: AdbProgram = { ...sim.program, run: options.adb?.(sim.adb) ?? sim.adb }
-  const made = { sim, dir, lines: [] as string[], booted: 0, emulatorEnds: () => gone.resolve() } as Made
+  const streams = new FakeStreams()
+  const made = { sim, dir, streams, lines: [] as string[], booted: 0, emulatorEnds: () => gone.resolve() } as Made
   made.slot = await startSlot({
     secret: SECRET,
     hostname: '127.0.0.1',
@@ -180,6 +186,7 @@ async function slot(
     image: async () => 'google_apis',
     files: { bunFile: 'unused', migrationsDir: join(SERVER, 'migrations'), assetsDir: SERVER },
     startServer,
+    startVideo: streams.start,
     clock: sim.clock,
     log: (line) => made.lines.push(line),
     ...options.over,
@@ -194,6 +201,10 @@ interface Gate {
   socket: WebSocket
   messages: SlotMessage[]
   shots: string[]
+  /** What came, in order: the `t` of each text, and `settings`, `picture` or `shot` for a binary message. */
+  order: string[]
+  /** Waits until this is so, looking after each message. */
+  until(done: () => boolean): Promise<void>
   /** The first message that fits, waiting for it when it has not come. */
   next<T extends SlotMessage['t']>(
     t: T,
@@ -209,12 +220,21 @@ async function connect(made: Made): Promise<Gate> {
   socket.binaryType = 'arraybuffer'
   const messages: SlotMessage[] = []
   const shots: string[] = []
+  const order: string[] = []
   const waiting: (() => void)[] = []
   const closed = Promise.withResolvers<number>()
   socket.onmessage = ({ data }) => {
     // Every message is read as the gate reads it, which refuses what is not the protocol's.
-    if (typeof data === 'string') messages.push(parseSlotMessage(data))
-    else shots.push(decodeShot(new Uint8Array(data as ArrayBuffer)).name)
+    if (typeof data === 'string') {
+      messages.push(parseSlotMessage(data))
+      order.push(messages.at(-1)!.t)
+    } else {
+      const bytes = new Uint8Array(data as ArrayBuffer)
+      if (bytes[0] === BINARY.shot) shots.push(decodeShot(bytes).name)
+      else if (bytes[0] === BINARY.settings) decodeSettings(bytes)
+      else decodePicture(bytes)
+      order.push(bytes[0] === BINARY.shot ? 'shot' : bytes[0] === BINARY.settings ? 'settings' : 'picture')
+    }
     for (const look of waiting.splice(0)) look()
   }
   socket.onclose = (event) => closed.resolve(event.code)
@@ -225,11 +245,14 @@ async function connect(made: Made): Promise<Gate> {
       await new Promise<void>((done) => waiting.push(done))
     }
   }
+  const until: Gate['until'] = async (done) => {
+    while (!done()) await new Promise<void>((look) => waiting.push(look))
+  }
   await new Promise((done, fail) => {
     socket.onopen = done
     socket.onerror = fail
   })
-  return { socket, messages, shots, next, closed: closed.promise }
+  return { socket, messages, shots, order, until, next, closed: closed.promise }
 }
 
 const ready = (gate: Gate) => gate.next('hello', (hello) => hello.state === 'ready')
@@ -410,8 +433,30 @@ describe('a check on a slot', () => {
     expect(gate.messages.some((message) => message.t === 'opened')).toBe(false)
     expect((await made.call('/picture')).status).toBe(409)
     expect(servers).toBe(0)
-    // The video is the gate's to record.
+    // The video is the gate's to record: its pictures come before the result, and no live stream follows.
     expect(existsSync(join(made.dir, 'check', 'video.mp4'))).toBe(false)
+    expect(gate.order.indexOf('picture')).toBeGreaterThan(-1)
+    expect(gate.order.lastIndexOf('picture')).toBeLessThan(gate.order.indexOf('result'))
+    expect(made.streams.events).toEqual(['start check', 'stop check'])
+  })
+
+  test("records the check also when the order wants no video, which is the gate's to decide", async () => {
+    const made = await slot()
+    const gate = await connect(made)
+    await send(made, await orderFor({ video: false }))
+    await gate.next('result')
+    expect(made.streams.events).toEqual(['start check', 'stop check'])
+  })
+
+  test('has its result, with the step, when the stream of the check never starts', async () => {
+    const made = await slot()
+    made.streams.fails = () => 'no recorder'
+    const gate = await connect(made)
+    await send(made, await orderFor())
+    const { result } = await gate.next('result')
+    expect(result.result).toBe('healthy')
+    expect(result.steps[0]).toEqual({ at: 0, what: 'No video', detail: 'no recorder' })
+    expect(await gate.next('step')).toMatchObject({ what: 'No video', detail: 'no recorder' })
   })
 
   test('sends the crash record of an update that fails', async () => {
@@ -428,8 +473,10 @@ describe('a check on a slot', () => {
     const gate = await connect(made)
     await send(made, await orderFor({ keep: true }))
     await gate.next('opened')
-    const kinds = gate.messages.map((message) => message.t).filter((t) => t === 'result' || t === 'opened')
-    expect(kinds).toEqual(['result', 'opened'])
+    // The session opens only once a picture of the live stream is sent.
+    const after = gate.order.slice(gate.order.indexOf('result'))
+    expect(after.filter((t) => t !== 'log')).toEqual(['result', 'settings', 'picture', 'opened'])
+    expect(made.streams.events).toEqual(['start check', 'stop check', 'start live'])
     expect(servers).toBeGreaterThan(0)
     expect(made.sim.installed).not.toBeNull()
     expect(made.sim.reversed.has(47187)).toBe(true)
@@ -439,6 +486,56 @@ describe('a check on a slot', () => {
     gate.socket.close()
     await made.slot.ended
     expect(servers).toBe(0)
+    expect(made.streams.made.at(-1)?.stopped).toBe(true)
+  })
+
+  test('takes input only once open, and lifts the fingers when control changes hands', async () => {
+    const made = await slot()
+    made.streams.first = () => []
+    const gate = await connect(made)
+    await ready(gate)
+    await send(made, await orderFor({ update: null }))
+    const touch = (phase: string) =>
+      gate.socket.send(JSON.stringify({ t: 'input', input: { t: 'touch', phase, id: 1, x: 0.5, y: 0.5 } }))
+    while (made.streams.made.length === 0) await Bun.sleep(2)
+    const live = made.streams.made[0]!
+    live.send(session(576, 1280), config)
+    touch('down')
+    // The answer to what was sent after it shows that the slot has read it.
+    gate.socket.send('{"t":"stop-agent","turn":1}')
+    await gate.next('stopped')
+    live.send(picture())
+    await gate.next('opened')
+    expect(live.written).toEqual([])
+
+    touch('down')
+    gate.socket.send('{"t":"stop-agent","turn":4}')
+    expect(await gate.next('stopped', (one) => one.turn === 4)).toEqual({ t: 'stopped', turn: 4, daemonEnded: false })
+    expect(live.written.map((bytes) => bytes[1])).toEqual([0, 1])
+
+    touch('down')
+    gate.socket.send('{"t":"free-agent"}')
+    gate.socket.send('{"t":"input","input":{"t":"setting","name":"night","value":"on"}}')
+    while (!made.sim.changes.includes('night=yes')) await Bun.sleep(2)
+    expect(live.written.map((bytes) => bytes[1])).toEqual([0, 1, 0, 1])
+
+    // A stream that starts again lifts what was down on the one before.
+    touch('down')
+    while (live.written.length < 5) await Bun.sleep(2)
+    live.end()
+    while (made.streams.made.length < 2) await Bun.sleep(2)
+    const again = made.streams.made[1]!
+    again.send(session(576, 1280), config)
+    expect(again.written.map((bytes) => bytes[1])).toEqual([1])
+  })
+
+  test('fails the session when the live stream cannot be kept up', async () => {
+    const made = await slot()
+    made.streams.fails = () => 'no recorder'
+    const gate = await connect(made)
+    await send(made, await orderFor({ update: null }))
+    expect((await gate.next('failed')).message).toBe('The screen recorder stopped and did not start again: no recorder')
+    expect(made.streams.events).toHaveLength(4)
   })
 
   test('without an update installs the sim build and opens it, with a server that has nothing', async () => {

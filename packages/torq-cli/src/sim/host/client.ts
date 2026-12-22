@@ -5,14 +5,16 @@ import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { CliError, HttpError } from '../../errors'
-import { SHOT_NAMES, type ReportInput } from '../report/data'
+import { SHOT_NAMES, type ReportInput, type SessionReportInput } from '../report/data'
 import type { SimResult } from '../types'
 import { SESSION_ID } from './hosts'
 import {
+  endedSession,
   LIMITS,
   PROTOCOL,
   ProtocolError,
   simResult,
+  tapeMark,
   type ErrorBody,
   type EvidenceFile,
   type HostInfo,
@@ -36,7 +38,8 @@ const IDLE_MS = 60_000
 /** The most a file of the evidence may be, by its kind. The size the host lists is a stranger's too. */
 const FILE_BYTES: [RegExp, number][] = [
   [/\.png$/, LIMITS.shotBytes],
-  [/crash\.txt$/, LIMITS.crashBytes + 1024],
+  // The gate counts its letters, which have 3 bytes at most.
+  [/crash\.txt$/, LIMITS.crashBytes * 3 + 1024],
   [/\.(log|jsonl)$/, LIMITS.logBytes + 1024],
   // A recording begins a new file at 100 MB.
   [/\.mp4$/, 200 * 1024 * 1024],
@@ -162,9 +165,13 @@ export class HostClient {
     return this.json(`/v1/sessions/${id}`)
   }
 
-  /** Ends a session. `evidence` also deletes what it left, with a `person` token only. */
-  async end(id: string, options: { evidence?: boolean } = {}): Promise<void> {
-    await this.request(`/v1/sessions/${id}${options.evidence === true ? '?evidence=1' : ''}`, {
+  /**
+   * Ends a session. With a `person` token only, `evidence` also deletes what it left, and `force` ends one that a person
+   * drives.
+   */
+  async end(id: string, options: { evidence?: boolean; force?: boolean } = {}): Promise<void> {
+    const query = (['evidence', 'force'] as const).filter((key) => options[key] === true).map((key) => `${key}=1`)
+    await this.request(`/v1/sessions/${id}${query.length === 0 ? '' : `?${query.join('&')}`}`, {
       method: 'DELETE',
       signal: AbortSignal.timeout(REQUEST_MS),
     })
@@ -242,8 +249,9 @@ export class HostClient {
   }
 }
 
-/** A session that has its result, or will not get one. */
-const over = (session: Session): boolean => session.result !== null || session.state === 'ended'
+/** A session that has its result and, when it was asked to stay, stays open. Or one that has ended. */
+const over = (session: Session): boolean =>
+  session.state === 'ended' || (session.state === 'open' && session.result !== null)
 
 export interface AwayOptions {
   sleep: (ms: number) => Promise<void>
@@ -321,12 +329,13 @@ export async function follow(client: HostClient, id: string, options: FollowOpti
     const told = last as Session | null
     // A sim that boots says nothing for minutes. The host was there until the connection ended.
     if (told !== null) heard = now()
-    if (told !== null && over(told)) return told
+    // The name is the one that was asked for: it goes into addresses, onto the disk and into what is printed.
+    if (told !== null && over(told)) return { ...told, id }
 
     try {
       const session = await client.session(id)
       heard = now()
-      if (over(session)) return session
+      if (over(session)) return { ...session, id }
     } catch (error) {
       // The gate answered and refused: asking again would not help.
       if (!mayPass(error)) throw error
@@ -362,7 +371,10 @@ export function evidenceFileName(name: string): string | null {
   return SESSION_FILE.test(name) || takes(local) ? name : null
 }
 
-/** Downloads the files that `place` gives a name for into `out`, and returns those names. */
+/**
+ * Downloads the files that `place` gives a name for into `out`. Returns them as the host listed them, under those
+ * names. `written` gets each as it arrives, for a caller that goes on after a download failed.
+ */
 export async function downloadEvidence(
   client: HostClient,
   id: string,
@@ -370,13 +382,13 @@ export async function downloadEvidence(
   place: (name: string) => string | null,
   log: (line: string) => void,
   attempt: <T>(run: () => Promise<T>) => Promise<T> = (run) => run(),
-): Promise<string[]> {
-  const written: string[] = []
+  written: EvidenceFile[] = [],
+): Promise<EvidenceFile[]> {
   for (const file of await attempt(() => client.files(id))) {
     const local = place(file.name)
     if (local === null) continue
     await attempt(() => client.download(id, file, join(out, local)))
-    written.push(local)
+    written.push({ ...file, name: local })
   }
   if (written.length === 0) log('The host has no evidence of this session')
   return written
@@ -397,18 +409,82 @@ export function sessionResult(session: Session): SimResult {
 }
 
 /**
- * What a report of a host's check shows beside its result, from the files here: the screenshots in `check`, and the
- * log and the crash record in `beside`. `result.files` is made anew, and names only what is on the disk.
+ * What this machine's own report of a whole session shows, from the files `torq sim files` wrote into `out`. Null for a
+ * session that goes on, or one whose words Torq can't read.
+ */
+export async function sessionEvidence(
+  session: Session,
+  result: SimResult | null,
+  out: string,
+  downloaded: EvidenceFile[],
+): Promise<SessionReportInput | null> {
+  if (session.state !== 'ended') return null
+  let ended: Omit<Session, 'result'>
+  try {
+    const words: Partial<Session> = { ...session }
+    delete words.result
+    ended = endedSession(words, '')
+  } catch (error) {
+    if (error instanceof ProtocolError) return null
+    throw error
+  }
+  const text = (name: string) => readFile(join(out, name), 'utf8').catch(() => null)
+  const [tape, crash, log] = await Promise.all([text('tape.jsonl'), text('crash.txt'), text('app.log')])
+  return {
+    session: { ...ended, result },
+    marks: (tape ?? '').split('\n').flatMap((line) => {
+      try {
+        return [tapeMark(JSON.parse(line), '')]
+      } catch {
+        return []
+      }
+    }),
+    videos: downloaded.flatMap(({ name, startedAt, seconds }) => {
+      const at = Date.parse(String(startedAt))
+      const since = at - Date.parse(ended.createdAt)
+      const sound = name.endsWith('.mp4') && inRange(since, LONGEST_MS) && inRange(seconds, LONGEST_MS / 1000)
+      return sound ? [{ name, startedAt: at, seconds }] : []
+    }),
+    crash: crash?.replace(/\n$/, '') ?? null,
+    log: log?.trimEnd().split('\n').slice(-400) ?? [],
+  }
+}
+
+/** A number a host says about a video. It is a stranger's. */
+const inRange = (value: unknown, max: number): value is number =>
+  typeof value === 'number' && value >= 0 && value <= max
+
+/** Ten hours, which no session reaches. */
+const LONGEST_MS = 36_000_000
+
+/**
+ * What a report of a host's check shows beside its result, from the files here: the screenshots and videos in `check`,
+ * and the log and the crash record in `beside`. `downloaded` is what was written this time. `result.files` is made
+ * anew, and names only what is on the disk.
  */
 export async function hostEvidence(
   result: SimResult,
   check: string,
   beside: string,
+  downloaded: EvidenceFile[],
 ): Promise<Omit<ReportInput, 'result'>> {
-  const shots = SHOT_NAMES.map((name) => `shots/${name}.png`)
-  result.files = [...[...shots, 'app.log'].filter((file) => existsSync(join(check, file))), 'result.json']
+  const shots = SHOT_NAMES.map((name) => `shots/${name}.png`).filter((file) => existsSync(join(check, file)))
+  const clips = downloaded.flatMap((file) => {
+    const name = file.name.replace(/^check\//, '')
+    return /^video(-\d{1,3})?\.mp4$/.test(name) ? [{ ...file, name }] : []
+  })
+  const log = existsSync(join(check, 'app.log')) ? ['app.log'] : []
+  result.files = [...shots, ...clips.map((clip) => clip.name), ...log, 'result.json']
+  // A video whose moment is unknown would stand at a wrong one on the timeline.
+  const videos = clips.flatMap(({ name, offsetMs, seconds }) =>
+    inRange(offsetMs, LONGEST_MS) && inRange(seconds, LONGEST_MS / 1000) ? [{ name, offsetMs, seconds }] : [],
+  )
   const text = (name: string) => readFile(join(beside, name), 'utf8').catch(() => null)
-  const [crash, log] = await Promise.all([text('crash.txt'), text('app.log')])
-  // The last lines, as many as the gate's own report shows.
-  return { videos: [], crash: crash?.replace(/\n$/, '') ?? null, log: log?.trimEnd().split('\n').slice(-400) ?? [] }
+  const [crash, lines] = await Promise.all([text('crash.txt'), text('app.log')])
+  return {
+    videos: videos.sort((a, b) => a.offsetMs - b.offsetMs),
+    crash: crash?.replace(/\n$/, '') ?? null,
+    // The last lines, as many as the gate's own report shows.
+    log: lines?.trimEnd().split('\n').slice(-400) ?? [],
+  }
 }

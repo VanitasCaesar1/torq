@@ -36,6 +36,7 @@ import {
   LIMITS as HOST_LIMITS,
   parseStartOrder,
   sentAssets,
+  type EvidenceFile,
   type PackageOrder,
   type Session,
   type Started,
@@ -472,6 +473,7 @@ async function checkOnHost(
     if ((['codeSha256', 'assetsSha256', 'frameworkId'] as const).some((key) => said[key] !== sent[key]))
       throw new CliError(`${name} gave a result for another update than the one it was sent, so it is not saved`)
     const away = { sleep: deps.host.clock.sleep, now: deps.host.clock.now, ensure: connection.ensure }
+    const downloaded: EvidenceFile[] = []
     await downloadEvidence(
       connection.client,
       session.id,
@@ -483,12 +485,13 @@ async function checkOnHost(
       },
       ctx.err,
       (run) => whileAway(run, away),
+      downloaded,
     ).catch((error: unknown) => {
       // The result is here, so a host that went away costs only files.
       const why = error instanceof Error ? error.message : String(error)
       ctx.err(`${why}. \`torq sim files ${name}/${session.id}\` gets the rest`)
     })
-    await folder.report(result, await hostEvidence(result, folder.out, folder.out))
+    await folder.report(result, await hostEvidence(result, folder.out, folder.out, downloaded))
     await folder.save(result)
     const kept = options.keep ? await keepSession(ctx, checkout.root, name, host, session, deps.host) : null
     return { result, out: folder.out, kept }
