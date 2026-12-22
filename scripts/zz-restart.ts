@@ -270,21 +270,42 @@ await writeFile(join(RESULTS, 'good.png'), await picture())
 console.log('a drawn screen has', good, 'bytes;', activity)
 // Makes the file the app waits for as soon as the home screen removes its panel, which begins its transitions.
 const GO = `/data/data/${APP}/files/spike-go`
-const watcher = Bun.spawn(
-  [
-    emulator.adb,
-    '-s',
-    emulator.serial,
-    'shell',
-    `logcat -T 1 -v raw -s ActivityTaskManager:D | while read -r line; do case "$line" in *deleteTaskFragment*) touch ${GO}; chmod 666 ${GO};; esac; done`,
-  ],
-  {
-    stdout: 'ignore',
-    stderr: 'ignore',
-    stdin: 'ignore',
-    env: { ...process.env, ...emulator.env } as Record<string, string>,
-  },
-)
+const watch = () =>
+  Bun.spawn(
+    [
+      emulator.adb,
+      '-s',
+      emulator.serial,
+      'shell',
+      `logcat -T 1 -v raw -s ActivityTaskManager:D | while read -r line; do case "$line" in *deleteTaskFragment*) touch ${GO}; chmod 666 ${GO};; esac; done`,
+    ],
+    {
+      stdout: 'ignore',
+      stderr: 'ignore',
+      stdin: 'ignore',
+      env: { ...process.env, ...emulator.env } as Record<string, string>,
+    },
+  )
+let watcher = watch()
+/** A phone that has just started: only then does the home screen have a panel to remove. */
+async function startAgain(): Promise<void> {
+  watcher.kill()
+  await dev('reboot')
+  await Bun.sleep(8000)
+  await raw(['wait-for-device'], 180_000)
+  for (let look = 0; look < 90; look++) {
+    if ((await dev('getprop sys.boot_completed').catch(() => '')) === '1') break
+    await Bun.sleep(2000)
+  }
+  await raw(['root'])
+  await Bun.sleep(3000)
+  await raw(['wait-for-device'])
+  await dev('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME')
+  await Bun.sleep(4000)
+  watcher = watch()
+  await Bun.sleep(500)
+}
+const ROUNDS_PER_START = 8
 const HOME_APP = (
   await dev('cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN')
 )
@@ -326,15 +347,16 @@ function tookIn(log: string): boolean {
 let round = 0
 let load: ReturnType<typeof Bun.spawn>[] = []
 while (Date.now() < until) {
-  const mode = MODES[round % MODES.length]!
+  if (round > 0 && round % ROUNDS_PER_START === 0) await startAgain()
+  // Each start of the phone begins with the other way.
+  const mode = MODES[(round + Math.floor(round / ROUNDS_PER_START)) % MODES.length]!
   // Every other pass over the modes has the machine busy, as a host that records and streams is.
-  const busy = Math.floor(round / MODES.length) % 2 === 1
+  const busy = Math.floor(round / ROUNDS_PER_START) % 3 === 2
   round++
   if (busy) load = [1, 2, 3].map(() => Bun.spawn(['sh', '-c', 'while :; do :; done']))
   await dev(`am force-stop ${APP}`)
-  // A home screen that has just started has a panel to remove when an app opens; one that ran for minutes has none.
-  await dev(`am force-stop ${HOME_APP}; input keyevent HOME`)
-  await Bun.sleep(4000)
+  await dev('input keyevent HOME')
+  await Bun.sleep(1500)
   await dev(`rm -f ${GO}`)
   // From the middle of the launch's animation to a screen that stands still.
   // The same moment for each way before the next one.
