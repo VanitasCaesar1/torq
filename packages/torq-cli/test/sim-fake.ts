@@ -3,7 +3,7 @@
 // runs what is due, so a check of several minutes ends in well under a second.
 import { readFileSync } from 'node:fs'
 import type { LaunchEvent, LaunchResponse } from 'torq-protocol'
-import type { AdbRunner } from '../src/sim/adb'
+import type { AdbProgram, AdbRunner } from '../src/sim/adb'
 import type { Clock } from '../src/sim/check'
 
 /** What the update does when it runs. */
@@ -32,10 +32,14 @@ export interface FakeApp {
   update: Behaviour
   /** What the update does in the second run of a check, when that differs. */
   updateAgain?: Behaviour
+  /** What a JavaScript error of the app says. */
+  error?: string
   /** The app as built: `dies` when it opens, `dies_once` only the first time, `silent` never asks, `js_error` runs and reports an error. */
   embedded?: 'ok' | 'dies' | 'dies_once' | 'silent' | 'js_error'
   /** SDK before 0.6.0: the outcome of a run goes out with the next launch. */
   oldSdk?: boolean
+  /** What an update does that comes after a healthy one. */
+  next?: Behaviour
   /** False: Android notes nothing about a process it ended. */
   exitRecords?: false
   waitOnLaunch?: boolean
@@ -54,11 +58,18 @@ export class FakeSim {
   installed: {
     apk: string
     staged: string | null
+    /** The update that passed its health window, which later launches run. */
+    current?: string
     ran: string | null
     failed: string[]
     events: LaunchEvent[]
   } | null = null
-  settings: { stayAwake: string | null } = { stayAwake: '0' }
+  /** Android's settings by the name `settings` has for them, and `night`. */
+  settings: Record<string, string | undefined> = { stay_on_while_plugged_in: '0', night: 'no' }
+  /** Every change of one, in order. */
+  readonly changes: string[] = []
+  /** Whether the app can live with the settings as they are. */
+  survives: (settings: Record<string, string | undefined>) => boolean = () => true
   reversed = new Map<number, number>()
   locked = false
   /** How long the lock screen of a phone without a code stays after it was asked to go. */
@@ -124,6 +135,7 @@ export class FakeSim {
   }
 
   private get behaviour(): Behaviour {
+    if (this.installed?.current !== undefined) return this.app.next ?? 'throws'
     return this.installs > 1 ? (this.app.updateAgain ?? this.app.update) : this.app.update
   }
 
@@ -132,6 +144,8 @@ export class FakeSim {
     if (installed === null) throw new Error('not installed')
     this.launches++
     this.pid = this.nextPid++
+    this.logs('I', 'ReactNativeJS', 'Running "Shop" with token=torq_pat_0123456789abcdefghij')
+    if (!this.survives(this.settings)) return this.later(300, () => this.die('signal 11 (SIGSEGV), code 1'))
     if (installed.ran !== null) {
       // It ran and never reached the end of its window.
       installed.failed.push(installed.ran)
@@ -144,11 +158,11 @@ export class FakeSim {
       return this.later(300, () => this.die('signal 11 (SIGSEGV), code 1'))
     if (app.embedded === 'silent') return
     if (app.embedded === 'js_error') this.event('js_error', 'embedded', app.embeddedReason ?? 'js_error')
-    this.later(app.startMs ?? 1_200, () => this.ask(null))
+    this.later(app.startMs ?? 1_200, () => this.ask(installed.current ?? null))
   }
 
   private runUpdate(id: string): void {
-    const { installed } = this
+    const { app, installed } = this
     if (installed === null) return
     const fail = (reason: string) => {
       installed.ran = null
@@ -163,6 +177,8 @@ export class FakeSim {
       case 'ok':
         this.later(start + 5_000, async () => {
           installed.ran = null
+          installed.current = id
+          installed.staged = null
           this.event('applied', id)
           if (this.app.oldSdk === true) this.later(60_000, () => undefined)
           else await this.ask(id)
@@ -173,6 +189,7 @@ export class FakeSim {
       case 'throws_native':
         // React Native: the process ends itself with SIGKILL and a new one runs the code from before.
         this.later(start, () => {
+          this.logs('E', 'ReactNativeJS', `{ [Error: ${app.error ?? 'no price for the cart'}]`)
           fail(this.behaviour === 'throws' ? 'js_error@App.js:12:3' : 'js_error')
           this.pid = null
           this.open()
@@ -229,6 +246,8 @@ ${stamp}  9001  9001 F DEBUG   : ${signal}, fault addr --------
   private async ask(currentUpdateId: string | null): Promise<void> {
     const { app, installed } = this
     if (installed === null) return
+    // Without the reverse nothing answers, and the SDK goes on with what it has.
+    if (!this.reversed.has(47187)) return
     const origin = `http://127.0.0.1:${this.reversed.get(47187)}`
     const events = installed.events.splice(0)
     const response = await fetch(`${origin}/v1/launch`, {
@@ -302,6 +321,32 @@ ${stamp}  9001  9001 F DEBUG   : ${signal}, fault addr --------
     throw new Error(`unexpected adb ${rest.join(' ')}`)
   }
 
+  private change(name: string, value: string | undefined): void {
+    this.settings[name] = value
+    this.changes.push(`${name}=${value ?? 'null'}`)
+  }
+
+  /** `adb` as a check has it. In the background it follows the log; the recorder never answers. */
+  get program(): AdbProgram {
+    return {
+      run: this.adb,
+      background: (args, onText) => {
+        if (!args.includes('logcat')) return { kill: () => undefined, exited: Promise.resolve() }
+        this.follow = onText
+        return { kill: () => (this.follow = undefined), exited: Promise.resolve() }
+      },
+    }
+  }
+
+  private follow: ((text: string) => void) | undefined
+
+  /** One line of the app in Android's log, and one of another app. */
+  private logs(level: string, tag: string, message: string): void {
+    const line = (uid: number, text: string) =>
+      `12-22 04:00:09.000 ${uid} ${this.pid} ${this.pid} ${level} ${tag}: ${text}\n`
+    this.follow?.(line(10_999, 'a line of another app') + line(10_100 + this.installs, message))
+  }
+
   private shell(command: string, applicationId: string): string {
     if (command.startsWith('getprop')) return `${this.api}\n${this.abi}\n${this.emulator ? '1' : ''}\n`
     if (command.startsWith('input keyevent')) {
@@ -329,9 +374,18 @@ ${stamp}  9001  9001 F DEBUG   : ${signal}, fault addr --------
     }
     if (command.startsWith('dumpsys activity exit-info'))
       return this.exits.map((record, index) => `  ApplicationExitInfo #${index}:\n    ${record}`).join('')
-    if (command.startsWith('settings get')) return `${this.settings.stayAwake ?? 'null'}\n`
-    if (command.startsWith('settings delete')) this.settings.stayAwake = null
-    if (command.startsWith('settings put')) this.settings.stayAwake = command.split(' ').at(-1) as string
+    const [tool, verb, , name, value] = command.split(' ')
+    if (tool === 'settings') {
+      if (verb === 'get') return `${this.settings[name as string] ?? 'null'}\n`
+      this.change(name as string, verb === 'put' ? value : undefined)
+      return ''
+    }
+    if (command === 'cmd uimode night') return `Night mode: ${this.settings.night}\n`
+    if (command.startsWith('cmd uimode night ')) this.change('night', command.split(' ').at(-1))
+    if (command.startsWith('cmd connectivity airplane-mode'))
+      this.change('airplane_mode_on', command.endsWith('enable') ? '1' : '0')
+    if (command.startsWith('cmd package list packages'))
+      return `package:${applicationId}.other uid:10999\npackage:${applicationId} uid:${10_100 + this.installs}\n`
     if (command.startsWith('date')) return '12-22 04:00:00\n'
     return ''
   }

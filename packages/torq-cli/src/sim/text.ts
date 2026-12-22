@@ -52,7 +52,7 @@ export function explain(result: SimResultName, reason: string | null, detail: st
   return `${text ?? `The check ended with ${reason}.`}${detail === null ? '' : ` (${detail})`}`
 }
 
-const HEADLINES: Record<SimResultName, string> = {
+export const HEADLINES: Record<SimResultName, string> = {
   healthy: 'Healthy',
   rolled_back: 'Rolled back',
   refused: 'Refused',
@@ -73,6 +73,10 @@ export function limitsOf({ result, nativeCode }: Pick<SimResult, 'result' | 'nat
   return nativeCode === 'unknown' ? `${LIMITS} ${STORE_BUILD}` : LIMITS
 }
 
+/** Why a check ran more than once, for a check that did. */
+export const ranMore = (runs: number): string =>
+  `ran ${runs === 2 ? 'twice' : 'three times'}, because one run was not enough to go by`
+
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
 
 /** The lines `torq sim check` prints without `--json`. */
@@ -89,9 +93,7 @@ export function resultLines(result: SimResult): string[] {
   }
   if (attempts.length > 1) {
     const each = attempts.map((attempt) => [attempt.result, attempt.reason].filter(Boolean).join(', '))
-    lines.push(
-      `  it ran ${attempts.length === 2 ? 'twice' : 'three times'}, because one run was not enough to go by: ${each.join('; then ')}`,
-    )
+    lines.push(`  it ${ranMore(attempts.length)}: ${each.join('; then ')}`)
   }
   if (build.commit !== null && build.commit === update.commit && build.codeSha256 === update.codeSha256)
     lines.push('  the build already contained this code; a build from before your change is the better test')

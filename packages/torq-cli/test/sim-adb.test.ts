@@ -2,9 +2,22 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { crashesOf, crashSummary, readExits, readFront } from '../src/sim/adb'
+import { crashesOf, crashSummary, listDevices, readExits, readFront } from '../src/sim/adb'
 
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, 'fixtures/sim', name), 'utf8')
+
+test('a serial may hold a space, as on wireless debugging', async () => {
+  const text = `List of devices attached
+adb-1414-ugL (2)._adb-tls-connect._tcp\tdevice
+emulator-5554\toffline
+
+`
+  const run = async () => ({ code: 0, stdout: new TextEncoder().encode(text), stderr: '' })
+  expect(await listDevices(run)).toEqual([
+    { serial: 'adb-1414-ugL (2)._adb-tls-connect._tcp', state: 'device' },
+    { serial: 'emulator-5554', state: 'offline' },
+  ])
+})
 
 describe('crashesOf', () => {
   const buffer = fixture('crash-android15.txt')

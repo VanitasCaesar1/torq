@@ -1,13 +1,13 @@
 // The steps of a check (docs/designs/simulators.md, "The steps of a check"), over one sim and a local server. The rules
 // are in `decide.ts`; this file opens and closes the app, watches, and does what they answer.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readArtifact } from '../artifact/read'
 import type { StartServer } from '../commands/move-server'
 import { CliError } from '../errors'
 import { maskAll } from '../ship/redact'
-import { Adb, crashSummary, InstallFailed, SimGone, type ExitRecord } from './adb'
+import { Adb, crashSummary, InstallFailed, SimGone, type AdbProgram, type ExitRecord } from './adb'
 import { SIM_SERVER, type SimBuild } from './build'
 import {
   BASELINE_MS,
@@ -23,11 +23,14 @@ import {
   type Deciding,
   type Verdict,
 } from './decide'
+import { Evidence, type Collected } from './evidence'
+import { runExtras, type ExtraName } from './extras'
 import { startLocalServer, type LocalServer, type LocalServerFiles } from './local-server'
 import { askedSince, decidingEvent, downloaded, embeddedJsError, firstLaunchAt, lastActivityAt } from './observe'
 import { uploadPackage } from './package'
+import { SimSettings, undoKilledCheck } from './settings'
 import { explain } from './text'
-import { exitCodeOf, type SignedPackage, type SimResult } from './types'
+import { exitCodeOf, type SignedPackage, type SimExtra, type SimResult } from './types'
 
 export interface Clock {
   now(): number
@@ -59,6 +62,9 @@ export interface CheckInput {
   keep: boolean
   /** Install over a copy of the app that is not a sim build, which deletes its data. */
   replaceApp: boolean
+  /** What to try after a healthy result, and the package `safety-net` needs. */
+  also: readonly ExtraName[]
+  broken: SignedPackage | null
 }
 
 export interface CheckDeps {
@@ -67,6 +73,13 @@ export interface CheckDeps {
   clock: Clock
   /** Progress, for standard error. */
   log: (line: string) => void
+  /** The `adb` that records and follows the log, and the recorder's file. Without it only screenshots are taken. */
+  evidence?: { program: AdbProgram; recorder: string | null; secrets: string[] }
+  /**
+   * Called with the result before the sim is put back: it writes the files, and runs `--then`, which needs the app on
+   * the sim. It may change the result.
+   */
+  finish?: (result: SimResult, collected: Collected) => Promise<void>
 }
 
 const POLL_MS = 500
@@ -106,60 +119,81 @@ export async function runCheck(input: CheckInput, deps: CheckDeps): Promise<SimR
     }
   }
 
-  const run: Run = { input, deps, step, shot }
+  const { evidence: given } = deps
+  const evidence =
+    given === undefined ? null : new Evidence({ out, adb, ...given, now: () => clock.now(), began, step })
+  const app = build.info.applicationId
+  const record = join(input.borrowedDir, `${encodeURIComponent(adb.serial)}.json`)
+  const settings = new SimSettings(adb, app, input.borrowed ? record : null)
+  const run: Run = { input, deps, step, shot, evidence, settings, extras: [] }
   const outcomes: Outcome[] = []
-  let restore: (() => Promise<void>) | null = null
+  /** Whether the sim is the check's to put back: not before the app on it was looked at. */
+  let ours = false
   try {
-    if (input.borrowed) {
-      await undoKilledRun(input)
-      if (!input.replaceApp) await refuseRealApp(input)
-    }
-    restore = await holdAwake(input)
-    outcomes.push(await attempt(run))
-    while (settle(outcomes) === null) {
-      step('Running once more, because one run is not enough to go by', outcomes.at(-1)?.detail ?? null)
+    try {
+      if (input.borrowed) {
+        await undoKilledCheck(adb, record)
+        if (!input.replaceApp) await refuseRealApp(input)
+      }
+      ours = true
+      await settings.set('stayAwake', Adb.ALWAYS_AWAKE)
+      await evidence?.startVideo()
       outcomes.push(await attempt(run))
+      while (settle(outcomes) === null) {
+        step('Running once more, because one run is not enough to go by', outcomes.at(-1)?.detail ?? null)
+        outcomes.push(await attempt(run))
+      }
+    } catch (error) {
+      if (!(error instanceof SimGone)) throw error
+      step('The sim stopped', error.message)
+      outcomes.push(ended({ result: 'inconclusive', reason: 'sim_died' }))
     }
-  } catch (error) {
-    if (!(error instanceof SimGone)) throw error
-    step('The sim stopped', error.message)
-    outcomes.push(ended({ result: 'inconclusive', reason: 'sim_died' }))
-  } finally {
-    // The sim may be gone; that is its own result, and nothing is left to put back.
-    await restore?.().catch((error) => step('Could not put the sim back', String(error)))
-  }
 
-  const last = outcomes.at(-1) as Outcome
-  const verdict: Verdict = last.reason === 'sim_died' ? last : (settle(outcomes) as Verdict)
-  const result: SimResult = {
-    v: 1,
-    id: input.id,
-    appId: build.info.appId,
-    result: verdict.result,
-    exitCode: exitCodeOf(verdict.result),
-    reason: verdict.reason,
-    explanation: explain(verdict.result, verdict.reason, verdict.reason === last.reason ? last.detail : null),
-    nativeCode: input.nativeCode,
-    attempts: outcomes.map(({ result, reason }) => ({ result, reason })),
-    update: updateFacts(update, input.git),
-    build: buildFacts(build),
-    sim: input.sim,
-    timings: {
-      bootMs: input.bootMs,
-      firstContactMs: last.firstContactMs,
-      downloadMs: last.downloadMs,
-      healthyMs: last.healthyMs,
-    },
-    steps,
-    extras: [],
-    then: null,
-    files,
-    session: null,
-    startedAt: new Date(began).toISOString(),
-    finishedAt: new Date(clock.now()).toISOString(),
+    const last = outcomes.at(-1) as Outcome
+    const verdict: Verdict = last.reason === 'sim_died' ? last : (settle(outcomes) as Verdict)
+    // Extras of a run that does not count say nothing.
+    const extras = verdict.result === 'healthy' ? run.extras : []
+    const collected = await evidence?.finish()
+    if (collected !== undefined) files.push(...collected.files)
+    // What the app or the sim said can hold a token.
+    const result: SimResult = maskAll(
+      {
+        v: 1,
+        id: input.id,
+        appId: build.info.appId,
+        result: verdict.result,
+        exitCode: exitCodeOf(verdict.result, extras),
+        reason: verdict.reason,
+        explanation: explain(verdict.result, verdict.reason, verdict.reason === last.reason ? last.detail : null),
+        nativeCode: input.nativeCode,
+        attempts: outcomes.map(({ result, reason }) => ({ result, reason })),
+        update: updateFacts(update, input.git),
+        build: buildFacts(build),
+        sim: input.sim,
+        timings: {
+          bootMs: input.bootMs,
+          firstContactMs: last.firstContactMs,
+          downloadMs: last.downloadMs,
+          healthyMs: last.healthyMs,
+        },
+        steps,
+        extras,
+        then: null,
+        files,
+        session: null,
+        startedAt: new Date(began).toISOString(),
+        finishedAt: new Date(clock.now()).toISOString(),
+      },
+      [build.info.privateKey],
+    )
+    await deps.finish?.(result, collected ?? { videos: [], crash: null, log: [], files: [] })
+    return result
+  } finally {
+    // After an error the video and the log still have to end.
+    await evidence?.finish().catch(() => undefined)
+    // The sim may be gone; that is its own result, and nothing is left to put back.
+    if (ours) await putBack(input, settings).catch((error) => step('Could not put the sim back', String(error)))
   }
-  // What the app or the sim said can hold a token.
-  return maskAll(result, [build.info.privateKey])
 }
 
 const updateFacts = (update: SignedPackage, git: CheckInput['git']): SimResult['update'] => ({
@@ -215,6 +249,10 @@ interface Run {
   deps: CheckDeps
   step: (what: string, detail?: string | null) => void
   shot: (name: string) => Promise<void>
+  evidence: Evidence | null
+  settings: SimSettings
+  /** What `--also` found. */
+  extras: SimExtra[]
 }
 
 function ended(verdict: Verdict, more: Partial<Outcome> = {}): Outcome {
@@ -231,8 +269,8 @@ function ended(verdict: Verdict, more: Partial<Outcome> = {}): Outcome {
 }
 
 async function attempt(run: Run): Promise<Outcome> {
-  const { input, deps, step, shot } = run
-  const { adb, build } = input
+  const { input, deps, step, shot, evidence, settings } = run
+  const { adb, build, update } = input
   const app = build.info.applicationId
   await adb.wake()
   // The lock screen of a phone without a code takes a moment to go.
@@ -249,6 +287,7 @@ async function attempt(run: Run): Promise<Outcome> {
     return ended({ result: 'inconclusive', reason: 'install_failed' }, { detail: error.message })
   }
   step('Installed the sim build', `${build.info.versionName} (${build.info.versionCode})`)
+  await evidence?.followLog(app)
   const activity = await adb.launcher(app)
   const server = await startLocalServer(deps.files, deps.startServer, () => deps.clock.now())
   const port = Number(new URL(SIM_SERVER).port)
@@ -260,10 +299,23 @@ async function attempt(run: Run): Promise<Outcome> {
       return baseline
     }
     await shot('baseline')
-    await uploadPackage(server.admin, input.update)
+    await uploadPackage(server.admin, update)
     step('Published the update on the local server')
-    const outcome = await watchUpdate(run, server, activity, baseline.firstContactMs)
-    if (outcome.result === 'healthy') await shot('after-update')
+    evidence?.forgetErrors()
+    const outcome = await watchUpdate(run, server, activity, baseline.firstContactMs, update)
+    if (outcome.result === 'healthy') {
+      await shot('after-update')
+      run.extras = await runExtras(input.also, {
+        ...{ adb, settings, activity, step, shot, update, clock: deps.clock, applicationId: app },
+        ...{ log: server.log, broken: input.broken },
+        run: async (item) => {
+          await uploadPackage(server.admin, item)
+          step('Published a broken update on the local server')
+          return watchUpdate({ ...run, evidence: null }, server, activity, baseline.firstContactMs, item)
+        },
+        reachable: (yes) => (yes ? adb.reverse(port, server.port) : adb.unreverse(port)),
+      })
+    }
     if (outcome.result === 'rolled_back') {
       await deps.clock.sleep(DRAW_MS)
       await shot('rolled-back')
@@ -282,10 +334,11 @@ async function openAsBuilt(
   server: LocalServer,
   activity: string,
 ): Promise<Outcome | { firstContactMs: number }> {
-  const { input, deps, step } = run
+  const { input, deps, step, evidence } = run
   const { adb, build } = input
   const { clock } = deps
   const app = build.info.applicationId
+  const since = await adb.clock()
   const openedAt = clock.now()
   await adb.open(activity)
   let inFront: boolean | null = null
@@ -302,7 +355,14 @@ async function openAsBuilt(
       step('The app as built works', `it asked for updates after ${((firstContactMs as number) / 1000).toFixed(1)} s`)
       return { firstContactMs: firstContactMs as number }
     }
-    if (next.do === 'finish') return ended(next.verdict, { firstContactMs, detail })
+    if (next.do === 'finish') {
+      if (next.verdict.result === 'broken_before_update') {
+        const crashes = await adb.crashes(app, since)
+        evidence?.addCrashes(crashes)
+        detail = evidence?.jsError(pid) ?? (crashes.length === 0 ? null : crashSummary(crashes.at(-1) as string))
+      }
+      return ended(next.verdict, { firstContactMs, detail })
+    }
     if (next.do === 'ask_front') {
       const front = await adb.inFront(app)
       inFront = front.yes
@@ -314,9 +374,15 @@ async function openAsBuilt(
 }
 
 /** Step 4: opens the app up to four times, until the app says what became of the update. */
-async function watchUpdate(run: Run, server: LocalServer, activity: string, firstContactMs: number): Promise<Outcome> {
-  const { input, deps, step, shot } = run
-  const { adb, build, update } = input
+async function watchUpdate(
+  run: Run,
+  server: LocalServer,
+  activity: string,
+  firstContactMs: number,
+  update: SignedPackage,
+): Promise<Outcome> {
+  const { input, deps, step, shot, evidence } = run
+  const { adb, build } = input
   const { clock } = deps
   const app = build.info.applicationId
   const { log } = server
@@ -396,15 +462,19 @@ async function watchUpdate(run: Run, server: LocalServer, activity: string, firs
         break
       }
       const crashes = await adb.crashes(app, since)
+      evidence?.addCrashes(crashes)
       const { deviceReason, frames } = reasonOf(event)
       // Places in the compiled code: of use to `torq errors` and a reader of the steps, not in the sentence about it.
       if (frames !== null) step('The app named where the error came from', frames)
-      const nitro = build.info.framework === 'nitro-ui'
+      // Only the update under test is judged by what the built-in code did, not the broken one of `safety-net`.
+      const nitro = build.info.framework === 'nitro-ui' && update === input.update
       const verdict = brokenBefore(next.verdict, nitro && embeddedJsError(log))
       const why = (): string | null => {
         if (verdict.result === 'healthy') return null
         if (verdict.reason === 'not_in_front') return front === null ? null : `in front: ${front.what}`
         if (verdict.reason === 'device_refused') return deviceReason
+        const error = evidence?.jsError(pid) ?? null
+        if (error !== null && ['js_error', 'load_error', 'not_marked'].includes(verdict.reason ?? '')) return error
         if (hung && crashes.length === 0) return 'the app hung'
         return crashes.length === 0 ? closed : crashSummary(crashes.at(-1) as string)
       }
@@ -436,55 +506,17 @@ function downloadMs({ log }: LocalServer, update: SignedPackage): number | null 
 
 // ---- a sim that is not Torq's -------------------------------------------------------------------------------------
 
-/** What a check changed on a borrowed sim, written before the change, so the next run can undo a killed one. */
-interface Borrowed {
-  v: 1
-  applicationId: string
-  stayAwake: string | null
-}
-
-const recordFile = (input: CheckInput): string =>
-  join(input.borrowedDir, `${encodeURIComponent(input.adb.serial)}.json`)
-
-/** Keeps the screen on. The function it returns puts a borrowed sim back: the setting, and without `keep` the app is removed. */
-async function holdAwake(input: CheckInput): Promise<() => Promise<void>> {
-  const { adb, build } = input
-  const { applicationId } = build.info
-  if (!input.borrowed) {
-    await adb.setStayAwake(Adb.ALWAYS_AWAKE)
-    return async () => undefined
-  }
-  const record: Borrowed = { v: 1, applicationId, stayAwake: await adb.stayAwake() }
-  const file = recordFile(input)
-  await mkdir(join(file, '..'), { recursive: true })
-  await writeFile(file, JSON.stringify(record))
-  await adb.setStayAwake(Adb.ALWAYS_AWAKE)
-  return () => putBack(input, record)
-}
-
-async function putBack(input: CheckInput, record: Borrowed): Promise<void> {
-  const { adb } = input
-  await adb.unreverse(Number(new URL(SIM_SERVER).port))
-  // The setting first: a phone that refuses the uninstall must still get it back.
-  await adb.setStayAwake(record.stayAwake)
-  await rm(recordFile(input), { force: true })
-  if (!input.keep) await adb.uninstall(record.applicationId)
-}
-
-async function undoKilledRun(input: CheckInput): Promise<void> {
-  const text = await readFile(recordFile(input), 'utf8').catch(() => null)
-  if (text === null) return
-  let record: Borrowed
+/** Leaves a sim as it was: the settings, and on a borrowed one the app too, unless it is to stay. */
+async function putBack(input: CheckInput, settings: SimSettings): Promise<void> {
+  const { adb, build, borrowed, keep } = input
+  // Torq's own emulator ends with the check when it is not kept.
+  if (!borrowed && !keep) return
+  // The settings first: a phone that refuses the uninstall must still get them back.
   try {
-    record = JSON.parse(text) as Borrowed
-  } catch {
-    // Killed while it wrote the record, so before it changed anything.
-    await rm(recordFile(input), { force: true })
-    return
+    await settings.putBack()
+  } finally {
+    if (borrowed && !keep) await adb.uninstall(build.info.applicationId)
   }
-  // The app may be the person's own again by now, so it stays; `refuseRealApp` looks at it next.
-  await input.adb.setStayAwake(record.stayAwake)
-  await rm(recordFile(input), { force: true })
 }
 
 /** Installing a sim build removes the app that is there, with its data. Only another sim build may go unasked. */

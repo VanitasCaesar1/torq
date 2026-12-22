@@ -1119,7 +1119,7 @@ export const COMMANDS = {
       },
       check: {
         usage:
-          'torq sim check [--serial <id>] [--build <dir>] [--keep] [--out <dir>] [--replace-app] [--no-assets] [--json]',
+          'torq sim check [--serial <id>] [--build <dir>] [--keep] [--out <dir>] [--replace-app] [--no-assets] [--also <names>] [--then <command>] [--no-video] [--json]',
         summary: "Run this checkout's update on a real build of the app and say whether it is healthy",
         notes: [
           'It builds the update as `torq publish` does, puts a sim build on the emulator or phone, publishes the update on a server of its own on this machine, and opens the app until the app says what became of it. Your Torq server is not asked and nothing is published there.',
@@ -1129,6 +1129,9 @@ export const COMMANDS = {
           '--out <dir>      where the result and the screenshots go (default .torq/sim/runs/<id>)',
           '--replace-app    go on when the app is installed and is not a sim build. Its data on that phone is lost',
           '--no-assets      as for `torq publish`, for NitroUI',
+          '--also <names>   after a healthy result also try, with commas between them: safety-net (a broken update, which the app must leave by itself), looks (dark mode, large text, landscape) and offline. The last two are for emulators only',
+          '--then <command> after a healthy result run this command while the app is open, with ANDROID_SERIAL and TORQ_SIM_RESULT set. When it fails, the check exits with 5',
+          '--no-video       take no video',
           '--json           print the result as JSON',
           'Exit codes: 0 healthy, 2 rolled back or refused, 3 no answer, 4 the app was broken before the update, 5 healthy but something asked for on top failed, 10 needs a store build, 1 an error. Only 0 means go on.',
         ],
@@ -1139,6 +1142,9 @@ export const COMMANDS = {
           out: { type: 'string' },
           'replace-app': { type: 'boolean' },
           'no-assets': { type: 'boolean' },
+          also: { type: 'string' },
+          then: { type: 'string' },
+          'no-video': { type: 'boolean' },
           json: { type: 'boolean' },
         },
         positionals: 0,

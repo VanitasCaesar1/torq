@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { CliError } from '../errors'
 import { childEnv } from '../ship/env'
+import { readUid } from './logs'
 
 export interface AdbResult {
   code: number
@@ -13,6 +14,31 @@ export interface AdbResult {
 
 /** Runs `adb` with these arguments. A test replaces it. */
 export type AdbRunner = (args: string[], timeoutMs: number) => Promise<AdbResult>
+
+/** A process that runs until it is told to stop, such as `adb logcat`. */
+export interface Background {
+  kill(): void
+  exited: Promise<unknown>
+}
+
+/** The `adb` a check uses. A test replaces it. */
+export interface AdbProgram {
+  run: AdbRunner
+  /** Starts `adb` with these arguments and leaves it running. `onText` gets what it prints. */
+  background: (args: string[], onText?: (text: string) => void) => Background
+}
+
+export const adbProgram = (file: string, env: Record<string, string | undefined>): AdbProgram => ({
+  run: spawnAdb(file, env),
+  background: (args, onText) => {
+    const child = Bun.spawn([file, ...args], { env: childEnv(env), stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
+    const read = async (): Promise<void> => {
+      const decoder = new TextDecoder()
+      for await (const chunk of child.stdout) onText?.(decoder.decode(chunk, { stream: true }))
+    }
+    return { kill: () => child.kill(), exited: Promise.all([child.exited, read()]) }
+  },
+})
 
 const TIMEOUT_MS = 30_000
 const INSTALL_TIMEOUT_MS = 180_000
@@ -95,6 +121,17 @@ const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 
 /** Only these reach a shell on the sim, so nothing in them can end a word. */
 const APPLICATION_ID = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/
+
+/** Android's settings a check may change, each put back when it ends. */
+export type SettingName = 'stayAwake' | 'night' | 'fontScale' | 'autoRotate' | 'rotation' | 'airplane'
+
+const SETTINGS: Record<Exclude<SettingName, 'night'>, string> = {
+  stayAwake: 'global stay_on_while_plugged_in',
+  fontScale: 'system font_scale',
+  autoRotate: 'system accelerometer_rotation',
+  rotation: 'system user_rotation',
+  airplane: 'global airplane_mode_on',
+}
 
 export class Adb {
   constructor(
@@ -201,16 +238,30 @@ export class Adb {
     await this.shell('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard')
   }
 
-  /** Android's "stay awake" setting, as `keepScreenOn` found it. Null when it was never set. */
-  async stayAwake(): Promise<string | null> {
-    const value = (await this.shell('settings get global stay_on_while_plugged_in')).trim()
-    return /^\d+$/.test(value) ? value : null
+  /** One of Android's settings that a check changes. Null when it was never set. */
+  async setting(name: SettingName): Promise<string | null> {
+    if (name === 'night') return /Night mode: (yes|no|auto)/.exec(await this.shell('cmd uimode night'))?.[1] ?? null
+    const value = (await this.shell(`settings get ${SETTINGS[name]}`)).trim()
+    return /^\d+(\.\d+)?$/.test(value) ? value : null
   }
 
   /** Null puts back "never set". */
-  async setStayAwake(value: string | null): Promise<void> {
-    if (value === null) await this.ok(['shell', 'settings delete global stay_on_while_plugged_in'])
-    else await this.ok(['shell', `settings put global stay_on_while_plugged_in ${Number(value)}`])
+  async setSetting(name: SettingName, value: string | null): Promise<void> {
+    if (value !== null && !/^(yes|no|auto|\d+(\.\d+)?)$/.test(value))
+      throw new CliError(`"${value}" is no value of a setting`)
+    if (name === 'night') return void (await this.ok(['shell', `cmd uimode night ${value ?? 'no'}`]))
+    // The setting alone changes nothing: the connections go down through the service.
+    if (name === 'airplane')
+      return void (await this.ok(['shell', `cmd connectivity airplane-mode ${value === '1' ? 'enable' : 'disable'}`]))
+    await this.ok([
+      'shell',
+      value === null ? `settings delete ${SETTINGS[name]}` : `settings put ${SETTINGS[name]} ${value}`,
+    ])
+  }
+
+  /** The number Android gave the app at this install. Its log lines carry it. */
+  async uid(applicationId: string): Promise<number | null> {
+    return readUid(await this.shell(`cmd package list packages -U ${word(applicationId)}`), applicationId)
   }
 
   /** Every charger type counts as plugged in, so the screen stays on. */
