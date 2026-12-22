@@ -3,7 +3,8 @@
 // open. So another account on the machine can neither take the port nor answer in the gate's place, also while `ssh`
 // signs in, ends or starts again.
 import type { EventEmitter } from 'node:events'
-import { mkdtempSync, rmdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { lstat, readdir, readFile } from 'node:fs/promises'
 import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -11,28 +12,61 @@ import { basename, join } from 'node:path'
 /** The most bytes of a unix socket's path: `sun_path` holds 104 on macOS and 108 on Linux, with the closing zero. */
 const PATH_BYTES = process.platform === 'linux' ? 107 : 103
 
+const FOLDER = /^torq-[A-Za-z0-9]{6}$/
+/** The file in a socket's folder that says whose it is. */
+const OWNER = 'owner'
+
+/** Where the folders are. */
+const folderBase = (base: string = tmpdir()): string =>
+  // `mkdtemp` adds six characters.
+  /^[\w/.+-]+$/.test(base) && Buffer.byteLength(join(base, 'torq-XXXXXX', 's')) <= PATH_BYTES ? base : '/tmp'
+
 /**
  * A new folder of mode 0700 and the path of the socket `ssh` is to make in it. `ssh` reads `:` in `-L` as a separator
  * and expands `%` and `${…}`, so a temporary folder with such a name, or one too long for a socket, gives way to
  * `/tmp`. What others can write there does not matter: the new folder is this account's alone.
  */
-export function socketFolder(base: string = tmpdir()): { folder: string; socket: string; remove(): void } {
-  // `mkdtemp` adds six characters.
-  const fits =
-    /^[\w/.+-]+$/.test(base) && Buffer.byteLength(join(base, 'torq-XXXXXX', 's')) <= PATH_BYTES ? base : '/tmp'
-  const folder = mkdtempSync(join(fits, 'torq-'))
+export function socketFolder(base?: string): { folder: string; socket: string; remove(): void } {
+  const folder = mkdtempSync(join(folderBase(base), 'torq-'))
   return { folder, socket: join(folder, 's'), remove: () => rmSync(folder, { recursive: true, force: true }) }
 }
 
 /** Removes a folder that `socketFolder` made for a process that was killed. Its name comes from a file. */
 export function removeSocketFolder(folder: string): void {
-  if (!/^torq-[A-Za-z0-9]{6}$/.test(basename(folder))) return
+  if (!FOLDER.test(basename(folder))) return
   try {
-    rmSync(join(folder, 's'), { force: true })
+    for (const name of ['s', OWNER]) rmSync(join(folder, name), { force: true })
     rmdirSync(folder)
   } catch {
     // It is gone, or holds something that is not Torq's.
   }
+}
+
+export interface Owner {
+  /** The process that started `ssh`. */
+  torq: { pid: number; start: string }
+  ssh: { pid: number; start: string }
+}
+
+/** Says in the folder whose it is. In one step, so the folder is not removed in the midst of it. */
+export const writeOwner = (folder: string, owner: Owner): void =>
+  writeFileSync(join(folder, OWNER), JSON.stringify(owner), { mode: 0o600 })
+
+/** The folders of this account that say whose they are. In `/tmp` others can make one, and name any process in it. */
+export async function ownedFolders(base?: string): Promise<{ folder: string; owner: Owner }[]> {
+  const at = folderBase(base)
+  const found: { folder: string; owner: Owner }[] = []
+  for (const name of (await readdir(at).catch(() => [] as string[])).filter((one) => FOLDER.test(one))) {
+    const folder = join(at, name)
+    try {
+      const made = await lstat(folder)
+      if (!made.isDirectory() || made.uid !== process.getuid?.()) continue
+      found.push({ folder, owner: JSON.parse(await readFile(join(folder, OWNER), 'utf8')) as Owner })
+    } catch {
+      // It went meanwhile, or does not say.
+    }
+  }
+  return found
 }
 
 /** True when something accepts connections on the socket: for `ssh`'s, once it has signed in. */
